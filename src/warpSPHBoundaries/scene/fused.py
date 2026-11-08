@@ -544,7 +544,13 @@ class FusedWall(WallAggregate):
     def _add_item(self, bi, ba, rep, topo, gidx, ind0=False):
         """a polygon item: the pair channels of the groups `gidx` (zero-padded to the full layout), pairs of a row summed in a fixed order."""
         gidx = list(gidx)
-        c = warpfused.fused_channels(topo.qi, topo.e, ba.lpos, ba.lsup, rep.vertices, rep.edges, tuple(self.groups[g] for g in gidx), device=self.dev) if gidx else None
+        from ..native.backend import is_native
+        from .fixedadj import FixedTopology
+        if is_native() and isinstance(topo,FixedTopology) and gidx:
+            from ..native.edge import fixed_fused_channels
+            c = fixed_fused_channels(topo,ba.lpos,ba.lsup,rep.vertices,rep.edges,tuple(self.groups[g] for g in gidx))
+        else:
+            c = warpfused.fused_channels(topo.qi, topo.e, ba.lpos, ba.lsup, rep.vertices, rep.edges, tuple(self.groups[g] for g in gidx), device=self.dev) if gidx else None
         if c is not None and len(gidx) < len(self.groups):
             full = torch.zeros((c.shape[0], 9 * len(self.groups)), dtype=c.dtype, device=c.device)
             for k, g in enumerate(gidx):
@@ -675,8 +681,16 @@ class FusedWall(WallAggregate):
             mask = _constant([float(ch is None or k in ch) for k in (9,10,11)],dev)
             group = self.groups[g].resolved()
             route = (group.nodes,group.panels) if group.route == 'cheb' else False
-            c2[:,g*3:(g+1)*3] = warpbc.second_channels(it['topo'].qi,it['topo'].e,it['ba'].lpos,it['ba'].lsup,
-                it['rep'].vertices,it['rep'].edges,group.kernel,device=dev,stable=route).to(torch_real)*mask
+            from ..native.backend import is_native
+            from .fixedadj import FixedTopology
+            if is_native() and isinstance(it['topo'],FixedTopology):
+                from ..native.edge import _fixed_channels
+                value = _fixed_channels(it['topo'],it['ba'].lpos,it['ba'].lsup,it['rep'].vertices,it['rep'].edges,
+                                        group.kernel,stable=route,precision=str(torch_real).removeprefix('torch.'),second=True)
+            else:
+                value = warpbc.second_channels(it['topo'].qi,it['topo'].e,it['ba'].lpos,it['ba'].lsup,
+                    it['rep'].vertices,it['rep'].edges,group.kernel,device=dev,stable=route)
+            c2[:,g*3:(g+1)*3] = value.to(torch_real)*mask
             mass = warptriangle.plane_second_moment(self.groups[g].kernel)
             planes[g*3:(g+1)*3] = _constant([mass,0.,mass],dev)*mask
         it['second'] = (c2,planes)

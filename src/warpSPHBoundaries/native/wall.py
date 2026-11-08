@@ -4,6 +4,26 @@ from ._build import build
 
 KINDS={'lam':(0,1),'g0':(1,2),'cov':(2,4),'a1g1':(3,2),'lap':(4,1),'m1':(5,2),'m2':(6,4)}
 
+_SPEC_CACHE={}
+
+def _specification(rows,device,dtype):
+    key=(tuple(tuple(row) for row in rows),str(device),dtype)
+    if key not in _SPEC_CACHE:
+        if torch.device(device).type=='cuda' and torch.cuda.is_current_stream_capturing():
+            raise RuntimeError('Warm native wall output specification before CUDA graph capture')
+        tensor=torch.tensor(rows,device=device,dtype=torch.int32).reshape(-1,5)
+        ready=None
+        if tensor.is_cuda:
+            ready=torch.cuda.Event(external=True)
+            ready.record(torch.cuda.current_stream(tensor.device))
+        _SPEC_CACHE[key]=(tensor,ready)
+    tensor,ready=_SPEC_CACHE[key]
+    if ready is not None:
+        stream=torch.cuda.current_stream(tensor.device)
+        stream.wait_event(ready);tensor.record_stream(stream)
+    return tensor
+
+
 def evaluate_wall(wall,outputs,a1=None):
     outputs=tuple(outputs);B,N=len(wall.scene.bodies),wall.N
     if any(o.kind not in KINDS for o in outputs):
@@ -23,7 +43,7 @@ def evaluate_wall(wall,outputs,a1=None):
         base.append(total);spec.append([o.group,kind,total,width,ind]);total+=B*N*width
     need_ind=any(row[4] for row in spec)
     pool=torch.zeros(max(total,1),device=device,dtype=dtype)
-    spec=torch.tensor(spec,device=device,dtype=torch.int32).reshape(-1,5)
+    spec=_specification(spec,device,dtype)
     av=torch.zeros(1,device=device,dtype=dtype) if a1 is None else a1.to(device=device,dtype=dtype).contiguous().reshape(-1)
     if any(o.kind=='a1g1' for o in outputs) and av.numel()!=B*N*2:raise ValueError('a1 [B,N,2] is required')
     if pool.requires_grad or av.requires_grad or torch.autograd.forward_ad.unpack_dual(av).tangent is not None:

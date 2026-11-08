@@ -2,5 +2,6 @@
 from .edge import EdgePlan, edge_channels, indicator_vector, second_channels
 from .box import BoxTables, box_tables
 from .solid import SolidEvaluator
+from .triangle import channels as triangle_channels
 
-__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator']
+__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','triangle_channels']

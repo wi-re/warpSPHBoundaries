@@ -82,8 +82,7 @@ channels = b.block(x, h, (-1., -1.), (1., 1.))
 Table grid degree/panels and interpolation formulas are unchanged. FP32 table
 construction is explicitly unavailable because interpolation amplifies small
 construction-rounding differences beyond the strict gate; FP64 is qualified.
-This subset does not qualify complete Scene provider execution: conditioned
-triangles, disk arrays, cone/contact queries and general
+This subset does not qualify complete Scene provider execution: disk arrays, cone/contact queries and general
 FEM/FluxBridge operator families remain pending. Runtime imports for the legacy
 provider still load Warp; native standalone arithmetic/planning imports do not.
 Installation without Warp is an independent, pending gate.
@@ -129,3 +128,13 @@ indicators. Slot order and winding rules match the Warp reference; box/surface
 provider outputs are guarded from initialization through contraction. Warmed fixed
 topology supports actual CUDA graph replay on moved queries. DiskArrayRep topology
 and complete Scene graph capture remain separate pending routes.
+
+`native.triangle_channels` implements the established conditioned-triangle rule in
+FP64 for cubic and Wendland C2/C4/C6, with the same status/estimate contract and
+exhaustion behavior. The selected native legacy SurfaceRep route uses it for
+small/sliver triangles, including all twelve moments and variable-support/pose
+transforms. Warmed fixed-surface construction, evaluation, moved-state graph
+replay and `copy_from` are qualified. Public eager edge calls still reject capture;
+the internal Scene route consumes bounded device-produced FixedTopology slots.
+Fresh native triangle imports/execution without Warp/Core imports pass separately
+from provider launch rejection; installation without Warp is still pending.

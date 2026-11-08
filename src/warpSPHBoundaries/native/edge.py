@@ -2,8 +2,8 @@
 
 Plans retain the reference's exact rational compiler and precision-specific
 monomial/stable defaults. Computation is C++/CUDA; plan creation is host work.
-This initial API is forward-only and eager; complete scene dispatch, capture,
-FEM, second channels and no-Warp packaging are separate later gates.
+The public API is forward-only and eager; the internal fixed-topology Scene
+route supports warmed capture. Broader FEM and no-Warp packaging remain later gates.
 """
 import os
 import sys
@@ -43,6 +43,8 @@ class EdgePlan:
 
     def __init__(self, kernel, *, device='cpu', precision=None, stable=None, channels=None):
         self.device, self.dtype = torch.device(device), _precision(precision)
+        if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():
+            raise RuntimeError('Warm native edge plans before CUDA graph capture')
         if self.device.type not in ('cpu', 'cuda'):
             raise ValueError('Native boundary kernels support CPU/CUDA')
         if self.device.type == 'cuda' and self.device.index is None:
@@ -168,3 +170,38 @@ def second_channels(pair_q,pair_e,positions,supports,vertices,edges,kernel,devic
     if stable is None:stable=STABLE_KERNELS.get(kernel,(16,8) if dtype==torch.float32 else False)
     plan=_second_plan(kernel,str(device),str(dtype).removeprefix('torch.'),stable)
     return edge_channels(pair_q,pair_e,positions,supports,vertices,edges,kernel,device=device,plan=plan)[:,:3]
+
+
+def _fixed_channels(topology,positions,supports,vertices,edges,kernel,*,stable=None,channels=None,precision=None,second=False):
+    """Internal Scene path: topology was produced by the bounded fixed-slot index.
+
+    Public eager topology/finite-value validation remains unchanged. This path
+    consumes device-produced slots and static Scene geometry without a host read.
+    Warm plans before capture; shape and dtype checks remain in the native op.
+    """
+    from ..scene.fixedadj import FixedTopology
+    if not isinstance(topology,FixedTopology):raise TypeError('Native fixed edge path requires FixedTopology')
+    dtype=_precision(precision);device=positions.device
+    for t in (positions,supports,vertices,edges,topology.qi,topology.e):
+        if t.requires_grad or torch.autograd.forward_ad.unpack_dual(t).tangent is not None:
+            raise NotImplementedError('Native edge derivatives are not implemented')
+    if stable is None:stable=STABLE_KERNELS.get(kernel,(16,8) if second and dtype==torch.float32 else (8,6) if dtype==torch.float32 else False)
+    if second:plan=_second_plan(kernel,str(device),str(dtype).removeprefix('torch.'),stable)
+    else:plan=_plan(kernel,str(device),str(dtype).removeprefix('torch.'),stable,channels)
+    q,e,ed=[t.to(device=device,dtype=torch.int64).contiguous() for t in (topology.qi,topology.e,edges)]
+    x,h,v=[t.to(device=device,dtype=dtype).contiguous() for t in (positions,supports,vertices)]
+    if plan.ready is not None:
+        stream=torch.cuda.current_stream(device);stream.wait_event(plan.ready)
+        for a in plan.arrays:a.record_stream(stream)
+    out=build().edge_channels(q,e,x,h,v,ed,plan.arrays,bool(plan.stable),plan.panels).double()
+    return out[:,:3] if second else out
+
+
+def fixed_fused_channels(topology,positions,supports,vertices,edges,groups):
+    from ..edge.precision import torch_real
+    values=[]
+    for group in groups:
+        g=group.resolved();route=(g.nodes,g.panels) if g.route=='cheb' else False
+        channels=None if g.channels is None else tuple(c for c in g.channels if c<9)
+        values.append(_fixed_channels(topology,positions,supports,vertices,edges,g.kernel,stable=route,channels=channels,precision=str(torch_real).removeprefix('torch.')))
+    return (torch.cat(values,dim=1) if values else torch.empty((len(topology.e),0),device=positions.device,dtype=torch.float64)).to(torch_real)

@@ -13,7 +13,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments and fixed surface topology qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology and conditioned triangles qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
@@ -141,3 +141,30 @@ boundary/invalid/empty rows, backend switching and moved-query graph replay.
 No full Scene graph/import or disk-array claim. Evidence:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-fixed-20261108-r1`.
 Next: conditioned-triangle fallback, then contact/cone and broader primals.
+
+## Qualified conditioned triangles and assembled graphs — 8 November 2026
+
+The existing twelve-channel conditioned-triangle area rule now executes in native
+C++/CUDA for cubic and Wendland C2/C4/C6. Exact static orientation/plans are shared
+without importing Warp; adaptive nodes, thresholds, tolerance 2e-12, maximum 4096
+panels, empirical estimates and explicit exhausted-budget NaNs/status are retained.
+Independent tensor area references validate tiny triangles; existing precision-
+refined references validate slivers crossing origin/knots, where a fixed 64-node
+tensor rule underresolves both Warp and native results. Budgets are unchanged.
+
+Complete native fixed-surface provider capture exposed and repaired two actual
+blockers: per-call output-specification upload, and eager edge host validation.
+Specifications are cached with external readiness events; an internal bounded
+FixedTopology path consumes device-produced slots without host reads. The public
+eager edge validation/capture-rejection contract remains intact. Actual assembled
+provider capture, moved-state replay, copy_from and host-sync detection now pass.
+This does not qualify every Scene representation or its import/install gates.
+
+Final native regression: CPU 86 passed / 11 CUDA-only skips; CUDA 97 passed.
+Existing complete surface acceptance under run-wide Warp-launch rejection:
+CPU 20 passed / 1 CUDA-only skip; CPU/CUDA 38 passed. Unchanged Warp reference:
+CPU 20 passed / 1 skip. Fresh-process native triangle import/execution rejects
+both Warp and Core imports. Installation without Warp remains pending. Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-triangle-20261108-r1`.
+Next: polygon cone/directional contact, disk-array routes, broader standalone
+primal families; then relevant performance and local backwards.
