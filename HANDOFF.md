@@ -8,7 +8,8 @@
 > The retained matched C2/C4 solid matrix shows CUDA 2.65–6.81x speedups; CPU is
 > still 4–16% slower. General-DAG performance is not yet qualified.
 > Native FP32 box/disk tables explicitly reject pending accuracy repair.
-> Continue general field primals and remaining standalone routes, then matched
+> Polynomial field primals and differential outputs also pass CPU/CUDA and graph
+> gates. Continue material actions and remaining standalone routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
 > phase table, not historical Part A NEXT entries. Kernel-launch rejection,

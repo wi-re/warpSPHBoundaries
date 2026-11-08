@@ -75,6 +75,24 @@ def general_build(precision):
 };
 } // namespace boundary_general
 """
+    contract=code.CONTRACT
+    if precision=='float64':
+        contract=contract.replace('DS total;','DS total,residual;').replace('total=total+coefficient*weight;',
+            'DS value=coefficient*weight,term=value-residual,next=total+term;residual=(next-total)-term;total=next;')
+    contract=adapt(contract)
+    coefficient='Base' if precision=='float64' else 'Pair'
+    field_source=f'using Coefficient={coefficient};\n'
+    field_source+='B_GENERAL_HD inline void field_contract(Vec3 query,Base h,int ei,int64_t row,Plan plan,Array<Pair,2> work,Array<int32_t,2> terms,Array<Base,1> factors,Array<int32_t,1> scales,Array<Coefficient,3> coefficients,Array<Base,2> pairs){\n'+contract+'}\n'
+    field_source+="""struct FieldArgs {
+ Args base;Array<int32_t,2> terms;Array<Base,1> factors;Array<int32_t,1> scales;Array<Coefficient,3> coefficients;Array<Base,2> pairs;
+ B_GENERAL_HD void run(int64_t row,bool integrate)const {
+  int qi=base.pq[row],ei=base.pe[row];Base h=base.supports[qi];Vec3 query={{base.queries[3*row],base.queries[3*row+1],base.queries[3*row+2]}};
+  if(integrate)element(query,h,base.facets,base.starts[ei],base.starts[ei+1],base.plan,base.work,row);
+  field_contract(query,h,ei,row,base.plan,base.work,terms,factors,scales,coefficients,pairs);
+ }
+};
+"""
+    common=common.replace('} // namespace boundary_general\n',field_source+'} // namespace boundary_general\n')
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
@@ -92,6 +110,8 @@ boundary_general::Args arguments(at::TensorList t,at::IntArrayRef dims){using na
     maker+=''.join(f'p.{field}=view<{typ},{rank}>(t[{11+i}]);\n' for i,(field,typ,rank) in enumerate(fields))
     maker+="""p.dimension=dims[0];p.surface=dims[1];p.compact=dims[2];
 return {t[0].const_data_ptr<boundary_general::Base>(),t[1].const_data_ptr<boundary_general::Base>(),t[2].const_data_ptr<int32_t>(),t[3].const_data_ptr<int32_t>(),t[9].const_data_ptr<int32_t>(),t[4].const_data_ptr<int32_t>(),t[10].const_data_ptr<int32_t>(),view<Vec3,2>(t[8]),p,view<Pair,2>(t[5]),t[6].data_ptr<Base>(),t[7].data_ptr<Base>(),t[6].size(1)};}
+"""
+    maker+="""static boundary_general::FieldArgs field_arguments(at::TensorList t,at::IntArrayRef dims){using namespace boundary_general;return {arguments(t,dims),view<int32_t,2>(t[22]),view<Base,1>(t[23]),view<int32_t,1>(t[10]),view<Coefficient,3>(t[24]),view<Base,2>(t[6])};}
 """
     wrapper="""#include <ATen/ATen.h>
 #include <ATen/Parallel.h>
@@ -117,6 +137,25 @@ void launch(at::TensorList t,at::IntArrayRef dims){
 }
 TORCH_LIBRARY(NAME,m){m.def("launch(Tensor[] tensors, int[] dimensions) -> ()",launch);}
 """
+    field_wrapper="""
+#ifdef WITH_CUDA
+void general_cuda_field(at::TensorList,at::IntArrayRef,bool);
+#endif
+static void field_launch(at::TensorList t,at::IntArrayRef dims,bool integrate){
+ TORCH_CHECK(t.size()==25&&dims.size()==3,"Invalid native field metadata");auto device=t[0].device();
+ for(int k=0;k<25;++k){bool integer=k==2||k==3||k==4||k==9||k==10||k==11||k==12||k==14||k==16||k==18||k==19||k==20||k==22;TORCH_CHECK(t[k].device()==device&&t[k].is_contiguous()&&t[k].scalar_type()==(integer?at::kInt:DTYPE),"Invalid field dtype/device/stride");}
+ auto P=t[2].numel(),N=t[1].numel(),C=t[6].size(1),M=t[10].numel();
+ TORCH_CHECK(t[0].dim()==2&&t[0].size(0)==P&&t[0].size(1)==3&&t[3].numel()==P&&t[4].numel()==N+1&&t[5].dim()==3&&t[5].size(0)==P&&t[5].size(2)==2&&t[6].dim()==2&&t[6].size(0)==P&&t[7].dim()==2&&t[7].size(0)==N&&t[7].size(1)==C&&t[8].dim()==3&&t[8].size(1)==3&&t[8].size(2)==3&&t[18].numel()==M+1&&t[21].dim()==2&&t[21].size(1)==2&&t[22].dim()==2&&t[22].size(1)==5&&t[23].numel()==t[22].size(0)&&t[24].dim()==COEFFICIENT_RANK&&t[24].size(0)+1==t[9].numel()&&t[24].size(1)==M&&t[24].size(2)==C,"Invalid native field shapes");
+ if(device.is_cuda()){
+#ifdef WITH_CUDA
+ general_cuda_field(t,dims,integrate);
+#else
+ TORCH_CHECK(false,"Native fields were built for CPU only");
+#endif
+ }else{TORCH_CHECK(device.is_cpu(),"Expected CPU/CUDA");auto op=field_arguments(t,dims);at::parallel_for(0,P,1,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.run(i,integrate);});at::parallel_for(0,N*C,32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.base.reduce(i);});}
+}
+""".replace('COEFFICIENT_RANK','3' if precision=='float64' else '4')
+    wrapper=wrapper.replace('TORCH_LIBRARY(NAME,m)',field_wrapper+'\nTORCH_LIBRARY(NAME,m)').replace(' -> ()",launch);',' -> ()",launch);m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);')
     wrapper=wrapper.replace('DTYPE',dtype).replace('TORCH_LIBRARY(NAME,','TORCH_LIBRARY('+name+',')
     gpu="""#include <ATen/ATen.h>
 #include <ATen/cuda/CUDAContext.h>
@@ -127,6 +166,10 @@ TORCH_LIBRARY(NAME,m){m.def("launch(Tensor[] tensors, int[] dimensions) -> ()",l
 __global__ void integrate_kernel(boundary_general::Args op,int64_t P){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<P)op.integrate(i);}
 __global__ void reduce_kernel(boundary_general::Args op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.reduce(i);}
 void general_cuda(at::TensorList t,at::IntArrayRef dims){const c10::cuda::CUDAGuard guard(t[0].device());auto op=arguments(t,dims);auto P=t[2].numel(),count=t[7].numel();auto stream=at::cuda::getCurrentCUDAStream(t[0].get_device());if(P&&op.columns)integrate_kernel<<<(P+127)/128,128,0,stream>>>(op,P);if(count)reduce_kernel<<<(count+127)/128,128,0,stream>>>(op,count);C10_CUDA_KERNEL_LAUNCH_CHECK();}
+"""
+    gpu+="""
+__global__ void field_kernel(boundary_general::FieldArgs op,int64_t count,bool integrate){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.run(i,integrate);}
+void general_cuda_field(at::TensorList t,at::IntArrayRef dims,bool integrate){const c10::cuda::CUDAGuard guard(t[0].device());auto op=field_arguments(t,dims);auto P=t[2].numel(),count=t[7].numel();auto stream=at::cuda::getCurrentCUDAStream(t[0].get_device());if(P)field_kernel<<<(P+127)/128,128,0,stream>>>(op,P,integrate);if(count)reduce_kernel<<<(count+127)/128,128,0,stream>>>(op.base,count);C10_CUDA_KERNEL_LAUNCH_CHECK();}
 """
     # Shared ABI helpers are translation-unit local to avoid symbol interposition.
     for old,new in (("boundary_general::Args arguments(","static boundary_general::Args arguments("),):

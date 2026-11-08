@@ -41,13 +41,16 @@ class Evaluator(DomainPolicy):
             self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(self.device))
         self.accuracy_status='Native analytic primal; finite independent fixtures, no universal error bound'
 
+    def _neighbors(self,q,h,*,exhaustive=False,periods=None):
+        return self.device_search.prepare(q,h,periods=periods) if self.device_search is not None and not exhaustive else adjacency(self.geometry,q,h,exhaustive=exhaustive,periods=periods)
+
     def prepare(self,queries,supports,*,neighbors=None,exhaustive=False,periods=None):
         for value in (queries,supports):
             if isinstance(value,torch.Tensor) and (value.requires_grad or torch.autograd.forward_ad.unpack_dual(value).tangent is not None):
                 raise NotImplementedError('Native analytic geometry derivatives are not implemented')
         q,h=queries_and_supports(self.geometry,queries,supports);self._check_storage(q,h)
         if neighbors is None:
-            neighbors=self.device_search.prepare(q,h,periods=periods) if self.device_search is not None and not exhaustive else adjacency(self.geometry,q,h,exhaustive=exhaustive,periods=periods)
+            neighbors=self._neighbors(q,h,exhaustive=exhaustive,periods=periods)
         neighbors.validate(self.geometry,q,h)
         if periods is not None and tuple(periods)!=neighbors.periodic:raise ValueError('adjacency periodicity does not match the request')
         self._check_domain(q,h,neighbors)
@@ -65,9 +68,9 @@ class Evaluator(DomainPolicy):
         return evaluate_streamed(self,queries,supports,**options)
 
 class Batch:
-    def __init__(self,evaluator,queries,supports,neighbors):
+    def __init__(self,evaluator,queries,supports,neighbors,columns=None):
         self.evaluator=evaluator;self.queries=queries.copy();self.supports=supports.copy();self.neighbors=neighbors
-        ev=evaluator;self.count=len(neighbors.query);self.columns=len(ev.host_plan.requests);self.is_field_batch=False;self.quadrature_bytes=0
+        ev=evaluator;self.count=len(neighbors.query);self.columns=len(ev.host_plan.requests) if columns is None else columns;self.is_field_batch=columns is not None;self.quadrature_bytes=0
         pad=lambda a:np.pad(a,((0,0),(0,3-a.shape[1])))
         relative=pad(queries[neighbors.query])-pad(neighbors.shift)-ev.element_origins[neighbors.element]
         tensor=lambda a,dtype=None:torch.tensor(np.asarray(a).copy(),device=ev.device,dtype=ev.dtype if dtype is None else dtype)

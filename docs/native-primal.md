@@ -172,7 +172,7 @@ support scaling reuse existing contracts and independent fixtures. Precision is
 The original storage, sliver/tiny-element and adjacency guards are unchanged.
 Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
 and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
-Existing bounded `evaluate_streamed` is supported. Geometry AD, fields/materials,
+Existing bounded `evaluate_streamed` is supported. Geometry AD, materials,
 quadrature methods remain separate pending ports.
 No-Warp/Core import/execution gates pass; no-Warp installation and matched general
 DAG performance are separate pending gates.
@@ -183,3 +183,22 @@ frozen host CSR. Preparation explicitly reads back CSR and supports reversed
 NumPy snapshots; it preserves the original box-range/resource/error policies.
 Both integration precisions, streaming and no-Warp/Core imports/execution pass.
 This interface is distinct from the persistent no-readback solid stage.
+
+## Polynomial field primals
+
+```python
+from warpSPHBoundaries.native import FieldEvaluator, PolynomialField
+field = PolynomialField.basis(e.geometry, degree=2)
+f = FieldEvaluator(field, precision='float64', search='device')
+values = f.evaluate([[.2, .1]], 1.)
+```
+
+P0–P3 simplex fields, exact polynomial products through degree nine and kernel
+gradient/Hessian requests retain the original coefficient definitions, scaling
+and precision budgets. Fields may be scalar, vector or tensor; surface elements,
+discontinuous traces and bounded streaming are qualified. Frozen batches reuse
+Torch buffers and support actual 2D/3D CUDA replay in FP64 and paired FP32.
+The field model imports independently of Warp; both reference and native backends
+use that same pure model. Native field transpose/AD explicitly remains deferred
+until matched primal performance qualification. Material forward actions and
+no-Warp installation are separate pending gates.
