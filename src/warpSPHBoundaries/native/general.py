@@ -39,7 +39,6 @@ class Evaluator(DomainPolicy):
         terms=arrays['terms'];coefficients=terms[:,2]
         if self.dtype==torch.float32:
             high=coefficients.astype(np.float32);coefficients=np.stack((high,(coefficients-high.astype(np.float64)).astype(np.float32)),axis=-1)
-        else:coefficients=np.stack((coefficients,np.zeros_like(coefficients)),axis=-1)
         self.plan=tuple(plan+[tensor(terms[:,0],torch.int32),tensor(terms[:,1],torch.int32),tensor(coefficients)])
         self.width=sum(len(arrays[k]) for k in ('f','b','v'))+len(self.host_plan.requests)
         self.dimensions=[geometry.dimension,int(geometry.measure=='surface'),int(compact)]
@@ -86,7 +85,7 @@ class Batch:
         relative=pad(queries[neighbors.query])-pad(neighbors.shift)-ev.element_origins[neighbors.element]
         tensor=lambda a,dtype=None:torch.tensor(np.asarray(a).copy(),device=ev.device,dtype=ev.dtype if dtype is None else dtype)
         self.evaluation_queries=tensor(relative);self.h=tensor(supports);self.pq=tensor(neighbors.query,torch.int32);self.pe=tensor(neighbors.element,torch.int32);self.offsets=tensor(neighbors.offsets,torch.int32)
-        self.work=torch.empty((self.count,ev.width,2),device=ev.device,dtype=ev.dtype);self.pairs=torch.empty((self.count,self.columns),device=ev.device,dtype=ev.dtype);self.values=torch.zeros((len(queries),self.columns),device=ev.device,dtype=ev.dtype)
+        self.work=torch.empty((self.count,ev.width) if ev.precision=='float64' else (self.count,ev.width,2),device=ev.device,dtype=ev.dtype);self.pairs=torch.empty((self.count,self.columns),device=ev.device,dtype=ev.dtype);self.values=torch.zeros((len(queries),self.columns),device=ev.device,dtype=ev.dtype)
         self.tensors=(self.evaluation_queries,self.h,self.pq,self.pe,self.offsets,self.work,self.pairs,self.values,*ev.static)
         self.ready=None
         if ev.device.type=='cuda':

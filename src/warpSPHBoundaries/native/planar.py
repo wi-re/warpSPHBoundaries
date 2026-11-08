@@ -45,7 +45,7 @@ class PlanarBatch:
         real=lambda a:torch.tensor(np.asarray(a).copy(),device=e.device,dtype=e.dtype)
         self.lower=real(lower);self.upper=real(upper);self.normals=real(np.pad(normals,((0,0),(0,3-e.dimension))));self.supports=real(supports)
         self.facets=torch.empty((N*e.face_count,3,3),device=e.device,dtype=e.dtype)
-        self.work=torch.empty((N,e.width) if e.primitive.method=='conditioned_boundary' else (N,e.width,2),device=e.device,dtype=e.dtype);self.values=torch.empty((N,C),device=e.device,dtype=e.dtype)
+        self.work=torch.empty((N,e.width) if e.primitive.method=='conditioned_boundary' or e.precision=='float64' else (N,e.width,2),device=e.device,dtype=e.dtype);self.values=torch.empty((N,C),device=e.device,dtype=e.dtype)
         query=torch.zeros((N,3),device=e.device,dtype=e.dtype);ids=torch.arange(N,device=e.device,dtype=torch.int32);offsets=torch.arange(N+1,device=e.device,dtype=torch.int32);starts=offsets*e.face_count
         self.tensors=(query,self.supports,ids,ids,offsets,self.work,self.values,self.values,self.facets,starts,e.scales,*e.plan)
         self.geometry=(self.lower,self.upper,self.normals,e.indices);self.ready=None

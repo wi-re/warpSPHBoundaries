@@ -491,3 +491,13 @@ The qualified baseline matrix and its limitations are in NATIVE_PORT_PLAN.md.
 FP64 CPU and2D CUDA favor native; broader3D/paired CUDA optimization is still
 pending. These frozen-batch measurements are distinct from solid full stages,
 installation without Warp and local derivative qualification.
+
+## Scalar FP64 general caches
+
+Analytic FP64 work has physical shape `[pairs, DAG width]`; paired FP32 remains
+`[pairs, DAG width, 2]`. Scalar term coefficients follow the same precision policy.
+Primitive, polynomial-field and planar consumers share this ABI. The qualified
+CPU/CUDA and installed consumer gates and matched performance matrix are recorded
+in NATIVE_PORT_PLAN.md. General 3D CUDA still trails Warp slightly; the retained
+solid full-stage gains are a separate scope. Public execution defaults and
+numerical budgets are unchanged.

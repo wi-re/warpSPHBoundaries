@@ -28,7 +28,8 @@ Native device angular-panel count/scan/fill preparation, controlled fields and a
 Compact polygon edge stages and persistent exact-segment classification now pass CPU/CUDA and separate installed no-Warp gates across all supported bundles.
 Public persistent search workspaces and independent pruned 3D solid bundles now pass CPU/CUDA and installed no-Warp gates.
 Matched general analytic/cubic-field FP64 CPU/CUDA and paired-FP32 CUDA baselines are qualified; broader CUDA performance still needs repair.
-Continue CUDA inlining/register-pressure and FP64 cache optimization; known raw-FP32 table/analytic accuracy gaps remain explicit; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Scalar FP64 cache/plan storage and its full CPU/CUDA performance/install matrix are qualified.
+Continue measured general CUDA optimization and local solid backwards; known raw-FP32 table/analytic accuracy gaps remain explicit; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

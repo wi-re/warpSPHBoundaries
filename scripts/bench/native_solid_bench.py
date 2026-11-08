@@ -49,14 +49,21 @@ def gpu_state():
     return rows
 
 
-def acquire_gpu():
+def acquire_gpu(wait_seconds=0.):
     path=Path(os.environ.get('WARPSPH_GPU_COORDINATION_DIR','/tmp/warpsph-gpu-coordination'))/'gpu.lock';path.parent.mkdir(parents=True,exist_ok=True)
-    handle=path.open('a');fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    if not np.isfinite(wait_seconds) or wait_seconds<0:raise ValueError('Nonnegative finite lock wait required')
+    handle=path.open('a');deadline=time.monotonic()+wait_seconds
+    while True:
+        try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+        except BlockingIOError:
+            remaining=deadline-time.monotonic()
+            if remaining<=0:handle.close();raise
+            time.sleep(min(.25,remaining))
     rows=gpu_state()
     for row in rows:
         if row['pid']==os.getpid() or row['state'] in ('T','t','Z'):continue
         if row['paused_receipt'] is not None:continue
-        raise RuntimeError('GPU window unavailable: another live compute worker '+str(row))
+        handle.close();raise RuntimeError('GPU window unavailable: another live compute worker '+str(row))
     return handle,rows
 
 

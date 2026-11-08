@@ -58,7 +58,7 @@ def general_build(precision):
     if 'wp::' in arithmetic+element:raise RuntimeError('Unexpected Warp ABI in analytic source')
     common='#include "general_support.h"\nnamespace boundary_general {\n'
     common+=f'using Base={base};using Vec3=Vector3<Base>;using Pair=Vector2<Base>;\n'+arithmetic
-    fields=[('f','int32_t',2),('dep','int32_t',2),('fr','Base',1),('b','int32_t',2),('br','Base',1),('v','int32_t',2),('vr','Base',1),('offsets','int32_t',1),('term_kind','int32_t',1),('term_index','int32_t',1),('term_value','Pair',1)]
+    fields=[('f','int32_t',2),('dep','int32_t',2),('fr','Base',1),('b','int32_t',2),('br','Base',1),('v','int32_t',2),('vr','Base',1),('offsets','int32_t',1),('term_kind','int32_t',1),('term_index','int32_t',1),('term_value','Base' if precision=='float64' else 'Pair',1)]
     common+='struct Plan{'+''.join(f'Array<{t},{rank}> {name};' for name,t,rank in fields)+'int dimension,surface,compact;};\n'
     common+='B_GENERAL_HD inline void element(Vec3 query,Base h,Array<Vec3,2> facets,int first,int last,Plan plan,Array<Pair,2> work,int64_t row){\n'+element+'}\n'
     common+="""struct Args {
@@ -100,8 +100,12 @@ def general_build(precision):
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
     support=Path(__file__).parent/'csrc'/'general_support.h'
     flags=list(host_flags());cuda_flags=['-O2','--fmad=false','--diag-error=20011,20014']
+    if precision=='float64':
+        # Raw FP64 has no low word. Keep exactly its arithmetic while removing
+        # redundant zero-word traffic from plan coefficients and every cache row.
+        common=common.replace('Array<Pair,2>','Array<Base,2>').replace('.pair()', '.value()').replace('=Pair(0);','=Base(0);')
     common=common.replace('#include \"general_support.h\"',support.read_text())
-    identity=hashlib.sha256((common+str(cuda)+repr((flags,cuda_flags))+'isolated-abi-v1').encode()).hexdigest()[:16]
+    identity=hashlib.sha256((common+str(cuda)+repr((flags,cuda_flags))+('scalar64-abi-v2' if precision=='float64' else 'isolated-abi-v1')).encode()).hexdigest()[:16]
     name='warpsph_boundaries_general_'+identity
     from torch.utils.cpp_extension import load,get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'general_sources'/identity;root.mkdir(parents=True,exist_ok=True)
@@ -161,6 +165,9 @@ static void field_launch(at::TensorList t,at::IntArrayRef dims,bool integrate){
     wrapper=wrapper.replace('TORCH_LIBRARY(NAME,m)',field_wrapper+'\nTORCH_LIBRARY(NAME,m)').replace(' -> ()",launch);',' -> ()",launch);m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);')
     wrapper=wrapper.replace('TORCH_LIBRARY(NAME,m)',PLANAR_WRAPPER+'\nTORCH_LIBRARY(NAME,m)')
     wrapper=wrapper.replace('m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);','m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);m.def("planar_launch(Tensor[] tensors, int[] dimensions, Tensor[] geometry) -> ()",planar_launch);')
+    if precision=='float64':
+        maker=maker.replace('view<Pair,2>(t[5])','view<Base,2>(t[5])')
+        wrapper=wrapper.replace('view<Pair,2>(t[5])','view<Base,2>(t[5])').replace('t[5].dim()==3','t[5].dim()==2').replace('&&t[5].size(2)==2','').replace('t[21].dim()==2&&t[21].size(1)==2','t[21].dim()==1')
     wrapper=wrapper.replace('DTYPE',dtype).replace('TORCH_LIBRARY(NAME,','TORCH_LIBRARY('+name+',')
     gpu="""#include <ATen/ATen.h>
 #include <ATen/cuda/CUDAContext.h>

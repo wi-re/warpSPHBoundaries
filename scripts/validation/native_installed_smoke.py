@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -236,6 +236,20 @@ def persistent_suite():
                     if bundle!='density':assert stage.contract(torch.ones(2,device=dev,dtype=dtype)).isfinite().all()
                     cases.append(f'pruned_solid/{bundle}/{precision}')
 
+def general_suite():
+    for dimension in (2,3):
+        simplex=np.vstack((np.zeros(dimension),2*np.eye(dimension)));geometry=Geometry([simplex],dimension)
+        for precision in ('float64','float32_compensated'):
+            tol=1e-10 if precision=='float64' else 1e-5;options=dict(device=dev,precision=precision);q=np.array([[.2]*dimension,[3.]*dimension]);ev=Evaluator(geometry,baseline(dimension),search='device',**options);b=ev.prepare(q,1.);b.launch();expected=b.numpy();assert np.isfinite(expected).all() and expected[0,0]>0;np.testing.assert_array_equal(expected[1],0.)
+            f=FieldEvaluator(PolynomialField.basis(geometry,3),search='device',**options);fb=f.prepare(q,1.);fb.launch();field=fb.numpy();np.testing.assert_allclose(field.sum(axis=1),expected[:,0],rtol=tol,atol=tol);np.testing.assert_allclose(f.evaluate_streamed(q,1.,chunk_size=1),field,rtol=tol,atol=tol)
+            material=AffineResistanceMaterial(geometry,[[np.eye(dimension)]],np.zeros((1,dimension+1,dimension))).prepare([q[0]],1.,**options);dtype=material.batch.evaluator.dtype;u=torch.ones((1,dimension),device=dev,dtype=dtype);mass=torch.ones(1,device=dev,dtype=dtype);gradient=torch.zeros((1,dimension,dimension),device=dev,dtype=dtype);material.apply_device(u,mass,gradient);force=material.force.clone();power=material.power.clone();assert force.isfinite().all() and power.sum()>0;torch.testing.assert_close(material.force.sum(0)+material.reaction.sum((0,1)),torch.zeros(dimension,device=dev,dtype=dtype),atol=tol,rtol=tol)
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):b.launch();fb.launch();material.apply_device(u,mass,gradient)
+                b.work.fill_(123.);fb.work.fill_(123.);u.fill_(2.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected);np.testing.assert_array_equal(fb.numpy(),field);torch.testing.assert_close(material.force,2*force,atol=tol,rtol=tol);torch.testing.assert_close(material.power,4*power,atol=tol,rtol=tol)
+            cases.append(f'general_primitive_cubic_field_affine/{dimension}/{precision}')
+
+if args.suite in ('all','general'):general_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()

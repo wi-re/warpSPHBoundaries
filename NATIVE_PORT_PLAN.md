@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Solid CUDA formulation retained; broader DAG/field baseline qualified, general CUDA optimization pending | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation retained; scalar FP64 cache retained with CPU/CUDA matrix; paired/general 3D CUDA optimization continues | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -799,3 +799,46 @@ this benchmark deliberately loads both backends. Known rawFP32 accuracy gaps,
 full Scene/Core/frontend integration and meshless/solve AD remain separate. Local
 solid VJPs are prepared on the retained fast solid foundation; relevant broader
 backwards follow the retained general primal optimization.
+
+## Retained scalar FP64 integral cache — 8 November 2026
+
+FP64 analytic plans and cached integrals now store one double per value instead
+of a double/zero pair. The generated profile/field/planar consumers read scalar
+values directly. This halves integral-cache and plan-coefficient storage and
+removes redundant additions of zero, preserving the arithmetic formulas, precision,
+FMA policies, accumulation order, numerical settings, defaults and tolerances.
+Paired-FP32 generated CPU/CUDA sources remain byte-identical to the baseline.
+
+Fresh-cache correctness: CPU **96 passed / 24 CUDA-only skips**; CUDA **120 passed**,
+including independent moments/degree-nine fields, planar/material consumers, streams,
+actual graph replay and generated descriptor probes spanning more than 4 GiB.
+The wide-offset regression is retained after a rejected experimental metadata
+narrowing candidate exposed an offset truncation; production descriptor widths
+were restored. Both the ordinary-inlining and checked-CUDA-index trials were
+rejected on measured performance. Their evidence remains separate and immutable.
+
+An opt-in `--lock-wait-seconds` bounds benchmark lock waiting; its default remains
+immediate rejection. Busy/timeout, free acquisition, invalid-wait and live-worker
+rejection/cleanup checks pass. The unchanged quiet-worker gate still runs after
+acquisition.
+
+All **16 matched FP64 CPU/CUDA cases** pass unchanged parity budgets and seven
+alternating sustained samples under the shared ACSPH quiet-window/paused-context
+protocol. Warp/native ratios: CPU analytic 1.106–1.418x, cubic fields
+1.701–1.879x; CUDA 2D analytic 1.948–2.026x, cubic fields
+2.250–2.349x; CUDA 3D analytic 0.918–0.933x, cubic fields
+0.984–0.988x. The 3D CUDA gap is smaller but not eliminated. No paired
+performance improvement is claimed by this FP64 change. First timing attempts
+found the ACSPH lock busy and accepted no samples; the guarded retry passed.
+
+Installed standalone CPU/CUDA each pass 4 general,
+8 planar and 2 analytic-rectangle
+focused groups from isolated wheels, with absent Warp/Core packages/metadata,
+normal offline resolver/pip-check, fresh packaged extension caches and actual
+CUDA replay. This is separate evidence from source launch/import rejection.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-general-scalar64-20261108-r1`. Profiles show the raw general 3D kernel is compute-bound;
+paired 3D fields spend substantial time waiting for instruction fetch. Next
+measure selective outlining or repeated-power elimination without changing
+protected arithmetic, and implement local solid VJPs on the retained fast solid
+foundation. Raw-FP32 accuracy, full legacy Scene/Core/frontend freedom, and later
+meshless/solve AD remain explicit separate work; wrappers remain deferred.
