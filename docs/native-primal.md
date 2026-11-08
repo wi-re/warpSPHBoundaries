@@ -555,3 +555,9 @@ The matched harness accepts `--method conditioned_boundary` (2D) or
 The qualified2D4096-particle and3D16-particle matrices are distinct workloads;
 NATIVE_PORT_PLAN.md records memory/setup limits, timing scopes and remaining gaps.
 All timings reserve the shared ACSPH lock, even on CPU, and reject active workers.
+
+Tetrahedral CPU preparation retains its profile/tile/row sequence in three separate
+functions, with unchanged math, grains and256-node tiles. The matched eight-case
+CPU matrix improves normalized ratios about4–7%; remaining gaps to Warp remain
+explicit. CUDA generated code is unchanged. Qualification and separate installed
+CPU evidence are in NATIVE_PORT_PLAN.md.

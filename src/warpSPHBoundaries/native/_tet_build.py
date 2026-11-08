@@ -62,7 +62,7 @@ struct FieldArgs{Args base;Array<int32_t,2> terms;Array<Base,1> factors;Array<Ba
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
-    identity=hashlib.sha256((common+str(cuda)+repr((flags,gpu_flags))).encode()).hexdigest()[:16];name='warpsph_boundaries_tet_'+identity;ns='boundary_tet_'+identity;common=common.replace('boundary_general',ns)
+    identity=hashlib.sha256((common+str(cuda)+repr((flags,gpu_flags))+('cpu-split-prepare-v1' if not cuda else '')).encode()).hexdigest()[:16];name='warpsph_boundaries_tet_'+identity;ns='boundary_tet_'+identity;common=common.replace('boundary_general',ns)
     from torch.utils.cpp_extension import load,get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'tet_sources'/identity;root.mkdir(parents=True,exist_ok=True)
     maker='''template<class T,int Rank> static NS::Array<T,Rank> view(const at::Tensor& t){NS::Array<T,Rank> a;a.data=reinterpret_cast<T*>(t.data_ptr());for(int j=0;j<Rank;++j){a.shape[j]=t.size(j);a.stride[j]=t.stride(j)*t.element_size();}return a;}
@@ -85,7 +85,10 @@ static void check_plan(at::TensorList p,const at::Tensor& work){
  for(int k=0;k<20;++k){bool integer=INTEGER_PLAN;TORCH_CHECK(p[k].device()==work.device()&&p[k].is_contiguous()&&p[k].scalar_type()==(integer?at::kInt:DTYPE),"Invalid tetrahedral plan dtype/device/stride");}
  auto P=work.size(0),R=p[0].size(0);TORCH_CHECK(p[0].dim()==2&&p[0].size(1)==10&&work.size(1)==R&&p[7].dim()==2&&p[7].size(1)==3&&p[7].size(0)==p[9].numel()&&p[10].numel()==P+1&&p[11].numel()==p[9].numel()&&p[12].numel()==P+1&&p[13].numel()==p[8].numel()&&p[14].dim()==2&&p[14].size(0)==P&&p[14].size(1)==3&&p[15].numel()==P&&p[16].dim()==2&&p[16].size(0)==p[8].numel()&&p[16].size(1)==p[4].numel()&&p[17].dim()==2&&p[17].size(1)==R&&p[18].numel()==P+1&&p[19].numel()==p[17].size(0),"Invalid tetrahedral prepared shapes");
 }
-static void prepare_cpu(at::TensorList p,at::Tensor work){auto op=NS::Prepare{plan(p,0),view<NS::Base,2>(work)};auto profiles=p[16].numel(),tiles=p[17].numel(),rows=work.numel();at::parallel_for(0,profiles,64,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.profiles(i);});at::parallel_for(0,tiles,1,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.tiles(i);});at::parallel_for(0,rows,32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.rows(i);});}
+static __attribute__((noinline)) void profiles_cpu(const NS::Prepare& op,int64_t count){at::parallel_for(0,count,64,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.profiles(i);});}
+static __attribute__((noinline)) void tiles_cpu(const NS::Prepare& op,int64_t count){at::parallel_for(0,count,1,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.tiles(i);});}
+static __attribute__((noinline)) void rows_cpu(const NS::Prepare& op,int64_t count){at::parallel_for(0,count,32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.rows(i);});}
+static void prepare_cpu(at::TensorList p,at::Tensor work){auto op=NS::Prepare{plan(p,0),view<NS::Base,2>(work)};profiles_cpu(op,p[16].numel());tiles_cpu(op,p[17].numel());rows_cpu(op,work.numel());}
 static void prepare(at::TensorList p,at::Tensor work){check_plan(p,work);if(work.is_cuda()){
 #ifdef WITH_CUDA
  NAME_prepare(p,work);

@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral repair pending | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs and analytic field coefficient transposes qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -1037,3 +1037,35 @@ launch/import/installed no-Warp gates remain separate; this comparison loads bot
 backends. No numerical tolerances/defaults, precision policies or unrelated code
 changed. Known raw-FP32/table and full legacy Scene/Core/frontend gaps remain;
 meshless/solve AD and wrappers stay deferred.
+
+## Retained tetrahedral CPU preparation split — 8 November 2026
+
+Native tetrahedral CPU preparation now executes its existing profile, tile and
+row phases in three explicit non-inlined functions. All arithmetic, iteration
+order,256-node tiles, original64/1/32 parallel grains, precision/FMA policies,
+64-bit descriptors/byte offsets, resource/convergence settings and defaults are
+unchanged. This isolates CPU compilation of the phases; it does not reuse stale
+profiles or change the integration work. CUDA generated headers/kernels remain
+byte-identical in both precisions; GPU dispatch is unchanged.
+
+Fresh-cache CPU **37 passed /14 CUDA-only skips** across existing host/device-rule
+primal suites, including independent1e-14/1e-5 moment and1e-12/1e-5 field budgets,
+mutable fields/materials, bound-query NaNs, resource failures and source launch/
+import rejection. All8matched C2/C4 ordinary FP32/FP64 lean/cubic-field CPU cases
+pass unchanged parity and quiet-window/paused-context checks. Their Warp/native
+ratios improve relative to the prior matched baseline by **1.040–1.073x**.
+Remaining CPU tetrahedral gaps are explicit; this is not a CPU speedup over Warp
+claim. The16-particle/12-cell bounded target and every timing scope are unchanged.
+Two exploratory accepted cases are included with the six additional cases.
+
+Installed CPU execution passes6tetrahedral and6device-panel groups from an
+isolated wheel, normal offline resolver/pip-check and a fresh extension cache,
+without Warp/Core packages/metadata or import blockers. CUDA is preserved by
+source identity, with its earlier independent/runtime/installed receipts; no new
+CUDA timing or new GPU qualification is claimed for this CPU-only change.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-tet-cpu-split-20261108-r1`.
+Next port remaining ordinary conditioned/tetrahedral coefficient transposes using
+their qualified caches, retaining selected-dtype corrections and bound-query NaNs.
+Other existing native/VJP contracts and unrelated code remain unchanged. Known
+raw-FP32/table and legacy Scene/Core/frontend gaps remain; meshless/solve AD and
+wrappers stay deferred.
