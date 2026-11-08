@@ -13,7 +13,7 @@ class BoxTables(TensorTables):
         super().__init__(coeffs, breaks, N, device)
         self.ready = None
         if self.breaks.is_cuda:
-            self.ready = torch.cuda.Event()
+            self.ready = torch.cuda.Event(external=True)
             self.ready.record(torch.cuda.current_stream(self.breaks.device))
 
     def block(self, positions, supports, lo, hi):
@@ -33,7 +33,7 @@ class BoxTables(TensorTables):
             stream.wait_event(self.ready)
             for value in (self.breaks, *self.coef.values()):
                 value.record_stream(stream)
-        return build().box_channels(x, h, bounds, self.coef['Phi'].contiguous(), self.coef['Phi1'].contiguous(), self.breaks, self.N)
+        return build('box').box_channels(x, h, bounds, self.coef['Phi'].contiguous(), self.coef['Phi1'].contiguous(), self.breaks, self.N)
 
 @lru_cache(maxsize=64)
 def _tables(kernel, device, degree, breaks, precision, stable):

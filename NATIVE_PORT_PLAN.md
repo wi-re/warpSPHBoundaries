@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moment subset qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Matched solid baseline collected; optimization next | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -92,3 +92,38 @@ sessions use exclusive `flock /tmp/warpsph-gpu-coordination/gpu.lock`; its curre
 owner notes are in `ACSPH.md` there. Preserve paused PID979363. Performance runs
 must reject live peers and record activity before/after; correctness and timing
 are separate windows. The ACSPH r3 queue has finished and released its window.
+
+## Current retained-formulation candidate — 8 November 2026
+
+A1/A2 receipts are outside the checkout. Conservative cube-node pruning was
+rejected for performance; the original exact BVH node/leaf test was restored.
+CPU JIT now uses available explicit FMA hardware and forced protected-arithmetic
+inlining. Generic families keep contraction disabled. Solid compilation matches
+the reference solid module's `fuse_fp=True` policy; independent budgets remain
+unchanged.
+
+A3 adds a bounded-mesh, nonperiodic CUDA tiled broadphase. Outward-rounded FP32
+boxes only reject impossible candidates; final acceptance is the original FP64
+normalized ball/AABB predicate. Ballot/prefix fill emits ascending element IDs
+without a global sort. Periodic or larger meshes retain BVH traversal. CPU uses
+the BVH. ULP/cancellation-shell tests check candidate preservation. The default
+matched C2 GPU targets show substantial whole-stage gains, while CPU remains
+4–16% slower than Warp; no universal CPU speedup is claimed. Final sustained
+C2/C4 measurements passed the shared GPU protocol. The eight CUDA whole-stage
+speedups are 3.33–3.72x in 2D and 2.65–6.81x in 3D. Inputs, pair order, numerical
+budgets and cached/full-stage scopes match the existing benchmark targets.
+
+Final qualification: CPU 72 passed / 9 CUDA-only skips, CUDA 81 passed; the
+separate global-FP32 edge/second/table-policy runs passed 36 / 1 skip on CPU and
+37 on CUDA. Evidence, including all 16 retained timings, sources and libraries:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-perf-a3-20261108`.
+
+Actual native solid CUDA graphs now pass moved-position/coefficient replay,
+overflow-zeroing and recovery in 2D/3D FP32/64. Static uploads use explicit
+external readiness events; internal cross-stream events had invalidated capture.
+This qualifies standalone solid-stage graphs, not full legacy Scene graphs.
+
+Next primal feature work: native fixed Scene topology and conditioned triangle /
+contact paths, followed by broader standalone FluxBridge primitive/field routes.
+Local backward/transpose work follows the relevant retained fast primal. Complete
+Scene import freedom and no-Warp installation remain separate pending gates.

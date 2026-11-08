@@ -1,29 +1,32 @@
-"""Lazy, standalone Torch extension loader; no Warp or core runtime imports."""
+"""Lazy per-family Torch extensions; no Warp or Core runtime dependency."""
+from functools import lru_cache
+import hashlib
 import os
 from pathlib import Path
 from threading import Lock
+from ._compiler import host_flags
 
-_lock = Lock()
-_loaded = False
+_lock=Lock()
+_selected=None
+_FAMILIES={'edge':'edge','box':'box','wall':'wall','search':'search','stage':'solid_step'}
 
-
-def build():
-    global _loaded
+@lru_cache(maxsize=None)
+def build(family='edge'):
+    global _selected
     import torch
+    if family not in _FAMILIES:raise ValueError('Unknown native boundary family')
     with _lock:
-        if not _loaded:
-            from torch.utils.cpp_extension import load
-            selected = os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD', 'auto')
-            if selected not in ('auto', 'cpu', 'cuda'):
-                raise ValueError('WARPSPHBOUNDARIES_NATIVE_BUILD must be auto, cpu or cuda')
-            cuda = torch.cuda.is_available() if selected == 'auto' else selected == 'cuda'
-            source = Path(__file__).parent / 'csrc'
-            files = [str(source / name) for name in ('edge.cpp', 'box.cpp', 'wall.cpp', 'search.cpp', 'solid_step.cpp')]
-            if cuda:
-                files.extend(str(source / name) for name in ('edge.cu', 'box.cu', 'wall.cu', 'search.cu', 'solid_step.cu'))
-            load(name='warpsph_boundaries_native_' + ('cuda' if cuda else 'cpu'),
-                 sources=files, extra_cflags=['-O2', '-ffp-contract=off'] + (['-DWITH_CUDA'] if cuda else []),
-                 extra_cuda_cflags=['-O2', '--fmad=false'], with_cuda=cuda,
-                 is_python_module=False)
-            _loaded = True
+        from torch.utils.cpp_extension import load
+        requested=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
+        if requested not in ('auto','cpu','cuda'):raise ValueError('WARPSPHBOUNDARIES_NATIVE_BUILD must be auto, cpu or cuda')
+        cuda=torch.cuda.is_available() if requested=='auto' else requested=='cuda'
+        if _selected is not None and _selected!=cuda:raise RuntimeError('Native build mode is locked; use a fresh interpreter')
+        _selected=cuda
+        source=Path(__file__).parent/'csrc';stem=_FAMILIES[family]
+        files=[str(source/(stem+'.cpp'))]+([str(source/(stem+'.cu'))] if cuda else [])
+        flags=list(host_flags())+(['-DWITH_CUDA'] if cuda else [])
+        identity=hashlib.sha256(repr(flags).encode()).hexdigest()[:8]
+        load(name='warpsph_boundaries_'+family+'_'+('cuda_' if cuda else 'cpu_')+identity,
+             sources=files,extra_cflags=flags,extra_cuda_cflags=['-O2','--fmad=false','--diag-error=20011,20014'],
+             with_cuda=cuda,is_python_module=False)
     return torch.ops.warpsph_boundaries_native

@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Lock
 import torch
 from ..fluxbridge.solid_plan import solid_source
+from ._compiler import host_flags
 
 _lock=Lock()
 
@@ -17,6 +18,7 @@ def solid_build(dimension,kernel,precision,bundle,conditioning):
     source=source.replace('#define LD(...) (*wp::address(__VA_ARGS__))', '#define LD(...) native_at(__VA_ARGS__)')
     # NVCC does not inherit execution qualifiers for a local class's members.
     source=source.replace('\n FB_PAIR_INLINE ', '\n B_SOLID_HD FB_PAIR_INLINE ')
+    source=source.replace('#define FB_PAIR_INLINE inline', '#define FB_PAIR_INLINE inline __attribute__((always_inline))')
     if 'wp::' in source:raise RuntimeError('Unexpected Warp ABI in solid source')
     base='float' if precision=='float32' else 'double'
     common='#include "solid_support.h"\nnamespace boundary_solid {\n'
@@ -36,7 +38,11 @@ B_SOLID_HD inline void indexed(int64_t i,const double* x,const double* h,const i
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
     support=Path(__file__).parent/'csrc'/'solid_support.h'
-    key=hashlib.sha256((common+support.read_text()+str(cuda)).encode()).hexdigest()[:16]
+    # Match the reference solid factory's fuse_fp=True policy. Generic edge,
+    # lookup and search families retain strict unfused arithmetic.
+    cpu_flags=tuple('-ffp-contract=fast' if x=='-ffp-contract=off' else x for x in host_flags())
+    cuda_flags=['-O2','--fmad=true','--diag-error=20011,20014']
+    key=hashlib.sha256((common+support.read_text()+str(cuda)+repr((cpu_flags,cuda_flags))).encode()).hexdigest()[:16]
     name='warpsph_boundaries_solid_'+key
     from torch.utils.cpp_extension import load, get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'solid_sources'/key
@@ -99,5 +105,5 @@ void launch_workspace_cuda(at::TensorList t,at::Tensor& out){{const c10::cuda::C
     with _lock:
         for path,text in ((head,common),(cpu,wrapper),(gpu,cu)):
             if not path.exists() or path.read_text()!=text:path.write_text(text)
-        load(name=name,sources=[str(cpu)]+([str(gpu)] if cuda else []),extra_include_paths=[str(support.parent)],extra_cflags=['-O2','-ffp-contract=off']+(['-DWITH_CUDA'] if cuda else []),extra_cuda_cflags=['-O2','--fmad=false','--diag-error=20011,20014'],with_cuda=cuda,is_python_module=False)
+        load(name=name,sources=[str(cpu)]+([str(gpu)] if cuda else []),extra_include_paths=[str(support.parent)],extra_cflags=list(cpu_flags)+(['-DWITH_CUDA'] if cuda else []),extra_cuda_cflags=cuda_flags,with_cuda=cuda,is_python_module=False)
     return getattr(torch.ops,name)

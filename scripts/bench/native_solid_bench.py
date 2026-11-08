@@ -20,8 +20,13 @@ from warpSPHBoundaries.native import SolidEvaluator as NativeSolid
 
 
 def paused_receipt(pid):
-    if pid!=979363:return None
-    path=Path('/home/lu26029/.codex/worktrees/acsph-newmark/warpSPH/.tmp/acsph-newmark/matched-trajectory-eps55-2026-11-06/fp64-2s')
+    registry=Path(os.environ.get('WARPSPH_GPU_COORDINATION_DIR','/tmp/warpsph-gpu-coordination'))/'paused-contexts.json'
+    try:
+        candidates=json.loads(registry.read_text()).get('contexts',[])
+        entry=next((r for r in candidates if r.get('pid')==pid),None)
+        if entry is None:return None
+        path=Path(entry['directory'])
+    except (OSError,ValueError,KeyError,TypeError):return None
     try:
         run=json.loads((path/'daemon-run.json').read_text())
         state=json.loads((path/'daemon-status.json').read_text())
@@ -45,17 +50,32 @@ def gpu_state():
 
 
 def acquire_gpu():
-    path=Path('/tmp/warpsph-gpu-coordination/gpu.lock');path.parent.mkdir(parents=True,exist_ok=True)
+    path=Path(os.environ.get('WARPSPH_GPU_COORDINATION_DIR','/tmp/warpsph-gpu-coordination'))/'gpu.lock';path.parent.mkdir(parents=True,exist_ok=True)
     handle=path.open('a');fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    rows=gpu_state();coord=path.with_name('ACSPH.md').read_text() if path.with_name('ACSPH.md').exists() else ''
+    rows=gpu_state()
     for row in rows:
         if row['pid']==os.getpid() or row['state'] in ('T','t','Z'):continue
-        if row['paused_receipt'] is not None and 'paused FP64 PID979363' in coord:continue
+        if row['paused_receipt'] is not None:continue
         raise RuntimeError('GPU window unavailable: another live compute worker '+str(row))
     return handle,rows
 
 
-def timing_pair(warp_call,native_call,sync,repeats,iterations):
+def timing_pair(warp_call,native_call,sync,repeats,iterations,min_sample_ms=50.):
+    # Choose one common iteration count so both backends get sustained samples
+    # without changing the workload or counting setup/compilation.
+    pilots=[]
+    for call in (warp_call,native_call):
+        sync();start=time.perf_counter();call();sync();pilots.append(time.perf_counter()-start)
+    iterations=max(iterations,int(np.ceil(min_sample_ms/1000/max(min(pilots),1e-6))))
+    faster=(warp_call,native_call)[int(np.argmin(pilots))]
+    # Amortize synchronization overhead in a real batch before choosing the
+    # final common count. One-call pilots overestimate tiny kernel costs.
+    for _ in range(2):
+        sync();start=time.perf_counter()
+        for _ in range(iterations):faster()
+        sync();elapsed=time.perf_counter()-start
+        if elapsed>=.9*min_sample_ms/1000:break
+        iterations=max(iterations+1,int(np.ceil(iterations*(min_sample_ms/1000)/max(elapsed,1e-6))))
     values={'warp':[],'native':[]}
     for sample in range(repeats):
         order=[('warp',warp_call),('native',native_call)]
@@ -64,7 +84,9 @@ def timing_pair(warp_call,native_call,sync,repeats,iterations):
             sync();start=time.perf_counter()
             for _ in range(iterations):call()
             sync();values[name].append((time.perf_counter()-start)*1000/iterations)
-    result={name:dict(median_ms=float(np.median(v)),min_ms=min(v),samples_ms=v) for name,v in values.items()}
+    result={name:dict(median_ms=float(np.median(v)),min_ms=min(v),samples_ms=v,sample_duration_ms=[t*iterations for t in v]) for name,v in values.items()}
+    result['iterations_per_sample']=iterations
+    result['minimum_sample_ms']=min_sample_ms
     result['warp_over_native']=result['warp']['median_ms']/result['native']['median_ms']
     return result
 
@@ -104,7 +126,7 @@ def main():
     np.testing.assert_allclose(sn.contraction.cpu(),sw.contraction.numpy(),rtol=tol,atol=tol)
     np.testing.assert_array_equal(sn.adjacency.element[:count].cpu(),sw.adjacency.element.numpy()[:count])
     setup=time.perf_counter()-start
-    result=dict(device=args.device,dimension=d,precision=args.precision,kernel=args.kernel,bundle='lean',particles=len(q),elements=len(vertices),pairs=count,pair_capacity=capacity,setup_and_warmup_seconds=setup,torch_version=torch.__version__,warp_version=wp.__version__,native_workspace_bytes=sn.array_bytes,warp_workspace_bytes=sw.array_bytes,native_search_bytes=en.search.array_bytes,warp_search_array_bytes=ew.search.array_bytes,cpu_threads=torch.get_num_threads(),cpu_affinity=sorted(os.sched_getaffinity(0)),load_average=os.getloadavg(),gpu_processes_before=before,notes='Alternating synchronized wall-clock samples, same complete stage and cached contractions; compilation/uploads/sizing excluded; no fluid solve; paused context memory retained if present.')
+    result=dict(device=args.device,dimension=d,precision=args.precision,kernel=args.kernel,bundle='lean',particles=len(q),elements=len(vertices),pairs=count,pair_capacity=capacity,setup_and_warmup_seconds=setup,torch_version=torch.__version__,warp_version=wp.__version__,native_workspace_bytes=sn.array_bytes,warp_workspace_bytes=sw.array_bytes,native_search_bytes=en.search.array_bytes,native_search_route=('tiled_exact' if sn.adjacency.tiled else 'bvh_exact'),warp_search_array_bytes=ew.search.array_bytes,cpu_threads=torch.get_num_threads(),cpu_affinity=sorted(os.sched_getaffinity(0)),load_average=os.getloadavg(),gpu_processes_before=before,notes='Alternating synchronized wall-clock samples, same complete stage and cached contractions; compilation/uploads/sizing excluded; no fluid solve; paused context memory retained if present.')
     result['adjacency']=timing_pair(lambda:sw.adjacency.update(xw,hw),lambda:sn.adjacency.update(xn,hn),sync,args.repeats,1)
     result['full_update']=timing_pair(lambda:sw.update(xw,hw),lambda:sn.update(xn,hn),sync,args.repeats,1)
     result['cached_contraction']=timing_pair(lambda:sw.contract(cw,gw),lambda:sn.contract(cn,gn),sync,args.repeats,20)

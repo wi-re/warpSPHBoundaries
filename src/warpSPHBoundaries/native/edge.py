@@ -68,7 +68,7 @@ class EdgePlan:
         self.panels = stable[1] if stable else 0
         self.ready = None
         if self.device.type == 'cuda':
-            self.ready = torch.cuda.Event()
+            self.ready = torch.cuda.Event(external=True)
             self.ready.record(torch.cuda.current_stream(self.device))
 
 

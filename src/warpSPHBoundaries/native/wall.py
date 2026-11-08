@@ -35,11 +35,11 @@ def evaluate_wall(wall,outputs,a1=None):
         if need_ind:
             if not it['fixed_ind']:
                 ind=it['topo'].indicator(it['rep'],it['ba'].lpos,it['ba'].lsup).to(dtype).contiguous()
-        build().wall_contract(start,perm,c,cand,h,ind,it['R'][0],it['quad'],it['qstatus'],spec,av,it['bi'],N,pool,ind,ind,False)
+        build('wall').wall_contract(start,perm,c,cand,h,ind,it['R'][0],it['quad'],it['qstatus'],spec,av,it['bi'],N,pool,ind,ind,False)
         if any(o.kind=='m2' for o in outputs):
             wall._ensure_second(it)
             if it['topo'] is not None:
                 ind=it['topo'].indicator(it['rep'],it['ba'].lpos,it['ba'].lsup).to(dtype).contiguous()
-            build().wall_contract(start,perm,c,cand,h,ind,it['R'][0],it['quad'],it['qstatus'],spec,av,it['bi'],N,pool,it['second'][0],it['second'][1],True)
+            build('wall').wall_contract(start,perm,c,cand,h,ind,it['R'][0],it['quad'],it['qstatus'],spec,av,it['bi'],N,pool,it['second'][0],it['second'][1],True)
     shape={'lam':(),'lap':(),'g0':(2,),'m1':(2,),'a1g1':(2,),'cov':(2,2),'m2':(2,2)}
     return {o.name:pool[b:b+B*N*KINDS[o.kind][1]].to(torch.float64).reshape(B,N,*shape[o.kind]) for o,b in zip(outputs,base)}

@@ -32,21 +32,26 @@ class Search:
             return i
         if geometry.tree is not None:visit(geometry.tree)
         eb=np.pad(geometry.bounds,((0,0),(0,0),(0,3-self.dimension)))
-        if np.size(bounds)*8+np.size(meta)*8+np.size(leaves)*8+eb.nbytes>MAX_BYTES:raise ValueError('Native search exceeds 1 GiB budget')
+        if np.size(bounds)*8+np.size(meta)*8+np.size(leaves)*8+eb.nbytes+eb.size*4>MAX_BYTES:raise ValueError('Native search exceeds 1 GiB budget')
         self.bounds=torch.tensor(np.array(bounds).reshape(-1,2,3),device=self.device,dtype=torch.float64)
         self.meta=torch.tensor(meta,device=self.device,dtype=torch.int64).reshape(-1,4)
         self.leaves=torch.tensor(leaves,device=self.device,dtype=torch.int64)
         self.elements=torch.tensor(eb,device=self.device,dtype=torch.float64)
+        proxies=eb.clip(-1e38,1e38).astype(np.float32)
+        proxies[:,0]=np.nextafter(proxies[:,0],np.float32(-np.inf))
+        proxies[:,1]=np.nextafter(proxies[:,1],np.float32(np.inf))
+        self.proxies=torch.tensor(proxies,device=self.device,dtype=torch.float32)
+        self.tiled=self.device.type=='cuda' and 0<self.count<=4096
         self.ready=None
-        if self.device.type=='cuda':self.ready=torch.cuda.Event();self.ready.record(torch.cuda.current_stream(self.device))
+        if self.device.type=='cuda':self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(self.device))
 
     @property
-    def array_bytes(self):return sum(v.numel()*v.element_size() for v in (self.bounds,self.meta,self.leaves,self.elements))
+    def array_bytes(self):return sum(v.numel()*v.element_size() for v in (self.bounds,self.meta,self.leaves,self.elements,self.proxies))
 
     def wait(self):
         if self.ready is not None:
             s=torch.cuda.current_stream(self.device);s.wait_event(self.ready)
-            for value in (self.bounds,self.meta,self.leaves,self.elements):value.record_stream(s)
+            for value in (self.bounds,self.meta,self.leaves,self.elements,self.proxies):value.record_stream(s)
 
 
 class Adjacency:
@@ -62,6 +67,7 @@ class Adjacency:
         def integer(shape):return torch.zeros(shape,device=self.device,dtype=torch.int64)
         self.positions=real((n,3));self.supports=real(n);self.periods=torch.tensor(self.periodic+(0.,)*(3-d),device=self.device,dtype=torch.float64)
         self.counts=integer(n);self.offsets=integer(n+1);self.keys=integer(k);self.query=integer(k);self.element=integer(k);self.shift=real((k,3))
+        self.tiled=search.tiled and not any(self.periodic)
         self.status=torch.zeros(1,device=self.device,dtype=torch.int32);self._built=False
 
     @property
@@ -73,10 +79,10 @@ class Adjacency:
         if s.geometry.revision!=s.revision:raise ValueError('Stale search geometry; rebuild evaluator')
         self.positions.zero_();self.positions[:,:s.dimension].copy_(positions);self.supports.copy_(supports)
         self.status.zero_();s.wait()
-        op=build()
-        op.search_count(self.positions,self.supports,s.bounds,s.meta,s.leaves,s.elements,self.periods,self.counts,self.status)
+        op=build('search')
+        op.search_count(self.positions,self.supports,s.bounds,s.meta,s.leaves,s.elements,s.proxies,self.periods,self.counts,self.status,self.tiled)
         self.offsets[:1].zero_();torch.cumsum(self.counts,0,out=self.offsets[1:])
-        op.search_fill(self.positions,self.supports,s.bounds,s.meta,s.leaves,s.elements,self.periods,self.offsets,self.keys,self.query,self.element,self.shift,self.status)
+        op.search_fill(self.positions,self.supports,s.bounds,s.meta,s.leaves,s.elements,s.proxies,self.periods,self.offsets,self.keys,self.query,self.element,self.shift,self.status,self.tiled)
         self._built=True
         return self
 

@@ -9,7 +9,7 @@ B_HD inline void search_error(int32_t* p,int code){
 #endif
 }
 struct SearchArgs {
- const double *x,*h,*bounds,*elements,*periods;const int64_t *meta,*leaves,*offsets;int64_t *counts,*keys,*query,*owner;double* shifts;int32_t* status;int64_t rows,nodes,capacity;
+ const double *x,*h,*bounds,*elements,*periods;const int64_t *meta,*leaves,*offsets;int64_t *counts,*keys,*query,*owner;double* shifts;int32_t* status;int64_t rows,nodes,capacity;const float* proxies=nullptr;int64_t element_count=0;
  B_HD bool intersects(const double* b,const double* world,double radius)const{double squared=0.;for(int a=0;a<3;++a){double d=maximum(0.,maximum(b[a]-world[a],world[a]-b[3+a]))/radius;squared+=d*d;}return squared<=1.+1.4210854715202004e-14;}
  B_HD int64_t traverse(int64_t qi,bool write)const{
   const double* q=x+3*qi;double radius=h[qi];

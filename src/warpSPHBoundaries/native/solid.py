@@ -35,7 +35,7 @@ class SolidEvaluator:
         self.search=None
         self.ready=None
         if self.device.type=='cuda':
-            self.ready=torch.cuda.Event();self.ready.record(torch.cuda.current_stream(self.device))
+            self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(self.device))
 
     def pair_channels(self,positions,supports,indices):
         for value in (positions,supports,indices):

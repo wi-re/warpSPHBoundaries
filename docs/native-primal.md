@@ -44,7 +44,9 @@ Static geometry is prepared once and rounded consistently with the selected
 precision. Geometry changes require a new evaluator. The native BVH selects
 complete simplices conservatively; every selected face contributes. Overlapping
 solids sum rather than form a union. Native CSR is ordered by element then
-periodic image. Positive finite supports are mandatory; zero period means a
+periodic image. Bounded nonperiodic CUDA meshes use an outward-FP32 tiled
+broadphase followed by the unchanged exact FP64 acceptance test; larger or
+periodic meshes and CPU retain the BVH. Positive finite supports are mandatory; zero period means a
 nonperiodic axis, and at most 4096 images are accepted per query.
 
 A workspace owns one mutable snapshot. Rebuild after query/support changes or
@@ -56,8 +58,10 @@ concurrent snapshots/streams. Memory budgets match the 1 GiB standalone limit.
 AD inputs are rejected until native backwards are implemented.
 
 Direct eager batches reject capture because validation synchronizes. Persistent
-workspace orchestration has no readback or per-step capacity allocation, but
-its CUDA capture/replay is a separate qualification gate.
+workspace orchestration has no readback or per-step capacity allocation. Actual
+CUDA graph replay is qualified for moved inputs, overflow and recovery in
+2D/3D FP32/64. Keep the evaluator/workspace alive while replaying its graph.
+This standalone gate does not qualify complete legacy Scene graphs.
 
 ## Legacy provider subset
 
@@ -111,3 +115,11 @@ The documented paused FP64 context may remain resident; its memory footprint
 and unchanged CPU activity are recorded. Compilation and CUDA correctness are
 not throughput evidence. No fluid-solver speedup is implied by these stage
 microbenchmarks. Native local backward passes follow retained fast primals.
+
+The benchmark uses common iteration counts, calibrated in actual batches to
+amortize synchronization overhead, and records actual sample durations. Paused
+contexts are described in `paused-contexts.json` in the coordination directory
+(default `/tmp/warpsph-gpu-coordination`, overridable with
+`WARPSPH_GPU_COORDINATION_DIR`). A context is accepted only with matching live
+daemon IDs, a fresh paused heartbeat and unchanged simulation progress. CPU
+heartbeat ticks alone do not establish GPU simulation activity.

@@ -28,7 +28,7 @@ class SolidStep:
             for v in (e.data,e.low,e.edges):v.record_stream(s)
         op=solid_build(e.dimension,e.kernel,e.precision,e.bundle,e.conditioning)
         op.evaluate_workspace([a.positions,a.supports,a.query,a.element,a.shift,a.offsets,a.status,e.data,e.low,e.edges],self.pairs)
-        build().solid_assemble(self.pairs,a.offsets,a.status,self.aggregate)
+        build('stage').solid_assemble(self.pairs,a.offsets,a.status,self.aggregate)
         self._ready=True;return self
 
     def check(self):return self.adjacency.check()
@@ -41,5 +41,5 @@ class SolidStep:
         array(coefficients,e.dtype,(n,),self.device,'coefficients')
         if gradients is None:gradients=self._zero_gradient
         array(gradients,e.dtype,(n,e.dimension),self.device,'gradients')
-        build().solid_contract(self.aggregate,coefficients,gradients,self.status,self.contraction,e.bundle!='pressure')
+        build('stage').solid_contract(self.aggregate,coefficients,gradients,self.status,self.contraction,e.bundle!='pressure')
         return self.contraction
