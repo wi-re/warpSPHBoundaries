@@ -478,3 +478,16 @@ Next: matched relevant-family native/Warp primal performance on the qualified
 existing solid performance receipts; coordinate GPU timing windows with ACSPH and
 reject active simulations. Full Scene/Core import freedom/frontend integration,
 meshless/solve AD and deferred ACSPH/dynGPUSPH wrappers remain separate later work.
+
+## Matched general primal benchmark
+
+`python scripts/bench/native_flux_bench.py --device cuda:0 --dimension 3
+--family analytic --precision float64 --kernel w2 --output /tmp/result.json`
+uses the existing4096-particle/12-cell slab and immutable common CSR. `--family
+field` uses a cubic vector field; `--prepare-only` checks parity without timing.
+All timings reserve the shared GPU coordination lock and reject active workers.
+Actual samples, calibration, scopes and paused-context progress receipts are saved.
+The qualified baseline matrix and its limitations are in NATIVE_PORT_PLAN.md.
+FP64 CPU and2D CUDA favor native; broader3D/paired CUDA optimization is still
+pending. These frozen-batch measurements are distinct from solid full stages,
+installation without Warp and local derivative qualification.

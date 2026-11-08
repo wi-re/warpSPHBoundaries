@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation retained; broader DAG/field baseline qualified, general CUDA optimization pending | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -765,3 +765,37 @@ Next: matched relevant-family native/Warp primal performance on the qualified
 existing solid performance receipts; coordinate GPU timing windows with ACSPH and
 reject active simulations. Full Scene/Core import freedom/frontend integration,
 meshless/solve AD and deferred ACSPH/dynGPUSPH wrappers remain separate later work.
+
+## General analytic/cubic-field performance baseline — 8 November 2026
+
+`scripts/bench/native_flux_bench.py` matches the existing solid-suite slab:
+4096particles,12cells,seed810,supports[.2,.3], C2/C4,2D/3D. It times frozen common
+CSR integral/profile/field contraction plus query reduction, excluding setup,
+compilation/search/uploads/readback. Seven alternating sustained samples use the
+retained calibration protocol; actual durations/iterations are recorded. Cubic
+vector fields use deterministic seed813 coefficients. Main matrix: **16FP64
+CPU/CUDA cases plus8paired-FP32 CUDA cases**, all passing parity and shared quiet-
+window/paused-context guards. CPU timings also reserve the shared GPU lock.
+
+Observed Warp/native median ratios (greater than1 means native faster): FP64 CPU
+analytic1.10–1.42x, cubic fields1.68–1.84x; FP64 CUDA2D1.82–2.14x, CUDA3D0.805–0.864x.
+Paired-FP32 CUDA0.741–0.904x. Separate paired CPU analytic controls give2D0.967–0.968x
+and3DC2=1.038x. No paired CPU field or3DC4 timing qualification is claimed. The
+long3DC4 CPU paired case was deliberately interrupted to prioritize the relevant
+FP64/GPU matrix; its log is retained, with no accepted samples from it. Initial
+cubic-field harness construction used the wrong array form; corrected to the
+existing polynomial mapping constructor before any field samples were accepted.
+
+The source numerical formulation is unchanged. These are scoped performance
+baselines, not a claim that every native route is faster. The separately retained
+solid full-stage speedups remain valid. RawFP64 general scratch/term coefficients
+still carry redundant zero low words. CUDA resource inspection also finds211raw
+or236–237paired registers/thread in the general integrate/field kernels. Next
+isolate CUDA inlining/register pressure, then FP64 scalar cache storage, preserving
+all numerical contracts/defaults/tolerances and separately requalifying consumers.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-flux-baseline-20261108-r1`.
+Standalone import and installed execution without Warp retain separate receipts;
+this benchmark deliberately loads both backends. Known rawFP32 accuracy gaps,
+full Scene/Core/frontend integration and meshless/solve AD remain separate. Local
+solid VJPs are prepared on the retained fast solid foundation; relevant broader
+backwards follow the retained general primal optimization.
