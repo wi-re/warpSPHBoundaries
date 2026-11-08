@@ -173,6 +173,13 @@ The original storage, sliver/tiny-element and adjacency guards are unchanged.
 Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
 and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
 Existing bounded `evaluate_streamed` is supported. Geometry AD, fields/materials,
-quadrature methods and device-search preparation remain separate pending ports.
+quadrature methods remain separate pending ports.
 No-Warp/Core import/execution gates pass; no-Warp installation and matched general
 DAG performance are separate pending gates.
+
+`native.DeviceSearch` and `Evaluator(search='device')` perform native count/fill
+with FP64 geometry, preserve deterministic periodic ordering and return immutable
+frozen host CSR. Preparation explicitly reads back CSR and supports reversed
+NumPy snapshots; it preserves the original box-range/resource/error policies.
+Both integration precisions, streaming and no-Warp/Core imports/execution pass.
+This interface is distinct from the persistent no-readback solid stage.

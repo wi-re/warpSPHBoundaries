@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches qualified CPU/CUDA; fields/remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; fields/remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -265,3 +265,24 @@ Evidence:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-general-20261108-r1`.
 Next: native device-search preparation and general field primals, then remaining
 standalone families and matched performance before their local backwards.
+
+## Qualified frozen device-search preparation — 8 November 2026
+
+`native.DeviceSearch` reuses native exact-filter search and returns the established
+immutable host CSR snapshot. `native.Evaluator(search='device')` consumes it with
+FP64 search geometry regardless of selected integration precision. Count/fill run
+on the selected device; the explicit preparation readback remains distinct from
+the already qualified persistent solid-stage path. Periodic order, conservative
+FP64 support shells, fingerprints, reversed inputs, local box-range and 1 GiB
+resource policies are retained. No hidden search/precision fallback is used.
+
+Existing randomized/brute, tangency, translation, containment, cavity and surface
+gates pass: 7 CPU cases and 14 combined CPU/CUDA cases. Six further native tests
+pass on each device for both integration precisions, streaming, empty/error/
+resource policies and fresh imports/execution rejecting Warp/Core. A reversed
+NumPy-stride failure was repaired with a contiguous host snapshot; the streaming
+test uses its existing explicit return_metrics protocol.
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-device-search-20261108-r1`.
+Next: general field primals and remaining standalone families, then matched
+performance and local backwards on the relevant retained formulation.

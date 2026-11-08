@@ -9,8 +9,13 @@ from ._general_build import general_build
 class Evaluator(DomainPolicy):
     def __init__(self,geometry,requests,*,kernel='w2',precision='float64',device='cpu',compact=False,method='analytic',nodes=16,preparation='host',search='host'):
         if precision not in ('float64','float32_compensated'):raise NotImplementedError('Native analytic batches require float64 or qualified paired float32 arithmetic')
-        if method!='analytic' or preparation!='host' or search!='host':raise NotImplementedError('Native analytic batches currently support host-prepared analytic geometry/search')
+        if method!='analytic' or preparation!='host':raise NotImplementedError('Native analytic batches currently support host-prepared analytic geometry')
+        if search not in ('host','device'):raise ValueError('search must be host or device')
         self.geometry=geometry;self.device=torch.device(device);self.precision=precision;self.method=method;self.search=search;self.nodes=nodes;self.preparation=preparation
+        self.device_search=None
+        if search=='device':
+            from .device_search import DeviceSearch
+            self.device_search=DeviceSearch(geometry,device=self.device)
         self.dtype=torch.float64 if precision=='float64' else torch.float32
         self.coordinate_origin=geometry.facets[0,0].copy() if len(geometry.facets) else np.zeros(3)
         self.element_origins=np.array([np.pad(v[0],(0,3-geometry.dimension)) for v in geometry.elements]).reshape(-1,3)
@@ -41,7 +46,8 @@ class Evaluator(DomainPolicy):
             if isinstance(value,torch.Tensor) and (value.requires_grad or torch.autograd.forward_ad.unpack_dual(value).tangent is not None):
                 raise NotImplementedError('Native analytic geometry derivatives are not implemented')
         q,h=queries_and_supports(self.geometry,queries,supports);self._check_storage(q,h)
-        if neighbors is None:neighbors=adjacency(self.geometry,q,h,exhaustive=exhaustive,periods=periods)
+        if neighbors is None:
+            neighbors=self.device_search.prepare(q,h,periods=periods) if self.device_search is not None and not exhaustive else adjacency(self.geometry,q,h,exhaustive=exhaustive,periods=periods)
         neighbors.validate(self.geometry,q,h)
         if periods is not None and tuple(periods)!=neighbors.periodic:raise ValueError('adjacency periodicity does not match the request')
         self._check_domain(q,h,neighbors)

@@ -1,16 +1,19 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
-> **2026-11-08 native port:** current branch `codex/native-cpp-cuda` starts at
-> the saved standalone checkpoint `25f4207`. B0 native edge channels are
-> qualified on CPU/CUDA FP32/64. Solid primals are qualified on CPU/CUDA;
-> provider moment subset and persistent-stage CPU/CUDA gates passed. Continue primal coverage,
-> matched 2D/3D performance, then local backwards per the current port plan.
-> A3 solid CUDA performance/graph gates and the final sustained C2/C4 CPU/CUDA
-> matrix passed (CUDA 2.65–6.81x; CPU still 4–16% slower). Fixed surface Scene topology also passed CPU/CUDA and graph gates. Conditioned triangles and assembled fixed-surface CUDA graph replay also passed. Polygon cone/directional contact also passed. FP64 disk arrays passed CPU/CUDA, independent geometry and graph gates. Native FP32 disk/box tables explicitly reject pending accuracy repair. General analytic DAG primals passed CPU/CUDA and 2D/3D graph gates; continue device search and fields. Broader
-> standalone primals and no-Warp installation remain pending.
-> Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and
-> [native validation](docs/native-edge.md), not historical Part A NEXT entries.
-> Kernel launches, imports and installation without Warp remain separate gates.
+> **2026-11-08 native port:** branch `codex/native-cpp-cuda` starts at the saved
+> standalone checkpoint `25f4207`. Native edge, surface/fixed topology,
+> conditioned triangle, polygon contact and FP64 disk-array primals pass CPU/CUDA
+> gates. Solid batches/persistent stages, general analytic DAG batches and frozen
+> native device-search preparation are qualified, including 2D/3D CUDA replay.
+> The retained matched C2/C4 solid matrix shows CUDA 2.65–6.81x speedups; CPU is
+> still 4–16% slower. General-DAG performance is not yet qualified.
+> Native FP32 box/disk tables explicitly reject pending accuracy repair.
+> Continue general field primals and remaining standalone routes, then matched
+> performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
+> remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
+> phase table, not historical Part A NEXT entries. Kernel-launch rejection,
+> runtime import freedom and installation without Warp are separate gates;
+> native import/execution subsets pass, installed no-Warp execution is pending.
 
 > **2026-10-11:** Part A (the solver plan, the regression baselines, the phase list) is historical: `DeltaSPH2D` / `DFSPH2D` (`sim/`) were retired into warpSPH; their code, tests and the baselines it names are at the git tag `oracle-solvers-2026-10-11`. Part B (the edge-reduction theory) is current.
 
