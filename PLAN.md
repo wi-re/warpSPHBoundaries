@@ -11,8 +11,8 @@ CPU/CUDA gates; the retained CUDA solid formulation, C2/C4 matched performance m
 Fixed-capacity surface topology and its CUDA graph replay are also qualified.
 Conditioned triangles and assembled fixed-surface CUDA graph/copy updates are qualified.
 Polygon cone/directional contact and its CUDA replay are qualified.
-FP64 disk arrays are CPU-qualified; CUDA checks await the ACSPH window. FP32 disk/box table accuracy remains an explicit gap.
-Continue broader primal feature routes and queued CUDA qualification; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+FP64 disk arrays and their contact/graph paths are CPU/CUDA-qualified. FP32 disk/box table accuracy remains an explicit gap.
+Continue broader standalone primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

@@ -13,7 +13,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
@@ -213,3 +213,22 @@ CPU evidence and failed FP32 controls:
 Next: finish queued CUDA disk/contact checks when ACSPH releases its lock; continue
 broader standalone primals on CPU meanwhile. Full installation and backwards
 remain separate later gates.
+
+## Qualified CUDA disk-array increment — 8 November 2026
+
+FP64 disk slots, all seven packaged lookup profiles and complete provider/contact
+paths now pass CPU/CUDA. CUDA: 12 focused tests, including moved-state graph and
+copy updates; 6 existing independent disk acceptance tests pass with run-wide
+Warp-launch rejection and host-sync detection. The queued existing polygon
+cone/brute-force directional repeat also passed all 7 CUDA checks. CPU retains
+11 passes / 1 CUDA-only skip plus the prior 6 independent disk checks.
+
+Sensitive disk closed forms required the reference's separate arithmetic policies:
+strict host arithmetic and fused CUDA expressions. An unfused CUDA trial and a
+fused-host trial missed the new strict parity gate by about 4.1e-10; the retained
+policies pass its 2e-12 budget. No formula, tolerance, default or model changed.
+FP32 disk/box table accuracy gaps remain explicit and unsupported.
+Evidence, including negative controls and final source/library pins:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-disk-cuda-20261108-r1`.
+Next: broader standalone analytic/field primals; import/install and backwards
+remain separate gates.

@@ -24,9 +24,13 @@ def build(family='edge'):
         _selected=cuda
         source=Path(__file__).parent/'csrc';stem=_FAMILIES[family]
         files=[str(source/(stem+'.cpp'))]+([str(source/(stem+'.cu'))] if cuda else [])
+        # Match the qualified reference: strict host arithmetic, fused CUDA
+        # arithmetic for FusedWall's sensitive disk closed forms.
+        fused=family=='disk_contact'
         flags=list(host_flags())+(['-DWITH_CUDA'] if cuda else [])
-        identity=hashlib.sha256(repr(flags).encode()).hexdigest()[:8]
+        cuda_flags=['-O2','--fmad=true' if fused else '--fmad=false','--diag-error=20011,20014']
+        identity=hashlib.sha256((repr(flags)+('fused-cuda-v1' if fused and cuda else '')).encode()).hexdigest()[:8]
         load(name='warpsph_boundaries_'+family+'_'+('cuda_' if cuda else 'cpu_')+identity,
-             sources=files,extra_cflags=flags,extra_cuda_cflags=['-O2','--fmad=false','--diag-error=20011,20014'],
+             sources=files,extra_cflags=flags,extra_cuda_cflags=cuda_flags,
              with_cuda=cuda,is_python_module=False)
     return torch.ops.warpsph_boundaries_native
