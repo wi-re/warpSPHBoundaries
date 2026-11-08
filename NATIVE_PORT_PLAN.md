@@ -13,7 +13,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; full raw-FP32 disk qualification blocked by conflicting unchanged accuracy gates | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
@@ -1112,3 +1112,44 @@ Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-nati
 Known raw-FP32/table accuracy and full legacy Scene/Core/frontend gaps remain
 explicit. Continue remaining native-port blockers while preserving qualified
 operator contracts. Meshless/solve AD and ACSPH/dynGPUSPH wrappers remain deferred.
+
+## Concrete raw-FP32 disk acceptance blocker — 8 November 2026
+
+Fresh current-source CPU audit reproduces the unresolved table conflict. In a
+separate temporary library only, selected-dtype std::sqrt/std::asin repairs the
+host overload mismatch and yields bitwise Warp parity for all seven existing
+12-case branch/radius probes. Production sources/guards remain unchanged. The
+candidate still fails the same independent tensor-Chebyshev oracle for lw2,
+w2p5 and w4p5. This is an accuracy/reference conflict, not a Warp import or
+kernel-launch failure, and no new FP32 API qualification is claimed.
+
+The existing channel-normalized parity allowance is3e-6 of the Warp channel
+scale; the independent allowance is5e-6 of its own channel scale (cone1e-4).
+For each entry we explicitly compared |Warp-oracle| against the SUM of these
+two absolute allowances. A ratio above1 makes simultaneous acceptance impossible
+while those reference values/scales/budgets remain unchanged:
+
+| Kernel | Independent scaled error | Separation / combined allowance |
+| --- | --- | --- |
+| lw2 | 5.5162233e-5 | 6.8954 |
+| w2p5 | 8.9641858e-6 | 1.1205 |
+| w4p5 | 3.0242097e-3 | 377.5980 |
+
+For w4p5 at slot3/channel2, Warp is-0.040884122252464294 and the independent
+oracle is-0.0407608528874545: absolute gap1.23269365e-4 versus combined allowance
+3.26456631e-7. Simply matching Warp, changing the native implementation alone,
+or claiming installation/kernel freedom cannot qualify this full raw-FP32 disk
+route under both unchanged gates. Resolving reference/accuracy expectations is
+required before accepting that remaining family. No tolerance/default/table
+resolution/precision policy was altered, and no reference implementation was
+silently rewritten. The public FP32 guard remains explicit. Limited passing
+probes for the other kernels are not a full randomized/provider/CUDA acceptance.
+
+This is the concrete stopping blocker for further full raw-FP32 disk/provider
+qualification. Existing qualified FP64/protected/ordinary-quadrature primals,
+retained performance formulations, solid VJPs and all existing explicit field
+coefficient transposes remain committed and qualified. Full legacy Scene/Core
+import freedom/frontend integration remains separately unqualified; no such
+claim follows from standalone installed execution. Meshless/solve AD and
+ACSPH/dynGPUSPH wrappers remain deferred.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-fp32-joint-gates-20261108-r1`.

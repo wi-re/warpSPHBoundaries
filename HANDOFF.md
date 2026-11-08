@@ -32,6 +32,10 @@
 > runtime import freedom and installation without Warp are separate gates;
 > native standalone import/install/execution subsets pass; full Scene/Core freedom
 > remains pending.
+> Current concrete blocker: full raw-FP32 disk acceptance gates disagree on three
+> existing probes (w4p5 separation377.6times the combined allowance). Keep guards,
+> defaults/tolerances and reference behavior unchanged until that accuracy conflict
+> is resolved; evidence and exact cases are in NATIVE_PORT_PLAN.md.
 
 > **2026-10-11:** Part A (the solver plan, the regression baselines, the phase list) is historical: `DeltaSPH2D` / `DFSPH2D` (`sim/`) were retired into warpSPH; their code, tests and the baselines it names are at the git tag `oracle-solvers-2026-10-11`. Part B (the edge-reduction theory) is current.
 

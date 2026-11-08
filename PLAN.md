@@ -34,7 +34,8 @@ General power reuse and paired3D protected CUDA outlining are retained with matc
 Analytic field coefficient transposes now pass CPU/CUDA and separate installed no-Warp gates.
 Matched ordinary conditioned/tetrahedral CPU/CUDA baselines are qualified; tetrahedral CPU split-phase preparation repair is now qualified.
 Ordinary conditioned/tetrahedral coefficient transposes now pass CPU/CUDA and installed no-Warp gates, completing existing field transpose routes.
-Continue remaining native-port blockers; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Fresh current-source raw-FP32 disk audit proves incompatible Warp-parity/independent-accuracy envelopes for lw2/w2p5/w4p5; further full FP32 provider qualification is blocked without resolving that reference-accuracy conflict.
+All existing standalone field coefficient transpose routes and their installed gates are qualified; remaining legacy Scene/Core/frontend and later AD scopes stay separate; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status
