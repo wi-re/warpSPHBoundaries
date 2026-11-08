@@ -17,7 +17,8 @@ Native device-search preparation and both-precision analytic consumers are also 
 Polynomial field primals, differential outputs and 2D/3D field graphs are CPU/CUDA-qualified.
 Resistance/affine material forward actions, work bookkeeping and mutable-input graphs are CPU/CUDA-qualified.
 Installed standalone native execution without Warp/Core is qualified on CPU/CUDA with normal resolver and pip-check evidence.
-Continue remaining standalone primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Plane/sphere analytic baselines, circle/projected-cylinder flux and disk quadrature are now CPU/CUDA-qualified in all three supported precisions, with separate installed no-Warp gates.
+Continue remaining weighted/shell/specialized primal routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

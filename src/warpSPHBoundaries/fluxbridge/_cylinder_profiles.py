@@ -10,7 +10,7 @@ from numpy.polynomial import chebyshev as cheb
 
 from ..curvbound.kernels import KERNELS as SHAPES
 from ..edge.kernels import KERNELS
-from .radial import factored_profiles
+from .radial_plan import factored_profiles
 
 
 @lru_cache(None)

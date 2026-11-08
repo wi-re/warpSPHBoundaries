@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field primals qualified; material forward actions qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -378,3 +378,44 @@ Next: remaining round/radial/quadrature and specialized primal routes, matched
 general/field 2D/3D performance, then local backward qualification. FP32 disk/box
 accuracy repairs, complete Scene/Core import freedom and frontend integration
 remain explicit pending gates.
+
+## Qualified reduced radial/round primals — 8 November 2026
+
+Native `RadialEvaluator` covers analytic 3D planes and spheres; `CircleEvaluator`
+and `CylinderEvaluator` cover fixed circle/projected-cylinder flux;
+`DiskQuadratureEvaluator` retains the original geometric panel rule. All four
+kernels and FP64, raw FP32 and paired FP32 use the unchanged exact profile plans,
+quadrature orders, conditioning domains, expression order and baseline/subset
+contracts. Circle/cylinder default to raw FP32, radial/disk to FP64, matching each
+reference API. Pure host planners no longer import execution modules. Original
+Warp functions remain available with their original composable contracts.
+
+Focused native CPU: **28 passed / 15 CUDA-only skips**; CUDA: **43 passed**.
+Independent fixtures retain their original 1e-10 FP64 / 1e-5 FP32 budgets.
+Independent random raw-FP32 radial shells, complete Cartesian derivative
+identities, support scaling, complements, centres, sparse/empty and stale-scratch
+reuse pass. Fixed-rule refinement spans the original radius/support range.
+Actual mutable-input CUDA replay and cross-stream readiness pass for all five
+kinds and all three precisions. Full native construction-to-output tests reject
+Warp launches. A fresh interpreter separately rejects Warp/Core imports; its
+optional Core precision config is treated as absent with ModuleNotFoundError.
+The initial harness raised the wrong exception for that optional config; the
+numerical checks passed and the corrected complete gates are retained separately.
+Unchanged original Warp suites: **118 passed / 4 skipped / 4 existing xfailed**.
+
+Independent installed CPU and CUDA gates each pass **31 execution groups** with
+normal resolver and `pip check`, Python isolated mode, actual installed sources,
+fresh extension caches and no Warp/Core packages/metadata or import hooks.
+Installed CUDA includes all new reduced kinds/precisions and graph replay. The
+first installed CUDA attempt timed out waiting for the source suite's shared
+lock and executed no CUDA; the second is the installed execution evidence.
+Numerical qualification, launch freedom, import rejection and installation
+without Warp remain distinct receipts. No timing measurements accompanied ACSPH.
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-reduced-20261108-r1`.
+Next: weighted/shell/conditioned and specialized primal routes, then matched
+2D/3D general/field/material/reduced performance before their local backwards.
+Known FP32 packaged disk/box table accuracy gaps remain explicit rejections;
+round/quadrature acceptance does not remove them. Complete legacy Scene/Core
+import freedom and frontend integration remain pending. Meshless/solve AD and
+ACSPH/dynGPUSPH wrappers remain deferred.

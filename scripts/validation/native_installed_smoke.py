@@ -12,7 +12,7 @@ for name in ('warp-lang','warpSPHCore'):
     except importlib.metadata.PackageNotFoundError:pass
     else:raise AssertionError(name+' metadata is installed')
 import warpSPHBoundaries
-from warpSPHBoundaries.native import (edge_channels,second_channels,triangle_channels,SolidEvaluator,Evaluator,DeviceSearch,FieldEvaluator,PolynomialField,ResistanceMaterial,AffineResistanceMaterial,local_response)
+from warpSPHBoundaries.native import (edge_channels,second_channels,triangle_channels,SolidEvaluator,Evaluator,DeviceSearch,FieldEvaluator,PolynomialField,ResistanceMaterial,AffineResistanceMaterial,local_response,RadialEvaluator,CircleEvaluator,CylinderEvaluator,DiskQuadratureEvaluator)
 from warpSPHBoundaries.native.box import box_tables
 from warpSPHBoundaries.native.disk import disk_channels
 from warpSPHBoundaries.edge.triangle_plan import prepare
@@ -49,6 +49,20 @@ for dimension in (2,3):
             with torch.cuda.graph(graph):batch.launch()
             graph.replay();np.testing.assert_array_equal(batch.numpy(),values)
         cases.append(f'general_field_search/{dimension}/{precision}')
+for precision in ('float64','float32','float32_compensated'):
+    for kind in ('plane','sphere','circle','cylinder','disk'):
+        factory={'plane':RadialEvaluator,'sphere':RadialEvaluator,'circle':CircleEvaluator,'cylinder':CylinderEvaluator,'disk':DiskQuadratureEvaluator}[kind]
+        options={} if kind=='plane' else dict(radii=1.)
+        if kind=='cylinder':options['axes']=[0,0,1]
+        normal=[1,0] if kind in ('circle','disk') else [1,0,0]
+        owner=factory(*((kind,) if factory is RadialEvaluator else ()),precision=precision,device=dev)
+        batch=owner.prepare([-.2,0.,.2],normal,1.,**options);batch.launch();expected=batch.numpy()
+        assert np.isfinite(expected).all() and np.all(expected[:,0]>0)
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):batch.launch()
+            graph.replay();np.testing.assert_array_equal(batch.numpy(),expected)
+        cases.append('reduced/'+kind+'/'+precision)
 g=Geometry([[[0.,0.],[1.,0.],[0.,1.]]],2)
 for factory in (ResistanceMaterial,AffineResistanceMaterial):
     model=factory(g,[[np.eye(2)]],np.zeros((1,3,2)));owner=model.compile(device=dev)

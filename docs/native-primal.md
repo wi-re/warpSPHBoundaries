@@ -200,7 +200,7 @@ discontinuous traces and bounded streaming are qualified. Frozen batches reuse
 Torch buffers and support actual 2D/3D CUDA replay in FP64 and paired FP32.
 The field model imports independently of Warp; both reference and native backends
 use that same pure model. Native field transpose/AD explicitly remains deferred
-until matched primal performance qualification. No-Warp installation remains a separate pending gate.
+until matched primal performance qualification. Installed execution without Warp is qualified separately for this covered subset.
 
 ## Material forward actions
 
@@ -214,7 +214,7 @@ loads and forcing; they do not reconstruct velocity gradients. Actual mutable-in
 Torch linear algebra in the selected dtype, with the unchanged PSD/input policy.
 Bounded material streaming, work/momentum/torque and degree-nine tests pass.
 Runtime imports and streamed actions without Warp/Core imports pass separately
-from the pending no-Warp installation gate. Solver/meshless adjoints and native
+from the separately qualified installed no-Warp gate. Solver/meshless adjoints and native
 backward APIs remain later; no general/field/material speedup is claimed yet.
 
 ## Installation without Warp
@@ -229,9 +229,33 @@ python scripts/validation/native_install_no_warp.py --device cpu --output /tmp/n
 python scripts/validation/native_install_no_warp.py --device cuda:0 --gpu-lock /tmp/warpsph-gpu-coordination/gpu.lock --output /tmp/native-installed-cuda
 ```
 
-Both gates pass the normal offline resolver, `pip check` and sixteen installed
+Both gates pass the normal offline resolver, `pip check` and 31 installed
 execution groups in Python isolated mode, with no Warp/Core packages or metadata
 and no import hooks. The venv shares allowlisted dependency files through explicit
 symlinks and has no source/system/user site-package path. Fresh caches compile the
 wheel's packaged sources. This qualifies the standalone API subset; legacy
 Scene/Core imports and remaining primal routes are separate pending work.
+
+## Reduced plane/sphere/circle/cylinder primals
+
+```python
+from warpSPHBoundaries.native import CircleEvaluator, RadialEvaluator
+circle = CircleEvaluator(kernel='w4', precision='float64', device='cpu')
+values = circle.evaluate([-.2, 0., .2], [.6, .8], 1., radii=.5)
+sphere = RadialEvaluator('sphere', kernel='w2', precision='float32_compensated')
+values3 = sphere.evaluate(.2, [0., 0., 1.], 1., radii=.7)
+```
+
+`CylinderEvaluator` additionally requires `axes=` perpendicular to the radial
+normals. `DiskQuadratureEvaluator` exposes the original geometric circle-panel
+rule. All accept the original baseline Cartesian moments/kernel derivatives
+through combined degree two and subsets. They preserve their per-family defaults,
+precision choices, profile coefficients, conditioning and quadrature orders;
+circle/cylinder default FP32, radial/disk FP64. Frozen Torch batches own scratch,
+support mutable device input replay and launch on the current stream. The native
+API is forward-only; it does not expose the Warp device-composable ABI.
+
+CPU/CUDA independent fixture and identity checks pass at the original budgets,
+as do all three precisions and actual CUDA graphs. Installed execution without
+Warp/Core is independently qualified. These routes do not qualify the separate
+FP32 packaged disk/box tables or yet establish reduced-family performance.

@@ -11,8 +11,10 @@
 > Polynomial field primals and differential outputs also pass CPU/CUDA and graph
 > gates. Resistance/affine material forward actions, work and mutable-input graphs
 > also pass. Installed standalone native CPU/CUDA execution without Warp/Core is
-> qualified; legacy Scene/Core import freedom remains pending. Continue remaining
-> primal routes, then matched
+> qualified. Plane/sphere analytic baselines, circle/cylinder flux and disk
+> quadrature also pass CPU/CUDA, actual graphs and installed no-Warp gates in
+> all three supported precisions. Legacy Scene/Core import freedom remains pending.
+> Continue weighted/shell/specialized primal routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
 > phase table, not historical Part A NEXT entries. Kernel-launch rejection,

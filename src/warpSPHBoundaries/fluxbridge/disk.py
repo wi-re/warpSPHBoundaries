@@ -13,6 +13,7 @@ from ..edge.np2d import cheb_coeffs
 from .contract import Request,baseline,KERNELS
 from .radial import functions as radial_functions,RadialBatch
 from ._disk_code import definitions,ELEMENT
+from .round_plan import profiles
 
 wp.set_module_options({"enable_backward":False,"fuse_fp":False})
 
@@ -43,32 +44,6 @@ def functions(precision="float64"):
         for col in range(out.shape[1]):
             out[row,col]=select(work,row,normals[row],requests[col,0],requests[col,1],requests[col,2],requests[col,3])
     return SimpleNamespace(real=real,vec=vec,pair=pair,Plan=Plan,element=element,select=select,batch=batch)
-
-
-def profiles(kernel):
-    """Exact pi-free circle profiles before Chebyshev conversion/rounding."""
-    pieces=BLOCKS[kernel].pieces
-    mass=sum(c*(hi**(n+2)-lo**(n+2))/(n+2) for lo,hi,coeff in pieces for n,c in enumerate(coeff))
-    variance=sum(c*(hi**(n+4)-lo**(n+4))/(n+4) for lo,hi,coeff in pieces for n,c in enumerate(coeff))
-    assert mass==F(1,2)
-    macc=F(0);aacc=F(0);result=[]
-    for lo,hi,coeff in pieces:
-        moff=macc-sum(c*lo**(n+2)/(n+2) for n,c in enumerate(coeff))
-        macc=moff+sum(c*hi**(n+2)/(n+2) for n,c in enumerate(coeff))
-        phi0=moff-mass
-        apoly={n+4:c/((n+2)*(n+4)) for n,c in enumerate(coeff) if c}
-        apoly[2]=phi0/2
-        aoff=aacc-sum(c*lo**n for n,c in apoly.items())
-        aacc=aoff+sum(c*hi**n for n,c in apoly.items())
-        w={n:c for n,c in enumerate(coeff) if c}
-        phi={n+2:c/(n+2) for n,c in enumerate(coeff) if c};phi[0]=phi0
-        qm={n:c/(n+2) for n,c in enumerate(coeff) if c}
-        qa={n-2:c for n,c in apoly.items() if c}
-        ell={n-2:n*c for n,c in enumerate(coeff) if n>=2 and c}
-        polynomials=[cheb_coeffs(p,hi) for p in (w,phi,qm,qa,ell)]
-        result.append((lo,hi,polynomials,(moff,aoff,coeff[1] if len(coeff)>1 else F(0))))
-    assert 2*aacc==-variance
-    return result,(mass,aacc,variance)
 
 
 class DiskQuadratureEvaluator:
