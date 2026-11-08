@@ -8,7 +8,7 @@ from ._compiler import host_flags
 
 _lock=Lock()
 _selected=None
-_FAMILIES={'edge':'edge','box':'box','wall':'wall','search':'search','stage':'solid_step','fixed':'fixed','triangle':'triangle','contact':'contact','disk':'disk','disk_contact':'disk_contact'}
+_FAMILIES={'edge':'edge','box':'box','wall':'wall','search':'search','stage':'solid_step','fixed':'fixed','triangle':'triangle','contact':'contact','disk':'disk','disk_contact':'disk_contact','material':'material','affine':'affine'}
 
 @lru_cache(maxsize=None)
 def build(family='edge'):
@@ -25,8 +25,8 @@ def build(family='edge'):
         source=Path(__file__).parent/'csrc';stem=_FAMILIES[family]
         files=[str(source/(stem+'.cpp'))]+([str(source/(stem+'.cu'))] if cuda else [])
         # Match the qualified reference: strict host arithmetic, fused CUDA
-        # arithmetic for FusedWall's sensitive disk closed forms.
-        fused=family=='disk_contact'
+        # arithmetic for disk contact and base material forward actions.
+        fused=family in ('disk_contact','material')
         flags=list(host_flags())+(['-DWITH_CUDA'] if cuda else [])
         cuda_flags=['-O2','--fmad=true' if fused else '--fmad=false','--diag-error=20011,20014']
         identity=hashlib.sha256((repr(flags)+('fused-cuda-v1' if fused and cuda else '')).encode()).hexdigest()[:8]

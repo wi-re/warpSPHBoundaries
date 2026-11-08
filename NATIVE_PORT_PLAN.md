@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field primals qualified; materials/remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field primals qualified; material forward actions qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -312,3 +312,35 @@ Evidence:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-fields-20261108-r1`.
 Next: material forward actions and remaining primal families, matched 2D/3D
 performance, then local transposes/backwards on the retained formulation.
+
+## Qualified material forward actions — 8 November 2026
+
+Native resistance and supplied-affine material actions now consume native field
+moments for fluid forces, nodal reactions, dissipation, gradient loads and affine
+forcing. Pure PSD/Bernstein/Lagrange model data, provenance and result/torque
+contracts are shared unchanged with the Warp reference. Compiled snapshots,
+explicit device actions, local mobility algebra and bounded streamed actions are
+qualified. This introduces no timestep, pressure solve, velocity reconstruction
+or meshless/solve adjoint. Physical reaction/gradient loads are forward outputs;
+native field transpose/backward APIs remain explicitly deferred.
+
+CPU: 11 focused passed / 8 CUDA-only graph skips; CUDA: 19 passed, including
+mutable-particle-input graphs in 2D/3D for FP64 and paired FP32. Thirty existing
+independent material/affine acceptance tests pass on native CPU execution: PSD,
+common work, momentum/torque, rigid motion, covariance, degree-nine products,
+finite-difference virtual work and local response. The unchanged reference also
+passes all 30, plus 8 existing streamed material checks. A streaming dispatch
+blocker was repaired by using the shared pure affine model rather than a Warp
+backend class; fresh native material imports, streamed actions and execution
+reject Warp/Core imports. Installed execution without Warp is still pending.
+
+Base material CUDA actions preserve the reference fused arithmetic; affine CUDA
+actions remain strict, as their reference module specifies. Host arithmetic stays
+strict. No numerical settings, defaults or acceptance budgets changed. Fresh
+caches and the exclusive ACSPH lock were used; no performance measurements were
+taken alongside the ablation rows. General/field/material speedups remain an
+independent pending gate; the retained solid speedups do not imply them.
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-20261108-r1`.
+Next: independently qualify installed native execution without Warp; continue
+remaining primal families and matched performance before local backwards.

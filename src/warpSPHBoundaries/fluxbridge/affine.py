@@ -10,26 +10,12 @@ import warp as wp
 from .fields import PolynomialField,FieldEvaluator
 from .material import ResistanceMaterial,MaterialBatch,MaterialEvaluator,DragResult,_pack
 from .wp_func import functions
+from .material_plan import AffineMaterialData
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
 
 
-class AffineResistanceMaterial(ResistanceMaterial):
-    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1):
-        if velocity_degree not in (1,2,3):
-            raise ValueError('affine work requires P1–P3 skeleton/test bases reproducing position')
-        super().__init__(geometry,resistance_controls,skeleton_controls,resistance_degree=resistance_degree,velocity_degree=velocity_degree)
-        d=geometry.dimension
-        position=PolynomialField(geometry,[{tuple(int(k==j) for k in range(d)):np.eye(d)[j] for j in range(d)} for _ in geometry.elements])
-        D=self.resistance
-        Du=D.product(self.skeleton,np.matmul)
-        ZD=D.product(position,lambda A,z:A[:,:,None]*z)
-        ZZD=ZD.product(position,lambda A,z:A[:,:,:,None]*z)
-        ZDu=Du.product(position,lambda b,z:b[:,None]*z)
-        NZD=self.test.product(ZD,lambda n,A:n[:,None,None,None]*A)
-        self.field,self.affine_offsets=_pack([self.field,ZD,ZZD,ZDu,NZD])
-        self.provenance.update(fluid_reconstruction='supplied affine gradient',gradient_transpose='caller supplied; required')
-
+class AffineResistanceMaterial(AffineMaterialData,ResistanceMaterial):
     def prepare(self,queries,supports,**kwargs):
         options={k:kwargs.pop(k) for k in list(kwargs) if k in ('kernel','precision','device','compact','method','nodes','preparation','search')}
         evaluator=FieldEvaluator(self.field,**options)

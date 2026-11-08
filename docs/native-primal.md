@@ -172,7 +172,7 @@ support scaling reuse existing contracts and independent fixtures. Precision is
 The original storage, sliver/tiny-element and adjacency guards are unchanged.
 Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
 and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
-Existing bounded `evaluate_streamed` is supported. Geometry AD, materials,
+Existing bounded `evaluate_streamed` is supported. Geometry AD,
 quadrature methods remain separate pending ports.
 No-Warp/Core import/execution gates pass; no-Warp installation and matched general
 DAG performance are separate pending gates.
@@ -200,5 +200,19 @@ discontinuous traces and bounded streaming are qualified. Frozen batches reuse
 Torch buffers and support actual 2D/3D CUDA replay in FP64 and paired FP32.
 The field model imports independently of Warp; both reference and native backends
 use that same pure model. Native field transpose/AD explicitly remains deferred
-until matched primal performance qualification. Material forward actions and
-no-Warp installation are separate pending gates.
+until matched primal performance qualification. No-Warp installation remains a separate pending gate.
+
+## Material forward actions
+
+`native.ResistanceMaterial` and `AffineResistanceMaterial` retain the original
+PSD resistance, skeleton/test basis and physical work models. `compile()` freezes
+material data; `prepare()` freezes a query/CSR batch. `apply()` reads back a
+`DragResult`, while `apply_device()` consumes contiguous selected-dtype Torch
+particle arrays and reuses output buffers. Supplied-affine actions return gradient
+loads and forcing; they do not reconstruct velocity gradients. Actual mutable-input
+2D/3D CUDA replay passes in both precisions. Native local mobility uses compiled
+Torch linear algebra in the selected dtype, with the unchanged PSD/input policy.
+Bounded material streaming, work/momentum/torque and degree-nine tests pass.
+Runtime imports and streamed actions without Warp/Core imports pass separately
+from the pending no-Warp installation gate. Solver/meshless adjoints and native
+backward APIs remain later; no general/field/material speedup is claimed yet.

@@ -143,11 +143,10 @@ def apply_material_streamed(provider,queries,supports,fluid_velocity,masses,velo
     uses fp64; reactions round once to the selected output dtype. No pressure
     solve or timestep loop is introduced.
     """
-    from .material import DragResult
-    from .affine import AffineResistanceMaterial
+    from .material_plan import DragResult,AffineMaterialData
     began=perf_counter();size=_size(chunk_size);ev=_evaluator(provider)
     state=_Queries(ev,queries,supports,neighbors,periods);n=len(state.q);d=ev.geometry.dimension
-    affine=isinstance(provider.material,AffineResistanceMaterial)
+    affine=isinstance(provider.material,AffineMaterialData)
     velocity=np.array(fluid_velocity,dtype=np.float64,copy=True)
     mass=np.broadcast_to(np.asarray(masses,dtype=np.float64),(n,)).copy()
     gradient=None if velocity_gradient is None else np.array(velocity_gradient,dtype=np.float64,copy=True)

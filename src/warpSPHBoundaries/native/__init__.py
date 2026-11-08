@@ -5,6 +5,7 @@ from .solid import SolidEvaluator
 from .general import Evaluator
 from .device_search import DeviceSearch
 from .fields import FieldEvaluator,PolynomialField,differential
+from .material import ResistanceMaterial,AffineResistanceMaterial,MaterialEvaluator,local_response
 from .triangle import channels as triangle_channels
 
-__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','Evaluator','DeviceSearch','FieldEvaluator','PolynomialField','differential','triangle_channels']
+__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','Evaluator','DeviceSearch','FieldEvaluator','PolynomialField','differential','ResistanceMaterial','AffineResistanceMaterial','MaterialEvaluator','local_response','triangle_channels']

@@ -23,8 +23,9 @@ Kernels and conventions follow warpSPHCore
 
 ## Native C++/CUDA port
 
-An opt-in standalone edge-channel backend is qualified on CPU/CUDA FP32/64.
-Standalone triangle/tet primals and a provider subset are in progress.
+Native CPU/CUDA primals are qualified for edges, solid stages, general analytic
+DAGs, polynomial fields and material forward actions. Surface/contact and FP64
+disk provider subsets also pass; FP32 disk/box tables retain explicit accuracy gaps.
 See the [native primal APIs](docs/native-primal.md),
 [native edge validation](docs/native-edge.md) and
 [port sequence](NATIVE_PORT_PLAN.md). Production Scene dispatch remains on its
