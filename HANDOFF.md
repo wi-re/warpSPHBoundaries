@@ -6,7 +6,7 @@
 > provider moment subset and persistent-stage CPU/CUDA gates passed. Continue primal coverage,
 > matched 2D/3D performance, then local backwards per the current port plan.
 > A3 solid CUDA performance/graph gates and the final sustained C2/C4 CPU/CUDA
-> matrix passed (CUDA 2.65–6.81x; CPU still 4–16% slower). Fixed surface Scene topology also passed CPU/CUDA and graph gates. Conditioned triangles and assembled fixed-surface CUDA graph replay also passed. Contact/cone, disk arrays, broader
+> matrix passed (CUDA 2.65–6.81x; CPU still 4–16% slower). Fixed surface Scene topology also passed CPU/CUDA and graph gates. Conditioned triangles and assembled fixed-surface CUDA graph replay also passed. Polygon cone/directional contact also passed. Disk arrays, broader
 > standalone primals and no-Warp installation remain pending.
 > Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and
 > [native validation](docs/native-edge.md), not historical Part A NEXT entries.

@@ -10,7 +10,8 @@ B1 provider moment subsets and B2 persistent native stages have passed focused
 CPU/CUDA gates; the retained CUDA solid formulation, C2/C4 matched performance matrix and actual CUDA graph replay are qualified.
 Fixed-capacity surface topology and its CUDA graph replay are also qualified.
 Conditioned triangles and assembled fixed-surface CUDA graph/copy updates are qualified.
-Continue contact/cone, disk arrays and broader primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Polygon cone/directional contact and its CUDA replay are qualified.
+Continue disk arrays and broader primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

@@ -754,14 +754,19 @@ class FusedWall(WallAggregate):
             verts = rep.vertices.to(dev, F64).contiguous().reshape(-1)
             edges = rep.edges.to(dev, torch.int32).contiguous().reshape(-1)
             pe = it["topo"].e.to(torch.int32).contiguous()
+            from ..native.backend import is_native
             it["cone"] = (lpos, lsup, ind, verts, edges, pe,
-                          tuple(wp.from_torch(t, dtype=dt) for t, dt in ((lpos, wp.float64), (lsup, wp.float64), (ind, wp.float64), (verts, wp.float64), (edges, wp.int32), (pe, wp.int32))))
+                          None if is_native() else tuple(wp.from_torch(t, dtype=dt) for t, dt in ((lpos, wp.float64), (lsup, wp.float64), (ind, wp.float64), (verts, wp.float64), (edges, wp.int32), (pe, wp.int32))))
         return it["cone"]
 
     def dir_extreme(self, vecs):
         """[B, N] float64: for the world vectors `vecs` [B, N, 2] (one per body and query) the largest |cos| between the vector and a direction from the query to a solid point of that body within one support
         (1 where the line of the vector meets the solid within the support, 0 where there is no solid in support or the vector vanishes): the geometry of a maximum over wall particles of |w . x_hat|.  Polygon bodies
         (surface, box, implicit / SDF lowered to polygons) and disk arrays (closed form per disk)."""
+        from ..native.backend import is_native
+        if is_native():
+            from ..native.contact import evaluate
+            return evaluate(self,vecs)
         N, dev = self.N, self.dev
         B = len(self.scene.bodies)
         out = torch.zeros(B * N, dtype=F64, device=dev)
@@ -809,6 +814,10 @@ class FusedWall(WallAggregate):
         """[2, N] float64: area(solid cap disk(x, H) cap wedge(x, axis, half_angle)) (row 0, units length^2; `half_angle >= pi` = the full disk) and the full-disk area (row 1) for the world `axes` [N, 2]
         (only the direction matters), summed over the bodies (a query outside the candidate list of a background rep is deep in its solid: the full sector); one launch per (body, rep) over the pair topology of this position set (`scene/cone_area.py` is the reference).  The disk radius is the support of the
         query, so the pair filter (edges within one support) contains every edge with a chord.  Evaluated in float64 whatever the edge-kernel precision (angle differences near pi/2 amplify float32 round-off)."""
+        from ..native.backend import is_native
+        if is_native():
+            from ..native.contact import evaluate
+            return evaluate(self,axes,half_angle)
         N, dev = self.N, self.dev
         out = torch.zeros(2 * N, dtype=F64, device=dev)
         wout = wp.from_torch(out, dtype=wp.float64)

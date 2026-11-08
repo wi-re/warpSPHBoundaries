@@ -13,7 +13,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology and conditioned triangles qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
@@ -168,3 +168,20 @@ both Warp and Core imports. Installation without Warp remains pending. Evidence:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-triangle-20261108-r1`.
 Next: polygon cone/directional contact, disk-array routes, broader standalone
 primal families; then relevant performance and local backwards.
+
+## Qualified polygon contact — 8 November 2026
+
+Native polygon cone-area and directional-extreme kernels preserve the reference
+closed forms, pose transformations, slot order, support tests, background-solid
+handling and FP64 contact policy. Surface/box, inside/outside and dynamic/fixed
+adjacency comparisons pass under Warp-launch rejection. Native CUDA graph replay
+and copy_from updates pass. CPU: 8 passed / 1 CUDA-only skip; CUDA: 9 passed.
+The existing independent world-sector formulas and CPU cone/brute-force direction
+gates passed (7 additional existing tests). The optional existing CUDA brute-force
+repeat awaits the shared GPU window; an ACSPH ablation acquired the lock after
+the focused CUDA parity/graph run. No timing measurements were taken alongside it.
+Disk-array contact remains explicitly unsupported until its next primal increment.
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-contact-20261108-r1`.
+Next: disk-array slots, table channels and contact; then broader standalone
+primal families. Native runtime/install and local backwards remain separate gates.

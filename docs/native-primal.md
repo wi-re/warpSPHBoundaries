@@ -82,7 +82,7 @@ channels = b.block(x, h, (-1., -1.), (1., 1.))
 Table grid degree/panels and interpolation formulas are unchanged. FP32 table
 construction is explicitly unavailable because interpolation amplifies small
 construction-rounding differences beyond the strict gate; FP64 is qualified.
-This subset does not qualify complete Scene provider execution: disk arrays, cone/contact queries and general
+This subset does not qualify complete Scene provider execution: disk arrays and general
 FEM/FluxBridge operator families remain pending. Runtime imports for the legacy
 provider still load Warp; native standalone arithmetic/planning imports do not.
 Installation without Warp is an independent, pending gate.
@@ -138,3 +138,8 @@ replay and `copy_from` are qualified. Public eager edge calls still reject captu
 the internal Scene route consumes bounded device-produced FixedTopology slots.
 Fresh native triangle imports/execution without Warp/Core imports pass separately
 from provider launch rejection; installation without Warp is still pending.
+
+Selected native `FusedWall.cone_area` and `dir_extreme` execute polygon kernels
+in C++/CUDA, always FP64 as in the reference, with existing background handling
+and independent geometric budgets. Surface and box paths include dynamic/fixed
+adjacency and graph/copy updates. Disk-array contact is a separate pending port.
