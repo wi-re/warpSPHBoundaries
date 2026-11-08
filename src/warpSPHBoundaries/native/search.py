@@ -56,6 +56,7 @@ class Search:
 
 class Adjacency:
     def __init__(self,search,query_count,pair_capacity,*,periods=None,precision='float64'):
+        if precision not in ('float32','float64'):raise ValueError('precision must be float32 or float64')
         self.search=search;self.device=search.device;self.dtype=getattr(torch,precision);self.precision=precision
         self.query_count=size(query_count,'query_count');self.pair_capacity=size(pair_capacity,'pair_capacity')
         n,k=self.query_count,self.pair_capacity;d=search.dimension

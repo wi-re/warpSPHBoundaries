@@ -435,3 +435,46 @@ relevant-family 2D/3D primal performance and local backwards. Full Scene/Core/
 frontend import freedom remains separate; ACSPH/dynGPUSPH wrappers and meshless/
 solve adjoints remain deferred. GPU correctness is serialized with the ACSPH
 session; no performance timings accompany active simulations.
+
+## Qualified public persistent CSR and pruned solid contracts — 8 November 2026
+
+`native.DeviceSearch.workspace(N,K,precision=...)` and `native.DeviceAdjacency`
+now expose the native moving-query bounded CSR used by solid stages. The public
+adapter keeps frozen geometry, selected-precision Tensor snapshots, stable
+(element,image) order, fixed addresses, explicit failure/status-gated writes and
+synchronizing `check()`. Bare `device='cuda'` resolves to the current indexed
+CUDA device. Invalid precisions now reject consistently before storage allocation.
+Independent 3D C2/C4 density/pressure/wcsph bundles join the previously qualified
+lean/extended bundles; the kernels, numerical settings and tolerances are unchanged.
+
+CPU **24 passed / 4 CUDA-only skips** plus one separate cold import/execution gate.
+CUDA **28 passed**, including actual 2D/3D FP32/FP64 moving CSR graph replay and
+hot updates rejecting allocation/readback. Original host-CSR acceptance cases
+are reused with only Tensor accessor/input adaptation: periodic motion/reordering,
+large translations, touching slivers, dense rows, surface triangles, many images,
+invalid inputs, capacity failures/recovery, empty meshes/queries and stale geometry.
+The 12 pruned 3D fixture groups each retain 26 independent/adversarial/near-plane
+cases at existing 1e-10 FP64 / 1e-5 protected-FP32 scaled-error budgets. Launch
+rejection covers native construction/update/evaluation. A fresh process separately
+rejects Warp/Core imports. The initial CPU adapter passed decimal strings directly
+to Torch; numeric decoding was corrected in the test only, and the failed attempt
+is retained. Isolated installed CPU/CUDA wheels each pass ten `--suite persistent`
+groups with normal offline resolver/pip check, absent Warp/Core packages/metadata,
+fresh packaged builds, actual CSR motion/replay and pruned solid stages/contracts.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-persistent-20261108-r1`.
+
+Current accepted standalone primal families are covered by the separate receipts
+above. Raw analytic FP32 and packaged FP32 box/disk accuracy remain explicit gaps.
+A separate temporary CPU disk diagnosis found that unqualified C++ sqrt/asin
+choose double host overloads. Selected-dtype calls yield bitwise Warp parity on
+all seven existing branch probes, but raw Warp FP32 itself then misses the existing
+independent table budget for lw2/w2p5/w4p5. This cannot be accepted from parity
+alone. No production table source/default/tolerance was changed by the diagnostic;
+further conditioning/input-rounding audit is required before enabling that route.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-fp32-table-diagnosis-20261108-r1`.
+
+Next: matched relevant-family native/Warp primal performance on the qualified
+2D/3D routes, then local backward/transpose on retained fast formulations. Preserve
+existing solid performance receipts; coordinate GPU timing windows with ACSPH and
+reject active simulations. Full Scene/Core import freedom/frontend integration,
+meshless/solve AD and deferred ACSPH/dynGPUSPH wrappers remain separate later work.

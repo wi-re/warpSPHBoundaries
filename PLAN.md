@@ -26,7 +26,8 @@ Conditioned polygon boundary primals, ordinary fields/material actions, 2D plane
 Host-prepared tetrahedral quadrature, compensated ordinary fields and affine material actions now pass CPU/CUDA and separate installed no-Warp gates.
 Native device angular-panel count/scan/fill preparation, controlled fields and affine actions now pass CPU/CUDA and separate installed no-Warp gates.
 Compact polygon edge stages and persistent exact-segment classification now pass CPU/CUDA and separate installed no-Warp gates across all supported bundles.
-Continue public persistent-search/pruned-solid qualification and FP32 table repairs; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Public persistent search workspaces and independent pruned 3D solid bundles now pass CPU/CUDA and installed no-Warp gates.
+Continue matched relevant-family 2D/3D performance on qualified primal routes; known raw-FP32 table/analytic accuracy gaps remain explicit; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

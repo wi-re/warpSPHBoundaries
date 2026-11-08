@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -12,7 +12,7 @@ for name in ('warp-lang','warpSPHCore'):
     except importlib.metadata.PackageNotFoundError:pass
     else:raise AssertionError(name+' metadata is installed')
 import warpSPHBoundaries
-from warpSPHBoundaries.native import (edge_channels,second_channels,triangle_channels,SolidEvaluator,Evaluator,DeviceSearch,FieldEvaluator,PolynomialField,ResistanceMaterial,AffineResistanceMaterial,local_response,RadialEvaluator,CircleEvaluator,CylinderEvaluator,DiskQuadratureEvaluator)
+from warpSPHBoundaries.native import (edge_channels,second_channels,triangle_channels,SolidEvaluator,Evaluator,DeviceSearch,DeviceAdjacency,FieldEvaluator,PolynomialField,ResistanceMaterial,AffineResistanceMaterial,local_response,RadialEvaluator,CircleEvaluator,CylinderEvaluator,DiskQuadratureEvaluator)
 from warpSPHBoundaries.native.box import box_tables
 from warpSPHBoundaries.native.disk import disk_channels
 from warpSPHBoundaries.edge.triangle_plan import prepare
@@ -217,6 +217,26 @@ def polygon_suite():
                 x.copy_(torch.tensor([[1.,1.],[.1,.1],[3.,3.]],device=dev,dtype=dtype));graph.replay();s.check();torch.testing.assert_close(s.aggregate,expected,atol=0,rtol=0)
             cases.append('polygon/'+bundle+'/'+precision)
 
+def persistent_suite():
+    for dimension in (2,3):
+        simplex=np.vstack((np.zeros(dimension),2*np.eye(dimension)));g=Geometry([simplex],dimension)
+        for precision in ('float64','float32'):
+            dtype=getattr(torch,precision);x=torch.full((2,dimension),.2,device=dev,dtype=dtype);h=torch.full((2,),.7,device=dev,dtype=dtype);search=DeviceSearch(g,device=dev);a=search.workspace(2,8,precision=precision)
+            assert isinstance(a,DeviceAdjacency);a.update(x,h);assert a.check()==2;np.testing.assert_array_equal(a.offsets.cpu(),[0,1,2]);np.testing.assert_array_equal(a.element[:2].cpu(),[0,0]);np.testing.assert_array_equal(a.query[:2].cpu(),[0,1])
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):a.update(x,h)
+                x.fill_(100.);graph.replay();assert a.check()==0;x.fill_(.2);graph.replay();assert a.check()==2
+            cases.append(f'persistent_search/{dimension}/{precision}')
+            if dimension==3:
+                for bundle in ('density','pressure','wcsph'):
+                    solid=SolidEvaluator([simplex],device=dev,precision=precision,bundle=bundle)
+                    v=solid.pair_channels(x,h,[0,0]);assert v.isfinite().all() and (v[0]>0).all()
+                    stage=solid.simulation(2,8).update(x,h);assert stage.check()==2;torch.testing.assert_close(stage.aggregate,v,atol=1e-5 if precision=='float32' else 1e-10,rtol=1e-5 if precision=='float32' else 1e-10)
+                    if bundle!='density':assert stage.contract(torch.ones(2,device=dev,dtype=dtype)).isfinite().all()
+                    cases.append(f'pruned_solid/{bundle}/{precision}')
+
+if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()
 if args.suite in ('all','weighted'):weighted_suite()

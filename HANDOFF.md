@@ -23,8 +23,8 @@
 > installed no-Warp gates. Host-prepared tetrahedral quadrature, controlled fields
 > and affine forward actions also pass. Native device angular-panel preparation
 > now passes the same distinct gates. Compact polygon edge stages also pass
-> CPU/CUDA and installed no-Warp gates. Continue remaining specialized
-> primal routes, then matched
+> CPU/CUDA and installed no-Warp gates. Public persistent search and independent
+> pruned 3D solid bundles now pass too. Continue matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
 > phase table, not historical Part A NEXT entries. Kernel-launch rejection,

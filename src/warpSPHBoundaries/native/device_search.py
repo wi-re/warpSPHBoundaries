@@ -14,12 +14,17 @@ MAX_SEARCH_BYTES=MAX_BYTES
 class DeviceSearch:
     def __init__(self,geometry,*,device='cpu'):
         self.geometry=geometry;self.revision=geometry.revision;self.device=torch.device(device)
+        if self.device.type not in ('cpu','cuda'):raise ValueError('Expected CPU/CUDA')
+        if self.device.type=='cuda' and self.device.index is None:self.device=torch.device('cuda',torch.cuda.current_device())
         self.dimension=geometry.dimension;self.count=len(geometry.elements)
         if self.count>2**31-1 or self.count*72>MAX_SEARCH_BYTES:raise ValueError('device search static arrays exceed 1 GiB budget or int32 element range')
         self.origin=geometry.bounds[0,0].copy() if self.count else np.zeros(self.dimension)
         relative=geometry.bounds-self.origin
         if not np.isfinite(relative).all() or np.any(abs(relative)>1e37):raise ValueError('BVH local geometry exceeds finite fp32 box range')
         self.index=Search(geometry,self.device);self.last_metrics=None
+
+    def workspace(self,query_count,pair_capacity,*,periods=None,precision='float64'):
+        return DeviceAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision)
 
     @property
     def array_bytes(self):return self.index.array_bytes
@@ -43,3 +48,18 @@ class DeviceSearch:
         for a in arrays:a.flags.writeable=False
         self.last_metrics=dict(interactions=count,query_array_bytes=state.array_bytes,readback_bytes=sum(a.nbytes for a in arrays))
         return HostAdjacency(*arrays,fingerprint(q,h),self.revision,state.periodic)
+
+
+class DeviceAdjacency(Adjacency):
+    """Public persistent CSR bound to a native DeviceSearch.
+
+    Selected-precision Tensor inputs, bounded storage, stable element/image order,
+    status-gated writes and explicit synchronizing check match native solid stages.
+    """
+    def __init__(self,search,query_count,pair_capacity,*,periods=None,precision='float64'):
+        if not isinstance(search,DeviceSearch):raise ValueError('Expected native DeviceSearch')
+        self.source_search=search
+        super().__init__(search.index,query_count,pair_capacity,periods=periods,precision=precision)
+    def update(self,positions,supports):
+        if self.source_search.geometry.revision!=self.source_search.revision:raise ValueError('stale device search geometry; rebuild evaluator')
+        return super().update(positions,supports)
