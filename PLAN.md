@@ -29,7 +29,8 @@ Compact polygon edge stages and persistent exact-segment classification now pass
 Public persistent search workspaces and independent pruned 3D solid bundles now pass CPU/CUDA and installed no-Warp gates.
 Matched general analytic/cubic-field FP64 CPU/CUDA and paired-FP32 CUDA baselines are qualified; broader CUDA performance still needs repair.
 Scalar FP64 cache/plan storage and its full CPU/CUDA performance/install matrix are qualified.
-Continue measured general CUDA optimization and local solid backwards; known raw-FP32 table/analytic accuracy gaps remain explicit; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Local solid density/support and cached-contraction VJPs now pass CPU/CUDA and separate installed no-Warp gates.
+Continue measured general CUDA optimization and analytic field transposes; known raw-FP32 table/analytic accuracy gaps remain explicit; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

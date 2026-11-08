@@ -501,3 +501,20 @@ CPU/CUDA and installed consumer gates and matched performance matrix are recorde
 in NATIVE_PORT_PLAN.md. General 3D CUDA still trails Warp slightly; the retained
 solid full-stage gains are a separate scope. Public execution defaults and
 numerical budgets are unchanged.
+
+## Local solid backward methods
+
+After a lean stage update, `stage.density_vjp(lambda_bar)` returns reusable
+`positions[N,d]` and `supports[N]` cotangents. Fixed geometry is assumed; the
+support identity is `(trace(Cov)-d*lambda)/h`. `stage.contract_vjp(force_bar,c,g)`
+returns `coefficients[N]`, `gradients[N,d]` and packed `moments[channels,N]` for
+`c*G+Cov*g`. Omit `g` for the constant-coefficient action; its gradient result is
+then `None`. The moment cotangent is a cache derivative; pulling it through
+geometry is later work. Polygon stages use the same methods.
+
+These explicit first-order methods reuse and overwrite their buffers. Warm them
+before CUDA capture, use `stage.check()` for adjacency failures and retain normal
+stream ordering. Failed stages produce zero cotangents. Inputs requiring further
+Torch derivatives and inputs aliasing these output buffers reject explicitly.
+Primal methods/defaults and their retained performance scopes are unchanged.
+Source, installed and independent mathematical evidence is in NATIVE_PORT_PLAN.md.

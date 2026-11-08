@@ -17,12 +17,13 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; scalar FP64 cache retained with CPU/CUDA matrix; paired/general 3D CUDA optimization continues | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid density/support and cached-contraction VJPs qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Launch freedom, import freedom and installation without Warp are separate gates.
-The currently exposed native API is forward-only and does not yet select production
-scene dispatch. Default/registered Warp paths remain unchanged. Native plan
+The native API remains opt-in and does not yet select production scene dispatch.
+Explicit local solid VJPs are available; automatic autograd and remaining adjoints
+are separate. Default/registered Warp paths remain unchanged. Native plan
 compilation reuses exact Fraction algebra; independent oracles remain separate.
 
 Validation sources: `tests/fixtures/edge2d_golden.json` (40-digit values),
@@ -842,3 +843,50 @@ measure selective outlining or repeated-power elimination without changing
 protected arithmetic, and implement local solid VJPs on the retained fast solid
 foundation. Raw-FP32 accuracy, full legacy Scene/Core/frontend freedom, and later
 meshless/solve AD remain explicit separate work; wrappers remain deferred.
+
+## Qualified local solid density and contraction VJPs — 8 November 2026
+
+`SolidStep.density_vjp(lambda_bar)` now executes first-order query/support
+adjoints from the retained lean/G/Cov cache. With fixed geometry and positive h,
+`x_bar=lambda_bar*G` and `h_bar=lambda_bar*(trace(Cov)-d*lambda)/h`.
+`contract_vjp(force_bar,c,g)` returns coefficient, gradient and packed-moment
+cotangents for the existing `c*G+Cov*g` action. Symmetric off-diagonal cotangents
+include both terms; unrelated channels are zero. Polygon stages inherit these
+cache identities, including the outside-solid complement. Density/pressure
+bundles lacking required channels reject explicitly. No geometry pullback of the
+force moment cotangent or automatic/higher-order Torch registration is claimed.
+
+Native CPU/CUDA kernels overwrite reusable lazy buffers without floating atomics,
+zero results on failed adjacency status, check input/output aliasing and count
+storage in the existing 1-GiB budget. Warm once before capture. Primal update,
+cached contraction and assembled moment kernels remain source-identical; no
+primal buffers are added until a backward method is requested. The retained
+solid C2/C4 performance foundation, settings/defaults and tolerances are unchanged.
+
+Final fresh-cache CPU **33 passed / 12 CUDA-only skips**; CUDA **45 passed**.
+Independent moment/trace fixtures retain 1e-10 FP64 / 1e-5 protected-FP32 budgets.
+Query/support directional differences, periodic images, independent Torch linear
+transposes and dot identities, complements, empty/invalid/alias/first-order
+contracts, failed-status zeroing/recovery and hot-path no-allocation/readback pass.
+Actual 2D/3D FP32/64 VJP graph movement/overflow/recovery and existing C2/C4 primal
+stage graph regressions pass. Complete execution rejects Warp launches; a separate
+fresh CPU process rejects Warp/Core imports. First CPU/CUDA runs exposed a test
+oracle marking original FP64 inputs requires_grad via `.double()` aliasing; the
+oracle now clones inputs. An installed CUDA assertion also incorrectly expected
+a valid disjoint cache moment-cotangent to vanish; that local derivative depends
+on coefficients/loads, even when primal moments vanish. The assertion now checks
+zero state/input cotangents and the unchanged cache cotangent separately. Native
+arithmetic was unchanged; failed runs are retained.
+
+Installed CPU/CUDA each pass six focused `--suite solid_vjp` groups without
+Warp/Core packages or metadata, using the normal offline resolver/pip check and
+fresh extension caches. These cover solid 2D/3D FP32/64, polygon complements and
+actual installed CUDA mutable-query replay. Source launch rejection, cold import
+rejection and real installation remain separate evidence gates. GPU correctness
+uses the shared ACSPH lock; this increment accepts no new performance timings.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-solid-vjp-20261108-r1`.
+
+Next continue measured general primal optimization and analytic polynomial-field
+coefficient transposes on retained formulations, then remaining local derivatives.
+Known raw-FP32 accuracy gaps, legacy Scene/Core/frontend freedom and later
+meshless/solve AD remain separate; ACSPH/dynGPUSPH wrappers remain deferred.

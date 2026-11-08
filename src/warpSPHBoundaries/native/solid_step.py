@@ -1,8 +1,25 @@
 """Native reusable primal search/moments and cached pressure contractions."""
+from typing import NamedTuple
 import torch
 from .search import Adjacency,Search,MAX_BYTES,array
 from ._build import build
 from ._solid_build import solid_build
+
+class DensityVJP(NamedTuple):
+    positions:torch.Tensor
+    supports:torch.Tensor
+
+class ContractionVJP(NamedTuple):
+    coefficients:torch.Tensor
+    gradients:torch.Tensor | None
+    moments:torch.Tensor
+
+def _reject_aliases(inputs,outputs):
+    for source in inputs:
+        lo=source.data_ptr();hi=lo+source.numel()*source.element_size()
+        for target in outputs:
+            begin=target.data_ptr();end=begin+target.numel()*target.element_size()
+            if lo<end and begin<hi:raise ValueError('Adjoint inputs must not alias reusable output buffers')
 
 class SolidStep:
     def __init__(self,evaluator,query_count,pair_capacity,*,periods=None):
@@ -19,7 +36,9 @@ class SolidStep:
         self.status=self.adjacency.status;self._ready=False
 
     @property
-    def array_bytes(self):return self.adjacency.array_bytes+sum(v.numel()*v.element_size() for v in (self.pairs,self.aggregate,self.contraction,self._zero_gradient))
+    def array_bytes(self):
+        buffers=(self.pairs,self.aggregate,self.contraction,self._zero_gradient)+getattr(self,'_density_vjp_buffers',())+getattr(self,'_contract_vjp_buffers',())
+        return self.adjacency.array_bytes+sum(v.numel()*v.element_size() for v in buffers)
 
     def update(self,positions,supports):
         a=self.adjacency;e=self.evaluator;a.update(positions,supports)
@@ -43,3 +62,54 @@ class SolidStep:
         array(gradients,e.dtype,(n,e.dimension),self.device,'gradients')
         build('stage').solid_contract(self.aggregate,coefficients,gradients,self.status,self.contraction,e.bundle!='pressure')
         return self.contraction
+
+    def density_vjp(self,cotangent):
+        """Current density cache VJP in query positions and support lengths.
+
+        Requires G/Cov channels (lean/wcsph/extended), fixed geometry and topology.
+        Returned buffers are reused. Warm once before CUDA capture. No geometry,
+        higher-order or automatic Torch derivative registration is implied.
+        """
+        if not self._ready:raise RuntimeError('Call update before differentiating moments')
+        e=self.evaluator;n=self.query_count
+        if e.bundle in ('density','pressure'):raise ValueError('Density VJP needs G and Cov channels')
+        array(cotangent,e.dtype,(n,),self.device,'density cotangent')
+        buffers=getattr(self,'_density_vjp_buffers',None)
+        if buffers is None:
+            if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm density VJP buffers before capture')
+            if self.array_bytes+(n*e.dimension+n)*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Native density VJP storage exceeds 1 GiB budget')
+            buffers=(torch.empty((n,e.dimension),device=self.device,dtype=e.dtype),torch.empty(n,device=self.device,dtype=e.dtype));self._density_vjp_buffers=buffers
+        _reject_aliases((cotangent,),buffers)
+        tensors=[self.aggregate,cotangent,self.adjacency.supports,self.status,*buffers]
+        if self.device.type=='cuda':
+            stream=torch.cuda.current_stream(self.device)
+            for t in tensors:t.record_stream(stream)
+        build('stage').solid_density_vjp(tensors)
+        return DensityVJP(*buffers)
+
+    def contract_vjp(self,cotangent,coefficients,gradients=None):
+        """Current cached pressure contraction transpose in inputs and moments.
+
+        Returned buffers are overwritten by the next call. The moment cotangent
+        is a cache derivative; it is not yet pulled back to geometry/query state.
+        """
+        if not self._ready:raise RuntimeError('Call update before differentiating contractions')
+        e=self.evaluator;n=self.query_count
+        if e.bundle=='density':raise ValueError('Pressure contraction needs G')
+        if gradients is not None and e.bundle=='pressure':raise ValueError('Gradient contraction needs Cov')
+        array(cotangent,e.dtype,(n,e.dimension),self.device,'force cotangent');array(coefficients,e.dtype,(n,),self.device,'coefficients')
+        supplied=gradients is not None
+        if gradients is None:gradients=self._zero_gradient
+        array(gradients,e.dtype,(n,e.dimension),self.device,'gradients')
+        buffers=getattr(self,'_contract_vjp_buffers',None)
+        if buffers is None:
+            if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm contraction VJP buffers before capture')
+            if self.array_bytes+(n+n*e.dimension+self.aggregate.numel())*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Native contraction VJP storage exceeds 1 GiB budget')
+            buffers=(torch.empty(n,device=self.device,dtype=e.dtype),torch.empty_like(self.contraction),torch.empty_like(self.aggregate));self._contract_vjp_buffers=buffers
+        _reject_aliases((cotangent,coefficients,gradients),buffers)
+        tensors=[self.aggregate,coefficients,gradients,cotangent,self.status,*buffers]
+        if self.device.type=='cuda':
+            stream=torch.cuda.current_stream(self.device)
+            for t in tensors:t.record_stream(stream)
+        build('stage').solid_contract_vjp(tensors,e.bundle!='pressure')
+        return ContractionVJP(buffers[0],buffers[1] if supplied else None,buffers[2])

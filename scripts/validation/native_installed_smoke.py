@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -20,6 +20,33 @@ from warpSPHBoundaries.fluxbridge import Geometry,baseline,Request
 from warpSPHBoundaries.native import WeightedDiskEvaluator,SphereShellEvaluator,PlanarShellEvaluator,DiskArrayEvaluator,PlanarEvaluator,BoxEvaluator,PolygonEvaluator
 assert Path(warpSPHBoundaries.__file__).resolve().is_relative_to(args.prefix.resolve()),warpSPHBoundaries.__file__
 dev=args.device;cases=[]
+
+def solid_vjp_suite():
+    for dimension in (2,3):
+        for precision in ('float64','float32'):
+            dtype=getattr(torch,precision);vertices=np.vstack((np.zeros(dimension),2*np.eye(dimension)))
+            owner=SolidEvaluator([vertices],device=dev,precision=precision,bundle='lean')
+            q=torch.full((2,dimension),.2,device=dev,dtype=dtype);h=torch.ones(2,device=dev,dtype=dtype)
+            stage=owner.simulation(2,4).update(q,h);stage.check();bar=torch.ones_like(h);cot=torch.ones_like(q)
+            db=stage.density_vjp(bar);cb=stage.contract_vjp(cot,bar,cot)
+            for value in (*db,*cb):assert value.isfinite().all()
+            expected=[v.clone() for v in (*db,*cb)]
+            force=stage.contract(bar,cot).clone();torch.testing.assert_close((force*cot).sum(),(bar*cb.coefficients).sum()+(cot*cb.gradients).sum())
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):stage.update(q,h);stage.density_vjp(bar);stage.contract_vjp(cot,bar,cot)
+                q.fill_(4.);graph.replay();stage.check()
+                for value in (*db,cb.coefficients,cb.gradients):assert not value.any()
+                torch.testing.assert_close(cb.moments,expected[-1],atol=0,rtol=0)
+                q.fill_(.2);graph.replay();stage.check()
+                for actual,target in zip((*db,*cb),expected):torch.testing.assert_close(actual,target,atol=0,rtol=0)
+            cases.append(f'solid_vjp/{dimension}/{precision}')
+    for precision in ('float64','float32'):
+        dtype=getattr(torch,precision);owner=PolygonEvaluator.box([0,0],[2,2],solid='outside',device=dev,precision=precision)
+        q=torch.tensor([[.1,.2]],device=dev,dtype=dtype);h=torch.tensor([.7],device=dev,dtype=dtype);s=owner.simulation(1,8).update(q,h);s.check()
+        a=s.density_vjp(torch.ones_like(h));b=s.contract_vjp(torch.ones_like(q),torch.ones_like(h),torch.ones_like(q));assert all(v.isfinite().all() for v in (*a,*b))
+        cases.append('polygon_vjp/'+precision)
+
 def baseline_suite():
     for precision in ('float64','float32'):
         out=edge_channels([0],[0],[[.1,.2]],[1.],[[0.,-.5],[0.,.5]],[[0,1]],'w2',device=dev,precision=precision)
@@ -250,6 +277,7 @@ def general_suite():
             cases.append(f'general_primitive_cubic_field_affine/{dimension}/{precision}')
 
 if args.suite in ('all','general'):general_suite()
+if args.suite in ('all','solid_vjp'):solid_vjp_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()
