@@ -518,3 +518,13 @@ stream ordering. Failed stages produce zero cotangents. Inputs requiring further
 Torch derivatives and inputs aliasing these output buffers reject explicitly.
 Primal methods/defaults and their retained performance scopes are unchanged.
 Source, installed and independent mathematical evidence is in NATIVE_PORT_PLAN.md.
+
+## Retained general CUDA formulation
+
+Successive radius powers reuse their original multiplication prefixes. A private
+dimension dispatch retains the original paired3D CUDA recurrence, where prefix
+reuse regressed performance, and outlines its protected log/atan2 routines instead.
+The Taylor terms, FMA/precision policies and numerical budgets remain unchanged.
+The24-case matched matrix,64-case per-device bitwise audits, independent fixtures
+and separate installed no-Warp gates are recorded in NATIVE_PORT_PLAN.md. Paired3D
+CUDA now favors native; remaining near-parity/slower scopes stay explicit.

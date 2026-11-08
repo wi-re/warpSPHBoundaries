@@ -42,7 +42,7 @@ class Evaluator(DomainPolicy):
         self.plan=tuple(plan+[tensor(terms[:,0],torch.int32),tensor(terms[:,1],torch.int32),tensor(coefficients)])
         self.width=sum(len(arrays[k]) for k in ('f','b','v'))+len(self.host_plan.requests)
         self.dimensions=[geometry.dimension,int(geometry.measure=='surface'),int(compact)]
-        self.api=general_build(precision);self.static=(self.facets,self.starts,self.scales,*self.plan)
+        self.api=general_build(precision,geometry.dimension);self.static=(self.facets,self.starts,self.scales,*self.plan)
         self.ready=None
         if self.device.type=='cuda':
             self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(self.device))

@@ -40,8 +40,12 @@ struct DS {
 """
 
 @lru_cache(None)
-def general_build(precision):
+def general_build(precision,dimension):
     if precision not in ('float64','float32_compensated'):raise ValueError('Native analytic precision must be float64 or float32_compensated')
+    if dimension not in (2,3):raise ValueError('Native analytic dimension must be 2 or 3')
+    mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
+    if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
+    cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
     base='double' if precision=='float64' else 'float'
     arithmetic=code.ARITHMETIC if precision=='float32_compensated' else _RAW+code.ARITHMETIC[code.ARITHMETIC.index('struct V {'):]
     def adapt(s):return s.replace('CUDA_CALLABLE','B_GENERAL_HD B_GENERAL_INLINE').replace('wp::vec2f','Pair').replace('wp::vec3f','Vec3').replace('wp::address','address').replace('wp::array_store','array_store')
@@ -54,7 +58,17 @@ def general_build(precision):
             'DS term=DS(*wp::address(plan.term_value,k))*DS(*wp::address(work,row,index)),value=result+term;\n'
             'if(DS::abs(result)>=DS::abs(term))compensation=compensation+((result-value)+term);\n'
             'else compensation=compensation+((term-value)+result);result=value;').replace('return result;','return result+compensation;')
-    element=adapt(code.PRIMITIVES+code.ELEMENT+profile+code.CACHE)
+    # Each prefix retains the exact left-to-right DS::power multiplication path.
+    # Carry it across increasing recurrence degrees instead of restarting at one.
+    primitives=code.PRIMITIVES
+    if precision=='float64' or not cuda or dimension==2:
+        primitives=primitives.replace('DS c2=c*c, r=DS::sqrt(s*s+c2), result;', 'DS c2=c*c, r=DS::sqrt(s*s+c2), result,rp(1);int rp_degree=0;')
+        for first in (2,3):
+            before=f'for(int k={first};k<=m;k+=2) result=(s*DS::power(r,k)+DS(k)*c2*result)/DS(k+1);'
+            after=f'for(int k={first};k<=m;k+=2) {{while(rp_degree<k){{rp=rp*r;++rp_degree;}}result=(s*rp+DS(k)*c2*result)/DS(k+1);}}'
+            if before not in primitives:raise RuntimeError('Primitive recurrence changed')
+            primitives=primitives.replace(before,after)
+    element=adapt(primitives+code.ELEMENT+profile+code.CACHE)
     if 'wp::' in arithmetic+element:raise RuntimeError('Unexpected Warp ABI in analytic source')
     common='#include "general_support.h"\nnamespace boundary_general {\n'
     common+=f'using Base={base};using Vec3=Vector3<Base>;using Pair=Vector2<Base>;\n'+arithmetic
@@ -95,9 +109,6 @@ def general_build(precision):
 """
     common=common.replace('} // namespace boundary_general\n',field_source+'} // namespace boundary_general\n')
     common=common.replace('} // namespace boundary_general\n',PLANAR_CPP.replace('PLANAR_SQRT','::sqrt' if precision=='float64' else '::sqrtf')+'} // namespace boundary_general\n')
-    mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
-    if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
-    cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
     support=Path(__file__).parent/'csrc'/'general_support.h'
     flags=list(host_flags());cuda_flags=['-O2','--fmad=false','--diag-error=20011,20014']
     if precision=='float64':
@@ -105,6 +116,11 @@ def general_build(precision):
         # redundant zero-word traffic from plan coefficients and every cache row.
         common=common.replace('Array<Pair,2>','Array<Base,2>').replace('.pair()', '.value()').replace('=Pair(0);','=Base(0);')
     common=common.replace('#include \"general_support.h\"',support.read_text())
+    if cuda and precision=='float32_compensated' and dimension==3:
+        # Share the two long protected transcendental routines across call sites.
+        # Preserve every operation and series term; only CUDA call placement changes.
+        common=common.replace('B_GENERAL_HD B_GENERAL_INLINE static DS log(', 'B_GENERAL_HD B_GENERAL_NOINLINE static DS log(').replace('B_GENERAL_HD B_GENERAL_INLINE static DS atan2(', 'B_GENERAL_HD B_GENERAL_NOINLINE static DS atan2(')
+        common='#ifdef __CUDACC__\n#define B_GENERAL_NOINLINE __noinline__\n#else\n#define B_GENERAL_NOINLINE inline\n#endif\n'+common
     identity=hashlib.sha256((common+str(cuda)+repr((flags,cuda_flags))+('scalar64-abi-v2' if precision=='float64' else 'isolated-abi-v1')).encode()).hexdigest()[:16]
     name='warpsph_boundaries_general_'+identity
     from torch.utils.cpp_extension import load,get_default_build_root

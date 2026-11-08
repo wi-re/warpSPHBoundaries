@@ -6,7 +6,7 @@
 > gates. Solid batches/persistent stages, general analytic DAG batches and frozen
 > native device-search preparation are qualified, including 2D/3D CUDA replay.
 > The retained matched C2/C4 solid matrix shows CUDA 2.65–6.81x speedups; CPU is
-> still 4–16% slower. General-DAG/field scalar FP64 caches are retained with matched CPU/CUDA timings and installed no-Warp consumer gates; broader CUDA optimization continues.
+> still 4–16% slower. General-DAG/field scalar FP64 caches are retained with matched CPU/CUDA timings and installed no-Warp consumer gates; dimension-specific power reuse and paired3D protected CUDA outlining are now retained with matched CPU/CUDA timing and installed gates; narrower gaps remain.
 > Native FP32 box/disk tables explicitly reject pending accuracy repair.
 > Polynomial field primals and differential outputs also pass CPU/CUDA and graph
 > gates. Resistance/affine material forward actions, work and mutable-input graphs

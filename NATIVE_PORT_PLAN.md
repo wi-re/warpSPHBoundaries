@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Solid CUDA formulation retained; scalar FP64 cache retained with CPU/CUDA matrix; paired/general 3D CUDA optimization continues | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; narrower performance gaps remain | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid density/support and cached-contraction VJPs qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -890,3 +890,57 @@ Next continue measured general primal optimization and analytic polynomial-field
 coefficient transposes on retained formulations, then remaining local derivatives.
 Known raw-FP32 accuracy gaps, legacy Scene/Core/frontend freedom and later
 meshless/solve AD remain separate; ACSPH/dynGPUSPH wrappers remain deferred.
+
+## Retained general power reuse and protected CUDA outlining — 8 November 2026
+
+Native general primitives now reuse successive radius powers, retaining the exact
+left-to-right multiplication path of each original power. CUDA paired 3D retains
+the original recurrence: universal reuse improved paired 2D but regressed paired
+3D fields by about6%. A dimension-aware private compiler dispatch keeps the wins.
+Paired 3D CUDA now explicitly outlines only the long protected log/atan2 routines,
+as motivated by the original instruction-fetch profile. All20log/9atan series
+terms, explicit FP32 FMA, contraction flags, arithmetic formulas, accumulation
+orders, precision policies, numerical settings/defaults and tolerances remain.
+No hidden promotion, fast-math relaxation or quadrature substitution is used.
+
+Refined dispatch fresh-cache CPU **96 passed / 24 CUDA-only skips**; CUDA **120
+passed**. The subsequent CUDA-only outlining candidate separately passed **120
+CUDA tests**. CPU generated sources remain byte-identical after that addition;
+final timing-build CPU/CUDA sources match the qualified sources. Separate64-case
+CPU and64-case CUDA native-before/native-after audits are bitwise equal, including
+four kernels, analytic/cubic fields, 2D/3D and compact modes, while forbidding
+Warp/Core imports. Independent degree-nine/planar/material and actual graph/
+stream gates retain existing1e-10 FP64 /1e-5 paired budgets. An initial isolated
+CPU trial omitted its referenced tests/fluxbridge files; the harness copy was
+completed and the fresh-cache rerun passed. Failed/trial receipts are retained.
+
+Final **24 matched cases** comprise16CUDA FP64/paired-FP32 and8CPU FP64 cases,
+using4096particles/12cells, original seeds/supports, C2/C4, common immutable CSR,
+unchanged integral/profile/field/reduction scopes and7alternating sustained
+samples. Every timing reserves the shared ACSPH lock, rejects live simulations
+and verifies the paused context's unchanged numerical journals before/after.
+Warp/native median ratios (greater than1 favors native):
+
+| Scope | Analytic | Cubic field |
+| --- | --- | --- |
+| CPU FP64,2D/3D | 1.123–1.422x | 1.715–1.861x |
+| CUDA FP64,2D | 1.997–2.043x | 2.332–2.467x |
+| CUDA FP64,3D | 0.941–0.951x | 1.000–1.038x |
+| CUDA paired FP32,2D | 0.949–0.968x | 0.941–0.994x |
+| CUDA paired FP32,3D | 1.290–1.318x | 1.195–1.209x |
+
+This retains substantial paired3D CUDA gains and smaller measured wins elsewhere;
+remaining near-parity/slower scopes are explicit, not a universal speedup claim.
+New paired CPU timing qualification remains pending beyond historical baseline
+controls; this matrix does not claim it. Solid full-stage timings remain a separate
+retained foundation. Explicit solid VJPs remain qualified independently.
+
+Installed CPU/CUDA each pass4general,8planar and2analytic-rectangle groups from
+fresh isolated wheels/extensions, absent Warp/Core packages/metadata and normal
+offline resolver/pip-check, including actual installed CUDA replay. Launch freedom,
+source import freedom and installation without Warp remain separate gates.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-general-fast-20261108-r1`.
+Next implement analytic field coefficient transposes on this retained formulation,
+then remaining local backwards. Known raw-FP32/table accuracy gaps, full legacy
+Scene/Core/frontend freedom and later meshless/solve AD remain separate; wrappers
+remain deferred. No unrelated code or numerical/operator contracts changed.
