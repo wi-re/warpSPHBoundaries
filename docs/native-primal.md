@@ -546,3 +546,12 @@ Warm once before CUDA capture. Stable reverse CSR and buffers are lazy; warm
 calls allocate/read back nothing. Normal stream ordering and a valid primal cache
 are required. Input/output aliases reject. Conditioned/tetrahedral transposes
 remain unsupported until their separate compensated weight ABIs are ported.
+
+## Ordinary quadrature benchmark scopes
+
+The matched harness accepts `--method conditioned_boundary` (2D) or
+`--method tet_quadrature` (3D), ordinary FP32/FP64 and explicit tetrahedral
+`--preparation host|device`. Defaults and requested nodes16 are unchanged.
+The qualified2D4096-particle and3D16-particle matrices are distinct workloads;
+NATIVE_PORT_PLAN.md records memory/setup limits, timing scopes and remaining gaps.
+All timings reserve the shared ACSPH lock, even on CPU, and reject active workers.
