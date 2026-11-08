@@ -290,8 +290,8 @@ normalized convergence/fixture evidence is finite, and is not a global error bou
 Frozen batches preserve sample and moment storage and pass actual mutable-geometry
 CUDA replay/streams. Fresh import rejection and real installed execution without
 Warp/Core pass separately (`native_install_no_warp.py --suite shell`, six groups
-on each device). Analytic plane/band support clipping and conditioned boundary
-routes remain separate pending work; local backward APIs and performance also
+on each device). Analytic plane/band support clipping is qualified below; conditioned boundary
+routes remain pending; local backward APIs and performance also
 remain pending for these families.
 
 ## Additive periodic disk arrays
@@ -311,3 +311,21 @@ fresh import rejection and real installed-without-Warp execution pass separately
 The focused installation gate is `--suite disks` (five groups on each device).
 This provider has no geometric union, effective porous law or native backward API;
 family-specific performance remains pending.
+
+## Analytic support-clipped planes and bands
+
+`native.PlanarEvaluator(kind, dimension, ..., method='analytic')` supports
+`kind='plane' | 'strip'` in 2D/3D, FP64 and paired FP32, through degree-nine
+moments/second kernel derivatives. `half_widths=` supplies band half-thickness.
+It preserves the original clipped geometry, face order, cap fan and selected-
+precision scaling; native facet coordinates match the reference bit for bit.
+Frozen native launch generates per-query facets and clears inactive rows. Actual
+mutable-bound CUDA graphs recover inactive rows in both dimensions/precisions.
+
+The original independent 1e-10 / 1e-5 budgets, extreme finite clipping and complete
+derivative identities pass, as do shared general/field regressions. Numerical
+qualification, launch rejection, fresh import rejection and installed no-Warp
+execution are separate gates (`--suite planar`, eight groups per device).
+Explicit `method='shell_quadrature'` selects the qualified 3D shell implementation.
+Native raw FP32 analytic recurrence and conditioned planar routes remain explicit
+unsupported cases. Family-specific performance and local backwards remain pending.

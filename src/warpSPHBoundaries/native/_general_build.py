@@ -6,6 +6,7 @@ from threading import Lock
 import torch
 from ..fluxbridge import _paired_code as code
 from ._compiler import host_flags
+from ._planar_code import CPP as PLANAR_CPP,WRAPPER as PLANAR_WRAPPER,GPU as PLANAR_GPU
 
 _lock=Lock()
 
@@ -93,6 +94,7 @@ def general_build(precision):
 };
 """
     common=common.replace('} // namespace boundary_general\n',field_source+'} // namespace boundary_general\n')
+    common=common.replace('} // namespace boundary_general\n',PLANAR_CPP.replace('PLANAR_SQRT','::sqrt' if precision=='float64' else '::sqrtf')+'} // namespace boundary_general\n')
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
@@ -113,6 +115,7 @@ return {t[0].const_data_ptr<boundary_general::Base>(),t[1].const_data_ptr<bounda
 """
     maker+="""static boundary_general::FieldArgs field_arguments(at::TensorList t,at::IntArrayRef dims){using namespace boundary_general;return {arguments(t,dims),view<int32_t,2>(t[22]),view<Base,1>(t[23]),view<int32_t,1>(t[10]),view<Coefficient,3>(t[24]),view<Base,2>(t[6])};}
 """
+    maker+='static boundary_general::PlanarArgs planar_arguments(at::TensorList t,at::IntArrayRef dims,at::TensorList g){using namespace boundary_general;return {arguments(t,dims),g[0].const_data_ptr<Base>(),g[1].const_data_ptr<Base>(),g[2].const_data_ptr<Base>(),view<int32_t,2>(g[3]),int(t[5].size(1)),int(g[3].size(0))};}\n'
     wrapper="""#include <ATen/ATen.h>
 #include <ATen/Parallel.h>
 #include <torch/library.h>
@@ -156,6 +159,8 @@ static void field_launch(at::TensorList t,at::IntArrayRef dims,bool integrate){
 }
 """.replace('COEFFICIENT_RANK','3' if precision=='float64' else '4')
     wrapper=wrapper.replace('TORCH_LIBRARY(NAME,m)',field_wrapper+'\nTORCH_LIBRARY(NAME,m)').replace(' -> ()",launch);',' -> ()",launch);m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);')
+    wrapper=wrapper.replace('TORCH_LIBRARY(NAME,m)',PLANAR_WRAPPER+'\nTORCH_LIBRARY(NAME,m)')
+    wrapper=wrapper.replace('m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);','m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);m.def("planar_launch(Tensor[] tensors, int[] dimensions, Tensor[] geometry) -> ()",planar_launch);')
     wrapper=wrapper.replace('DTYPE',dtype).replace('TORCH_LIBRARY(NAME,','TORCH_LIBRARY('+name+',')
     gpu="""#include <ATen/ATen.h>
 #include <ATen/cuda/CUDAContext.h>
@@ -171,6 +176,7 @@ void general_cuda(at::TensorList t,at::IntArrayRef dims){const c10::cuda::CUDAGu
 __global__ void field_kernel(boundary_general::FieldArgs op,int64_t count,bool integrate){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.run(i,integrate);}
 void general_cuda_field(at::TensorList t,at::IntArrayRef dims,bool integrate){const c10::cuda::CUDAGuard guard(t[0].device());auto op=field_arguments(t,dims);auto P=t[2].numel(),count=t[7].numel();auto stream=at::cuda::getCurrentCUDAStream(t[0].get_device());if(P)field_kernel<<<(P+127)/128,128,0,stream>>>(op,P,integrate);if(count)reduce_kernel<<<(count+127)/128,128,0,stream>>>(op.base,count);C10_CUDA_KERNEL_LAUNCH_CHECK();}
 """
+    gpu+=PLANAR_GPU
     # Shared ABI helpers are translation-unit local to avoid symbol interposition.
     for old,new in (("boundary_general::Args arguments(","static boundary_general::Args arguments("),):
         wrapper=wrapper.replace(old,new);gpu=gpu.replace(old,new)

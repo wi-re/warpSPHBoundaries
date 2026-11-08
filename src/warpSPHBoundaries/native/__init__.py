@@ -11,5 +11,6 @@ from .reduced import RadialEvaluator,CircleEvaluator,CylinderEvaluator,DiskQuadr
 from .weighted import WeightedDiskEvaluator
 from .shell import SphereShellEvaluator,PlanarShellEvaluator
 from .disks import DiskArrayEvaluator
+from .planar import PlanarEvaluator
 
-__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','Evaluator','DeviceSearch','FieldEvaluator','PolynomialField','differential','ResistanceMaterial','AffineResistanceMaterial','MaterialEvaluator','local_response','triangle_channels','RadialEvaluator','CircleEvaluator','CylinderEvaluator','DiskQuadratureEvaluator','WeightedDiskEvaluator','SphereShellEvaluator','PlanarShellEvaluator','DiskArrayEvaluator']
+__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','Evaluator','DeviceSearch','FieldEvaluator','PolynomialField','differential','ResistanceMaterial','AffineResistanceMaterial','MaterialEvaluator','local_response','triangle_channels','RadialEvaluator','CircleEvaluator','CylinderEvaluator','DiskQuadratureEvaluator','WeightedDiskEvaluator','SphereShellEvaluator','PlanarShellEvaluator','DiskArrayEvaluator','PlanarEvaluator']

@@ -19,9 +19,7 @@ wp.set_module_options({"enable_backward":False,"fuse_fp":False})
 # Cap fans anchor exact query-on-plane cases at the cap centre. For nonzero
 # offsets an eccentric fan keeps interior edges away from the query projection,
 # avoiding singular intermediate primitives. Both triangulate the same region.
-FACES=((8,1,0),(8,2,1),(8,3,2),(8,0,3),
-       (9,4,5),(9,5,6),(9,6,7),(9,7,4),(0,1,5),(0,5,4),
-       (1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,0,4),(3,4,7))
+from .planar_plan import FACES
 
 
 @lru_cache(None)
