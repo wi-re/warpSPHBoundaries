@@ -15,7 +15,7 @@ class FieldEvaluator:
         if ev.dtype==torch.float32:
             with np.errstate(over='ignore',under='ignore'):high=coefficients.astype(np.float32)
             if not np.isfinite(high).all():raise ValueError('field coefficients exceed finite fp32 storage range')
-            coefficients=np.stack([high,(coefficients-high.astype(np.float64)).astype(np.float32)],axis=-1)
+            coefficients=np.stack([high,(coefficients-high.astype(np.float64)).astype(np.float32)],axis=-1) if precision=='float32_compensated' else high
         self.coefficients=tensor(coefficients);self.ready=None
         if ev.device.type=='cuda':
             self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(ev.device))
@@ -44,7 +44,10 @@ class FieldEvaluator:
 
 class FieldBatch(Batch):
     def __init__(self,owner,queries,supports,neighbors):
-        super().__init__(owner.evaluator,queries,supports,neighbors,columns=owner.components)
+        if owner.evaluator.method=='conditioned_boundary':
+            from .conditioned import ConditionedBatch
+            ConditionedBatch.__init__(self,owner.evaluator,queries,supports,neighbors,columns=owner.components)
+        else:super().__init__(owner.evaluator,queries,supports,neighbors,columns=owner.components)
         self.owner=owner;self.launched=False
 
     def launch(self):

@@ -1,4 +1,4 @@
-"""Native forward analytic polygon/polyhedron/surface DAG batches."""
+"""Native forward analytic and explicit conditioned geometry providers."""
 import numpy as np
 import torch
 from ..fluxbridge.geometry import adjacency,queries_and_supports
@@ -7,6 +7,11 @@ from ..fluxbridge.domain import DomainPolicy
 from ._general_build import general_build
 
 class Evaluator(DomainPolicy):
+    def __new__(cls,geometry,requests,*,method='analytic',**options):
+        if cls is Evaluator and method=='conditioned_boundary':
+            from .conditioned import ConditionedEvaluator
+            return object.__new__(ConditionedEvaluator)
+        return super().__new__(cls)
     def __init__(self,geometry,requests,*,kernel='w2',precision='float64',device='cpu',compact=False,method='analytic',nodes=16,preparation='host',search='host'):
         if precision not in ('float64','float32_compensated'):raise NotImplementedError('Native analytic batches require float64 or qualified paired float32 arithmetic')
         if method!='analytic' or preparation!='host':raise NotImplementedError('Native analytic batches currently support host-prepared analytic geometry')
@@ -54,6 +59,9 @@ class Evaluator(DomainPolicy):
         neighbors.validate(self.geometry,q,h)
         if periods is not None and tuple(periods)!=neighbors.periodic:raise ValueError('adjacency periodicity does not match the request')
         self._check_domain(q,h,neighbors)
+        return self._batch(q,h,neighbors)
+
+    def _batch(self,q,h,neighbors):
         return Batch(self,q,h,neighbors)
 
     def evaluate(self,queries,supports,**options):

@@ -18,8 +18,9 @@
 > installed no-Warp gates. Weighted sphere and 3D plane/band shells now pass the
 > same separate gates. Additive periodic disk arrays also pass native search,
 > streaming, graphs and installed no-Warp gates. Analytic support-clipped 2D/3D
-> planes/bands also pass in FP64/paired FP32. Continue conditioned/tet-quadrature/
-> specialized
+> planes/bands also pass in FP64/paired FP32. Conditioned 2D boundary, ordinary
+> fields/material actions and rectangle/planar adapters now pass CPU/CUDA and
+> installed no-Warp gates. Continue tetrahedral-quadrature/specialized
 > primal routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current

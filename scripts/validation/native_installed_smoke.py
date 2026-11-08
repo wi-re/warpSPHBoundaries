@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -17,7 +17,7 @@ from warpSPHBoundaries.native.box import box_tables
 from warpSPHBoundaries.native.disk import disk_channels
 from warpSPHBoundaries.edge.triangle_plan import prepare
 from warpSPHBoundaries.fluxbridge import Geometry,baseline,Request
-from warpSPHBoundaries.native import WeightedDiskEvaluator,SphereShellEvaluator,PlanarShellEvaluator,DiskArrayEvaluator,PlanarEvaluator
+from warpSPHBoundaries.native import WeightedDiskEvaluator,SphereShellEvaluator,PlanarShellEvaluator,DiskArrayEvaluator,PlanarEvaluator,BoxEvaluator
 assert Path(warpSPHBoundaries.__file__).resolve().is_relative_to(args.prefix.resolve()),warpSPHBoundaries.__file__
 dev=args.device;cases=[]
 def baseline_suite():
@@ -127,11 +127,57 @@ def planar_suite():
                     b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
                 cases.append('planar/'+kind+'/'+str(dimension)+'/'+precision)
 
+def conditioned_suite():
+    g=Geometry([[[0,0],[2,0],[0,2]]],2)
+    for precision in ('float64','float32'):
+        options=dict(precision=precision,method='conditioned_boundary',device=dev)
+        ev=Evaluator(g,baseline(2),search='device',**options);b=ev.prepare([[.2,.2],[4,4]],1.,exhaustive=True);b.launch();expected=b.numpy()
+        assert np.isfinite(expected).all() and expected[0,0]>0 and np.all(expected[1]==0)
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):b.launch()
+            b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
+        np.testing.assert_array_equal(ev.evaluate([[.2,.2]],1.),expected[:1])
+        cases.append('conditioned/general/'+precision)
+        f=FieldEvaluator(PolynomialField.basis(g,3),search='device',**options);b=f.prepare([[.2,.2],[4,4]],1.,exhaustive=True);b.launch();expected=b.numpy()
+        assert np.isfinite(expected).all() and np.all(expected[1]==0)
+        np.testing.assert_array_equal(f.evaluate_streamed([[.2,.2],[4,4]],1.,exhaustive=True,chunk_size=1),expected)
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):b.launch()
+            b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
+        np.testing.assert_array_equal(f.evaluate([[.2,.2]],1.),expected[:1])
+        cases.append('conditioned/field/'+precision)
+        for factory in (ResistanceMaterial,AffineResistanceMaterial):
+            e=factory(g,[[np.eye(2)]],np.zeros((1,3,2))).compile(**options)
+            r=e.apply_streamed([[.2,.2]],1.,[[1.,2.]],[1.],np.zeros((1,2,2)) if factory is AffineResistanceMaterial else None,chunk_size=1)
+            assert r.dissipation>0;np.testing.assert_allclose(r.fluid_force.sum(0)+r.reaction.sum((0,1)),0.,atol=1e-5 if precision=='float32' else 1e-10)
+            cases.append('conditioned/'+factory.__name__+'/'+precision)
+        for kind in ('plane','strip'):
+            e=PlanarEvaluator(kind,2,**options);kw={} if kind=='plane' else dict(half_widths=.2);b=e.prepare([0.,.1,2.],[0,1],1.,**kw);b.launch();expected=b.numpy()
+            assert np.isfinite(expected).all() and expected[0,0]>0 and np.all(expected[-1]==0)
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):b.launch()
+                b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
+            cases.append('conditioned/'+kind+'/'+precision)
+        out=BoxEvaluator([0,0],[1,1],**options).evaluate([[.2,.2]],1.)
+        assert np.isfinite(out).all() and out[0,0]>0;cases.append('conditioned/box/'+precision)
+
+def boxes_suite():
+    for precision in ('float64','float32_compensated'):
+        e=BoxEvaluator([0,0],[.7,.4],angles=.37,precision=precision,device=dev)
+        out=e.evaluate([[.1,.1],[2.1,-1.9]],.8,periods=(2.,2.));assert np.isfinite(out).all() and np.all(out[:,0]>0)
+        np.testing.assert_array_equal(e.evaluate_streamed([[.1,.1],[2.1,-1.9]],.8,periods=(2.,2.),chunk_size=1),out)
+        cases.append('box_analytic/'+precision)
+
 if args.suite in ('all','baseline'):baseline_suite()
 if args.suite in ('all','weighted'):weighted_suite()
 if args.suite in ('all','shell'):shell_suite()
 if args.suite in ('all','disks'):disks_suite()
 if args.suite in ('all','planar'):planar_suite()
+if args.suite in ('all','conditioned'):conditioned_suite()
+if args.suite in ('all','boxes'):boxes_suite()
 assert not any(name=='warp' or name.startswith('warp.') or name=='warpSPHCore' or name.startswith('warpSPHCore.') for name in sys.modules)
 receipt=dict(suite=args.suite,device=dev,torch=torch.__version__,python=sys.version,isolated=sys.flags.isolated,prefix=sys.prefix,package=warpSPHBoundaries.__file__,warp_available=False,core_available=False,import_blocker=False,cases=cases,sys_path=sys.path)
 args.output.write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(dict(device=dev,cases=len(cases),package=receipt['package'],warp_available=False,core_available=False)))

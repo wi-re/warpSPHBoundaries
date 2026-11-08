@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -565,3 +565,51 @@ routes, matched relevant-family 2D/3D performance, then local backwards. Known
 FP32 packaged-table accuracy repair, complete Scene/Core import freedom and
 frontend integration remain pending; solve/meshless AD and ACSPH/dynGPUSPH
 wrappers remain deferred.
+
+## Qualified conditioned 2D boundary/field primals — 8 November 2026
+
+Native `Evaluator(method='conditioned_boundary')` covers ordinary FP32/FP64
+polygon degree-nine moments and second kernel derivatives. Exact cumulative
+profiles/metadata, selected-dtype FMA/Clenshaw/trigonometry, whole-element rejection,
+exterior flux, fixed Gauss order, Neumaier profile sums, physical scaling and
+Kahan CSR order are unchanged. Ordinary native field contractions retain plain
+selected-dtype coefficients and the original translation/multiplication order.
+Conditioned field/material forward actions, host/device search, periodic and
+bounded streamed actions are qualified. Exact rectangle geometry is shared pure
+host data; `native.BoxEvaluator` covers analytic FP64/paired FP32 and explicit
+conditioned FP32/FP64. The 2D planar adapter also supports explicit conditioned
+plane/band quadrature, with the same native facet generation and inactive clearing.
+No lookup-table substitution or hidden promotion. Warp defaults remain unchanged.
+
+Final conditioned+rectangle CPU: **52 passed / 12 CUDA-only skips** (43 conditioned,
+9 analytic-box cases). Final CUDA: **64 passed** (55 conditioned including mutable
+material graphs, 9 boxes). Shared analytic/general/field/planar/material regressions:
+CPU **88 passed / 24 skips**; the earlier combined CUDA gate passed **163 tests**
+(51 initial conditioned plus 112 shared regression cases). These are separate,
+partly overlapping receipts. Existing independent 1e-10 FP64 / 1e-5 FP32 budgets
+pass for all four kernels, all degree-nine jet fixtures and P0–P3 fields. Rule
+refinement, complete query derivatives, units, nonconvex/contact/disjoint rows,
+large translations, periodic/exhaustive/streamed values and cubic material common
+work pass. Actual primitive/field/planar graphs, stream readiness and both-material
+mutable-particle graphs pass. Analytic rectangle rotation/periodicity/polynomial
+fields and independent fixtures also pass. Full native construction/preparation/
+output rejects Warp launches; fresh processes separately reject Warp/Core imports.
+The first CPU compile found a missing brace around a TORCH_CHECK if/else; this was
+repaired without changing numerical code and qualified in a fresh r2 cache.
+Unchanged reference conditioned suite: **36 passed / 1 CUDA-only skip**, including
+its original transposes. Native field transpose/backward remains explicitly deferred.
+
+Installed no-Warp CPU/CUDA each pass **14 conditioned** and **2 analytic-box**
+focused groups, in separate fresh environments/caches. Normal resolver/pip check,
+isolated installed sources, absent Warp/Core packages/metadata and no import hooks;
+CUDA includes primitive/field/planar replay and material streamed actions. Earlier
+suites retain separate receipts; `--suite conditioned` and `--suite boxes` select
+these increments. Shared ACSPH lock/bounded waits used; no performance measurements.
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-conditioned-20261108-r1`.
+Next: tetrahedral quadrature/device preparation and remaining specialized primal
+routes, then matched relevant-family 2D/3D performance and local backwards. Known
+FP32 packaged disk/box-table and experimental raw analytic accuracy gaps remain
+explicit; conditioned acceptance does not repair those tables. Full Scene/Core
+import freedom/frontend integration and solve/meshless AD remain separate;
+ACSPH/dynGPUSPH wrappers remain deferred.

@@ -22,7 +22,8 @@ Weighted solid-disk degree-nine quadrature is CPU/CUDA-qualified with independen
 Weighted sphere shells and 3D plane/band shell quadrature are CPU/CUDA-qualified, including separate installed no-Warp execution.
 Additive periodic disk arrays now pass CPU/CUDA and installed no-Warp search/streaming/graph gates in their five supported method/precision combinations.
 Analytic support-clipped 2D/3D planes and bands now pass CPU/CUDA and separate installed no-Warp gates in FP64/paired FP32.
-Continue remaining conditioned/tet-quadrature/specialized primal routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Conditioned polygon boundary primals, ordinary fields/material actions, 2D plane/band/rectangle adapters and exact analytic rectangles are CPU/CUDA-qualified with separate installed no-Warp gates.
+Continue remaining tetrahedral-quadrature/specialized primal routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

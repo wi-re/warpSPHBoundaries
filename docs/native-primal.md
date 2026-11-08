@@ -82,10 +82,10 @@ channels = b.block(x, h, (-1., -1.), (1., 1.))
 Table grid degree/panels and interpolation formulas are unchanged. FP32 table
 construction is explicitly unavailable because interpolation amplifies small
 construction-rounding differences beyond the strict gate; FP64 is qualified.
-This subset does not qualify complete Scene provider execution: disk arrays and general
-FEM/FluxBridge operator families remain pending. Runtime imports for the legacy
+Complete Scene/frontend execution remains a separate gate; standalone operator
+families below have their own qualified scopes. Runtime imports for the legacy
 provider still load Warp; native standalone arithmetic/planning imports do not.
-Installation without Warp is an independent, pending gate.
+Installed standalone execution without Warp is independently qualified below.
 
 ## Validation and matched measurement
 
@@ -126,8 +126,8 @@ heartbeat ticks alone do not establish GPU simulation activity.
 The explicit native Scene route includes fixed-capacity SurfaceRep topology and
 indicators. Slot order and winding rules match the Warp reference; box/surface
 provider outputs are guarded from initialization through contraction. Warmed fixed
-topology supports actual CUDA graph replay on moved queries. DiskArrayRep topology
-and complete Scene graph capture remain separate pending routes.
+topology supports actual CUDA graph replay on moved queries. DiskArrayRep has
+separate FP64 gates below; complete Scene graph capture remains pending.
 
 `native.triangle_channels` implements the established conditioned-triangle rule in
 FP64 for cubic and Wendland C2/C4/C6, with the same status/estimate contract and
@@ -137,12 +137,12 @@ transforms. Warmed fixed-surface construction, evaluation, moved-state graph
 replay and `copy_from` are qualified. Public eager edge calls still reject capture;
 the internal Scene route consumes bounded device-produced FixedTopology slots.
 Fresh native triangle imports/execution without Warp/Core imports pass separately
-from provider launch rejection; installation without Warp is still pending.
+from provider launch rejection; installed execution without Warp is independently qualified below.
 
 Selected native `FusedWall.cone_area` and `dir_extreme` execute polygon kernels
 in C++/CUDA, always FP64 as in the reference, with existing background handling
 and independent geometric budgets. Surface and box paths include dynamic/fixed
-adjacency and graph/copy updates. Disk-array contact is a separate pending port.
+adjacency and graph/copy updates. Disk-array contact has separate FP64 gates below.
 
 Native FP64 disk-array slots, packaged table lookup/assembly and closed-form
 contact pass CPU parity and existing independent polygon/angular accuracy gates.
@@ -172,10 +172,10 @@ support scaling reuse existing contracts and independent fixtures. Precision is
 The original storage, sliver/tiny-element and adjacency guards are unchanged.
 Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
 and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
-Existing bounded `evaluate_streamed` is supported. Geometry AD,
-quadrature methods remain separate pending ports.
-No-Warp/Core import/execution gates pass; no-Warp installation and matched general
-DAG performance are separate pending gates.
+Existing bounded `evaluate_streamed` is supported. Geometry AD and tetrahedral
+quadrature remain pending; explicit 2D conditioned boundary is qualified below.
+No-Warp/Core import/execution and installed execution are independently qualified;
+matched general DAG performance remains pending.
 
 `native.DeviceSearch` and `Evaluator(search='device')` perform native count/fill
 with FP64 geometry, preserve deterministic periodic ordering and return immutable
@@ -291,7 +291,7 @@ Frozen batches preserve sample and moment storage and pass actual mutable-geomet
 CUDA replay/streams. Fresh import rejection and real installed execution without
 Warp/Core pass separately (`native_install_no_warp.py --suite shell`, six groups
 on each device). Analytic plane/band support clipping is qualified below; conditioned boundary
-routes remain pending; local backward APIs and performance also
+routes are qualified below; local backward APIs and performance also
 remain pending for these families.
 
 ## Additive periodic disk arrays
@@ -327,5 +327,28 @@ derivative identities pass, as do shared general/field regressions. Numerical
 qualification, launch rejection, fresh import rejection and installed no-Warp
 execution are separate gates (`--suite planar`, eight groups per device).
 Explicit `method='shell_quadrature'` selects the qualified 3D shell implementation.
-Native raw FP32 analytic recurrence and conditioned planar routes remain explicit
-unsupported cases. Family-specific performance and local backwards remain pending.
+Native raw FP32 analytic recurrence remains explicitly unsupported. Conditioned
+2D planar routes are qualified below. Family-specific performance and local backwards remain pending.
+
+## Conditioned polygon boundary quadrature and exact rectangles
+
+Use `native.Evaluator(..., method='conditioned_boundary', precision='float32' | 'float64')`
+for the existing numerical straight-polygon route. Degree-nine moments, second
+kernel derivatives, explicit exterior flux and whole-element rejection retain the
+original fixed quadrature rules, selected arithmetic and 1e-10 / 1e-5 budgets.
+`FieldEvaluator`, resistance/affine material forward actions, host/device search,
+periodicity and streaming support this explicit method. Ordinary FP32 fields keep
+ordinary coefficients; no paired storage or FP64 promotion is substituted.
+Native transposes/backwards remain deferred. Fresh import rejection and real
+installed execution without Warp/Core pass separately from numerical/launch gates.
+
+`native.PlanarEvaluator(..., dimension=2, method='conditioned_boundary')` covers
+planes/bands. `native.BoxEvaluator(centres, half_extents, ..., angles=...)` provides
+the original exact rotated rectangles and accepts analytic FP64/paired FP32 or
+explicit conditioned FP32/FP64. Additive/periodic/field semantics are preserved.
+Actual conditioned primitive/field/planar and mutable material graphs pass.
+The independent rectangle fixtures, rotation and polynomial fields also pass.
+Focused installation scopes are `--suite conditioned` (14 groups per device) and
+`--suite boxes` (two). This qualification does not repair the separate FP32
+packaged lookup tables or experimental raw-FP32 analytic recurrence. Performance
+and local backwards remain separate subsequent gates.

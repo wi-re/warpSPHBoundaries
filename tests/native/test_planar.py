@@ -62,7 +62,6 @@ def test_rotated_degree_nine_and_near_plane(monkeypatch,dimension):
 def test_original_input_domains_and_explicit_ad_policy(monkeypatch):
     monkeypatch.setattr(wp,'launch',reject);existing().test_planar_domains()
     with pytest.raises(NotImplementedError):PlanarEvaluator('plane',2,precision='float32')
-    with pytest.raises(NotImplementedError):PlanarEvaluator('plane',2,method='conditioned_boundary')
     with pytest.raises(NotImplementedError):PlanarEvaluator('plane',2).prepare(torch.tensor([0.],requires_grad=True),[0,1],1.)
 
 @pytest.mark.parametrize('precision,tol',[('float64',1e-10),('float32_compensated',1e-5)])
