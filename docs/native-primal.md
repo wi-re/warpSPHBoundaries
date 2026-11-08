@@ -528,3 +528,21 @@ The Taylor terms, FMA/precision policies and numerical budgets remain unchanged.
 The24-case matched matrix,64-case per-device bitwise audits, independent fixtures
 and separate installed no-Warp gates are recorded in NATIVE_PORT_PLAN.md. Paired3D
 CUDA now favors native; remaining near-parity/slower scopes stay explicit.
+
+## Analytic field coefficient transpose
+
+`batch.transpose(loads,volumes)` returns `[element,monomial,*field.shape]` and
+validates finite loads/nonnegative finite volumes. It launches the primal once
+when needed, then reads the cached analytic integrals. The identity is
+`sum_i V_i dot(load_i,field_i) = sum_{e,a,c} coefficient[e,a,c]*transpose[e,a,c]`.
+The result differentiates polynomial coefficients; nodal-control and geometry
+pullbacks and automatic/higher-order Torch integration are separate work.
+
+`batch.transpose_device(loads_tensor,volumes_tensor)` takes contiguous native-
+dtype Tensors `[queries,components]` and `[queries]` on the owned cache device.
+Callers guarantee finite loads and nonnegative finite volumes. It returns reused
+`[elements,monomials,components]` storage; clone if retaining it across calls.
+Warm once before CUDA capture. Stable reverse CSR and buffers are lazy; warm
+calls allocate/read back nothing. Normal stream ordering and a valid primal cache
+are required. Input/output aliases reject. Conditioned/tetrahedral transposes
+remain unsupported until their separate compensated weight ABIs are ported.

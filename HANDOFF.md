@@ -26,7 +26,7 @@
 > CPU/CUDA and installed no-Warp gates. Public persistent search and independent
 > pruned 3D solid bundles now pass too. Local solid density/support and cached
 > contraction VJPs now pass CPU/CUDA and separate installed no-Warp gates. Continue
-> measured general performance and analytic field transposes. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
+> remaining local transpose/backward routes; analytic field coefficient transposes now pass CPU/CUDA and separate installed no-Warp gates. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
 > phase table, not historical Part A NEXT entries. Kernel-launch rejection,
 > runtime import freedom and installation without Warp are separate gates;

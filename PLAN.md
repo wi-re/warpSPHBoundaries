@@ -31,7 +31,8 @@ Matched general analytic/cubic-field FP64 CPU/CUDA and paired-FP32 CUDA baseline
 Scalar FP64 cache/plan storage and its full CPU/CUDA performance/install matrix are qualified.
 Local solid density/support and cached-contraction VJPs now pass CPU/CUDA and separate installed no-Warp gates.
 General power reuse and paired3D protected CUDA outlining are retained with matched CPU/CUDA timings and separate installed no-Warp gates.
-Continue analytic field coefficient transposes on the retained formulation; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Analytic field coefficient transposes now pass CPU/CUDA and separate installed no-Warp gates.
+Continue remaining accepted local transpose/backward routes; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

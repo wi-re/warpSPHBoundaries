@@ -17,7 +17,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; narrower performance gaps remain | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | Local solid density/support and cached-contraction VJPs qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid VJPs and analytic field coefficient transposes qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Launch freedom, import freedom and installation without Warp are separate gates.
@@ -944,3 +944,51 @@ Next implement analytic field coefficient transposes on this retained formulatio
 then remaining local backwards. Known raw-FP32/table accuracy gaps, full legacy
 Scene/Core/frontend freedom and later meshless/solve AD remain separate; wrappers
 remain deferred. No unrelated code or numerical/operator contracts changed.
+
+## Qualified analytic field coefficient transposes — 8 November 2026
+
+Native analytic `FieldBatch.transpose(loads,volumes)` now preserves the existing
+host weighted-transpose contract and returns polynomial-coefficient cotangents
+`[element,monomial,*field.shape]`. `transpose_device` provides the reusable Tensor
+path `[element,monomial,component]`, with finite loads/nonnegative finite volumes
+as caller preconditions; the host interface validates values. This is an explicit
+first-order coefficient adjoint, not automatic/higher-order Torch or geometry AD.
+Conditioned/tetrahedral field transposes remain explicitly deferred.
+
+The original transpose arithmetic is retained: ordinary raw-FP64 weight/row sums
+and protected all-FP32 DS sums, unchanged physical scales and translation order.
+Stable reverse CSR and output buffers are prepared lazily and counted in the
+existing1-GiB workspace policy. Each output owns its sum; no floating atomics.
+Warm before capture; subsequent device calls allocate/read back nothing. Outputs
+are overwritten/reused and input/output aliases reject. Actual indexed cache
+devices are used, including callers specifying bare`cuda`. Static uploads use
+external readiness events and actual-current-stream recording/waits.
+
+Fresh-cache CPU **125 passed /29 CUDA-only skips**; CUDA **154 passed**, including
+all120existing general/field/planar/material/search/metadata cases plus34adjoint
+cases. Existing1e-10 FP64 /1e-5 protected-FP32 budgets remain. P0–P3 FEM weighted
+dots and original reference transposes, independent coefficient finite differences,
+degree-nine mixed derivatives, periodic/discontinuous/disconnected elements,
+surface-measure scaling, scalar/tensor codomains, zero/empty/invalid/first-order
+inputs and hot-path storage pass. Actual2D/3D both-precision mutable-load/volume
+CUDA graphs, current streams and bare-CUDA use pass. Complete execution rejects
+Warp launches; the fresh import-rejection gate now executes the transpose too.
+The first CPU compile exposed the missing rank-three store overload; using the
+existing int64-byte-offset address helper repaired it without altering shared
+helpers or primal arithmetic. Failed source/build receipts are retained.
+
+Forward generated headers are identical after removing only the added transpose
+struct/normalizing namespace IDs, on CPU/CUDA. Python preparation/launch methods
+also remain source-identical. No primal storage is added until the transpose is
+requested; the retained general performance foundation, defaults and tolerances
+remain. This increment accepts no additional performance timings.
+
+Installed CPU/CUDA each pass six`--suite field_transpose`groups, including volume/
+surface identities and actual installed CUDA mutable-input replay, with isolated
+wheels, normal offline resolver/pip-check, fresh extension caches and absent
+Warp/Core packages/metadata. Kernel freedom, import freedom and installation
+without Warp remain separately evidenced. GPU checks use the shared ACSPH lock.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-field-transpose-20261108-r1`.
+Next continue remaining accepted local transpose/backward routes on retained
+native foundations. Known raw-FP32/table gaps and full legacy Scene/Core/frontend
+freedom remain separate; meshless/solve AD and wrappers remain deferred.

@@ -68,7 +68,7 @@ def test_surface_fields_streaming_and_differential(precision,budget,monkeypatch)
     np.testing.assert_allclose(result['laplacian'],np.arange(1.,4.)[None,:]*scalar['laplacian'][:,None],rtol=budget,atol=budget)
 
 
-def test_field_no_warp_core_import_and_deferred_backwards():
+def test_field_no_warp_core_import_and_analytic_transpose():
     code="""
 import importlib.abc,sys
 class NoWarp(importlib.abc.MetaPathFinder):
@@ -81,9 +81,8 @@ for precision in ('float64','float32_compensated'):
     g=Geometry([[[0,0],[1,0],[0,1]]],2)
     b=FieldEvaluator(PolynomialField.basis(g,2),precision=precision,device=DEVICE,search='device').prepare([[.2,.1]],1.)
     b.launch();assert b.numpy().shape==(1,6) and b.numpy().sum()>0
-    try:b.transpose([[1.]*6],[1.])
-    except NotImplementedError:pass
-    else:raise AssertionError('Deferred transpose silently executed')
+    result=b.transpose([[1.]*6],[1.]);assert result.shape==(1,6,6)
+    assert not any(n.split('.')[0] in ('warp','warpSPHCore') for n in sys.modules)
 """.replace('device=DEVICE','device='+repr(DEVICE))
     result=subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,env=os.environ)
     assert result.returncode==0,result.stdout+result.stderr

@@ -69,7 +69,7 @@ class FieldBatch(Batch):
     @property
     def bytes(self):
         extra=getattr(self,'field_weights',None)
-        return super().bytes+self.quadrature_bytes+(0 if extra is None else 2*extra.numel()*extra.element_size())
+        return super().bytes+self.quadrature_bytes+(0 if extra is None else 2*extra.numel()*extra.element_size())+sum(t.numel()*t.element_size() for t in getattr(self,'_transpose_storage',()))
 
     def launch(self):
         owner=self.owner;ev=self.evaluator
@@ -87,8 +87,50 @@ class FieldBatch(Batch):
         ev.api.field_launch(tensors,ev.dimensions,True);self.launched=True
         return self.values
 
-    def transpose(self,*args,**kwargs):
-        raise NotImplementedError('Native field transpose follows primal performance qualification')
+    def transpose_device(self,loads,volumes):
+        """Coefficient transpose from the cached analytic integrals.
+
+        Tensor inputs are [queries,components] and [queries]. Callers guarantee
+        finite loads and nonnegative finite volumes. Warm before CUDA capture;
+        returned [elements,alphas,components] storage is reused and overwritten.
+        Use transpose() for the synchronizing host interface with value checks.
+        """
+        if self.evaluator.method!='analytic':raise NotImplementedError('Native conditioned/quadrature transposes are not implemented')
+        from .search import array,MAX_BYTES
+        from .solid_step import _reject_aliases
+        ev=self.evaluator;device=self.values.device;o=self.owner;n=len(self.queries)
+        array(loads,ev.dtype,(n,o.components),device,'transpose loads');array(volumes,ev.dtype,(n,),device,'transpose volumes')
+        if not self.launched:self.launch()
+        storage=getattr(self,'_transpose_storage',None)
+        if storage is None:
+            if device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm field transpose buffers before capture')
+            shape=tuple(o.coefficients.shape[:3]);extra=4*(self.count+shape[0]+1)+int(np.prod(shape))*self.work.element_size()
+            if self.bytes+extra>MAX_BYTES:raise ValueError('Native field transpose storage exceeds 1 GiB budget')
+            order=np.argsort(self.neighbors.element,kind='stable').astype(np.int32);counts=np.bincount(self.neighbors.element,minlength=shape[0]);offsets=np.r_[0,np.cumsum(counts)].astype(np.int32)
+            storage=(torch.tensor(order,device=device,dtype=torch.int32),torch.tensor(offsets,device=device,dtype=torch.int32),torch.empty(shape,device=device,dtype=ev.dtype))
+            self._transpose_storage=storage;self._transpose_ready=None
+            if device.type=='cuda':
+                self._transpose_ready=torch.cuda.Event(external=True);self._transpose_ready.record(torch.cuda.current_stream(device))
+        reverse,offsets,result=storage
+        _reject_aliases((loads,volumes),(result,))
+        tensors=(*self.tensors,o.terms,o.factors,o.coefficients);extra=(reverse,offsets,loads,volumes,result)
+        if device.type=='cuda':
+            stream=torch.cuda.current_stream(device)
+            for ready in (ev.ready,self.ready,o.ready,self._transpose_ready):stream.wait_event(ready)
+            for value in (*tensors,*extra):value.record_stream(stream)
+        ev.api.transpose_launch(tensors,ev.dimensions,extra)
+        return result
+
+    def transpose(self,loads,volumes):
+        """Weighted coefficient transpose, with the original host contract."""
+        if self.evaluator.method!='analytic':raise NotImplementedError('Native conditioned/quadrature transposes are not implemented')
+        for value in (loads,volumes):
+            if isinstance(value,torch.Tensor) and (value.requires_grad or torch.autograd.forward_ad.unpack_dual(value).tangent is not None):raise NotImplementedError('Higher-order field backwards are not implemented')
+        loads=np.asarray(loads,dtype=np.float64).reshape(len(self.queries),self.owner.components);volumes=np.broadcast_to(np.asarray(volumes,dtype=np.float64),(len(self.queries),))
+        if not np.isfinite(loads).all() or not np.isfinite(volumes).all() or np.any(volumes<0):raise ValueError('finite loads and nonnegative particle volumes required')
+        ev=self.evaluator;device=self.values.device;l=torch.tensor(loads.copy(),device=device,dtype=ev.dtype);v=torch.tensor(volumes.copy(),device=device,dtype=ev.dtype)
+        out=self.transpose_device(l,v).cpu().numpy().copy()
+        return out.reshape(out.shape[:2]+self.owner.field.shape)
 
 def differential(field,queries,supports,*,hessian=False,**options):
     """Batched interpolation and kernel-derivative contractions.
