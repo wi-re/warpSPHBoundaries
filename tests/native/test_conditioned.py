@@ -44,7 +44,7 @@ def test_field_primals_periodicity_and_streaming(monkeypatch,degree,precision,to
     np.testing.assert_allclose(b.numpy(),ref,atol=tol,rtol=tol)
     full=e.prepare(q,1.,exhaustive=True);full.launch();np.testing.assert_allclose(b.numpy(),full.numpy(),atol=tol,rtol=tol)
     np.testing.assert_allclose(e.evaluate_streamed(q,1.,chunk_size=2),b.numpy(),atol=tol,rtol=tol)
-    with pytest.raises(NotImplementedError,match='transpose'):b.transpose(np.ones_like(ref),np.ones(3))
+    transfer=b.transpose(np.ones_like(ref),np.ones(3));assert abs(float(np.sum(b.numpy()))-float(np.sum(e.host_plan.coefficients*transfer)))<tol*(1+abs(float(np.sum(b.numpy()))))
     tile=Geometry([[[0,0],[1,0],[1,1],[0,1]]],2);ev=Evaluator(tile,baseline(2),precision=precision,method='conditioned_boundary',device=DEVICE,search='device')
     value=ev.evaluate([[.1,.2],[3.1,-4.8]],1.5,periods=(1,1));np.testing.assert_allclose(value[0],value[1],atol=tol,rtol=tol);np.testing.assert_allclose(value[:,0],1.,atol=tol,rtol=tol)
 

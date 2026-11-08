@@ -59,6 +59,8 @@ struct FieldArgs{Args base;Array<int32_t,2> terms;Array<Base,1> factors;Array<Ba
 };
 }
 '''
+    end=common.rfind('\n}\n');assert end>=0
+    common=common[:end+1]+'struct TransposeArgs{FieldArgs field;Array<int32_t,1> reverse,offsets;Array<Base,2> loads;Array<Base,1> volumes;Array<Base,3> out;\n B_GENERAL_HD void run(int64_t index)const{int c=index%out.shape[2],a=(index/out.shape[2])%out.shape[1],ei=index/(out.shape[1]*out.shape[2]);\n Base total=0,residual=0;\n for(int k=*address(offsets,ei);k<*address(offsets,ei+1);++k){int row=*address(reverse,k),qi=*address(field.base.pq,row);Base volume=*address(volumes,qi),load=*address(loads,qi,c),value=volume*load* *address(field.weights,row,a);\n  residual=residual+volume*load* *address(field.errors,row,a);\n  if(!bound(*address(field.base.queries,row),*address(field.base.supports,qi),field.base.plan,row))value=Base(NAN);\n  Base next=total+value;if(::fabs(total)>=::fabs(value))residual=residual+((total-next)+value);else residual=residual+((value-next)+total);total=next;\n }*address(out,ei,a,c)=total+residual;\n }\n};\n'+common[end+1:]
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
@@ -71,6 +73,7 @@ static NS::Args arguments(at::TensorList t){using namespace NS;return {view<Vec,
 static NS::FieldArgs field_arguments(at::TensorList t){using namespace NS;return {arguments(t),view<int32_t,2>(t[29]),view<Base,1>(t[30]),view<Base,3>(t[31]),view<int32_t,1>(t[32]),view<Base,2>(t[33]),view<Base,2>(t[34])};}
 '''
     integer_plan=[j for j,(_,typ,rank) in enumerate(fields) if typ=='int32_t'];plan_int='||'.join('k=='+str(j) for j in integer_plan)
+    maker+='static NS::TransposeArgs transpose_arguments(at::TensorList t,at::IntArrayRef dims,at::TensorList g){using namespace NS;return {field_arguments(t),view<int32_t,1>(g[0]),view<int32_t,1>(g[1]),view<Base,2>(g[2]),view<Base,1>(g[3]),view<Base,3>(g[4])};}\n'
     wrapper='''#include <ATen/ATen.h>
 #include <ATen/Parallel.h>
 #include <torch/library.h>
@@ -113,6 +116,7 @@ static void field_launch(at::TensorList t,at::IntArrayRef dims,bool integrate){T
 static void field_contract(at::TensorList t,at::IntArrayRef dims){TORCH_CHECK(dims.size()==3&&dims[0]==3&&dims[1]==0,"Invalid tet field dimensions");run(t,2,false);}
 TORCH_LIBRARY(NAME,m){m.def("prepare(Tensor[] plan, Tensor work) -> ()",prepare);m.def("launch(Tensor[] tensors, int[] dimensions) -> ()",launch);m.def("field_launch(Tensor[] tensors, int[] dimensions, bool integrate) -> ()",field_launch);m.def("field_contract(Tensor[] tensors, int[] dimensions) -> ()",field_contract);}
 '''
+    wrapper=wrapper.replace('TORCH_LIBRARY(NAME,m){','\n#ifdef WITH_CUDA\nvoid NAME_cuda_transpose(at::TensorList,at::IntArrayRef,at::TensorList);\n#endif\nstatic void transpose_launch(at::TensorList t,at::IntArrayRef dims,at::TensorList g){\n TORCH_CHECK(dims.size()==3&&dims[0]==3&&dims[1]==0,"Invalid tet transpose dimensions");check(t,true);\n TORCH_CHECK(g.size()==5,"Invalid field transpose metadata");auto device=t[0].device();for(int k=0;k<5;++k)TORCH_CHECK(g[k].device()==device&&g[k].is_contiguous()&&g[k].scalar_type()==(k<2?at::kInt:DTYPE),"Invalid field transpose dtype/device/stride");\n auto E=t[31].size(0),A=t[31].size(1),C=t[31].size(2),N=t[1].numel(),P=t[2].numel();\n TORCH_CHECK(g[0].dim()==1&&g[0].numel()==P&&g[1].dim()==1&&g[1].numel()==E+1&&g[2].dim()==2&&g[2].size(0)==N&&g[2].size(1)==C&&g[3].dim()==1&&g[3].numel()==N&&g[4].dim()==3&&g[4].size(0)==E&&g[4].size(1)==A&&g[4].size(2)==C,"Invalid field transpose shapes");\n if(device.is_cuda()){\n#ifdef WITH_CUDA\n NAME_cuda_transpose(t,dims,g);\n#else\n TORCH_CHECK(false,"Native transpose was built for CPU only");\n#endif\n }else{TORCH_CHECK(device.is_cpu(),"Expected CPU/CUDA");auto op=transpose_arguments(t,dims,g);at::parallel_for(0,g[4].numel(),32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op.run(i);});}\n}\n\nTORCH_LIBRARY(NAME,m){m.def("transpose_launch(Tensor[] tensors, int[] dimensions, Tensor[] transpose) -> ()",transpose_launch);',1)
     gpu='''#include <ATen/ATen.h>
 #include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
@@ -129,6 +133,7 @@ __global__ void contract_kernel(NS::FieldArgs op,int64_t n){int64_t i=int64_t(bl
 void NAME_prepare(at::TensorList p,at::Tensor work){const c10::cuda::CUDAGuard guard(work.device());auto stream=at::cuda::getCurrentCUDAStream(work.get_device());auto op=NS::Prepare{plan(p,0),view<NS::Base,2>(work)};auto profiles=p[16].numel(),tiles=p[17].numel(),rows=work.numel();if(profiles)profiles_kernel<<<(profiles+127)/128,128,0,stream>>>(op,profiles);if(tiles)tiles_kernel<<<(tiles+127)/128,128,0,stream>>>(op,tiles);if(rows)rows_kernel<<<(rows+127)/128,128,0,stream>>>(op,rows);C10_CUDA_KERNEL_LAUNCH_CHECK();}
 void NAME_cuda(at::TensorList t,int mode,bool integrate){const c10::cuda::CUDAGuard guard(t[0].device());auto stream=at::cuda::getCurrentCUDAStream(t[0].get_device());if(integrate)NAME_prepare(t.slice(9,20),t[5]);auto op=arguments(t);auto pairs=t[6].numel(),outputs=t[7].numel();if(mode){auto f=field_arguments(t);auto weights=t[33].numel();if(weights)weights_kernel<<<(weights+127)/128,128,0,stream>>>(f,weights);if(pairs)contract_kernel<<<(pairs+127)/128,128,0,stream>>>(f,pairs);}else if(pairs)physical_kernel<<<(pairs+127)/128,128,0,stream>>>(op,pairs);if(mode!=2&&outputs)reduce_kernel<<<(outputs+127)/128,128,0,stream>>>(op,outputs);C10_CUDA_KERNEL_LAUNCH_CHECK();}
 '''
+    gpu+='\n__global__ void transpose_kernel(NS::TransposeArgs op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.run(i);}\nvoid NAME_cuda_transpose(at::TensorList t,at::IntArrayRef dims,at::TensorList g){const c10::cuda::CUDAGuard guard(t[0].device());auto count=g[4].numel();if(count)transpose_kernel<<<(count+127)/128,128,0,at::cuda::getCurrentCUDAStream(t[0].get_device())>>>(transpose_arguments(t,dims,g),count);C10_CUDA_KERNEL_LAUNCH_CHECK();}\n'
     def finish(text):return text.replace('NS',ns).replace('NAME',name).replace('DTYPE','at::kFloat' if precision=='float32' else 'at::kDouble').replace('INTEGER_PLAN',plan_int)
     with _lock:
         for path,text in ((root/'tet_generated.h',common),(root/'tet.cpp',finish(wrapper)),(root/'tet.cu',finish(gpu))):

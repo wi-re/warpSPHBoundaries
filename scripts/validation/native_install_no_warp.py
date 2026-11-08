@@ -11,7 +11,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu');p.add_argument('--gpu-lock',type=Path);p.add_argument('--gpu-lock-wait',type=int,default=60);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu');p.add_argument('--gpu-lock',type=Path);p.add_argument('--gpu-lock-wait',type=int,default=60);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose'),default='all');args=p.parse_args()
 if args.gpu_lock_wait<0:p.error('--gpu-lock-wait must be nonnegative')
 root=Path(__file__).resolve().parents[2];out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
 staging=out/'source';staging.mkdir()

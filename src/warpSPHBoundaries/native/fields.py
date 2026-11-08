@@ -95,7 +95,7 @@ class FieldBatch(Batch):
         returned [elements,alphas,components] storage is reused and overwritten.
         Use transpose() for the synchronizing host interface with value checks.
         """
-        if self.evaluator.method!='analytic':raise NotImplementedError('Native conditioned/quadrature transposes are not implemented')
+        if self.evaluator.method not in ('analytic','conditioned_boundary','tet_quadrature'):raise NotImplementedError('Unsupported native field transpose method')
         from .search import array,MAX_BYTES
         from .solid_step import _reject_aliases
         ev=self.evaluator;device=self.values.device;o=self.owner;n=len(self.queries)
@@ -113,17 +113,25 @@ class FieldBatch(Batch):
                 self._transpose_ready=torch.cuda.Event(external=True);self._transpose_ready.record(torch.cuda.current_stream(device))
         reverse,offsets,result=storage
         _reject_aliases((loads,volumes),(result,))
-        tensors=(*self.tensors,o.terms,o.factors,o.coefficients);extra=(reverse,offsets,loads,volumes,result)
+        extra=(reverse,offsets,loads,volumes,result)
+        if ev.method=='tet_quadrature':
+            from .tetra import field_runtime
+            tensors=field_runtime(self,self.integration_plan,self.work,self.pairs)
+        else:tensors=(*self.tensors,o.terms,o.factors,o.coefficients)
         if device.type=='cuda':
             stream=torch.cuda.current_stream(device)
-            for ready in (ev.ready,self.ready,o.ready,self._transpose_ready):stream.wait_event(ready)
+            if ev.method=='tet_quadrature':
+                from .tetra import wait
+                wait(self,self.integration_plan,tensors);stream.wait_event(self._transpose_ready)
+            else:
+                for ready in (ev.ready,self.ready,o.ready,self._transpose_ready):stream.wait_event(ready)
             for value in (*tensors,*extra):value.record_stream(stream)
         ev.api.transpose_launch(tensors,ev.dimensions,extra)
         return result
 
     def transpose(self,loads,volumes):
         """Weighted coefficient transpose, with the original host contract."""
-        if self.evaluator.method!='analytic':raise NotImplementedError('Native conditioned/quadrature transposes are not implemented')
+        if self.evaluator.method not in ('analytic','conditioned_boundary','tet_quadrature'):raise NotImplementedError('Unsupported native field transpose method')
         for value in (loads,volumes):
             if isinstance(value,torch.Tensor) and (value.requires_grad or torch.autograd.forward_ad.unpack_dual(value).tangent is not None):raise NotImplementedError('Higher-order field backwards are not implemented')
         loads=np.asarray(loads,dtype=np.float64).reshape(len(self.queries),self.owner.components);volumes=np.broadcast_to(np.asarray(volumes,dtype=np.float64),(len(self.queries),))

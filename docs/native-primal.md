@@ -544,8 +544,10 @@ Callers guarantee finite loads and nonnegative finite volumes. It returns reused
 `[elements,monomials,components]` storage; clone if retaining it across calls.
 Warm once before CUDA capture. Stable reverse CSR and buffers are lazy; warm
 calls allocate/read back nothing. Normal stream ordering and a valid primal cache
-are required. Input/output aliases reject. Conditioned/tetrahedral transposes
-remain unsupported until their separate compensated weight ABIs are ported.
+are required. Input/output aliases reject. Ordinary conditioned2D and host/device-prepared tetrahedral3D transposes now
+use the same host/device API. Tetrahedral transposes consume their existing
+selected-dtype weight/error buffers and preserve stale-query/support NaNs,
+even for zero loads/volumes. Separate qualification is in NATIVE_PORT_PLAN.md.
 
 ## Ordinary quadrature benchmark scopes
 

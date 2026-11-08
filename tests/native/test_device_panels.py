@@ -39,7 +39,7 @@ def test_batches_fields_periodicity_and_reuse(monkeypatch,precision,tol):
     field=PolynomialField.basis(g,3);fe=FieldEvaluator(field,preparation='device',**options);fb=fe.prepare(q,1.);fb.launch()
     np.testing.assert_allclose(fb.numpy(),FieldEvaluator(field,**options).evaluate(q,1.),atol=tol,rtol=tol)
     np.testing.assert_allclose(fe.evaluate_streamed(q,1.,chunk_size=2),fb.numpy(),atol=tol,rtol=tol)
-    with pytest.raises(NotImplementedError):fb.transpose(np.ones_like(fb.numpy()),np.ones(3))
+    transfer=fb.transpose(np.ones_like(fb.numpy()),np.ones(3));np.testing.assert_allclose(np.sum(fb.numpy()),np.sum(fe.host_plan.coefficients*transfer),atol=tol,rtol=tol)
 
 @pytest.mark.parametrize('precision,tol',[('float64',1e-12),('float32',1e-5)])
 def test_material_forward_work(monkeypatch,precision,tol):

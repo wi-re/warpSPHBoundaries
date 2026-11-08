@@ -33,7 +33,8 @@ Local solid density/support and cached-contraction VJPs now pass CPU/CUDA and se
 General power reuse and paired3D protected CUDA outlining are retained with matched CPU/CUDA timings and separate installed no-Warp gates.
 Analytic field coefficient transposes now pass CPU/CUDA and separate installed no-Warp gates.
 Matched ordinary conditioned/tetrahedral CPU/CUDA baselines are qualified; tetrahedral CPU split-phase preparation repair is now qualified.
-Continue remaining ordinary conditioned/tetrahedral field transposes; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Ordinary conditioned/tetrahedral coefficient transposes now pass CPU/CUDA and installed no-Warp gates, completing existing field transpose routes.
+Continue remaining native-port blockers; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

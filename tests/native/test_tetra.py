@@ -56,7 +56,7 @@ def test_field_primal_locality_and_disjoint_translation(monkeypatch,degree):
     np.testing.assert_allclose(expected,FieldEvaluator(f,kernel='w6',device=DEVICE).evaluate(q,1.),atol=1e-10,rtol=1e-10)
     np.testing.assert_allclose(e.evaluate_streamed(q,1.,chunk_size=2),expected,atol=1e-12,rtol=1e-12)
     np.testing.assert_array_equal(expected[-1],0.)
-    with pytest.raises(NotImplementedError):b.transpose(np.ones_like(expected),np.ones(3))
+    transfer=b.transpose(np.ones_like(expected),np.ones(3));np.testing.assert_allclose(np.sum(expected),np.sum(e.host_plan.coefficients*transfer),atol=1e-12,rtol=1e-12)
     remote=FieldEvaluator(PolynomialField(tetra(),[{(9,0,0):np.array(1.)}]),method='tet_quadrature',device=DEVICE).evaluate([[1e100]*3],1.,exhaustive=True)
     np.testing.assert_array_equal(remote,0.)
 

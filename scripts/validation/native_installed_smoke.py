@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -64,6 +64,23 @@ def field_transpose_suite():
             cases.append(f'field_transpose/{dimension}/{precision}')
     for precision in ('float64','float32_compensated'):
         tol=1e-10 if precision=='float64' else 1e-5;geometry=Geometry([[[0,0,0],[1,0,.1],[0,1,.2]]],3,measure='surface');field=PolynomialField(geometry,[{(0,0,0):np.array(1.),(1,0,0):np.array(.2)}]);o=FieldEvaluator(field,derivative=(0,2),device=dev,precision=precision);b=o.prepare([[.2,.2,.3]],[.7]);actual=b.transpose([.3],[.4]);left=float(b.numpy()[0,0]*.3*.4);right=float(np.sum(o.host_plan.coefficients*actual.reshape(o.host_plan.coefficients.shape)));assert abs(left-right)<tol*(1+abs(left));cases.append('surface_field_transpose/'+precision)
+
+
+def quad_transpose_suite():
+    for method,dimension,preparation in (('conditioned_boundary',2,'host'),('tet_quadrature',3,'host'),('tet_quadrature',3,'device')):
+        for precision in ('float64','float32'):
+            tol=1e-5 if precision=='float32' else 1e-10 if dimension==2 else 1e-12
+            geometry=Geometry([np.vstack((np.zeros(dimension),2*np.eye(dimension)))],dimension);o=FieldEvaluator(PolynomialField.basis(geometry,3),device=dev,precision=precision,method=method,preparation=preparation);b=o.prepare([[.2]*dimension,[3.]*dimension],1.);dtype=b.values.dtype
+            loads=torch.ones((2,o.components),device=dev,dtype=dtype);vol=torch.tensor([.4,.7],device=dev,dtype=dtype);result=b.transpose_device(loads,vol);expected=result.clone();host=b.transpose(loads.cpu().numpy(),vol.cpu().numpy());np.testing.assert_allclose(host.reshape(expected.shape),expected.cpu(),atol=tol,rtol=tol)
+            left=float(np.sum(b.numpy().astype(float)*vol.cpu().numpy().astype(float)[:,None]));right=float(np.sum(o.host_plan.coefficients*host));assert abs(left-right)<tol*(1+abs(left))
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):b.launch();b.transpose_device(loads,vol)
+                loads.mul_(2);result.fill_(123.);graph.replay();torch.testing.assert_close(result,expected*2,atol=0,rtol=0)
+                loads.zero_();graph.replay();assert not result.any();loads.fill_(1.);graph.replay();torch.testing.assert_close(result,expected,atol=0,rtol=0)
+            if method=='tet_quadrature':
+                b.evaluation_queries.fill_(9.);bad=b.transpose(np.zeros((2,o.components)),np.zeros(2));assert np.isnan(bad).all()
+            cases.append(f'quad_transpose/{method}/{preparation}/{precision}')
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -297,6 +314,7 @@ def general_suite():
 if args.suite in ('all','general'):general_suite()
 if args.suite in ('all','solid_vjp'):solid_vjp_suite()
 if args.suite in ('all','field_transpose'):field_transpose_suite()
+if args.suite in ('all','quad_transpose'):quad_transpose_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()

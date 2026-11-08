@@ -17,7 +17,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | Local solid VJPs and analytic field coefficient transposes qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid VJPs and all existing polynomial-field coefficient transpose routes qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Launch freedom, import freedom and installation without Warp are separate gates.
@@ -1069,3 +1069,46 @@ their qualified caches, retaining selected-dtype corrections and bound-query NaN
 Other existing native/VJP contracts and unrelated code remain unchanged. Known
 raw-FP32/table and legacy Scene/Core/frontend gaps remain; meshless/solve AD and
 wrappers stay deferred.
+
+## Qualified ordinary conditioned/tetrahedral field transposes — 8 November 2026
+
+The existing native host/Tensor coefficient-transpose APIs now cover ordinary
+FP32/FP64 conditioned2D and host/device-prepared tetrahedral3D fields. Analytic
+FP64/paired-FP32 and solid VJPs remain qualified independently. This completes the
+existing explicit polynomial-field coefficient-transpose routes; geometry and
+automatic/higher-order/solve/meshless derivatives are separate later work.
+
+Conditioned weights retain the original selected-dtype normalized high+correction
+read, translation/power ordering, plain weight/row sums and physical scales.
+Prepared tetrahedral transposes reuse the existing field_weights/errors, preserve
+the original selected-dtype Neumaier correction sequence and recheck every bound
+query/support. Stale bound inputs produce NaNs even with zero loads/volumes.
+No profile/weight recomputation or precision substitution is hidden in a cached
+transpose. All methods share lazy stable reverse CSR/output storage and existing
+1-GiB accounting, alias/first-order guards and validated-host/fast-device contracts.
+Tetrahedral runtime uses its own35-tensor ABI and all plan/term/field readiness
+events; warmed current-stream calls allocate/read back nothing.
+
+Fresh-cache CPU **180 passed /41 CUDA-only skips**; CUDA **221 passed** across new
+adjoint checks and affected conditioned/tetrahedral/device-panel plus analytic
+field/primal regressions. Existing P0–P3 reference transposes/weighted dots,
+coefficient directional differences, periodicity, tensor/empty/invalid/hot-storage
+contracts and independent degree-nine70-digit jets pass at original budgets:
+1e-12 tetrahedral FP64 /1e-10 conditioned FP64 /1e-5 ordinary FP32. Actual all-six-
+route mutable-load/volume CUDA replay passes, as do source launch rejection and
+separate cold transpose execution rejecting Warp/Core imports. Obsolete deferred-
+transpose assertions were replaced by weighted identities only. Forward generated
+headers are source-identical after removing the added transpose structs and
+normalizing namespace IDs; Python primal methods are unchanged. No primal
+settings, buffers/defaults, tolerances or retained arithmetic were changed.
+
+Installed CPU/CUDA each pass six`--suite quad_transpose`groups: two conditioned
+precision routes and four tetrahedral precision/preparation routes. Isolated
+wheels, normal offline resolver/pip-check, fresh extension caches, absent
+Warp/Core packages/metadata and actual installed CUDA replay pass. Tetrahedral
+stale-query NaNs are checked in the installed package too. These remain separate
+kernel/import/installation gates. Shared ACSPH lock used; no new timings accepted.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-quad-transpose-20261108-r1`.
+Known raw-FP32/table accuracy and full legacy Scene/Core/frontend gaps remain
+explicit. Continue remaining native-port blockers while preserving qualified
+operator contracts. Meshless/solve AD and ACSPH/dynGPUSPH wrappers remain deferred.
