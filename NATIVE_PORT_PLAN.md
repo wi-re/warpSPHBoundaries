@@ -17,7 +17,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | Local solid VJPs and all existing polynomial-field coefficient transpose routes qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid VJPs, all existing polynomial-field coefficient transposes and supplied-input resistance/affine material VJPs qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
@@ -28,8 +28,8 @@ compact polygon, field/material and round-geometry paths, measuring their actual
 consumed outputs in 2D/3D before local backwards. Faster execution remains a
 measured requirement, not an assumption. Resolved fibres and effective porous
 materials remain distinct applications. The latter uses polynomial resistance
-field moments, not the legacy table channels. Next implement supplied-input local
-material VJPs on the qualified native caches. Full Scene/Core import freedom and
+field moments, not the legacy table channels. Supplied-input local material VJPs are now qualified on the native caches;
+continue remaining relevant local backwards. Full Scene/Core import freedom and
 frontend integration remain separate, unqualified integration scopes.
 
 Launch freedom, import freedom and installation without Warp are separate gates.
@@ -1178,3 +1178,52 @@ evaluation of the existing disk table; it is not a new arbitrary-precision
 geometric-integral oracle. No guard, default, tolerance or numerical policy is
 changed by this prioritization. Continue newer solid/field/material routes and
 their local adjoints on retained measured primal formulations.
+
+## Qualified supplied-input material VJPs — 8 November 2026
+
+`MaterialBatch.apply_vjp_device(velocity,masses,force_bar,reaction_bar,power_bar,
+velocity_gradient=None,gradient_bar=None,forcing_bar=None)` now differentiates
+native resistance and affine actions in supplied velocity, masses and (affine)
+velocity gradient. Result fields are `velocity`, `masses`, `velocity_gradient`;
+the last is None for the base model. The cotangent to per-query power also
+covers the summed dissipation objective. Optional affine loads cover the returned
+gradient load and the separately exposed affine forcing. The latter has no mass
+factor, so its velocity-gradient VJP may remain nonzero when mass is zero.
+
+A separate C++/CUDA family consumes the qualified moments/CSR, with deterministic
+per-query row traversal and no floating atomics. It refreshes the field moments
+as apply_device does; no geometry preparation is hidden in the backward. Output
+and default-zero load buffers are lazy/reused, included in the existing1-GiB
+limit, and must be warmed before capture. Invalid shape/dtype/device/stride,
+aliased reusable buffers and dual/requires-grad inputs reject. Device finite /
+nonnegative-mass preconditions match apply_device. Ordinary stream ordering and
+record_stream apply. Existing primal C++/CUDA files are byte-identical; the
+Python constructor/apply/device apply ASTs are unchanged apart from a clearer
+automatic-AD guard message. Defaults, tolerances, precision/FMA settings and
+retained performance formulations are unchanged. No new timing claim is made.
+
+The final focused49-case suite passes **39 CPU /10 CUDA-only skips** and **49
+CUDA**, including P1/P3 and degree-nine material products with C2/C4, both
+dimensions and analytic FP64/paired-FP32; ordinary conditioned2D and host/device
+prepared tetrahedral3D FP32/64; independent dense tensor/autodiff contractions,
+forward directional differences and exact uniform full-support cases. Periodic,
+empty/disjoint, zero-mass, optional loads, resource/alias/first-order/hot-storage,
+stale-query NaNs even with zero loads, actual mutable-input/load CUDA graphs,
+cross-stream bare-cuda device execution and cold Warp/Core import rejection pass.
+Initial test-only zero-mass expectation was corrected: forcing is mass-independent;
+its nonzero pullback was correct. The failed test log is retained.
+
+The affected pre-existing material/analytic/ordinary field-transpose regressions
+with the earlier focused checks pass **125 CPU /27 CUDA-only skips** and **152
+CUDA**. The final focused degree-nine/stale/stream cases are additional coverage,
+not an additive disjoint total. Both isolated installed wheels pass20material-VJP
+route/model groups each, normal resolver/pip-check, absent Warp/Core packages /
+metadata, homogeneous work/mass identities and installed CUDA graph replay.
+Kernel-launch, runtime-import and real no-Warp installation are distinct gates.
+Shared ACSPH lock used for every CUDA job; no performance timings collected.
+
+Geometry/support/material-coefficient derivatives and automatic/higher-order AD
+remain separate. Meshless/solve adjoints and ACSPH/dynGPUSPH wrappers remain
+later. The effective material foundation uses polynomial field moments; legacy
+full-channel table compatibility remains deferred and non-blocking.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-vjp-20261108-r1`.

@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -81,6 +81,38 @@ def quad_transpose_suite():
             if method=='tet_quadrature':
                 b.evaluation_queries.fill_(9.);bad=b.transpose(np.zeros((2,o.components)),np.zeros(2));assert np.isnan(bad).all()
             cases.append(f'quad_transpose/{method}/{preparation}/{precision}')
+
+
+def material_vjp_suite():
+    routes=[('analytic',d,p,'host') for d in (2,3) for p in ('float64','float32_compensated')]
+    routes += [('conditioned_boundary',2,p,'host') for p in ('float64','float32')]
+    routes += [('tet_quadrature',3,p,preparation) for p in ('float64','float32') for preparation in ('host','device')]
+    for method,d,precision,preparation in routes:
+        for affine in (False,True):
+            geometry=Geometry([np.vstack((np.zeros(d),2*np.eye(d)))],d);factory=AffineResistanceMaterial if affine else ResistanceMaterial
+            b=factory(geometry,[[np.eye(d)]],np.zeros((1,d+1,d))).prepare([[.2]*d,[3.]*d],1.,device=dev,method=method,preparation=preparation,precision=precision)
+            dtype=b.batch.values.dtype;tol=1e-5 if dtype==torch.float32 else 1e-10
+            u=torch.full((2,d),.7,device=dev,dtype=dtype);mass=torch.tensor([.4,.7],device=dev,dtype=dtype);L=torch.full((2,d,d),.2,device=dev,dtype=dtype) if affine else None
+            fb=torch.full_like(u,.2);rb=torch.full_like(b.reaction,.3);pb=torch.full_like(mass,.4);gb=torch.full_like(L,.3) if affine else None;bb=torch.full_like(u,.1) if affine else None
+            run=lambda:b.apply_vjp_device(u,mass,fb,rb,pb,L,gradient_bar=gb,forcing_bar=bb)
+            out=run();result=b.apply_device(u,mass,L) if affine else b.apply_device(u,mass)
+            if affine:f,g,r,power=result
+            else:f,r,power=result
+            work=(f*fb).sum()+(r*rb).sum();extra=0
+            if affine:work=work+(g*gb).sum();extra=(b.rhs*bb).sum()
+            lhs=(out.velocity*u).sum()
+            if affine:lhs=lhs+(out.velocity_gradient*L).sum()
+            torch.testing.assert_close(lhs,work+2*(power*pb).sum()+extra,atol=tol,rtol=tol)
+            torch.testing.assert_close((out.masses*mass).sum(),work+(power*pb).sum(),atol=tol,rtol=tol)
+            assert not out.velocity[-1].any() and not out.masses[-1].any()
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):run()
+                u.mul_(.7);mass.mul_(.4);fb.add_(.1);rb.mul_(.6);pb.mul_(2)
+                if affine:L.add_(.1);gb.mul_(.8);bb.add_(.2)
+                graph.replay();saved=[a.clone() for a in out if a is not None];fresh=run()
+                for a,want in zip(saved,[a for a in fresh if a is not None]):torch.testing.assert_close(a,want,atol=0,rtol=0)
+            cases.append(f'material_vjp/{method}/{d}/{precision}/{preparation}/{affine}')
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -315,6 +347,7 @@ if args.suite in ('all','general'):general_suite()
 if args.suite in ('all','solid_vjp'):solid_vjp_suite()
 if args.suite in ('all','field_transpose'):field_transpose_suite()
 if args.suite in ('all','quad_transpose'):quad_transpose_suite()
+if args.suite in ('all','material_vjp'):material_vjp_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()

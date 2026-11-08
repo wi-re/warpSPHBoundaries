@@ -35,7 +35,9 @@
 > **Current user priority:** legacy full-channel box/disk tables are deferred and
 > non-blocking. Their FP32 diagnostic/guards remain, but continue newer solid,
 > compact polygon, field/material and round paths, matched performance and local
-> backwards. Next: supplied-input material VJPs on qualified native caches.
+> backwards. Supplied-input resistance/affine material VJPs now pass CPU/CUDA
+> and separate installed no-Warp gates. Geometry/material-coefficient and
+> automatic AD remain separate.
 > The full-channel discrepancy alone does not establish failure of the actual
 > provider Laplacian/tensile contractions. See the current plan priority above
 > historical blocker/Next entries in NATIVE_PORT_PLAN.md.

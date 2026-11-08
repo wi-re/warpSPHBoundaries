@@ -563,3 +563,26 @@ functions, with unchanged math, grains and256-node tiles. The matched eight-case
 CPU matrix improves normalized ratios about4–7%; remaining gaps to Warp remain
 explicit. CUDA generated code is unchanged. Qualification and separate installed
 CPU evidence are in NATIVE_PORT_PLAN.md.
+
+## Supplied-input material VJP
+
+`batch.apply_vjp_device(u,mass,force_bar,reaction_bar,power_bar,L=None,
+gradient_bar=None,forcing_bar=None)` takes native-dtype contiguous device tensors.
+Use the method's actual positional name `velocity_gradient` for L when passing
+it by keyword. Optional affine cotangents are keyword-only. It returns named
+`velocity`, `masses`, `velocity_gradient` cotangents; the last is None for the
+base resistance action. `power_bar` is per query; a constant load differentiates
+the summed dissipation. `forcing_bar` differentiates the separately exposed
+`rhs` buffer; its contribution is independent of mass. It can remain nonzero
+at zero mass. Field moments are refreshed as in `apply_device`.
+
+The derivative holds geometry, supports, field coefficients and topology fixed.
+It does not pull a supplied velocity-gradient load through a meshless operator.
+No automatic/higher-order AD or porous-flow solve is implied. Returned buffers
+are reused; warm once before CUDA capture. Hot calls allocate/read back nothing.
+Shapes/device/dtype/stride, aliases, resource limits and first-order inputs are
+checked; finite values and nonnegative masses are device caller preconditions.
+All supported analytic/conditioned/prepared field-cache routes pass focused
+CPU/CUDA, graphs/streams and separate installed-no-Warp gates. The new kernels
+use per-query deterministic traversal with no floating atomics. Existing primal
+kernels/settings and their performance receipts are preserved.

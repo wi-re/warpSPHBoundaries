@@ -1,5 +1,6 @@
 """Native supplied-velocity material forward actions; no fluid solver or AD."""
 from copy import copy
+from typing import NamedTuple
 import numpy as np
 import torch
 from ..fluxbridge.material_plan import MaterialData,AffineMaterialData,DragResult,check_psd
@@ -8,6 +9,11 @@ from .fields import FieldEvaluator
 from ._build import build
 
 _OPTIONS=('kernel','precision','device','compact','method','nodes','preparation','search')
+
+class MaterialVJP(NamedTuple):
+    velocity:torch.Tensor
+    masses:torch.Tensor
+    velocity_gradient:torch.Tensor | None
 
 class ResistanceMaterial(MaterialData):
     def prepare(self,queries,supports,**options):
@@ -51,14 +57,14 @@ class MaterialBatch:
         if ev.device.type=='cuda':self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(ev.device))
 
     @property
-    def bytes(self):return self.batch.bytes+sum(t.numel()*t.element_size() for t in (self.force,self.reaction,self.power,self.gradient_load,self.rhs,self.reverse,self.reverse_offsets,self.empty))
+    def bytes(self):return self.batch.bytes+sum(t.numel()*t.element_size() for t in (self.force,self.reaction,self.power,self.gradient_load,self.rhs,self.reverse,self.reverse_offsets,self.empty)+getattr(self,'_vjp_buffers',()))
 
     def apply_device(self,velocity,masses,velocity_gradient=None):
         ev=self.batch.evaluator;b=self.batch
         if not self.affine and velocity_gradient is not None:raise ValueError('Base resistance material does not consume a velocity gradient')
         if velocity.shape!=self.force.shape or masses.shape!=(len(b.queries),) or (self.affine and (velocity_gradient is None or velocity_gradient.shape!=self.gradient_load.shape)):raise ValueError('particle array shape mismatch')
         inputs=(velocity,masses)+( (velocity_gradient,) if self.affine else ())
-        if any(t.requires_grad or torch.autograd.forward_ad.unpack_dual(t).tangent is not None for t in inputs):raise NotImplementedError('Native material backwards are not implemented')
+        if any(t.requires_grad or torch.autograd.forward_ad.unpack_dual(t).tangent is not None for t in inputs):raise NotImplementedError('Automatic native material AD is not registered; use apply_vjp_device for supplied-input VJPs')
         b.launch()
         tensors=(b.values,b.pairs,b.pq,self.reverse,self.reverse_offsets,b.offsets,b.evaluation_queries,velocity,masses,velocity_gradient if self.affine else self.empty,self.force,self.reaction,self.power,self.gradient_load,self.rhs)
         if ev.device.type=='cuda':
@@ -66,6 +72,51 @@ class MaterialBatch:
             for t in tensors:t.record_stream(stream)
         self.op(tensors,self.dimensions)
         return (self.force,self.gradient_load,self.reaction,self.power) if self.affine else (self.force,self.reaction,self.power)
+
+    def apply_vjp_device(self,velocity,masses,force_bar,reaction_bar,power_bar,velocity_gradient=None,*,gradient_bar=None,forcing_bar=None):
+        """First-order supplied-input VJP of the material action.
+
+        Differentiates force/reaction/per-query dissipation, plus affine gradient
+        load and forcing when provided. Geometry, supports, field coefficients
+        and adjacency are fixed. Refreshes field moments as apply_device does.
+        Inputs are contiguous device tensors; their finite/nonnegative-mass
+        preconditions match apply_device. Returned storage is reused; warm once
+        before CUDA capture. No automatic or higher-order AD is registered.
+        """
+        from .search import array,MAX_BYTES
+        from .solid_step import _reject_aliases
+        b=self.batch;ev=b.evaluator;device=b.values.device;n=len(b.queries);d=ev.geometry.dimension
+        inputs=(velocity,masses,force_bar,reaction_bar,power_bar)
+        shapes=((n,d),(n,),(n,d),tuple(self.reaction.shape),(n,))
+        for value,shape,name in zip(inputs,shapes,('velocity','masses','force cotangent','reaction cotangent','dissipation cotangent')):array(value,ev.dtype,shape,device,name)
+        if not self.affine and any(x is not None for x in (velocity_gradient,gradient_bar,forcing_bar)):raise ValueError('Base resistance VJP does not consume affine inputs/cotangents')
+        if self.affine:
+            array(velocity_gradient,ev.dtype,(n,d,d),device,'velocity gradient')
+            if gradient_bar is not None:array(gradient_bar,ev.dtype,(n,d,d),device,'gradient cotangent')
+            if forcing_bar is not None:array(forcing_bar,ev.dtype,(n,d),device,'forcing cotangent')
+        supplied=(*inputs,*(x for x in (velocity_gradient,gradient_bar,forcing_bar) if x is not None))
+        buffers=getattr(self,'_vjp_buffers',None)
+        if buffers is None:
+            if device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm material VJP buffers before capture')
+            extra=n*(d+1+(2*d*d+d if self.affine else 0))*b.values.element_size()
+            if self.bytes+extra>MAX_BYTES:raise ValueError('Native material VJP storage exceeds 1 GiB budget')
+            buffers=(torch.empty_like(velocity),torch.empty_like(masses))
+            if self.affine:buffers+= (torch.empty_like(velocity_gradient),torch.zeros_like(velocity_gradient),torch.zeros_like(velocity))
+            self._vjp_buffers=buffers
+        outputs=buffers[:3] if self.affine else buffers[:2]
+        if self.affine:
+            gradient_bar=buffers[3] if gradient_bar is None else gradient_bar;forcing_bar=buffers[4] if forcing_bar is None else forcing_bar
+        else:velocity_gradient=gradient_bar=forcing_bar=self.empty
+        inputs=(*inputs,velocity_gradient,gradient_bar,forcing_bar)
+        _reject_aliases(supplied,buffers)
+        b.launch()
+        tensors=(b.values,b.pairs,b.pe,b.offsets,b.evaluation_queries,velocity,masses,velocity_gradient,force_bar,reaction_bar,power_bar,gradient_bar,forcing_bar,*outputs)
+        if not self.affine:tensors+= (self.empty,)
+        if device.type=='cuda':
+            stream=torch.cuda.current_stream(device);stream.wait_event(self.ready)
+            for t in tensors:t.record_stream(stream)
+        build('material_vjp').material_vjp(tensors,self.dimensions,self.affine)
+        return MaterialVJP(buffers[0],buffers[1],buffers[2] if self.affine else None)
 
     def apply(self,fluid_velocity,masses,velocity_gradient=None):
         ev=self.batch.evaluator;d=self.material.geometry.dimension;N=len(self.batch.queries)
