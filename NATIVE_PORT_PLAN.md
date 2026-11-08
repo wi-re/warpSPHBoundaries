@@ -13,12 +13,24 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; full raw-FP32 disk qualification blocked by conflicting unchanged accuracy gates | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; legacy full-channel raw-FP32 table compatibility deferred, non-blocking | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs and all existing polynomial-field coefficient transpose routes qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
+
+Current priority (user clarification, 8 November 2026): legacy full-channel
+box/disk table compatibility is not on the critical path. Preserve its explicit
+FP32 guards and diagnostic evidence; do not spend further port/performance work
+there unless an actual selected consumer requires it. Continue the newer solid,
+compact polygon, field/material and round-geometry paths, measuring their actual
+consumed outputs in 2D/3D before local backwards. Faster execution remains a
+measured requirement, not an assumption. Resolved fibres and effective porous
+materials remain distinct applications. The latter uses polynomial resistance
+field moments, not the legacy table channels. Next implement supplied-input local
+material VJPs on the qualified native caches. Full Scene/Core import freedom and
+frontend integration remain separate, unqualified integration scopes.
 
 Launch freedom, import freedom and installation without Warp are separate gates.
 The native API remains opt-in and does not yet select production scene dispatch.
@@ -1153,3 +1165,16 @@ import freedom/frontend integration remains separately unqualified; no such
 claim follows from standalone installed execution. Meshless/solve AD and
 ACSPH/dynGPUSPH wrappers remain deferred.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-fp32-joint-gates-20261108-r1`.
+
+## Legacy full-channel tables removed from the critical path — 8 November 2026
+
+The user clarified that these table paths are unlikely to be used in the future
+and are a low priority relative to newer formulations. The preceding FP32
+full-channel audit remains valid for its diagnostic scope, but is not a reason
+to stop the general native port. Its worst failing channels are not the channels
+consumed by the provider wall Laplacian/tensile outputs, so that audit alone does
+not establish failure of those contracted outputs. It compares FP32 and FP64
+evaluation of the existing disk table; it is not a new arbitrary-precision
+geometric-integral oracle. No guard, default, tolerance or numerical policy is
+changed by this prioritization. Continue newer solid/field/material routes and
+their local adjoints on retained measured primal formulations.
