@@ -172,8 +172,8 @@ support scaling reuse existing contracts and independent fixtures. Precision is
 The original storage, sliver/tiny-element and adjacency guards are unchanged.
 Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
 and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
-Existing bounded `evaluate_streamed` is supported. Geometry AD and tetrahedral
-quadrature remain pending; explicit 2D conditioned boundary is qualified below.
+Existing bounded `evaluate_streamed` is supported. Geometry AD and device angular-panel preparation remain pending; explicit 2D
+conditioned boundary and host-prepared tetrahedral quadrature are qualified below.
 No-Warp/Core import/execution and installed execution are independently qualified;
 matched general DAG performance remains pending.
 
@@ -352,3 +352,20 @@ Focused installation scopes are `--suite conditioned` (14 groups per device) and
 `--suite boxes` (two). This qualification does not repair the separate FP32
 packaged lookup tables or experimental raw-FP32 analytic recurrence. Performance
 and local backwards remain separate subsequent gates.
+
+## Host-prepared tetrahedral quadrature
+
+`native.Evaluator(..., method='tet_quadrature', preparation='host')` supports
+ordinary FP32/FP64 tetrahedra, degree-nine moments and second kernel derivatives.
+It retains the exact profiles, host angular/direct near-plane rules, stored-radius
+caches, 256-sample tiles, summation order, bound-query NaNs and physical scaling.
+Preparation preserves the original normalized two-rule check/promotion/rejection.
+Native polynomial fields also retain the separate compensated product/translation
+and physical field convergence check. P0–P3 fields, real cubic affine work/torque,
+streaming and actual frozen/material CUDA replay pass at the original budgets.
+
+Numerical qualification, launch rejection, fresh import rejection and real
+installed execution without Warp/Core pass separately (`--suite tet`, six groups
+per device, including actual native search and replay). Device angular-panel
+preparation remains explicitly unsupported until its next qualification. Native
+field transpose/backward and family performance remain later gates.

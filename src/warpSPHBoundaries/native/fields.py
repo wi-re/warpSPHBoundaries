@@ -43,17 +43,42 @@ class FieldEvaluator:
         return evaluate_streamed(self,queries,supports,**options)
 
 class FieldBatch(Batch):
+    @property
+    def tensors(self):
+        if self.evaluator.method=='tet_quadrature':
+            from .tetra import runtime
+            return runtime(self,self.integration_plan,self.work,self.pairs)
+        return self._tensors
+
+    @tensors.setter
+    def tensors(self,value):self._tensors=value
+
     def __init__(self,owner,queries,supports,neighbors):
-        if owner.evaluator.method=='conditioned_boundary':
+        if owner.evaluator.method=='tet_quadrature':
+            from .tetra import TetraBatch
+            TetraBatch.__init__(self,owner.evaluator,queries,supports,neighbors,columns=owner.components)
+        elif owner.evaluator.method=='conditioned_boundary':
             from .conditioned import ConditionedBatch
             ConditionedBatch.__init__(self,owner.evaluator,queries,supports,neighbors,columns=owner.components)
         else:super().__init__(owner.evaluator,queries,supports,neighbors,columns=owner.components)
         self.owner=owner;self.launched=False
+        if owner.evaluator.method=='tet_quadrature':
+            from .tet_preparation import setup_field
+            setup_field(self)
+
+    @property
+    def bytes(self):
+        extra=getattr(self,'field_weights',None)
+        return super().bytes+self.quadrature_bytes+(0 if extra is None else 2*extra.numel()*extra.element_size())
 
     def launch(self):
         owner=self.owner;ev=self.evaluator
         for t in (owner.coefficients,):
             if t.requires_grad or torch.autograd.forward_ad.unpack_dual(t).tangent is not None:raise NotImplementedError('Native field backwards are not implemented')
+        if ev.method=='tet_quadrature':
+            from .tetra import launch_field
+            self.launched=True
+            return launch_field(self)
         tensors=(*self.tensors,owner.terms,owner.factors,owner.coefficients)
         if ev.device.type=='cuda':
             stream=torch.cuda.current_stream(ev.device)

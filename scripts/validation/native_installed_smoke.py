@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -171,6 +171,32 @@ def boxes_suite():
         np.testing.assert_array_equal(e.evaluate_streamed([[.1,.1],[2.1,-1.9]],.8,periods=(2.,2.),chunk_size=1),out)
         cases.append('box_analytic/'+precision)
 
+def tet_suite():
+    g=Geometry([np.vstack((np.zeros(3),2*np.eye(3)))],3)
+    for precision in ('float64','float32'):
+        options=dict(precision=precision,method='tet_quadrature',device=dev)
+        e=Evaluator(g,baseline(3),search='device',**options);b=e.prepare([[.2]*3,[3]*3],1.,exhaustive=True);b.launch();expected=b.numpy()
+        assert np.isfinite(expected).all() and expected[0,0]>0 and np.all(expected[-1]==0)
+        np.testing.assert_array_equal(e.evaluate([[.2]*3],1.),expected[:1])
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):b.launch()
+            b.integration_plan.profiles.fill_(float('nan'));b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
+        cases.append('tet/general/'+precision)
+        f=FieldEvaluator(PolynomialField.basis(g,3),search='device',**options);b=f.prepare([[.2]*3,[3]*3],1.,exhaustive=True);b.launch();expected=b.numpy()
+        assert np.isfinite(expected).all() and np.all(expected[-1]==0) and b.quadrature['field_mixed_difference']<=b.quadrature['field_budget']
+        np.testing.assert_array_equal(f.evaluate([[.2]*3],1.),expected[:1])
+        np.testing.assert_array_equal(f.evaluate_streamed([[.2]*3,[3]*3],1.,exhaustive=True,chunk_size=1),expected)
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):b.launch()
+            b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
+        cases.append('tet/field/'+precision)
+        m=AffineResistanceMaterial(g,[[np.eye(3)]],np.zeros((1,4,3))).compile(**options)
+        result=m.apply_streamed([[.2]*3],1.,[[1.,2.,3.]],[1.],np.zeros((1,3,3)),chunk_size=1)
+        assert result.dissipation>0;np.testing.assert_allclose(result.fluid_force.sum(0)+result.reaction.sum((0,1)),0.,atol=1e-5 if precision=='float32' else 1e-10)
+        cases.append('tet/affine_material/'+precision)
+
 if args.suite in ('all','baseline'):baseline_suite()
 if args.suite in ('all','weighted'):weighted_suite()
 if args.suite in ('all','shell'):shell_suite()
@@ -178,6 +204,7 @@ if args.suite in ('all','disks'):disks_suite()
 if args.suite in ('all','planar'):planar_suite()
 if args.suite in ('all','conditioned'):conditioned_suite()
 if args.suite in ('all','boxes'):boxes_suite()
+if args.suite in ('all','tet'):tet_suite()
 assert not any(name=='warp' or name.startswith('warp.') or name=='warpSPHCore' or name.startswith('warpSPHCore.') for name in sys.modules)
 receipt=dict(suite=args.suite,device=dev,torch=torch.__version__,python=sys.version,isolated=sys.flags.isolated,prefix=sys.prefix,package=warpSPHBoundaries.__file__,warp_available=False,core_available=False,import_blocker=False,cases=cases,sys_path=sys.path)
 args.output.write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(dict(device=dev,cases=len(cases),package=receipt['package'],warp_available=False,core_available=False)))

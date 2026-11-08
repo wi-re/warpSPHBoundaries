@@ -1,4 +1,4 @@
-"""Native forward analytic and explicit conditioned geometry providers."""
+"""Native analytic, conditioned and prepared-quadrature forward providers."""
 import numpy as np
 import torch
 from ..fluxbridge.geometry import adjacency,queries_and_supports
@@ -11,6 +11,9 @@ class Evaluator(DomainPolicy):
         if cls is Evaluator and method=='conditioned_boundary':
             from .conditioned import ConditionedEvaluator
             return object.__new__(ConditionedEvaluator)
+        if cls is Evaluator and method=='tet_quadrature':
+            from .tetra import TetraEvaluator
+            return object.__new__(TetraEvaluator)
         return super().__new__(cls)
     def __init__(self,geometry,requests,*,kernel='w2',precision='float64',device='cpu',compact=False,method='analytic',nodes=16,preparation='host',search='host'):
         if precision not in ('float64','float32_compensated'):raise NotImplementedError('Native analytic batches require float64 or qualified paired float32 arithmetic')
