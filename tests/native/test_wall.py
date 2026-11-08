@@ -14,7 +14,8 @@ from warpSPHBoundaries.scene import tensile
 DEVICE=os.environ.get('BOUNDARIES_TEST_DEVICE','cpu')
 
 @pytest.mark.parametrize('box',[False,True])
-def test_provider_primal_no_warp_launches(monkeypatch,box):
+@pytest.mark.parametrize('fixed',[False,True])
+def test_provider_primal_no_warp_launches(monkeypatch,box,fixed):
     lap_factor(1.,'w2');tensile._register('w2')
     mk=lambda:Scene([Body(bodyId=0,center=(.2,-.3),angle=.4,reps=[BoxRep((-1.,-.1),(1.,.1),'outside') if box else SurfaceRep.box((-1.,-.1),(1.,.1),'outside')]),
                     Body(bodyId=1,center=(2.,.5),angle=-.7,reps=[SurfaceRep.polygon([[0.,0.],[1.,0.],[1.,.5],[.5,.5],[.5,1.],[0.,1.]])])],DEVICE)
@@ -25,12 +26,14 @@ def test_provider_primal_no_warp_launches(monkeypatch,box):
     outs=tuple(WallOutput(name,g,kind) for name,g,kind in [('lam',0,'lam'),('G',0,'g0'),('Cov',0,'cov'),('A',0,'a1g1'),('m1',0,'m1'),('lap',1,'lap'),('cover',2,'g0'),('tens',3,'g0')])
     if not box:outs += (WallOutput('m2',0,'m2'),)
     a1=torch.as_tensor(rng.normal(size=(2,n,2)),device=DEVICE)
+    from warpSPHBoundaries.scene.fixedadj import fixed_adjacency
+    adjacency=lambda sc,ps,pr:fixed_adjacency(sc,ps,pr,.6) if fixed else sc.adjacency(ps,pr)
     sc=mk();pr=OperationProperties(kernel='w2',operation=WarpOperation.Density)
-    expected=FusedWall(sc,sc.adjacency(ps,pr),groups).evaluate(outs,a1)
+    expected=FusedWall(sc,adjacency(sc,ps,pr),groups).evaluate(outs,a1)
     def reject(*a,**kw):raise AssertionError('Native provider primal launched Warp')
     monkeypatch.setenv('WARPSPHBOUNDARIES_BACKEND','native')
     monkeypatch.setattr(wp,'launch',reject);monkeypatch.setattr(wp,'capture_launch',reject);monkeypatch.setattr(wp.Launch,'launch',reject)
-    sc=mk();fw=FusedWall(sc,sc.adjacency(ps,pr),groups)
+    sc=mk();fw=FusedWall(sc,adjacency(sc,ps,pr),groups)
     actual=fw.evaluate(outs,a1)
     for key in expected:
         scale=max(float(expected[key].abs().max()),1.)

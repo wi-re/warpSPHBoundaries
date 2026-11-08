@@ -13,7 +13,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moment subset qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments and fixed surface topology qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
@@ -52,7 +52,7 @@ construction/lookup and fused lam/G/Cov/A/lap/m1/m2 contraction. Tests reject
 Warp launches from construction through final outputs on the covered paths.
 `WARPSPHBOUNDARIES_BACKEND=native` explicitly selects these legacy provider
 entry points; Warp remains the default. The full provider is not yet qualified:
-conditioned triangles, fixed-capacity Scene adjacency, disk arrays and cone /
+conditioned triangles, disk arrays and cone /
 directional contact queries still need native ports.
 
 Native `SolidEvaluator` shares the established fixed C2/C4 triangle/tetrahedron
@@ -123,7 +123,21 @@ overflow-zeroing and recovery in 2D/3D FP32/64. Static uploads use explicit
 external readiness events; internal cross-stream events had invalidated capture.
 This qualifies standalone solid-stage graphs, not full legacy Scene graphs.
 
-Next primal feature work: native fixed Scene topology and conditioned triangle /
+Next primal feature work: conditioned triangle /
 contact paths, followed by broader standalone FluxBridge primitive/field routes.
 Local backward/transpose work follows the relevant retained fast primal. Complete
 Scene import freedom and no-Warp installation remain separate pending gates.
+
+## Qualified fixed surface topology — 8 November 2026
+
+Fixed-capacity SurfaceRep slots and indicators now execute in native C++/CUDA,
+preserving cell-list order, strict support tests, separately rounded orientation,
+ray casting and boundary-angle convention. The reference cache and native cache
+are distinct. Static CUDA arrays use explicit external readiness events.
+
+CPU: 7 passed, 1 CUDA-only skip. CUDA: 8 passed. Includes complete cold native
+provider construction/output under Warp-launch rejection, exact slot parity,
+boundary/invalid/empty rows, backend switching and moved-query graph replay.
+No full Scene graph/import or disk-array claim. Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-fixed-20261108-r1`.
+Next: conditioned-triangle fallback, then contact/cone and broader primals.

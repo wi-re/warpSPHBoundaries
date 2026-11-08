@@ -83,7 +83,7 @@ Table grid degree/panels and interpolation formulas are unchanged. FP32 table
 construction is explicitly unavailable because interpolation amplifies small
 construction-rounding differences beyond the strict gate; FP64 is qualified.
 This subset does not qualify complete Scene provider execution: conditioned
-triangles, fixed Scene adjacency, disk arrays, cone/contact queries and general
+triangles, disk arrays, cone/contact queries and general
 FEM/FluxBridge operator families remain pending. Runtime imports for the legacy
 provider still load Warp; native standalone arithmetic/planning imports do not.
 Installation without Warp is an independent, pending gate.
@@ -123,3 +123,9 @@ contexts are described in `paused-contexts.json` in the coordination directory
 `WARPSPH_GPU_COORDINATION_DIR`). A context is accepted only with matching live
 daemon IDs, a fresh paused heartbeat and unchanged simulation progress. CPU
 heartbeat ticks alone do not establish GPU simulation activity.
+
+The explicit native Scene route includes fixed-capacity SurfaceRep topology and
+indicators. Slot order and winding rules match the Warp reference; box/surface
+provider outputs are guarded from initialization through contraction. Warmed fixed
+topology supports actual CUDA graph replay on moved queries. DiskArrayRep topology
+and complete Scene graph capture remain separate pending routes.

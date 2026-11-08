@@ -149,9 +149,12 @@ def _fixed_topology_kernel(lpos: wp.array(dtype=wf), lsup: wp.array(dtype=wf), v
 
 def _static(rep, supportMax, dev):
     """the device copies of the static acceleration structures of a SurfaceRep for the support `supportMax`, cached on the rep: (K, arrays, scalars)."""
-    wp.init()                                                                          # idempotent; the first launch of a process may be this one
+    from ..native.backend import is_native
+    native = is_native()
+    if not native:
+        wp.init()
     cache = rep.__dict__.setdefault("_fixedStatic", {})
-    key = (supportMax, dev)
+    key = (supportMax, dev, native)
     if key not in cache:
         cl = rep._celllist(supportMax)
         ind, empty = rep._cell_indicator()
@@ -160,8 +163,14 @@ def _static(rep, supportMax, dev):
         i32 = lambda t: t.to(torch.int32).contiguous()
         arrs = dict(verts=rep.vertices.to(F64).contiguous().reshape(-1), edges=i32(rep.edges).reshape(-1), cstart=i32(cl.start), citems=i32(cl.items), cind=ind.to(F64).contiguous(),
                     cempty=i32(empty), bstart=i32(bstart), bitems=i32(bitems))
-        cache[key] = (max(1, int(counts.max())), arrs, dict(clo0=float(cl.lo[0]), clo1=float(cl.lo[1]), cell=float(cl.cell), nx=int(cl.dims[0]), ny=int(cl.dims[1]), y0=float(y0), dy=float(dy), nb=int(nb)),
-                      {k: wp.from_torch(v, dtype=wf if v.dtype == F64 else wp.int32) for k, v in arrs.items()})
+        K = max(1, int(counts.max()))
+        sc = dict(clo0=float(cl.lo[0]), clo1=float(cl.lo[1]), cell=float(cl.cell), nx=int(cl.dims[0]), ny=int(cl.dims[1]), y0=float(y0), dy=float(dy), nb=int(nb))
+        if native:
+            from ..native.fixed import FixedIndex
+            wrapped = FixedIndex(arrs, sc, K, rep.background)
+        else:
+            wrapped = {k: wp.from_torch(v, dtype=wf if v.dtype == F64 else wp.int32) for k, v in arrs.items()}
+        cache[key] = (K, arrs, sc, wrapped)
     return cache[key]
 
 
@@ -175,6 +184,10 @@ def fixed_topology(rep, lpos, lsup, valid, supportMax):
     lp = lpos.to(F64).contiguous().reshape(-1)
     ls = lsup.to(F64).contiguous()
     vi = valid.to(torch.int32).contiguous()
+    from ..native.backend import is_native
+    if is_native():
+        wa.evaluate(lp, ls, vi, e, ind)
+        return FixedTopology(e, _slot_rows(N, K, lpos.device), K, ind)
     wp.launch(_fixed_topology_kernel, dim=N, device=dev, inputs=[
         wp.from_torch(lp, dtype=wf), wp.from_torch(ls, dtype=wf), wp.from_torch(vi, dtype=wp.int32), wa["verts"], wa["edges"], wf(sc["clo0"]), wf(sc["clo1"]), wf(sc["cell"]), sc["nx"], sc["ny"],
         wa["cstart"], wa["citems"], K, wa["cind"], wa["cempty"], wf(float(rep.background)), wf(sc["y0"]), wf(sc["dy"]), sc["nb"], wa["bstart"], wa["bitems"],
