@@ -8,5 +8,6 @@ from .fields import FieldEvaluator,PolynomialField,differential
 from .material import ResistanceMaterial,AffineResistanceMaterial,MaterialEvaluator,local_response
 from .triangle import channels as triangle_channels
 from .reduced import RadialEvaluator,CircleEvaluator,CylinderEvaluator,DiskQuadratureEvaluator
+from .weighted import WeightedDiskEvaluator
 
-__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','Evaluator','DeviceSearch','FieldEvaluator','PolynomialField','differential','ResistanceMaterial','AffineResistanceMaterial','MaterialEvaluator','local_response','triangle_channels','RadialEvaluator','CircleEvaluator','CylinderEvaluator','DiskQuadratureEvaluator']
+__all__=['EdgePlan','edge_channels','indicator_vector','second_channels','BoxTables','box_tables','SolidEvaluator','Evaluator','DeviceSearch','FieldEvaluator','PolynomialField','differential','ResistanceMaterial','AffineResistanceMaterial','MaterialEvaluator','local_response','triangle_channels','RadialEvaluator','CircleEvaluator','CylinderEvaluator','DiskQuadratureEvaluator','WeightedDiskEvaluator']

@@ -259,3 +259,20 @@ CPU/CUDA independent fixture and identity checks pass at the original budgets,
 as do all three precisions and actual CUDA graphs. Installed execution without
 Warp/Core is independently qualified. These routes do not qualify the separate
 FP32 packaged disk/box tables or yet establish reduced-family performance.
+
+## Weighted solid disks
+
+`native.WeightedDiskEvaluator` supports Cartesian moments through degree nine
+and kernel derivatives through order two in ordinary FP32/FP64. It preserves the
+original host radial geometry, selected-dtype sampling, two-order normalized
+comparison and promotion/rejection policy. Preparation computes and checks both
+rules; `prepare(...).launch()` reuses the accepted frozen rule. Its reported
+quadrature difference is the existing finite convergence check. Frozen CUDA
+scratch/replay and streams are qualified. Gradients through the operator remain
+deferred; kernel-derivative Requests are primal outputs.
+
+Existing independent FP64 1e-14 and FP32 1e-5 budgets pass on CPU/CUDA. Separate
+fresh-process import rejection and real installed-without-Warp gates also pass.
+For the focused installation checks use `native_install_no_warp.py --suite weighted`;
+`--suite baseline` selects the earlier 31 groups and default `all` runs both.
+Weighted periodic disk arrays and family-specific performance remain pending.
