@@ -151,3 +151,28 @@ gates also pass. `native.disk.disk_channels` imports and executes without Warp/C
 is separate from installation. The literal coordinate quotient preserves Warp's
 FP32 rounding even in FP64. Native FP32 disk tables explicitly reject execution
 because raw high-degree profiles miss existing independent accuracy budgets.
+
+## General analytic DAG batches
+
+```python
+from warpSPHBoundaries.native import Evaluator
+from warpSPHBoundaries.fluxbridge import Geometry, baseline
+
+e = Evaluator(Geometry([[[0., 0.], [1., 0.], [0., 1.]]], 2),
+              baseline(2), precision='float64')
+b = e.prepare([[.2, .1]], 1.)
+values = b.launch()  # Torch tensor; buffers remain owned by b
+```
+
+General polygons, tetrahedra/closed skins and embedded triangle surfaces use
+exact analytic plans and native CPU/CUDA execution. Cubic and Wendland C2/C4/C6,
+compact/regular routes, degree-nine moments, kernel gradients/Hessians and physical
+support scaling reuse existing contracts and independent fixtures. Precision is
+`float64` (default) or explicit `float32_compensated`; raw FP32 is deferred.
+The original storage, sliver/tiny-element and adjacency guards are unchanged.
+Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
+and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
+Existing bounded `evaluate_streamed` is supported. Geometry AD, fields/materials,
+quadrature methods and device-search preparation remain separate pending ports.
+No-Warp/Core import/execution gates pass; no-Warp installation and matched general
+DAG performance are separate pending gates.

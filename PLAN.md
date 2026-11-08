@@ -12,7 +12,8 @@ Fixed-capacity surface topology and its CUDA graph replay are also qualified.
 Conditioned triangles and assembled fixed-surface CUDA graph/copy updates are qualified.
 Polygon cone/directional contact and its CUDA replay are qualified.
 FP64 disk arrays and their contact/graph paths are CPU/CUDA-qualified. FP32 disk/box table accuracy remains an explicit gap.
-Continue broader standalone primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+General polygon/polyhedron/surface analytic primals are CPU/CUDA-qualified, including independent degree-nine identities and 2D/3D graphs.
+Continue device-search preparation, fields and remaining standalone primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches qualified CPU/CUDA; fields/remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -232,3 +232,36 @@ Evidence, including negative controls and final source/library pins:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-disk-cuda-20261108-r1`.
 Next: broader standalone analytic/field primals; import/install and backwards
 remain separate gates.
+
+## Qualified general analytic primals — 8 November 2026
+
+`native.Evaluator` now evaluates the exact analytic DAG for general 2D polygons,
+3D tetrahedra/closed skins and embedded triangular surfaces. It supports cubic
+and Wendland C2/C4/C6, requests through degree nine and kernel derivative order
+two, compact/regular formulations, physical support scaling, periodic host CSR,
+sparse/empty requests, frozen batches and bounded streaming. Geometry/support
+AD, fields/materials, conditioned/tetrahedral quadrature and device preparation
+are separate pending ports. Experimental raw FP32 is not silently substituted.
+
+Native C++/CUDA owns its typed array ABI and headers. Exact plans and protected
+FP32 arithmetic reuse the existing pure sources; FP64 keeps Neumaier profile
+accumulation and the existing CSR Kahan reduction. Domain/storage guards were
+extracted unchanged for both backends. Geometry is prepared in element-local
+frames before selected-precision storage. Generated symbols are isolated by
+source identity to prevent precision variants interposing.
+
+Final focused suite: CPU 24 passed / 4 CUDA-only skips; CUDA 28 passed. All
+independent fixtures pass the existing 1e-10 FP64 / 1e-5 paired-FP32 budgets.
+Twenty-two existing native-acceptance tests additionally pass on C++ execution,
+including independent whole-support degree-nine identities, cavities, ambient
+surface Hessians, tangency, scaling and precision guards. Twenty-one unchanged
+Warp reference checks pass after extracting shared policy. Actual 2D/3D frozen
+CUDA graph replay passes in both precisions. Fresh native imports/execution reject
+Warp/Core imports; installation without Warp remains a separate pending gate.
+General-primal performance is not yet qualified; the retained solid CUDA
+performance matrix does not imply a general-DAG speedup.
+
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-general-20261108-r1`.
+Next: native device-search preparation and general field primals, then remaining
+standalone families and matched performance before their local backwards.
