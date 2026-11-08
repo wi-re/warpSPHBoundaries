@@ -73,6 +73,15 @@ class MaterialBatch:
         self.op(tensors,self.dimensions)
         return (self.force,self.gradient_load,self.reaction,self.power) if self.affine else (self.force,self.reaction,self.power)
 
+    def apply_autograd(self,velocity,masses,velocity_gradient=None):
+        """Opt-in first-order Torch reverse AD in supplied inputs; owned outputs.
+
+        Output ordering matches apply_device. Geometry, supports and material
+        coefficients are fixed. See the module adapter for derivative limits.
+        """
+        from ._material_autograd import apply_autograd
+        return apply_autograd(self,velocity,masses,velocity_gradient)
+
     def apply_vjp_device(self,velocity,masses,force_bar,reaction_bar,power_bar,velocity_gradient=None,*,gradient_bar=None,forcing_bar=None):
         """First-order supplied-input VJP of the material action.
 

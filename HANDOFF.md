@@ -36,8 +36,9 @@
 > non-blocking. Their FP32 diagnostic/guards remain, but continue newer solid,
 > compact polygon, field/material and round paths, matched performance and local
 > backwards. Supplied-input resistance/affine material VJPs now pass CPU/CUDA
-> and separate installed no-Warp gates. Geometry/material-coefficient and
-> automatic AD remain separate.
+> and separate installed no-Warp gates; opt-in first-order material autograd now
+> passes too. Geometry/material-coefficient and broader automatic AD remain
+> separate.
 > The full-channel discrepancy alone does not establish failure of the actual
 > provider Laplacian/tensile contractions. See the current plan priority above
 > historical blocker/Next entries in NATIVE_PORT_PLAN.md.

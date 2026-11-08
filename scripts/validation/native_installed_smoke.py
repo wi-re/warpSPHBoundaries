@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -113,6 +113,35 @@ def material_vjp_suite():
                 graph.replay();saved=[a.clone() for a in out if a is not None];fresh=run()
                 for a,want in zip(saved,[a for a in fresh if a is not None]):torch.testing.assert_close(a,want,atol=0,rtol=0)
             cases.append(f'material_vjp/{method}/{d}/{precision}/{preparation}/{affine}')
+
+
+def material_autograd_suite():
+    for d in (2,3):
+        for precision in ('float64','float32_compensated'):
+            for affine in (False,True):
+                geometry=Geometry([np.vstack((np.zeros(d),2*np.eye(d)))],d);factory=AffineResistanceMaterial if affine else ResistanceMaterial
+                b=factory(geometry,[[np.eye(d)]],np.zeros((1,d+1,d))).prepare([[.2]*d],1.,device=dev,precision=precision);dtype=b.batch.values.dtype
+                u=torch.full((1,d),.7,device=dev,dtype=dtype,requires_grad=True);mass=torch.full((1,),.4,device=dev,dtype=dtype,requires_grad=True);L=torch.full((1,d,d),.2,device=dev,dtype=dtype,requires_grad=True) if affine else None;args=(u,mass,L) if affine else (u,mass)
+                outputs=b.apply_autograd(*args);loads=[torch.full_like(t,.2+i*.1) for i,t in enumerate(outputs)];grads=torch.autograd.grad(sum((a*v).sum() for a,v in zip(outputs,loads)),args)
+                if affine:fb,gb,rb,pb=loads
+                else:fb,rb,pb=loads;gb=None
+                expected=b.apply_vjp_device(u.detach(),mass.detach(),fb,rb,pb,L.detach() if affine else None,gradient_bar=gb)
+                for a,want in zip(grads,[t for t in expected if t is not None]):torch.testing.assert_close(a,want,atol=0,rtol=0)
+                if dev.startswith('cuda'):
+                    # Release the earlier graph's AccumulateGrad references before
+                    # graph capture; held warmup outputs retain its default stream.
+                    del outputs
+                    sum(t.square().sum() for t in b.apply_autograd(*args)).backward();torch.cuda.synchronize()
+                    def action():
+                        for arg in args:arg.grad.zero_()
+                        sum(t.square().sum() for t in b.apply_autograd(*args)).backward()
+                    graph=torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(graph):action()
+                    with torch.no_grad():
+                        for arg in args:arg.mul_(.7)
+                    graph.replay();saved=[arg.grad.clone() for arg in args];action()
+                    for a,arg in zip(saved,args):torch.testing.assert_close(a,arg.grad,atol=0,rtol=0)
+                cases.append(f'material_autograd/{d}/{precision}/{affine}')
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -348,6 +377,7 @@ if args.suite in ('all','solid_vjp'):solid_vjp_suite()
 if args.suite in ('all','field_transpose'):field_transpose_suite()
 if args.suite in ('all','quad_transpose'):quad_transpose_suite()
 if args.suite in ('all','material_vjp'):material_vjp_suite()
+if args.suite in ('all','material_autograd'):material_autograd_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()

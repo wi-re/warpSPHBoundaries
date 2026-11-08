@@ -586,3 +586,18 @@ All supported analytic/conditioned/prepared field-cache routes pass focused
 CPU/CUDA, graphs/streams and separate installed-no-Warp gates. The new kernels
 use per-query deterministic traversal with no floating atomics. Existing primal
 kernels/settings and their performance receipts are preserved.
+
+## Opt-in material autograd
+
+`batch.apply_autograd(u,mass,L=None)` returns the same ordered outputs as
+`apply_device`, with first-order Torch reverse derivatives in supplied inputs.
+The positional L argument is called `velocity_gradient` when passed by keyword.
+This API owns its returned output/gradient storage, allowing repeated forwards
+before backward on one batch. It allocates clones for these lifetimes; the
+workspace APIs and their performance claims remain separate and unchanged.
+Saved semantic versions reject ordinary in-place field/query/geometry edits
+between forward and backward. Use a fixed compiled material and prepared batch.
+Forward AD, higher derivatives, geometry/support/material-control derivatives
+and a supplied gradient's meshless source are outside this API. Both forward and
+backward must be warmed before CUDA graph capture. CPU/CUDA gradcheck/differences,
+real automatic backward graph replay and installed no-Warp execution are qualified.
