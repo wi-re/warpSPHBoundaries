@@ -86,22 +86,7 @@ def polygon_functions(kernel='w2', precision='float64', bundle='lean', registers
     return SimpleNamespace(**values)
 
 
-def _loop(points, ccw, precision):
-    p = np.array(points, dtype=np.float64, copy=True)
-    if p.ndim != 2 or p.shape[1] != 2 or len(p) < 3 or not np.isfinite(p).all():
-        raise ValueError('finite polygon loop [V,2] with at least three vertices required')
-    if precision == 'float32':
-        with np.errstate(over='ignore'):p = p.astype(np.float32).astype(np.float64)
-    if not np.isfinite(p).all() or np.any(np.abs(p-p[0]) > 1e37):
-        raise ValueError('polygon coordinates exceed finite local BVH range')
-    d = np.roll(p, -1, axis=0)-p
-    if np.any(np.linalg.norm(d, axis=1) == 0):
-        raise ValueError('unrepresentable coordinates or zero-length polygon edge')
-    local = p.astype(np.longdouble)-p[0].astype(np.longdouble)
-    area = np.sum(local[:, 0]*np.roll(local[:, 1], -1)-local[:, 1]*np.roll(local[:, 0], -1))
-    if area == 0:raise ValueError('degenerate polygon loop')
-    if (area > 0) != ccw:p = p[::-1].copy()
-    return p
+from .polygon_plan import _loop
 
 
 class PolygonEvaluator:

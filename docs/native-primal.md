@@ -398,3 +398,40 @@ Next: compact polygon persistent primal path and remaining accepted feature
 qualification, matched 2D/3D primal performance, then local backward/transpose.
 Full Scene/Core/frontend import freedom, known FP32 packaged-table/raw-analytic
 accuracy gaps, solve/meshless AD and deferred ACSPH/dynGPUSPH wrappers stay separate.
+
+## Qualified native compact polygon stages — 8 November 2026
+
+`native.PolygonEvaluator`, `PolygonAdjacency` and `PolygonStep` now execute the
+existing compact-edge C2/C4 flux in FP64/protected FP32, for all five channel
+bundles. Exact segment-distance filtering, outward-rounded FP32 BVH bounds,
+ascending edge order, separately rounded orientation, cached/bin-indexed winding,
+corner/hole fractions, tiny-polygon unsplit flux and full-support/background
+corrections are preserved. Frozen loop/classification preparation is now pure
+shared host code. Persistent Tensor storage, supplied indicators, explicit
+capacity/invalid-input failure, zeroed failed stages and cached pressure/gradient
+contractions keep their existing contracts. Periodic polygons remain unsupported.
+
+Final fresh-cache CPU **49 passed / 2 CUDA-only skips**, plus one separately
+qualified preallocation-budget check including internal channel scratch; initial
+CUDA **51 passed**.
+After retaining individual leaf-box rejection and the explicit hot-path guard,
+a second fresh CUDA run passed **31 focused cases / 20 bundle cases deselected**;
+the full CPU matrix and original CUDA bundle results provide the separate bundle
+numerical checks. Existing unchanged polygon acceptance **52 passed / 1 CUDA-only
+skip**, including independent Scene edges and unpruned simplex volumes. Real
+native graph movement, overflow zeroing/recovery and current streams pass in
+both precisions. Hot updates reject allocation/readback; complete construction
+through contraction rejects Warp launches. Fresh-process import rejection is a
+separate gate. Installed CPU/CUDA wheels each pass all **ten** bundle/precision
+groups without Warp/Core packages/metadata, with normal offline resolver/pip check,
+fresh packaged extension caches, real stage motion/replay and complements. The
+first installed CUDA execution exhausted its bounded lock wait; the retained
+retry uses a longer bounded wait. No numerical settings/defaults/tolerances change.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-polygon-20261108-r1`.
+
+Next: expose/qualify the public persistent search workspace, complete independent
+pruned 3D solid bundle qualification, repair known FP32 table gaps, then matched
+relevant-family 2D/3D primal performance and local backwards. Full Scene/Core/
+frontend import freedom remains separate; ACSPH/dynGPUSPH wrappers and meshless/
+solve adjoints remain deferred. GPU correctness is serialized with the ACSPH
+session; no performance timings accompany active simulations.

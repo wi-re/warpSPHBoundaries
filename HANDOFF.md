@@ -22,7 +22,8 @@
 > fields/material actions and rectangle/planar adapters now pass CPU/CUDA and
 > installed no-Warp gates. Host-prepared tetrahedral quadrature, controlled fields
 > and affine forward actions also pass. Native device angular-panel preparation
-> now passes the same distinct gates. Continue compact-polygon/specialized
+> now passes the same distinct gates. Compact polygon edge stages also pass
+> CPU/CUDA and installed no-Warp gates. Continue remaining specialized
 > primal routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current

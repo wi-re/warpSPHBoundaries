@@ -144,31 +144,7 @@ def _classify(q: wp.array(dtype=wp.vec3d), h: wp.array(dtype=wp.float64),
     indicator[i] = value
 
 
-def classification_tables(endpoints, background, cells):
-    """Support-independent cell occupancy and y-bin crossings; construction only."""
-    low = endpoints.min(axis=(0, 1)); high = endpoints.max(axis=(0, 1))
-    scaled = (endpoints-low)/(high-low)*cells
-    first = np.floor(np.nextafter(scaled.min(axis=1), -np.inf)).astype(int).clip(0, cells-1)
-    last = np.floor(np.nextafter(scaled.max(axis=1), np.inf)).astype(int).clip(0, cells-1)
-    occupied = np.zeros((cells, cells), np.int32)
-    bins = [[] for _ in range(cells)]
-    for e, (a, b) in enumerate(zip(first, last)):
-        occupied[a[0]:b[0]+1, a[1]:b[1]+1] = 1
-        for y in range(a[1], b[1]+1):bins[y].append(e)
-    cached = np.full((cells, cells), float(background))
-    for y, ids in enumerate(bins):
-        xs = np.flatnonzero(occupied[:, y] == 0)
-        if not len(xs) or not ids:continue
-        p = low+(np.stack([xs+.5, np.full(len(xs), y+.5)], axis=1)/cells)*(high-low)
-        a = endpoints[ids, 0];b = endpoints[ids, 1]
-        ax = a[None, :, 0]-p[:, None, 0];ay = a[None, :, 1]-p[:, None, 1]
-        bx = b[None, :, 0]-p[:, None, 0];by = b[None, :, 1]-p[:, None, 1]
-        cross = ax*by-ay*bx
-        up = (a[None, :, 1] <= p[:, None, 1]) & (p[:, None, 1] < b[None, :, 1]) & (cross > 0)
-        down = (b[None, :, 1] <= p[:, None, 1]) & (p[:, None, 1] < a[None, :, 1]) & (cross < 0)
-        cached[xs, y] += (up.astype(int)-down).sum(axis=1)
-    starts = np.concatenate([[0], np.cumsum([len(b) for b in bins])]).astype(np.int32)
-    return low, high, occupied.ravel(), cached.ravel(), starts, np.array(sum(bins, []), np.int32)
+from .polygon_plan import classification_tables
 
 
 class PolygonAdjacency:

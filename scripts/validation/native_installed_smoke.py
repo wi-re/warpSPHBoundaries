@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -17,7 +17,7 @@ from warpSPHBoundaries.native.box import box_tables
 from warpSPHBoundaries.native.disk import disk_channels
 from warpSPHBoundaries.edge.triangle_plan import prepare
 from warpSPHBoundaries.fluxbridge import Geometry,baseline,Request
-from warpSPHBoundaries.native import WeightedDiskEvaluator,SphereShellEvaluator,PlanarShellEvaluator,DiskArrayEvaluator,PlanarEvaluator,BoxEvaluator
+from warpSPHBoundaries.native import WeightedDiskEvaluator,SphereShellEvaluator,PlanarShellEvaluator,DiskArrayEvaluator,PlanarEvaluator,BoxEvaluator,PolygonEvaluator
 assert Path(warpSPHBoundaries.__file__).resolve().is_relative_to(args.prefix.resolve()),warpSPHBoundaries.__file__
 dev=args.device;cases=[]
 def baseline_suite():
@@ -198,6 +198,26 @@ def tet_suite(preparation='host'):
         assert result.dissipation>0;np.testing.assert_allclose(result.fluid_force.sum(0)+result.reaction.sum((0,1)),0.,atol=1e-5 if precision=='float32' else 1e-10)
         cases.append(prefix+'/affine_material/'+precision)
 
+def polygon_suite():
+    for precision in ('float64','float32'):
+        tol=2e-5 if precision=='float32' else 1e-9;dtype=getattr(torch,precision)
+        for bundle in ('density','pressure','lean','wcsph','wcsph_extended'):
+            options=dict(device=dev,precision=precision,kernel='w4',bundle=bundle)
+            e=PolygonEvaluator.box([0,0],[2,2],**options);s=e.simulation(3,12)
+            x=torch.tensor([[1.,1.],[.1,.1],[3.,3.]],device=dev,dtype=dtype);h=torch.full((3,),.3,device=dev,dtype=dtype);s.update(x,h);s.check();expected=s.aggregate.clone()
+            assert s.aggregate.isfinite().all() and s.aggregate[0,0]==1 and s.aggregate[0,2]==0
+            other=PolygonEvaluator.box([0,0],[2,2],solid='outside',**options).simulation(3,12).update(x,h);other.check();whole=torch.zeros_like(s.aggregate);whole[0]=1
+            if bundle not in ('density','pressure'):whole[[3,5]]=1
+            torch.testing.assert_close(s.aggregate+other.aggregate,whole,atol=tol,rtol=tol)
+            if bundle!='density':assert s.contract(torch.ones(3,device=dev,dtype=dtype)).isfinite().all()
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):s.update(x,h)
+                x.fill_(3.);graph.replay();s.check();assert not s.aggregate.any()
+                x.copy_(torch.tensor([[1.,1.],[.1,.1],[3.,3.]],device=dev,dtype=dtype));graph.replay();s.check();torch.testing.assert_close(s.aggregate,expected,atol=0,rtol=0)
+            cases.append('polygon/'+bundle+'/'+precision)
+
+if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()
 if args.suite in ('all','weighted'):weighted_suite()
 if args.suite in ('all','shell'):shell_suite()

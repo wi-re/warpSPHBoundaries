@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon and remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages qualified; public persistent-search/pruned-solid and accuracy gaps pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -685,3 +685,40 @@ Next: compact polygon persistent primal path and remaining accepted feature
 qualification, matched 2D/3D primal performance, then local backward/transpose.
 Full Scene/Core/frontend import freedom, known FP32 packaged-table/raw-analytic
 accuracy gaps, solve/meshless AD and deferred ACSPH/dynGPUSPH wrappers stay separate.
+
+## Qualified native compact polygon stages — 8 November 2026
+
+`native.PolygonEvaluator`, `PolygonAdjacency` and `PolygonStep` now execute the
+existing compact-edge C2/C4 flux in FP64/protected FP32, for all five channel
+bundles. Exact segment-distance filtering, outward-rounded FP32 BVH bounds,
+ascending edge order, separately rounded orientation, cached/bin-indexed winding,
+corner/hole fractions, tiny-polygon unsplit flux and full-support/background
+corrections are preserved. Frozen loop/classification preparation is now pure
+shared host code. Persistent Tensor storage, supplied indicators, explicit
+capacity/invalid-input failure, zeroed failed stages and cached pressure/gradient
+contractions keep their existing contracts. Periodic polygons remain unsupported.
+
+Final fresh-cache CPU **49 passed / 2 CUDA-only skips**, plus one separately
+qualified preallocation-budget check including internal channel scratch; initial
+CUDA **51 passed**.
+After retaining individual leaf-box rejection and the explicit hot-path guard,
+a second fresh CUDA run passed **31 focused cases / 20 bundle cases deselected**;
+the full CPU matrix and original CUDA bundle results provide the separate bundle
+numerical checks. Existing unchanged polygon acceptance **52 passed / 1 CUDA-only
+skip**, including independent Scene edges and unpruned simplex volumes. Real
+native graph movement, overflow zeroing/recovery and current streams pass in
+both precisions. Hot updates reject allocation/readback; complete construction
+through contraction rejects Warp launches. Fresh-process import rejection is a
+separate gate. Installed CPU/CUDA wheels each pass all **ten** bundle/precision
+groups without Warp/Core packages/metadata, with normal offline resolver/pip check,
+fresh packaged extension caches, real stage motion/replay and complements. The
+first installed CUDA execution exhausted its bounded lock wait; the retained
+retry uses a longer bounded wait. No numerical settings/defaults/tolerances change.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-polygon-20261108-r1`.
+
+Next: expose/qualify the public persistent search workspace, complete independent
+pruned 3D solid bundle qualification, repair known FP32 table gaps, then matched
+relevant-family 2D/3D primal performance and local backwards. Full Scene/Core/
+frontend import freedom remains separate; ACSPH/dynGPUSPH wrappers and meshless/
+solve adjoints remain deferred. GPU correctness is serialized with the ACSPH
+session; no performance timings accompany active simulations.
