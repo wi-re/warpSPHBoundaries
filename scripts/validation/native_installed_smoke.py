@@ -1,0 +1,61 @@
+"""Installed runtime gate: no import blocker, actual absence of Warp/Core."""
+import argparse,importlib.metadata,importlib.util,json,sys
+from pathlib import Path
+import numpy as np
+import torch
+
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);args=p.parse_args()
+for name in ('warp','warpSPHCore','warpSPHCore_config'):
+    assert importlib.util.find_spec(name) is None,name+' is available'
+for name in ('warp-lang','warpSPHCore'):
+    try:importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:pass
+    else:raise AssertionError(name+' metadata is installed')
+import warpSPHBoundaries
+from warpSPHBoundaries.native import (edge_channels,second_channels,triangle_channels,SolidEvaluator,Evaluator,DeviceSearch,FieldEvaluator,PolynomialField,ResistanceMaterial,AffineResistanceMaterial,local_response)
+from warpSPHBoundaries.native.box import box_tables
+from warpSPHBoundaries.native.disk import disk_channels
+from warpSPHBoundaries.edge.triangle_plan import prepare
+from warpSPHBoundaries.fluxbridge import Geometry,baseline
+assert Path(warpSPHBoundaries.__file__).resolve().is_relative_to(args.prefix.resolve()),warpSPHBoundaries.__file__
+dev=args.device;cases=[]
+for precision in ('float64','float32'):
+    out=edge_channels([0],[0],[[.1,.2]],[1.],[[0.,-.5],[0.,.5]],[[0,1]],'w2',device=dev,precision=precision)
+    second=second_channels([0],[0],[[.1,.2]],[1.],[[0.,-.5],[0.,.5]],[[0,1]],'w2',device=dev,precision=precision)
+    assert out.shape==(1,9) and second.shape==(1,3) and out.isfinite().all() and second.isfinite().all()
+    cases.append('edge/second/'+precision)
+v=torch.tensor([[0.,0.],[1.,1e-7],[0.,2e-7]],device=dev,dtype=torch.float64);e=torch.tensor([[0,1],[1,2],[2,0]],device=dev,dtype=torch.int32)
+x=torch.tensor([[.1,.2]],device=dev,dtype=torch.float64);h=torch.ones(1,device=dev,dtype=torch.float64)
+y,error,status=triangle_channels(v,x,h,prepare(v,e),'w4');assert status.item()==1 and y.isfinite().all() and error.isfinite().all();cases.append('conditioned_triangle')
+table=box_tables('w2',device=dev)
+block=table.block(x,h,(-1.,-1.),(1.,1.));assert block.shape==(1,9) and block.isfinite().all() and block[0,0]>0;cases.append('cold_box_table')
+disk=disk_channels([0],[0],x,h,[[0.,0.]],[.3],('w2',),device=dev,precision='float64');assert disk.shape==(1,9) and disk.isfinite().all() and disk[0,0]>0;cases.append('packaged_disk_table')
+for dimension in (2,3):
+    simplex=np.vstack((np.zeros(dimension),2*np.eye(dimension)));geometry=Geometry([simplex],dimension)
+    for precision in ('float64','float32'):
+        solid=SolidEvaluator([simplex],kernel='w2',precision=precision,device=dev,bundle='lean')
+        dtype=getattr(torch,precision);position=torch.full((1,dimension),.2,device=dev,dtype=dtype);support=torch.ones(1,device=dev,dtype=dtype)
+        pairs=solid.pair_channels(position,support,[0]);assert pairs.isfinite().all()
+        stage=solid.simulation(query_count=1,pair_capacity=8);stage.update(position,support);stage.check();force=stage.contract(torch.ones(1,device=dev,dtype=dtype));assert force.isfinite().all();cases.append(f'solid_stage/{dimension}/{precision}')
+    for precision in ('float64','float32_compensated'):
+        q=np.array([[.2]*dimension,[.3]*dimension]);ev=Evaluator(geometry,baseline(dimension),precision=precision,device=dev,search='device')
+        batch=ev.prepare(q,1.);batch.launch();values=batch.numpy();assert values.shape==(2,len(baseline(dimension))) and np.isfinite(values).all() and np.all(values[:,0]>0)
+        csr=DeviceSearch(geometry,device=dev).prepare(q,1.);assert csr.query.tolist()==[0,1] and not csr.query.flags.writeable
+        f=FieldEvaluator(PolynomialField.basis(geometry,2),precision=precision,device=dev,search='device');field=f.evaluate(q,1.)
+        np.testing.assert_allclose(field.sum(1),values[:,0],rtol=1e-10 if precision=='float64' else 1e-5,atol=1e-10 if precision=='float64' else 1e-5)
+        streamed=f.evaluate_streamed(q,1.,chunk_size=1);np.testing.assert_array_equal(streamed,field)
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):batch.launch()
+            graph.replay();np.testing.assert_array_equal(batch.numpy(),values)
+        cases.append(f'general_field_search/{dimension}/{precision}')
+g=Geometry([[[0.,0.],[1.,0.],[0.,1.]]],2)
+for factory in (ResistanceMaterial,AffineResistanceMaterial):
+    model=factory(g,[[np.eye(2)]],np.zeros((1,3,2)));owner=model.compile(device=dev)
+    gradient=np.zeros((1,2,2)) if factory is AffineResistanceMaterial else None
+    result=owner.apply_streamed([[.2,.1]],1.,[[1.,2.]],[1.],gradient,chunk_size=1)
+    assert result.dissipation>0;np.testing.assert_allclose(result.fluid_force.sum(0)+result.reaction.sum((0,1)),0.,atol=1e-10);cases.append(factory.__name__)
+out,B=local_response(np.eye(2)[None],np.ones((1,2)),np.zeros((1,2)),1.,device=dev);np.testing.assert_allclose(out,.5);cases.append('local_response')
+assert not any(name=='warp' or name.startswith('warp.') or name=='warpSPHCore' or name.startswith('warpSPHCore.') for name in sys.modules)
+receipt=dict(device=dev,torch=torch.__version__,python=sys.version,isolated=sys.flags.isolated,prefix=sys.prefix,package=warpSPHBoundaries.__file__,warp_available=False,core_available=False,import_blocker=False,cases=cases,sys_path=sys.path)
+args.output.write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(dict(device=dev,cases=len(cases),package=receipt['package'],warp_available=False,core_available=False)))

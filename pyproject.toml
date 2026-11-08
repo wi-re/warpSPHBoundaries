@@ -20,9 +20,10 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-dependencies = ["numpy", "scipy", "mpmath", "torch", "warp-lang", "warpSPHCore>=0.6.0"]
+dependencies = ["numpy", "scipy", "mpmath", "torch"]
 
 [project.optional-dependencies]
+warp = ["warp-lang", "warpSPHCore>=0.6.0"]
 native = ["ninja"]
 scripts = ["matplotlib", "markdown-it-py"]
 test = ["pytest"]

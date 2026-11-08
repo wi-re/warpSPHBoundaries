@@ -15,7 +15,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field primals qualified; material forward actions qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
-| B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
+| B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
@@ -344,3 +344,37 @@ Evidence:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-20261108-r1`.
 Next: independently qualify installed native execution without Warp; continue
 remaining primal families and matched performance before local backwards.
+
+## Qualified installed standalone execution without Warp — 8 November 2026
+
+The base wheel now depends on NumPy/SciPy/mpmath/Torch. Warp/Core reference
+dependencies are explicit in the `warp` extra; `native` supplies optional Ninja.
+Numerical precision and the legacy reference-backend default are unchanged.
+Existing reference Scene users install `.[warp]`; the standalone native namespace
+can install and execute without Warp/Core. This does not qualify legacy Scene
+imports, frontend integration or every remaining operator family without Warp.
+
+`native_install_no_warp.py` builds a wheel, creates a venv without system/user
+site-packages, and allowlists only its dependency graph plus build tooling from
+the invoking environment. Existing Torch/CUDA files are shared by explicit
+symlinks; no Warp/Core package or metadata is present. The normal offline pip
+resolver installs the wheel, `pip check` passes, then Python isolated mode runs
+from the installed package with fresh JIT caches. No import blocker is used.
+A first harness attempt omitted setuptools egg-info metadata; the resolver
+correctly rejected it. Explicitly linking that actual metadata repaired the
+environment instead of bypassing dependency checks.
+
+CPU and CUDA each passed 16 installed execution groups: FP32/64 edge/second
+channels, conditioned triangles, cold FP64 box tables, packaged disk tables,
+2D/3D solid stages, both-precision general/field/device-search routes, material
+streaming and local response. CUDA includes installed general graph replay.
+These installation receipts are separate from source numerical qualification,
+Warp-launch rejection and fresh-process import rejection. Compiler/Ninja and
+matching CUDA tooling remain external system prerequisites. CUDA work acquired
+the shared ACSPH lock; no performance measurements were made.
+Evidence (wheel/source/library hashes, dependency and execution receipts):
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-install-20261108-r1`.
+Next: remaining round/radial/quadrature and specialized primal routes, matched
+general/field 2D/3D performance, then local backward qualification. FP32 disk/box
+accuracy repairs, complete Scene/Core import freedom and frontend integration
+remain explicit pending gates.

@@ -10,12 +10,15 @@
 > Native FP32 box/disk tables explicitly reject pending accuracy repair.
 > Polynomial field primals and differential outputs also pass CPU/CUDA and graph
 > gates. Resistance/affine material forward actions, work and mutable-input graphs
-> also pass. Continue installed no-Warp execution and remaining routes, then matched
+> also pass. Installed standalone native CPU/CUDA execution without Warp/Core is
+> qualified; legacy Scene/Core import freedom remains pending. Continue remaining
+> primal routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
 > phase table, not historical Part A NEXT entries. Kernel-launch rejection,
 > runtime import freedom and installation without Warp are separate gates;
-> native import/execution subsets pass, installed no-Warp execution is pending.
+> native standalone import/install/execution subsets pass; full Scene/Core freedom
+> remains pending.
 
 > **2026-10-11:** Part A (the solver plan, the regression baselines, the phase list) is historical: `DeltaSPH2D` / `DFSPH2D` (`sim/`) were retired into warpSPH; their code, tests and the baselines it names are at the git tag `oracle-solvers-2026-10-11`. Part B (the edge-reduction theory) is current.
 

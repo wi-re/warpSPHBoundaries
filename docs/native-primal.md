@@ -216,3 +216,22 @@ Bounded material streaming, work/momentum/torque and degree-nine tests pass.
 Runtime imports and streamed actions without Warp/Core imports pass separately
 from the pending no-Warp installation gate. Solver/meshless adjoints and native
 backward APIs remain later; no general/field/material speedup is claimed yet.
+
+## Installation without Warp
+
+Install the standalone native runtime with `pip install '.[native]'`; the
+`warp` extra retains the reference Scene/Core dependencies. Backend and numerical
+defaults are unchanged. Native JIT needs a C++ compiler and Ninja; CUDA also needs
+a matching toolkit. For offline validation with existing dependency files:
+
+```bash
+python scripts/validation/native_install_no_warp.py --device cpu --output /tmp/native-installed-cpu
+python scripts/validation/native_install_no_warp.py --device cuda:0 --gpu-lock /tmp/warpsph-gpu-coordination/gpu.lock --output /tmp/native-installed-cuda
+```
+
+Both gates pass the normal offline resolver, `pip check` and sixteen installed
+execution groups in Python isolated mode, with no Warp/Core packages or metadata
+and no import hooks. The venv shares allowlisted dependency files through explicit
+symlinks and has no source/system/user site-package path. Fresh caches compile the
+wheel's packaged sources. This qualifies the standalone API subset; legacy
+Scene/Core imports and remaining primal routes are separate pending work.

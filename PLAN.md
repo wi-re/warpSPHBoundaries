@@ -16,7 +16,8 @@ General polygon/polyhedron/surface analytic primals are CPU/CUDA-qualified, incl
 Native device-search preparation and both-precision analytic consumers are also qualified.
 Polynomial field primals, differential outputs and 2D/3D field graphs are CPU/CUDA-qualified.
 Resistance/affine material forward actions, work bookkeeping and mutable-input graphs are CPU/CUDA-qualified.
-Continue no-Warp installed execution and remaining standalone primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Installed standalone native execution without Warp/Core is qualified on CPU/CUDA with normal resolver and pip-check evidence.
+Continue remaining standalone primal feature routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

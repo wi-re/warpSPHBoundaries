@@ -29,7 +29,9 @@ disk provider subsets also pass; FP32 disk/box tables retain explicit accuracy g
 See the [native primal APIs](docs/native-primal.md),
 [native edge validation](docs/native-edge.md) and
 [port sequence](NATIVE_PORT_PLAN.md). Production Scene dispatch remains on its
-existing backend; broader operators and installation without Warp are pending.
+existing backend; standalone installed execution without Warp/Core is qualified on CPU/CUDA.
+Remaining operator and legacy Scene/Core import gates are tracked separately. Warp/Core dependencies are explicit in the `warp` extra; numerical
+precision and reference-backend defaults remain unchanged.
 
 ## Layout
 
@@ -53,7 +55,7 @@ src/warpSPHBoundaries/data/symbolic/  Maple exports (committed, shipped with the
 
 ## Package layering
 
-`edge` <- `scene`: the edge machinery and the scene layer (`pip install .`, needs `warpSPHCore` only) are the boundary library `warpSPHBoundaries` (renamed from `edgebound` on 2026-10-06).  A scheme consumes the analytic bodies
+`edge` <- `scene`: the edge machinery and the scene layer (`pip install .[warp]` for the reference Scene backend) are the boundary library `warpSPHBoundaries` (renamed from `edgebound` on 2026-10-06).  A scheme consumes the analytic bodies
 through `warpSPHBoundaries.scene.AnalyticBoundary` (the `BoundaryProvider` protocol: integrals at the fluid particles, signed distance, body kinematics); warpSPH (`warpSPH.boundary`, `warpSPH.modules.analyticBoundary`) is the
 consumer and hosts every solver.  The layering is enforced by `tests/test_package_layering.py`.
 
@@ -72,7 +74,8 @@ documented limitations and the external acceptance matrix.
 maple/run_all.sh                       # MAPLE=/path/to/maple to override
 
 # 2. install (editable) and run the validation suite; 
-pip install -e . --no-deps          # or: pip install -e .[test]
+pip install -e '.[warp,test]'       # reference Scene/Warp backend
+# Native-only runtime: pip install -e '.[native]' (no Warp/Core dependency)
 python -m pytest tests/ -q -n 4     # ~3 min with pytest-xdist; GPU tests use cuda:0
 
 # 3. run the demo notebook (jupyter + matplotlib)
