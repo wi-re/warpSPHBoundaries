@@ -155,6 +155,11 @@ class DeviceSearch:
         """Owned array capacity; Warp BVH's internal allocation is additional."""
         return sum(a.capacity for a in (self.lower,self.upper,self.lowers,self.uppers))
 
+    def workspace(self, query_count, pair_capacity, *, periods=None, precision='float64'):
+        """Allocate reusable on-device CSR for a simulation loop (no host CSR)."""
+        from .device_adjacency import DeviceAdjacency
+        return DeviceAdjacency(self, query_count, pair_capacity, periods=periods, precision=precision)
+
     def prepare(self, queries, supports, *, periods=None):
         if self.geometry.revision != self.revision:
             raise ValueError('stale device search geometry; rebuild the BVH')

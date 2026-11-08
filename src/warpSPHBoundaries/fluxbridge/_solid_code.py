@@ -205,7 +205,7 @@ def tetrahedron(kernel,bundle,precision):
     return code.replace('STEPS','\n'.join(steps))+outputs(3,bundle,normalizer(3,phi))
 
 
-def triangle(kernel,bundle,precision):
+def triangle(kernel,bundle,precision,compact_edge=False):
     phi=polynomial(kernel);suffix='f' if precision=='float32' else ''
     aux=auxiliary(phi) if bundle=='wcsph_extended' else ({'lap':auxiliary(phi)['lap']} if bundle=='wcsph' else {})
     last=max([max(phi)]+[max(c) for c in aux.values()])
@@ -225,6 +225,12 @@ def triangle(kernel,bundle,precision):
   if(c2==T(0)){
 '''
     code=code.replace('for(int edge=0;', ''.join('T lap=0;' if n=='lap' else f'V {n}{{0,0,0}};' for n in aux)+'for(int edge=0;')
+    if compact_edge:
+        # One directed polygon edge: endpoints, outward normal and tangent.
+        # The caller's indicator supplies the exterior angular flux separately.
+        code=code.replace('edge<3','edge<1').replace('(edge+1)%3','1')
+        code=code.replace('3+edge','2').replace('6+edge','3')
+        code=code.replace('T l=0,u=0', 'w=side==0?T(0):(side>0?ABS(w):-ABS(w));c2=w*w;\n T l=0,u=0')
     code=code.replace('T E=0,F=0,B=0;', 'T E=0,F=0,B=0;'+''.join(f'T E_{n}=0;' for n in aux))
     code+='T pl0=1,pu0=1;\n'
     for n in range(last+1):
@@ -260,7 +266,14 @@ def triangle(kernel,bundle,precision):
             if m-2 in phi:code+=f'B+={literal(phi[m-2]/F(m))}*(bu-bl);\n'
     code+='}\n'
     A1=sum(c/F(n+2) for n,c in phi.items())
-    code+='''if(w!=T(0)){
+    if compact_edge:
+        code+='''if(w!=T(0) && inside){
+ T b=ABS(w);
+ m0+=w*(F-(unsplit?T(0):'''+literal(A1)+''')*angle(l,u,b));
+ }
+'''
+    else:
+        code+='''if(w!=T(0)){
  T b=ABS(w),outside=inside?angle(s0,l,b)+angle(u,s1,b):angle(s0,s1,b);
  m0+=w*(F+'''+literal(A1)+'''*outside);
  }

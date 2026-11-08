@@ -87,6 +87,12 @@ input conversion. Search/assembly timings must accompany kernel throughput.
 
 ## What remains before fluid behavior can be assessed
 
+The separate [simulation-stage path](solid-simplex-simulation.md) now provides
+device-resident moving-particle CSR and a reusable moment cache through
+`SolidEvaluator.simulation()`. The host convenience `prepare()` described above
+keeps its frozen-snapshot behavior. The solver adapter and fluid validation
+below remain outstanding.
+
 1. Add an opt-in solid-simplex boundary-provider adapter in the consuming solver
    worktree. Map lambda/G/Cov and the physical lap convention explicitly; rebuild
    particle adjacency when positions or support change. Retain the existing

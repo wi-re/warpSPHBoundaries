@@ -172,3 +172,26 @@ See [the solid WCSPH trial handoff](docs/handoffs/solid-simplex-wcsph.md) for
 physical units, the viscosity conversion and the remaining solver adapter.
 These standalone kernels do not require porous coupling; no fluid-solver
 dispatch changes automatically when they are imported.
+
+For simulation loops, `SolidEvaluator.simulation()` adds persistent device CSR
+and a lambda/G/Cov cache, with explicit updates after motion/support changes
+and inexpensive contractions during pressure iterations. Search and evaluation
+stay on device; capacity overflow is explicit. See the
+[simulation-stage handoff](docs/handoffs/solid-simplex-simulation.md) for the
+API, cache lifetime, CPU timings and remaining warpSPH integration work.
+
+`PolygonEvaluator` supplies the analogous 2D path for general polygons and
+rectangular domain bounds: particle–edge CSR plus a cached solid indicator,
+with holes and exterior walls. Only segments within support are integrated;
+callers can also supply their own indicator. See the
+[polygon simulation handoff](docs/handoffs/polygon-simulation.md).
+
+### Circle and infinite-cylinder fluid baselines
+
+`fluxbridge.CircleEvaluator` and `CylinderEvaluator` evaluate occupancy, first
+and second moments, kernel gradients, first gradient moments, and Hessians
+(15/28 channels) from signed distance, outward radial direction, radius and
+support; cylinders also take an axis direction. They expose composable Warp
+functions and reusable batches, including circular fluid-tube complements.
+The cylinder uses a projected 3D kernel. See the
+[API, derivation and accuracy checks](docs/derivations/fluid-round.md).

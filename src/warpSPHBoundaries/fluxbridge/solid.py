@@ -49,6 +49,10 @@ def solid_source(dimension,kernel='w2',precision='float64',bundle='lean',conditi
     conditioning=('protected' if precision=='float32' else 'raw') if conditioning is None else conditioning
     _types(precision,conditioning)
     code=(codegen.triangle if dimension==2 else codegen.tetrahedron)(kernel,bundle,precision)
+    return _condition_source(code,conditioning)
+
+
+def _condition_source(code,conditioning):
     if conditioning=='protected':
         import re
         from . import _solid_pair as pair

@@ -36,6 +36,8 @@ class SolidEvaluator:
     mesh interiors. Rebuild this evaluator when geometry changes.
     """
     def __init__(self,vertices,*,device='cpu',kernel='w2',precision='float64',bundle='wcsph',conditioning=None,registers=None,search='host'):
+        self.kernel=kernel
+        self.registers=registers
         self.api=solid_functions(np.shape(vertices)[-1],kernel,precision,bundle,registers,conditioning)
         self.device=wp.get_device(device)
         v=np.asarray(vertices,dtype=np.float64)
@@ -47,6 +49,15 @@ class SolidEvaluator:
         if search=='device':
             from .device_search import DeviceSearch
             self.search=DeviceSearch(self.geometry,device=self.device)
+
+    def simulation(self,query_count,pair_capacity,*,periods=None):
+        """Allocate a persistent, device-resident search/moment workspace.
+
+        Unlike prepare(), update() on this workspace takes device arrays and
+        performs no CSR readback. Use lean for incompressible lambda/G/Cov.
+        """
+        from .solid_step import SolidStep
+        return SolidStep(self,query_count,pair_capacity,periods=periods)
 
     def prepare(self,queries,supports,*,periods=None,adj=None,exhaustive=False):
         q,h=queries_and_supports(self.geometry,queries,supports)
