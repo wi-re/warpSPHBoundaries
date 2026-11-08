@@ -6,6 +6,7 @@ Status tags: **[V]** verified numerically · **[D]** derived, not verified · **
 
 | file | content | status |
 |---|---|---|
+| [native-primal.md](native-primal.md) | native triangle/tet primal stages, provider subset, units, guards and matched benchmark protocol | qualified subsets; full coverage and performance pending |
 | [native-edge.md](native-edge.md) | opt-in native C++/CUDA edge API, precision contracts, focused gates and next dependencies | [V] CPU/CUDA FP32/64 subset; Scene and no-Warp installation pending |
 | [validation.md](validation.md) | accuracy scope, limitations, external evidence storage and reproduction commands | development progress and generated artifacts are outside the repo |
 | [plan-porous-coupling.md](plan-porous-coupling.md) | flux boundary Warp operators, solid disk/cylinder cases, resolved fibre to effective permeability comparisons and later porous coupling; includes Böttcher et al. 2025 | [P] main warpSPH integration deferred until incompressible interfaces settle |

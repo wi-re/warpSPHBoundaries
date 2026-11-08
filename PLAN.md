@@ -5,8 +5,10 @@
 User-authorized isolated branch: `codex/native-cpp-cuda`, based on checkpoint
 `25f4207` (the pre-existing standalone simulation/round work). The independent
 native port and validation sequence is [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).
-B0 edge channels are qualified on CPU/CUDA FP32/64; B1 provider dependencies
-are next. See [native validation](docs/native-edge.md). Legacy numerical/operator
+B0 edge channels and B2 solid primal batches are qualified on CPU/CUDA.
+B1 provider moment subsets and B2 persistent native stages have passed focused
+CPU/CUDA gates; matched performance baselines are collected and optimization
+is next. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

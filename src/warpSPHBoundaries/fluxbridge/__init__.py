@@ -1,19 +1,16 @@
-"""FluxBridge independent analytic operators; no fluid solver dependency."""
-from .contract import CONTRACT_VERSION, Request, baseline, monomials
-from .geometry import Geometry, Adjacency, adjacency
-from .device_search import DeviceSearch
-from .device_adjacency import DeviceAdjacency
-from .evaluate import Evaluator
-from .fields import PolynomialField, FieldEvaluator, differential
-from .material import ResistanceMaterial, MaterialEvaluator, local_response
-from .affine import AffineResistanceMaterial, pullback_gradient
-from .streaming import EvaluationChunk
-from .sphere_shell import SphereShellEvaluator
-from .weighted_disk import WeightedDiskEvaluator
-from .solid import solid_functions, prepare_solid_geometry
-from .solid_evaluate import SolidEvaluator
-from .solid_step import SolidStep
-from .polygon import PolygonEvaluator, PolygonStep, polygon_functions
-from .round import CircleEvaluator, CylinderEvaluator, functions as round_functions
+"""FluxBridge independent operators; execution backends load on first use."""
+from importlib import import_module
 
-__all__=["CONTRACT_VERSION","Request","baseline","monomials","Geometry","Adjacency","adjacency","DeviceSearch","DeviceAdjacency","Evaluator","PolynomialField","FieldEvaluator","differential","ResistanceMaterial","MaterialEvaluator","local_response","AffineResistanceMaterial","pullback_gradient","EvaluationChunk","SphereShellEvaluator","WeightedDiskEvaluator","solid_functions","prepare_solid_geometry","SolidEvaluator","SolidStep","PolygonEvaluator","PolygonStep","polygon_functions","CircleEvaluator","CylinderEvaluator","round_functions"]
+_EXPORTS = {'CONTRACT_VERSION': ('contract', 'CONTRACT_VERSION'), 'Request': ('contract', 'Request'), 'baseline': ('contract', 'baseline'), 'monomials': ('contract', 'monomials'), 'Geometry': ('geometry', 'Geometry'), 'Adjacency': ('geometry', 'Adjacency'), 'adjacency': ('geometry', 'adjacency'), 'DeviceSearch': ('device_search', 'DeviceSearch'), 'DeviceAdjacency': ('device_adjacency', 'DeviceAdjacency'), 'Evaluator': ('evaluate', 'Evaluator'), 'PolynomialField': ('fields', 'PolynomialField'), 'FieldEvaluator': ('fields', 'FieldEvaluator'), 'differential': ('fields', 'differential'), 'ResistanceMaterial': ('material', 'ResistanceMaterial'), 'MaterialEvaluator': ('material', 'MaterialEvaluator'), 'local_response': ('material', 'local_response'), 'AffineResistanceMaterial': ('affine', 'AffineResistanceMaterial'), 'pullback_gradient': ('affine', 'pullback_gradient'), 'EvaluationChunk': ('streaming', 'EvaluationChunk'), 'SphereShellEvaluator': ('sphere_shell', 'SphereShellEvaluator'), 'WeightedDiskEvaluator': ('weighted_disk', 'WeightedDiskEvaluator'), 'solid_functions': ('solid', 'solid_functions'), 'prepare_solid_geometry': ('solid', 'prepare_solid_geometry'), 'SolidEvaluator': ('solid_evaluate', 'SolidEvaluator'), 'SolidStep': ('solid_step', 'SolidStep'), 'PolygonEvaluator': ('polygon', 'PolygonEvaluator'), 'PolygonStep': ('polygon', 'PolygonStep'), 'polygon_functions': ('polygon', 'polygon_functions'), 'CircleEvaluator': ('round', 'CircleEvaluator'), 'CylinderEvaluator': ('round', 'CylinderEvaluator'), 'round_functions': ('round', 'functions')}
+__all__ = list(_EXPORTS)
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    module,attribute=_EXPORTS[name]
+    value=getattr(import_module('.'+module,__name__),attribute)
+    globals()[name]=value
+    return value
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))

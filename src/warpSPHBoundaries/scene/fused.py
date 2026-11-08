@@ -529,15 +529,17 @@ class FusedWall(WallAggregate):
         cand32, lsup = ba.cand.to(torch.int32).contiguous(), ba.lsup.to(torch_real).contiguous()
         Rf = ba.body.pose.Rflat().clone()                                # Pose.R = [[c, -s], [s, c]] flat, on the device (own memory: `copy_from` writes it)
         Rt = Rf.to(torch_real).contiguous()
-        w = None if c is None else (wp.from_torch(start, dtype=wp.int32), wp.from_torch(perm, dtype=wp.int32), wp.from_torch(c, dtype=real),
+        from ..native.backend import is_native
+        native = is_native()
+        w = None if c is None or native else (wp.from_torch(start, dtype=wp.int32), wp.from_torch(perm, dtype=wp.int32), wp.from_torch(c, dtype=real),
                                     wp.from_torch(cand32, dtype=wp.int32), wp.from_torch(lsup, dtype=real))
         ind = None
         if ind0:                                                         # the indicator is part of the channels (box tables) or belongs to another item: add nothing in the contraction
             z = torch.zeros(rows, dtype=torch_real, device=self.dev)
-            ind = (z, wp.from_torch(z, dtype=real))
+            ind = (z, None if native else wp.from_torch(z, dtype=real))
         qc = torch.zeros((rows,12*len(self.groups)),dtype=torch_real,device=self.dev)
         qs = torch.zeros((rows,len(self.groups)),dtype=torch.int32,device=self.dev)
-        self.items.append(dict(bi=bi, rep=rep, topo=topo, ba=ba, rows=rows, keep=(c, perm, start, cand32, lsup), ind=ind, fixed_ind=bool(ind0), w=w, R=(Rt, Rf, wp.from_torch(Rt, dtype=real), wp.from_torch(Rf.contiguous(), dtype=wp.float64)), quad=qc, qstatus=qs, estimates={}, second=None))
+        self.items.append(dict(bi=bi, rep=rep, topo=topo, ba=ba, rows=rows, keep=(c, perm, start, cand32, lsup), ind=ind, fixed_ind=bool(ind0), w=w, R=(Rt, Rf, None if native else wp.from_torch(Rt, dtype=real), None if native else wp.from_torch(Rf.contiguous(), dtype=wp.float64)), quad=qc, qstatus=qs, estimates={}, second=None))
 
     def _add_item(self, bi, ba, rep, topo, gidx, ind0=False):
         """a polygon item: the pair channels of the groups `gidx` (zero-padded to the full layout), pairs of a row summed in a fixed order."""
@@ -611,6 +613,10 @@ class FusedWall(WallAggregate):
 
     def evaluate(self, outputs, a1=None):
         """{name: tensor [B, N, ...]} float64, world frame.  `a1`: [B, N, 2] world vectors for the "a1g1" outputs."""
+        from ..native.backend import is_native
+        if is_native():
+            from ..native.wall import evaluate_wall
+            return evaluate_wall(self, outputs, a1)
         outputs = tuple(outputs)
         if any(o.kind == 'm2' for o in outputs) and any(not isinstance(rep,SurfaceRep) for body in self.scene.bodies for rep in body.reps):
             raise NotImplementedError('m2 output currently requires explicit SurfaceRep geometry')

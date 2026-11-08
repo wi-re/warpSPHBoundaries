@@ -808,6 +808,13 @@ def edge_channels(pair_q, pair_e, positions, supports, vertices, edges, kernel, 
     -> the Chebyshev-quadrature plan at that resolution; False -> the monomial plan; None -> a passed ChebPlan / a STABLE_KERNELS entry, else the
     monomial plan (the default, unchanged).  `channels` (iterable of 0..8, default all): evaluate only the terms of these channels (the others stay 0; the kept ones are bit-identical)."""
     import torch
+    from ..native.backend import is_native
+    if is_native():
+        from ..native.edge import edge_channels as native_channels
+        route = STABLE_KERNELS.get(kernel) if stable is None and plan is None else stable
+        return native_channels(pair_q,pair_e,positions,supports,vertices,edges,kernel,device=device,
+                               plan=plan,as_torch=as_torch,stable=route,channels=channels,
+                               precision=str(torch_real).removeprefix('torch.'))
     if stable is None and plan is None and IS_F32 and STABLE_KERNELS.get(kernel) is None:
         stable = (8, 6)                                    # float32: the monomial plan amplifies rounding 1e2 - 2e4x; the Chebyshev route is the float32 default (stable=False forces the monomial one)
     if isinstance(stable, tuple):
@@ -859,6 +866,12 @@ def second_channels(pair_q, pair_e, positions, supports, vertices, edges, kernel
     Reuses the exact polynomial moment compiler and the existing device term
     evaluator. This leaves the legacy nine-channel layout unchanged.
     """
+    from ..native.backend import is_native
+    if is_native():
+        from ..native.edge import second_channels as native_second
+        route=STABLE_KERNELS.get(kernel) if stable is None else stable
+        return native_second(pair_q,pair_e,positions,supports,vertices,edges,kernel,device=device,
+                             stable=route,precision=str(torch_real).removeprefix('torch.'))
     route = stable
     if route is None:
         route = STABLE_KERNELS.get(kernel)

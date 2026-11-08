@@ -431,6 +431,21 @@ BOX_EXACT_KERNELS = frozenset({"cone"})                                      # p
 def boxTables(kernel: str, device, N: int = BOX_DEGREE, breaks=BOX_BREAKS) -> BoxTables:
     """the corner tables (`box.py`) of the registered kernel `kernel`, built once from the exact edge machinery: Phi(a, b) / Phi1(a, b) are the lam / m1_x channels of the quadrant
     [-3, 0]^2 for a particle at (-a, -b) (support 1), with a, b on the Chebyshev nodes of every panel of the graded grid `breaks`."""
+    from ..native.backend import is_native
+    if is_native():
+        from ..native.box import box_tables, BoxTables as NativeBoxTables
+        if warpbc.torch_real != torch.float64:
+            raise NotImplementedError('Native box-table construction is qualified in float64 only; FP32 interpolation amplifies construction rounding')
+        ck = (kernel, N, tuple(breaks))
+        nk = (*ck, str(device), 'native')
+        if ck not in _BOX_COEFFS:
+            native = box_tables(kernel, device, N, breaks, precision='float64', stable=warpbc.STABLE_KERNELS.get(kernel))
+            _BOX_COEFFS[ck] = {name: values.cpu().numpy() for name, values in native.coef.items()}
+        if nk not in _BOX_TABLES:
+            # Coefficients define one backend-independent approximation model.
+            # Switching execution must not rebuild a slightly different table.
+            _BOX_TABLES[nk] = NativeBoxTables(_BOX_COEFFS[ck], breaks, N, device)
+        return _BOX_TABLES[nk]
     key = (kernel, N, tuple(breaks), str(device))
     if key not in _BOX_TABLES:
         ck = (kernel, N, tuple(breaks))

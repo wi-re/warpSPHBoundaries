@@ -190,6 +190,18 @@ def _fused_reduce_kernel(ta: wp.array(dtype=real), tb: wp.array(dtype=real), t_k
 def fused_channels(pair_q, pair_e, positions, supports, vertices, edges, groups, device="cuda:0", as_float64=False):
     """channels [P, len(groups) * 9] (group g at columns 9 g .. 9 g + 8, dimensionless, units of h) of every (query, edge) pair for all `groups` in one launch family; the
     tensor is in the active precision (`as_float64=True` casts)."""
+    from ..native.backend import is_native
+    if is_native():
+        from ..native.edge import edge_channels
+        values=[]
+        for group in groups:
+            g=group.resolved()
+            route=(g.nodes,g.panels) if g.route=='cheb' else False
+            channels=None if g.channels is None else tuple(c for c in g.channels if c<9)
+            values.append(edge_channels(pair_q,pair_e,positions,supports,vertices,edges,g.kernel,
+                          device=device,stable=route,channels=channels,precision=str(torch_real).removeprefix('torch.')))
+        out=torch.cat(values,dim=1) if values else torch.empty((len(pair_q),0),device=device,dtype=torch.float64)
+        return out if as_float64 else out.to(torch_real)
     plan = fused_plan(groups, device)
     P = len(pair_q)
     cout = torch.zeros((max(P, 1), plan.nG * 9), dtype=torch_real, device=device)

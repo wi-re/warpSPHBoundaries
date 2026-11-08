@@ -2,7 +2,9 @@
 
 > **2026-11-08 native port:** current branch `codex/native-cpp-cuda` starts at
 > the saved standalone checkpoint `25f4207`. B0 native edge channels are
-> qualified on CPU/CUDA FP32/64; B1 production provider dependencies are next.
+> qualified on CPU/CUDA FP32/64. Solid primals are qualified on CPU/CUDA;
+> provider moment subset and persistent-stage CPU/CUDA gates passed. Continue primal coverage,
+> matched 2D/3D performance, then local backwards per the current port plan.
 > Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and
 > [native validation](docs/native-edge.md), not historical Part A NEXT entries.
 > Kernel launches, imports and installation without Warp remain separate gates.

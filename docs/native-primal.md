@@ -1,0 +1,113 @@
+# Native boundary primal APIs
+
+Use `warpSPHBoundaries.native` for opt-in Torch-owned C++/CUDA primals. The
+established Warp interfaces remain the default. See
+[NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md) for current qualification gates.
+Independent fixtures and existing standalone reference tests are reused; raw
+measurements and failure diagnostics live outside the checkout.
+
+## Solid triangle / tetrahedron bundles
+
+```python
+import torch
+from warpSPHBoundaries.native import SolidEvaluator
+
+e = SolidEvaluator([[[0., 0.], [1., 0.], [0., 1.]]],
+                   kernel='w2', precision='float64', bundle='lean')
+# Positions/supports are one entry per explicit simplex pair.
+pairs = e.pair_channels([[.2, .2]], [1.], [0])
+# Or rebuild whole-simplex CSR and cache geometry moments for new particles.
+s = e.simulation(query_count=1, pair_capacity=4)
+x = torch.tensor([[.2, .2]], dtype=torch.float64)
+h = torch.ones(1, dtype=torch.float64)
+s.update(x, h)
+s.check()  # explicit synchronization; raises on overflow/invalid geometry
+force_integral = s.contract(torch.ones(1, dtype=torch.float64))
+```
+
+Use `device='cuda:0'` and tensors on that device for CUDA. Precision is explicit,
+independent of process-wide legacy precision. Kernels C2/C4 (`w2`/`w4`), dimension
+2 triangles / dimension 3 tetrahedra, and bundles `density`, `pressure`, `lean`,
+`wcsph`, `wcsph_extended` use the existing source generator. The qualified FP32
+formulation is protected two-float arithmetic; explicit `conditioning='raw'`
+remains an unqualified diagnostic, as in the Warp backend. FP64 uses ordinary
+double arithmetic. No protected computation silently promotes to device FP64;
+search/snapshot/periodic shifts intentionally use FP64, like the reference.
+
+Outputs are `[channel, pair/query]`, with labels exposed by `.labels`:
+occupancy, physical `G` (length^-1), symmetric `Cov`, optional physical
+Laplacian (length^-2), first moment (length), and cover (length^dimension).
+No solver-specific density, BC or Laplacian normalization factor is applied.
+Cached contraction computes `coefficient * G + Cov @ gradient` in physical units.
+
+Static geometry is prepared once and rounded consistently with the selected
+precision. Geometry changes require a new evaluator. The native BVH selects
+complete simplices conservatively; every selected face contributes. Overlapping
+solids sum rather than form a union. Native CSR is ordered by element then
+periodic image. Positive finite supports are mandatory; zero period means a
+nonperiodic axis, and at most 4096 images are accepted per query.
+
+A workspace owns one mutable snapshot. Rebuild after query/support changes or
+particle reordering. Arrays retain their addresses; only the live CSR prefix is
+meaningful. Capacity overflow or invalid input zeros the aggregate and cached
+contraction. These zeros are invalid outputs: call `check()` outside capture /
+timing and inspect the status before use. Separate workspaces are required for
+concurrent snapshots/streams. Memory budgets match the 1 GiB standalone limit.
+AD inputs are rejected until native backwards are implemented.
+
+Direct eager batches reject capture because validation synchronizes. Persistent
+workspace orchestration has no readback or per-step capacity allocation, but
+its CUDA capture/replay is a separate qualification gate.
+
+## Legacy provider subset
+
+`WARPSPHBOUNDARIES_BACKEND=native` selects native edge first/second channels,
+grouped edge evaluation, FP64 box-table construction/lookup, and fused row
+contractions. The test covers rotated surface and box bodies, complete primal
+outputs and repeatability under a launch-rejecting Warp guard. Native edge
+parameters, live registry routes and second-moment defaults match the selected
+legacy process precision. `m2` retains its SurfaceRep-only restriction.
+
+```python
+from warpSPHBoundaries.native import box_tables
+b = box_tables('w2', precision='float64')
+# Same nine dimensionless channels as the established BoxTables.block.
+channels = b.block(x, h, (-1., -1.), (1., 1.))
+```
+
+Table grid degree/panels and interpolation formulas are unchanged. FP32 table
+construction is explicitly unavailable because interpolation amplifies small
+construction-rounding differences beyond the strict gate; FP64 is qualified.
+This subset does not qualify complete Scene provider execution: conditioned
+triangles, fixed Scene adjacency, disk arrays, cone/contact queries and general
+FEM/FluxBridge operator families remain pending. Runtime imports for the legacy
+provider still load Warp; native standalone arithmetic/planning imports do not.
+Installation without Warp is an independent, pending gate.
+
+## Validation and matched measurement
+
+Run `python -m pytest tests/native` in an explicit CPU or CUDA build process,
+with a fresh `TORCH_EXTENSIONS_DIR`; see [edge reproduction](native-edge.md).
+CPU/CUDA and FP32/64 are distinct evidence contexts. Numerical budgets remain
+those of the existing fixture and standalone suites, including `1e-10` FP64 /
+`1e-5` protected FP32 scaled solid error. Source extraction is also checked by
+the original solid fixtures and physical-scaling tests.
+
+`native_solid_bench.py` uses `solid_step_bench.py`'s slab, seed 810, support
+range, default 4096 particles and 12 cells. Compare adjacency, whole-stage and
+cached-contraction scopes separately. It verifies identical live pair counts,
+element order, aggregate and contraction before timing. Compilation, upload,
+capacity sizing and setup are excluded equally; samples alternate backend order.
+FP32 compares the accepted protected implementations on both sides.
+
+```bash
+python scripts/bench/native_solid_bench.py --device cpu --dimension 2 \
+  --precision float64 --output /tmp/native-solid-2d.json
+# Repeat dimension 3 / precision float32 in separate processes.
+```
+
+CUDA measurements acquire the shared ACSPH GPU lock and reject live peers.
+The documented paused FP64 context may remain resident; its memory footprint
+and unchanged CPU activity are recorded. Compilation and CUDA correctness are
+not throughput evidence. No fluid-solver speedup is implied by these stage
+microbenchmarks. Native local backward passes follow retained fast primals.

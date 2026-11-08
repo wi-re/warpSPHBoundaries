@@ -37,6 +37,10 @@ def _precision(value):
 
 class EdgePlan:
     """Reusable device constants, with explicit precision and integration route."""
+    @staticmethod
+    def compile(kernel, stable):
+        return (build_cheb_plan if stable else build_plan)(kernel)
+
     def __init__(self, kernel, *, device='cpu', precision=None, stable=None, channels=None):
         self.device, self.dtype = torch.device(device), _precision(precision)
         if self.device.type not in ('cpu', 'cuda'):
@@ -53,7 +57,7 @@ class EdgePlan:
             if any(type(c) is not int or not 0 <= c < 9 for c in channels):
                 raise ValueError('channels must be integers in 0..8')
         self.kernel, self.stable, self.channels = kernel, stable, channels
-        pb, _ = (build_cheb_plan if stable else build_plan)(kernel)
+        pb, _ = self.compile(kernel, bool(stable))
         edges, values = _channel_rows(pb, channels)
         real = lambda data: torch.tensor(data, device=self.device, dtype=self.dtype)
         integer = lambda data, width: torch.tensor(data, device=self.device, dtype=torch.int32).reshape(-1, width)
@@ -140,3 +144,27 @@ def edge_channels(pair_q, pair_e, positions, supports, vertices, edges, kernel,
             array.record_stream(stream)
     out = build().edge_channels(q, e, x, h, v, ed, plan.arrays, bool(plan.stable), plan.panels).double()
     return out if as_torch else out.cpu().numpy()
+
+
+@lru_cache(maxsize=None)
+def _second_builder(kernel,stable):
+    from ..edge.channel_plan import _ChebBuilder, _PlanBuilder
+    pb=(_ChebBuilder if stable else _PlanBuilder)(kernel)
+    for ch,alpha in enumerate(((2,0),(1,1),(0,2))):pb.moment_plan(ch,alpha,1.,0)
+    return pb,None
+
+
+class SecondPlan(EdgePlan):
+    compile=staticmethod(_second_builder)
+
+
+@lru_cache(maxsize=128)
+def _second_plan(kernel,device,precision,stable):
+    return SecondPlan(kernel,device=device,precision=precision,stable=stable)
+
+
+def second_channels(pair_q,pair_e,positions,supports,vertices,edges,kernel,device='cpu',stable=None,*,precision=None):
+    dtype=_precision(precision)
+    if stable is None:stable=STABLE_KERNELS.get(kernel,(16,8) if dtype==torch.float32 else False)
+    plan=_second_plan(kernel,str(device),str(dtype).removeprefix('torch.'),stable)
+    return edge_channels(pair_q,pair_e,positions,supports,vertices,edges,kernel,device=device,plan=plan)[:,:3]

@@ -24,7 +24,9 @@ Kernels and conventions follow warpSPHCore
 ## Native C++/CUDA port
 
 An opt-in standalone edge-channel backend is qualified on CPU/CUDA FP32/64.
-See the [native API and focused validation](docs/native-edge.md) and
+Standalone triangle/tet primals and a provider subset are in progress.
+See the [native primal APIs](docs/native-primal.md),
+[native edge validation](docs/native-edge.md) and
 [port sequence](NATIVE_PORT_PLAN.md). Production Scene dispatch remains on its
 existing backend; broader operators and installation without Warp are pending.
 
