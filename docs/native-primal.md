@@ -172,7 +172,7 @@ support scaling reuse existing contracts and independent fixtures. Precision is
 The original storage, sliver/tiny-element and adjacency guards are unchanged.
 Host preparation freezes geometry/query/CSR snapshots; `launch()` reuses buffers
 and supports warmed CUDA graphs in 2D/3D. `numpy()` explicitly reads back results.
-Existing bounded `evaluate_streamed` is supported. Geometry AD and device angular-panel preparation remain pending; explicit 2D
+Existing bounded `evaluate_streamed` is supported. Geometry AD remains pending; explicit 2D
 conditioned boundary and host-prepared tetrahedral quadrature are qualified below.
 No-Warp/Core import/execution and installed execution are independently qualified;
 matched general DAG performance remains pending.
@@ -366,6 +366,35 @@ streaming and actual frozen/material CUDA replay pass at the original budgets.
 
 Numerical qualification, launch rejection, fresh import rejection and real
 installed execution without Warp/Core pass separately (`--suite tet`, six groups
-per device, including actual native search and replay). Device angular-panel
-preparation remains explicitly unsupported until its next qualification. Native
+per device, including actual native search and replay). Host and native device angular-panel preparation are both qualified. Native
 field transpose/backward and family performance remain later gates.
+
+## Qualified native device angular-panel preparation — 8 November 2026
+
+`native.Evaluator(method='tet_quadrature', preparation='device')` now constructs
+its angular rules with owned native CPU/CUDA count/scan/fill kernels. The original
+24-sector clipping, direct near-plane panels, double-precision geometry, Gauss
+rules and selected-output rounding are retained. Node/radius generation stays on
+the selected device; only bounded scalar sizes/status are read back. Per-row
+2-million-node and 1-GiB storage policies, normalized versus physical field
+convergence checks, promotion/rejection and frozen-query rules are unchanged.
+Pure panel source constants are shared with the existing Warp reference.
+
+Focused CPU **16 passed / 6 CUDA-only skips**; original reference device-panel
+suite **13 passed**; host native regression **21 passed / 8 skips**. Combined
+CUDA **51 passed** (22 device-panel plus 29 host-prepared regression cases),
+including actual primitive/field graphs, mutable affine replay, material work,
+periodicity, cache-index/rule parity, independent moments and resource failures.
+Complete construction through output rejects Warp launches; fresh-process native
+execution separately rejects Warp/Core imports. CPU and CUDA installed wheels
+each pass six focused `--suite panels` groups without Warp/Core packages or
+metadata, using the normal offline resolver and pip check and fresh extension
+caches. The first installed CUDA invocation omitted external Ninja from PATH;
+its failure is retained, and the corrected environment passed. Other installed
+suites retain their own receipts. No numerical defaults or tolerances changed.
+GPU correctness used the shared ACSPH lock; no new performance measurements.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-panels-20261108-r1`.
+Next: compact polygon persistent primal path and remaining accepted feature
+qualification, matched 2D/3D primal performance, then local backward/transpose.
+Full Scene/Core/frontend import freedom, known FP32 packaged-table/raw-analytic
+accuracy gaps, solve/meshless AD and deferred ACSPH/dynGPUSPH wrappers stay separate.

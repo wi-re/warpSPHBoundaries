@@ -78,7 +78,6 @@ def test_promotion_rejection_and_domains(monkeypatch):
     monkeypatch.setattr(tet_plan,'angular_samples',bad_rule)
     with pytest.raises(ValueError,match='did not converge'):Evaluator(tetra(),[Request((0,0,0))],method='tet_quadrature',device=DEVICE).prepare([[.2]*3],1.)
     existing().test_unsupported_contracts()
-    with pytest.raises(NotImplementedError):Evaluator(tetra(),baseline(3),method='tet_quadrature',preparation='device')
 
 @pytest.mark.parametrize('precision,tol',[('float64',1e-14),('float32',1e-5)])
 def test_reference_rule_and_cache_parity(monkeypatch,precision,tol):

@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host-prepared tetrahedral quadrature/field primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon and remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -655,3 +655,33 @@ routes, then matched relevant-family 2D/3D performance and local backwards.
 Known packaged-table/raw-analytic FP32 accuracy gaps and complete Scene/Core
 import freedom/frontend integration remain explicit. Meshless/solve AD and
 ACSPH/dynGPUSPH wrappers remain deferred.
+
+## Qualified native device angular-panel preparation — 8 November 2026
+
+`native.Evaluator(method='tet_quadrature', preparation='device')` now constructs
+its angular rules with owned native CPU/CUDA count/scan/fill kernels. The original
+24-sector clipping, direct near-plane panels, double-precision geometry, Gauss
+rules and selected-output rounding are retained. Node/radius generation stays on
+the selected device; only bounded scalar sizes/status are read back. Per-row
+2-million-node and 1-GiB storage policies, normalized versus physical field
+convergence checks, promotion/rejection and frozen-query rules are unchanged.
+Pure panel source constants are shared with the existing Warp reference.
+
+Focused CPU **16 passed / 6 CUDA-only skips**; original reference device-panel
+suite **13 passed**; host native regression **21 passed / 8 skips**. Combined
+CUDA **51 passed** (22 device-panel plus 29 host-prepared regression cases),
+including actual primitive/field graphs, mutable affine replay, material work,
+periodicity, cache-index/rule parity, independent moments and resource failures.
+Complete construction through output rejects Warp launches; fresh-process native
+execution separately rejects Warp/Core imports. CPU and CUDA installed wheels
+each pass six focused `--suite panels` groups without Warp/Core packages or
+metadata, using the normal offline resolver and pip check and fresh extension
+caches. The first installed CUDA invocation omitted external Ninja from PATH;
+its failure is retained, and the corrected environment passed. Other installed
+suites retain their own receipts. No numerical defaults or tolerances changed.
+GPU correctness used the shared ACSPH lock; no new performance measurements.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-panels-20261108-r1`.
+Next: compact polygon persistent primal path and remaining accepted feature
+qualification, matched 2D/3D primal performance, then local backward/transpose.
+Full Scene/Core/frontend import freedom, known FP32 packaged-table/raw-analytic
+accuracy gaps, solve/meshless AD and deferred ACSPH/dynGPUSPH wrappers stay separate.

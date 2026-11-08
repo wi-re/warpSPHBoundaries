@@ -12,7 +12,18 @@ class Rule(SimpleNamespace):
     def tensors(self):return tuple(getattr(self,name) for name in NAMES)
 
 def build(batch,local,queries,supports,order):
-    ev=batch.evaluator;dirs=[];radii=[];weights=[];offsets=[0];indices=[];profile_offsets=[0];kinds=[]
+    ev=batch.evaluator
+    if ev.preparation=='device':
+        from .device_panels import samples
+        data=samples(batch,local,queries,supports,order)
+        plan=Rule(**dict(zip(NAMES[:7],ev.plan)),**data)
+        plan.bound_queries=batch.evaluation_queries.clone()
+        plan.bound_supports=torch.tensor(np.asarray(supports).copy(),device=ev.device,dtype=ev.dtype)
+        plan.profiles=torch.empty((plan.radii.shape[0],len(ev.host_plan.profiles)),device=ev.device,dtype=ev.dtype)
+        plan.partials=torch.empty((plan.tiles,len(ev.host_plan.requests)),device=ev.device,dtype=ev.dtype);plan.ready=None
+        if ev.device.type=='cuda':plan.ready=torch.cuda.Event(external=True);plan.ready.record(torch.cuda.current_stream(ev.device))
+        return plan
+    dirs=[];radii=[];weights=[];offsets=[0];indices=[];profile_offsets=[0];kinds=[]
     for row,ei in enumerate(batch.neighbors.element):
         facets=local[ev.geometry.starts[ei]:ev.geometry.starts[ei+1]]
         if not ev.host_plan.requests or host.disjoint(facets,queries[row],supports[row]):u,r,w,kind=np.empty((0,3)),np.empty(0),np.empty(0),np.empty(0,np.int32)
@@ -62,7 +73,7 @@ def bind(batch,minimum_order=None):
     batch.quadrature=dict(nodes=order,requested_nodes=ev.nodes,comparison_nodes=other if batch.work.numel() else None,worst_mixed_difference=error,budget=tolerance,promotions=previous+promotions,samples=plan.weights.shape[0],cached_radii=plan.radii.shape[0],preparation=ev.preparation,geometry_precision='float64',control='two-rule convergence on normalized requested moments; not a certified error bound')
     batch.quadrature_bytes=sum(a.numel()*a.element_size() for a in plan.tensors[7:])
     if batch.work.numel():batch.quadrature.update(comparison_sample_count=high.weights.shape[0],comparison_cached_radii=high.radii.shape[0])
-    batch.quadrature['unique_profile_arguments']=plan.radii.shape[0]
+    if ev.preparation=='host':batch.quadrature['unique_profile_arguments']=plan.radii.shape[0]
 
 def contract(batch,plan,work,out):
     data=field_runtime(batch,plan,work,out);wait(batch,plan,data);batch.evaluator.api.field_contract(data,batch.evaluator.dimensions)

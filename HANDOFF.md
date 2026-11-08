@@ -21,8 +21,8 @@
 > planes/bands also pass in FP64/paired FP32. Conditioned 2D boundary, ordinary
 > fields/material actions and rectangle/planar adapters now pass CPU/CUDA and
 > installed no-Warp gates. Host-prepared tetrahedral quadrature, controlled fields
-> and affine forward actions also pass. Continue device angular-panel preparation/
-> specialized
+> and affine forward actions also pass. Native device angular-panel preparation
+> now passes the same distinct gates. Continue compact-polygon/specialized
 > primal routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current

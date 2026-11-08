@@ -11,7 +11,7 @@ class TetraEvaluator(Evaluator):
         if precision not in ('float32','float64'):raise ValueError('tet quadrature supports ordinary fp32/fp64 only')
         if not isinstance(nodes,int) or not 8<=nodes<=64:raise ValueError('quadrature nodes must be in [8,64]')
         if method!='tet_quadrature':raise ValueError('explicit tet quadrature required')
-        if preparation!='host':raise NotImplementedError('Native device angular-panel preparation follows host-rule qualification')
+        if preparation not in ('host','device'):raise ValueError('tetrahedral preparation must be host or device')
         if geometry.dimension!=3 or geometry.measure!='volume' or any(v.shape!=(4,3) for v in geometry.elements):raise ValueError('tet quadrature requires 3D volume tetrahedra')
         if search not in ('host','device'):raise ValueError('search must be host or device')
         self.geometry,self.device,self.precision,self.method=geometry,torch.device(device),precision,method
