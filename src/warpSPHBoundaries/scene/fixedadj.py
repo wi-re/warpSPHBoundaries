@@ -239,21 +239,31 @@ def _disk_slots_kernel(lpos: wp.array(dtype=wf), lsup: wp.array(dtype=wf), valid
 
 def fixed_disk_topology(rep, lpos, lsup, valid, supportMax):
     """`FixedDiskTopology` of the rows `lpos` [N, 2] (supports `lsup`, `valid` [N] bool) against the disks of `rep`: one launch, fixed shapes, no host synchronisation (the static cell list is built once)."""
-    wp.init()
+    from ..native.backend import is_native
+    native = is_native()
+    if not native:wp.init()
     dev = str(lpos.device)
     lo, cell, nx, ny, start, items, K = rep.cells(float(supportMax))
     N = len(lpos)
     e = torch.full((N * K,), -1, dtype=torch.int32, device=lpos.device)
     cache = rep.__dict__.setdefault("_slotArrays", {})
-    key = (float(supportMax), dev)
+    key = (float(supportMax), dev, native)
     if key not in cache:
         cen = rep.centres.to(F64).contiguous().reshape(-1)
         rad = rep.radii.to(F64).contiguous()
-        cache[key] = (cen, rad, wp.from_torch(cen, dtype=wf), wp.from_torch(rad, dtype=wf), wp.from_torch(start, dtype=wp.int32), wp.from_torch(items, dtype=wp.int32), float(lo[0]), float(lo[1]))
+        if native:
+            from ..native.disk import DiskIndex
+            wrapped = DiskIndex(cen,rad,start,items,float(lo[0]),float(lo[1]),cell,nx,ny,K)
+            cache[key] = (cen,rad,wrapped,None,None,None,float(lo[0]),float(lo[1]))
+        else:
+            cache[key] = (cen, rad, wp.from_torch(cen, dtype=wf), wp.from_torch(rad, dtype=wf), wp.from_torch(start, dtype=wp.int32), wp.from_torch(items, dtype=wp.int32), float(lo[0]), float(lo[1]))
     cen, rad, wc, wr, wst, wit, lo0, lo1 = cache[key]
     lp = lpos.to(F64).contiguous().reshape(-1)
     ls = lsup.to(F64).contiguous()
     vi = valid.to(torch.int32).contiguous()
+    if native:
+        wc.evaluate(lp,ls,vi,e)
+        return FixedDiskTopology(e,_slot_rows(N,K,lpos.device),K)
     wp.launch(_disk_slots_kernel, dim=N, device=dev, inputs=[wp.from_torch(lp, dtype=wf), wp.from_torch(ls, dtype=wf), wp.from_torch(vi, dtype=wp.int32), wc, wr, wf(lo0), wf(lo1), wf(cell), nx, ny,
                                                               wst, wit, K, wp.from_torch(e, dtype=wp.int32)])
     return FixedDiskTopology(e, _slot_rows(N, K, lpos.device), K)

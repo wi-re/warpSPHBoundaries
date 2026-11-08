@@ -143,3 +143,11 @@ Selected native `FusedWall.cone_area` and `dir_extreme` execute polygon kernels
 in C++/CUDA, always FP64 as in the reference, with existing background handling
 and independent geometric budgets. Surface and box paths include dynamic/fixed
 adjacency and graph/copy updates. Disk-array contact is a separate pending port.
+
+Native FP64 disk-array slots, packaged table lookup/assembly and closed-form
+contact pass CPU parity and existing independent polygon/angular accuracy gates.
+Their CUDA implementation is present but qualification awaits the shared ACSPH
+window. `native.disk.disk_channels` imports and executes without Warp/Core; this
+is separate from installation. The literal coordinate quotient preserves Warp's
+FP32 rounding even in FP64. Native FP32 disk tables explicitly reject execution
+because raw high-degree profiles miss existing independent accuracy budgets.

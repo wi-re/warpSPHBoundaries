@@ -13,7 +13,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | Phase | State | Gate |
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
-| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
+| B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches, persistent CSR/stage and cached contractions qualified CPU/CUDA | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
@@ -185,3 +185,31 @@ Evidence:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-contact-20261108-r1`.
 Next: disk-array slots, table channels and contact; then broader standalone
 primal families. Native runtime/install and local backwards remain separate gates.
+
+## Qualified CPU disk-array increment — 8 November 2026
+
+Native C++/CUDA implementations now exist for fixed-capacity disk slots, all
+seven packaged disk-table profiles, deterministic assembly, cone areas and
+directional extremes. The FP64 CPU path passes 11 focused native tests (1 CUDA
+graph skip) plus 6 existing independent polygon/angular/slot/geometry acceptance
+tests under run-wide Warp-launch rejection. Fresh-process standalone disk import
+and execution reject Warp and Core imports. CUDA qualification is pending the
+shared ACSPH ablation window; do not infer it from the CPU evidence.
+
+The actual Warp disk lookup rounds the literal 2/pi quotient in FP32 before
+converting to real. Native preserves that convention even for FP64; strict Warp
+parity and existing independent approximation budgets remain distinct checks.
+
+FP32 disk tables are a concrete accuracy gap and explicitly reject native
+execution. Raw probes match Warp but miss existing independent budgets for high-
+degree profiles near table joins. For example the W4 fifth-power probe differs
+by about 3e-3 relative to unrounded FP64 inputs; quantizing the input geometry
+removes most of this, but about 4.8e-5 remains versus FP64 evaluation of the same
+quantized inputs. Do not loosen tolerances or silently promote arithmetic. This
+and FP32 box-table construction need a separately qualified precision repair.
+
+CPU evidence and failed FP32 controls:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-disk-cpu-20261108-r1`.
+Next: finish queued CUDA disk/contact checks when ACSPH releases its lock; continue
+broader standalone primals on CPU meanwhile. Full installation and backwards
+remain separate later gates.

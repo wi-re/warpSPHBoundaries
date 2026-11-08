@@ -179,6 +179,10 @@ def disk_plan(groups, device):
 
 def disk_channels_device(slot_q, slot_m, positions, supports, centres, radii, groups, device="cuda:0", as_float64=False):
     """channels [P, 9 * len(groups)] of the (query, disk) slots (see the module docstring); `positions` [N, 2] and `supports` [N] in the body frame, `centres` [M, 2], `radii` [M]."""
+    from ..native.backend import is_native
+    if is_native():
+        from ..native.disk import disk_channels
+        return disk_channels(slot_q,slot_m,positions,supports,centres,radii,tuple(g.kernel for g in groups),device,as_float64,precision=str(torch_real).removeprefix('torch.'),_fixed=True)
     plan = disk_plan(groups, device)
     P = len(slot_q)
     cout = torch.zeros((max(P, 1), plan.nG * 9), dtype=torch_real, device=device)
