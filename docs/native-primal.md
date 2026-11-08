@@ -275,7 +275,7 @@ Existing independent FP64 1e-14 and FP32 1e-5 budgets pass on CPU/CUDA. Separate
 fresh-process import rejection and real installed-without-Warp gates also pass.
 For the focused installation checks use `native_install_no_warp.py --suite weighted`;
 `--suite baseline` selects the earlier 31 groups and default `all` runs both.
-Weighted periodic disk arrays and family-specific performance remain pending.
+Weighted periodic disk arrays are qualified below; family-specific performance remains pending.
 
 ## Weighted 3D sphere and planar shells
 
@@ -293,3 +293,21 @@ Warp/Core pass separately (`native_install_no_warp.py --suite shell`, six groups
 on each device). Analytic plane/band support clipping and conditioned boundary
 routes remain separate pending work; local backward APIs and performance also
 remain pending for these families.
+
+## Additive periodic disk arrays
+
+`native.DiskArrayEvaluator(centres, radii, ..., search='host' | 'device')` supports
+`method='circle_quadrature'` (FP64/raw FP32/paired FP32) and
+`method='volume_quadrature'` (ordinary FP32/FP64). Geometry, support radius,
+periodic image ordering and additive overlap semantics match the reference.
+`prepare(..., periods=...)` freezes the native primitive and Kahan CSR reduction;
+actual complete CUDA replay/streams pass. Device search still explicitly reads
+back frozen CSR during preparation. `evaluate_streamed(..., chunk_size=...)`
+preserves the original bounded host driver, accepted rule and metrics.
+
+Independent existing periodic/exhaustive/translation/weighted contracts and same-
+input reference parity pass. Full native construction/output rejects Warp launches;
+fresh import rejection and real installed-without-Warp execution pass separately.
+The focused installation gate is `--suite disks` (five groups on each device).
+This provider has no geometric union, effective porous law or native backward API;
+family-specific performance remains pending.

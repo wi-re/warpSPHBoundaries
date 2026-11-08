@@ -11,7 +11,8 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu');p.add_argument('--gpu-lock',type=Path);p.add_argument('--suite',choices=('all','baseline','weighted','shell'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu');p.add_argument('--gpu-lock',type=Path);p.add_argument('--gpu-lock-wait',type=int,default=60);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks'),default='all');args=p.parse_args()
+if args.gpu_lock_wait<0:p.error('--gpu-lock-wait must be nonnegative')
 root=Path(__file__).resolve().parents[2];out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
 staging=out/'source';staging.mkdir()
 for name in ('pyproject.toml','README.md','LICENSE'):
@@ -59,7 +60,7 @@ run([str(python),'-I','-m','pip','check'],'pip-check',cwd=out)
 env.update(TORCH_EXTENSIONS_DIR=str(out/'extensions'),WARPSPHBOUNDARIES_NATIVE_BUILD='cuda' if args.device.startswith('cuda') else 'cpu',MAX_JOBS='2',OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',MKL_NUM_THREADS='1')
 if not args.device.startswith('cuda'):env['CUDA_VISIBLE_DEVICES']=''
 execution=[str(python),'-I',str(root/'scripts'/'validation'/'native_installed_smoke.py'),'--device',args.device,'--prefix',str(prefix),'--output',str(out/'execution.json'),'--suite',args.suite]
-if args.gpu_lock is not None:execution=['flock','-w','60',str(args.gpu_lock),*execution]
+if args.gpu_lock is not None:execution=['flock','-w',str(args.gpu_lock_wait),str(args.gpu_lock),*execution]
 run(execution,'execution',cwd=out)
-receipt=dict(suite=args.suite,wheel=wheel.name,wheel_sha256=hashlib.sha256(wheel.read_bytes()).hexdigest(),environment=str(prefix),source_revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),dependencies=len(selected),device=args.device,pip_check=(out/'pip-check.log').read_text().strip(),execution=json.loads((out/'execution.json').read_text()))
+receipt=dict(gpu_lock_wait=args.gpu_lock_wait,suite=args.suite,wheel=wheel.name,wheel_sha256=hashlib.sha256(wheel.read_bytes()).hexdigest(),environment=str(prefix),source_revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),dependencies=len(selected),device=args.device,pip_check=(out/'pip-check.log').read_text().strip(),execution=json.loads((out/'execution.json').read_text()))
 (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(dict(output=str(out),device=args.device,cases=len(receipt['execution']['cases']),pip_check=receipt['pip_check'])))

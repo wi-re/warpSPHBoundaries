@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -489,3 +489,42 @@ Next: array/analytic-clipping/conditioned and remaining specialized primal route
 then matched relevant-family 2D/3D performance and local backwards. FP32 packaged
 table accuracy repair, full Scene/Core import freedom and frontend integration
 remain pending; solve/meshless AD and ACSPH/dynGPUSPH wrappers remain deferred.
+
+## Qualified additive periodic disk arrays — 8 November 2026
+
+Native `DiskArrayEvaluator` composes the accepted circle/weighted primitives with
+unchanged immutable disk geometry/outward bounds, host/device periodic search,
+accurate host relative geometry and selected-dtype Kahan CSR reduction. Additive
+overlaps, explicit frozen CSR readback, periodic image order, bounded streaming,
+stale-neighbor checks and volume-route physical-sum validation are preserved.
+Circle quadrature supports FP64/raw FP32/paired FP32; weighted volume quadrature
+supports ordinary FP32/FP64, matching the reference. No union/material law or
+implicit method/precision fallback. Pure `DiskGeometry` imports no Warp runtime.
+
+CPU: **16 passed / 5 CUDA-only skips**. CUDA: **21 passed**, including complete
+frozen primitive-plus-reduction graph replay and cross-stream readiness for all
+five method/precision combinations. Existing localized/exhaustive, periodic,
+additive/duplicate, large-translation, outward-bound and weighted degree-nine
+streaming contracts pass at their original budgets. Native host/device CSR
+arrays agree, same-input Warp parity passes, and full construction/preparation/
+output rejects Warp launches. Fresh-process periodic device search/streaming
+separately rejects Warp/Core imports. Unchanged disk/box/weighted reference
+suites: **55 passed / 2 CUDA-only skips / 4 existing experimental box xfailed**.
+
+Installed CPU/CUDA each pass five focused `--suite disks` groups: periodic native
+device search, bounded streaming and installed CUDA replay, normal resolver and
+pip check, isolated installed source, fresh extension caches, absent Warp/Core
+packages/metadata and no import hooks. Previous baseline/weighted/shell groups
+retain their separate receipts; default installation scope runs every suite.
+GPU work used the shared ACSPH lock; no performance timings were taken.
+The first installed CUDA attempt expired behind an active ACSPH video row and
+executed no CUDA. A separate fresh retry acquired between rows and passed.
+The installation driver now accepts a bounded `--gpu-lock-wait`; its default
+remains 60 seconds (the retry used 300 without blocking agent communication).
+Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-disks-20261108-r1`.
+Next: analytic support-clipped planes/bands, conditioned/tet-quadrature and
+remaining specialized primal routes, matched relevant-family 2D/3D performance,
+then local backwards. FP32 packaged-table accuracy, complete Scene/Core import
+freedom and frontend integration remain pending. Solve/meshless AD and ACSPH/
+dynGPUSPH wrappers remain deferred.

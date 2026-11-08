@@ -16,7 +16,9 @@
 > all three supported precisions. Legacy Scene/Core import freedom remains pending.
 > Weighted degree-nine solid-disk quadrature also passes CPU/CUDA and separate
 > installed no-Warp gates. Weighted sphere and 3D plane/band shells now pass the
-> same separate gates. Continue array/analytic-clipping/conditioned/specialized
+> same separate gates. Additive periodic disk arrays also pass native search,
+> streaming, graphs and installed no-Warp gates. Continue analytic-clipping/
+> conditioned/specialized
 > primal routes, then matched
 > performance and local backwards. Meshless/solve AD and ACSPH/dynGPUSPH wrappers
 > remain later. Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and its current
