@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -142,6 +142,31 @@ def material_autograd_suite():
                     graph.replay();saved=[arg.grad.clone() for arg in args];action()
                     for a,arg in zip(saved,args):torch.testing.assert_close(a,arg.grad,atol=0,rtol=0)
                 cases.append(f'material_autograd/{d}/{precision}/{affine}')
+
+def density_autograd_suite():
+    routes=[('solid',d,kernel,precision,None) for d in (2,3) for kernel in ('w2','w4') for precision in ('float64','float32')]
+    routes += [('polygon',2,kernel,precision,solid) for kernel in ('w2','w4') for precision in ('float64','float32') for solid in ('inside','outside')]
+    for family,d,kernel,precision,solid in routes:
+        options=dict(device=dev,kernel=kernel,precision=precision,bundle='lean')
+        e=SolidEvaluator([np.vstack((np.zeros(d),2*np.eye(d)))],**options) if family=='solid' else PolygonEvaluator.box([0,0],[2,2],solid=solid,**options)
+        step=e.simulation(2,16,periods=(6.,)*d) if family=='solid' else e.simulation(2,8)
+        x=torch.full((2,d),.2,device=dev,dtype=e.dtype);h=torch.full((2,),.7,device=dev,dtype=e.dtype)
+        if family=='solid':x[1,0]+=6
+        x.requires_grad_();h.requires_grad_();out=step.density_autograd(x,h);bar=torch.tensor([.4,.7],device=dev,dtype=e.dtype);saved=out.detach().clone()
+        step.update(x.detach(),h.detach());target=tuple(a.clone() for a in step.density_vjp(bar))
+        step.update(x.detach()+.1,h.detach()*.9);torch.testing.assert_close(out,saved,atol=0,rtol=0);actual=torch.autograd.grad(out,(x,h),bar)
+        for a,want in zip(actual,target):torch.testing.assert_close(a,want,atol=0,rtol=0)
+        del out
+        if dev.startswith('cuda'):
+            step.density_autograd(x,h).square().sum().backward();torch.cuda.synchronize()
+            def action():x.grad.zero_();h.grad.zero_();step.density_autograd(x,h).square().sum().backward()
+            graph=torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):action()
+            with torch.no_grad():x.add_(.02);h.mul_(.9)
+            graph.replay();saved=(x.grad.clone(),h.grad.clone());action()
+            for a,want in zip(saved,(x.grad,h.grad)):torch.testing.assert_close(a,want,atol=0,rtol=0)
+        cases.append(f'density_autograd/{family}/{d}/{kernel}/{precision}/{solid}')
+
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -378,6 +403,7 @@ if args.suite in ('all','field_transpose'):field_transpose_suite()
 if args.suite in ('all','quad_transpose'):quad_transpose_suite()
 if args.suite in ('all','material_vjp'):material_vjp_suite()
 if args.suite in ('all','material_autograd'):material_autograd_suite()
+if args.suite in ('all','density_autograd'):density_autograd_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()

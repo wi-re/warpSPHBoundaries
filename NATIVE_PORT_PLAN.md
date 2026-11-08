@@ -17,7 +17,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | Local solid VJPs, all existing polynomial-field coefficient transposes and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid VJPs, all existing polynomial-field coefficient transposes and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
@@ -34,8 +34,9 @@ frontend integration remain separate, unqualified integration scopes.
 
 Launch freedom, import freedom and installation without Warp are separate gates.
 The native API remains opt-in and does not yet select production scene dispatch.
-Explicit local solid VJPs are available; automatic autograd and remaining adjoints
-are separate. Default/registered Warp paths remain unchanged. Native plan
+Explicit local solid VJPs, density query/support autograd and supplied-input
+material autograd are available; broader automatic/geometry/control adjoints
+remain separate. Default/registered Warp paths remain unchanged. Native plan
 compilation reuses exact Fraction algebra; independent oracles remain separate.
 
 Validation sources: `tests/fixtures/edge2d_golden.json` (40-digit values),
@@ -1273,3 +1274,49 @@ Legacy full-channel table work remains deferred/non-blocking. Continue relevant
 local backwards on the newer solid/field/material foundations; geometry/control,
 meshless and solve-level adjoints remain separate.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-autograd-20261108-r1`.
+
+## Qualified density query/support automatic reverse AD — 8 November 2026
+
+`SolidStep.density_autograd(positions,supports)` and its inherited compact
+`PolygonStep` method now return owned density outputs with first-order Torch
+reverse derivatives in query position and support length. They use the qualified
+native density VJP and ordinary native primal update. The forward retains only
+the required lambda/G/Cov snapshot (six channels in2D,ten in3D), physical support
+lengths and status. Backward reads those owned snapshots, without rerunning
+search/integration or copying pair caches. Later/interleaved successful or failed
+workspace updates cannot overwrite a live graph's density, gradients or status.
+The1-GiB workspace/snapshot budget includes moments, status, physical supports,
+returned density and derivative buffers. Other fixed geometry inputs are saved
+by reference with ordinary semantic version checks.
+
+This opt-in adapter owns outputs/gradients for graph lifetimes; the existing
+workspace/primal/explicit VJP methods, native generators/C++/CUDA sources and
+precision/FMA/default/tolerance settings are unchanged. Warm forward and backward
+before capture. Normal status/check rules remain; failed native updates keep
+zero outputs/gradients. Fixed solid geometry and periodicity, no geometry,
+forward/higher-order or solve/meshless derivatives are implied. Bundles lacking
+G/Cov reject this API. The adapter is not a replacement for explicit VJPs when a
+caller already controls workspace lifetime and matching cached state.
+
+Fresh focused plus existing explicit VJP suites pass **47 CPU /8 CUDA-only skips**
+and **55 CUDA**. The new27-case subset includes query/support FP64 gradcheck for
+C2/C4 2D/3D solids and inside/outside compact polygons; protected-FP32 and raw-FP64
+explicit identities; periodicity, interleaved ownership, input/geometry version
+checks, first-order/shape/bundle/resource guards, empty/failed status and failed
+later-update isolation. A backward-only guard rejects any accidental primal
+search/integration rerun. Four actual CUDA graphs capture forward and backward,
+mutate query/support values and match eager derivatives exactly. Source tests
+reject Warp launches for complete native forward/backward execution.
+
+Installed CPU/CUDA each pass16solid/polygon/dimension/profile/precision groups in
+isolated wheels, with normal resolver/pip-check and absent Warp/Core packages /
+metadata. Every installed CUDA group captures/replays automatic forward/backward.
+Runtime import checks and real no-Warp installation are separate from the source
+launch-rejection gate. The shared ACSPH lock serialized every CUDA job; no new
+performance timing or unchanged-workspace performance equivalence is claimed.
+
+Legacy full-channel tables remain deferred/non-blocking. Continue performance
+and remaining relevant local adjoints on the newer solid/field/material and round
+paths. Broader field/control/geometry derivatives, frontend integration and
+meshless/solve adjoints remain separate; wrappers remain deferred.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-density-autograd-20261108-r1`.

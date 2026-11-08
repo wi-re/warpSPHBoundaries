@@ -63,6 +63,15 @@ class SolidStep:
         build('stage').solid_contract(self.aggregate,coefficients,gradients,self.status,self.contraction,e.bundle!='pressure')
         return self.contraction
 
+    def density_autograd(self,positions,supports):
+        """Owned density output with first-order query/support reverse AD.
+
+        Uses a small owned moment snapshot for backward. Geometry and periods
+        are fixed; workspace and explicit VJP APIs keep their current contracts.
+        """
+        from ._density_autograd import density_autograd
+        return density_autograd(self,positions,supports)
+
     def density_vjp(self,cotangent):
         """Current density cache VJP in query positions and support lengths.
 

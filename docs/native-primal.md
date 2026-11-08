@@ -601,3 +601,22 @@ Forward AD, higher derivatives, geometry/support/material-control derivatives
 and a supplied gradient's meshless source are outside this API. Both forward and
 backward must be warmed before CUDA graph capture. CPU/CUDA gradcheck/differences,
 real automatic backward graph replay and installed no-Warp execution are qualified.
+
+## Opt-in solid/polygon density autograd
+
+`step.density_autograd(positions,supports)` updates the native solid/polygon
+workspace and returns owned density values. First-order Torch reverse derivatives
+use the existing native density VJP with an owned lambda/G/Cov snapshot:6channels
+per2Dquery,10per3Dquery, plus physical supports/status. Backward never reruns
+search/integration and does not depend on the mutable current workspace, so
+interleaved forwards and later failed updates remain safe. Snapshot/output/gradient
+storage is included in the per-call1-GiB workspace budget. Fixed geometry/periods
+and first-order reverse AD only; density/pressure bundles lacking Cov reject.
+Semantic in-place input/geometry mutation between forward/backward rejects.
+
+Both forward and backward must be warmed before CUDA graph capture. Native
+status/check rules remain; failed updates retain zero output/gradient semantics.
+Owned graph outputs/gradients allocate storage; allocation-free workspace and
+explicit VJP APIs remain available and unchanged. CPU/CUDA gradcheck/identities,
+real automatic backward graph replay and installed no-Warp execution pass for
+solid simplices and inside/outside compact polygon routes in C2/C4 FP32/FP64.
