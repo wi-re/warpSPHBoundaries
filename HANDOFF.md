@@ -1,5 +1,12 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+> **2026-11-08 native port:** current branch `codex/native-cpp-cuda` starts at
+> the saved standalone checkpoint `25f4207`. B0 native edge channels are
+> qualified on CPU/CUDA FP32/64; B1 production provider dependencies are next.
+> Follow [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) and
+> [native validation](docs/native-edge.md), not historical Part A NEXT entries.
+> Kernel launches, imports and installation without Warp remain separate gates.
+
 > **2026-10-11:** Part A (the solver plan, the regression baselines, the phase list) is historical: `DeltaSPH2D` / `DFSPH2D` (`sim/`) were retired into warpSPH; their code, tests and the baselines it names are at the git tag `oracle-solvers-2026-10-11`. Part B (the edge-reduction theory) is current.
 
 **Last updated 2026-10-03.** Two parts:

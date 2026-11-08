@@ -21,6 +21,13 @@ Kernels and conventions follow warpSPHCore
 (`src/warpSPHCore/kernels/`, `scripts/kernels/kernel_specs.yaml`):
 `q = r/h` with `h` the support radius.
 
+## Native C++/CUDA port
+
+An opt-in standalone edge-channel backend is qualified on CPU/CUDA FP32/64.
+See the [native API and focused validation](docs/native-edge.md) and
+[port sequence](NATIVE_PORT_PLAN.md). Production Scene dispatch remains on its
+existing backend; broader operators and installation without Warp are pending.
+
 ## Layout
 
 ```

@@ -23,6 +23,7 @@ classifiers = [
 dependencies = ["numpy", "scipy", "mpmath", "torch", "warp-lang", "warpSPHCore>=0.6.0"]
 
 [project.optional-dependencies]
+native = ["ninja"]
 scripts = ["matplotlib", "markdown-it-py"]
 test = ["pytest"]
 
@@ -38,7 +39,7 @@ where = ["src"]
 include = ["warpSPHBoundaries*"]
 
 [tool.setuptools.package-data]
-warpSPHBoundaries = ["data/tables/*.npz", "data/symbolic/*.txt", "visualizer/static/*"]
+warpSPHBoundaries = ["data/tables/*.npz", "data/symbolic/*.txt", "visualizer/static/*", "native/csrc/*.h", "native/csrc/*.cpp", "native/csrc/*.cu"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

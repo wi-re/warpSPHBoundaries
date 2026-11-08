@@ -5,7 +5,7 @@ Derivations: docs/derivations/*.md.  The 2D edge reductions (`edge`) and the PLA
 """
 __version__ = "0.1.5"          # keep equal to pyproject.toml (scripts/publish_pypi.sh checks it)
 
-from .edge.precision import ensure_default as _ensure_default      # warpSPHCore precision: warpSPHBoundaries defaults to float64 unless configured (edge/precision.py); before any warpSPHCore import
+from .edge._precision_policy import ensure_default as _ensure_default      # warpSPHCore precision: warpSPHBoundaries defaults to float64 unless configured (edge/precision.py); before any warpSPHCore import
 _ensure_default()
 
 from .edge.core import gradient, moment, moment_gradient, value
