@@ -14,7 +14,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | --- | --- | --- |
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
-| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
+| B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell primals qualified; remaining families pending | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; C2/C4 CPU/CUDA matrix qualified | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | After retained fast primal qualification | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
@@ -453,3 +453,39 @@ routes, then matched family-specific 2D/3D performance and local backwards.
 Known FP32 packaged table accuracy gaps, complete Scene/Core import freedom and
 frontend integration remain pending. Solve/meshless AD and ACSPH/dynGPUSPH wrappers
 remain deferred.
+
+## Qualified weighted sphere and planar shells — 8 November 2026
+
+Native `SphereShellEvaluator` and explicit `PlanarShellEvaluator` cover ordinary
+FP32/FP64 Cartesian moments through degree nine and kernel derivatives through
+order two. Sphere radial cuts/caps, plane/band support clipping, polished radial/
+polar Gauss and azimuthal rules, exact profiles, explicit FMA sites, selected-dtype
+geometry, Neumaier contraction and physical scaling remain unchanged. Sphere
+preparation retains its two-order promotion/rejection, physical-output checks
+and one-GiB budget. Planar shells retain the existing fixed-order route/default
+16 nodes; sphere default is 24. These do not replace analytic support-clipping
+or conditioned-boundary routes; those remain separate pending primal work.
+
+CPU: **17 passed / 6 CUDA-only skips**; CUDA: **23 passed**. Existing independent
+cap and plane/band degree-nine jets retain the original FP64 1e-14 / FP32 1e-5
+budgets across all four kernels. Query/moment derivative identities, scaling,
+centres, sparse/empty/duplicate columns, stale sample storage, physical overflow,
+resource rejection and same-rule Warp parity pass. Actual mutable-geometry CUDA
+graphs and cross-stream readiness pass in both precisions for sphere/plane/band.
+Native construction/preparation/output rejects Warp launches; a fresh process
+separately rejects Warp/Core imports. Original sphere/planar shell regressions:
+**28 passed / 2 CUDA-only skips**. Shared-rule native weighted regressions:
+**17 passed / 2 CUDA-only skips**.
+
+Installed CPU/CUDA each pass the six focused `--suite shell` groups, normal
+resolver/pip check, isolated installed sources, fresh JIT caches, absent Warp/Core
+packages and metadata, and installed CUDA replay. No import blocker is used.
+The preceding 31-group baseline and two weighted installed groups remain separate
+receipts; default installation suite runs every scope. Shared ACSPH lock used;
+no performance measurements taken. Numerical settings/tolerances/defaults remain
+unchanged. Evidence:
+`/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-shell-20261108-r1`.
+Next: array/analytic-clipping/conditioned and remaining specialized primal routes,
+then matched relevant-family 2D/3D performance and local backwards. FP32 packaged
+table accuracy repair, full Scene/Core import freedom and frontend integration
+remain pending; solve/meshless AD and ACSPH/dynGPUSPH wrappers remain deferred.

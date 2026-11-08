@@ -276,3 +276,20 @@ fresh-process import rejection and real installed-without-Warp gates also pass.
 For the focused installation checks use `native_install_no_warp.py --suite weighted`;
 `--suite baseline` selects the earlier 31 groups and default `all` runs both.
 Weighted periodic disk arrays and family-specific performance remain pending.
+
+## Weighted 3D sphere and planar shells
+
+`native.SphereShellEvaluator` retains the original controlled sphere volume rule.
+`native.PlanarShellEvaluator('plane' | 'strip', ...)` exposes the explicit 3D shell
+route, with `half_widths=` for bands. They support degree-nine moments and second
+kernel derivatives in ordinary FP32/FP64, with the original 1e-14 / 1e-5 fixture
+budgets, scaling, rules and defaults. Sphere preparation compares two orders and
+promotes/rejects as before; planar shells keep their fixed-order API. Their
+normalized convergence/fixture evidence is finite, and is not a global error bound.
+
+Frozen batches preserve sample and moment storage and pass actual mutable-geometry
+CUDA replay/streams. Fresh import rejection and real installed execution without
+Warp/Core pass separately (`native_install_no_warp.py --suite shell`, six groups
+on each device). Analytic plane/band support clipping and conditioned boundary
+routes remain separate pending work; local backward APIs and performance also
+remain pending for these families.

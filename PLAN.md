@@ -19,7 +19,8 @@ Resistance/affine material forward actions, work bookkeeping and mutable-input g
 Installed standalone native execution without Warp/Core is qualified on CPU/CUDA with normal resolver and pip-check evidence.
 Plane/sphere analytic baselines, circle/projected-cylinder flux and disk quadrature are now CPU/CUDA-qualified in all three supported precisions, with separate installed no-Warp gates.
 Weighted solid-disk degree-nine quadrature is CPU/CUDA-qualified with independent and installed no-Warp gates.
-Continue remaining shell/specialized primal routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
+Weighted sphere shells and 3D plane/band shell quadrature are CPU/CUDA-qualified, including separate installed no-Warp execution.
+Continue remaining array/analytic-clipping/conditioned/specialized primal routes; CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
 ## Project status

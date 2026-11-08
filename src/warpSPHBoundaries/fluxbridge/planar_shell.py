@@ -12,7 +12,8 @@ import numpy as np
 import warp as wp
 from ..curvbound.kernels import KERNELS as SHAPES
 from .contract import Request
-from .radial import factored_profiles
+from .radial_plan import factored_profiles
+from .shell_plan import COMMON,PLANE_CUTS,SPHERE_CUTS,PLANE_BOUNDS,SPHERE_BOUNDS,BUILD,INTEGRATE
 
 wp.set_module_options({"enable_backward": False, "fuse_fp": False})
 
@@ -129,108 +130,3 @@ def setup(evaluator, nodes, *, geometry="plane"):
     e.scales = wp.array([r.scale for r in requests], dtype=int, **kw)
     e.method = "spherical-shell-quadrature"
     e.accuracy_status = "explicit quadrature; finite roundoff/convergence gates, not a universal bound"
-
-
-COMMON = r'''
-using T=SCALAR;
-#define FB_LOAD(...) (*wp::address(__VA_ARGS__))
-auto power=[](T x,int n) {T v=1;for(int k=0;k<(n<0?-n:n);++k)v=v*x;return n<0?T(1)/v:v;};
-'''
-
-PLANE_CUTS = r'''
-T cuts[5];int pieces=0;cuts[0]=0;
-T candidates[3]={lo<T(0)?-lo:lo,hi<T(0)?-hi:hi,plan.cubic?T(.5):T(1)};
-for(int i=0;i<3;++i)for(int j=i+1;j<3;++j)if(candidates[j]<candidates[i]) {
-    T temp=candidates[i];candidates[i]=candidates[j];candidates[j]=temp;
-}
-for(int i=0;i<3;++i)if(candidates[i]>cuts[pieces] && candidates[i]<T(1))cuts[++pieces]=candidates[i];
-cuts[++pieces]=T(1);
-int nr=plan.radial.shape[0],nt=plan.polar.shape[0],np=plan.azimuth.shape[0];
-int size=nr*nt*np,count=pieces*size;
-if(lo>=T(1)||hi<=T(-1)||lo>=hi)count=0;
-'''
-
-SPHERE_CUTS = r'''
-T cuts[5];int pieces=0;cuts[0]=0;
-// lo is signed outward distance/h, hi is radius/h. No sphere mesh is used.
-T candidates[3]={wp::abs(lo),T(2)*hi+lo,plan.cubic?T(.5):T(1)};
-for(int i=0;i<3;++i)for(int j=i+1;j<3;++j)if(candidates[j]<candidates[i]) {
-    T temp=candidates[i];candidates[i]=candidates[j];candidates[j]=temp;
-}
-for(int i=0;i<3;++i)if(candidates[i]>cuts[pieces] && candidates[i]<T(1))cuts[++pieces]=candidates[i];
-cuts[++pieces]=T(1);
-int nr=plan.radial.shape[0],nt=plan.polar.shape[0],np=plan.azimuth.shape[0];
-int size=nr*nt*np,count=pieces*size;
-if(lo>=T(1))count=0;
-'''
-
-PLANE_BOUNDS = r'''
-T lower=lo/r,upper=hi/r;
-if(lower<T(-1))lower=T(-1);if(upper>T(1))upper=T(1);
-'''
-
-SPHERE_BOUNDS = r'''
-T lower=T(-1),upper=T(1),centre=hi+lo;
-if(centre==T(0)) {if(r>hi)upper=T(-1);}
-else {
-    // 1-(r+d)(R+c+r)/(2cr), avoiding R^2-c^2 and r^2 cancellation.
-    upper=T(1)-((r+lo)/r)*((hi/centre+T(1)+r/centre)/T(2));
-    if(upper>T(1))upper=T(1);if(upper<T(-1))upper=T(-1);
-}
-'''
-
-BUILD = r'''
-GEOMETRY_CUTS
-int base=row*plan.capacity;
-if(index==0)wp::array_store(facets,base,2,decltype(normal)(T(count),T(0),T(0)));
-if(index>=count)return;
-int piece=index/size,ir=(index/nt/np)%nr,it=(index/np)%nt,ip=index%np;
-auto rw=FB_LOAD(plan.radial,ir),tw=FB_LOAD(plan.polar,it),angle=FB_LOAD(plan.azimuth,ip);
-T a=cuts[piece],b=cuts[piece+1],half=(b-a)/T(2),r=FMA(half,rw[0],a+half);
-GEOMETRY_BOUNDS
-if(lower>=upper) {
-    wp::array_store(facets,base+index,0,decltype(normal)(T(0)));
-    wp::array_store(facets,base+index,1,decltype(normal)(T(0)));return;
-}
-T thalf=(upper-lower)/T(2),t=FMA(thalf,tw[0],lower+thalf);
-T rho=SQRT((T(1)-t)*(T(1)+t));
-auto n=normal/wp::length(normal),axis=decltype(normal)(T(1),T(0),T(0));
-if(wp::abs(n[1])<=wp::abs(n[0]) && wp::abs(n[1])<=wp::abs(n[2]))axis=decltype(normal)(T(0),T(1),T(0));
-else if(wp::abs(n[2])<=wp::abs(n[0]))axis=decltype(normal)(T(0),T(0),T(1));
-auto u=wp::normalize(wp::cross(axis,n)),v=wp::cross(n,u);
-auto point=(n*t+(u*angle[0]+v*angle[1])*rho)*r;
-T values[3]={T(0),T(0),T(0)};
-for(int k=0;k<plan.terms.shape[0];++k) {
-    auto c=FB_LOAD(plan.coefficients,k);
-    if(r<c[0]||r>=c[1])continue;
-    int profile=FB_LOAD(plan.terms,k,0),radial=FB_LOAD(plan.terms,k,1),shifted=FB_LOAD(plan.terms,k,2);
-    int out=profile,exponent=radial+2;
-    if(profile==2)exponent=radial+1;
-    if(profile==3){out=1;exponent=radial+1;}
-    if(profile==4){out=2;exponent=radial-1;}
-    values[out]+=c[2]*power(r,exponent)*power(c[1]-r,shifted);
-}
-T weight=half*rw[1]*thalf*tw[1]*T(6.283185307179586476925286766559)/T(np);
-wp::array_store(facets,base+index,0,point);
-wp::array_store(facets,base+index,1,decltype(normal)(values[0]*weight,values[1]*weight,values[2]*weight));
-#undef FB_LOAD
-'''
-
-INTEGRATE = r'''
-int base=row*plan.capacity,count=wp::cast_int(FB_LOAD(facets,base,2)[0]);
-int ax=FB_LOAD(plan.requests,column,0),ay=FB_LOAD(plan.requests,column,1),az=FB_LOAD(plan.requests,column,2);
-int order=FB_LOAD(plan.requests,column,3),i=FB_LOAD(plan.requests,column,4),j=FB_LOAD(plan.requests,column,5);
-T sum=0,residual=0;
-for(int k=0;k<count;++k) {
-    auto point=FB_LOAD(facets,base+k,0),weights=FB_LOAD(facets,base+k,1);
-    T value=weights[0];
-    if(order==1)value=-point[i]*weights[1];
-    if(order==2)value=point[i]*point[j]*weights[2]+(i==j?weights[1]:T(0));
-    T term=power(point[0],ax)*power(point[1],ay)*power(point[2],az)*value;
-    T next=sum+term;
-    residual+=(wp::abs(sum)>=wp::abs(term))?((sum-next)+term):((term-next)+sum);
-    sum=next;
-}
-return sum+residual;
-#undef FB_LOAD
-'''

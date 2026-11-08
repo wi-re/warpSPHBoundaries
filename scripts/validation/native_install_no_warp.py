@@ -11,7 +11,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu');p.add_argument('--gpu-lock',type=Path);p.add_argument('--suite',choices=('all','baseline','weighted'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu');p.add_argument('--gpu-lock',type=Path);p.add_argument('--suite',choices=('all','baseline','weighted','shell'),default='all');args=p.parse_args()
 root=Path(__file__).resolve().parents[2];out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
 staging=out/'source';staging.mkdir()
 for name in ('pyproject.toml','README.md','LICENSE'):

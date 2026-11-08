@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -17,7 +17,7 @@ from warpSPHBoundaries.native.box import box_tables
 from warpSPHBoundaries.native.disk import disk_channels
 from warpSPHBoundaries.edge.triangle_plan import prepare
 from warpSPHBoundaries.fluxbridge import Geometry,baseline,Request
-from warpSPHBoundaries.native import WeightedDiskEvaluator
+from warpSPHBoundaries.native import WeightedDiskEvaluator,SphereShellEvaluator,PlanarShellEvaluator
 assert Path(warpSPHBoundaries.__file__).resolve().is_relative_to(args.prefix.resolve()),warpSPHBoundaries.__file__
 dev=args.device;cases=[]
 def baseline_suite():
@@ -86,8 +86,23 @@ def weighted_suite():
             b.work.fill_(123.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
         cases.append('weighted_disk/'+precision)
 
+def shell_suite():
+    for precision in ('float32','float64'):
+        for kind in ('sphere','plane','strip'):
+            req=[Request((0,0,0)),Request((9,0,0)),Request((2,3,4),(0,2))]
+            ev=SphereShellEvaluator(req,precision=precision,device=dev) if kind=='sphere' else PlanarShellEvaluator(kind,req,precision=precision,device=dev)
+            kw=dict(radii=.5) if kind=='sphere' else (dict(half_widths=.2) if kind=='strip' else {})
+            batch=ev.prepare([-.2,0.,.2],[0,0,1],1.,**kw);batch.launch();expected=batch.numpy()
+            assert np.isfinite(expected).all() and np.all(expected[:,0]>0)
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):batch.launch()
+                batch.work.fill_(123.);graph.replay();np.testing.assert_array_equal(batch.numpy(),expected)
+            cases.append('shell/'+kind+'/'+precision)
+
 if args.suite in ('all','baseline'):baseline_suite()
 if args.suite in ('all','weighted'):weighted_suite()
+if args.suite in ('all','shell'):shell_suite()
 assert not any(name=='warp' or name.startswith('warp.') or name=='warpSPHCore' or name.startswith('warpSPHCore.') for name in sys.modules)
 receipt=dict(suite=args.suite,device=dev,torch=torch.__version__,python=sys.version,isolated=sys.flags.isolated,prefix=sys.prefix,package=warpSPHBoundaries.__file__,warp_available=False,core_available=False,import_blocker=False,cases=cases,sys_path=sys.path)
 args.output.write_text(json.dumps(receipt,indent=2)+'\n');print(json.dumps(dict(device=dev,cases=len(cases),package=receipt['package'],warp_available=False,core_available=False)))
