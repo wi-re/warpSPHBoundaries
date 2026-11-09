@@ -17,7 +17,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field coefficient VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
@@ -1472,3 +1472,62 @@ mapping to original resistance/skeleton controls and broader geometry derivative
 remain separate. Frontend integration, meshless/solve adjoints and wrappers stay
 later.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-pair-transpose-20261109-r2`.
+
+## Qualified packed material-field coefficient VJPs — 9 November 2026
+
+`MaterialBatch.coefficient_vjp_device(velocity,masses,force_bar,reaction_bar,
+power_bar,velocity_gradient=None,gradient_bar=None,forcing_bar=None)` now
+returns first-order cotangents to the existing physical packed material field,
+in [element,alpha,component] order. It covers resistance/affine force, distinct
+per-element nodal reactions, per-query power, affine gradient load and the
+separate affine forcing. Original resistance/skeleton/test control mappings and
+geometry/support/CSR remain fixed. This is not yet an adjoint of the original
+material control constructor. In protected FP32 the result is a physical
+coefficient cotangent, not two separate high/low storage parameters.
+
+A separate native C++/CUDA family builds per-pair field cotangents with one
+independent deterministic row traversal and no floating atomics, then composes
+with the qualified per-pair coefficient transpose. Warm calls reuse the prepared
+primal moments without rerunning geometry integration/search; an unlaunched
+batch prepares them once. Buffers and optional zero affine loads are lazy/reused
+and counted with the field transpose in the1-GiB budget. Inputs must not alias
+batch storage, and follow the existing finite/nonnegative-mass contiguous device
+preconditions. Shape/dtype/device/stride, first-order and alias guards reject
+invalid inputs. Returned coefficient storage is shared with field transposes;
+either transpose or another coefficient VJP overwrites it. Warm before CUDA
+capture. Ordinary caller stream ordering applies. Mass-independent forcing can
+have a nonzero coefficient pullback at zero mass; zero forcing load then makes
+all coefficient cotangents zero in that case.
+
+Fresh new43-case suite passes **35 CPU /8 CUDA-only skips**. Together with the
+existing material primal/supplied-input VJP/automatic-backward suites, the final
+affected matrix passes **113 CPU /28 CUDA-only skips** and **141 CUDA**; these
+are overlapping totals. Independent dense tensor/autodiff pair cotangents,
+physical coefficient forward differences, P1/P3 including degree-nine products,
+analytic2D/3D FP64/paired-FP32 and ordinary conditioned/host-device tetrahedral
+FP32/64 routes pass at unchanged tolerances. Periodic/empty/zero-mass/optional
+loads, resource/alias/first-order/hot-storage guards and a backward-only rejection
+of any primal launch pass. Tetrahedral stale-input NaNs persist with zero loads.
+Eight actual mutable-input/load analytic CUDA graphs match eager derivatives
+exactly. Source Warp-launch rejection and separate cold Warp/Core import
+rejection pass. All85other tracked native files are byte-identical to a9d0fa2;
+existing material methods except buffer accounting and the extension builder
+function have identical ASTs. No primal arithmetic, defaults, precision policy,
+tolerances or retained performance formulations changed. No new timings claimed.
+
+Installed CPU/CUDA each pass20route/model groups from isolated wheels, normal
+resolver/pip-check, actual absence of Warp/Core packages/metadata and a packed-
+coefficient homogeneous work identity. Every installed CUDA group captures and
+replays native primal plus coefficient backward, mutates velocity/mass/loads
+(and affine gradients), and matches eager derivatives exactly. Stale prepared
+inputs are checked too. Kernel-launch, runtime-import and real installation
+without Warp remain distinct gates. Every CUDA job uses the shared ACSPH lock;
+historical paused PID979363 stays untouched.
+
+Continue the original material-control chain on an explicit structural polynomial
+space: current static material plans can reduce degree for zero/constant fields,
+so they must not silently stand in for trainable-control plans when derivatives
+activate omitted higher-degree moments. Existing defaults must be preserved.
+Legacy full-channel tables remain deferred/non-blocking. Broader geometry,
+frontend integration, meshless/solve adjoints and wrappers remain separate.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-coefficient-20261109-r1`.

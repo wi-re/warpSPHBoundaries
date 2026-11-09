@@ -1,5 +1,9 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+## Current native material coefficient continuation — 9 November 2026
+
+Packed material-field coefficient VJPs are qualified:113CPU/28skip,141CUDA and20installed groups perdevice. Warm coefficient backward reuses fixed primal moments without integration reruns. Continue original resistance/skeleton control derivatives using an explicit structural polynomial space; zero/constant static plans can omit derivative moments. Preserve default static plans. Legacy full-channel tables remain non-blocking; frontend/geometry/meshless/solve AD and wrappers remain separate. See the latest NATIVE_PORT_PLAN.md entry and boundaries-native-material-coefficient-20261109-r1.
+
 ## Current native local-adjoint continuation — 9 November 2026
 
 Per-pair coefficient transposes are qualified for all existing field methods:125CPU/21skip,146CUDA and10installed groups perdevice. Default primal/query-transpose generated sources are byte-identical. Continue material packed-field coefficient VJPs using pair loads; original material-control and geometry mappings remain separate. Legacy tables are non-blocking; meshless/solve AD and wrappers remain deferred. See NATIVE_PORT_PLAN.md and boundaries-native-pair-transpose-20261109-r2 evidence.

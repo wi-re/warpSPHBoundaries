@@ -1,4 +1,4 @@
-"""Native supplied-velocity material forward actions; no fluid solver or AD."""
+"""Native material primals and local first-order pullbacks; no fluid solver."""
 from copy import copy
 from typing import NamedTuple
 import numpy as np
@@ -57,7 +57,7 @@ class MaterialBatch:
         if ev.device.type=='cuda':self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(ev.device))
 
     @property
-    def bytes(self):return self.batch.bytes+sum(t.numel()*t.element_size() for t in (self.force,self.reaction,self.power,self.gradient_load,self.rhs,self.reverse,self.reverse_offsets,self.empty)+getattr(self,'_vjp_buffers',()))
+    def bytes(self):return self.batch.bytes+sum(t.numel()*t.element_size() for t in (self.force,self.reaction,self.power,self.gradient_load,self.rhs,self.reverse,self.reverse_offsets,self.empty)+getattr(self,'_vjp_buffers',())+getattr(self,'_coefficient_buffers',()))
 
     def apply_device(self,velocity,masses,velocity_gradient=None):
         ev=self.batch.evaluator;b=self.batch
@@ -126,6 +126,51 @@ class MaterialBatch:
             for t in tensors:t.record_stream(stream)
         build('material_vjp').material_vjp(tensors,self.dimensions,self.affine)
         return MaterialVJP(buffers[0],buffers[1],buffers[2] if self.affine else None)
+
+    def coefficient_vjp_device(self,velocity,masses,force_bar,reaction_bar,power_bar,velocity_gradient=None,*,gradient_bar=None,forcing_bar=None):
+        """First-order VJP in physical packed material-field coefficients.
+
+        Returns [element,alpha,component] in batch.owner.alphas/component order,
+        shared with field transpose storage. Original resistance/skeleton/test
+        control mappings and geometry/support/CSR are fixed. Inputs must not alias
+        batch storage. They follow
+        apply_vjp_device's finite/nonnegative-mass device preconditions. Warm
+        before capture. Warm calls reuse fixed primal moments without rerunning
+        integration. No automatic or higher-order AD is registered here.
+        """
+        from .search import array,MAX_BYTES
+        from .solid_step import _reject_aliases
+        b=self.batch;ev=b.evaluator;device=b.values.device;n=len(b.queries);d=ev.geometry.dimension
+        inputs=(velocity,masses,force_bar,reaction_bar,power_bar)
+        shapes=((n,d),(n,),(n,d),tuple(self.reaction.shape),(n,))
+        for value,shape,name in zip(inputs,shapes,('velocity','masses','force cotangent','reaction cotangent','dissipation cotangent')):array(value,ev.dtype,shape,device,name)
+        if not self.affine and any(x is not None for x in (velocity_gradient,gradient_bar,forcing_bar)):raise ValueError('Base resistance coefficient VJP does not consume affine inputs/cotangents')
+        if self.affine:
+            array(velocity_gradient,ev.dtype,(n,d,d),device,'velocity gradient')
+            if gradient_bar is not None:array(gradient_bar,ev.dtype,(n,d,d),device,'gradient cotangent')
+            if forcing_bar is not None:array(forcing_bar,ev.dtype,(n,d),device,'forcing cotangent')
+        supplied=(*inputs,*(x for x in (velocity_gradient,gradient_bar,forcing_bar) if x is not None))
+        buffers=getattr(self,'_coefficient_buffers',None)
+        if buffers is None:
+            if device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm material coefficient VJP before capture')
+            extra=(b.count*b.columns+(n*(d*d+d) if self.affine else 0))*b.values.element_size()
+            if getattr(b,'_transpose_storage',None) is None:
+                shape=tuple(b.owner.coefficients.shape[:3]);extra+=4*(b.count+shape[0]+1)+int(np.prod(shape))*b.values.element_size()
+            if self.bytes+extra>MAX_BYTES:raise ValueError('Native material coefficient VJP storage exceeds 1 GiB budget')
+            buffers=(torch.empty_like(b.pairs),)
+            if self.affine:buffers+=(torch.zeros_like(velocity_gradient),torch.zeros_like(velocity))
+            self._coefficient_buffers=buffers
+        _reject_aliases(supplied,(*buffers,*b.tensors,*getattr(b,'_transpose_storage',())))
+        if self.affine:
+            gradient_bar=buffers[1] if gradient_bar is None else gradient_bar;forcing_bar=buffers[2] if forcing_bar is None else forcing_bar
+        else:velocity_gradient=gradient_bar=forcing_bar=self.empty
+        if not b.launched:b.launch()
+        tensors=(b.evaluation_queries,b.pq,b.pe,velocity,masses,velocity_gradient,force_bar,reaction_bar,power_bar,gradient_bar,forcing_bar,buffers[0])
+        if device.type=='cuda':
+            stream=torch.cuda.current_stream(device);stream.wait_event(self.ready)
+            for t in tensors:t.record_stream(stream)
+        build('material_coefficient_vjp').material_coefficient_vjp(tensors,self.dimensions,self.affine)
+        return b.pair_transpose_device(buffers[0])
 
     def apply(self,fluid_velocity,masses,velocity_gradient=None):
         ev=self.batch.evaluator;d=self.material.geometry.dimension;N=len(self.batch.queries)
