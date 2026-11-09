@@ -4,19 +4,16 @@
 
 Current integration (9 November):
 
-The paired frontend N2 source matrix is qualified on CPU/CUDA FP32/FP64:
-periodic 2D/3D, all five sampled/modern polygon analytic wall schemes, native
-grid/rebuild and actual whole-step graph replay/recapture, managed restart and
-body-pose restoration. Kernel-launch and import rejection remain separate gates.
-N3 installed CPU execution without Warp is now independently qualified in both
-precisions: 49 passes and two expected skips each, real installed CLI and final
-H5, normal resolver/pip check, fresh native C++ builds and installed import paths.
-The independent CUDA installation is still compiling; no installed CUDA whole-
-stack claim yet. An inherited Monaghan CUDA FP32 standard-checkpoint alpha0
-history mismatch is retained as a strict expected failure, reproduced unchanged
-on the committed reference host baseline. No default or tolerance changed.
+The declared N0–N3 native frontend matrix is qualified on CPU/CUDA FP32/FP64.
+Kernel-launch freedom, source import freedom and real installation without Warp
+have distinct evidence. The installed complete-run matrix has 49 passes and two
+expected skips on both CPU precisions; CUDA FP32 has 49 passes, one skip and one
+strict inherited checkpoint xfail; CUDA FP64 has 50 passes and one skip.
+Installed mixed box/conditioned-triangle Scene components match the qualified
+source outputs bitwise in both precisions, including actual changed-query/body
+CUDA graph replay. Legacy full-channel tables remain non-blocking/deferred.
 
-See the B3/B4 phases in NATIVE_PORT_PLAN.md and current HANDOFF.md.
+See B3/B4 in NATIVE_PORT_PLAN.md and current HANDOFF.md.
 
 
 User-authorized isolated branch: `codex/native-cpp-cuda`, based on checkpoint
@@ -1470,3 +1467,20 @@ frontend N2 3D/grid/rebuild/restart/whole-graph closure, then N3 installed execu
 Keep legacy full-channel tables non-blocking and all ACSPH/meshless/solve AD
 deferred. Report: docs/native_scene_runtime_2026_11_09.md. The matching finalizer
 and immutable archive are already executed; never rerun or overwrite them.
+
+
+## Installed paired native stack qualified — 9 November 2026
+
+The declared N0–N3 native frontend matrix is qualified on CPU/CUDA FP32/FP64.
+Kernel-launch freedom, source import freedom and real installation without Warp
+have distinct evidence. The installed complete-run matrix has 49 passes and two
+expected skips on both CPU precisions; CUDA FP32 has 49 passes, one skip and one
+strict inherited checkpoint xfail; CUDA FP64 has 50 passes and one skip.
+Installed mixed box/conditioned-triangle Scene components match the qualified
+source outputs bitwise in both precisions, including actual changed-query/body
+CUDA graph replay. Legacy full-channel tables remain non-blocking/deferred.
+
+See frontend docs/native_installed_stack_2026_11_09.md and immutable evidence
+frontend-native-installed-stack-20261109-r1. Existing matched performance and
+local adjoint contracts remain unchanged. Remaining wider geometry/control AD
+and measured CPU gaps are separate; legacy tables remain deferred.
