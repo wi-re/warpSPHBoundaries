@@ -15,10 +15,10 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; legacy full-channel raw-FP32 table compatibility deferred, non-blocking | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
-| B3 runtime and installation | Standalone native API installs qualified CPU/CUDA; modern polygon Scene/paired-Core imports qualified CPU/CUDA32/64; installed Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
+| B3 runtime and installation | Standalone native API installs qualified CPU/CUDA; modern polygon Scene/paired-Core imports qualified CPU/CUDA32/64; installed Scene/Core CPU qualified32/64; independent CUDA fresh build pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation and CPU pointer scheduling retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field and original Bernstein/Lagrange control VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
-| B4 frontend integration | Explicit polygon-box provider launch and source import gates qualified CPU/CUDA32/64 through five complete schemes; component replay and prior pose/layout restart qualified; native-runtime whole graph/restart and installed stack pending | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
+| B4 frontend integration | Explicit polygon-box provider launch and source import gates qualified CPU/CUDA32/64 through five complete schemes; component replay and native-runtime pose/layout restart qualified; declared periodic whole-step graph gates qualified; installed CPU32/64 qualified, CUDA building | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
 box/disk table compatibility is not on the critical path. Preserve its explicit
@@ -29,13 +29,13 @@ consumed outputs in 2D/3D before local backwards. Faster execution remains a
 measured requirement, not an assumption. Resolved fibres and effective porous
 materials remain distinct applications. The latter uses polynomial resistance
 field moments, not the legacy table channels. Supplied-input local material VJPs are now qualified on the native caches;
-continue remaining relevant local backwards. Full Scene/Core import freedom and
-frontend integration remain separate, unqualified integration scopes.
+continue remaining relevant local backwards. Modern Scene/paired-Core source import freedom is qualified in the declared
+frontend matrix. Installed CPU is qualified; installed CUDA remains separate.
 
 Launch freedom, import freedom and installation without Warp are separate gates.
 The native API remains opt-in. Explicit polygon-box mode now selects qualified
-native provider calculation in the paired frontend; legacy Scene imports still
-depend on Warp.
+native provider calculation in the paired frontend. Modern Scene metadata now
+imports without Warp; unselected legacy representations remain outside this gate.
 Explicit local solid VJPs, density query/support autograd and supplied-input
 material autograd are available; broader automatic/geometry/control adjoints
 remain separate. Default/registered Warp paths remain unchanged. Native plan
@@ -1765,3 +1765,25 @@ CPU/CUDA libraries reused and hashed. Failed exploratory controls retained.
 See docs/native_scene_runtime_2026_11_09.md and immutable evidence
 boundaries-native-scene-runtime-20261109-r1. Installed full-stack execution,
 further3D/grid/rebuild/checkpoint/whole-graph routes and later AD remain separate.
+
+
+## Paired runtime lifecycle and installed CPU — 9 November 2026
+
+The paired frontend N2 source matrix is qualified on CPU/CUDA FP32/FP64:
+periodic 2D/3D, all five sampled/modern polygon analytic wall schemes, native
+grid/rebuild and actual whole-step graph replay/recapture, managed restart and
+body-pose restoration. Kernel-launch and import rejection remain separate gates.
+N3 installed CPU execution without Warp is now independently qualified in both
+precisions: 49 passes and two expected skips each, real installed CLI and final
+H5, normal resolver/pip check, fresh native C++ builds and installed import paths.
+The independent CUDA installation is still compiling; no installed CUDA whole-
+stack claim yet. An inherited Monaghan CUDA FP32 standard-checkpoint alpha0
+history mismatch is retained as a strict expected failure, reproduced unchanged
+on the committed reference host baseline. No default or tolerance changed.
+
+Evidence: frontend-native-runtime-grid-lifecycle-20261109-r1 and
+frontend-native-installed-cpu-20261109-r1. Frontend26a2966/1dba832, paired
+core05f3228/f10be53; inherited core pinv patch/test preserved. Legacy full-channel
+tables remain non-blocking. Continue installed CUDA, preserving ACSPH/dynGPUSPH
+and meshless/solve AD deferrals. Earlier matched performance and local backward
+qualifications remain unchanged; these tiny runs are correctness gates.

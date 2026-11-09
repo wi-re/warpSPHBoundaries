@@ -2,11 +2,21 @@
 
 ## Native C++/CUDA continuation — 8 November 2026
 
-Current integration (9 November): explicit polygon-box analytic provider is
-qualified in CPU/CUDA32/64 complete five-scheme launch gates, replay and guarded
-pose/layout restart. Eight periodic and five sampled/analytic wall schemes now have source native-runtime
-CPU/CUDA32/64 gates; installed whole-stack execution remains pending.
-See the B4 phase in NATIVE_PORT_PLAN.md and the current HANDOFF.md.
+Current integration (9 November):
+
+The paired frontend N2 source matrix is qualified on CPU/CUDA FP32/FP64:
+periodic 2D/3D, all five sampled/modern polygon analytic wall schemes, native
+grid/rebuild and actual whole-step graph replay/recapture, managed restart and
+body-pose restoration. Kernel-launch and import rejection remain separate gates.
+N3 installed CPU execution without Warp is now independently qualified in both
+precisions: 49 passes and two expected skips each, real installed CLI and final
+H5, normal resolver/pip check, fresh native C++ builds and installed import paths.
+The independent CUDA installation is still compiling; no installed CUDA whole-
+stack claim yet. An inherited Monaghan CUDA FP32 standard-checkpoint alpha0
+history mismatch is retained as a strict expected failure, reproduced unchanged
+on the committed reference host baseline. No default or tolerance changed.
+
+See the B3/B4 phases in NATIVE_PORT_PLAN.md and current HANDOFF.md.
 
 
 User-authorized isolated branch: `codex/native-cpp-cuda`, based on checkpoint

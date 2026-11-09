@@ -1,10 +1,26 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
-## Current continuation: qualified provider; runtime expansion next — 9 November 2026
+## Current continuation: installed CUDA gate — 9 November 2026
 
-Explicit polygon-box provider now passes CPU/CUDA32/64 components and all5complete analytic schemes through3steps/final H5, with unconditional Warp-launch and legacy-table rejection. Real C2/C4 CUDA pose/query replay and guarded warm-cache body/layout checkpoint restoration are qualified. Default table policy/guards, Body.reps and poses are preserved. Evidence: boundaries-native-provider-polygon-20261109-r1. Legacy Scene imports remain Warp-bearing; do not claim provider import/installed freedom.
+The paired frontend N2 source matrix is qualified on CPU/CUDA FP32/FP64:
+periodic 2D/3D, all five sampled/modern polygon analytic wall schemes, native
+grid/rebuild and actual whole-step graph replay/recapture, managed restart and
+body-pose restoration. Kernel-launch and import rejection remain separate gates.
+N3 installed CPU execution without Warp is now independently qualified in both
+precisions: 49 passes and two expected skips each, real installed CLI and final
+H5, normal resolver/pip check, fresh native C++ builds and installed import paths.
+The independent CUDA installation is still compiling; no installed CUDA whole-
+stack claim yet. An inherited Monaghan CUDA FP32 standard-checkpoint alpha0
+history mismatch is retained as a strict expected failure, reproduced unchanged
+on the committed reference host baseline. No default or tolerance changed.
 
-Separate frontend native-only Monaghan CPU/CUDA32/64 completes3steps/final output with every Warp import rejected and bitwise state/energy parity against native computation on Warp host types. Core0f3406c pure helpers/host constants/public Verlet entry repairs are committed; preexisting pinv edits untouched. N2 expands other supported native-only scheme/grid/graph/Scene owners next, then N3 installation. No new performance conclusion from tiny instrumented runs. All ACSPH/dynGPUSPH wrappers and meshless/solve AD stay deferred. Legacy full tables remain non-blocking.
+NEXT is the independent installed CUDA no-Warp whole-stack matrix. The earlier
+standalone CPU/CUDA and matched performance/local backward gates stay qualified.
+Legacy full-channel tables remain non-blocking; broader geometry AD and
+ACSPH/dynGPUSPH/meshless/solve AD stay separate. This section supersedes historical
+NEXT entries below. See the frontend current phase table and immutable evidence
+frontend-native-runtime-grid-lifecycle-20261109-r1 and
+frontend-native-installed-cpu-20261109-r1.
 
 ## Current native CPU solid performance continuation — 9 November 2026
 
