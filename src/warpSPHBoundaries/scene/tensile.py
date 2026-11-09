@@ -37,11 +37,16 @@ import numpy as np
 def _register(family):
     """idempotently register the W^5 kernel (degree 25/40 truncated powers of the Wendland `family` shape) as
     `{family}p5` in kernels.KERNELS, and always route it through the Chebyshev-quadrature plan (warpbc.STABLE_KERNELS)."""
-    from ..edge import kernels, warpbc
+    from ..edge import kernels
+    from ..native.backend import native_runtime
+    if native_runtime():
+        from ..native.edge import STABLE_KERNELS
+    else:
+        from ..edge.warpbc import STABLE_KERNELS
     name = family + "p5"
     if name not in kernels.KERNELS:
         kernels.KERNELS[name] = kernels._from_terms(name, kernels.power_terms(5, family))
-    warpbc.STABLE_KERNELS[name] = (16, 8)
+    STABLE_KERNELS[name] = (16, 8)
 
 
 def tensile_factor(H, family="w2"):

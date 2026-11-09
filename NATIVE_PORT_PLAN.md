@@ -15,10 +15,10 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B0 exact plan / edge-channel foundation | Qualified subset, 2026-11-08 | Native monomial and stable Chebyshev edge channels; CPU/CUDA FP32/64, existing golden fixtures and independent numerical references; negative topology, origin/cutoff/degeneracy and selective channels. |
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; legacy full-channel raw-FP32 table compatibility deferred, non-blocking | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
-| B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
+| B3 runtime and installation | Standalone native API installs qualified CPU/CUDA; modern polygon Scene/paired-Core imports qualified CPU/CUDA32/64; installed Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation and CPU pointer scheduling retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field and original Bernstein/Lagrange control VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
-| B4 frontend integration | Explicit polygon-box provider qualified CPU/CUDA32/64 through five complete schemes, replay and pose/layout restart; legacy Scene import freedom pending | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
+| B4 frontend integration | Explicit polygon-box provider launch and source import gates qualified CPU/CUDA32/64 through five complete schemes; component replay and prior pose/layout restart qualified; native-runtime whole graph/restart and installed stack pending | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
 box/disk table compatibility is not on the critical path. Preserve its explicit
@@ -1733,3 +1733,35 @@ The increment uses one fresh dtype-polymorphic frontend/core CUDA cache; precisi
 boundary families keep their separate generated identities. Failures/controls and
 source pins are retained. Continue N2 owner/Scene import separation, then installed
 whole-stack N3 qualification. ACSPH/dynGPUSPH wrappers and meshless/solve AD remain deferred.
+
+
+## Modern Scene runtime import increment — 9 November 2026
+
+Modern2D polygon Scene plus paired-core import freedom is now qualified in
+CPU/CUDA32/64: all five complete delta/IISPH/DFSPH analytic runs preserve state,
+time and kinetic trajectory bitwise versus native computation on Warp host types.
+Periodic boxes plus conditioned triangles also pass independent no-Warp moment,
+contact/copy and actual mutable CUDA replay gates. Legacy full-channel tables
+remain non-blocking/deferred; broader legacy representations and full installed
+Scene/Core execution remain separate. No C++ kernel, tolerance or default changed.
+
+Pure FusedGroup metadata is shared by the existing facade and native provider;
+route, node/panel and precision policy remain selected from the established
+runtime registry. Scene geometry imports pure triangle preparation. Reference
+fixed/fused kernels live in optional private modules (13 AST-identical kernel
+functions); native edge/wall contraction reads the same Core precision without
+importing the Warp precision module. Tensile registration keeps16x8 in the
+selected registry. BoxRep remains table-default; frontend explicitly selects its
+qualified polygon mode. Body.reps and the explicit-SurfaceRep-only m2 restriction
+are unchanged. Native conditioned triangles and plane second moments use their
+already qualified native/pure owners. No new physical or derivative feature.
+
+Qualification:56reference/component passes7skips FP64;21passes4skips FP32;
+2 independent CPU source-import/runtime pairs;2 CUDA component pairs including
+actual body/query replay;10 complete CPU and10 CUDA solver runtime pairs.
+All declared runtime-pair fields are bitwise equal. Fresh CPU Scene extension
+cache /tmp/native-boundary-scene-runtime-r1-cpu; unchanged qualified full-run
+CPU/CUDA libraries reused and hashed. Failed exploratory controls retained.
+See docs/native_scene_runtime_2026_11_09.md and immutable evidence
+boundaries-native-scene-runtime-20261109-r1. Installed full-stack execution,
+further3D/grid/rebuild/checkpoint/whole-graph routes and later AD remain separate.

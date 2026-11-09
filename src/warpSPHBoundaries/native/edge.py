@@ -198,7 +198,7 @@ def _fixed_channels(topology,positions,supports,vertices,edges,kernel,*,stable=N
 
 
 def fixed_fused_channels(topology,positions,supports,vertices,edges,groups):
-    from ..edge.precision import torch_real
+    torch_real = _precision(None)
     values=[]
     for group in groups:
         g=group.resolved();route=(g.nodes,g.panels) if g.route=='cheb' else False

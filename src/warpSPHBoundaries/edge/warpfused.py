@@ -29,30 +29,7 @@ _cross2 = cross2_f64 if IS_F64 else cross2_f32
 wp.config.quiet = True
 
 
-@dataclass(frozen=True)
-class FusedGroup:
-    """one kernel of the fused launch: `kernel` (registered name), `channels` (None = all nine), the route and its Chebyshev resolution (None: chosen as `edge_channels` does)."""
-    kernel: str
-    channels: Optional[tuple] = None
-    route: Optional[str] = None          # "mono" | "cheb"
-    nodes: Optional[int] = None
-    panels: Optional[int] = None
-
-    def resolved(self):
-        route, nodes, panels = self.route, self.nodes, self.panels
-        if route is None:
-            reg = W.STABLE_KERNELS.get(self.kernel)
-            if reg is not None:
-                route, (nodes, panels) = "cheb", reg
-            elif IS_F32:
-                route, nodes, panels = "cheb", 8, 6
-            else:
-                route = "mono"
-        if route == "cheb" and nodes is None:
-            nodes, panels = 8, 6
-        if route == "mono" and not IS_F64:
-            raise NotImplementedError("the monomial plan is float64 only (active precision %s): use the Chebyshev route" % real.__name__)
-        return FusedGroup(self.kernel, None if self.channels is None else tuple(sorted(set(int(c) for c in self.channels))), route, nodes, panels)
+from .fused_group import FusedGroup
 
 
 class FusedPlan:

@@ -24,7 +24,6 @@ import torch
 
 from warpSPHCore import GradientScheme, KernelFunctions, OperationDirection, OperationProperties, WarpOperation
 
-from ..edge import warpbc
 from .implicitBodies import DiskBody, Tier3, Tier4, TierPolicy, evaluateBody
 
 _KERNEL_NAMES = {KernelFunctions.CubicSpline: "cubic", KernelFunctions.QuarticSpline: "quartic", KernelFunctions.QuinticSpline: "quintic",
@@ -145,6 +144,7 @@ def buildBoundaryAdjacency(queryParticles, operationProperties: OperationPropert
                            grid: Optional[ElementGrid] = None, supportMax: Optional[float] = None) -> BoundaryAdjacency:
     """explicit mesh: candidate search through the element grid, exact distance filter, P1 pair weights on the device.
     implicit bodies: per-(particle, body) hard tier choice (3, 4, or 2 = elements of a polygonisation, generated here and merged into the mesh)."""
+    from ..edge import warpbc
     desc = boundary if isinstance(boundary, BoundaryDescription) else BoundaryDescription(mesh=boundary)
     pos, sup = queryParticles.positions, queryParticles.supports
     if pos.shape[1] != 2:

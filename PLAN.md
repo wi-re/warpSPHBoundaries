@@ -4,9 +4,8 @@
 
 Current integration (9 November): explicit polygon-box analytic provider is
 qualified in CPU/CUDA32/64 complete five-scheme launch gates, replay and guarded
-pose/layout restart. Frontend periodic Monaghan native-only CPU/CUDA32/64 is
-separately qualified; legacy Scene import freedom and installed whole-stack
-execution remain pending.
+pose/layout restart. Eight periodic and five sampled/analytic wall schemes now have source native-runtime
+CPU/CUDA32/64 gates; installed whole-stack execution remains pending.
 See the B4 phase in NATIVE_PORT_PLAN.md and the current HANDOFF.md.
 
 
@@ -1442,3 +1441,22 @@ The paper describes the analytic planar boundary integral and its extension to a
 
 Use the supplied PDF as the authoritative source for reproducing the baseline equations before extending them.
 
+
+
+## Qualified modern Scene source runtime — 9 November 2026
+
+Modern2D polygon Scene plus paired-core import freedom is now qualified in
+CPU/CUDA32/64: all five complete delta/IISPH/DFSPH analytic runs preserve state,
+time and kinetic trajectory bitwise versus native computation on Warp host types.
+Periodic boxes plus conditioned triangles also pass independent no-Warp moment,
+contact/copy and actual mutable CUDA replay gates. Legacy full-channel tables
+remain non-blocking/deferred; broader legacy representations and full installed
+Scene/Core execution remain separate. No C++ kernel, tolerance or default changed.
+
+Reference/component56/7skipFP64 and21/4skipFP32; independent periodic box/triangle
+CPU/GPU pairs and mutable query/body replay are bitwise. Five complete analytic
+solver families pass both precisions/device runtime pairs (20pairs). Next follow
+frontend N2 3D/grid/rebuild/restart/whole-graph closure, then N3 installed execution.
+Keep legacy full-channel tables non-blocking and all ACSPH/meshless/solve AD
+deferred. Report: docs/native_scene_runtime_2026_11_09.md. The matching finalizer
+and immutable archive are already executed; never rerun or overwrite them.

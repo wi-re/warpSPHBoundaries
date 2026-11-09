@@ -20,6 +20,7 @@ Structure (docs/scene-architecture.md):
 * boundary data of a body: `BodyField(a0, a1, rho)`, the field A(x') = a0 + a1 (x' - center) in world components (a constant wall, a rigidly moving wall
   `BodyField.rigid(body)`, any field linear in position); a1 needs first moments. SDF and half-plane models expose these; some other implicit primitives remain constant-only.
 """
+from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -28,10 +29,8 @@ import torch
 
 from warpSPHCore import GradientScheme, OperationProperties, WarpOperation
 
-from ..edge import warpbc
 from .boundaryOps import (BoundaryMesh, queryAllowed, tier3Table, tier4Table, boundaryOperation,
                           buildBoundaryAdjacency, buildElementGrid, kernelName)
-from .box import BoxTables, chebyshev_nodes, fit_panels
 from .implicitBodies import DiskBody, HalfPlaneBody, TierPolicy, evaluateBody
 from .periodic import Periodic, min_image
 
@@ -224,7 +223,7 @@ class SurfaceRep:
         self._clSupport = -1.0
         self._cellInd = None
         self._bins = None
-        from ..edge.warptriangle import prepare
+        from ..edge.triangle_plan import prepare
         self._triangle = prepare(self.vertices, self.edges) if conditioned else None
 
     @staticmethod
@@ -388,6 +387,7 @@ class SurfaceRep:
         None requests all twelve. Explicit subsets zero unrequested values.
         Estimates are empirical; status 0 has no quadrature accuracy claim.
         """
+        from ..edge import warpbc
         from ..edge import warptriangle
         qi, e = topo.qi, topo.e
         requested = set(range(12)) if channels is None else set(int(k) for k in channels)
@@ -431,6 +431,8 @@ BOX_EXACT_KERNELS = frozenset({"cone"})                                      # p
 def boxTables(kernel: str, device, N: int = BOX_DEGREE, breaks=BOX_BREAKS) -> BoxTables:
     """the corner tables (`box.py`) of the registered kernel `kernel`, built once from the exact edge machinery: Phi(a, b) / Phi1(a, b) are the lam / m1_x channels of the quadrant
     [-3, 0]^2 for a particle at (-a, -b) (support 1), with a, b on the Chebyshev nodes of every panel of the graded grid `breaks`."""
+    from .box import BoxTables, chebyshev_nodes, fit_panels
+    from ..edge import warpbc
     from ..native.backend import is_native
     if is_native():
         from ..native.box import box_tables, BoxTables as NativeBoxTables

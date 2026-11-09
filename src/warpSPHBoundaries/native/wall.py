@@ -33,7 +33,8 @@ def evaluate_wall(wall,outputs,a1=None):
         from ..scene.scene import SurfaceRep
         if any(not isinstance(rep,SurfaceRep) for body in wall.scene.bodies for rep in body.reps):
             raise NotImplementedError('m2 output currently requires explicit SurfaceRep geometry')
-    from ..edge.precision import torch_real
+    from .edge import _precision
+    torch_real = _precision(None)
     dtype=torch_real;device=wall.dev
     base=[];spec=[];total=0
     for o in outputs:

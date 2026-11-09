@@ -463,3 +463,22 @@ Since: the package `src/warpSPHBoundaries/` (module map in Part A §A1 and `docs
 - Violeau & Mayrhofer 2014; Mayrhofer et al. 2015 (exact wall renormalisation via divergence theorem)
 - Band et al. 2018 (MLS pressure boundaries)
 - Pottmann et al., integral invariants (CAGD 2009) — curvature expansions of ball-neighbourhood integrals
+
+
+## Qualified modern Scene source runtime — 9 November 2026
+
+Modern2D polygon Scene plus paired-core import freedom is now qualified in
+CPU/CUDA32/64: all five complete delta/IISPH/DFSPH analytic runs preserve state,
+time and kinetic trajectory bitwise versus native computation on Warp host types.
+Periodic boxes plus conditioned triangles also pass independent no-Warp moment,
+contact/copy and actual mutable CUDA replay gates. Legacy full-channel tables
+remain non-blocking/deferred; broader legacy representations and full installed
+Scene/Core execution remain separate. No C++ kernel, tolerance or default changed.
+
+Reference/component56/7skipFP64 and21/4skipFP32; independent periodic box/triangle
+CPU/GPU pairs and mutable query/body replay are bitwise. Five complete analytic
+solver families pass both precisions/device runtime pairs (20pairs). Next follow
+frontend N2 3D/grid/rebuild/restart/whole-graph closure, then N3 installed execution.
+Keep legacy full-channel tables non-blocking and all ACSPH/meshless/solve AD
+deferred. Report: docs/native_scene_runtime_2026_11_09.md. The matching finalizer
+and immutable archive are already executed; never rerun or overwrite them.

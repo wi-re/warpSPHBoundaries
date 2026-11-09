@@ -24,7 +24,7 @@ from typing import Protocol, runtime_checkable
 
 from warpSPHCore import GradientScheme, KernelFunctions, OperationDirection, OperationProperties, WarpOperation
 
-from ..edge.warpfused import FusedGroup
+from ..edge.fused_group import FusedGroup
 from .boundaryOps import kernelName
 from .fixedadj import fixed_adjacency
 from .fused import FusedWall, WallAggregate, WallOutput
