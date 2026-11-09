@@ -1,5 +1,9 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+## Current native CPU solid performance continuation — 9 November 2026
+
+CPU solid pointer scheduling is retained in CPU and CUDA-enabled builds:102CPU/12skip,114CUDA; isolated installedCPU12groups andCUDA24groups (12GPU+12CPU). Matched16baseline/candidate CPU timings show2D FP64 previous/new1.43–1.49x andWarp/new1.39x. Other gains are small/noisy; protectedFP32 CPU remains12–14%slowerWarp and3D FP645–7%slower. Every element header/CUDA source is unchanged, all CPU generated files match the measured candidate, and660old/new tensor byte comparisons pass. Continue remaining CPU gaps; preserve numerical/default settings. Legacy tables remain non-blocking; geometry/frontend/meshless/solve AD and wrappers remain separate. See NATIVE_PORT_PLAN.md and boundaries-native-solid-pointer-20261109-r2.
+
 ## Current native original-control continuation — 9 November 2026
 
 Original Bernstein resistance / Lagrange skeleton control VJPs are qualified through an opt-in structural R+2U cache:146CPU/30skip and176CUDA affected regression, finalfocused51CPU/8skip and59CUDA, installed20groups perdevice. Default static plans and all previous native arithmetic/generators stay unchanged. Nominal material parameters are fixed; changing them requires a new control batch/graph. Continue remaining measured modern primal gaps and local backwards. Legacy tables remain non-blocking; broader geometry/frontend/meshless/solve AD and wrappers remain separate. See the latest NATIVE_PORT_PLAN.md entry and boundaries-native-material-controls-20261109-r1.

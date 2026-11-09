@@ -42,7 +42,7 @@ B_SOLID_HD inline void indexed(int64_t i,const double* x,const double* h,const i
     # lookup and search families retain strict unfused arithmetic.
     cpu_flags=tuple('-ffp-contract=fast' if x=='-ffp-contract=off' else x for x in host_flags())
     cuda_flags=['-O2','--fmad=true','--diag-error=20011,20014']
-    key=hashlib.sha256((common+support.read_text()+str(cuda)+repr((cpu_flags,cuda_flags))).encode()).hexdigest()[:16]
+    key=hashlib.sha256((common+support.read_text()+str(cuda)+repr((cpu_flags,cuda_flags))+'cpu-pointer-hoist-v1').encode()).hexdigest()[:16]
     name='warpsph_boundaries_solid_'+key
     from torch.utils.cpp_extension import load, get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'solid_sources'/key
@@ -90,6 +90,16 @@ void evaluate_workspace(at::TensorList t,at::Tensor out){{
 }}
 TORCH_LIBRARY({name},m){{m.def("evaluate(Tensor positions, Tensor supports, Tensor indices, Tensor data, Tensor low, Tensor edges, int channels) -> Tensor",evaluate);m.def("evaluate_workspace(Tensor[] inputs, Tensor(a!) out) -> ()",evaluate_workspace);}}
 '''
+    # Fetch checked Tensor pointers once, outside all pair iterations.
+    # The generated element/indexed arithmetic and traversal are untouched.
+    old='at::parallel_for(0,x.size(0),32,[&](int64_t lo,int64_t hi){for(int64_t i=lo;i<hi;++i)boundary_solid::pair(i,x.const_data_ptr<BASE>(),h.const_data_ptr<BASE>(),ids.const_data_ptr<int64_t>(),x.size(0),data.const_data_ptr<BASE>(),low.const_data_ptr<BASE>(),edges.const_data_ptr<int32_t>(),out.mutable_data_ptr<BASE>(),data.size(1));});'.replace('BASE',base)
+    new='auto xp=x.const_data_ptr<BASE>(),hp=h.const_data_ptr<BASE>(),dp=data.const_data_ptr<BASE>(),lp=low.const_data_ptr<BASE>();auto ip=ids.const_data_ptr<int64_t>();auto ep=edges.const_data_ptr<int32_t>();auto op=out.mutable_data_ptr<BASE>();auto count=x.size(0),width=data.size(1);at::parallel_for(0,count,32,[&](int64_t lo,int64_t hi){for(int64_t i=lo;i<hi;++i)boundary_solid::pair(i,xp,hp,ip,count,dp,lp,ep,op,width);});'.replace('BASE',base)
+    if old not in wrapper:raise RuntimeError('Solid pair wrapper changed')
+    wrapper=wrapper.replace(old,new,1)
+    old='at::parallel_for(0,out.size(1),32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)boundary_solid::indexed(i,t[0].const_data_ptr<double>(),t[1].const_data_ptr<double>(),t[2].const_data_ptr<int64_t>(),t[3].const_data_ptr<int64_t>(),t[4].const_data_ptr<double>(),t[5].const_data_ptr<int64_t>(),t[0].size(0),t[6].const_data_ptr<int32_t>(),out.size(1),t[7].const_data_ptr<BASE>(),t[8].const_data_ptr<BASE>(),t[9].const_data_ptr<int32_t>(),out.mutable_data_ptr<BASE>(),t[7].size(1));});'.replace('BASE',base)
+    new='auto xp=t[0].const_data_ptr<double>(),hp=t[1].const_data_ptr<double>(),sp=t[4].const_data_ptr<double>();auto qp=t[2].const_data_ptr<int64_t>(),ip=t[3].const_data_ptr<int64_t>(),offsets=t[5].const_data_ptr<int64_t>();auto status=t[6].const_data_ptr<int32_t>(),edges=t[9].const_data_ptr<int32_t>();auto data=t[7].const_data_ptr<BASE>(),low=t[8].const_data_ptr<BASE>();auto op=out.mutable_data_ptr<BASE>();auto count=t[0].size(0),capacity=out.size(1),width=t[7].size(1);at::parallel_for(0,capacity,32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)boundary_solid::indexed(i,xp,hp,qp,ip,sp,offsets,count,status,capacity,data,low,edges,op,width);});'.replace('BASE',base)
+    if old not in wrapper:raise RuntimeError('Solid indexed wrapper changed')
+    wrapper=wrapper.replace(old,new,1)
     from .solid import labels
     wrapper=wrapper.replace('CHANNELS',str(len(labels(dimension,bundle))))
     cu=f'''#include <ATen/ATen.h>

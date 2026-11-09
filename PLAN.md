@@ -46,6 +46,8 @@ Native packed material-field coefficient VJPs are now CPU/CUDA and installed-no-
 
 Original Bernstein resistance / Lagrange skeleton control VJPs are now CPU/CUDA and installed-no-Warp qualified through opt-in prepare_control_vjp. The structural R+2U space retains zero-control derivative moments; ordinary static defaults remain unchanged. Nominal parameters are fixed per prepared cache. See NATIVE_PORT_PLAN.md.
 
+CPU solid argument pointers are now hoisted once per pair traversal in both build modes. Matched2D FP64 full update improves1.43–1.49x over prior native and is1.39x faster than Warp; protectedFP32 and3D CPU gaps remain explicit. Fresh CPU/CUDA numerical/import/installed gates pass. See NATIVE_PORT_PLAN.md.
+
 ## Project status
 
 The [Flux boundary Warp operators and porous material coupling plan](docs/plan-porous-coupling.md)

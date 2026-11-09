@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; legacy full-channel raw-FP32 table compatibility deferred, non-blocking | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation and CPU pointer scheduling retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field and original Bernstein/Lagrange control VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -1603,3 +1603,57 @@ deferred/non-blocking; broader geometry/frontend/meshless/solve AD and wrappers
 remain separate. Continue remaining measured modern primal gaps and relevant
 local backwards on this retained foundation.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-controls-20261109-r1`.
+
+## Retained CPU solid pointer scheduling — 9 November 2026
+
+Solid primitive and persistent indexed CPU loops now fetch their checked Tensor
+pointers/counts/strides once before traversing pairs. Element expressions,
+arithmetic, summation/traversal, buffers and all validations remain unchanged.
+The optimization applies to CPU runtime branches of CPU-only and CUDA-enabled
+libraries, so it also benefits CPU execution under the existing automatic build
+policy. Initial isolation applied only to explicit CPU builds; retention was
+extended to both build modes and separately qualified. Module identities include
+the host-wrapper change. No build/device/precision/default or compiler/FMA policy
+was changed. CUDA element headers and complete CUDA source files remain
+byte-identical to the frozen baseline across all60mode/profile/bundle choices;
+the CUDA-library host wrapper changes only its CPU branch and registration ID.
+All CPU generated files are byte-identical to the measured isolated candidate.
+
+All16matched CPU baseline/candidate cases passed the original C2/C4 budgets,
+4096queries/12-cell targets, seven sustained alternating Warp/native samples and
+strict per-case quiet shared-lock/live-peer/paused-journal guards. No own heavy
+compilation/tests overlapped accepted timings. FP64 in2D improves previous native
+full-update time **1.428–1.489x** (C2:2.308→1.550ms; C4:2.352→1.647ms), and is
+**1.392x faster than Warp** for both profiles. Other precision/dimension cases
+show small positive or noisy gains, not a general large CPU speedup. Protected
+FP32 CPU remains about12–14% slower than Warp;3D FP64 remains about5–7% slower.
+Their measured Warp/native ratios are0.875–0.896 and0.934–0.952 respectively.
+Adjacency and cached contractions are unchanged controls. No new GPU timing
+claim is made. Remaining CPU gaps remain active work.
+
+Source-only retention proof covers120build-mode/dimension/precision-conditioning/
+profile/bundle combinations, including selectable rawFP32: every element header
+and CUDA source file is identical to the original; every CPU generated file is
+identical to the measured candidate. Separate complete native old/new byte
+comparisons pass8default plus4rawFP32 profiles,660tensors across one/two CPU
+threads, normal/disjoint/overflow states, primitive/persistent values and local
+VJPs, without Warp/Core imports. RawFP32 controls preserve the existing selectable
+solid mode; they do not qualify legacy table accuracy or relax any guard.
+
+Fresh affected solid/persistent/pruned-bundle/local-VJP/density-autograd regressions
+pass **102 CPU /12 CUDA-only skips** and **114 CUDA**. Source Warp-launch rejection,
+independent/reference moments, periodicity, failed status, hot storage, streams,
+actual GPU graphs and owned backward snapshots remain qualified at original
+budgets. Installed CPU passes12precision-conditioning/profile groups. A separate
+isolated CUDA wheel passes24groups: the same12onGPU and12onCPU through the
+CUDA-enabled library. Both use normal resolver/pip-check, actual absence of
+Warp/Core packages/metadata, primitive/persistent moment equality and explicit /
+automatic local density backward checks. Kernel-launch, runtime-import and real
+no-Warp-installation gates remain distinct. Every GPU job uses the shared ACSPH
+lock; historical paused PID979363 remains untouched.
+
+Existing numerical/operator contracts and unrelated changes are preserved.
+Legacy full-channel tables remain deferred/non-blocking. Continue remaining
+modern CPU primal gaps on this native foundation; broader geometry/frontend,
+meshless/solve AD and wrappers remain separate.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-solid-pointer-20261109-r2`.

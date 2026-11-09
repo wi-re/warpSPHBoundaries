@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls','solid_pointer'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -260,6 +260,21 @@ def material_controls_suite():
             else:raise AssertionError('Changed nominal material accepted')
             cases.append(f'material_controls/{method}/{d}/{precision}/{preparation}/{affine}')
 
+def solid_pointer_suite():
+    for target in ((dev,'cpu') if dev.startswith('cuda') else (dev,)):solid_pointer_device_suite(target)
+
+def solid_pointer_device_suite(target):
+    for d in (2,3):
+        for precision,conditioning in (('float64','raw'),('float32','protected'),('float32','raw')):
+            for kernel in ('w2','w4'):
+                dtype=getattr(torch,precision);simplex=np.vstack((np.zeros(d),2*np.eye(d)));e=SolidEvaluator([simplex,simplex+.1],device=target,precision=precision,conditioning=conditioning,kernel=kernel,bundle='lean');q=torch.tensor([[.2]*d,[.3]*d,[9.]*d],device=target,dtype=dtype);h=torch.tensor([.7,.9,.8],device=target,dtype=dtype);s=e.simulation(3,12).update(q,h);count=s.check();assert count==4
+                a=s.adjacency;indices=a.query[:count].long();x=(a.positions[indices]-a.shift[:count]).to(dtype=dtype);pair=e.pair_channels(x[:,:d],a.supports[indices].to(dtype=dtype),a.element[:count]);torch.testing.assert_close(pair,s.pairs[:,:count],atol=0,rtol=0)
+                for i in range(3):torch.testing.assert_close(s.aggregate[:,i],pair[:,indices==i].sum(1),atol=0,rtol=0)
+                bar=torch.ones(3,device=target,dtype=dtype);v=torch.ones((3,d),device=target,dtype=dtype);db=s.density_vjp(bar);cb=s.contract_vjp(v,bar,v)
+                assert all(t.isfinite().all() for t in (*db,*cb));assert not s.aggregate[:,-1].any();saved=s.aggregate.clone();s.update(q,h);torch.testing.assert_close(s.aggregate,saved,atol=0,rtol=0)
+                x=q.clone().requires_grad_();hs=h.clone().requires_grad_();out=s.density_autograd(x,hs);grads=torch.autograd.grad(out.sum(),(x,hs));torch.testing.assert_close(grads[0],db.positions,atol=0,rtol=0);torch.testing.assert_close(grads[1],db.supports,atol=0,rtol=0)
+                cases.append(f'solid_pointer/{target}/{d}/{precision}/{conditioning}/{kernel}')
+
 def baseline_suite():
     for precision in ('float64','float32'):
         out=edge_channels([0],[0],[[.1,.2]],[1.],[[0.,-.5],[0.,.5]],[[0,1]],'w2',device=dev,precision=precision)
@@ -489,6 +504,7 @@ def general_suite():
                 b.work.fill_(123.);fb.work.fill_(123.);u.fill_(2.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected);np.testing.assert_array_equal(fb.numpy(),field);torch.testing.assert_close(material.force,2*force,atol=tol,rtol=tol);torch.testing.assert_close(material.power,4*power,atol=tol,rtol=tol)
             cases.append(f'general_primitive_cubic_field_affine/{dimension}/{precision}')
 
+if args.suite in ('all','solid_pointer'):solid_pointer_suite()
 if args.suite in ('all','material_controls'):material_controls_suite()
 if args.suite in ('all','material_coefficient'):material_coefficient_suite()
 if args.suite in ('all','pair_transpose'):pair_transpose_suite()
