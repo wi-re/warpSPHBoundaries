@@ -38,6 +38,8 @@ Legacy full-channel disk/box table compatibility is deferred and non-blocking by
 All existing standalone field coefficient transpose routes and their installed gates are qualified; remaining legacy Scene/Core/frontend and later AD scopes stay separate; known raw-FP32 table/analytic accuracy gaps remain explicit; solid CPU timings remain 4–16% slower than Warp. See [native validation](docs/native-edge.md). Legacy numerical/operator
 defaults and unrelated derivations remain unchanged.
 
+Matched modern resistance/affine consumers now have24qualified CPU/CUDA timing cases at the existing4096-query slab target. Wide-field CUDA component parallelism remains an isolated candidate pending performance/installation gates.
+
 ## Project status
 
 The [Flux boundary Warp operators and porous material coupling plan](docs/plan-porous-coupling.md)

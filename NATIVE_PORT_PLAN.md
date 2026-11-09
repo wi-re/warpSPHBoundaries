@@ -16,7 +16,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B1 legacy scene provider | Partial: CPU/CUDA box/surface moments, fixed topology, conditioned triangles and polygon contact qualified; FP64 disks CPU/CUDA-qualified; legacy full-channel raw-FP32 table compatibility deferred, non-blocking | Native table generation, fused wall evaluation, moments, cover/cones/contact and supported representation/search routes. Complete independent provider checks before frontend integration. |
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
-| P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
+| P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline matrix qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs, all existing polynomial-field coefficient transposes and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
@@ -1320,3 +1320,56 @@ and remaining relevant local adjoints on the newer solid/field/material and roun
 paths. Broader field/control/geometry derivatives, frontend integration and
 meshless/solve adjoints remain separate; wrappers remain deferred.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-density-autograd-20261108-r1`.
+
+## Matched modern material consumer primal baseline — 9 November 2026
+
+`scripts/bench/native_material_bench.py` measures the complete prepared resistance
+or affine consumer: field integration/profile/contraction/reduction plus material
+force/reaction/dissipation/gradient-load/forcing actions. The existing default
+P0 resistance /P1 skeleton and test fields are used. Targets follow the existing
+suite:4096queries,12-cell2D/3D slab, seed810, supports[.2,.3], C2/C4; material
+inputs use seed813. Each pair uses identical geometry/CSR, fields, supplied
+velocities/masses/gradients and precision. Seven alternating sustained samples
+retain the existing50ms minimum; search/setup/compilation/transfers/readback are
+separate and reported. Original material budgets1e-8 FP64/1e-5 protected FP32
+are unchanged. Raw analytic FP32 remains rejected; this matrix does not change
+any operator/default/precision policy. The benchmark adds no new simulation or
+porous pressure model.
+
+All24timings pass parity, deterministic native output checks, warmed consumer
+Warp-launch rejection, exclusive per-case GPU lock, live-peer rejection and fresh
+registered paused-context/journal invariance before/after. CPU timings also
+reserve quiet GPU windows. No own CPU-heavy jobs overlapped accepted cases.
+Historical paused PID979363 remains untouched. Full-size CPU preparations passed
+all4dimension/consumer combinations without accepting timing claims:2D P14050;
+3D P123420,61base/286affine columns,149-wide general work. Native3D workspaces
+are214/444MB. No full-size resource rejection is claimed.
+
+| Device | Dimension | Precision | Consumer | Warp/native range |
+| --- | --- | --- | --- | --- |
+| cpu | 2D | float64 | affine | 4.487–4.715x |
+| cpu | 2D | float64 | material | 2.679–2.854x |
+| cpu | 3D | float64 | affine | 3.884–4.120x |
+| cpu | 3D | float64 | material | 2.284–2.331x |
+| cuda:0 | 2D | float32_compensated | affine | 1.037–1.043x |
+| cuda:0 | 2D | float32_compensated | material | 0.976–1.005x |
+| cuda:0 | 2D | float64 | affine | 2.003–2.157x |
+| cuda:0 | 2D | float64 | material | 1.988–2.168x |
+| cuda:0 | 3D | float32_compensated | affine | 1.226–1.237x |
+| cuda:0 | 3D | float32_compensated | material | 1.238–1.246x |
+| cuda:0 | 3D | float64 | affine | 1.223–1.266x |
+| cuda:0 | 3D | float64 | material | 1.035–1.067x |
+
+These results establish that the newer composed consumers already run faster
+in native FP64 on the matched targets. Protected2D material remains near parity,
+including a small regression; remaining CUDA gaps stay explicit. Newly matched
+protected CPU timings are not claimed; their earlier separate evidence remains.
+Runtime import freedom and installed execution are independently qualified by
+the earlier API receipts, not inferred from these Warp-reference timings.
+
+Next qualify the isolated wide-field CUDA component-parallel candidate against
+this frozen baseline. Its design preserves each component's arithmetic/order,
+with no extra data buffers or precision change; do not retain it on source or
+numerical evidence alone. Legacy full-channel tables remain deferred/non-blocking;
+wrappers/meshless/solve adjoints remain later.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-baseline-20261109-r1`.

@@ -620,3 +620,14 @@ Owned graph outputs/gradients allocate storage; allocation-free workspace and
 explicit VJP APIs remain available and unchanged. CPU/CUDA gradcheck/identities,
 real automatic backward graph replay and installed no-Warp execution pass for
 solid simplices and inside/outside compact polygon routes in C2/C4 FP32/FP64.
+
+## Matched material consumer benchmark
+
+`native_material_bench.py` uses the existing4096-query/12-cell slab target,
+C2/C4, fixed identical CSR and P0-resistance/P1-skeleton defaults. It measures
+field work plus the complete resistance/affine action; setup/search/compilation/
+transfers/readback are excluded and separately reported.24matched cases cover
+FP64CPU and FP64/protected-FP32CUDA in2D/3D. Exclusive per-case quiet windows and
+live-peer/fresh-paused-journal checks apply to both CPU and CUDA timings.
+`--prepare-only --device cpu` checks preparation/parity without accepting timings.
+These are supplied-input material operators, separate from a porous fluid solve.

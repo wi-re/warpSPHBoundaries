@@ -40,7 +40,9 @@
 > passes too. Solid/compact-polygon density query/support autograd now also passes
 > CPU/CUDA and separate installed no-Warp gates; backward reads small owned moment
 > snapshots without rerunning search/integration. Geometry/material-coefficient
-> and broader automatic AD remain separate.
+> and broader automatic AD remain separate. The24-case modern material/affine
+> consumer timing baseline now passes; qualify the isolated wide-field CUDA
+> component-parallel candidate before changing production dispatch.
 > The full-channel discrepancy alone does not establish failure of the actual
 > provider Laplacian/tensile contractions. See the current plan priority above
 > historical blocker/Next entries in NATIVE_PORT_PLAN.md.
