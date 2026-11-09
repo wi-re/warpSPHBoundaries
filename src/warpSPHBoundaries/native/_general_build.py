@@ -9,6 +9,7 @@ from ._compiler import host_flags
 from ._planar_code import CPP as PLANAR_CPP,WRAPPER as PLANAR_WRAPPER,GPU as PLANAR_GPU
 
 _lock=Lock()
+_PARALLEL_COLUMNS_MIN=64
 
 _RAW=r"""
 struct DS {
@@ -46,6 +47,7 @@ def general_build(precision,dimension):
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda'
+    parallel=cuda and precision=='float32_compensated'
     base='double' if precision=='float64' else 'float'
     arithmetic=code.ARITHMETIC if precision=='float32_compensated' else _RAW+code.ARITHMETIC[code.ARITHMETIC.index('struct V {'):]
     def adapt(s):return s.replace('CUDA_CALLABLE','B_GENERAL_HD B_GENERAL_INLINE').replace('wp::vec2f','Pair').replace('wp::vec3f','Vec3').replace('wp::address','address').replace('wp::array_store','array_store')
@@ -98,6 +100,10 @@ def general_build(precision,dimension):
     coefficient='Base' if precision=='float64' else 'Pair'
     field_source=f'using Coefficient={coefficient};\n'
     field_source+='B_GENERAL_HD inline void field_contract(Vec3 query,Base h,int ei,int64_t row,Plan plan,Array<Pair,2> work,Array<int32_t,2> terms,Array<Base,1> factors,Array<int32_t,1> scales,Array<Coefficient,3> coefficients,Array<Base,2> pairs){\n'+contract+'}\n'
+    if parallel:
+        single_contract=contract.replace('for(int c=0;c<pairs.shape[1];++c) {','{')
+        if single_contract==contract:raise RuntimeError('Field contraction loop changed')
+        field_source+=f'B_GENERAL_HD inline void field_component(Vec3 query,Base h,int ei,int64_t row,Plan plan,Array<Pair,2> work,Array<int32_t,2> terms,Array<Base,1> factors,Array<int32_t,1> scales,Array<Coefficient,3> coefficients,Array<Base,2> pairs,int64_t c){{\n'+single_contract+'}\n'
     field_source+="""struct FieldArgs {
  Args base;Array<int32_t,2> terms;Array<Base,1> factors;Array<int32_t,1> scales;Array<Coefficient,3> coefficients;Array<Base,2> pairs;
  B_GENERAL_HD void run(int64_t row,bool integrate)const {
@@ -107,6 +113,7 @@ def general_build(precision,dimension):
  }
 };
 """
+    if parallel:field_source=field_source.replace(' B_GENERAL_HD void run(int64_t row,bool integrate)const {',' B_GENERAL_HD void prepare(int64_t row)const {\n  int qi=base.pq[row],ei=base.pe[row];Base h=base.supports[qi];Vec3 query={{base.queries[3*row],base.queries[3*row+1],base.queries[3*row+2]}};\n  element(query,h,base.facets,base.starts[ei],base.starts[ei+1],base.plan,base.work,row);\n }\n B_GENERAL_HD void component(int64_t index)const {\n  int64_t row=index/pairs.shape[1],c=index%pairs.shape[1];int qi=base.pq[row],ei=base.pe[row];Base h=base.supports[qi];Vec3 query={{base.queries[3*row],base.queries[3*row+1],base.queries[3*row+2]}};\n  field_component(query,h,ei,row,base.plan,base.work,terms,factors,scales,coefficients,pairs,c);\n }\n'+' B_GENERAL_HD void run(int64_t row,bool integrate)const {',1)
     common=common.replace('} // namespace boundary_general\n',field_source+'} // namespace boundary_general\n')
     common=common.replace('} // namespace boundary_general\n',PLANAR_CPP.replace('PLANAR_SQRT','::sqrt' if precision=='float64' else '::sqrtf')+'} // namespace boundary_general\n')
     transpose=adapt(code.TRANSPOSE).replace('*address(pq,row)','field.base.pq[row]').replace('*address(supports,qi)','field.base.supports[qi]').replace('*address(queries,row)', 'Vec3{{field.base.queries[3*row],field.base.queries[3*row+1],field.base.queries[3*row+2]}}')
@@ -125,7 +132,7 @@ def general_build(precision,dimension):
         # Preserve every operation and series term; only CUDA call placement changes.
         common=common.replace('B_GENERAL_HD B_GENERAL_INLINE static DS log(', 'B_GENERAL_HD B_GENERAL_NOINLINE static DS log(').replace('B_GENERAL_HD B_GENERAL_INLINE static DS atan2(', 'B_GENERAL_HD B_GENERAL_NOINLINE static DS atan2(')
         common='#ifdef __CUDACC__\n#define B_GENERAL_NOINLINE __noinline__\n#else\n#define B_GENERAL_NOINLINE inline\n#endif\n'+common
-    identity=hashlib.sha256((common+str(cuda)+repr((flags,cuda_flags))+('scalar64-abi-v2' if precision=='float64' else 'isolated-abi-v1')).encode()).hexdigest()[:16]
+    identity=hashlib.sha256((common+str(cuda)+repr((flags,cuda_flags))+('scalar64-abi-v2' if precision=='float64' else 'isolated-abi-v1')+('field-components-v1-min'+str(_PARALLEL_COLUMNS_MIN) if parallel else '')).encode()).hexdigest()[:16]
     name='warpsph_boundaries_general_'+identity
     from torch.utils.cpp_extension import load,get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'general_sources'/identity;root.mkdir(parents=True,exist_ok=True)
@@ -206,6 +213,9 @@ void general_cuda_field(at::TensorList t,at::IntArrayRef dims,bool integrate){co
 """
     gpu+=PLANAR_GPU
     gpu+='static boundary_general::TransposeArgs transpose_arguments(at::TensorList t,at::IntArrayRef dims,at::TensorList g){using namespace boundary_general;return {field_arguments(t,dims),view<int32_t,1>(g[0]),view<int32_t,1>(g[1]),view<Base,2>(g[2]),view<Base,1>(g[3]),view<Base,3>(g[4])};}\n__global__ void transpose_kernel(boundary_general::TransposeArgs op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.run(i);}\nvoid general_cuda_transpose(at::TensorList t,at::IntArrayRef dims,at::TensorList g){const c10::cuda::CUDAGuard guard(t[0].device());auto count=g[4].numel();if(count)transpose_kernel<<<(count+127)/128,128,0,at::cuda::getCurrentCUDAStream(t[0].get_device())>>>(transpose_arguments(t,dims,g),count);C10_CUDA_KERNEL_LAUNCH_CHECK();}\n'
+    if parallel:
+        gpu=gpu.replace('void general_cuda_field(at::TensorList t,at::IntArrayRef dims,bool integrate){','__global__ void field_prepare_kernel(boundary_general::FieldArgs op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.prepare(i);}\n__global__ void field_component_kernel(boundary_general::FieldArgs op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.component(i);}\nvoid general_cuda_field(at::TensorList t,at::IntArrayRef dims,bool integrate){',1)
+        gpu=gpu.replace('if(P)field_kernel<<<(P+127)/128,128,0,stream>>>(op,P,integrate);','if(t[6].size(1)>=FIELD_COMPONENT_MIN){if(P&&integrate)field_prepare_kernel<<<(P+127)/128,128,0,stream>>>(op,P);auto pairs=t[6].numel();if(pairs)field_component_kernel<<<(pairs+127)/128,128,0,stream>>>(op,pairs);}else if(P)field_kernel<<<(P+127)/128,128,0,stream>>>(op,P,integrate);'.replace('FIELD_COMPONENT_MIN',str(_PARALLEL_COLUMNS_MIN)),1)
     # Shared ABI helpers are translation-unit local to avoid symbol interposition.
     for old,new in (("boundary_general::Args arguments(","static boundary_general::Args arguments("),):
         wrapper=wrapper.replace(old,new);gpu=gpu.replace(old,new)

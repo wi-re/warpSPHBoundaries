@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -167,6 +167,22 @@ def density_autograd_suite():
             for a,want in zip(saved,(x.grad,h.grad)):torch.testing.assert_close(a,want,atol=0,rtol=0)
         cases.append(f'density_autograd/{family}/{d}/{kernel}/{precision}/{solid}')
 
+
+
+def field_parallel_suite():
+    for d in (2,3):
+        for precision in ('float64','float32_compensated'):
+            for components in (63,64,80):
+                for kernel in ('w2','w4'):
+                    geometry=Geometry([np.vstack((np.zeros(d),2*np.eye(d)))],d);v=np.linspace(-.7,.9,components);field=PolynomialField(geometry,[{(0,)*d:v*.2,(1,)+(0,)*(d-1):-v*.1,(2,)+(0,)*(d-1):v*.04}]);owner=FieldEvaluator(field,device=dev,precision=precision,kernel=kernel);q=np.array([[.2]*d,[3.]*d]);b=owner.prepare(q,1.);b.launch();expected=b.numpy();tol=1e-5 if precision=='float32_compensated' else 1e-10
+                    scalar=Evaluator(geometry,[Request((j,)+(0,)*(d-1)) for j in (0,1,2)],device=dev,precision=precision,kernel=kernel).evaluate(q,1.);x=q[:,0];mom=scalar[:,0]*.2-(scalar[:,1]+x*scalar[:,0])*.1+(scalar[:,2]+2*x*scalar[:,1]+x*x*scalar[:,0])*.04;np.testing.assert_allclose(expected,mom[:,None]*v,atol=tol,rtol=tol)
+                    coefficients=owner.coefficients.clone()
+                    if dev.startswith('cuda'):
+                        graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                        with torch.cuda.graph(graph):b.launch()
+                        owner.coefficients.zero_();graph.replay();assert not b.values.any();owner.coefficients.copy_(coefficients);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
+                    loads=np.ones((2,components));vol=np.array([.4,.7]);bar=b.transpose(loads,vol);left=float(np.sum(b.numpy()*vol[:,None]));right=float(np.sum(owner.host_plan.coefficients*bar));assert abs(left-right)<tol*(1+abs(left))
+                    cases.append(f'field_parallel/{d}/{precision}/{components}/{kernel}')
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -404,6 +420,8 @@ if args.suite in ('all','quad_transpose'):quad_transpose_suite()
 if args.suite in ('all','material_vjp'):material_vjp_suite()
 if args.suite in ('all','material_autograd'):material_autograd_suite()
 if args.suite in ('all','density_autograd'):density_autograd_suite()
+if args.suite in ('all','field_parallel'):field_parallel_suite()
+if args.suite=='field_parallel_material':field_parallel_suite();material_autograd_suite()
 if args.suite in ('all','persistent'):persistent_suite()
 if args.suite in ('all','polygon'):polygon_suite()
 if args.suite in ('all','baseline'):baseline_suite()

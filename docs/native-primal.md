@@ -631,3 +631,15 @@ FP64CPU and FP64/protected-FP32CUDA in2D/3D. Exclusive per-case quiet windows an
 live-peer/fresh-paused-journal checks apply to both CPU and CUDA timings.
 `--prepare-only --device cpu` checks preparation/parity without accepting timings.
 These are supplied-input material operators, separate from a porous fluid solve.
+
+## Protected wide analytic fields on CUDA
+
+Protected-FP32 analytic batches with64or more components now integrate once per
+pair, then contract components in parallel with the same arithmetic and term
+order. No data buffers are added; smaller fields keep fused execution. CPU and
+raw-FP64 generated sources/binary identities remain unchanged. On matched modern
+affine consumers this scheduling improves previous native time by8–17% across
+C2/C4 and2D/3D. A universal variant regressed raw3D and was rejected. Numerical,
+mutable-field/automatic-backward graph, stream/descriptor and installed no-Warp
+gates pass independently. The owned-output autograd and workspace APIs retain
+their distinct lifetime/allocation contracts.
