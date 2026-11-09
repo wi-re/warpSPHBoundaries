@@ -1,5 +1,10 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+## Current native local-adjoint continuation — 9 November 2026
+
+Per-pair coefficient transposes are qualified for all existing field methods:125CPU/21skip,146CUDA and10installed groups perdevice. Default primal/query-transpose generated sources are byte-identical. Continue material packed-field coefficient VJPs using pair loads; original material-control and geometry mappings remain separate. Legacy tables are non-blocking; meshless/solve AD and wrappers remain deferred. See NATIVE_PORT_PLAN.md and boundaries-native-pair-transpose-20261109-r2 evidence.
+
+
 > **2026-11-08 native port:** branch `codex/native-cpp-cuda` starts at the saved
 > standalone checkpoint `25f4207`. Native edge, surface/fixed topology,
 > conditioned triangle, polygon contact and FP64 disk-array primals pass CPU/CUDA

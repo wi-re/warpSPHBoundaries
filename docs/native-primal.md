@@ -643,3 +643,5 @@ C2/C4 and2D/3D. A universal variant regressed raw3D and was rejected. Numerical,
 mutable-field/automatic-backward graph, stream/descriptor and installed no-Warp
 gates pass independently. The owned-output autograd and workspace APIs retain
 their distinct lifetime/allocation contracts.
+
+`FieldBatch.pair_transpose_device(loads)` accepts [pair,component] loads in adjacency row order, without implicit volumes, and returns [element,alpha,component] coefficient cotangents. `pair_transpose` is the synchronizing finite-checked host wrapper and restores the field shape. Both share and overwrite the query-transpose result. Geometry/support/CSR are fixed; finite selected-dtype contiguous device loads and first-order inputs are required. Warm the buffers and separate extension before capture. All existing analytic/conditioned/prepared-tetrahedral field routes are qualified, including stale prepared-input NaNs.

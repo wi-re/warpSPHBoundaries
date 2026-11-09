@@ -10,7 +10,7 @@ from ._compiler import host_flags
 _lock=Lock()
 
 @lru_cache(None)
-def conditioned_build(precision):
+def conditioned_build(precision,*,pair_loads=False):
     if precision not in ('float32','float64'):raise ValueError('conditioned quadrature supports ordinary fp32/fp64 only')
     base='float' if precision=='float32' else 'double';suffix='f' if precision=='float32' else '';epsilon='1.1920928955078125e-7' if precision=='float32' else '2.220446049250313e-16'
     source=ELEMENT.replace('SCALAR',base).replace('SQRT','sqrt'+suffix).replace('ATAN2','atan2'+suffix).replace('FMA','fma'+suffix).replace('EPSILON',epsilon).replace('wp::address','address').replace('wp::array_store','array_store')
@@ -39,6 +39,10 @@ struct FieldArgs{Args base;Array<int32_t,2> terms;Array<Base,1> factors;Array<Ba
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
+    if pair_loads:
+        # Separate extension identity: the qualified primal/query transpose
+        # generated sources remain unchanged when this opt-in flag is absent.
+        common=common.replace('*address(volumes,qi)','Base(1)').replace('*address(loads,qi,c)','*address(loads,row,c)')
     identity=hashlib.sha256((common+str(cuda)+repr((flags,gpu_flags))).encode()).hexdigest()[:16];name='warpsph_boundaries_conditioned_'+identity;ns='boundary_conditioned_'+identity;common=common.replace('boundary_general',ns)
     from torch.utils.cpp_extension import load,get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'conditioned_sources'/identity;root.mkdir(parents=True,exist_ok=True)
@@ -105,6 +109,7 @@ void NAME_cuda(at::TensorList t,at::IntArrayRef dims,int mode,bool integrate,at:
 '''
     gpu+='\n__global__ void transpose_kernel(NS::TransposeArgs op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.run(i);}\nvoid NAME_cuda_transpose(at::TensorList t,at::IntArrayRef dims,at::TensorList g){const c10::cuda::CUDAGuard guard(t[0].device());auto count=g[4].numel();if(count)transpose_kernel<<<(count+127)/128,128,0,at::cuda::getCurrentCUDAStream(t[0].get_device())>>>(transpose_arguments(t,dims,g),count);C10_CUDA_KERNEL_LAUNCH_CHECK();}\n'
     def finish(text):return text.replace('NS',ns).replace('NAME',name).replace('DTYPE','at::kFloat' if precision=='float32' else 'at::kDouble')
+    if pair_loads:wrapper=wrapper.replace('g[2].size(0)==N&&g[2].size(1)==C','g[2].size(0)==P&&g[2].size(1)==C')
     with _lock:
         for path,text in ((root/'conditioned_generated.h',common),(root/'conditioned.cpp',finish(wrapper)),(root/'conditioned.cu',finish(gpu))):
             if not path.exists() or path.read_text()!=text:path.write_text(text)

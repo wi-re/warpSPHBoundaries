@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -183,6 +183,25 @@ def field_parallel_suite():
                         owner.coefficients.zero_();graph.replay();assert not b.values.any();owner.coefficients.copy_(coefficients);graph.replay();np.testing.assert_array_equal(b.numpy(),expected)
                     loads=np.ones((2,components));vol=np.array([.4,.7]);bar=b.transpose(loads,vol);left=float(np.sum(b.numpy()*vol[:,None]));right=float(np.sum(owner.host_plan.coefficients*bar));assert abs(left-right)<tol*(1+abs(left))
                     cases.append(f'field_parallel/{d}/{precision}/{components}/{kernel}')
+
+def pair_transpose_suite():
+    routes=[('analytic',d,p,'host') for d in (2,3) for p in ('float64','float32_compensated')]+[('conditioned_boundary',2,p,'host') for p in ('float64','float32')]+[('tet_quadrature',3,p,prep) for p in ('float64','float32') for prep in ('host','device')]
+    for method,d,precision,preparation in routes:
+        simplex=np.vstack((np.zeros(d),2*np.eye(d)));geometry=Geometry([simplex,simplex+.1],d)
+        o=FieldEvaluator(PolynomialField.basis(geometry,3),method=method,preparation=preparation,precision=precision,derivative=(0,1),device=dev,kernel='w4');b=o.prepare([[.2]*d,[.3]*d],[.7,.9]);dtype=b.values.dtype;tol=1e-5 if dtype==torch.float32 else 1e-10
+        loads=torch.arange(1,b.count*o.components+1,device=dev,dtype=dtype).reshape(b.count,o.components)/19;result=b.pair_transpose_device(loads);expected=result.clone()
+        left=float((b.pairs.double()*loads.double()).sum());right=float(np.sum(o.host_plan.coefficients*expected.cpu().numpy()));assert abs(left-right)<tol*(1+abs(left))
+        host=b.pair_transpose(loads.cpu().numpy());np.testing.assert_allclose(host.reshape(expected.shape),expected.cpu(),atol=0,rtol=0)
+        qloads=torch.ones_like(b.values);vol=torch.full_like(b.h,.7);target=b.transpose_device(qloads,vol).clone();pairloads=qloads[b.pq.long()]*vol[b.pq.long(),None];actual=b.pair_transpose_device(pairloads);torch.testing.assert_close(actual,target,atol=tol,rtol=tol)
+        result=b.pair_transpose_device(loads)
+        if dev.startswith('cuda'):
+            graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+            with torch.cuda.graph(graph):b.launch();b.pair_transpose_device(loads)
+            loads.mul_(2);result.fill_(123.);graph.replay();torch.testing.assert_close(result,expected*2,atol=0,rtol=0)
+            loads.zero_();graph.replay();assert not result.any()
+        if method=='tet_quadrature':
+            b.h.mul_(2);loads.zero_();assert torch.isnan(b.pair_transpose_device(loads)).all()
+        cases.append(f'pair_transpose/{method}/{d}/{precision}/{preparation}')
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -413,6 +432,7 @@ def general_suite():
                 b.work.fill_(123.);fb.work.fill_(123.);u.fill_(2.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected);np.testing.assert_array_equal(fb.numpy(),field);torch.testing.assert_close(material.force,2*force,atol=tol,rtol=tol);torch.testing.assert_close(material.power,4*power,atol=tol,rtol=tol)
             cases.append(f'general_primitive_cubic_field_affine/{dimension}/{precision}')
 
+if args.suite in ('all','pair_transpose'):pair_transpose_suite()
 if args.suite in ('all','general'):general_suite()
 if args.suite in ('all','solid_vjp'):solid_vjp_suite()
 if args.suite in ('all','field_transpose'):field_transpose_suite()

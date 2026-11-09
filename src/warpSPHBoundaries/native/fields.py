@@ -129,6 +129,70 @@ class FieldBatch(Batch):
         ev.api.transpose_launch(tensors,ev.dimensions,extra)
         return result
 
+    def pair_transpose_device(self,loads):
+        """Coefficient transpose of cached, unreduced query-element values.
+
+        Loads have shape [pairs,components], in neighbors row order; callers
+        guarantee finite values. Geometry, supports and adjacency remain fixed.
+        Warm before capture. Output storage is shared with transpose_device and
+        is overwritten by either call. This is a first-order device interface.
+        """
+        if self.evaluator.method not in ('analytic','conditioned_boundary','tet_quadrature'):raise NotImplementedError('Unsupported native field transpose method')
+        from .search import array,MAX_BYTES
+        from .solid_step import _reject_aliases
+        ev=self.evaluator;device=self.values.device;o=self.owner;n=len(self.queries)
+        array(loads,ev.dtype,(self.count,o.components),device,'pair transpose loads')
+        if not self.launched:self.launch()
+        storage=getattr(self,'_transpose_storage',None)
+        if storage is None:
+            if device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm field transpose buffers before capture')
+            shape=tuple(o.coefficients.shape[:3]);extra=4*(self.count+shape[0]+1)+int(np.prod(shape))*self.work.element_size()
+            if self.bytes+extra>MAX_BYTES:raise ValueError('Native field transpose storage exceeds 1 GiB budget')
+            order=np.argsort(self.neighbors.element,kind='stable').astype(np.int32);counts=np.bincount(self.neighbors.element,minlength=shape[0]);offsets=np.r_[0,np.cumsum(counts)].astype(np.int32)
+            storage=(torch.tensor(order,device=device,dtype=torch.int32),torch.tensor(offsets,device=device,dtype=torch.int32),torch.empty(shape,device=device,dtype=ev.dtype))
+            self._transpose_storage=storage;self._transpose_ready=None
+            if device.type=='cuda':
+                self._transpose_ready=torch.cuda.Event(external=True);self._transpose_ready.record(torch.cuda.current_stream(device))
+        api=getattr(self,'_pair_transpose_api',None)
+        if api is None:
+            if device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm pair transpose extension before capture')
+            if ev.method=='analytic':
+                from ._general_build import general_build
+                api=general_build(ev.precision,ev.geometry.dimension,pair_loads=True)
+            elif ev.method=='conditioned_boundary':
+                from ._conditioned_build import conditioned_build
+                api=conditioned_build(ev.precision,pair_loads=True)
+            else:
+                from ._tet_build import tet_build
+                api=tet_build(ev.precision,pair_loads=True)
+            self._pair_transpose_api=api
+        reverse,offsets,result=storage
+        _reject_aliases((loads,),(result,))
+        extra=(reverse,offsets,loads,self.h,result)
+        if ev.method=='tet_quadrature':
+            from .tetra import field_runtime
+            tensors=field_runtime(self,self.integration_plan,self.work,self.pairs)
+        else:tensors=(*self.tensors,o.terms,o.factors,o.coefficients)
+        if device.type=='cuda':
+            stream=torch.cuda.current_stream(device)
+            if ev.method=='tet_quadrature':
+                from .tetra import wait
+                wait(self,self.integration_plan,tensors);stream.wait_event(self._transpose_ready)
+            else:
+                for ready in (ev.ready,self.ready,o.ready,self._transpose_ready):stream.wait_event(ready)
+            for value in (*tensors,*extra):value.record_stream(stream)
+        api.transpose_launch(tensors,ev.dimensions,extra)
+        return result
+
+    def pair_transpose(self,loads):
+        """Synchronizing host pair-load transpose, with finite-value checks."""
+        if isinstance(loads,torch.Tensor) and (loads.requires_grad or torch.autograd.forward_ad.unpack_dual(loads).tangent is not None):raise NotImplementedError('Higher-order field backwards are not implemented')
+        loads=np.asarray(loads,dtype=np.float64).reshape(self.count,self.owner.components)
+        if not np.isfinite(loads).all():raise ValueError('finite pair loads required')
+        loads=torch.tensor(loads.copy(),device=self.values.device,dtype=self.evaluator.dtype)
+        out=self.pair_transpose_device(loads).cpu().numpy().copy()
+        return out.reshape(out.shape[:2]+self.owner.field.shape)
+
     def transpose(self,loads,volumes):
         """Weighted coefficient transpose, with the original host contract."""
         if self.evaluator.method not in ('analytic','conditioned_boundary','tet_quadrature'):raise NotImplementedError('Unsupported native field transpose method')

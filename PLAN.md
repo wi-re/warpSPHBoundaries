@@ -40,6 +40,8 @@ defaults and unrelated derivations remain unchanged.
 
 Matched modern resistance/affine consumers now have24qualified CPU/CUDA timing cases at the existing4096-query slab target. Protected wide-field CUDA component scheduling is now retained after matched timing, numerical/source and separate installed gates; the universal raw-FP64 variant was rejected.
 
+Native per-pair field coefficient transposes are CPU/CUDA and installed-no-Warp qualified in all existing field methods, with unchanged default primal generated sources. Next compose packed material-field coefficient VJPs; original material-control and geometry mappings remain separate. See the latest NATIVE_PORT_PLAN.md entry.
+
 ## Project status
 
 The [Flux boundary Warp operators and porous material coupling plan](docs/plan-porous-coupling.md)

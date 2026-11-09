@@ -41,7 +41,7 @@ struct DS {
 """
 
 @lru_cache(None)
-def general_build(precision,dimension):
+def general_build(precision,dimension,*,pair_loads=False):
     if precision not in ('float64','float32_compensated'):raise ValueError('Native analytic precision must be float64 or float32_compensated')
     if dimension not in (2,3):raise ValueError('Native analytic dimension must be 2 or 3')
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
@@ -132,6 +132,10 @@ def general_build(precision,dimension):
         # Preserve every operation and series term; only CUDA call placement changes.
         common=common.replace('B_GENERAL_HD B_GENERAL_INLINE static DS log(', 'B_GENERAL_HD B_GENERAL_NOINLINE static DS log(').replace('B_GENERAL_HD B_GENERAL_INLINE static DS atan2(', 'B_GENERAL_HD B_GENERAL_NOINLINE static DS atan2(')
         common='#ifdef __CUDACC__\n#define B_GENERAL_NOINLINE __noinline__\n#else\n#define B_GENERAL_NOINLINE inline\n#endif\n'+common
+    if pair_loads:
+        # Separate extension identity: the qualified primal/query transpose
+        # generated sources remain unchanged when this opt-in flag is absent.
+        common=common.replace('*address(volumes,qi)','Base(1)').replace('*address(loads,qi,c)','*address(loads,row,c)')
     identity=hashlib.sha256((common+str(cuda)+repr((flags,cuda_flags))+('scalar64-abi-v2' if precision=='float64' else 'isolated-abi-v1')+('field-components-v1-min'+str(_PARALLEL_COLUMNS_MIN) if parallel else '')).encode()).hexdigest()[:16]
     name='warpsph_boundaries_general_'+identity
     from torch.utils.cpp_extension import load,get_default_build_root
@@ -224,6 +228,7 @@ void general_cuda_field(at::TensorList t,at::IntArrayRef dims,bool integrate){co
     common=common.replace('boundary_general',unique)
     wrapper=wrapper.replace('boundary_general',unique).replace('general_cuda',name+'_cuda').replace('void launch(', 'static void launch(').replace('template<class T,int Rank> ', 'template<class T,int Rank> static ')
     gpu=gpu.replace('boundary_general',unique).replace('general_cuda',name+'_cuda').replace('template<class T,int Rank> ', 'template<class T,int Rank> static ')
+    if pair_loads:wrapper=wrapper.replace('g[2].size(0)==N&&g[2].size(1)==C','g[2].size(0)==P&&g[2].size(1)==C')
     with _lock:
         for path,text in ((root/'general_generated.h',common),(root/'general.cpp',wrapper),(root/'general.cu',gpu)):
             if not path.exists() or path.read_text()!=text:path.write_text(text)

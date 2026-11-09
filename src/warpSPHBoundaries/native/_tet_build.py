@@ -9,7 +9,7 @@ from ._compiler import host_flags
 _lock=Lock()
 
 @lru_cache(None)
-def tet_build(precision):
+def tet_build(precision,*,pair_loads=False):
     if precision not in ('float32','float64'):raise ValueError('tet quadrature supports ordinary fp32/fp64 only')
     base='float' if precision=='float32' else 'double';fma='::fmaf' if precision=='float32' else '::fma'
     common=(Path(__file__).parent/'csrc'/'general_support.h').read_text()+'\nnamespace boundary_general {using Base='+base+';using Vec=Vector3<Base>;\n'
@@ -64,6 +64,10 @@ struct FieldArgs{Args base;Array<int32_t,2> terms;Array<Base,1> factors;Array<Ba
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
+    if pair_loads:
+        # Separate extension identity: the qualified primal/query transpose
+        # generated sources remain unchanged when this opt-in flag is absent.
+        common=common.replace('*address(volumes,qi)','Base(1)').replace('*address(loads,qi,c)','*address(loads,row,c)')
     identity=hashlib.sha256((common+str(cuda)+repr((flags,gpu_flags))+('cpu-split-prepare-v1' if not cuda else '')).encode()).hexdigest()[:16];name='warpsph_boundaries_tet_'+identity;ns='boundary_tet_'+identity;common=common.replace('boundary_general',ns)
     from torch.utils.cpp_extension import load,get_default_build_root
     root=Path(os.environ.get('TORCH_EXTENSIONS_DIR',get_default_build_root()))/'tet_sources'/identity;root.mkdir(parents=True,exist_ok=True)
@@ -135,6 +139,7 @@ void NAME_cuda(at::TensorList t,int mode,bool integrate){const c10::cuda::CUDAGu
 '''
     gpu+='\n__global__ void transpose_kernel(NS::TransposeArgs op,int64_t count){int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count)op.run(i);}\nvoid NAME_cuda_transpose(at::TensorList t,at::IntArrayRef dims,at::TensorList g){const c10::cuda::CUDAGuard guard(t[0].device());auto count=g[4].numel();if(count)transpose_kernel<<<(count+127)/128,128,0,at::cuda::getCurrentCUDAStream(t[0].get_device())>>>(transpose_arguments(t,dims,g),count);C10_CUDA_KERNEL_LAUNCH_CHECK();}\n'
     def finish(text):return text.replace('NS',ns).replace('NAME',name).replace('DTYPE','at::kFloat' if precision=='float32' else 'at::kDouble').replace('INTEGER_PLAN',plan_int)
+    if pair_loads:wrapper=wrapper.replace('g[2].size(0)==N&&g[2].size(1)==C','g[2].size(0)==P&&g[2].size(1)==C')
     with _lock:
         for path,text in ((root/'tet_generated.h',common),(root/'tet.cpp',finish(wrapper)),(root/'tet.cu',finish(gpu))):
             if not path.exists() or path.read_text()!=text:path.write_text(text)
