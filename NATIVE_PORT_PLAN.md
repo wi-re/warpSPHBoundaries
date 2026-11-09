@@ -17,7 +17,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B2 broader standalone operators | Partial: solid batches/stages and general analytic DAG batches/device search qualified CPU/CUDA; field/material forward actions and reduced radial/round/disk-quadrature and weighted-disk and sphere/planar-shell and periodic disk-array and analytic plane/band, conditioned polygon/field/material and rectangle and host/device-prepared tetrahedral quadrature/field primals qualified; compact polygon stages, public persistent search and all pruned solid bundles qualified; raw-FP32 accuracy gaps remain | Port accepted FluxBridge/solid/polygon/radial/material/search contracts in dependency order, reusing their own fixtures and transposes where applicable. |
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
-| P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field coefficient VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
+| P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field and original Bernstein/Lagrange control VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
 | B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
@@ -1531,3 +1531,75 @@ activate omitted higher-degree moments. Existing defaults must be preserved.
 Legacy full-channel tables remain deferred/non-blocking. Broader geometry,
 frontend integration, meshless/solve adjoints and wrappers remain separate.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-coefficient-20261109-r1`.
+
+## Qualified original material control VJPs — 9 November 2026
+
+`ResistanceMaterial.prepare_control_vjp` (also inherited by affine materials)
+prepares an explicit structural R+2U polynomial space. Its returned batch adds
+`control_vjp_device` with the supplied velocity/mass and force/reaction/power /
+optional affine gradient/forcing loads of the coefficient VJP. Results named
+`resistance` and `skeleton` are reusable FP64 cotangents to original Bernstein
+resistance matrices and Lagrange skeleton controls. Resistance cotangents are
+symmetric, acting on symmetric physical resistance variations. The nominal
+material/test basis and geometry/support/CSR remain fixed. This is an explicit
+first-order local VJP; automatic/higher-order/meshless/solve AD is not implied.
+Changing nominal controls requires a new prepared control batch and graph.
+Ordinary in-place packed-coefficient changes reject through a semantic version
+guard; graph replay still requires fixed nominal storage as documented.
+
+The explicit space is necessary even at zero skeleton velocity: the static
+primal may need only degree-one ND, while a skeleton variation activates
+degree-two NDu. Native `FieldEvaluator(polynomial_degree=...)` optionally declares
+that trial space, validating actual degree<=declared degree<=9. Default field and
+material preparation is unchanged. Zero/constant controls never prune derivative
+moments in the opt-in control cache. A separate native family reverses local
+polynomial products (D,Du,ND,NDu,energy and affine position products), then maps
+canonical coefficients through fixed Bernstein/Lagrange basis transforms. It
+uses deterministic independent element loops, no floating atomics or dense
+control-to-packed-field Jacobian. Canonical host controls/bases and their output
+cotangents remain FP64; the qualified primal and moment transpose keep their
+selected precision. No hidden primal precision or default change is introduced.
+
+Warm control backward reuses the prepared moments without search/integration
+reruns. Canonical metadata, temporary polynomial pullbacks and returned buffers
+are included in the existing1-GiB budget; outputs and optional buffers are reused.
+Shape/device/dtype/stride, first-order, alias and nominal-version guards apply.
+Warm before capture; ordinary caller stream ordering and record_stream apply.
+There is no device parameter-update/packing or automatic control AD API in this
+increment; the nominal constructor snapshot is fixed.
+
+Fresh initial56-case control suite passed48CPU/8CUDA-only skips. The expanded
+field/material coefficient/primal/automatic-backward regression passes **146 CPU
+/30 skips** and **176 CUDA**. After adding the nominal-version guard, the final
+focused59cases pass **51 CPU /8 skips** and **59 CUDA**. These overlap. Independent
+CPU tensor AD of polynomial products/basis maps, original constructor forward
+finite differences, P1/P3 including degree-nine products, zero and nonzero
+skeleton fields and all10existing field routes pass at unchanged budgets. An
+independent full-support C2 FEM mass identity derives the degree-two term from
+exact rational radial moments in2D/3D; it specifically checks the zero-control
+case that static pruning cannot represent. Periodic/empty/resource/alias/hot
+storage, no-backward-primal-launch, first-order and nominal-cache guards pass.
+Eight actual mutable-input/load analytic CUDA graphs match eager derivatives.
+Source Warp-launch rejection and separate cold Warp/Core import rejection pass.
+
+All88other tracked native sources, including every existing C++/CUDA file and
+generator, are byte-identical to d7a7640. Existing methods have identical ASTs
+after removing only the additive explicit polynomial-degree branch/new keyword.
+No old material/field body was refactored. Existing static numerical settings,
+precision/FMA policies, tolerances and retained performance formulations remain.
+No new control-performance claim is made.
+
+Installed CPU/CUDA each pass20route/model groups from isolated wheels with normal
+resolver/pip-check and actual absence of Warp/Core packages/metadata. All use
+zero nominal skeleton controls, verify the full structural space, finite FP64
+symmetric cotangents, resistance homogeneous work and nonzero skeleton pulls.
+Every installed CUDA group captures/replays native primal plus control backward
+with changed velocity/mass/loads/affine gradients and matches eager derivatives
+exactly. Stale tetrahedral zero-load NaNs and nominal-field version rejection
+pass. Kernel-launch freedom, runtime-import freedom and actual no-Warp
+installation are distinct gates. Shared ACSPH lock serializes all CUDA jobs;
+historical paused PID979363 remains untouched. Legacy full-channel tables stay
+deferred/non-blocking; broader geometry/frontend/meshless/solve AD and wrappers
+remain separate. Continue remaining measured modern primal gaps and relevant
+local backwards on this retained foundation.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-material-controls-20261109-r1`.

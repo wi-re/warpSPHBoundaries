@@ -16,6 +16,10 @@ class MaterialVJP(NamedTuple):
     velocity_gradient:torch.Tensor | None
 
 class ResistanceMaterial(MaterialData):
+    def prepare_control_vjp(self,queries,supports,**options):
+        """Opt-in structural polynomial cache for original material-control VJPs."""
+        from ._material_controls import prepare_control_vjp
+        return prepare_control_vjp(self,queries,supports,**options)
     def prepare(self,queries,supports,**options):
         compile_options={k:options.pop(k) for k in list(options) if k in _OPTIONS}
         ev=FieldEvaluator(self.field,**compile_options)

@@ -44,6 +44,8 @@ Native per-pair field coefficient transposes are CPU/CUDA and installed-no-Warp 
 
 Native packed material-field coefficient VJPs are now CPU/CUDA and installed-no-Warp qualified on the retained primal cache, including force/reaction/power/affine loads. Original material-control constructor derivatives require an explicit structural polynomial space and remain separate; preserve static defaults. See NATIVE_PORT_PLAN.md.
 
+Original Bernstein resistance / Lagrange skeleton control VJPs are now CPU/CUDA and installed-no-Warp qualified through opt-in prepare_control_vjp. The structural R+2U space retains zero-control derivative moments; ordinary static defaults remain unchanged. Nominal parameters are fixed per prepared cache. See NATIVE_PORT_PLAN.md.
+
 ## Project status
 
 The [Flux boundary Warp operators and porous material coupling plan](docs/plan-porous-coupling.md)

@@ -4,10 +4,15 @@ import torch
 from ..fluxbridge.field_plan import PolynomialField,FieldPlan
 from ..fluxbridge.geometry import queries_and_supports
 from .general import Evaluator,Batch
+from copy import copy
 
 class FieldEvaluator:
-    def __init__(self,field,*,derivative=(),kernel='w2',precision='float64',device='cpu',compact=True,method='analytic',nodes=16,preparation='host',search='host'):
-        self.field=field;self.host_plan=FieldPlan(field,derivative);self.alphas=self.host_plan.alphas;self.components=self.host_plan.components
+    def __init__(self,field,*,derivative=(),kernel='w2',precision='float64',device='cpu',compact=True,method='analytic',nodes=16,preparation='host',search='host',polynomial_degree=None):
+        plan_field=field
+        if polynomial_degree is not None:
+            if isinstance(polynomial_degree,bool) or not isinstance(polynomial_degree,(int,np.integer)) or not field.degree<=polynomial_degree<=9:raise ValueError('polynomial_degree must be an integer between the field degree and nine')
+            plan_field=copy(field);plan_field.degree=int(polynomial_degree)
+        self.field=field;self.host_plan=FieldPlan(plan_field,derivative);self.alphas=self.host_plan.alphas;self.components=self.host_plan.components
         self.evaluator=Evaluator(field.geometry,self.host_plan.requests,kernel=kernel,precision=precision,device=device,compact=compact,method=method,nodes=nodes,preparation=preparation,search=search)
         ev=self.evaluator;tensor=lambda a,dtype=None:torch.tensor(np.asarray(a).copy(),device=ev.device,dtype=ev.dtype if dtype is None else dtype)
         self.terms=tensor(self.host_plan.terms,torch.int32);self.factors=tensor(self.host_plan.factors)

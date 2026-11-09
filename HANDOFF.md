@@ -1,5 +1,9 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+## Current native original-control continuation — 9 November 2026
+
+Original Bernstein resistance / Lagrange skeleton control VJPs are qualified through an opt-in structural R+2U cache:146CPU/30skip and176CUDA affected regression, finalfocused51CPU/8skip and59CUDA, installed20groups perdevice. Default static plans and all previous native arithmetic/generators stay unchanged. Nominal material parameters are fixed; changing them requires a new control batch/graph. Continue remaining measured modern primal gaps and local backwards. Legacy tables remain non-blocking; broader geometry/frontend/meshless/solve AD and wrappers remain separate. See the latest NATIVE_PORT_PLAN.md entry and boundaries-native-material-controls-20261109-r1.
+
 ## Current native material coefficient continuation — 9 November 2026
 
 Packed material-field coefficient VJPs are qualified:113CPU/28skip,141CUDA and20installed groups perdevice. Warm coefficient backward reuses fixed primal moments without integration reruns. Continue original resistance/skeleton control derivatives using an explicit structural polynomial space; zero/constant static plans can omit derivative moments. Preserve default static plans. Legacy full-channel tables remain non-blocking; frontend/geometry/meshless/solve AD and wrappers remain separate. See the latest NATIVE_PORT_PLAN.md entry and boundaries-native-material-coefficient-20261109-r1.

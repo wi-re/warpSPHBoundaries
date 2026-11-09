@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -228,6 +228,37 @@ def material_coefficient_suite():
                 if affine:gb.zero_();bb.zero_()
                 assert torch.isnan(run()).all()
             cases.append(f'material_coefficient/{method}/{d}/{precision}/{preparation}/{affine}')
+
+def material_controls_suite():
+    routes=[('analytic',d,p,'host') for d in (2,3) for p in ('float64','float32_compensated')]+[('conditioned_boundary',2,p,'host') for p in ('float64','float32')]+[('tet_quadrature',3,p,prep) for p in ('float64','float32') for prep in ('host','device')]
+    for method,d,precision,preparation in routes:
+        for affine in (False,True):
+            simplex=np.vstack((np.zeros(d),2*np.eye(d)));geometry=Geometry([simplex,simplex+.1],d);factory=AffineResistanceMaterial if affine else ResistanceMaterial
+            R=np.broadcast_to(np.eye(d)+.2,(2,1,d,d)).copy();U=np.zeros((2,d+1,d));model=factory(geometry,R,U);options=dict(device=dev,method=method,preparation=preparation,precision=precision);b=model.prepare_control_vjp([[.2]*d,[.3]*d],[.7,.9],**options);assert len(b.batch.owner.alphas)==(6 if d==2 else 10)
+            dtype=b.force.dtype;tol=1e-5 if dtype==torch.float32 else 1e-10;u=torch.full_like(b.force,.7);mass=torch.full_like(b.power,.4);L=torch.full_like(b.gradient_load,.2) if affine else None
+            fb=torch.full_like(u,.2);rb=torch.arange(b.reaction.numel(),device=dev,dtype=dtype).reshape_as(b.reaction)/7;pb=torch.full_like(mass,.3);gb=torch.full_like(L,.3) if affine else None;bb=torch.full_like(u,.1) if affine else None
+            run=lambda:b.control_vjp_device(u,mass,fb,rb,pb,L,gradient_bar=gb,forcing_bar=bb)
+            out=run();assert all(v.dtype==torch.float64 and v.isfinite().all() for v in out);assert out.skeleton.any();torch.testing.assert_close(out.resistance,out.resistance.transpose(-1,-2),atol=0,rtol=0)
+            result=b.apply_device(u,mass,L) if affine else b.apply_device(u,mass)
+            if affine:f,g,r,power=result;objective=(f*fb).sum()+(g*gb).sum()+(r*rb).sum()+(power*pb).sum()+(b.rhs*bb).sum()
+            else:f,r,power=result;objective=(f*fb).sum()+(r*rb).sum()+(power*pb).sum()
+            dot=float((out.resistance*torch.tensor(R,device=dev)).sum());assert abs(dot-float(objective))<tol*(1+abs(float(objective)))
+            if dev.startswith('cuda'):
+                graph=torch.cuda.CUDAGraph();torch.cuda.synchronize()
+                with torch.cuda.graph(graph):b.apply_device(u,mass,L) if affine else b.apply_device(u,mass);run()
+                u.add_(.2);mass.mul_(.7);fb.mul_(2);rb.add_(.1);pb.mul_(.3)
+                if affine:L.mul_(.4);gb.add_(.1);bb.mul_(2)
+                graph.replay();saved=[v.clone() for v in out];expected=run()
+                for actual,target in zip(saved,expected):torch.testing.assert_close(actual,target,atol=0,rtol=0)
+            if method=='tet_quadrature':
+                b.batch.h.mul_(2);fb.zero_();rb.zero_();pb.zero_()
+                if affine:gb.zero_();bb.zero_()
+                assert all(v.isnan().all() for v in run())
+            b.batch.owner.coefficients.add_(.1)
+            try:run()
+            except RuntimeError as error:assert 'fixed nominal' in str(error)
+            else:raise AssertionError('Changed nominal material accepted')
+            cases.append(f'material_controls/{method}/{d}/{precision}/{preparation}/{affine}')
 
 def baseline_suite():
     for precision in ('float64','float32'):
@@ -458,6 +489,7 @@ def general_suite():
                 b.work.fill_(123.);fb.work.fill_(123.);u.fill_(2.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected);np.testing.assert_array_equal(fb.numpy(),field);torch.testing.assert_close(material.force,2*force,atol=tol,rtol=tol);torch.testing.assert_close(material.power,4*power,atol=tol,rtol=tol)
             cases.append(f'general_primitive_cubic_field_affine/{dimension}/{precision}')
 
+if args.suite in ('all','material_controls'):material_controls_suite()
 if args.suite in ('all','material_coefficient'):material_coefficient_suite()
 if args.suite in ('all','pair_transpose'):pair_transpose_suite()
 if args.suite in ('all','general'):general_suite()
