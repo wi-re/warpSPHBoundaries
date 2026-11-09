@@ -46,9 +46,17 @@ class BoundaryProvider(Protocol):
 
 
 class AnalyticBoundary:
-    """the analytic bodies of a `Scene` as a boundary provider: exact edge-reduction integrals from one fused kernel family per position set."""
+    """Analytic bodies as a provider, with one fused family per position set.
 
-    def __init__(self, scene: Scene):
+    box_mode='table' preserves the legacy default. Explicit 'polygon' evaluates
+    rectangles through their exact boundary edges and requires fixed adjacency.
+    Warm geometry/index caches before CUDA capture. Bodies and poses are shared;
+    the chosen mode changes only the adjacency's representation list.
+    """
+
+    def __init__(self, scene: Scene, *, box_mode="table"):
+        if box_mode not in ("table", "polygon"):raise ValueError("box_mode must be table or polygon")
+        self.box_mode = box_mode
         self.scene = scene
         self._layouts = {}                                    # (kernel, laplacian, fixedAdjacency) -> (groups, {role: group index})
 
@@ -65,7 +73,7 @@ class AnalyticBoundary:
 
     def supported(self, fixedAdjacency=True):
         """True when the fused, graph-capturable path serves every body (surface / box loops; disks and sampled distances as their polygon when the fixed-capacity adjacency builds it)."""
-        return FusedWall.supported(self.scene, fixedAdjacency)
+        return (self.box_mode != "polygon" or bool(fixedAdjacency)) and FusedWall.supported(self.scene, fixedAdjacency)
 
     def properties(self, kernel, operation=WarpOperation.Density):
         return OperationProperties(kernel=kernel, operation=operation, gradientMode=GradientScheme.Naive, operationMode=OperationDirection.BoundaryToFluid)
@@ -90,6 +98,8 @@ class AnalyticBoundary:
         """the fused wall evaluation at the positions of `ps`: adjacency (one launch per body and representation when `fixedAdjacency`, else `Scene.adjacency`, the oracle), one stage-1 launch family for the kernels
         of the layout, and every static output of this position set in `.out` (lam, G, Cov, cover, lap, tens; raw: the scheme applies its factors).  `support`: host float >= every support of `ps`.
         `lean`: only the scheme kernel's group (lam, G, Cov in `.out`; m1 / a1g1 on request): for schemes without the delta+ detector, tensile shifting and wall Laplacian (DFSPH)."""
+        if self.box_mode == "polygon" and not fixedAdjacency:
+            raise NotImplementedError("polygon box mode requires fixed adjacency")
         if lean:
             key = ("lean", kernel, bool(fixedAdjacency))
             if key not in self._layouts:
@@ -98,7 +108,7 @@ class AnalyticBoundary:
         else:
             groups, idx = self.layout(kernel, laplacian, fixedAdjacency)
         props = self.properties(kernel)
-        adj = fixed_adjacency(self.scene, ps, props, support) if fixedAdjacency else self.scene.adjacency(ps, props)
+        adj = fixed_adjacency(self.scene, ps, props, support, box_mode=self.box_mode) if fixedAdjacency else self.scene.adjacency(ps, props)
         fw = FusedWall(self.scene, adj, groups)
         outs = [WallOutput("lam", 0, "lam"), WallOutput("G", 0, "g0"), WallOutput("Cov", 0, "cov")]
         if not lean:

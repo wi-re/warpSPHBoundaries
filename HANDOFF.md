@@ -1,8 +1,10 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
-## Current continuation: actual analytic provider — 9 November 2026
+## Current continuation: qualified provider; runtime expansion next — 9 November 2026
 
-Protected-CPU inlining was numerically preserved but only marginal/inconsistent in matched timings, so it was not retained. Production remains5ffcfeb. Next inspect native analytic scene/provider dispatch and repair the actual whole-run frontend dependency; prioritize direct polygon/solid routes and keep legacy full-channel tables non-blocking. Standalone primal/performance/local-adjoint gates remain qualified; native Scene/Core import freedom and whole-stack installation are separate unfinished gates. See the latest NATIVE_PORT_PLAN.md entry and boundaries-native-solid-inline-20261109-r1 evidence.
+Explicit polygon-box provider now passes CPU/CUDA32/64 components and all5complete analytic schemes through3steps/final H5, with unconditional Warp-launch and legacy-table rejection. Real C2/C4 CUDA pose/query replay and guarded warm-cache body/layout checkpoint restoration are qualified. Default table policy/guards, Body.reps and poses are preserved. Evidence: boundaries-native-provider-polygon-20261109-r1. Legacy Scene imports remain Warp-bearing; do not claim provider import/installed freedom.
+
+Separate frontend native-only Monaghan CPU/CUDA32/64 completes3steps/final output with every Warp import rejected and bitwise state/energy parity against native computation on Warp host types. Core0f3406c pure helpers/host constants/public Verlet entry repairs are committed; preexisting pinv edits untouched. N2 expands other supported native-only scheme/grid/graph/Scene owners next, then N3 installation. No new performance conclusion from tiny instrumented runs. All ACSPH/dynGPUSPH wrappers and meshless/solve AD stay deferred. Legacy full tables remain non-blocking.
 
 ## Current native CPU solid performance continuation — 9 November 2026
 

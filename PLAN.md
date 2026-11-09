@@ -2,6 +2,14 @@
 
 ## Native C++/CUDA continuation — 8 November 2026
 
+Current integration (9 November): explicit polygon-box analytic provider is
+qualified in CPU/CUDA32/64 complete five-scheme launch gates, replay and guarded
+pose/layout restart. Frontend periodic Monaghan native-only CPU/CUDA32/64 is
+separately qualified; legacy Scene import freedom and installed whole-stack
+execution remain pending.
+See the B4 phase in NATIVE_PORT_PLAN.md and the current HANDOFF.md.
+
+
 User-authorized isolated branch: `codex/native-cpp-cuda`, based on checkpoint
 `25f4207` (the pre-existing standalone simulation/round work). The independent
 native port and validation sequence is [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).

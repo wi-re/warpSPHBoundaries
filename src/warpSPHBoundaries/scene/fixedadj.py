@@ -14,7 +14,7 @@ import torch
 import warp as wp
 
 from .boundaryOps import queryAllowed
-from .scene import BodyAdjacency, DiskArrayRep, SceneAdjacency, SurfaceRep
+from .scene import BodyAdjacency, BoxRep, DiskArrayRep, SceneAdjacency, SurfaceRep
 from ..edge.predicates import cross2_f64
 
 F64 = torch.float64
@@ -269,8 +269,9 @@ def fixed_disk_topology(rep, lpos, lsup, valid, supportMax):
     return FixedDiskTopology(e, _slot_rows(N, K, lpos.device), K)
 
 
-def fixed_adjacency(scene, queryParticles, operationProperties, supportMax):
+def fixed_adjacency(scene, queryParticles, operationProperties, supportMax, *, box_mode="table"):
     """the `SceneAdjacency` of every query against every body with fixed shapes (see the module docstring); `supportMax` host float >= every query support."""
+    if box_mode not in ("table", "polygon"):raise ValueError("box_mode must be table or polygon")
     dev = scene.device
     pos, sup = queryParticles.positions.to(dev, F64), queryParticles.supports.to(dev, F64)
     if pos.shape[1] != 2:
@@ -286,6 +287,10 @@ def fixed_adjacency(scene, queryParticles, operationProperties, supportMax):
         d = (lo - lpos).clamp(min=0) + (lpos - hi).clamp(min=0)
         valid = allowed if body.unbounded() else (d.norm(dim=1) < sup) & allowed
         replist = body.fusedReps(supportMax, dev) or body.reps                  # implicit / SDF bodies as their exact polygon
+        if box_mode == "polygon":
+            # Preserve bodies/poses and representation order. Only this
+            # adjacency carries exact rectangle edges instead of lookup rows.
+            replist = [rep.surface() if isinstance(rep, BoxRep) else rep for rep in replist]
         reps = [fixed_topology(rep, lpos, sup, valid, supportMax) if isinstance(rep, SurfaceRep) else (fixed_disk_topology(rep, lpos, sup, valid, supportMax) if isinstance(rep, DiskArrayRep) else None) for rep in replist]
         bodies.append(BodyAdjacency(body, cand, lpos, sup, reps, valid, replist))
     adj = SceneAdjacency(N, bodies, {"candidates": None}, queryParticles)

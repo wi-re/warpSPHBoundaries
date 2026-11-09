@@ -18,7 +18,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation and CPU pointer scheduling retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field and original Bernstein/Lagrange control VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
-| B4 frontend integration | Next: audit actual analytic-provider dispatch after qualified standalone primal/local-backward foundations | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
+| B4 frontend integration | Explicit polygon-box provider qualified CPU/CUDA32/64 through five complete schemes, replay and pose/layout restart; legacy Scene import freedom pending | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
 box/disk table compatibility is not on the critical path. Preserve its explicit
@@ -33,7 +33,9 @@ continue remaining relevant local backwards. Full Scene/Core import freedom and
 frontend integration remain separate, unqualified integration scopes.
 
 Launch freedom, import freedom and installation without Warp are separate gates.
-The native API remains opt-in and does not yet select production scene dispatch.
+The native API remains opt-in. Explicit polygon-box mode now selects qualified
+native provider calculation in the paired frontend; legacy Scene imports still
+depend on Warp.
 Explicit local solid VJPs, density query/support autograd and supplied-input
 material autograd are available; broader automatic/geometry/control adjoints
 remain separate. Default/registered Warp paths remain unchanged. Native plan
@@ -1681,3 +1683,53 @@ Audit its current native dispatch first; prioritize direct polygon/solid routes
 for boxes and surfaces. Legacy full-channel tables remain deferred/non-blocking.
 Broader geometry, meshless/solve AD and ACSPH/dynGPUSPH wrappers stay separate.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-solid-inline-20261109-r1`.
+
+## B4 actual analytic provider and runtime audit — 9 November 2026 (in progress)
+
+An actual complete FP32 IISPH native-provider run first stopped at the legacy
+FP64-only box-table factory. Explicit AnalyticBoundary(box_mode='polygon') now
+uses the existing exact rectangle surface in fixed adjacency, without changing
+Body.reps, table defaults, settings or tolerances. Frontend selects it only when
+both frontend and boundary native settings are explicit. Same-surface components
+and all5analytic schemes pass in CPU32/64, through accepted steps and final H5,
+with Warp launches and table construction rejected. CUDA32 components14pass;
+fresh complete frontend/core CUDA compilation remains in progress under the shared
+lock. Final GPU32/64 whole-run and graph/restart evidence/archive remain pending.
+
+A distinct frontend N2 increment now qualifies bootstrap/configuration/runner
+imports with every Warp import rejected, and native EOS resource ownership in
+CPU32/64. The actual Gresho native-only run next stops at frontend wp_omega.py.
+This does not qualify legacy boundary Scene import freedom or whole-stack
+installation. Paired core descriptor repair9d5d051 leaves its preexisting pinv
+patch untouched. ACSPH/dynGPUSPH wrappers, meshless/solve AD and legacy tables
+remain outside the active work. Frontend phase/index/handoff records this scope.
+
+## Qualified B4 polygon-box provider — 9 November 2026
+
+Actual FP32 complete-run audit first stopped at the legacy FP64-only box-table
+factory. AnalyticBoundary(box_mode='polygon') now converts only BoxRep entries
+in fixed adjacency to their existing exact rectangle surfaces. Body.reps, pose
+binding, default table selection/guards, numerical settings and tolerances remain
+unchanged. Frontend chooses this mode only with explicit frontend and boundary
+native selection. Non-fixed adjacency remains explicitly unsupported for this mode.
+
+Both CPU precisions pass same-surface and default/empty/copy checks; CUDA32/64
+components14pass each, including real query/body-pose graph replay for C2/C4.
+All5analytic schemes (deltaSPH, IISPH and three DFSPH orderings) complete3steps
+through final H5 in CPU/CUDA32/64 while all Warp launches and legacy box-table
+construction are rejected. Warm-cache pose/layout checkpoint checks also cover
+inside/outside boxes and both provider policies, with native launches guarded.
+
+This is kernel-launch freedom for the used provider. Legacy Scene/Core import
+freedom and installed frontend execution without Warp remain distinct unfinished
+integration scopes. The paired frontend separately qualifies periodic Monaghan
+native-only CPU/CUDA32/64 with import rejection and bitwise runtime parity; this
+is not a no-Warp provider claim. Existing local AD, numerical/performance gates
+and legacy-table priority are preserved. No timing speedup is inferred from the
+tiny instrumented runs or the fresh CUDA compile.
+
+Evidence: /home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-provider-polygon-20261109-r1.
+The increment uses one fresh dtype-polymorphic frontend/core CUDA cache; precision-specific
+boundary families keep their separate generated identities. Failures/controls and
+source pins are retained. Continue N2 owner/Scene import separation, then installed
+whole-stack N3 qualification. ACSPH/dynGPUSPH wrappers and meshless/solve AD remain deferred.
