@@ -18,7 +18,7 @@ ports on the retained native formulation. Solver/ACSPH wrappers remain deferred.
 | B3 runtime and installation | Standalone native API imports/install qualified CPU/CUDA; legacy Scene/Core pending | Native imports and execution without Warp imports; independently install a native build without Warp. Preserve an explicitly selected Warp reference. |
 | P1 primal performance | Solid CUDA formulation and CPU pointer scheduling retained; Scalar caches, dimension-specific power reuse and paired3D CUDA outlining retained with matched CPU/CUDA matrix; conditioned/tetrahedral baseline matrix qualified; CPU tetrahedral split-phase repair and complete modern material/affine consumer baseline and protected wide-field CUDA scheduling qualified; remaining gaps explicit | Matched native versus Warp 2D/3D benchmark targets and stage scopes; preserve accepted accuracy and precision. Coordinate exclusive GPU windows with ACSPH. |
 | P2 adjoints/backward | Local solid VJPs, query and per-pair polynomial-field coefficient transposes, packed material-field and original Bernstein/Lagrange control VJPs and supplied-input resistance/affine material VJPs and their opt-in first-order Torch reverse AD plus solid/polygon density query/support autograd qualified CPU/CUDA; other adjoints pending | Local operator VJP/JVP/transpose and geometry/support/field derivatives against existing reference/independent paths; solve-level and meshless AD remain later. |
-| B4 frontend integration | Later | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
+| B4 frontend integration | Next: audit actual analytic-provider dispatch after qualified standalone primal/local-backward foundations | Remove analytic-provider kernel escapes only after standalone qualification; qualify accepted steps/rebuild/graphs/restart in the frontend. |
 
 Current priority (user clarification, 8 November 2026): legacy full-channel
 box/disk table compatibility is not on the critical path. Preserve its explicit
@@ -1657,3 +1657,27 @@ Legacy full-channel tables remain deferred/non-blocking. Continue remaining
 modern CPU primal gaps on this native foundation; broader geometry/frontend,
 meshless/solve AD and wrappers remain separate.
 Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-solid-pointer-20261109-r2`.
+
+## CPU solid inlining experiment not retained — 9 November 2026
+
+An isolated protected-FP32 CPU candidate forced the existing element/pair/indexed
+functions into the pair loop, without changing arithmetic/compiler/FMA settings.
+Four profiles passed220old/new tensor byte comparisons without Warp/Core imports,
+including one/two CPU threads, normal/disjoint/overflow states and local VJPs.
+Eight matched baseline/candidate timing cases used the same4096query/12-cell
+C2/C4 targets, original tolerances, seven alternating sustained samples and
+strict per-case quiet-lock/live-peer/paused-journal guards. No own heavy jobs
+overlapped accepted timings. Native full-update ratios were only1.007–1.029x;
+Warp-normalized changes were0.998–1.038x. This does not establish a material,
+consistent improvement across both dimensions. The candidate is not retained;
+production stays on the qualified pointer formulation5ffcfeb. No installation
+or new CUDA execution claim is made for this rejected experiment. Existing CPU
+protected/3D gaps remain explicit. No numerical/default change was made.
+
+With modern standalone primals, retained CPU/CUDA formulations and the relevant
+local/supplied-input/packed-field/original-control VJPs qualified, next reconnect
+the actual analytic scene provider to the complete frontend native-run gates.
+Audit its current native dispatch first; prioritize direct polygon/solid routes
+for boxes and surfaces. Legacy full-channel tables remain deferred/non-blocking.
+Broader geometry, meshless/solve AD and ACSPH/dynGPUSPH wrappers stay separate.
+Evidence: `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-solid-inline-20261109-r1`.

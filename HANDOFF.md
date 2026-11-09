@@ -1,5 +1,9 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+## Current continuation: actual analytic provider — 9 November 2026
+
+Protected-CPU inlining was numerically preserved but only marginal/inconsistent in matched timings, so it was not retained. Production remains5ffcfeb. Next inspect native analytic scene/provider dispatch and repair the actual whole-run frontend dependency; prioritize direct polygon/solid routes and keep legacy full-channel tables non-blocking. Standalone primal/performance/local-adjoint gates remain qualified; native Scene/Core import freedom and whole-stack installation are separate unfinished gates. See the latest NATIVE_PORT_PLAN.md entry and boundaries-native-solid-inline-20261109-r1 evidence.
+
 ## Current native CPU solid performance continuation — 9 November 2026
 
 CPU solid pointer scheduling is retained in CPU and CUDA-enabled builds:102CPU/12skip,114CUDA; isolated installedCPU12groups andCUDA24groups (12GPU+12CPU). Matched16baseline/candidate CPU timings show2D FP64 previous/new1.43–1.49x andWarp/new1.39x. Other gains are small/noisy; protectedFP32 CPU remains12–14%slowerWarp and3D FP645–7%slower. Every element header/CUDA source is unchanged, all CPU generated files match the measured candidate, and660old/new tensor byte comparisons pass. Continue remaining CPU gaps; preserve numerical/default settings. Legacy tables remain non-blocking; geometry/frontend/meshless/solve AD and wrappers remain separate. See NATIVE_PORT_PLAN.md and boundaries-native-solid-pointer-20261109-r2.

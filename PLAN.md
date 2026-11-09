@@ -48,6 +48,8 @@ Original Bernstein resistance / Lagrange skeleton control VJPs are now CPU/CUDA 
 
 CPU solid argument pointers are now hoisted once per pair traversal in both build modes. Matched2D FP64 full update improves1.43–1.49x over prior native and is1.39x faster than Warp; protectedFP32 and3D CPU gaps remain explicit. Fresh CPU/CUDA numerical/import/installed gates pass. See NATIVE_PORT_PLAN.md.
 
+The isolated protected-CPU inlining experiment showed only marginal/inconsistent changes and was not retained;5ffcfeb remains the primal implementation. Next audit and repair actual analytic-provider dispatch into complete native frontend runs, preferring direct polygon/solid geometry over deferred legacy full-channel tables. See NATIVE_PORT_PLAN.md.
+
 ## Project status
 
 The [Flux boundary Warp operators and porous material coupling plan](docs/plan-porous-coupling.md)
