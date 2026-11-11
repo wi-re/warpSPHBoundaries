@@ -14,6 +14,11 @@ use hydrostatic balance/residual motion and moving-body physical metrics as
 primary precision controls. The [matched controlled-wall study](../warpSPH/docs/native_controlled_wall_metrics_2026_11_11.md)
 retains close prior/current FP32 and FP64 agreement with half-dt controls;
 sensitive dam-break particlewise separation stays a stress-test diagnostic.
+The [paired FP32 pressure closure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md)
+now retains the hydrostatic clamp, first-order products/replay/restart and controlled
+physical metrics. Its remaining A/G entry casts expose the mixed aggregate output
+interface; qualify further dtype changes operator by operator rather than removing
+all promotions at once. Geometry/contact and legacy table restrictions remain.
 
 ## Current capability
 
