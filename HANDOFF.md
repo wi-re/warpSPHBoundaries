@@ -58,8 +58,12 @@ Identity caches now retain keyed inputs, preventing reused tensor IDs from
 causing false hits; failed ownership/profile and direct FP32 normal-pressure
 difference controls are retained. Normal-pressure FP32 products pass independent
 all-FP64 differences at identical rounded inputs; direct FP32 differences remain
-unqualified. Next repair live-bound body-OBB invalidation, then integrate the
-qualified FP32 box geometry into the existing no-penetration consumer.
+unqualified. The [live body-bounds cache repair](../warpSPH/docs/native_live_bounds_cache_2026_11_11.md)
+now tracks box bound versions/ownership, refreshes AD tapes and local replay,
+and rebuilds actual candidates correctly. It passes 90 CUDA / 83 installed CPU
+checks per precision (seven CPU skips), with identical static controls and GPU
+counts; no speed gain is claimed. Next integrate qualified FP32 box geometry
+into the existing no-penetration consumer, including active box products/restart.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),

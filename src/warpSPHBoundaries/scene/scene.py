@@ -1121,18 +1121,37 @@ class Body:
         return False
 
     def obb(self):
-        """the bounding box of the representations in the body frame; the representations are static, so it is computed once per device (reading it may synchronise)."""
+        """Local bounds; cache static geometry, keep live box/surface bounds fresh.
+
+        A cache token owns its representation/tensor inputs. AD/capture never
+        reuses a bound reduction from an earlier tape or eager evaluation.
+        """
         dev = self.center.device
-        cache = self.__dict__.setdefault("_obbCache", {})
-        key = (str(dev), tuple((id(r), r._geometry_key() if isinstance(r, SurfaceRep) else None) for r in self.reps))
-        if key not in cache:
-            los, his = zip(*[r.bounds() for r in self.reps])
-            lo, hi = torch.stack([a.to(dev) for a in los]).amin(0), torch.stack([a.to(dev) for a in his]).amax(0)
-            if self.periodic is not None and any(isinstance(r, DiskArrayRep) and len(r.radii) > 1 for r in self.reps):         # a bundle sees its tiled images: every query of the box around the centre is a candidate
-                L = self.periodic.length(lo)
-                lo, hi = torch.where(L > 0, -0.5 * L, lo), torch.where(L > 0, 0.5 * L, hi)
+        controls = tuple(v for r in self.reps for v in
+                         (getattr(r, 'vertices', None), getattr(r, 'lo', None), getattr(r, 'hi', None)))
+        def token(v):
+            return (id(v), v._version) if isinstance(v, torch.Tensor) else None
+        geometry = tuple((id(r), r._geometry_key() if isinstance(r, SurfaceRep) else
+                          ((token(r.lo), token(r.hi), r.solid) if isinstance(r, BoxRep) else None)) for r in self.reps)
+        key = (str(dev), geometry)
+        live = any(isinstance(v, torch.Tensor) and
+                   (v.requires_grad or torch.autograd.forward_ad.unpack_dual(v).tangent is not None) for v in controls)
+        capturing = self.center.is_cuda and torch.cuda.is_current_stream_capturing()
+        cache = self.__dict__.setdefault('_obbCache', {})
+        if not live and not capturing and key in cache:
+            return cache[key]
+        los, his = zip(*[r.bounds() for r in self.reps])
+        lo, hi = torch.stack([a.to(dev) for a in los]).amin(0), torch.stack([a.to(dev) for a in his]).amax(0)
+        if self.periodic is not None and any(isinstance(r, DiskArrayRep) and len(r.radii) > 1 for r in self.reps):
+            L = self.periodic.length(lo)
+            lo, hi = torch.where(L > 0, -0.5 * L, lo), torch.where(L > 0, 0.5 * L, hi)
+        cache.clear()
+        if not live and not capturing:
             cache[key] = (lo, hi)
-        return cache[key]
+            self._obbInputs = (tuple(self.reps), controls)
+        else:
+            self.__dict__.pop('_obbInputs', None)
+        return lo, hi
 
     def velocityAt(self, world):
         w = self.angularVelocity

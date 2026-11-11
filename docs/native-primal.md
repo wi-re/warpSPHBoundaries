@@ -64,6 +64,11 @@ own keyed inputs; changed forcing/body inputs cannot alias freed tensor IDs.
 The report corrects scalar-metadata overcounting and distinguishes tensor dtypes
 from hardware instruction metrics. Whole-path FP32 remains open.
 
+[Live body bounds](../../warpSPH/docs/native_live_bounds_cache_2026_11_11.md)
+now track box versions, own keyed inputs and refresh live box/surface reductions
+for AD and local capture. Changed bounds rebuild actual provider candidates;
+full aggregate replay with changing geometry still requires separate qualification.
+
 ## Solid triangle / tetrahedron bundles
 
 ```python
