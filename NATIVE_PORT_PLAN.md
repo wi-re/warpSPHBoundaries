@@ -35,8 +35,16 @@ unqualified. The [live body-bounds cache repair](../warpSPH/docs/native_live_bou
 now tracks box bound versions/ownership, refreshes AD tapes and local replay,
 and rebuilds actual candidates correctly. It passes 90 CUDA / 83 installed CPU
 checks per precision (seven CPU skips), with identical static controls and GPU
-counts; no speed gain is claimed. Next integrate qualified FP32 box geometry
-into the existing no-penetration consumer, including active box products/restart.
+counts; no speed gain is claimed. The [FP32 no-penetration consumer](../warpSPH/docs/native_fp32_impulse_2026_11_11.md)
+now retains the impulse/pinned/load policy with 100 CUDA / 92 installed CPU
+checks per precision, eight CPU skips, active prescribed/dynamic box products
+and complete input/Morton restarts. Casts fall 178→176, actual FP64-output ATen
+arithmetic 218→64 (remaining load bookkeeping), and counted double arithmetic
+4.08M→3.65M. Controlled metrics remain close; paired final tank/moving medians
+improve about 3%/5%, with explicit sample ranges. Native sums/topology/search now
+account for 94.6% of counted double arithmetic. Next assess precision-preserving
+paired-FP32 native neighbor accumulation one operator at a time; retain existing
+precision fixes and isolate builds/timings. Other precision contracts stay open.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),
