@@ -43,8 +43,14 @@ class FusedEdgePlan:
             start.append(len(ids))
         real = lambda data: torch.tensor(data, device=self.device, dtype=self.dtype)
         integer = lambda data: torch.tensor(data, device=self.device, dtype=torch.int32)
+        # High-degree stable profiles dominate the actual tensile-group cost.
+        # Bound shared storage and retain the serial route for other plans.
+        cooperative = [i for i,r in enumerate(rows)
+                       if r[8] and r[9] >= 16 and r[7]-r[6] >= 16
+                       and 2*(r[10]+1)*r[9] <= 512]
+        self.quadrature_size = max((2*(rows[i][10]+1)*rows[i][9] for i in cooperative),default=0)
         self.arrays = [real(radii),integer(rows).reshape(-1,12),integer(cn),real(cc),real(mr),
-                       real(gx),real(gw),integer(start),integer(ids)]
+                       real(gx),real(gw),integer(start),integer(ids),integer(cooperative)]
         self.ready = None
         if self.device.type == 'cuda':
             self.ready = torch.cuda.Event(external=True)

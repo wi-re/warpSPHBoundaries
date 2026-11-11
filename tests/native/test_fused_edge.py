@@ -64,3 +64,45 @@ def test_empty_groups_and_inactive_products():
         assert not fn(x,h,v).count_nonzero()
     topo.qi=topo.qi[:0];topo.e=topo.e[:0]
     products(lambda x,h,v:fixed_fused_channels(topo,x,h,v,edges,(FusedGroup('w2'),)),(x,h,v),numerical=False)
+
+
+@pytest.mark.parametrize('family',['w2','w4'])
+def test_high_degree_cooperative_products(family):
+    from warpSPHBoundaries.scene.tensile import tensile_factor
+    from warpSPHBoundaries.native._fused_edge import fused_plan
+    from warpSPHBoundaries.native._edge_autograd import evaluate_fused
+    from copy import copy
+    tensile_factor(1.,family)
+    groups=(FusedGroup(family+'p5',(3,4)),)
+    topo,x,h,v,edges=fixture()
+    plan=fused_plan(tuple(g.resolved() for g in groups),str(x.device),PRECISION)
+    assert plan.quadrature_size==288
+    serial=copy(plan);serial.quadrature_size=0
+    def evaluate(plan,x,h,v):
+        return evaluate_fused(topo.qi.long(),topo.e.long(),x,h,v,edges.long(),plan)
+    # Compare both the declared primal and every local Jacobian byte for byte.
+    from warpSPHBoundaries.native._build import build
+    op=build('fused_edge')
+    args=(topo.qi.long(),topo.e.long(),x,h,v,edges.long(),plan.arrays)
+    a=op.fused_edge(*args,True,plan.quadrature_size)
+    b=op.fused_edge(*args,True,0)
+    for left,right in zip(a,b):
+        assert torch.equal(left.contiguous().view(torch.uint8),right.contiguous().view(torch.uint8))
+    products(lambda x,h,v:evaluate(plan,x,h,v),(x,h,v),tolerance=2e-3 if PRECISION=='float32' else 1e-7)
+    assert torch.equal(evaluate(plan,x,h,v).view(torch.uint8),evaluate(serial,x,h,v).view(torch.uint8))
+
+
+def test_large_quadrature_retains_serial_route():
+    from warpSPHBoundaries.scene.tensile import tensile_factor
+    from warpSPHBoundaries.native._fused_edge import fused_plan
+    tensile_factor(1.,'w2')
+    group=FusedGroup('w2p5',(3,4),'cheb',16,16)
+    topo,x,h,v,edges=fixture()
+    plan=fused_plan((group.resolved(),),str(x.device),PRECISION)
+    # This valid plan exceeds the bounded cooperative shared workspace. It must
+    # retain the existing serial evaluator and its geometry products.
+    assert plan.quadrature_size==0
+    fn=lambda x,h,v:fixed_fused_channels(topo,x,h,v,edges,(group,))
+    reference=_fixed_channels(topo,x,h,v,edges,'w2p5',stable=(16,16),channels=(3,4),precision=PRECISION).to(DTYPE)
+    assert torch.equal(fn(x,h,v).view(torch.uint8),reference.contiguous().view(torch.uint8))
+    products(fn,(x,h,v),tolerance=2e-3 if PRECISION=='float32' else 1e-7)

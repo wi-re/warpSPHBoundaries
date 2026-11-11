@@ -76,8 +76,8 @@ class _FusedEdge(_Edge):
     def forward(ctx, x, h, vertices, q, e, edges, plan):
         op = build('fused_edge')
         # The dual arithmetic is kept separate from the declared primal path.
-        out, _ = op.fused_edge(q,e,x,h,vertices,edges,plan.arrays,False)
-        _, jac = op.fused_edge(q,e,x,h,vertices,edges,plan.arrays,True)
+        out, _ = op.fused_edge(q,e,x,h,vertices,edges,plan.arrays,False,plan.quadrature_size)
+        _, jac = op.fused_edge(q,e,x,h,vertices,edges,plan.arrays,True,plan.quadrature_size)
         ctx.save_for_backward(jac,q,e,edges)
         ctx.save_for_forward(jac,q,e,edges)
         ctx.shapes = (x.shape,h.shape,vertices.shape)
@@ -90,4 +90,4 @@ def evaluate_fused(q,e,x,h,vertices,edges,plan):
         if plan.raw_fp32:
             raise NotImplementedError('Raw FP32 monomial edge derivatives are unqualified; select a stable FP32 plan or matched FP64 control')
         return _FusedEdge.apply(x,h,vertices,q,e,edges,plan)
-    return build('fused_edge').fused_edge(q,e,x,h,vertices,edges,plan.arrays,False)[0]
+    return build('fused_edge').fused_edge(q,e,x,h,vertices,edges,plan.arrays,False,plan.quadrature_size)[0]

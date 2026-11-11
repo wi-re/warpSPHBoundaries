@@ -27,6 +27,14 @@ controls found a small candidate slowdown. [Measured scope and frozen controls](
 cover this small eager square case; pair-term scratch growth, larger scenes and
 derivative throughput remain separate performance gates.
 
+High-degree stable CUDA profiles (at least 16 coefficients and 16 nodes) now
+evaluate independent quadrature nodes cooperatively, then add valid values in
+the original side/panel/node order. Shared workspace is bounded to 512 values
+(and their seven local derivative lanes); larger valid plans retain the serial
+route. [Primal/Jacobian byte checks, numerical products and measured scope](../../warpSPH/docs/native_edge_quadrature_performance_2026_11_11.md)
+cover w2p5/w4p5 and the actual delta-SPH path. CPU scheduling is unchanged;
+FP32 eager whole-step throughput did not improve in the matched square study.
+
 ## Solid triangle / tetrahedron bundles
 
 ```python

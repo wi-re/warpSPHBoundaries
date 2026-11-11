@@ -26,7 +26,9 @@ unsupported; a native dispatch name is not proof of accuracy or end-to-end AD.
 The [CUDA group performance follow-up](../warpSPH/docs/native_edge_group_performance_2026_11_11.md)
 now halves FP64 square-step cost with byte-identical FP32/FP64 trajectories.
 First-order products/replay/restart remain covered. CPU keeps its original
-schedule; remaining analytic cost and larger-workload capacity/scaling are open.
+schedule. The [cooperative quadrature iteration](../warpSPH/docs/native_edge_quadrature_performance_2026_11_11.md)
+adds a further 22% FP64 gain with FP32 unchanged; remaining preparation/launch
+cost and larger-workload capacity/scaling are open.
 
 ## Read for implementation
 
