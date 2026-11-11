@@ -120,4 +120,12 @@ class AnalyticBoundary:
         return fw
 
     def signed_distance(self, x, body=None, supportMax=None, want_body=False):
+        # Explicit native polygon consumers can keep qualified box normals in
+        # FP32. Other representations/periodicity retain the legacy contract.
+        import torch
+        from ..native.backend import is_native
+        if self.box_mode == "polygon" and x.dtype == torch.float32 and is_native():
+            from ..native.box_distance import supported, signed_distance
+            if supported(self.scene, body):
+                return signed_distance(self.scene, x, body, want_body=want_body)
         return self.scene.signed_distance(x, body=body, supportMax=supportMax, want_body=want_body)

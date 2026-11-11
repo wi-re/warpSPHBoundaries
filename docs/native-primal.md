@@ -35,6 +35,22 @@ route. [Primal/Jacobian byte checks, numerical products and measured scope](../.
 cover w2p5/w4p5 and the actual delta-SPH path. CPU scheduling is unchanged;
 FP32 eager whole-step throughput did not improve in the matched square study.
 
+## FP32 nonperiodic polygon-box distance
+
+The native polygon provider routes FP32 BoxRep-only nonperiodic scenes through a
+lazy `box_distance` family. Query, center, rotation/captured cos-sin and lo/hi are
+live in selected first-order VJP/JVP. The old formula, winning-body/face ties and
+normal threshold are retained. Live box lowering uses fresh tensor vertices;
+static lowering/cache invalidates on changed bounds. Local distance CUDA graph
+replay supports changed query/pose/bounds; full changing-bound aggregate capture
+is not qualified. FP64, periodic, table and explicit-surface routes retain their
+existing evaluator and raw-FP32 disk/box-table restrictions.
+
+[Independent contracts, retained precision failures and complete-path census](../../warpSPH/docs/native_fp32_box_distance_2026_11_11.md)
+record 68 CUDA / 64 installed CPU checks per precision and the measured tank/moving
+cost gain. The complete scheme still contains FP64; this local operator needs no
+double-precision exception. Higher derivatives/torch.func are outside this scope.
+
 ## Solid triangle / tetrahedron bundles
 
 ```python

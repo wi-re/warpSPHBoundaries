@@ -530,8 +530,31 @@ class BoxRep:
         return self.lo, self.hi
 
     def surface(self):
-        if self._surface is None:
+        live = any(v.requires_grad or torch.autograd.forward_ad.unpack_dual(v).tangent is not None
+                   for v in (self.lo, self.hi))
+        capturing = self.lo.is_cuda and torch.cuda.is_current_stream_capturing()
+        if live:
+            # Fixed topology, live bounds: never materialize coordinates as
+            # Python scalars or reuse an autograd tape/captured constant shape.
+            if self._surface is None and capturing:
+                raise RuntimeError('Warm box surface topology before CUDA capture')
+            edges = (self._surface.edges if self._surface is not None else
+                     torch.tensor([[0,1],[1,2],[2,3],[3,0]], dtype=torch.int32, device=self.lo.device))
+            vertices = torch.stack((torch.stack((self.lo[0], self.lo[1])),
+                                    torch.stack((self.hi[0], self.lo[1])),
+                                    torch.stack((self.hi[0], self.hi[1])),
+                                    torch.stack((self.lo[0], self.hi[1]))))
+            if self.solid == 'outside':
+                vertices = vertices.flip(0)
+            return SurfaceRep(vertices, edges, background=int(self.solid == 'outside'), conditioned=False)
+        key = (id(self.lo), self.lo._version, id(self.hi), self.hi._version, self.solid)
+        if capturing:
+            if self._surface is None or getattr(self, '_surface_key', None) != key:
+                raise RuntimeError('Warm box surface geometry before CUDA capture')
+            return self._surface
+        if self._surface is None or getattr(self, '_surface_key', None) != key:
             self._surface = SurfaceRep.box(tuple(float(v) for v in self.lo), tuple(float(v) for v in self.hi), self.solid).to(self.lo.device)
+            self._surface_key = key
         return self._surface
 
     def signed(self, lpos):

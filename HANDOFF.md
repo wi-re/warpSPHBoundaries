@@ -47,15 +47,20 @@ physical metrics. Its remaining A/G entry casts expose the mixed aggregate outpu
 interface; qualify further dtype changes operator by operator rather than removing
 all promotions at once. Geometry/contact and legacy table restrictions remain.
 
-The [paired production-viscosity conversion and FP64 census](../warpSPH/docs/native_fp32_viscosity_census_2026_11_11.md)
-now cover 54 CUDA checks per precision and installed no-Warp gates, preserving
-signed-distance/mirror policy and tiny-channel coverage rejection. Pressure and
-viscosity reduce two-step measured FP64 add/multiply/FMA instructions 8.33M→6.31M
-(24.3%); tensor promotions fall 256→208, while total FP64 tensor casts fall only
-420→412. Native fluid double sums, topology and search contribute 54.7% of the
-remaining measured double arithmetic. Cached fixed coefficients remove 40
-candidate launches while live controls retain AD. Qualify normals/kinematics/
-output dtype propagation and precision-preserving sums; complete FP32 remains open.
+The [FP32 box-distance and logical-mask follow-up](../warpSPH/docs/native_fp32_box_distance_2026_11_11.md)
+qualifies nonperiodic native polygon BoxRep distance/normals with live query,
+pose and bounds, selected first-order VJP/JVP and changed-input local graph replay.
+Box lowering/cache now preserve live bounds; `wall.near` stays boolean. Final gates
+pass 68 CUDA / 64 installed CPU checks per precision (four CUDA-only skips).
+Matched final tank/moving-square cost falls 11.659→10.594 / 12.167→10.583 ms;
+physical metrics and unchanged FP64 frozen controls are retained. Two-step FP64
+arithmetic calls fall 1,052→572 and measured add/multiply/FMA thread instructions
+6.31M→4.87M. Total FP64-related tensor casts rise 412→436 due to tiny per-body
+entry downcasts, while converted components fall 672,304→587,952. Complete FP32
+remains open: typed body/kinematics/aggregate interfaces and precision-preserving
+native sums/topology/search are next. CPU hidden-hypot promotion and subnormal
+Jacobian failures are retained rejected controls. Full changing-bound aggregate
+capture, higher-order AD and broader representations remain unqualified.
 
 ## Read for implementation
 
