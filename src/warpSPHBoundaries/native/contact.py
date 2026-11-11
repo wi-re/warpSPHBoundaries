@@ -14,14 +14,17 @@ def evaluate(wall,vectors,half_angle=None):
     for it in wall.items:
         if it['topo'] is None:continue
         _,perm,start,cand,_=it['keep'];ba,rep=it['ba'],it['rep']
+        # Contact keeps its explicit FP64 contract while typed body frames
+        # enter through an attached small rotation conversion.
+        rotation=it['R'][1].to(torch.float64).contiguous()
         if isinstance(rep,DiskArrayRep):
             from .disk import _no_derivatives
             lp=ba.lpos.to(torch.float64).contiguous().reshape(-1);ls=ba.lsup.to(torch.float64).contiguous()
             centres=rep.centres.to(torch.float64).contiguous().reshape(-1);radii=rep.radii.to(torch.float64).contiguous()
             slots=it['topo'].e.to(torch.int32).contiguous();K=it['topo'].K
-            _no_derivatives((lp,ls,centres,radii,it['R'][1],vector,out))
+            _no_derivatives((lp,ls,centres,radii,rotation,vector,out))
             tmp=torch.zeros(len(slots) if direction else (len(slots),3),device=dev,dtype=torch.float64)
-            build('disk_contact').disk_contact([slots,cand,lp,ls,centres,radii,vector,it['R'][1].contiguous(),tmp],K,it['bi']*N*2 if direction else 0,al,direction)
+            build('disk_contact').disk_contact([slots,cand,lp,ls,centres,radii,vector,rotation,tmp],K,it['bi']*N*2 if direction else 0,al,direction)
             if direction:
                 rowmax=tmp.reshape(it['rows'],K).amax(1);idx=it['bi']*N+ba.cand.long()
                 out[idx]=torch.maximum(out[idx],rowmax)
@@ -32,11 +35,11 @@ def evaluate(wall,vectors,half_angle=None):
             continue
         lp,ls,ind,verts,edges,pe=wall._poly_cache(it)[:6]
         from ._edge_autograd import live
-        if live(lp,ls,verts,it['R'][1],vector,out):
+        if live(lp,ls,verts,rotation,vector,out):
             from ._contact_autograd import _Contact
-            out=_Contact.apply(out,lp,ls,verts,vector,it['R'][1].contiguous(),start,perm,pe,cand,ind,edges,N,it['bi'],al,direction)
+            out=_Contact.apply(out,lp,ls,verts,vector,rotation,start,perm,pe,cand,ind,edges,N,it['bi'],al,direction)
         else:
-            build('contact').polygon_contact([start,perm,pe,cand,lp,ls,ind,verts,edges,vector,it['R'][1].contiguous(),out],N,it['bi'],al,direction)
+            build('contact').polygon_contact([start,perm,pe,cand,lp,ls,ind,verts,edges,vector,rotation,out],N,it['bi'],al,direction)
         if rep.background:
             if ba.valid is None:
                 outside=torch.ones(N,device=dev,dtype=torch.bool);outside[ba.cand.long()]=False

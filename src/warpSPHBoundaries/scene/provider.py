@@ -94,6 +94,21 @@ class AnalyticBoundary:
             self._layouts[key] = (tuple(groups), idx)
         return self._layouts[key]
 
+    def compute_dtype(self, ps):
+        """Qualified native nonperiodic box frames follow FP32 query storage.
+
+        Other representations, table/periodic routes and FP64 retain the legacy
+        frame contract. Topology still has its own explicit precision policy.
+        """
+        import torch
+        from ..native.backend import is_native
+        if self.box_mode == 'polygon' and ps.positions.dtype == torch.float32 and is_native():
+            from ..native.box_distance import supported
+            from ..native.edge import _precision
+            if _precision(None) == torch.float32 and supported(self.scene):
+                return torch.float32
+        return torch.float64
+
     def aggregate(self, ps, support, kernel=KernelFunctions.Wendland2, laplacian=False, fixedAdjacency=True, lean=False):
         """the fused wall evaluation at the positions of `ps`: adjacency (one launch per body and representation when `fixedAdjacency`, else `Scene.adjacency`, the oracle), one stage-1 launch family for the kernels
         of the layout, and every static output of this position set in `.out` (lam, G, Cov, cover, lap, tens; raw: the scheme applies its factors).  `support`: host float >= every support of `ps`.
@@ -108,7 +123,7 @@ class AnalyticBoundary:
         else:
             groups, idx = self.layout(kernel, laplacian, fixedAdjacency)
         props = self.properties(kernel)
-        adj = fixed_adjacency(self.scene, ps, props, support, box_mode=self.box_mode) if fixedAdjacency else self.scene.adjacency(ps, props)
+        adj = fixed_adjacency(self.scene, ps, props, support, box_mode=self.box_mode, dtype=self.compute_dtype(ps)) if fixedAdjacency else self.scene.adjacency(ps, props)
         fw = FusedWall(self.scene, adj, groups)
         outs = [WallOutput("lam", 0, "lam"), WallOutput("G", 0, "g0"), WallOutput("Cov", 0, "cov")]
         if not lean:

@@ -1232,22 +1232,24 @@ class BodyKinematics:
     `rel[b]` = `Body.relative(x)` (nearest image of the body centre), `velocity[b]` = `Body.velocityAt(x)`, `acceleration[b]` = `Body.accelerationAt(x)`.  The arithmetic is the per-body arithmetic
     element by element in the same order (the products `w w s` and `a + alpha J s - w w s` included), so the values are bit-for-bit the per-body ones (tests/scene/test_body_kinematics.py)."""
 
-    def __init__(self, bodies, x):
+    def __init__(self, bodies, x, dtype=None):
         dev = x.device
-        self.x = x
-        self.C = torch.stack([b.center for b in bodies])                                                       # [B, 2]
+        self.dtype = F64 if dtype is None else dtype
+        self.x = x if dtype is None else x.to(dtype)
+        x = self.x
+        self.C = torch.stack([b.center.to(dev, self.dtype) for b in bodies])                                                       # [B, 2]
         self.periodic = bodies[0].periodic
         self.rel = min_image(x[None] - self.C[:, None, :], self.periodic)                                      # [B, N, 2]
         self._bodies = bodies
         self._vel = self._acc = self._loc = None
 
     @staticmethod
-    def _scalars(vals, dev):
-        """[B] float64 from python floats, 0-d device tensors (a graph capture) or a mix (no host-to-device copy when a tensor is present)."""
+    def _scalars(vals, dev, dtype=F64):
+        """Typed [B] scalars; tensor controls stay attached, constants cache by dtype."""
         if all(isinstance(v, torch.Tensor) for v in vals):
-            return torch.stack([v.to(dev, F64) for v in vals])
+            return torch.stack([v.to(dev, dtype) for v in vals])
         if not any(isinstance(v, torch.Tensor) for v in vals):
-            key = (tuple(float(v) for v in vals),str(dev))
+            key = (tuple(float(v) for v in vals),str(dev),dtype)
             cached = _KIN_SCALARS.get(key)
             if cached is not None:
                 return cached
@@ -1255,10 +1257,10 @@ class BodyKinematics:
                 raise RuntimeError('Warm kinematics scalar constants before CUDA graph capture, or use device scalar tensors')
             # One transfer independent of body count, then a read-only device
             # constant for subsequent eager evaluations and graph capture.
-            value = torch.tensor([float(v) for v in vals],dtype=F64).to(dev)
+            value = torch.tensor([float(v) for v in vals],dtype=dtype).to(dev)
             _KIN_SCALARS[key] = value
             return value
-        return torch.stack([v.to(dev, F64) if isinstance(v, torch.Tensor) else torch.full((), float(v), dtype=F64, device=dev) for v in vals])
+        return torch.stack([v.to(dev, dtype) if isinstance(v, torch.Tensor) else torch.full((), float(v), dtype=dtype, device=dev) for v in vals])
 
     @staticmethod
     def _perp(r):
@@ -1268,8 +1270,8 @@ class BodyKinematics:
     def velocity(self):
         if self._vel is None:
             bs, dev = self._bodies, self.x.device
-            w = self._scalars([b.angularVelocity for b in bs], dev)[:, None, None]
-            v = torch.stack([b.linearVelocity for b in bs])[:, None, :]
+            w = self._scalars([b.angularVelocity for b in bs], dev, self.dtype)[:, None, None]
+            v = torch.stack([b.linearVelocity.to(dev, self.dtype) for b in bs])[:, None, :]
             self._vel = v + w * self._perp(self.rel)
         return self._vel
 
@@ -1278,9 +1280,20 @@ class BodyKinematics:
         """`Body.toLocal(x)` of every body: [B, N, 2] body-frame coordinates (nearest image of the centre in a periodic box; the rotation as `Pose.toLocal`)."""
         if self._loc is None:
             bs, dev = self._bodies, self.x.device
-            cs = [b.pose._cs() for b in bs]
-            c = self._scalars([t[0] for t in cs], dev)[:, None]
-            s = self._scalars([t[1] for t in cs], dev)[:, None]
+            if self.dtype == torch.float32:
+                # Do not compute a double trigonometric value and round it at
+                # the interface. Captured tensor controls remain live.
+                cs = []
+                for b in bs:
+                    captured = getattr(b, '_cs', None)
+                    if captured is None:
+                        angle = self._scalars([b.angle], dev, self.dtype)[0]
+                        captured = (angle.cos(), angle.sin())
+                    cs.append(captured)
+            else:
+                cs = [b.pose._cs() for b in bs]
+            c = self._scalars([t[0] for t in cs], dev, self.dtype)[:, None]
+            s = self._scalars([t[1] for t in cs], dev, self.dtype)[:, None]
             Cc = self.C[:, None, :]
             p = self.x[None].expand(len(bs), -1, -1) if self.periodic is None else Cc + self.rel                # Body.image
             d = p - Cc
@@ -1291,9 +1304,9 @@ class BodyKinematics:
     def acceleration(self):
         if self._acc is None:
             bs, dev = self._bodies, self.x.device
-            w = self._scalars([b.angularVelocity for b in bs], dev)[:, None, None]
-            al = self._scalars([b.angularAcceleration for b in bs], dev)[:, None, None]
-            a = torch.stack([b.linearAcceleration.to(dev) for b in bs])[:, None, :]
+            w = self._scalars([b.angularVelocity for b in bs], dev, self.dtype)[:, None, None]
+            al = self._scalars([b.angularAcceleration for b in bs], dev, self.dtype)[:, None, None]
+            a = torch.stack([b.linearAcceleration.to(dev, self.dtype) for b in bs])[:, None, :]
             self._acc = a + al * self._perp(self.rel) - w * w * self.rel
         return self._acc
 
@@ -1324,7 +1337,7 @@ class Scene:
             b.__dict__.pop("_obbCache", None)
         return self
 
-    def kinematics(self, x):
+    def kinematics(self, x, dtype=None):
         """`BodyKinematics` of all bodies at the positions `x` (one batched evaluation; the last one is kept while `x` (storage and version) and every body state (the identity and in-place version of its pose /
         velocity / acceleration tensors, the value of its python-float rates and angle, the captured (cos, sin)) are unchanged).  None when the bodies do not share one periodic box (use the per-body methods)."""
         bs = self.bodies
@@ -1336,7 +1349,7 @@ class Scene:
                 return (id(v), v._version)
             return tuple(tok(u) for u in v) if isinstance(v, tuple) else v
 
-        sig = (x.data_ptr(), x._version, tuple(x.shape),
+        sig = (x.data_ptr(), x._version, tuple(x.shape), dtype,
                tuple((tok(b.center), tok(b.linearVelocity), tok(b.linearAcceleration), tok(b.angularVelocity), tok(b.angularAcceleration), tok(b.angle), tok(getattr(b, "_cs", None))) for b in bs))
         capturing = x.is_cuda and torch.cuda.is_current_stream_capturing()
         controls = (x, *(v for b in bs for v in (b.center, b.angle, b.linearVelocity,
@@ -1352,7 +1365,7 @@ class Scene:
         # derived tensors for later eager calls.
         if cacheable and hit is not None and hit[0] == sig:
             return hit[1]
-        kin = BodyKinematics(bs, x)
+        kin = BodyKinematics(bs, x, dtype=dtype)
         if cacheable:
             self._kinCache = (sig, kin)
         else:

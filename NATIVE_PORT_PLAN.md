@@ -35,6 +35,17 @@ native sums/topology/search are next. CPU hidden-hypot promotion and subnormal
 Jacobian failures are retained rejected controls. Full changing-bound aggregate
 capture, higher-order AD and broader representations remain unqualified.
 
+The [typed rigid-frame follow-up](../warpSPH/docs/native_fp32_rigid_frame_2026_11_11.md)
+keeps native nonperiodic box binding/kinematics in FP32 and shares the live stage
+frame. It passes 75 CUDA / 70 installed CPU checks per precision, five CPU skips.
+Two-step casts fall 436→296, FP64 arithmetic tensor calls 572→338 and measured
+add/multiply/FMA thread instructions 4.87M→4.28M. Tank metrics are unchanged;
+moving-square density/load differences remain small versus FP64 timestep controls.
+Paired tank cost is unchanged; moving steps improve only about 1–2%. Contact and
+topology retain explicit FP64 interfaces; attached contact rotation conversion is
+qualified. Next remove aggregate-output/hydrostatic interface round trips, then
+qualify remaining frontend/contact and precision-preserving native sums separately.
+
 ## Current capability
 
 | Area | Qualified scope / explicit gap |

@@ -169,20 +169,20 @@ def fixed_disk_topology(rep, lpos, lsup, valid, supportMax):
     return FixedDiskTopology(e, _slot_rows(N, K, lpos.device), K)
 
 
-def fixed_adjacency(scene, queryParticles, operationProperties, supportMax, *, box_mode="table"):
+def fixed_adjacency(scene, queryParticles, operationProperties, supportMax, *, box_mode="table", dtype=F64):
     """the `SceneAdjacency` of every query against every body with fixed shapes (see the module docstring); `supportMax` host float >= every query support."""
     if box_mode not in ("table", "polygon"):raise ValueError("box_mode must be table or polygon")
     dev = scene.device
-    pos, sup = queryParticles.positions.to(dev, F64), queryParticles.supports.to(dev, F64)
+    pos, sup = queryParticles.positions.to(dev, dtype), queryParticles.supports.to(dev, dtype)
     if pos.shape[1] != 2:
         raise NotImplementedError("2D only")
     allowed = queryAllowed(queryParticles, operationProperties.operationMode, dev)
     N = len(pos)
     cand = torch.arange(N, device=dev)
     bodies = []
-    kin = scene.kinematics(pos)                                                      # the local frames of all bodies in one batched evaluation (bit-for-bit `Body.toLocal`)
+    kin = scene.kinematics(pos, dtype=dtype)                                                      # the local frames of all bodies in one batched evaluation (bit-for-bit `Body.toLocal`)
     for bi, body in enumerate(scene.bodies):
-        lo, hi = body.obb()
+        lo, hi = (v.to(device=pos.device, dtype=dtype) for v in body.obb())
         lpos = body.toLocal(pos) if kin is None else kin.local[bi]
         d = (lo - lpos).clamp(min=0) + (lpos - hi).clamp(min=0)
         valid = allowed if body.unbounded() else (d.norm(dim=1) < sup) & allowed

@@ -51,6 +51,12 @@ record 68 CUDA / 64 installed CPU checks per precision and the measured tank/mov
 cost gain. The complete scheme still contains FP64; this local operator needs no
 double-precision exception. Higher derivatives/torch.func are outside this scope.
 
+The [typed rigid-frame qualification](../../warpSPH/docs/native_fp32_rigid_frame_2026_11_11.md)
+extends this bounded provider route through FP32 binding and shared query/local/
+velocity/acceleration fields. `Scene.kinematics(x, dtype=...)` is explicit; its
+default remains FP64. Topology/contact and aggregate-output interfaces retain
+separate precision contracts; an attached rotation conversion serves contact.
+
 ## Solid triangle / tetrahedron bundles
 
 ```python
