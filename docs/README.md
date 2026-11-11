@@ -45,9 +45,10 @@ Status tags: **[V]** verified numerically · **[D]** derived, not verified · **
 | `box-domain-primitive.md` | direct treatment of axis-aligned boxes (tanks, channels, baffles): all nine moment channels from four corner lookups of two 2D tables per kernel, no edge loop / pair list; accuracy table, 3D, scene-path and fused-evaluation fit | [V] 2D table accuracy, [P] BoxRep |
 | `plan-exact-wall-laplacian.md` | exact wall Laplacian from a reconstructed ghost field: closed-form moments of ∇²W (Green's identity), free-slip mirror hierarchy [V], no-slip as BC-constrained polynomial continuation [V noise-free], experiments E1–E7 (E4 pairwise-operator moments and E5 corner / circular wall done [V]; noise vs order, constrained MLS still to run) | [V] identity, E4, E5, [P] experiments |
 
-Two tracks meet here: `PLAN.md` (curvature-aware exact/series results; tier 3 and
-the oracles for the others) and `HANDOFF.md` (Part A: state and the work plan towards the warpSPH port; Part B: edge reductions, tiers 1/2/4, FEM
-fields). See `PLAN.md` "Relation to HANDOFF.md" for how they fit.
+Current work starts at [the short handoff](../HANDOFF.md),
+[roadmap](../PLAN.md) and [native integration plan](../NATIVE_PORT_PLAN.md).
+The former handoff's edge reductions, tier and FEM theory is retained in
+[the reference document](derivations/edge-reduction-reference.md).
 
 Rule for derivation files: each lists the checks it needs; those checks are the
 golden-fixture cases. Do not mark a file [V] until the check table is green.
