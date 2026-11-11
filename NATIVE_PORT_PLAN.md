@@ -9,7 +9,11 @@ products/lifecycle gates. User target: no FP64 operations in FP32 execution exce
 isolated justified special operations using FP64 or dual-FP32 arithmetic. The
 current mixed-precision Scene/frontend is not that target. Qualify inherited
 channel/closure promotions, then transforms/topology/contact, operator by operator;
-retain all error budgets and raw-FP32 disk/box restrictions.
+retain all error budgets and raw-FP32 disk/box restrictions. User clarification:
+use hydrostatic balance/residual motion and moving-body physical metrics as
+primary precision controls. The [matched controlled-wall study](../warpSPH/docs/native_controlled_wall_metrics_2026_11_11.md)
+retains close prior/current FP32 and FP64 agreement with half-dt controls;
+sensitive dam-break particlewise separation stays a stress-test diagnostic.
 
 ## Current capability
 
