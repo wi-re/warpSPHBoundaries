@@ -195,6 +195,9 @@ def fixed_adjacency(scene, queryParticles, operationProperties, supportMax, *, b
         bodies.append(BodyAdjacency(body, cand, lpos, sup, reps, valid, replist))
     adj = SceneAdjacency(N, bodies, {"candidates": None}, queryParticles)
     adj.supportMax = float(supportMax)
+    # This frame belongs to this exact query/body evaluation. Continuous
+    # controls remain attached; consumers may share it within the same stage.
+    adj._kinematics = kin
     return adj
 
 

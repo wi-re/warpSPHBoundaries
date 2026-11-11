@@ -30,6 +30,14 @@ schedule. The [cooperative quadrature iteration](../warpSPH/docs/native_edge_qua
 adds a further 22% FP64 gain with FP32 unchanged; remaining preparation/launch
 cost and larger-workload capacity/scaling are open.
 
+The [FP32 preparation iteration](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md)
+reduces fully native FP32 17.53→15.44 ms with exact trajectories and retained
+products/lifecycle gates. User target: no FP64 operations in FP32 execution except
+isolated justified special operations using FP64 or dual-FP32 arithmetic. The
+current mixed-precision Scene/frontend is not that target. Qualify inherited
+channel/closure promotions, then transforms/topology/contact, operator by operator;
+retain all error budgets and raw-FP32 disk/box restrictions.
+
 ## Read for implementation
 
 - [Native API](docs/native-primal.md) and owning `tests/native/` fixtures.

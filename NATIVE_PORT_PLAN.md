@@ -3,6 +3,14 @@
 Updated 11 November 2026. Index: [PLAN.md](PLAN.md).
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
+The [FP32 preparation iteration](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md)
+reduces fully native FP32 17.53→15.44 ms with exact trajectories and retained
+products/lifecycle gates. User target: no FP64 operations in FP32 execution except
+isolated justified special operations using FP64 or dual-FP32 arithmetic. The
+current mixed-precision Scene/frontend is not that target. Qualify inherited
+channel/closure promotions, then transforms/topology/contact, operator by operator;
+retain all error budgets and raw-FP32 disk/box restrictions.
+
 ## Current capability
 
 | Area | Qualified scope / explicit gap |
