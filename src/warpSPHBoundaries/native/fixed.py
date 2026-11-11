@@ -14,8 +14,8 @@ class FixedIndex:
         build('fixed')
 
     def evaluate(self, positions, supports, valid, slots, indicator):
-        if any(x.requires_grad or torch.autograd.forward_ad.unpack_dual(x).tangent is not None for x in (positions,supports)):
-            raise NotImplementedError('Native fixed topology derivatives are not implemented')
+        # Membership/indicator are discrete selected-branch outputs. The caller
+        # retains live positions/supports for the continuous edge evaluation.
         if self.ready is not None:
             stream=torch.cuda.current_stream(positions.device)
             stream.wait_event(self.ready)

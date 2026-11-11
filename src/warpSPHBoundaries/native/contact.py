@@ -8,8 +8,6 @@ def evaluate(wall,vectors,half_angle=None):
     from ..scene.scene import DiskArrayRep
     B,N=len(wall.scene.bodies),wall.N;direction=half_angle is None;dev=wall.dev
     if vectors.shape!=((B,N,2) if direction else (N,2)):raise ValueError('Invalid native contact vector shape')
-    if vectors.requires_grad or torch.autograd.forward_ad.unpack_dual(vectors).tangent is not None:
-        raise NotImplementedError('Native contact derivatives are not implemented')
     vector=vectors.to(device=dev,dtype=torch.float64).contiguous().reshape(-1)
     out=torch.zeros(B*N if direction else 2*N,device=dev,dtype=torch.float64)
     al=math.pi if direction else float(half_angle)
@@ -21,7 +19,7 @@ def evaluate(wall,vectors,half_angle=None):
             lp=ba.lpos.to(torch.float64).contiguous().reshape(-1);ls=ba.lsup.to(torch.float64).contiguous()
             centres=rep.centres.to(torch.float64).contiguous().reshape(-1);radii=rep.radii.to(torch.float64).contiguous()
             slots=it['topo'].e.to(torch.int32).contiguous();K=it['topo'].K
-            _no_derivatives((lp,ls,centres,radii,it['R'][1]))
+            _no_derivatives((lp,ls,centres,radii,it['R'][1],vector,out))
             tmp=torch.zeros(len(slots) if direction else (len(slots),3),device=dev,dtype=torch.float64)
             build('disk_contact').disk_contact([slots,cand,lp,ls,centres,radii,vector,it['R'][1].contiguous(),tmp],K,it['bi']*N*2 if direction else 0,al,direction)
             if direction:
@@ -33,9 +31,12 @@ def evaluate(wall,vectors,half_angle=None):
                 out[ba.cand.long()]+=sums[:,0];out[N+ba.cand.long()]+=sums[:,1]
             continue
         lp,ls,ind,verts,edges,pe=wall._poly_cache(it)[:6]
-        if any(t.requires_grad or torch.autograd.forward_ad.unpack_dual(t).tangent is not None for t in (lp,ls,verts,it['R'][1])):
-            raise NotImplementedError('Native contact derivatives are not implemented')
-        build('contact').polygon_contact([start,perm,pe,cand,lp,ls,ind,verts,edges,vector,it['R'][1].contiguous(),out],N,it['bi'],al,direction)
+        from ._edge_autograd import live
+        if live(lp,ls,verts,it['R'][1],vector,out):
+            from ._contact_autograd import _Contact
+            out=_Contact.apply(out,lp,ls,verts,vector,it['R'][1].contiguous(),start,perm,pe,cand,ind,edges,N,it['bi'],al,direction)
+        else:
+            build('contact').polygon_contact([start,perm,pe,cand,lp,ls,ind,verts,edges,vector,it['R'][1].contiguous(),out],N,it['bi'],al,direction)
         if rep.background:
             if ba.valid is None:
                 outside=torch.ones(N,device=dev,dtype=torch.bool);outside[ba.cand.long()]=False

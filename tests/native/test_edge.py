@@ -118,12 +118,6 @@ def test_channels_strides_inactive_and_errors():
         edge_channels([0], [1], x, h, v, ed, 'w2', device=DEVICE, precision=PRECISION)
     with pytest.raises(ValueError, match='positive'):
         edge_channels([0], [0], x, h*0, v, ed, 'w2', device=DEVICE, precision=PRECISION)
-    with pytest.raises(NotImplementedError, match='derivatives'):
-        edge_channels([0], [0], x.requires_grad_(), h, v, ed, 'w2', device=DEVICE, precision=PRECISION)
-    with torch.autograd.forward_ad.dual_level():
-        dual = torch.autograd.forward_ad.make_dual(x.detach(), torch.ones_like(x))
-        with pytest.raises(NotImplementedError, match='derivatives'):
-            edge_channels([0], [0], dual, h, v, ed, 'w2', device=DEVICE, precision=PRECISION)
 
 
 def test_fresh_process_native_import_and_execution_without_warp():

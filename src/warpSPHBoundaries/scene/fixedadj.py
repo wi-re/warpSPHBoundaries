@@ -74,18 +74,23 @@ def _static(rep, supportMax, dev):
     native = is_native()
     if not native:
         wp.init()
+    rep._refresh_geometry()
     cache = rep.__dict__.setdefault("_fixedStatic", {})
     key = (supportMax, dev, native)
     if key not in cache:
-        cl = rep._celllist(supportMax)
-        ind, empty = rep._cell_indicator()
-        y0, dy, nb, bstart, bitems = rep._ybins()
-        counts = cl.start[1:] - cl.start[:-1]
-        i32 = lambda t: t.to(torch.int32).contiguous()
-        arrs = dict(verts=rep.vertices.to(F64).contiguous().reshape(-1), edges=i32(rep.edges).reshape(-1), cstart=i32(cl.start), citems=i32(cl.items), cind=ind.to(F64).contiguous(),
-                    cempty=i32(empty), bstart=i32(bstart), bitems=i32(bitems))
-        K = max(1, int(counts.max()))
-        sc = dict(clo0=float(cl.lo[0]), clo1=float(cl.lo[1]), cell=float(cl.cell), nx=int(cl.dims[0]), ny=int(cl.dims[1]), y0=float(y0), dy=float(dy), nb=int(nb))
+        # Cell membership/winding metadata is discrete. Keep live vertices
+        # unchanged for the continuous evaluator, without retaining a tape in
+        # the static acceleration structure.
+        with torch.no_grad():
+            cl = rep._celllist(supportMax)
+            ind, empty = rep._cell_indicator()
+            y0, dy, nb, bstart, bitems = rep._ybins()
+            counts = cl.start[1:] - cl.start[:-1]
+            i32 = lambda t: t.to(torch.int32).contiguous()
+            arrs = dict(verts=rep.vertices.to(F64).contiguous().reshape(-1), edges=i32(rep.edges).reshape(-1), cstart=i32(cl.start), citems=i32(cl.items), cind=ind.to(F64).contiguous(),
+                        cempty=i32(empty), bstart=i32(bstart), bitems=i32(bitems))
+            K = max(1, int(counts.max()))
+            sc = dict(clo0=float(cl.lo[0]), clo1=float(cl.lo[1]), cell=float(cl.cell), nx=int(cl.dims[0]), ny=int(cl.dims[1]), y0=float(y0), dy=float(dy), nb=int(nb))
         if native:
             from ..native.fixed import FixedIndex
             wrapped = FixedIndex(arrs, sc, K, rep.background)

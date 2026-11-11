@@ -51,11 +51,17 @@ class Pose:
     def _cs(self):
         if self.cs is not None:
             return self.cs
+        if isinstance(self.angle, torch.Tensor):
+            angle = self.angle.to(device=self.center.device, dtype=F64)
+            return torch.cos(angle), torch.sin(angle)
         a = float(self.angle)
         return float(np.cos(a)), float(np.sin(a))
 
     @property
     def R(self):
+        if self.cs is not None or isinstance(self.angle, torch.Tensor):
+            c, s = self._cs()
+            return torch.stack((c, -s, s, c)).reshape(2, 2)
         key = (float(self.angle), str(self.center.device))
         R = _R_CACHE.get(key)
         if R is None:                                              # a static body builds its rotation once (a host-to-device copy synchronises and cannot be graph-captured)
@@ -269,7 +275,30 @@ class SurfaceRep:
         return self.vertices.amin(0), self.vertices.amax(0)
 
     # ---- static acceleration structures
+    def _geometry_key(self):
+        return (id(self.vertices), self.vertices._version, id(self.edges), self.edges._version, self.background)
+
+    def _refresh_geometry(self):
+        """Rebuild discrete acceleration data after eager geometry changes.
+
+        Vertex/topology changes require warm-up and graph recapture. Rigid pose
+        and query/support changes still use the existing device index in replay.
+        """
+        key = self._geometry_key()
+        old = self.__dict__.get('_accelGeometry', key)
+        if old != key:
+            if self.vertices.is_cuda and torch.cuda.is_current_stream_capturing():
+                raise RuntimeError('Warm changed surface geometry before graph capture')
+            self._cl, self._cellInd, self._bins = None, None, None
+            self._clSupport = -1.0
+            self.__dict__.pop('_fixedStatic', None)
+            if self._triangle is not None:
+                from ..edge.triangle_plan import prepare
+                self._triangle = prepare(self.vertices, self.edges)
+        self._accelGeometry = key
+
     def _celllist(self, supportMax):
+        self._refresh_geometry()
         if self._cl is None or supportMax > self._clSupport:
             a, b = self.vertices[self.edges[:, 0].long()], self.vertices[self.edges[:, 1].long()]
             lo, hi = torch.minimum(a, b) - supportMax, torch.maximum(a, b) + supportMax
@@ -311,6 +340,7 @@ class SurfaceRep:
         return out
 
     def _ybins(self, nbins=None):
+        self._refresh_geometry()
         if self._bins is None:
             a, b = self.vertices[self.edges[:, 0].long()], self.vertices[self.edges[:, 1].long()]
             ylo, yhi = torch.minimum(a[:, 1], b[:, 1]), torch.maximum(a[:, 1], b[:, 1])
@@ -970,7 +1000,11 @@ class Body:
 
     @property
     def pose(self):
-        return Pose(self.center, self.angle if getattr(self, "_cs", None) is not None else float(self.angle), getattr(self, "_cs", None))
+        cs = getattr(self, "_cs", None)
+        if cs is None and isinstance(self.angle, torch.Tensor):
+            angle = self.angle.to(device=self.center.device, dtype=F64)
+            cs = (torch.cos(angle), torch.sin(angle))
+        return Pose(self.center, self.angle, cs)
 
     def massProperties(self, rho: float = 1.0):
         """mass, centre of mass (body frame), polar inertia about it of the body's solid at uniform density `rho` (scene/massprops.py)."""
@@ -988,7 +1022,7 @@ class Body:
         """the representations of this body in the form the fused wall evaluation integrates exactly: `SurfaceRep` and `BoxRep` as they are, `ImplicitRep` (disks) and `SdfRep` as their tier-2 polygon
         (`lowered`: edges <= h/16 resp. the contour of the sampled distance); None when some representation has no such form (the sceneOperation path serves the body).  Cached per `hmin`."""
         cache = self.__dict__.setdefault("_fusedCache", {})
-        key = (float(hmin), str(device))
+        key = (float(hmin), str(device), tuple(r._geometry_key() if isinstance(r, SurfaceRep) else id(r) for r in self.reps))
         if key not in cache:
             out = []
             for r in self.reps:
@@ -1067,7 +1101,7 @@ class Body:
         """the bounding box of the representations in the body frame; the representations are static, so it is computed once per device (reading it may synchronise)."""
         dev = self.center.device
         cache = self.__dict__.setdefault("_obbCache", {})
-        key = (str(dev), len(self.reps), tuple(id(r) for r in self.reps))
+        key = (str(dev), tuple((id(r), r._geometry_key() if isinstance(r, SurfaceRep) else None) for r in self.reps))
         if key not in cache:
             los, his = zip(*[r.bounds() for r in self.reps])
             lo, hi = torch.stack([a.to(dev) for a in los]).amin(0), torch.stack([a.to(dev) for a in his]).amax(0)
@@ -1282,15 +1316,24 @@ class Scene:
         sig = (x.data_ptr(), x._version, tuple(x.shape),
                tuple((tok(b.center), tok(b.linearVelocity), tok(b.linearAcceleration), tok(b.angularVelocity), tok(b.angularAcceleration), tok(b.angle), tok(getattr(b, "_cs", None))) for b in bs))
         capturing = x.is_cuda and torch.cuda.is_current_stream_capturing()
+        controls = (x, *(v for b in bs for v in (b.center, b.angle, b.linearVelocity,
+                    b.linearAcceleration, b.angularVelocity, b.angularAcceleration,
+                    *(getattr(b, '_cs', None) or ()))))
+        differentiating = any(isinstance(v, torch.Tensor) and
+                              (v.requires_grad or torch.autograd.forward_ad.unpack_dual(v).tangent is not None)
+                              for v in controls)
+        cacheable = not (capturing or differentiating)
         hit = self.__dict__.get("_kinCache")
         # A warm eager tensor would bake the old local positions into the
         # graph. Capture the transforms afresh, and never cache graph-owned
         # derived tensors for later eager calls.
-        if not capturing and hit is not None and hit[0] == sig:
+        if cacheable and hit is not None and hit[0] == sig:
             return hit[1]
         kin = BodyKinematics(bs, x)
-        if not capturing:
+        if cacheable:
             self._kinCache = (sig, kin)
+        else:
+            self.__dict__.pop("_kinCache", None)
         return kin
 
     def inside(self, points, body=None):

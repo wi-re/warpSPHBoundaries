@@ -11,8 +11,8 @@ Updated 11 November 2026. Index: [PLAN.md](PLAN.md).
 | Search and persistence | Native device search, bounded persistent CSR/stages and selected changed-input graphs. Geometry/support snapshots and capacity contracts remain explicit. |
 | Legacy Scene | Native moment/contraction/contact subsets, fixed surface topology and FP64 disk/box tables. **Raw-FP32 full-channel disk/box table accuracy remains unsupported.** |
 | Modern Scene/frontend | Declared polygon-box and conditioned-triangle components, five analytic consumers, lifecycle/restart and CPU/CUDA FP32/FP64 native-runtime/installed gates. [Scope](docs/native_scene_runtime_2026_11_09.md). This is not every representation or scheme. |
-| Local derivatives | Solid density/contraction VJPs, field coefficient transposes, material/control VJPs and selected opt-in first-order Torch reverse AD, including density query/support. **Complete live geometry/pose JVP/VJP through simulations is unfinished.** |
-| Performance | Retained solid CUDA formulation, scalar caches/power reuse, selected outlining/scheduling and CPU pointer/split-phase changes. Protected FP32 CPU and 3D FP64 CPU gaps remain; do not assume every native path is faster. |
+| Local derivatives | Solid density/contraction VJPs, field coefficient transposes, material/control VJPs and selected opt-in first-order Torch reverse AD, including density query/support. Fixed-topology polygon query/support/vertex/pose first-order products and short delta-SPH checks are implemented; broader geometry, consumers and horizons remain unfinished. |
+| Performance | CUDA polygon Scene term-parallel groups halve the measured FP64 square-step cost (61.23→30.22 ms), retaining bitwise trajectories and first-order products. CPU retains its existing schedule after a small candidate regression. Solid performance limits and larger pair-term capacity/scaling remain separate; do not assume every native path is faster. |
 
 `func_native` in the historical FluxBridge is a Warp reference name, not proof
 of C++/CUDA dispatch. Inspect the actual selected implementation. Keep launch
@@ -25,14 +25,15 @@ Follow the [frontend integration order](../warpSPH/NATIVE_FRONTEND_PORT_PLAN.md#
 
 1. Pick one existing analytic consumer, audit consumed outputs and wire the fast
    modern path with identical inputs. Preserve wall closures and stage timing.
-2. Complete each changed operator's primal, reverse/VJP and forward/JVP contracts:
+2. Extend the [qualified polygon delta-SPH slice](../warpSPH/docs/native_analytic_boundary_ad_2026_11_11.md), completing each changed operator's primal, reverse/VJP and forward/JVP contracts:
    query/support and live body pose/geometry, then contractions, normals/distance,
    contact and shifting. Do not detach controls or reuse a stale prepared cache.
-3. Validate independent directional differences, transpose products and short real
+3. The [bounded CUDA polygon group follow-up](../warpSPH/docs/native_edge_group_performance_2026_11_11.md) retains channel summation order and exact square trajectories; CPU scheduling is unchanged. Remaining analytic cost and pair-term scratch capacity need separate controls.
+4. Validate independent directional differences, transpose products and short real
    trajectories, followed by changed-query/body replay, rebuild and full restart.
    Preserve native installed/no-Warp gates. Distinguish topology/rank changes
    from derivatives within a selected branch.
-4. Support frontend ACSPH and other missing consumers. Compressible support must
+5. Support frontend ACSPH and other missing consumers. Compressible support must
    establish scheme-specific density/support, momentum and energy/flux wall
    conditions; planar reflection/piston precede curved bow shocks.
 

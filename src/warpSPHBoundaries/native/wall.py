@@ -44,18 +44,30 @@ def evaluate_wall(wall,outputs,a1=None):
         base.append(total);spec.append([o.group,kind,total,width,ind]);total+=B*N*width
     need_ind=any(row[4] for row in spec)
     pool=torch.zeros(max(total,1),device=device,dtype=dtype)
+    specifications=spec
     spec=_specification(spec,device,dtype)
     av=torch.zeros(1,device=device,dtype=dtype) if a1 is None else a1.to(device=device,dtype=dtype).contiguous().reshape(-1)
     if any(o.kind=='a1g1' for o in outputs) and av.numel()!=B*N*2:raise ValueError('a1 [B,N,2] is required')
-    if pool.requires_grad or av.requires_grad or torch.autograd.forward_ad.unpack_dual(av).tangent is not None:
-        raise NotImplementedError('Native wall derivatives are not implemented')
     for it in wall.items:
         c,perm,start,cand,h=it['keep']
         if c is None:continue
+        from ._edge_autograd import live
+
         ind=torch.zeros(it['rows'],device=device,dtype=dtype)
         if need_ind:
             if not it['fixed_ind']:
                 ind=it['topo'].indicator(it['rep'],it['ba'].lpos,it['ba'].lsup).to(dtype).contiguous()
+        if live(c,h,it['R'][0],it['quad'],av):
+            from ..scene.fixedadj import FixedTopology
+            if it['topo'] is not None and not isinstance(it['topo'],FixedTopology):
+                raise NotImplementedError('Native wall products require fixed-capacity polygon rows')
+            from ._wall_autograd import contract
+            use_second=any(o.kind=='m2' for o in outputs)
+            if use_second:
+                wall._ensure_second(it)
+                ind=it['topo'].indicator(it['rep'],it['ba'].lpos,it['ba'].lsup).to(dtype).contiguous()
+            pool=pool+contract(wall,it,ind,spec,specifications,av,use_second)
+            continue
         build('wall').wall_contract(start,perm,c,cand,h,ind,it['R'][0],it['quad'],it['qstatus'],spec,av,it['bi'],N,pool,ind,ind,False)
         if any(o.kind=='m2' for o in outputs):
             wall._ensure_second(it)

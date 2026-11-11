@@ -8,7 +8,7 @@ from ._compiler import host_flags
 
 _lock=Lock()
 _selected=None
-_FAMILIES={'edge':'edge','box':'box','wall':'wall','search':'search','stage':'solid_step','fixed':'fixed','triangle':'triangle','contact':'contact','disk':'disk','disk_contact':'disk_contact','material':'material','material_vjp':'material_vjp','material_coefficient_vjp':'material_coefficient_vjp','material_control_vjp':'material_control_vjp','affine':'affine','reduce':'reduce'}
+_FAMILIES={'edge':'edge','fused_edge':'fused_edge','box':'box','wall':'wall','search':'search','stage':'solid_step','fixed':'fixed','triangle':'triangle','contact':'contact','disk':'disk','disk_contact':'disk_contact','material':'material','material_vjp':'material_vjp','material_coefficient_vjp':'material_coefficient_vjp','material_control_vjp':'material_control_vjp','affine':'affine','reduce':'reduce'}
 
 @lru_cache(maxsize=None)
 def build(family='edge'):

@@ -6,6 +6,27 @@ established Warp interfaces remain the default. See
 Independent fixtures and existing standalone reference tests are reused; raw
 measurements and failure diagnostics live outside the checkout.
 
+## Polygon Scene first-order products
+
+The native edge API and fixed-topology polygon Scene now expose first-order
+query/support/vertex and rigid-pose VJP/JVP. Wall contraction and polygon contact
+retain native primals with Torch algebraic products. Use stable plans in FP32;
+raw FP32 monomial automatic derivatives reject explicitly. Geometry changes
+rebuild eager surface indices and require graph recapture; changed queries,
+supports and rigid poses use the existing replay contract. Conditioned triangle,
+disk/box-table and general-solid AD are separate capabilities. Higher derivatives
+and changes of discrete branches are outside this contract.
+
+See [the paired delta-SPH report](../../warpSPH/docs/native_analytic_boundary_ad_2026_11_11.md)
+for consumed channels, independent checks, complete restart and exact limits.
+
+Fixed-topology polygon groups use a lazy term-parallel `fused_edge` family on
+CUDA, preserving the single-group channel reduction order and live geometry
+products. CPU retains the existing per-group schedule after matched one-thread
+controls found a small candidate slowdown. [Measured scope and frozen controls](../../warpSPH/docs/native_edge_group_performance_2026_11_11.md)
+cover this small eager square case; pair-term scratch growth, larger scenes and
+derivative throughput remain separate performance gates.
+
 ## Solid triangle / tetrahedron bundles
 
 ```python
@@ -127,7 +148,9 @@ The explicit native Scene route includes fixed-capacity SurfaceRep topology and
 indicators. Slot order and winding rules match the Warp reference; box/surface
 provider outputs are guarded from initialization through contraction. Warmed fixed
 topology supports actual CUDA graph replay on moved queries. DiskArrayRep has
-separate FP64 gates below; complete Scene graph capture remains pending.
+separate FP64 gates below. Warmed polygon Scene aggregate/cone/extreme replay
+with changed query/support/rigid pose is qualified by the first-order slice above;
+general mixed-geometry Scene capture remains separate.
 
 `native.triangle_channels` implements the established conditioned-triangle rule in
 FP64 for cubic and Wendland C2/C4/C6, with the same status/estimate contract and

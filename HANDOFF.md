@@ -16,10 +16,17 @@ First trace one existing analytic delta-SPH consumer's backend and consumed
 channels, connect the qualified modern geometry, and compare identical inputs.
 Complete that changed operator's VJP/JVP before tuning or extending another.
 
-Selected local VJPs exist; live native aggregate pose in the I8 baffle rejects
-reverse and JVP. Trace fixed topology, edge evaluation, fused contractions and
-contact. Do not detach geometry. Raw-FP32 full-channel disk/box tables remain
+The first fixed-topology polygon delta-SPH slice now carries live query/support,
+vertices and pose through native edge evaluation, fused contractions and polygon
+contact, with first-order reverse/JVP and short complete-restart checks. See the
+[paired report](../warpSPH/docs/native_analytic_boundary_ad_2026_11_11.md) for exact
+precision/geometry/horizon limits and remaining consumers. Do not detach geometry. Raw-FP32 full-channel disk/box tables remain
 unsupported; a native dispatch name is not proof of accuracy or end-to-end AD.
+
+The [CUDA group performance follow-up](../warpSPH/docs/native_edge_group_performance_2026_11_11.md)
+now halves FP64 square-step cost with byte-identical FP32/FP64 trajectories.
+First-order products/replay/restart remain covered. CPU keeps its original
+schedule; remaining analytic cost and larger-workload capacity/scaling are open.
 
 ## Read for implementation
 
