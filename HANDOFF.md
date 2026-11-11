@@ -1,5 +1,14 @@
 # Handoff: exact SPH boundary integrals (edge reductions → scene layer → δ⁺-SPH on analytic walls → port to warpSPH)
 
+## Next integration phase — 11 November 2026
+
+Current implementation checkpoint: `59e16bfbe1765de2a49d8138ff038b1874cf09f3`;
+the checkout was clean before this plan-only update. Follow the new top section
+of [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md): fast simulation consumers across
+schemes, ACSPH and complete live analytic-wall VJP/JVP, then compressible wall
+controls and curved bow shocks. Earlier blanket deferrals are superseded; no
+new capability is claimed. Frontend handoff pins all companion repositories.
+
 ## Current integration status — 9 November 2026
 
 The declared N0–N3 native frontend matrix is qualified on CPU/CUDA FP32/FP64.

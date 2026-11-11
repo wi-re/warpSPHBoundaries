@@ -1,5 +1,29 @@
 # Native C++/CUDA boundary port
 
+## Next: simulation consumers and complete analytic-wall AD — 11 November 2026
+
+User requests a committed multi-repository checkpoint, then integration of the
+current fast analytic boundaries into simulations across schemes, including
+ACSPH and missing consumers, with AD through the same path. This supersedes
+older blanket deferrals of frontend/geometry AD and ACSPH wrappers below;
+existing bounded qualification claims and precision restrictions are unchanged.
+
+Coordinate with the frontend's
+[NATIVE_FRONTEND_PORT_PLAN.md](../warpSPH/NATIVE_FRONTEND_PORT_PLAN.md#next-phase-fast-analytic-boundaries-across-schemes-and-ad--11-november-2026).
+Use the modern solid/polygon/round implementations for actual consumed outputs;
+audit dispatch and full stage cost before optimizing. Complete primal, VJP and
+JVP contracts per changed operator, including live query/support and body
+pose/geometry rather than detached caches. Existing local query/material VJPs
+are useful foundations; they do not qualify live analytic-wall simulation AD.
+Preserve graph/rebuild/restart and no-Warp installed execution gates. Legacy
+raw-FP32 disk/box table restrictions remain explicit, without silent fallback.
+
+Compressible integration needs scheme-specific density/support, momentum and
+energy/flux wall closures in the frontend. Planar reflection and piston controls
+precede curved bow shocks. Geometry integration alone is not that qualification.
+No kernel, numerical default or simulation was changed in this plan checkpoint.
+
+
 ## Native matrix disk consumer — 11 November 2026
 
 The full frontend matrix selected the legacy fused disk-table route for Couette.
