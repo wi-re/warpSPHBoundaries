@@ -47,6 +47,16 @@ physical metrics. Its remaining A/G entry casts expose the mixed aggregate outpu
 interface; qualify further dtype changes operator by operator rather than removing
 all promotions at once. Geometry/contact and legacy table restrictions remain.
 
+The [paired production-viscosity conversion and FP64 census](../warpSPH/docs/native_fp32_viscosity_census_2026_11_11.md)
+now cover 54 CUDA checks per precision and installed no-Warp gates, preserving
+signed-distance/mirror policy and tiny-channel coverage rejection. Pressure and
+viscosity reduce two-step measured FP64 add/multiply/FMA instructions 8.33M→6.31M
+(24.3%); tensor promotions fall 256→208, while total FP64 tensor casts fall only
+420→412. Native fluid double sums, topology and search contribute 54.7% of the
+remaining measured double arithmetic. Cached fixed coefficients remove 40
+candidate launches while live controls retain AD. Qualify normals/kinematics/
+output dtype propagation and precision-preserving sums; complete FP32 remains open.
+
 ## Read for implementation
 
 - [Native API](docs/native-primal.md) and owning `tests/native/` fixtures.
