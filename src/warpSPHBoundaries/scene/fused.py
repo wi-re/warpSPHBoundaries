@@ -186,7 +186,15 @@ class FusedWall(WallAggregate):
         """a bundle of disks: the channels of every (query, disk) slot of every group from the tables in one launch (`warpdisk`), complete (the indicator is inside lam / g1: `ind0`), summed per row in slot order."""
         if topo is None:
             raise NotImplementedError("FusedWall: a DiskArrayRep needs the fixed-capacity adjacency (`fixedadj`)")
-        c = warpdisk.disk_channels_device(topo.qi, topo.e, ba.lpos, ba.lsup, rep.centres, rep.radii, self.groups, device=self.dev)
+        if native_runtime():
+            from ..native.disk import disk_channels
+            # Keep the native disk table's existing FP32 accuracy guard.
+            c = disk_channels(topo.qi, topo.e, ba.lpos, ba.lsup,
+                rep.centres, rep.radii, tuple(g.kernel for g in self.groups),
+                device=self.dev, precision=str(torch_real).removeprefix('torch.'),
+                _fixed=True)
+        else:
+            c = warpdisk.disk_channels_device(topo.qi, topo.e, ba.lpos, ba.lsup, rep.centres, rep.radii, self.groups, device=self.dev)
         perm, start = topo.csr(len(ba.cand))
         self._item(bi, ba, rep, topo, c, perm, start, True)
 

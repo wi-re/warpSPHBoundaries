@@ -1,5 +1,20 @@
 # Native C++/CUDA boundary port
 
+## Native matrix disk consumer — 11 November 2026
+
+The full frontend matrix selected the legacy fused disk-table route for Couette.
+`FusedWall._add_disks` called the unimported Warp alias under native runtime,
+raising NameError. Route it explicitly to the existing native disk implementation;
+preserve its declared FP32 accuracy guard. The corrected FP32 call must report
+that limitation rather than claim a qualified disk-table consumer. FP64 uses the
+existing qualified table arithmetic. Do not promote new disk integration, casts
+or precision defaults as part of this setup repair. Frontend matrix investigation
+is tracked in its NATIVE_FRONTEND_PORT_PLAN.md; original frozen attempts remain.
+The fresh native FP32 consumer regression passes and reaches the documented
+NotImplementedError, with no unqualified fallback. Full FP64 Couette integration
+was not rerun in this repair. No native numerical kernel was changed.
+
+
 Started 8 November 2026. Index: [PLAN.md](PLAN.md). Branch:
 `codex/native-cpp-cuda`, isolated from snapshot `25f4207` on main.
 
