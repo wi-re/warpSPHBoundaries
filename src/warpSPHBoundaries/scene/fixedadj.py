@@ -6,7 +6,7 @@
 Rows = queries (cand = arange(N)); `valid[r]` is the broadphase test of `Scene.candidates` (support sphere against the body OBB, and the query kind is served).  A surface representation gets
 `FixedTopology`: K slots per row, `e[r * K + s]` = edge of slot s (-1: empty), filled in the order of the static edge cell list (the order of the sorted pair list of `SurfaceRep.topology`, so the per-row
 sums of the fused contraction are the same sums), and the indicator of the rows (winding number + background, 0 for invalid rows; the `indicatorFast` logic: cell cache, outside the grid, y-bin ray casting).
-K = the largest number of edges stored in one cell of the static cell list: the slots of a row cannot overflow.  Everything is evaluated in float64.
+K = the largest number of edges stored in one cell of the static cell list: the slots of a row cannot overflow. Topology retains its explicit float64 contract; a qualified typed frame may feed it through attached conversions.
 """
 from dataclasses import dataclass
 

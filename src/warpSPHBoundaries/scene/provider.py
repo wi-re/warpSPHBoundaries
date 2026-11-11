@@ -125,6 +125,7 @@ class AnalyticBoundary:
         props = self.properties(kernel)
         adj = fixed_adjacency(self.scene, ps, props, support, box_mode=self.box_mode, dtype=self.compute_dtype(ps)) if fixedAdjacency else self.scene.adjacency(ps, props)
         fw = FusedWall(self.scene, adj, groups)
+        fw.output_dtype = self.compute_dtype(ps)
         outs = [WallOutput("lam", 0, "lam"), WallOutput("G", 0, "g0"), WallOutput("Cov", 0, "cov")]
         if not lean:
             outs.append(WallOutput("cover", idx["cone"], "g0"))

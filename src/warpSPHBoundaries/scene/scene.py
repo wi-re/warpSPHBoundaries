@@ -1230,7 +1230,7 @@ class BodyKinematics:
     """The rigid-body fields of ALL bodies at the positions `x`, evaluated for the whole set at once ([B, N, 2], a handful of launches instead of one family per body).
 
     `rel[b]` = `Body.relative(x)` (nearest image of the body centre), `velocity[b]` = `Body.velocityAt(x)`, `acceleration[b]` = `Body.accelerationAt(x)`.  The arithmetic is the per-body arithmetic
-    element by element in the same order (the products `w w s` and `a + alpha J s - w w s` included), so the values are bit-for-bit the per-body ones (tests/scene/test_body_kinematics.py)."""
+    element by element in the same order (the products `w w s` and `a + alpha J s - w w s` included). The default FP64 contract is bit-for-bit the per-body one; explicit dtype selects the qualified typed frame."""
 
     def __init__(self, bodies, x, dtype=None):
         dev = x.device
@@ -1366,6 +1366,9 @@ class Scene:
         if cacheable and hit is not None and hit[0] == sig:
             return hit[1]
         kin = BodyKinematics(bs, x, dtype=dtype)
+        # The signature uses tensor identities; mutable body objects alone do
+        # not retain the old input tensors when their fields are replaced.
+        kin._controls = controls
         if cacheable:
             self._kinCache = (sig, kin)
         else:

@@ -103,3 +103,23 @@ def test_changed_frame_inputs_replay():
     graph.replay()
     torch.testing.assert_close(output,evaluate(values),rtol=0,atol=0)
     torch.testing.assert_close(output.double(),evaluate(tuple(v.double() for v in values),reference=True),rtol=4e-6,atol=4e-8)
+
+
+def test_frame_cache_owns_body_tensor_identity_inputs():
+    import gc
+    import weakref
+    scene,evaluate,values=fixture()
+    evaluate(values)
+    x=values[0]
+    body=scene.bodies[0]
+    body.linearVelocity=body.linearVelocity.clone()
+    reference=weakref.ref(body.linearVelocity)
+    old=scene.kinematics(x,dtype=torch.float32)
+    body.linearVelocity=body.linearVelocity+.1
+    gc.collect()
+    assert reference() is not None
+    fresh=scene.kinematics(x,dtype=torch.float32)
+    assert fresh is not old
+    del old
+    gc.collect()
+    assert reference() is None

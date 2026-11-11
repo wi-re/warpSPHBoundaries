@@ -236,7 +236,7 @@ class FusedWall(WallAggregate):
         return all(isinstance(r, (SurfaceRep, BoxRep)) for b in scene.bodies for r in b.reps)
 
     def evaluate(self, outputs, a1=None):
-        """{name: tensor [B, N, ...]} float64, world frame.  `a1`: [B, N, 2] world vectors for the "a1g1" outputs."""
+        """{name: tensor [B, N, ...]} world frame; legacy float64 or explicit native output_dtype.  `a1`: [B, N, 2] world vectors for the "a1g1" outputs."""
         from ..native.backend import is_native
         if is_native():
             from ..native.wall import evaluate_wall

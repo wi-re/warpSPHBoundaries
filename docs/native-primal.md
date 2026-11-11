@@ -57,6 +57,13 @@ velocity/acceleration fields. `Scene.kinematics(x, dtype=...)` is explicit; its
 default remains FP64. Topology/contact and aggregate-output interfaces retain
 separate precision contracts; an attached rotation conversion serves contact.
 
+The [aggregate/hydrostatic checkpoint](../../warpSPH/docs/native_fp32_aggregate_2026_11_11.md)
+keeps this provider's native contraction outputs in FP32 and removes hydrostatic
+round trips. Normal-pressure projection retains its FP64 guard. Identity caches
+own keyed inputs; changed forcing/body inputs cannot alias freed tensor IDs.
+The report corrects scalar-metadata overcounting and distinguishes tensor dtypes
+from hardware instruction metrics. Whole-path FP32 remains open.
+
 ## Solid triangle / tetrahedron bundles
 
 ```python
