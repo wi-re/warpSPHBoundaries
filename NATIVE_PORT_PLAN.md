@@ -4,7 +4,18 @@ Updated 11 November 2026. Index: [PLAN.md](PLAN.md).
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
 User target: FP32 execution has no FP64 operations except isolated justified
-special operations using FP64 or dual-FP32 arithmetic. The
+special operations using FP64 or dual-FP32 arithmetic. Ordinary stable FP32
+is the default; high/low arithmetic is an absolute exception requiring a specific
+numerical need, including in fluid interactions and load bookkeeping. FP64 is an
+accuracy reference, not a bitwise target. The frontend's
+[ordinary density correction](../warpSPH/docs/native_ordinary_density_2026_11_12.md)
+removes paired arithmetic from normal 2D FP32 scalar rows, retaining overflow
+replay, unchanged physical/AD budgets and the severe-cancellation failed control.
+Production CUDA passes 681/702 FP32/FP64 checks and installed CPU 662/683 with
+declared skips out of 707. Physical tank/moving controls and complete restart
+pass. CPU density cost improves 5–7%; no consistent GPU-step gain. Velocity and
+pressure remain pending separate reassessment. Boundary geometry is unchanged.
+The
 [current aggregate/hydrostatic and cache-ownership checkpoint](../warpSPH/docs/native_fp32_aggregate_2026_11_11.md)
 qualifies native nonperiodic polygon-box FP32 binding, shared rigid frames,
 distance/normals and aggregate outputs. Query/support, body pose/bounds and field
@@ -43,7 +54,7 @@ arithmetic 218→64 (remaining load bookkeeping), and counted double arithmetic
 4.08M→3.65M. Controlled metrics remain close; paired final tank/moving medians
 improve about 3%/5%, with explicit sample ranges. Native sums/topology/search now
 account for 94.6% of counted double arithmetic at that checkpoint. The frontend
-now qualifies [paired density/velocity/pressure reductions](../warpSPH/docs/native_paired_pressure_2026_11_12.md):
+previously qualified [paired density/velocity/pressure reductions](../warpSPH/docs/native_paired_pressure_2026_11_12.md):
 674/694 CUDA and 655/675 installed CPU passes in FP32/FP64, with declared skips,
 live products/replay/restart and frozen tank/moving controls. The common total
 falls 3.65M→1.75M counted double instructions; actual casts remain 176 and
@@ -54,7 +65,8 @@ bookkeeping 196,576. The [two-precision pressure CUDA partition](../warpSPH/docs
 retains all 54 kernels, bitwise products and physical controls: matched owner
 cold build 116.2→71.3 s with four jobs (1.63×), about 20% more CPU work and
 similar library size. Installed CPU stays cached; all 700-check scopes remain.
-This is not a whole-frontend cold-build or simulation speedup claim. Next
+This is not a whole-frontend cold-build or simulation speedup claim. First
+reassess ordinary FP32 velocity diffusion and pressure separately; then continue
 geometry/search/load precision and wider build/capacity measurements; preserve
 all precision fixes, exceptional policies and table limits.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
