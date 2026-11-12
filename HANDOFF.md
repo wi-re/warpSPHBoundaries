@@ -1,6 +1,6 @@
 # Native analytic boundaries — start here
 
-Updated 11 November 2026. Roadmap: [PLAN.md](PLAN.md).
+Updated 12 November 2026. Roadmap: [PLAN.md](PLAN.md).
 Scope and acceptance: [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).
 
 ## Start and first action
@@ -31,76 +31,60 @@ adds a further 22% FP64 gain with FP32 unchanged; remaining preparation/launch
 cost and larger-workload capacity/scaling are open.
 
 User target: FP32 execution has no FP64 operations except isolated justified
-special operations using FP64 or dual-FP32 arithmetic. Ordinary stable FP32
-is the default; high/low arithmetic is an absolute exception requiring a specific
-numerical need, including in fluid interactions and load bookkeeping. FP64 is an
-accuracy reference, not a bitwise target. Adversarial cancellation/overflow only
-documents limits/guard routing; it does not decide precision feasibility or
-justify wider defaults. Use representative physical accuracy, conservation,
-AD consistency and measured cost. The frontend's
-[ordinary density correction](../warpSPH/docs/native_ordinary_density_2026_11_12.md)
-removes paired arithmetic from normal 2D FP32 scalar rows, retaining overflow
-replay and unchanged physical/AD budgets; old exact-residual criteria are retired.
-Production CUDA passes 681/702 FP32/FP64 checks and installed CPU 662/683 with
-declared skips out of 707. Physical tank/moving controls and complete restart
-pass. CPU density cost improves 5–7%; no consistent GPU-step gain. [Velocity diffusion](../warpSPH/docs/native_ordinary_velocity_2026_11_12.md) now
-also uses ordinary FP32: 475/493 CUDA and 460/478 installed CPU passes, declared
-skips out of 495; physical/replay/restart checks pass. CPU operator cost improves
-6–7%, with no consistent GPU-step gain. Pressure remains pending reassessment. Boundary geometry is unchanged.
-The
-[current aggregate/hydrostatic and cache-ownership checkpoint](../warpSPH/docs/native_fp32_aggregate_2026_11_11.md)
-qualifies native nonperiodic polygon-box FP32 binding, shared rigid frames,
-distance/normals and aggregate outputs. Query/support, body pose/bounds and field
-controls stay live. Selected first-order primal/VJP/JVP, replay, rebuild and
-complete restart gates pass: 81 CUDA / 76 installed CPU checks per precision,
-five CPU skips. Higher-order/torch.func, full changing-bound aggregate capture,
-broader geometry and consumers remain open. Raw-FP32 disk/box-table restrictions
-are unchanged; explicit-surface/periodic/table and FP64 routes retain their policy.
+special operations using FP64 or dual-FP32 arithmetic. Ordinary stable FP32 is
+the default for fluid interactions and bookkeeping. Paired/high/low arithmetic
+is an absolute exception requiring a demonstrated application-level need.
+Adversarial cancellation/overflow documents limits or guard routing; it does not
+decide precision feasibility or justify wider defaults. FP64 is a finite-precision
+accuracy control, not a bitwise target. Judge equations, representative physical
+errors/conservation, AD consistency and measured cost.
 
-Use hydrostatic balance/residual motion and moving-square density/load metrics
-with matched all-FP64 and half-dt controls. Sensitive free-surface particlewise
-separation stays diagnostic. Current aggregate conversion preserves those metrics;
-small paired tank/moving gains are about 1–2%, not universal scaling. Casts now
-fall 296→178 (converted components 495,648→134,672); actual FP64-output arithmetic
-calls 268→218, counted double add/multiply/FMA thread instructions 4.28M→4.08M.
-The old profiler double-input predicate includes scalar metadata; the corrected
-census and its distinct hardware units are explained in the report. Native fluid
-sums/topology/search account for 84.5% of remaining counted double arithmetic.
-Complete FP32 remains open: normal-pressure projection, topology/contact, loads
-and remaining frontend work retain explicit precision contracts. Preserve Core
-precision fixes; do not cast accumulators blindly or relax guards/budgets.
+Current [density](../warpSPH/docs/native_ordinary_density_2026_11_12.md),
+[velocity](../warpSPH/docs/native_ordinary_velocity_2026_11_12.md) and
+[pressure](../warpSPH/docs/native_ordinary_pressure_2026_11_12.md) **2D FP32** row reductions
+use ordinary balanced additions over disjoint blocks of eight. No high/low
+arithmetic remains in those normal fluid reductions. Primal, VJP/JVP, independent
+differences/transposes, selected graph replay, rebuild and complete restart pass:
+679/702 production CUDA and 660/683 installed CPU checks in FP32/FP64, with
+26/3 and 45/22 declared skips out of 705. Native execution, import freedom and
+installation without Warp are separately checked. Normal physical/AD budgets and
+runtime guards are unchanged. Existing exceptional nonfinite/overflow replay
+remains a robustness contract; other dimensions remain an implementation gap
+pending their own qualification, not evidence that FP32 is unsuitable.
 
-Identity caches now retain keyed inputs, preventing reused tensor IDs from
-causing false hits; failed ownership/profile and direct FP32 normal-pressure
-difference controls are retained. Normal-pressure FP32 products pass independent
-all-FP64 differences at identical rounded inputs; direct FP32 differences remain
-unqualified. The [live body-bounds cache repair](../warpSPH/docs/native_live_bounds_cache_2026_11_11.md)
-now tracks box bound versions/ownership, refreshes AD tapes and local replay,
-and rebuilds actual candidates correctly. It passes 90 CUDA / 83 installed CPU
-checks per precision (seven CPU skips), with identical static controls and GPU
-counts; no speed gain is claimed. The [FP32 no-penetration consumer](../warpSPH/docs/native_fp32_impulse_2026_11_11.md)
-now retains the impulse/pinned/load policy with 100 CUDA / 92 installed CPU
-checks per precision, eight CPU skips, active prescribed/dynamic box products
-and complete input/Morton restarts. Casts fall 178→176, actual FP64-output ATen
-arithmetic 218→64 (remaining load bookkeeping), and counted double arithmetic
-4.08M→3.65M. Controlled metrics remain close; paired final tank/moving medians
-improve about 3%/5%, with explicit sample ranges. Native sums/topology/search now
-account for 94.6% of counted double arithmetic at that checkpoint. The frontend
-previously qualified [paired density/velocity/pressure reductions](../warpSPH/docs/native_paired_pressure_2026_11_12.md):
-674/694 CUDA and 655/675 installed CPU passes in FP32/FP64, with declared skips,
-live products/replay/restart and frozen tank/moving controls. The common total
-falls 3.65M→1.75M counted double instructions; actual casts remain 176 and
-119,328 components, with zero bool→FP64 casts. Pressure primal/VJP/JVP count
-zero ordinary double math. CPU pressure costs +17–20%; no general GPU-step gain.
-Remaining double math is fixed topology 1,240,496, search 314,880 and load
-bookkeeping 196,576. The [two-precision pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
-retains all 54 kernels, bitwise products and physical controls: matched owner
-cold build 116.2→71.3 s with four jobs (1.63×), about 20% more CPU work and
-similar library size. Installed CPU stays cached; all 700-check scopes remain.
-This is not a whole-frontend cold-build or simulation speedup claim. First
-reassess ordinary FP32 pressure; then continue
-geometry/search/load precision and wider build/capacity measurements; preserve
-all precision fixes, exceptional policies and table limits.
+The [aggregate path](../warpSPH/docs/native_fp32_aggregate_2026_11_11.md),
+[live-bounds cache](../warpSPH/docs/native_live_bounds_cache_2026_11_11.md) and
+[contact consumer](../warpSPH/docs/native_fp32_impulse_2026_11_11.md) qualify native
+nonperiodic polygon-box FP32 binding, shared rigid frames, normals/distance and
+consumed moments. Query/support, body pose/bounds and fields stay live; keyed
+inputs retain ownership and versions. Preserve wall closures/stage timing and
+body-load/contact policy. Raw-FP32 disk/box-table limits remain explicit;
+periodic/explicit-surface/table routes retain their separate precision policies.
+First-order/fixed-topology scope does not imply higher-order/torch.func support,
+full changing-bound aggregate capture or long inverse validity.
+
+Use hydrostatic residual motion, pressure/support and conservation, plus moving
+square density, loads and near-wall velocity, against matched FP64/half-dt
+controls. Current 1000-step controls retain guards and zero mass drift; the tank
+still has a measured FP32 floor above its smaller timestep effect. Free-surface
+particlewise separation remains diagnostic. CPU density/velocity/pressure costs
+improve about 5–7%/6–7%/11–13% versus paired; no consistent whole-GPU-step gain.
+
+The common two-step census stays **1,751,952** counted double add/multiply/FMA
+thread instructions / 2,250 kernels: fixed topology 1,240,496, search 314,880,
+loads 196,576; the scoped fluid CSR products count zero. Actual tensor casts are
+56 FP32→FP64 / 120 reverse, 88,336 / 30,992 components (176 / 119,328 total).
+Actual bool→FP64 casts are zero; FP64-output ATen arithmetic remains 64 load calls.
+Hardware instructions and tensor invocations are different units; conversion,
+comparison and transcendental instructions are excluded from the arithmetic count.
+
+The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
+retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
+with increased CPU work and similar size. Current observed precision units take
+70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
+cache/startup and capacity/scaling remain open. Next ordinary FP32 loads, then
+qualified topology/search precision while preserving Core fixes; reassess CPU
+pressure inlining separately. No paired load bookkeeping was implemented.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),
