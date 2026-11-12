@@ -50,9 +50,13 @@ falls 3.65M→1.75M counted double instructions; actual casts remain 176 and
 119,328 components, with zero bool→FP64 casts. Pressure primal/VJP/JVP count
 zero ordinary double math. CPU pressure costs +17–20%; no general GPU-step gain.
 Remaining double math is fixed topology 1,240,496, search 314,880 and load
-bookkeeping 196,576. Next qualify CUDA build partitioning (127 s owner vs 24 s
-restricted candidate) and geometry/search/load precision; preserve all precision
-fixes, exceptional policies and table limits.
+bookkeeping 196,576. The [two-precision pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
+retains all 54 kernels, bitwise products and physical controls: matched owner
+cold build 116.2→71.3 s with four jobs (1.63×), about 20% more CPU work and
+similar library size. Installed CPU stays cached; all 700-check scopes remain.
+This is not a whole-frontend cold-build or simulation speedup claim. Next
+geometry/search/load precision and wider build/capacity measurements; preserve
+all precision fixes, exceptional policies and table limits.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),
