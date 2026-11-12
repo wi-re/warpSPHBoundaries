@@ -90,26 +90,32 @@ box geometry, cache/rebuild, changed-input capture and complete trajectory AD/
 restart checks pass. Both 1000-step controls reproduce the preceding particle
 fields and loads; this is reproduction evidence, not an FP64 accuracy target.
 
-The [source-precision follow-up](../warpSPH/docs/native_fp32_geometry_source_2026_11_12.md)
-removes forced FP64 construction from qualified FP32 box/body/vertex inputs.
-No conversion cache was added. Default FP64 and wider live controls retain their
-precision. Cold typed geometry/topology has no FP64 tensor arithmetic; the common
-two-step fixture now has **zero FP32↔FP64 tensor casts**, zero FP64-output ATen
-arithmetic and **2,070** leaf launches (previously 2,158). The remaining **314,880**
-double add/multiply/FMA thread instructions all belong to Core search coordinates.
-Counts use separate units and do not certify unqualified routes or cold index
-construction. The index's double grid source storage is the next bounded target;
-preserve its conservative padding, exact neighbour predicate and Core fixes.
-CUDA passes 698/721 in FP32/FP64 (26/3 skips out of 724); installed no-Warp CPU
-passes 676/699 (48/25 skips). Normal budgets and guards are unchanged. Four
-1000-step tank/moving controls reproduce preceding fields and loads. All 281
-frontend/boundary native source files are unchanged; no native rebuild is added.
+The [source-typed search follow-up](../warpSPH/docs/native_fp32_search_source_2026_11_12.md)
+constructs compact grid values, support maxima and private retained real metadata
+in the input precision. No converted grid cache was added. Existing padding,
+strict membership, underflow guards, live downstream fields and Core precision
+fixes remain. CPU/CUDA each pass the 1260-case standalone neighbour matrix; real
+retained/chunk consumers, producer-stream replay and complete restarts pass.
+The common fixture now counts **zero** double add/multiply/FMA thread instructions
+(previously 314,880), zero profiler FP64-class instructions and zero FP32↔FP64
+tensor casts / FP64-output ATen arithmetic, over 2070 launches. All 19 FP32 search
+kernels have no FP64 SASS operations. A complete audit of 28 launched native
+families still finds possible conversion/replay sites in density/velocity/pressure:
+normal row parameters retain double source fields. Convert that payload next;
+zero arithmetic does not certify zero native conversions. The generic conversion
+counter includes integer/float widths and must not be labelled FP64. The FP32
+target remains incomplete. CUDA 698/721 and installed no-Warp CPU 676/699 pass,
+with unchanged 26/3 and 48/25 skips out of 724. Four 1000-step physical controls
+reproduce preceding fields/loads; whole-step cost changes are small and mixed.
+Core incremental rebuilds took 1.72/7.73 s CPU/CUDA; shared-header invalidation
+also rebuilt 52 frontend objects in 756.95 s. Reduce that dependency separately
+from runtime tuning. Default geometry/table and derivative restrictions remain.
 
 The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
 retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
 with increased CPU work and similar size. Current observed precision units take
 70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
-cache/startup and capacity/scaling remain open. Next qualify source-typed search-coordinate arithmetic,
+cache/startup and capacity/scaling remain open. Next remove double row-parameter payload fields,
 preserving Core fixes; reassess CPU pressure inlining separately. The small fixed
 owner was rebuilt (observed CPU 4.51 s / CUDA 11.69 s with concurrent host builds);
 other native sources/binaries remain unchanged. This is not a full cold-build
