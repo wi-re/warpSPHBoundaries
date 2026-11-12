@@ -45,12 +45,22 @@ Current [density](../warpSPH/docs/native_ordinary_density_2026_11_12.md),
 use ordinary balanced additions over disjoint blocks of eight. No high/low
 arithmetic remains in those normal fluid reductions. Primal, VJP/JVP, independent
 differences/transposes, selected graph replay, rebuild and complete restart pass:
-679/702 production CUDA and 660/683 installed CPU checks in FP32/FP64, with
-26/3 and 45/22 declared skips out of 705. Native execution, import freedom and
+688/711 production CUDA and 668/691 installed CPU checks in FP32/FP64, with
+26/3 and 46/23 declared skips out of 714. Native execution, import freedom and
 installation without Warp are separately checked. Normal physical/AD budgets and
 runtime guards are unchanged. Existing exceptional nonfinite/overflow replay
 remains a robustness contract; other dimensions remain an implementation gap
 pending their own qualification, not evidence that FP32 is unsuitable.
+
+The [load-bookkeeping follow-up](../warpSPH/docs/native_ordinary_loads_2026_11_12.md)
+uses ordinary FP32 multiply/subtract/reduce operations for all-FP32 inputs on
+the qualified native polygon route. Wider live inputs promote the calculation;
+other geometry routes retain their protected load precision. Force/torque signs,
+pressure/viscous separation, stage timing and impulse exclusion are unchanged.
+Independent load products, live dynamic-body trajectories and complete restart
+pass. No paired or wider load accumulator was needed. The 1000-step prescribed
+moving-square load difference from previous FP32 is 4.21e-9 RMS, versus a 2.99e-3
+FP64 timestep effect. Whole-step ABBA changes remain within about ±0.5%.
 
 The [aggregate path](../warpSPH/docs/native_fp32_aggregate_2026_11_11.md),
 [live-bounds cache](../warpSPH/docs/native_live_bounds_cache_2026_11_11.md) and
@@ -70,21 +80,23 @@ still has a measured FP32 floor above its smaller timestep effect. Free-surface
 particlewise separation remains diagnostic. CPU density/velocity/pressure costs
 improve about 5–7%/6–7%/11–13% versus paired; no consistent whole-GPU-step gain.
 
-The common two-step census stays **1,751,952** counted double add/multiply/FMA
-thread instructions / 2,250 kernels: fixed topology 1,240,496, search 314,880,
-loads 196,576; the scoped fluid CSR products count zero. Actual tensor casts are
-56 FP32→FP64 / 120 reverse, 88,336 / 30,992 components (176 / 119,328 total).
-Actual bool→FP64 casts are zero; FP64-output ATen arithmetic remains 64 load calls.
-Hardware instructions and tensor invocations are different units; conversion,
-comparison and transcendental instructions are excluded from the arithmetic count.
+The common two-step census now counts **1,555,376** double add/multiply/FMA
+thread instructions / 2,222 kernels, down from 1,751,952 / 2,250: fixed topology
+1,240,496 and search 314,880. Loads and scoped fluid CSR products count zero.
+Actual tensor casts are 32 FP32→FP64 / 120 reverse, 46,080 / 30,992 components
+(152 / 77,072 total), down from 176 / 119,328. Actual bool→FP64 casts and
+FP64-output ATen arithmetic calls are zero in this fixture. Hardware thread
+instructions and tensor invocations are different units; conversion, comparison
+and transcendental instructions are excluded from the arithmetic count.
 
 The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
 retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
 with increased CPU work and similar size. Current observed precision units take
 70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
-cache/startup and capacity/scaling remain open. Next ordinary FP32 loads, then
-qualified topology/search precision while preserving Core fixes; reassess CPU
-pressure inlining separately. No paired load bookkeeping was implemented.
+cache/startup and capacity/scaling remain open. Next qualify topology/search
+precision while preserving Core fixes; reassess CPU pressure inlining separately. The load change is Python-only: all 219
+installed native source files remain unchanged, and existing native binaries
+and JIT caches are reused. It does not improve full cold-build time.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),
