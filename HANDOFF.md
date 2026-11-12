@@ -90,22 +90,26 @@ box geometry, cache/rebuild, changed-input capture and complete trajectory AD/
 restart checks pass. Both 1000-step controls reproduce the preceding particle
 fields and loads; this is reproduction evidence, not an FP64 accuracy target.
 
-The common two-step census now counts **314,880** double add/multiply/FMA thread
-instructions / 2,158 kernels, down from 1,555,376 / 2,222. Remaining counted double
-arithmetic is in search coordinates; topology, loads and scoped fluid rows count
-zero. Actual FP32→FP64 tensor casts are zero. The remaining FP64→FP32 casts are
-88 calls / 272 geometry components: body bounds 32 / 64, edge vertices 16 / 128,
-and distance bounds 40 / 80. Previous totals were 152 / 77,072. Actual bool→FP64
-casts and FP64-output ATen arithmetic calls remain zero. These units are separate;
-hardware arithmetic counts exclude conversions, comparisons and transcendentals.
-Cold static-geometry/index construction and unqualified routes retain wider
-contracts pending qualification. The FP32 target is not yet complete.
+The [source-precision follow-up](../warpSPH/docs/native_fp32_geometry_source_2026_11_12.md)
+removes forced FP64 construction from qualified FP32 box/body/vertex inputs.
+No conversion cache was added. Default FP64 and wider live controls retain their
+precision. Cold typed geometry/topology has no FP64 tensor arithmetic; the common
+two-step fixture now has **zero FP32↔FP64 tensor casts**, zero FP64-output ATen
+arithmetic and **2,070** leaf launches (previously 2,158). The remaining **314,880**
+double add/multiply/FMA thread instructions all belong to Core search coordinates.
+Counts use separate units and do not certify unqualified routes or cold index
+construction. The index's double grid source storage is the next bounded target;
+preserve its conservative padding, exact neighbour predicate and Core fixes.
+CUDA passes 698/721 in FP32/FP64 (26/3 skips out of 724); installed no-Warp CPU
+passes 676/699 (48/25 skips). Normal budgets and guards are unchanged. Four
+1000-step tank/moving controls reproduce preceding fields and loads. All 281
+frontend/boundary native source files are unchanged; no native rebuild is added.
 
 The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
 retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
 with increased CPU work and similar size. Current observed precision units take
 70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
-cache/startup and capacity/scaling remain open. Next qualify search-coordinate arithmetic and the remaining small geometry casts,
+cache/startup and capacity/scaling remain open. Next qualify source-typed search-coordinate arithmetic,
 preserving Core fixes; reassess CPU pressure inlining separately. The small fixed
 owner was rebuilt (observed CPU 4.51 s / CUDA 11.69 s with concurrent host builds);
 other native sources/binaries remain unchanged. This is not a full cold-build

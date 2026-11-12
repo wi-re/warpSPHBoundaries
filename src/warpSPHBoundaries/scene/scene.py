@@ -52,7 +52,7 @@ class Pose:
         if self.cs is not None:
             return self.cs
         if isinstance(self.angle, torch.Tensor):
-            angle = self.angle.to(device=self.center.device, dtype=F64)
+            angle = self.angle.to(device=self.center.device, dtype=torch.promote_types(self.center.dtype, self.angle.dtype))
             return torch.cos(angle), torch.sin(angle)
         a = float(self.angle)
         return float(np.cos(a)), float(np.sin(a))
@@ -62,13 +62,13 @@ class Pose:
         if self.cs is not None or isinstance(self.angle, torch.Tensor):
             c, s = self._cs()
             return torch.stack((c, -s, s, c)).reshape(2, 2)
-        key = (float(self.angle), str(self.center.device))
+        key = (float(self.angle), str(self.center.device), self.center.dtype)
         R = _R_CACHE.get(key)
         if R is None:                                              # a static body builds its rotation once (a host-to-device copy synchronises and cannot be graph-captured)
             if len(_R_CACHE) > 4096:                               # a rotating body makes a new angle every step
                 _R_CACHE.clear()
             c, s = float(np.cos(key[0])), float(np.sin(key[0]))
-            R = _R_CACHE[key] = torch.tensor([[c, -s], [s, c]], dtype=F64, device=self.center.device)
+            R = _R_CACHE[key] = torch.tensor([[c, -s], [s, c]], dtype=self.center.dtype, device=self.center.device)
         return R
 
     def Rflat(self):
@@ -221,8 +221,10 @@ class SurfaceRep:
     needs no triangulation.  The indicator is the winding number (+ background), computed with the same orientation predicate as the edge terms."""
     kind = "surface"
 
-    def __init__(self, vertices, edges, background: int = 0, conditioned: bool = True):
-        self.vertices = torch.as_tensor(vertices, dtype=F64)
+    def __init__(self, vertices, edges, background: int = 0, conditioned: bool = True, *, dtype=F64):
+        if dtype not in (torch.float32, F64) or (dtype == torch.float32 and conditioned):
+            raise NotImplementedError('FP32 surfaces require explicit unconditioned geometry')
+        self.vertices = torch.as_tensor(vertices, dtype=dtype)
         self.edges = torch.as_tensor(edges, dtype=torch.int32)
         self.background = int(background)
         self._cl = None
@@ -313,10 +315,10 @@ class SurfaceRep:
             cl = self._cl
             nx, ny = cl.dims
             empty = torch.nonzero((cl.start[1:] - cl.start[:-1]) == 0).flatten()
-            ind = torch.zeros(nx * ny, dtype=F64, device=cl.lo.device)
+            ind = torch.zeros(nx * ny, dtype=self.vertices.dtype, device=cl.lo.device)
             if len(empty):
                 cx, cy = empty // ny, empty % ny
-                centres = cl.lo + (torch.stack([cx, cy], 1).to(F64) + 0.5) * cl.cell
+                centres = cl.lo + (torch.stack([cx, cy], 1).to(self.vertices.dtype) + 0.5) * cl.cell
                 ind[empty] = self.indicator(centres)
             self._cellInd = (ind, (cl.start[1:] - cl.start[:-1]) == 0)
         return self._cellInd
@@ -381,8 +383,9 @@ class SurfaceRep:
         cross = ar[:, 0] * cr[:, 1] - ar[:, 1] * cr[:, 0]
         up = (a[:, 1] <= x[:, 1]) & (x[:, 1] < c[:, 1]) & (cross > 0)
         down = (c[:, 1] <= x[:, 1]) & (x[:, 1] < a[:, 1]) & (cross < 0)
-        w = up.to(F64) - down.to(F64)
-        wn = torch.zeros(len(p), dtype=F64, device=p.device).index_add_(0, q, w)
+        dtype = torch.promote_types(p.dtype, self.vertices.dtype)
+        w = up.to(dtype) - down.to(dtype)
+        wn = torch.zeros(len(p), dtype=dtype, device=p.device).index_add_(0, q, w)
         on = (cross == 0) & ((ar * cr).sum(1) <= 0)
         boundary = torch.zeros(len(p), dtype=torch.int32, device=p.device).index_add_(0, q, on.to(torch.int32)) > 0
         rows = torch.nonzero(boundary).flatten()
@@ -511,9 +514,9 @@ class BoxRep:
     `surface()` is the polygon of the same body (the reference, the cone-area detector, the SDF fallback)."""
     kind = "box"
 
-    def __init__(self, lo, hi, solid: str = "inside"):
-        self.lo = torch.as_tensor(lo, dtype=F64)
-        self.hi = torch.as_tensor(hi, dtype=F64)
+    def __init__(self, lo, hi, solid: str = "inside", *, dtype=F64):
+        self.lo = torch.as_tensor(lo, dtype=dtype)
+        self.hi = torch.as_tensor(hi, dtype=dtype)
         self.lo_h = tuple(float(v) for v in self.lo)                          # host copies: reading a device tensor is a synchronisation, and a graph capture forbids it
         self.hi_h = tuple(float(v) for v in self.hi)
         if solid not in ("inside", "outside"):
@@ -546,14 +549,24 @@ class BoxRep:
                                     torch.stack((self.lo[0], self.hi[1]))))
             if self.solid == 'outside':
                 vertices = vertices.flip(0)
-            return SurfaceRep(vertices, edges, background=int(self.solid == 'outside'), conditioned=False)
+            return SurfaceRep(vertices, edges, background=int(self.solid == 'outside'), conditioned=False, dtype=vertices.dtype)
         key = (id(self.lo), self.lo._version, id(self.hi), self.hi._version, self.solid)
         if capturing:
             if self._surface is None or getattr(self, '_surface_key', None) != key:
                 raise RuntimeError('Warm box surface geometry before CUDA capture')
             return self._surface
         if self._surface is None or getattr(self, '_surface_key', None) != key:
-            self._surface = SurfaceRep.box(tuple(float(v) for v in self.lo), tuple(float(v) for v in self.hi), self.solid).to(self.lo.device)
+            if self.lo.dtype == torch.float32 and self.hi.dtype == torch.float32:
+                vertices = torch.stack((torch.stack((self.lo[0], self.lo[1])),
+                                        torch.stack((self.hi[0], self.lo[1])),
+                                        torch.stack((self.hi[0], self.hi[1])),
+                                        torch.stack((self.lo[0], self.hi[1]))))
+                if self.solid == 'outside':
+                    vertices = vertices.flip(0)
+                edges = torch.tensor([[0,1],[1,2],[2,3],[3,0]], dtype=torch.int32, device=self.lo.device)
+                self._surface = SurfaceRep(vertices, edges, background=int(self.solid == 'outside'), conditioned=False, dtype=torch.float32)
+            else:
+                self._surface = SurfaceRep.box(tuple(float(v) for v in self.lo), tuple(float(v) for v in self.hi), self.solid).to(self.lo.device)
             self._surface_key = key
         return self._surface
 
@@ -995,11 +1008,13 @@ class Body:
     bc: str = "noSlip"                           # boundary-condition policy of the wall for the solver (the warpSPH wall closures): 'noSlip' | 'freeSlip' | 'zeros' (wall velocity pinned to 0) | 'constant' (pinned to `bcValue`)
     bcValue: tuple = (0.0, 0.0)                  # the pinned wall velocity of the 'constant' policy
 
+    dtype: object = F64                         # explicit source precision; legacy default unchanged
+
     def __post_init__(self):
-        self.center = torch.as_tensor(self.center, dtype=F64)
-        self.linearVelocity = torch.as_tensor(self.linearVelocity, dtype=F64)
-        self.linearAcceleration = torch.as_tensor(self.linearAcceleration, dtype=F64)
-        self.bcValue = torch.as_tensor(self.bcValue, dtype=F64)
+        self.center = torch.as_tensor(self.center, dtype=self.dtype)
+        self.linearVelocity = torch.as_tensor(self.linearVelocity, dtype=self.dtype)
+        self.linearAcceleration = torch.as_tensor(self.linearAcceleration, dtype=self.dtype)
+        self.bcValue = torch.as_tensor(self.bcValue, dtype=self.dtype)
 
     def accelerationAt(self, world):
         """acceleration of the material points of the body at world positions: a + alpha J s - omega^2 s (s = x - centre)."""
@@ -1025,7 +1040,7 @@ class Body:
     def pose(self):
         cs = getattr(self, "_cs", None)
         if cs is None and isinstance(self.angle, torch.Tensor):
-            angle = self.angle.to(device=self.center.device, dtype=F64)
+            angle = self.angle.to(device=self.center.device, dtype=torch.promote_types(self.center.dtype, self.angle.dtype))
             cs = (torch.cos(angle), torch.sin(angle))
         return Pose(self.center, self.angle, cs)
 
