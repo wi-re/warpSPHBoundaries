@@ -63,32 +63,37 @@ box geometry, cache/rebuild, changed-input capture and complete trajectory AD/
 restart checks pass. Both 1000-step controls reproduce the preceding particle
 fields and loads; this is reproduction evidence, not an FP64 accuracy target.
 
-The [source-typed search follow-up](../warpSPH/docs/native_fp32_search_source_2026_11_12.md)
-constructs compact grid values, support maxima and private retained real metadata
-in the input precision. No converted grid cache was added. Existing padding,
-strict membership, underflow guards, live downstream fields and Core precision
-fixes remain. CPU/CUDA each pass the 1260-case standalone neighbour matrix; real
-retained/chunk consumers, producer-stream replay and complete restarts pass.
-The common fixture now counts **zero** double add/multiply/FMA thread instructions
-(previously 314,880), zero profiler FP64-class instructions and zero FP32↔FP64
-tensor casts / FP64-output ATen arithmetic, over 2070 launches. All 19 FP32 search
-kernels have no FP64 SASS operations. A complete audit of 28 launched native
-families still finds possible conversion/replay sites in density/velocity/pressure:
-normal row parameters retain double source fields. Convert that payload next;
-zero arithmetic does not certify zero native conversions. The generic conversion
-counter includes integer/float widths and must not be labelled FP64. The FP32
-target remains incomplete. CUDA 698/721 and installed no-Warp CPU 676/699 pass,
-with unchanged 26/3 and 48/25 skips out of 724. Four 1000-step physical controls
-reproduce preceding fields/loads; whole-step cost changes are small and mixed.
-Core incremental rebuilds took 1.72/7.73 s CPU/CUDA; shared-header invalidation
-also rebuilt 52 frontend objects in 756.95 s. Reduce that dependency separately
-from runtime tuning. Default geometry/table and derivative restrictions remain.
+The [typed row-parameter follow-up](../warpSPH/docs/native_fp32_row_parameters_2026_11_12.md)
+removes double parameter fields from FP32 density/velocity device rows. Torch's
+host scalar-list ingress narrows once per launch; no converted-value cache was
+added. The same two-step fixture's **938,568 fluid-row conversion thread
+instructions become zero**, removing 10 static parameter-narrowing sites. Tensor
+precision casts, FP64-output ATen arithmetic and measured double arithmetic /
+FP64 instruction-class counts remain zero over 2070 launches. All other kernel
+families' conversion totals are unchanged. The generic conversion class includes
+integer/float widths; its remaining 81,664,112 instructions are not an FP64 count.
+The full 28-family native audit retains 10 wider data-conversion / 15 addition
+sites only in existing guarded nonfinite/overflow replay; these are unexecuted
+in the normal control. The declared normal device/tensor path is qualified;
+other schemes/geometry, AD precision exceptions and host operations retain their
+separate contracts. No paired bookkeeping or widened default was introduced.
+CUDA 698/721 and installed no-Warp CPU 676/699 pass, with unchanged 26/3 and
+48/25 skips out of 724. Independent products/differences, replay, rebuild and
+complete restart pass. Four 1000-step physical controls reproduce previous
+fields and loads, with retained guards and FP64/half-dt controls. Whole-step
+changes remain small/mixed. Prior [source geometry](../warpSPH/docs/native_fp32_geometry_source_2026_11_12.md)
+and [search](../warpSPH/docs/native_fp32_search_source_2026_11_12.md) receipts stay frozen.
+
+The parameter owner took 13.60 s CPU / 349.76 s CUDA to compile. The shared search
+grid header previously caused 52 frontend rebuilds / 756.95 s despite a 7.73 s
+Core rebuild. Separate integer grid keys/scalar checks from the real descriptor
+next; build time, warm startup and runtime throughput remain separate gates.
 
 The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
 retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
 with increased CPU work and similar size. Current observed precision units take
 70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
-cache/startup and capacity/scaling remain open. Next remove double row-parameter payload fields,
+cache/startup and capacity/scaling remain open. Next reduce shared grid-header build dependencies,
 preserving Core fixes; reassess CPU pressure inlining separately. The small fixed
 owner was rebuilt (observed CPU 4.51 s / CUDA 11.69 s with concurrent host builds);
 other native sources/binaries remain unchanged. This is not a full cold-build
