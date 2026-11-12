@@ -437,7 +437,7 @@ new profile/output variants incur compilation on first use. Paired fp32 and
 the arithmetic self-test remain active. Matched software-Vulkan measurements
 show about 2–3× faster warm dispatch/readback for C2/C4 mass and gradient fields;
 hardware GPU timing remains unverified. See the
-[implementation and benchmark record](work/webgpu-rolling-edges-20261028.md).
+implementation and benchmark record (historical Git `curvatureBoundaries@eedafb96f01b:docs/work/webgpu-rolling-edges-20261028.md`).
 
 `Available browser methods` lists each viewer's methods and geometry limits.
 The 2D viewer exposes analytic polygon/mesh edges and boundary-quadrature
@@ -665,7 +665,7 @@ measurements are about 108 ms for an 81-probe 2D example and 6.7 s for a 25-prob
 3D example (degree three, both convergence rules, warm device/pipeline). These
 single runs include host preparation/readback and are not general performance
 promises. The subsequent
-[mixed wall optimization record](work/webgpu-mixed-wall-20261028.md) reports
+mixed wall optimization record (historical Git `curvatureBoundaries@eedafb96f01b:docs/work/webgpu-mixed-wall-20261028.md`) reports
 matched software-Vulkan evaluations at roughly 1.7–2.3× faster in 2D and
 4.7–5.4× in 3D, with identical measured material terms. Those measurements
 include preparation/upload/readback and do not establish hardware GPU speedups.

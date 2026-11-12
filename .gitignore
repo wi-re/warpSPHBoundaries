@@ -222,3 +222,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Retired local-model work packages and experiment receipts.
+/docs/work/
+# Shared-J/K campaign prototypes are retained in the external development archive.
+/scripts/studies/fluxbridge_shared_jk*

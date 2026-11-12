@@ -46,7 +46,7 @@ src/warpSPHBoundaries/scene/        bodies and representations, boundary operati
 src/warpSPHBoundaries/data/tables/  pre-tabulated tier-3 kernel tables (package data)
 scripts/                    derivation checks, studies of the integrals (scripts/studies), benchmarks (scripts/bench)
 tests/                      pytest suite: tests/{edge,scene,curvbound}
-notebooks/demo.ipynb        executed demo: geometry, curves, validation
+notebooks/demo.ipynb        runnable demo: geometry, curves, validation
 docs/derivation.md          full mathematical write-up
 PLAN.md                     project status & roadmap
 src/warpSPHBoundaries/data/symbolic/  Maple exports (committed, shipped with the package; consumed by warpSPHBoundaries.curvbound)
@@ -208,3 +208,9 @@ support; cylinders also take an axis direction. They expose composable Warp
 functions and reusable batches, including circular fluid-tube complements.
 The cylinder uses a projected 3D kernel. See the
 [API, derivation and accuracy checks](docs/derivations/fluid-round.md).
+
+Keep notebooks stripped of execution outputs. Work orders, chronological logs,
+raw benchmark receipts and unpromoted campaign prototypes belong in the external
+development archive; maintained derivations, APIs and independent regression fixtures
+belong in this repository. Historical Git citations identify retired source material
+without making normal tests or documentation depend on that archive.
