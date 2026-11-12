@@ -84,16 +84,27 @@ fields and loads, with retained guards and FP64/half-dt controls. Whole-step
 changes remain small/mixed. Prior [source geometry](../warpSPH/docs/native_fp32_geometry_source_2026_11_12.md)
 and [search](../warpSPH/docs/native_fp32_search_source_2026_11_12.md) receipts stay frozen.
 
-The parameter owner took 13.60 s CPU / 349.76 s CUDA to compile. The shared search
-grid header previously caused 52 frontend rebuilds / 756.95 s despite a 7.73 s
-Core rebuild. Separate integer grid keys/scalar checks from the real descriptor
-next; build time, warm startup and runtime throughput remain separate gates.
+The [grid-header split](../warpSPH/docs/native_grid_header_scope_2026_11_12.md)
+separates integer keys and typed finite checks from the real grid descriptor.
+Compiler dependencies across 107 frontend objects show **52→0** real-grid-header
+users; those 52 now depend only on the lightweight helpers. Future real-grid
+precision edits avoid that frontend invalidation. The one-time adoption still
+cost 767.16 s for 52 owners; no full cold-build speedup is claimed. Core rebuilt
+in 1.47/6.78 s CPU/CUDA. The long diffusion CUDA owner and cold/warm startup cost
+remain separate build targets. No formula, closure, precision guard or derivative
+restriction changed. CUDA 698/721 and installed no-Warp CPU 676/699 pass, with
+unchanged declared skips; standalone and retained/chunk matrices also pass.
+Four 1000-step controls reproduce previous fields/loads; full-step counters and
+normal FP32 conversion results are unchanged. Wider replay/AD exceptions remain
+explicit. Next qualify existing IISPH/DFSPH consumers individually, with general
+build partition/startup work kept separate; missing ACSPH/compressible integration
+still follows its paper/reference and closure controls.
 
 The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
 retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
 with increased CPU work and similar size. Current observed precision units take
 70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
-cache/startup and capacity/scaling remain open. Next reduce shared grid-header build dependencies,
+cache/startup and capacity/scaling remain open. Next qualify existing consumers and isolate long-owner build work,
 preserving Core fixes; reassess CPU pressure inlining separately. The small fixed
 owner was rebuilt (observed CPU 4.51 s / CUDA 11.69 s with concurrent host builds);
 other native sources/binaries remain unchanged. This is not a full cold-build
