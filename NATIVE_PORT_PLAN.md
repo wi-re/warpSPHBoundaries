@@ -42,9 +42,17 @@ and complete input/Morton restarts. Casts fall 178→176, actual FP64-output ATe
 arithmetic 218→64 (remaining load bookkeeping), and counted double arithmetic
 4.08M→3.65M. Controlled metrics remain close; paired final tank/moving medians
 improve about 3%/5%, with explicit sample ranges. Native sums/topology/search now
-account for 94.6% of counted double arithmetic. Next assess precision-preserving
-paired-FP32 native neighbor accumulation one operator at a time; retain existing
-precision fixes and isolate builds/timings. Other precision contracts stay open.
+account for 94.6% of counted double arithmetic at that checkpoint. The frontend
+now qualifies [paired density/velocity/pressure reductions](../warpSPH/docs/native_paired_pressure_2026_11_12.md):
+674/694 CUDA and 655/675 installed CPU passes in FP32/FP64, with declared skips,
+live products/replay/restart and frozen tank/moving controls. The common total
+falls 3.65M→1.75M counted double instructions; actual casts remain 176 and
+119,328 components, with zero bool→FP64 casts. Pressure primal/VJP/JVP count
+zero ordinary double math. CPU pressure costs +17–20%; no general GPU-step gain.
+Remaining double math is fixed topology 1,240,496, search 314,880 and load
+bookkeeping 196,576. Next qualify CUDA build partitioning (127 s owner vs 24 s
+restricted candidate) and geometry/search/load precision; preserve all precision
+fixes, exceptional policies and table limits.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),
