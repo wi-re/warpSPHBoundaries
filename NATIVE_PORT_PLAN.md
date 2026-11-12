@@ -18,8 +18,8 @@ Current [density](../warpSPH/docs/native_ordinary_density_2026_11_12.md),
 use ordinary balanced additions over disjoint blocks of eight. No high/low
 arithmetic remains in those normal fluid reductions. Primal, VJP/JVP, independent
 differences/transposes, selected graph replay, rebuild and complete restart pass:
-688/711 production CUDA and 668/691 installed CPU checks in FP32/FP64, with
-26/3 and 46/23 declared skips out of 714. Native execution, import freedom and
+693/716 production CUDA and 672/695 installed CPU checks in FP32/FP64, with
+26/3 and 47/24 declared skips out of 719. Native execution, import freedom and
 installation without Warp are separately checked. Normal physical/AD budgets and
 runtime guards are unchanged. Existing exceptional nonfinite/overflow replay
 remains a robustness contract; other dimensions remain an implementation gap
@@ -53,23 +53,36 @@ still has a measured FP32 floor above its smaller timestep effect. Free-surface
 particlewise separation remains diagnostic. CPU density/velocity/pressure costs
 improve about 5–7%/6–7%/11–13% versus paired; no consistent whole-GPU-step gain.
 
-The common two-step census now counts **1,555,376** double add/multiply/FMA
-thread instructions / 2,222 kernels, down from 1,751,952 / 2,250: fixed topology
-1,240,496 and search 314,880. Loads and scoped fluid CSR products count zero.
-Actual tensor casts are 32 FP32→FP64 / 120 reverse, 46,080 / 30,992 components
-(152 / 77,072 total), down from 176 / 119,328. Actual bool→FP64 casts and
-FP64-output ATen arithmetic calls are zero in this fixture. Hardware thread
-instructions and tensor invocations are different units; conversion, comparison
-and transcendental instructions are excluded from the arithmetic count.
+The [typed fixed-topology follow-up](../warpSPH/docs/native_fp32_topology_2026_11_12.md)
+selects ordinary FP32 topology only for native nonperiodic all-box polygon scenes
+with FP32 frames. Direct adjacency callers share that scope guard. Other routes
+retain their default FP64 topology; raw table restrictions are unchanged. Slots
+and winding are discrete selected-branch values; continuous query/support,
+pose/geometry and fields remain attached in downstream evaluation. Independent
+box geometry, cache/rebuild, changed-input capture and complete trajectory AD/
+restart checks pass. Both 1000-step controls reproduce the preceding particle
+fields and loads; this is reproduction evidence, not an FP64 accuracy target.
+
+The common two-step census now counts **314,880** double add/multiply/FMA thread
+instructions / 2,158 kernels, down from 1,555,376 / 2,222. Remaining counted double
+arithmetic is in search coordinates; topology, loads and scoped fluid rows count
+zero. Actual FP32→FP64 tensor casts are zero. The remaining FP64→FP32 casts are
+88 calls / 272 geometry components: body bounds 32 / 64, edge vertices 16 / 128,
+and distance bounds 40 / 80. Previous totals were 152 / 77,072. Actual bool→FP64
+casts and FP64-output ATen arithmetic calls remain zero. These units are separate;
+hardware arithmetic counts exclude conversions, comparisons and transcendentals.
+Cold static-geometry/index construction and unqualified routes retain wider
+contracts pending qualification. The FP32 target is not yet complete.
 
 The [pressure CUDA partition](../warpSPH/docs/native_pressure_build_partition_2026_11_12.md)
 retains all 54 kernels and its matched 116→71 s owner cold-build gain (four jobs),
 with increased CPU work and similar size. Current observed precision units take
 70/71 s; broad diffusion-owner rebuilds still take 343–352 s. General cold builds,
-cache/startup and capacity/scaling remain open. Next qualify topology/search
-precision while preserving Core fixes; reassess CPU pressure inlining separately. The load change is Python-only: all 219
-installed native source files remain unchanged, and existing native binaries
-and JIT caches are reused. It does not improve full cold-build time.
+cache/startup and capacity/scaling remain open. Next qualify search-coordinate arithmetic and the remaining small geometry casts,
+preserving Core fixes; reassess CPU pressure inlining separately. The small fixed
+owner was rebuilt (observed CPU 4.51 s / CUDA 11.69 s with concurrent host builds);
+other native sources/binaries remain unchanged. This is not a full cold-build
+measurement or a solution to the broader build-time gap.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
 [continuity](../warpSPH/docs/native_fp32_continuity_2026_11_11.md),
 [pressure](../warpSPH/docs/native_fp32_pressure_2026_11_11.md),
