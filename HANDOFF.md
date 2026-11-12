@@ -34,14 +34,19 @@ User target: FP32 execution has no FP64 operations except isolated justified
 special operations using FP64 or dual-FP32 arithmetic. Ordinary stable FP32
 is the default; high/low arithmetic is an absolute exception requiring a specific
 numerical need, including in fluid interactions and load bookkeeping. FP64 is an
-accuracy reference, not a bitwise target. The frontend's
+accuracy reference, not a bitwise target. Adversarial cancellation/overflow only
+documents limits/guard routing; it does not decide precision feasibility or
+justify wider defaults. Use representative physical accuracy, conservation,
+AD consistency and measured cost. The frontend's
 [ordinary density correction](../warpSPH/docs/native_ordinary_density_2026_11_12.md)
 removes paired arithmetic from normal 2D FP32 scalar rows, retaining overflow
-replay, unchanged physical/AD budgets and the severe-cancellation failed control.
+replay and unchanged physical/AD budgets; old exact-residual criteria are retired.
 Production CUDA passes 681/702 FP32/FP64 checks and installed CPU 662/683 with
 declared skips out of 707. Physical tank/moving controls and complete restart
-pass. CPU density cost improves 5–7%; no consistent GPU-step gain. Velocity and
-pressure remain pending separate reassessment. Boundary geometry is unchanged.
+pass. CPU density cost improves 5–7%; no consistent GPU-step gain. [Velocity diffusion](../warpSPH/docs/native_ordinary_velocity_2026_11_12.md) now
+also uses ordinary FP32: 475/493 CUDA and 460/478 installed CPU passes, declared
+skips out of 495; physical/replay/restart checks pass. CPU operator cost improves
+6–7%, with no consistent GPU-step gain. Pressure remains pending reassessment. Boundary geometry is unchanged.
 The
 [current aggregate/hydrostatic and cache-ownership checkpoint](../warpSPH/docs/native_fp32_aggregate_2026_11_11.md)
 qualifies native nonperiodic polygon-box FP32 binding, shared rigid frames,
@@ -93,7 +98,7 @@ retains all 54 kernels, bitwise products and physical controls: matched owner
 cold build 116.2→71.3 s with four jobs (1.63×), about 20% more CPU work and
 similar library size. Installed CPU stays cached; all 700-check scopes remain.
 This is not a whole-frontend cold-build or simulation speedup claim. First
-reassess ordinary FP32 velocity diffusion and pressure separately; then continue
+reassess ordinary FP32 pressure; then continue
 geometry/search/load precision and wider build/capacity measurements; preserve
 all precision fixes, exceptional policies and table limits.
 Earlier [preparation](../warpSPH/docs/native_fp32_preparation_performance_2026_11_11.md),
