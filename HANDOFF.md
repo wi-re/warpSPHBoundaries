@@ -35,7 +35,7 @@ not an alternative consumer API.
 - Extended compact polygons now supply first-order first-moment/cover products.
   Explicit normalized-cone units avoid unnecessary area rescaling. Selective
   `SceneBoundary.profiles` requests isolate retained cover/tensile groups without
-  preparing W/viscosity. CPU/CUDA products and bridge consumers pass; the stable
+  preparing W/viscosity; empty requests prepare contact geometry only. CPU/CUDA products and bridge consumers pass; the stable
   W^5 plan and Scene contact geometry remain required. See
   [the product/request contracts](docs/fluxbridge-operators.md#compact-first-moment-and-cover-products).
 - Reference/backend tests and benchmark controls select Warp explicitly.

@@ -71,8 +71,9 @@ default area units and generated sources are unchanged. See
 [products/units](fluxbridge-operators.md#compact-first-moment-and-cover-products).
 The Scene transition bridge also supports an explicit
 [`profiles=("tens",)` partial request](fluxbridge-operators.md#selective-scene-bridge-profiles),
-without preparing scheme-W/viscosity groups. Its W^5 evaluation remains the
-existing stable implementation.
+without preparing scheme-W/viscosity groups. An explicit empty profile tuple
+prepares contact geometry only, with no coefficient plan. Its requested W^5
+evaluation remains the existing stable implementation.
 
 Native is the **execution default**, not a promise that every family is fastest.
 There is no automatic backend fallback, numerical-method substitution or

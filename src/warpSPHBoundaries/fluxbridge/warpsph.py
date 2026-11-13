@@ -52,14 +52,15 @@ class SceneBoundary:
     def profiles(self, ps, support, kernel, *, profiles, fixedAdjacency=True):
         """Explicit extra-profile request through the existing Scene evaluator.
 
-        Select a nonempty unique tuple of 'cover' and/or 'tens'. No scheme-W
+        Select a unique tuple of 'cover' and/or 'tens'; empty requests
+        prepare contact geometry only. No scheme-W
         or viscosity group is prepared. Values retain the existing raw profile
         normalization and world frame; cone/direction queries retain Scene
         topology/AD/precision contracts. This does not add integral algorithms.
         """
         self._check_backend()
         profiles=tuple(profiles)
-        if not profiles or len(set(profiles))!=len(profiles) or any(p not in ('cover','tens') for p in profiles):
+        if len(set(profiles))!=len(profiles) or any(p not in ('cover','tens') for p in profiles):
             raise ValueError("profiles must select unique 'cover' and/or 'tens' entries")
         if self.box_mode=='polygon' and not fixedAdjacency:
             raise NotImplementedError('polygon box mode requires fixed adjacency')
@@ -74,7 +75,7 @@ class SceneBoundary:
                    if fixedAdjacency else self.scene.adjacency(ps,props))
         aggregate=FusedWall(self.scene,adjacency,self._layouts[key])
         aggregate.output_dtype=self.compute_dtype(ps)
-        aggregate.out=aggregate.evaluate(tuple(WallOutput(p,i,'g0') for i,p in enumerate(profiles)))
+        aggregate.out=aggregate.evaluate(tuple(WallOutput(p,i,'g0') for i,p in enumerate(profiles))) if profiles else {}
         return aggregate
 
     def signed_distance(self, *args, **options):

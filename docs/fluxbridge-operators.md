@@ -1286,8 +1286,9 @@ range controls are in `tests/test_fluxbridge_polygon_extras.py`.
 ## Selective Scene bridge profiles
 
 `SceneBoundary.profiles(ps, support, kernel, profiles=("tens",),
-fixedAdjacency=True)` explicitly requests a nonempty unique tuple of `cover`
-and/or `tens`. It delegates to the existing Scene evaluator with only those
+fixedAdjacency=True)` explicitly requests a unique tuple of `cover` and/or `tens`.
+An empty tuple prepares only geometry for cone-area/directional queries; it
+registers or prepares no profile/coefficient plan and skips empty contraction. It delegates to the existing Scene evaluator with only those
 profile groups. It prepares no scheme-W or viscosity group. Group indices follow
 the requested order; there is no implicit W group zero. `.out` retains the old
 raw normalized cone/tensile values, world frame and provider compute dtype.
