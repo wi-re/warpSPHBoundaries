@@ -1,7 +1,17 @@
 # Native boundaries — integration and derivative plan
 
-Updated 12 November 2026. Index: [PLAN.md](PLAN.md).
+Updated 13 November 2026. Index: [PLAN.md](PLAN.md).
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
+
+The [shared rigid-frame bundle](../warpSPHDevelopment/core/experiments/native-rigid-frame-fusion/2026-11-13-r1/REPORT.md)
+now follows the measured Warp primal → native → first-order VJP/JVP workflow.
+Explicit typed nonperiodic CUDA Scene frames use one native kernel after packing;
+Torch parity and default/CPU/periodic owner paths remain. Operator/owner and short
+actual trajectory/replay/rebuild/restart checks pass. FP32 numerical step launches
+797→719; current whole-step small-case gain ~5%, larger-case ~1.5%. Five FP32
+kernel variants contain no FP64 instructions/conversions. Fresh installed component
+CPU/CUDA checks pass with Warp imports blocked; no broader installation claim.
+Next measure remaining contact/channel and stage preparation costs individually.
 
 User target: FP32 execution has no FP64 operations except isolated justified
 special operations using FP64 or dual-FP32 arithmetic. Ordinary stable FP32 is

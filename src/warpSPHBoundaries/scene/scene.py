@@ -1264,7 +1264,12 @@ class BodyKinematics:
     """The rigid-body fields of ALL bodies at the positions `x`, evaluated for the whole set at once ([B, N, 2], a handful of launches instead of one family per body).
 
     `rel[b]` = `Body.relative(x)` (nearest image of the body centre), `velocity[b]` = `Body.velocityAt(x)`, `acceleration[b]` = `Body.accelerationAt(x)`.  The arithmetic is the per-body arithmetic
-    element by element in the same order (the products `w w s` and `a + alpha J s - w w s` included). The default FP64 contract is bit-for-bit the per-body one; explicit dtype selects the qualified typed frame."""
+    element by element in the same order (the products `w w s` and `a + alpha J s - w w s` included). The default FP64 contract is bit-for-bit the per-body one; explicit dtype selects the qualified typed frame.
+
+    Native nonperiodic CUDA FP32/FP64 frames materialize a snapshot of all four
+    fields in one kernel after typed parameter packing. Default, CPU and periodic
+    owner paths retain the lazy Torch fields. Native products are first-order.
+    """
 
     def __init__(self, bodies, x, dtype=None):
         dev = x.device
@@ -1273,9 +1278,35 @@ class BodyKinematics:
         x = self.x
         self.C = torch.stack([b.center.to(dev, self.dtype) for b in bodies])                                                       # [B, 2]
         self.periodic = bodies[0].periodic
-        self.rel = min_image(x[None] - self.C[:, None, :], self.periodic)                                      # [B, N, 2]
         self._bodies = bodies
         self._vel = self._acc = self._loc = None
+        from ..native.backend import is_native
+        if dtype in (torch.float32, torch.float64) and x.is_cuda and self.periodic is None and is_native():
+            # A snapshot of this exact typed query/body evaluation. All fields
+            # share one native launch; Scene.kinematics owns input/version reuse.
+            self.rel, self._loc, self._vel, self._acc = self._native_fields()
+        else:
+            self.rel = min_image(x[None] - self.C[:, None, :], self.periodic)
+
+    def _native_fields(self):
+        from ..native.frame import rigid_frame
+        bs, dev, dtype = self._bodies, self.x.device, self.dtype
+        cs = []
+        for b in bs:
+            if dtype == torch.float32:
+                pair = getattr(b, '_cs', None)
+                if pair is None:
+                    angle = self._scalars([b.angle], dev, dtype)[0]
+                    pair = (angle.cos(), angle.sin())
+            else:
+                pair = b.pose._cs()
+            cs.extend(pair)
+        rotation = self._scalars(cs, dev, dtype).reshape(len(bs), 2)
+        velocity = torch.stack([b.linearVelocity.to(dev, dtype) for b in bs])
+        omega = self._scalars([b.angularVelocity for b in bs], dev, dtype)
+        acceleration = torch.stack([b.linearAcceleration.to(dev, dtype) for b in bs])
+        alpha = self._scalars([b.angularAcceleration for b in bs], dev, dtype)
+        return rigid_frame(self.x.to(dtype), self.C, rotation, velocity, omega, acceleration, alpha)
 
     @staticmethod
     def _scalars(vals, dev, dtype=F64):

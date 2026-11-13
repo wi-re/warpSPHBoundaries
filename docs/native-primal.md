@@ -17,13 +17,13 @@ supports and rigid poses use the existing replay contract. Conditioned triangle,
 disk/box-table and general-solid AD are separate capabilities. Higher derivatives
 and changes of discrete branches are outside this contract.
 
-See [the paired delta-SPH report](../../warpSPH/docs/native_analytic_boundary_ad_2026_11_11.md)
+See [the paired delta-SPH report](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_analytic_boundary_ad_2026_11_11.md)
 for consumed channels, independent checks, complete restart and exact limits.
 
 Fixed-topology polygon groups use a lazy term-parallel `fused_edge` family on
 CUDA, preserving the single-group channel reduction order and live geometry
 products. CPU retains the existing per-group schedule after matched one-thread
-controls found a small candidate slowdown. [Measured scope and frozen controls](../../warpSPH/docs/native_edge_group_performance_2026_11_11.md)
+controls found a small candidate slowdown. [Measured scope and frozen controls](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_edge_group_performance_2026_11_11.md)
 cover this small eager square case; pair-term scratch growth, larger scenes and
 derivative throughput remain separate performance gates.
 
@@ -31,7 +31,7 @@ High-degree stable CUDA profiles (at least 16 coefficients and 16 nodes) now
 evaluate independent quadrature nodes cooperatively, then add valid values in
 the original side/panel/node order. Shared workspace is bounded to 512 values
 (and their seven local derivative lanes); larger valid plans retain the serial
-route. [Primal/Jacobian byte checks, numerical products and measured scope](../../warpSPH/docs/native_edge_quadrature_performance_2026_11_11.md)
+route. [Primal/Jacobian byte checks, numerical products and measured scope](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_edge_quadrature_performance_2026_11_11.md)
 cover w2p5/w4p5 and the actual delta-SPH path. CPU scheduling is unchanged;
 FP32 eager whole-step throughput did not improve in the matched square study.
 
@@ -46,28 +46,60 @@ replay supports changed query/pose/bounds; full changing-bound aggregate capture
 is not qualified. FP64, periodic, table and explicit-surface routes retain their
 existing evaluator and raw-FP32 disk/box-table restrictions.
 
-[Independent contracts, retained precision failures and complete-path census](../../warpSPH/docs/native_fp32_box_distance_2026_11_11.md)
+[Independent contracts, retained precision failures and complete-path census](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_fp32_box_distance_2026_11_11.md)
 record 68 CUDA / 64 installed CPU checks per precision and the measured tank/moving
 cost gain. The complete scheme still contains FP64; this local operator needs no
 double-precision exception. Higher derivatives/torch.func are outside this scope.
 
-The [typed rigid-frame qualification](../../warpSPH/docs/native_fp32_rigid_frame_2026_11_11.md)
+The [typed rigid-frame qualification](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_fp32_rigid_frame_2026_11_11.md)
 extends this bounded provider route through FP32 binding and shared query/local/
 velocity/acceleration fields. `Scene.kinematics(x, dtype=...)` is explicit; its
 default remains FP64. Topology/contact and aggregate-output interfaces retain
 separate precision contracts; an attached rotation conversion serves contact.
 
-The [aggregate/hydrostatic checkpoint](../../warpSPH/docs/native_fp32_aggregate_2026_11_11.md)
+The [aggregate/hydrostatic checkpoint](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_fp32_aggregate_2026_11_11.md)
 keeps this provider's native contraction outputs in FP32 and removes hydrostatic
 round trips. Normal-pressure projection retains its FP64 guard. Identity caches
 own keyed inputs; changed forcing/body inputs cannot alias freed tensor IDs.
 The report corrects scalar-metadata overcounting and distinguishes tensor dtypes
 from hardware instruction metrics. Whole-path FP32 remains open.
 
-[Live body bounds](../../warpSPH/docs/native_live_bounds_cache_2026_11_11.md)
+[Live body bounds](../../warpSPHDevelopment/core/archives/documentation-cleanup-20261112/frontend/docs/native_live_bounds_cache_2026_11_11.md)
 now track box versions, own keyed inputs and refresh live box/surface reductions
 for AD and local capture. Changed bounds rebuild actual provider candidates;
 full aggregate replay with changing geometry still requires separate qualification.
+
+## Fused planar rigid frames
+
+`warpSPHBoundaries.native.frame.rigid_frame` returns relative positions, local
+positions, rigid velocities and rigid accelerations as four owned `[B,N,2]`
+tensors. Inputs are query positions `[N,2]`, centers and live `(cos,sin)` `[B,2]`,
+linear velocities `[B,2]`, angular velocities `[B]`, linear accelerations `[B,2]`
+and angular accelerations `[B]`, all on the same CPU/CUDA device and in the same
+FP32/FP64 dtype. Vector components are contiguous; outer/scalar strides may vary.
+The pose owner supplies rotation, so angle/captured-rotation derivatives remain
+attached and trigonometric precision policy stays with that owner.
+
+Select `backend='torch'` for the readable parity equations or `backend='native'`
+for explicit first-order VJP/JVP. Native errors propagate without AD fallback.
+For `r=x-C` and `J(r)=(-r_y,r_x)`, the fields are
+`r`, `(c*r_x+s*r_y, c*r_y-s*r_x)`, `V+omega*J(r)` and
+`A+alpha*J(r)-(omega*omega)*r`. No periodic image selection occurs in this
+operator. It is a planar frame contract, not a 3D pose/geometry implementation.
+
+`Scene.kinematics(x, dtype=...)` uses the bundle only for explicit FP32/FP64
+native CUDA frames with no periodic box. It materializes the fields from that
+exact query/body evaluation; the existing Scene cache owns input identities and
+versions and is disabled during AD/capture. Default FP64, CPU, periodic and other
+storage-precision owner paths retain the existing Torch calculations. Body state
+changes require the usual fresh `Scene.kinematics` call.
+
+Primal uses one GPU kernel. JVP evaluates primal then tangent in two. VJP evaluates
+primal, particle gradients, and deterministic body reductions: three kernels when
+a single reduction tile suffices, otherwise four. Requested body gradients use
+input-dtype row contributions and tile trees; no floating atomics, paired floats
+or wider FP32 accumulator are used. The Warp primal proof is retained externally
+and is not a maintained execution path. [Qualification and controls](../../warpSPHDevelopment/core/experiments/native-rigid-frame-fusion/2026-11-13-r1/REPORT.md).
 
 ## Solid triangle / tetrahedron bundles
 

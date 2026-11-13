@@ -1,6 +1,6 @@
 # Boundary library — current roadmap
 
-Updated 11 November 2026. Start with [HANDOFF.md](HANDOFF.md).
+Updated 13 November 2026. Start with [HANDOFF.md](HANDOFF.md).
 Native implementation scope: [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).
 
 ## Current priority
@@ -16,7 +16,7 @@ deferrals. No numerical default or stabilizing closure is selected by this plan.
 
 | Track | Existing basis | Remaining boundary |
 |---|---|---|
-| Native operators and simulation consumers | Modern primitives and bounded native Scene/frontend first-order products | Typed FP32 box frames, distance, aggregates and hydrostatic fields; ownership-safe caches. 100 CUDA / 92 installed CPU gates per precision; live-bound OBB and FP32 impulse consumers qualified. Casts 296→178; hardware double arithmetic 4.28M→4.08M. Next paired-FP32 native neighbor sums and remaining precision contracts/consumers. See native plan. |
+| Native operators and simulation consumers | Native planar frame fusion and first-order products qualified | Typed nonperiodic CUDA frames retain Torch parity and default/CPU/periodic rules. FP32 step 797→719 launches; local products and short replay/rebuild/restart pass. Contact/channel/preparation costs remain; see native plan. |
 | 2D accuracy | Conditioned explicit surfaces and selected circular/SDF/plane contracts | Tier-wide moment coverage, curved-model/lookup accuracy and universal few-epsilon claims remain open. The [external acceptance matrix](../warpSPHDevelopment/curvatureBoundaries/progress/plan-2d-accuracy.md) is the detailed tracker. |
 | Curvature and exact/series references | Validated planar/spherical Wendland forms and 2D planar kernels | General quadratic/deforming geometry, higher-order bias and broader 3D device conditioning require their own evidence. See [derivation](docs/derivation.md), [curvature moments](docs/derivations/curvature-moments-2d.md) and [exactness limits](docs/exactness-and-approximations.md). |
 | Solid/fibre and porous applications | Ordinary impermeable solids, resolved fibres and material-field operators are distinct consumers | Effective porous coupling is separate from ordinary wall integration; follow [porous plan](docs/plan-porous-coupling.md). |
