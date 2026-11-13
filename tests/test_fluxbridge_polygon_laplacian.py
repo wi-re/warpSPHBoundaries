@@ -75,7 +75,7 @@ def test_guard_survives_physical_output_underflow():
     length=1e24
     s,x,h=make(precision='float32',points=POINTS*length,q=Q[:1]*length,h=[.35*length]);s.check()
     assert s.aggregate[6,0]==0
-    assert s.laplacian_activity().dtype==torch.float64 and s.laplacian_activity()[0]!=0
+    assert s.laplacian_activity().dtype==s.evaluator.dtype and s.laplacian_activity()[0]!=0
 
 
 def test_status_aliases_budget_empty_and_warmed_storage(monkeypatch):

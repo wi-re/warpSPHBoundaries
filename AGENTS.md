@@ -20,3 +20,12 @@
   accidentally compare native against itself after changing package exports.
 - Physical cleanup follows complete downstream migration, installed-consumer
   checks and explicit dependency removal. Historical plans are reference material.
+
+- Native compact polygon `precision` selects the whole evaluation dtype. Do not
+  restore mixed topology/output precision, implicit FP64 reductions or paired
+  FP32 arithmetic. Wider exceptions require demonstrated application error and
+  measured cost; adversarial cancellation alone does not establish necessity.
+  Both precisions use analytic power/log integrals. Never silently introduce
+  quadrature, sampled integration, a fallback or another evaluation method.
+  Discuss method changes and obtain explicit agreement before implementing them.
+  Refresh CUDA/downstream qualification rather than reusing old source receipts.

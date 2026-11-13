@@ -1188,14 +1188,14 @@ VJPs return query `[N,2]` and support `[N]` views. These outputs reuse workspace
 storage: clone snapshots needed across updates or backward lifetimes.
 
 The products are first-order, fixed-geometry/selected-topology contracts for
-C2/C4, FP64 or the existing protected FP32 polygon arithmetic. There is no
+C2/C4, ordinary uniform FP32/FP64 polygon arithmetic. There is no
 geometry, higher-order or automatic Torch differentiation registration. Lean,
 wcsph and extended workspaces support these six **W channels**; this API does
 not provide Laplacian, cover or first-moment derivatives. Native backend choice
 does not widen precision/method policies or enable these methods on Warp.
 
 A lazy companion kernel reuses the current compact adjacency and existing
-clipped-edge recurrences. No legacy edge coefficient plan is prepared. For a
+factored clipped-edge profiles. No legacy edge coefficient plan is prepared. For a
 normalized edge coordinate `z = n*w + t*s`, write `L(q)=phi'(q)/q`. Its line
 moments obey `D1 = phi(ru)-phi(rl)`,
 `D2 = u*phi(ru)-l*phi(rl)-int phi ds`, and
@@ -1210,11 +1210,11 @@ Preparation accounts for companion pair storage, Jacobians and reusable product
 buffers under the 1-GiB workspace budget. Warm products before capture. An update
 invalidates the cached Jacobian; failure status zeroes the products, and callers
 must check/defer status before accepting results. Existing stream ownership and
-immutable-geometry rules remain. CPU/CUDA FP32/FP64 finite differences,
+immutable-geometry rules remain. CPU FP32/FP64 finite differences,
 complements, physical scaling, linear transposes, resource guards, recovery and
-changed-input component replay are covered by
+CUDA changed-input component replay tests are provided by
 `tests/test_fluxbridge_polygon_products.py`, including runs without Warp/Core
-imports. No new primal integration algorithm or performance claim is implied.
+imports. The current numerical implementation is described in the precision contract below.
 
 
 ## Compact polygon Laplacian products and activity
@@ -1225,33 +1225,32 @@ workspaces expose `laplacian_jacobian()` (`[N,3]`, query x/y and h),
 `laplacian_jvp(dx[N,2], dh[N])` (`[N]`). These differentiate the physical
 `aggregate[6]` integral, including normalization and h^-2. Jacobians scale as
 inverse length cubed. Products are first order at fixed geometry/selected
-topology, with the existing C2/C4 FP64/protected FP32 policies. There is no
+topology, with uniform C2/C4 FP32/FP64 arithmetic. There is no
 geometry or automatic Torch AD registration. Outputs are reusable; clone
 snapshots needed beyond an update. Companion preparation is lazy and bounded;
 warm it before capture. Status failures zero products and require checking.
 
 The companion differentiates the existing compact boundary flux
 `C/h^2 * sum(w * int L(q) ds)`, where `L=phi'/q` and
-`q=sqrt(w*w+s*s)`. It reuses the edge recurrence for `L'/q`, endpoint L
-values, and `q L'`. The C2 q^-1 auxiliary uses the existing logarithm recurrence
-only for nonzero w. At w=0 its w-weighted term vanishes. There are no new
-integral algorithms, legacy coefficient plans or viscosity closures here.
+`q=sqrt(w*w+s*s)`. It integrates the factored `L'/q`, endpoint L
+values, and `q L'`. The C2 q^-1 auxiliary uses the elementary logarithm integral
+only for nonzero w. At w=0 its w-weighted term vanishes. No
+legacy coefficient plan or viscosity closure is introduced here.
 
 Explicit `laplacian_activity=True` on a native wcsph/extended evaluator enables
-`step.laplacian_activity()`: a reused FP64 `[N]` raw boundary flux, before
-normalization, h scaling and narrowing. This is **guard metadata only**, for
-nonzero coverage tests; it is not a physical channel or differentiable output.
-The protected FP32 kernel exports its hi/lo accumulator words separately into
-this one guard sum, avoiding an intervening float conversion. Ordinary channels
-and products retain the requested precision. This isolated wider guard preserves
-coverage even when the physical output underflows to zero. Default constructors
-retain their existing generated ABI/source. Activity storage and product buffers
-count toward the 1-GiB workspace budget; failure zeros activity too.
+`step.laplacian_activity()`: a reused `[N]` raw boundary flux in the evaluator
+precision, before normalization and physical h scaling. This is guard metadata
+for nonzero coverage tests, rather than a differentiable physical channel. The
+unscaled FP32 flux preserves the existing physical-output-underflow guard without
+FP64 storage or two-word arithmetic. It does not promise to preserve a raw flux
+that itself underflows in the selected type. Defaults omit activity storage;
+activity and products count toward the 1-GiB workspace budget and zero on failure.
 
-CPU/CUDA products, finite differences, complement/hole and physical-unit
-controls, warmed allocation/readback guards, overflow/recovery and changed-input
-component capture are covered in `tests/test_fluxbridge_polygon_laplacian.py`.
-Whole solver capture and scheme-specific physical closures remain consumer work.
+Current CPU products, finite differences, complement/hole and physical-unit
+controls, warmed allocation/readback guards and overflow/recovery are covered in
+`tests/test_fluxbridge_polygon_laplacian.py`. CUDA replay tests require fresh
+qualification for the uniform implementation. Whole solver capture and
+scheme-specific physical closures remain consumer work.
 
 
 ## Compact first-moment and cover products
@@ -1261,7 +1260,7 @@ Native `PolygonEvaluator(..., bundle="wcsph_extended")` exposes
 and `extra_jvp(dx[N,2], dh[N])` (`[4,N]`). The value order is
 `m1x, m1y, coverx, covery`, matching `aggregate[7:11]`. First moments have
 physical length units. Default `cover_mode="area"` retains the existing area
-vector and all default generated sources. Explicit `cover_mode="gradient"`
+vector units. Explicit `cover_mode="gradient"`
 returns the normalized cone-kernel gradient (inverse length), using its direct
 boundary flux before physical-area scaling. This avoids an h^2 intermediate
 followed by h^-3 conversion. Gradient mode is native/2D/extended only; it never
@@ -1273,67 +1272,80 @@ Jacobians as inverse length squared. They reuse the current adjacency, W
 boundary moments, endpoint radii and existing q^-1 logarithm recurrence.
 `d m1/dx = Cov - lambda I`; the h derivative uses the q^2*phi edge integral.
 The cone gradient uses its own profile and normalization, not the W Hessian.
-C2/C4, protected FP32/FP64, fixed geometry/topology and first order remain the
-qualified scope. There is no geometry or automatic Torch AD registration.
+C2/C4, uniform ordinary FP32/FP64, fixed geometry/topology and first order remain
+the numerical scope. There is no geometry or automatic Torch AD registration.
 
 Companion buffers are lazy, reusable, counted against the 1-GiB budget, and must
 be warmed before capture. Update invalidates Jacobians; failures zero products
 and require status checking before acceptance. Clone values/products retained
-across updates. CPU/CUDA differences, complements/holes, units, transposes,
-alias/budget/recovery guards, changed-input replay and explicit normalized-cone
+across updates. CPU differences, complements/holes, units, transposes,
+alias/budget/recovery guards, CUDA replay tests and explicit normalized-cone
 range controls are in `tests/test_fluxbridge_polygon_extras.py`.
 
 ## Compact polygon precision contract
 
-Native `fluxbridge.PolygonEvaluator` accepts `topology_precision=None` (default),
-`"float32"` or `"float64"`. The supported combinations are:
+Native `fluxbridge.PolygonEvaluator(..., precision="float32")` or `"float64"`
+uses the selected type for **all device evaluation**: geometry/BVH bounds,
+query/support storage, segment search, classification, integral profiles, row
+assembly, raw activity, contractions, Jacobians and VJP/JVP/owned density AD.
+`dtype`, `execution_dtype`, `topology_dtype`, `input_dtype` and `output_dtype`
+therefore agree. Update inputs, supplied indicators, cotangents and directions
+must match it. There is no mixed precision option, automatic widening, high/low
+geometry or paired FP32 arithmetic in this route. The short-lived
+`topology_precision` constructor option is removed.
 
-| `precision` | `topology_precision` | Integral/pair dtype | Geometry/input precision; output storage |
-|---|---|---|---|
-| `float32` | omitted or `float32` | FP32, protected arithmetic | FP32 |
-| `float64` | omitted or `float64` | FP64 | FP64 |
-| `float32` | `float64` | FP32, protected arithmetic | FP64 |
+Both precisions report `method="analytic"` and use the same elementary power/log
+edge antiderivatives as the reference. FP32 collects each profile's primitive as
+`s*Q(r,c2)+C(c2)*asinh(s/sqrt(c2))` with exact rational construction coefficients.
+Endpoint/radial polynomials use shifted Horner forms and ordinary single-rounding
+FP32 FMA. Near the support edge, the equivalent variables `t=s/r`, `v=t*t`,
+`z=1-r` factor the cancelling terms before evaluation. The log remainder
+`R_K(t)=atanh(t)-sum_{j<K} t^(2j+1)/(2j+1)` is evaluated as a positive, bounded
+ordinary-scalar polynomial for `|t|<=.95`. All required remainder orders share
+one computation per endpoint. The ordinary elementary form applies elsewhere.
+This is evaluation of an analytic antiderivative, with no quadrature nodes,
+weights, boundary samples or alternative integration method.
 
-Topology search arrays are internally FP64 in all modes; default FP32 geometry
-and query values have already been quantized before they enter those arrays.
-The last row is an explicit native-only policy. It preserves FP64 loop vertices,
-query positions, supports, exact-segment search and classification inputs rather
-than quantizing them to FP32 before topology selection. The conservative BVH
-proxy remains FP32 with existing outward rounding; exact tests remain FP64.
-The existing protected edge integrals consume FP32 query/support ingress and
-FP32 high/low geometry words, and emit FP32 pair values. Row assembly already
-sums those values in FP64; the split mode stores that sum directly in FP64.
-It does not replace the integral algorithm or make FP32 arithmetic equivalent
-to FP64 execution. It does not guarantee bitwise equivalence to Scene algorithms.
+For the log remainder, the omitted positive tail after N terms is bounded by
+`|t|*v^K*v^N/((2*(K+N)+1)*(1-v))`. Forty terms apply for `v<.5625`, 192 otherwise
+within the declared `.95` domain; approximation and scalar rounding retain FP32
+accuracy. Lower remainder orders are recovered by positive additions. The
+primitive identities, finite differences and physical/reference budgets require
+independent qualification; a dtype choice does not authorize another method.
+The FP64 path retains its ordinary analytic recurrence. The maintained Warp and
+simplex implementations remain independent controls.
 
-`precision`, `dtype` and `execution_dtype` describe the integral/pair policy.
-`topology_precision`, `topology_dtype`, `input_dtype` and `output_dtype` expose
-the storage contract; input/output storage follow topology precision. Update
-positions/supports and JVP directions must use `input_dtype`. Aggregates,
-contractions, Jacobians, VJP cotangents/results and density AD snapshots use
-`output_dtype`. Derivative pair storage remains at execution precision.
-Activity metadata retains its separate FP64 guard contract. No input dtype is
-inferred and no backend fallback or execution promotion occurs.
+Topology tolerance scales with the selected type's epsilon. Conservative BVH
+bounds use outward rounding in that same type. Consequently FP32 classification
+near a rounded edge need not match legacy FP64 topology; the frontend must adopt
+this precision policy explicitly. Physical support, finite input, capacity,
+resource and failure/recovery guards remain. First-order products are at fixed
+geometry/selected topology and do not differentiate rounding or discrete search
+choices. Raw pre-scaling activity has the same precision as the evaluator.
 
-W, physical-Laplacian and first-moment/cover products retain their existing
-units and first-order, fixed-geometry/topology scope. Wider storage does not
-differentiate the discrete rounding or topology choices. Live inputs whose
-FP32 ingress is nonfinite, or whose support narrows to zero, set the existing
-invalid-input status; output/product zeroing and recovery follow the usual
-status contract. Static geometry must fit finite execution storage. Base and
-lazy companion budgets account separately for FP32 pairs and FP64 outputs.
-Warm products before capture and check status before accepting results.
+Static host loop validation and classification-table construction may use
+NumPy's wider construction arithmetic; exact rational coefficient collection
+also happens at construction; they do not run
+on each update and do not introduce wider device buffers or arithmetic. Shared
+Scene geometry and retained evaluation paths keep their separate contracts.
 
-`tests/test_fluxbridge_polygon_precision.py` covers retained topology, explicit
-row sums, C2/C4 moments/products, transposes, AD storage, budgets, allocation and
-failure/recovery on CPU. A bounded unconditioned rectangular Scene surface
-comparison covers W moments under FP32 process arithmetic and FP64 storage.
-The installed `polygon_precision` validation suite checks the canonical API
-without Warp/Core installed. CUDA replay/stream tests are present but require
-a working driver; that qualification and the full downstream scheme controls
-are still pending. FP32 surface routing therefore remains Scene-backed.
-Conditioning rules, stable tensile W^5 plans, physical closures and maintained
-Scene/Body geometry remain separate and unchanged.
+Ordinary rectangle/concave/hole controls, physical scaling, independent volume
+integrals, C2/C4 moment and extra/Laplacian products, transposes, AD storage,
+budgets, status recovery and warmed lifetimes are checked on CPU at the existing
+numerical tolerances. `tests/test_fluxbridge_polygon_precision.py` additionally
+compiles all eight FP32 primal/product variants and checks emitted x86 arithmetic
+for FP64 instructions/conversions, alongside uniform storage and no-Warp/Core
+runtime checks. The installed `polygon_precision` suite tests both precisions
+against independent simplex-volume controls without Warp/Core installed.
+CUDA execution/replay and the downstream scheme matrix remain pending because
+the local CUDA driver is unavailable. FP32 surface routing remains Scene-backed
+until those gates pass. Conditioned triangles, stable tensile W^5 requests,
+physical closures and maintained Scene/Body geometry remain separate.
+
+Adversarial cancellation/overflow screens describe finite-precision limits in
+both FP32 and FP64. They do not justify blanket promotion or paired arithmetic.
+Any future exception needs a representative application failure and measured
+physical/AD error and cost at the declared tolerances.
 
 ## Selective Scene bridge profiles
 

@@ -500,6 +500,14 @@ accuracy gaps, solve/meshless AD and deferred ACSPH/dynGPUSPH wrappers stay sepa
 
 ## Qualified native compact polygon stages — 8 November 2026
 
+> Historical implementation/receipts below. Current native compact polygons use
+> one selected FP32/FP64 dtype for geometry, topology, analytic edge integrals,
+> reductions, activity and products. FP32 uses ordinary scalar factored analytic
+> expressions, with no high/low words or quadrature. See the
+> [current contract](fluxbridge-operators.md#compact-polygon-precision-contract)
+> and [handoff](../HANDOFF.md) for fresh CPU/compiled/installed evidence and the
+> outstanding CUDA/downstream qualification. Consumers import from FluxBridge.
+
 `native.PolygonEvaluator`, `PolygonAdjacency` and `PolygonStep` now execute the
 existing compact-edge C2/C4 flux in FP64/protected FP32, for all five channel
 bundles. Exact segment-distance filtering, outward-rounded FP32 BVH bounds,

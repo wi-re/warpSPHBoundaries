@@ -1,6 +1,6 @@
 # warpSPH migration kickoff
 
-## Current continuation: FP32 surface precision
+## Current continuation: uniform polygon precision
 
 Work in `/home/lu26029/dev/warpSPH` from its current qualified branch. Read its
 `AGENTS.md`, `NATIVE_FRONTEND_PORT_HANDOFF.md` and `NATIVE_FRONTEND_PORT_PLAN.md`,
@@ -11,13 +11,24 @@ work. Pin the exact boundary commit supplied with this handoff. The initial
 provider construction migration below is already present in the current frontend.
 
 Continue the bounded static-convex-surface port using canonical native
-`PolygonEvaluator(..., precision="float32", topology_precision="float64")`.
-Preserve FP64 geometry/query/output storage and protected FP32 edge arithmetic.
-Select execution from `SceneBoundary.execution_dtype`, independently of
-`compute_dtype(state)`. Validate library CUDA replay/streams first when a driver
-is available; this library session qualified CPU only. Keep existing coupled
+`PolygonEvaluator(..., precision="float32")` or `"float64"`.
+Adopt uniform geometry/query/topology/output and arithmetic precision explicitly.
+The temporary mixed `topology_precision` option is removed. Both precisions use
+analytic power/log edge integrals. FP32 uses factored endpoint and logarithm
+remainder expressions; there is no quadrature or sampled integration. Legacy storage
+from `compute_dtype(state)` must not select execution implicitly; audit
+`SceneBoundary.execution_dtype` and use explicit boundary buffers/casts once at
+the consumer boundary if state storage differs. Validate library CUDA
+replay/streams first when a driver is available; this library session qualified CPU only. Keep existing coupled
 precision routes intact. Do not switch production FP32 surfaces before the
 relevant acceptance checks pass.
+
+Refresh existing compact box consumers as well as the bounded surface candidate:
+positions, supports, supplied indicators, raw Laplacian activity and products now
+all follow the evaluator dtype. Audit owned snapshots, budgets, copies and replay
+for the dtype/storage change; old protected-source receipts do not qualify it.
+Never introduce quadrature or another integration method as part of the port
+without explicit agreement. Preserve the analytic power/log contract.
 
 Run the same five-entry shared-contract matrix against retained Scene controls:
 moments, contractions, physical units, mirror viscosity and coverage activity,
@@ -32,7 +43,7 @@ body scope or change box policy as an incidental part of this port.
 Run source and installed-consumer checks separately. Commit only the qualified
 scope and update the frontend handoff/plan with precise remaining limitations.
 If a contract fails, retain the route and report a reproducible library gap;
-do not promote execution or add a competing frontend implementation.
+do not promote execution, restore high/low arithmetic or add a competing frontend implementation.
 
 ## Original construction migration (reference)
 

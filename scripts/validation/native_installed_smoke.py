@@ -533,37 +533,46 @@ def frontend_suite():
 def polygon_precision_suite():
     from warpSPHBoundaries import fluxbridge as fb
     points = [[-.5,-.4],[.5,-.4],[.5,.4],[-.5,.4]]
-    x = torch.tensor([[.4,.08],[-.39,.1],[.36,.31],[0.,0.],[.8,.8]], dtype=torch.float64, device=dev)
-    h = torch.full((len(x),), .35, dtype=x.dtype, device=dev)
-    for kernel in ('w2','w4'):
-        e = fb.PolygonEvaluator(points, precision='float32', topology_precision='float64',
-                                kernel=kernel, bundle='wcsph_extended', cover_mode='gradient',
+    for precision in ('float32','float64'):
+      for kernel in ('w2','w4'):
+        e = fb.PolygonEvaluator(points, precision=precision, kernel=kernel,
+                                bundle='wcsph_extended', cover_mode='gradient',
                                 laplacian_activity=True, device=dev)
-        assert e.backend == 'native' and e.execution_dtype == torch.float32
+        x = torch.tensor([[.4,.08],[-.39,.1],[.36,.31],[0.,0.],[.8,.8]], dtype=e.dtype, device=dev)
+        h = torch.full((len(x),), .35, dtype=e.dtype, device=dev)
+        assert e.backend == 'native' and e.low.numel()==0
         s = e.simulation(len(x), 4*len(x)).update(x,h);s.check()
         assert e.simulation_bytes(len(x), 4*len(x)) == s.array_bytes
-        assert s.pairs.dtype == torch.float32 and s.aggregate.dtype == torch.float64
-        reference = fb.PolygonEvaluator(points, precision='float64', kernel=kernel,
-                                        bundle='wcsph_extended', cover_mode='gradient', device=dev)
-        control = reference.simulation(len(x), 4*len(x)).update(x,h);control.check()
-        torch.testing.assert_close(s.aggregate, control.aggregate, atol=3e-4, rtol=2e-5)
-        for output in (s.moment_jacobian(), s.laplacian_jacobian(), s.extra_jacobian(),
-                       s.contract(torch.ones_like(h)), s.laplacian_activity()):
-            assert output.dtype == torch.float64 and output.isfinite().all()
+        for owner in (e,s,s.adjacency):
+            for value in vars(owner).values():
+                for t in value if isinstance(value,tuple) else (value,):
+                    if isinstance(t,torch.Tensor) and t.is_floating_point():assert t.dtype==e.dtype
+        # Independent simplex-volume formulation at identical rounded inputs.
+        control = fb.SolidEvaluator(np.array(points)[[[0,1,2],[0,2,3]]], precision='float64',
+                                   kernel=kernel, bundle='wcsph', device=dev)
+        ref = control.simulation(len(x), 2*len(x)).update(x.double(),h.double());ref.check()
+        tol = 3e-4 if precision=='float32' else 2e-9
+        torch.testing.assert_close(s.aggregate[:7].double(),ref.aggregate,atol=tol,rtol=2e-5 if precision=='float32' else tol)
+        for output in (s.moment_jacobian(),s.laplacian_jacobian(),s.extra_jacobian(),
+                       s.contract(torch.ones_like(h)),s.laplacian_activity()):
+            assert output.dtype==e.dtype and output.isfinite().all()
         dx, dh = torch.full_like(x,.03), torch.full_like(h,-.02)
-        load = torch.ones((6,len(x)), dtype=x.dtype, device=dev)
+        load = torch.ones((6,len(x)), dtype=e.dtype, device=dev)
         bar = s.moments_vjp(load)
         lhs = (bar.positions*dx).sum()+(bar.supports*dh).sum()
-        torch.testing.assert_close(lhs, (s.moments_jvp(dx,dh)*load).sum(), atol=1e-12, rtol=1e-12)
+        tol = 3e-5 if precision=='float32' else 1e-12
+        torch.testing.assert_close(lhs,(s.moments_jvp(dx,dh)*load).sum(),atol=tol,rtol=tol)
+        u,r = x.clone().requires_grad_(),h.clone().requires_grad_()
+        density = s.density_autograd(u,r)
+        assert all(g.dtype==e.dtype and g.isfinite().all() for g in torch.autograd.grad(density.sum(),(u,r)))
         if dev.startswith('cuda'):
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
                 s.update(x,h);s.moment_jacobian();s.laplacian_jacobian();s.extra_jacobian()
             x.add_(.001);h.mul_(.99);graph.replay();s.check()
             saved = s.aggregate.clone()
-            s.update(x,h);s.check()
-            torch.testing.assert_close(saved,s.aggregate,atol=0,rtol=0)
-        cases.append('canonical_polygon/fp32_execution_fp64_topology/'+kernel)
+            s.update(x,h);s.check();torch.testing.assert_close(saved,s.aggregate,atol=0,rtol=0)
+        cases.append('canonical_polygon/uniform/'+precision+'/'+kernel)
 
 if args.suite in ('all','polygon_precision'):polygon_precision_suite()
 if args.suite in ('all','frontend'):frontend_suite()

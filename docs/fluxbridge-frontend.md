@@ -72,14 +72,13 @@ companion storage and explicit warmup before capture; see the
 
 Native wcsph/extended polygon workspaces also provide physical-Laplacian
 `laplacian_jacobian()`, `laplacian_vjp(load)` and `laplacian_jvp(dx, dh)`.
-Explicit `laplacian_activity=True` enables raw pre-narrowing flux metadata for
-coverage guards. Its isolated FP64 storage is not an ordinary output precision
-change; see [the units, lifetime and guard contract](fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
+Explicit `laplacian_activity=True` enables raw pre-scaling flux metadata for
+coverage guards, in the evaluator precision; see [the units, lifetime and guard contract](fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
 
 Native extended polygon workspaces provide `extra_jacobian()`, `extra_vjp()`
 and `extra_jvp()` for physical first moments and the selected cover units.
 Explicit `cover_mode="gradient"` requests the normalized cone gradient directly;
-default area units and generated sources are unchanged. See
+default area units are preserved. See
 [products/units](fluxbridge-operators.md#compact-first-moment-and-cover-products).
 The Scene transition bridge also supports an explicit
 [`profiles=("tens",)` partial request](fluxbridge-operators.md#selective-scene-bridge-profiles),
@@ -97,7 +96,8 @@ still apply. In particular:
 | General native `analytic` | FP64 or explicit `float32_compensated`; ordinary FP32 rejects |
 | 2D `conditioned_boundary` | Ordinary FP32/FP64; explicit numerical boundary quadrature |
 | 3D volume-tet `tet_quadrature` | Ordinary FP32/FP64 with existing preparation/convergence checks |
-| Specialized solid/polygon bundles | FP64 or their protected FP32 contract; C2/C4 |
+| Native compact polygons | Uniform ordinary FP32/FP64, including topology, profiles, assembly and products; C2/C4 |
+| Other specialized solid bundles | Their existing FP64/protected FP32 contracts remain family-specific |
 | Reduced primitives and weighted quadratures | Family-specific contracts; baseline-only and degree-nine families are distinct |
 | Legacy full-channel box/disk tables | Native FP32 remains unqualified |
 
@@ -196,23 +196,30 @@ provider = SceneBoundary(scene, backend="native")
 `provider.execution_dtype` reports the configured process edge arithmetic.
 Keep it separate from `provider.compute_dtype(state)`, which describes existing
 frame/output storage: SurfaceRep can use FP64 frames/topology/output with FP32
-edge arithmetic. A migration must preserve both choices explicitly. Native
-compact polygons now offer an explicit split:
+edge arithmetic. The native compact polygon route now uses one precision
+throughout evaluation:
 
 ```python
-evaluator = PolygonEvaluator(
-    points, precision="float32", topology_precision="float64",
-)
+from warpSPHBoundaries.fluxbridge import PolygonEvaluator
+
+evaluator = PolygonEvaluator(points, precision="float32")  # or "float64"
 ```
 
-This retains FP64 geometry/query topology and FP64 aggregate/product storage,
-with existing protected FP32 integral arithmetic and FP32 pair storage. Omitting
-`topology_precision` retains the coupled precision defaults. See the
-[precision contract and qualification limits](fluxbridge-operators.md#compact-polygon-precision-contract).
-The new mode has CPU component coverage; CUDA qualification and the downstream
-scheme controls remain pending. FP32 surfaces remain Scene-backed until those
-gates pass. This option does not change topology conditioning, closures or
-provider routing automatically.
+Geometry/device search, classification, boundary profiles, row sums, activity,
+contractions and first-order products all use that dtype. FP32 has no high/low
+arithmetic or hidden FP64 evaluation buffers. The temporary mixed
+`topology_precision` option was removed. Static host geometry validation and
+exact rational coefficient preparation remain construction work.
+
+Both precisions use analytic power/log edge integrals. FP32 collects their
+coefficients exactly at construction and evaluates factored endpoint polynomials
+and logarithm remainders using ordinary scalar arithmetic. It performs no
+quadrature or sampled boundary integration. See the
+[precision and numerical contract](fluxbridge-operators.md#compact-polygon-precision-contract).
+CPU component and independent reference checks cover the change. CUDA and the
+frontend five-entry solver matrix require fresh qualification. FP32 surfaces
+remain Scene-backed until those pass; the frontend port must explicitly adopt
+the uniform precision policy rather than infer execution from legacy storage.
 
 The adapter checks the selected Scene backend at construction and evaluation;
 it never changes environment variables or silently falls back. Existing Warp

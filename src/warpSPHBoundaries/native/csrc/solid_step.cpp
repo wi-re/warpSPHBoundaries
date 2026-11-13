@@ -40,14 +40,18 @@ void contract_vjp_cuda(at::TensorList,bool);
 #endif
 void solid_density_vjp(at::TensorList t){
  TORCH_CHECK(t.size()==6&&t[0].dim()==2&&t[1].dim()==1&&t[2].dim()==1&&t[3].numel()==1&&t[4].dim()==2&&t[5].dim()==1,"Invalid density VJP inputs");int64_t n=t[1].numel(),d=t[4].size(1);TORCH_CHECK((d==2||d==3)&&t[0].size(0)>=1+d+d*(d+1)/2&&t[0].size(1)==n&&t[2].numel()==n&&t[4].size(0)==n&&t[5].numel()==n,"Invalid density VJP shapes");
- auto dtype=t[0].scalar_type();TORCH_CHECK(dtype==at::kFloat||dtype==at::kDouble,"Expected FP32/FP64");for(int k=0;k<6;++k)TORCH_CHECK(t[k].device()==t[0].device()&&t[k].is_contiguous()&&t[k].scalar_type()==(k==2?at::kDouble:k==3?at::kInt:dtype),"Invalid density VJP dtype/device/stride");
+ auto dtype=t[0].scalar_type();TORCH_CHECK(dtype==at::kFloat||dtype==at::kDouble,"Expected FP32/FP64");for(int k=0;k<6;++k)TORCH_CHECK(t[k].device()==t[0].device()&&t[k].is_contiguous()&&t[k].scalar_type()==(k==2?t[2].scalar_type():k==3?at::kInt:dtype),"Invalid density VJP dtype/device/stride");
+ TORCH_CHECK(t[2].scalar_type()==dtype||t[2].scalar_type()==at::kDouble,"Invalid density support dtype");
  if(t[0].is_cuda()){
 #ifdef WITH_CUDA
  if(n)density_vjp_cuda(t);
 #else
  TORCH_CHECK(false,"Native VJP was built for CPU only");
 #endif
- }else{TORCH_CHECK(t[0].device().is_cpu(),"Expected CPU/CUDA");AT_DISPATCH_FLOATING_TYPES(dtype,"boundary_density_vjp_cpu",[&]{DensityVJPArgs<scalar_t> op{t[0].const_data_ptr<scalar_t>(),t[1].const_data_ptr<scalar_t>(),t[2].const_data_ptr<double>(),t[3].const_data_ptr<int32_t>(),t[4].mutable_data_ptr<scalar_t>(),t[5].mutable_data_ptr<scalar_t>(),n,int(d)};at::parallel_for(0,n,32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op(i);});});}
+ }else{TORCH_CHECK(t[0].device().is_cpu(),"Expected CPU/CUDA");AT_DISPATCH_FLOATING_TYPES(dtype,"boundary_density_vjp_cpu",[&]{
+ auto apply=[&](auto supports){using S=std::remove_cv_t<std::remove_pointer_t<decltype(supports)>>;DensityVJPArgs<scalar_t,S> op{t[0].const_data_ptr<scalar_t>(),t[1].const_data_ptr<scalar_t>(),supports,t[3].const_data_ptr<int32_t>(),t[4].mutable_data_ptr<scalar_t>(),t[5].mutable_data_ptr<scalar_t>(),n,int(d)};at::parallel_for(0,n,32,[&](int64_t lo,int64_t hi){for(auto i=lo;i<hi;++i)op(i);});};
+ if(t[2].scalar_type()==dtype)apply(t[2].const_data_ptr<scalar_t>());else apply(t[2].const_data_ptr<double>());
+ });}
 }
 void solid_contract_vjp(at::TensorList t,bool covariance){
  TORCH_CHECK(t.size()==8&&t[0].dim()==2&&t[1].dim()==1&&t[2].dim()==2&&t[3].dim()==2&&t[4].numel()==1&&t[5].dim()==1&&t[6].dim()==2&&t[7].sizes()==t[0].sizes(),"Invalid contraction VJP inputs");int64_t n=t[1].numel(),d=t[2].size(1);TORCH_CHECK((d==2||d==3)&&t[0].size(1)==n&&t[0].size(0)>=(covariance?1+d+d*(d+1)/2:1+d)&&t[2].size(0)==n&&t[3].sizes()==t[2].sizes()&&t[5].numel()==n&&t[6].sizes()==t[2].sizes(),"Invalid contraction VJP shapes");auto dtype=t[0].scalar_type();TORCH_CHECK(dtype==at::kFloat||dtype==at::kDouble,"Expected FP32/FP64");for(int k=0;k<8;++k)TORCH_CHECK(t[k].device()==t[0].device()&&t[k].is_contiguous()&&t[k].scalar_type()==(k==4?at::kInt:dtype),"Invalid contraction VJP dtype/device/stride");

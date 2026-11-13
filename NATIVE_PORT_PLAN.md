@@ -8,30 +8,23 @@
 
 Updated 13 November 2026. Index: [PLAN.md](PLAN.md).
 
-The compact canonical polygon workspace now supplies first-order query/support
-Jacobian, VJP and JVP products for its six W channels (lambda/G/Cov). A lazy
-companion reuses adjacency and clipped-edge integrals without legacy coefficient
-plans. CPU: 13 passes / 2 CUDA skips; CUDA: 15 passes, with Warp/Core imports
-blocked. Primal generation remains unchanged unless products are requested.
-Geometry derivatives, Laplacian/extra-profile products and automatic Torch
-registration remain separate. See the maintained
-[operator contract](docs/fluxbridge-operators.md#compact-polygon-w-moment-products).
+Native compact polygons now use one selected precision throughout device
+geometry, topology, integration, assembly, activity and first-order products.
+FP32 uses ordinary scalar operations, without FP64 reductions/buffers or paired
+high/low arithmetic. The mixed topology option introduced in `3cf32b9` is removed.
+Both precisions retain analytic power/log edge integration. FP32 collects exact
+coefficients and factors endpoint/logarithm-remainder expressions; FP64 retains
+its ordinary analytic recurrence. No quadrature or sampled integration is used.
+Kernels, normalization and physical identities are preserved. See the
+[current precision contract](docs/fluxbridge-operators.md#compact-polygon-precision-contract).
+CPU checks include independent analytic/volume references and compiled arithmetic
+inspection. Earlier CUDA/primal-source receipts below apply to their historical
+implementations; refresh CUDA and the frontend solver matrix before adopting
+this implementation there. Scene-backed surface retention remains in place.
 
-Physical-Laplacian query/support Jacobian and JVP/VJP products now reuse the
-same native compact edge machinery. Explicit raw-activity guard metadata
-preserves pre-narrowing nonzero coverage checks; ordinary channels retain their
-precision. CPU/CUDA unit, derivative, lifecycle and component replay controls
-pass. Remaining extra profiles/geometry and solver closures stay separate; see
-[the contract](docs/fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
-
-First-moment/cover query-support products and explicit normalized-cone units
-are now qualified for compact native extended polygons. The default primal
-sources remain unchanged. Selective Scene bridge requests prepare only named
-extra profiles and retain their existing stable evaluation. CPU standalone:
-25 passes / 4 CUDA skips; combined reference regression: 121 passes / 10 skips;
-CUDA W/Laplacian/extras: 62 passes. Source import freedom remains distinct from
-installed qualification. W^5, broader geometry/motion and whole solver capture
-remain separate; see [the contract](docs/fluxbridge-operators.md#compact-first-moment-and-cover-products).
+Selective Scene requests and stable W^5 evaluation remain separate maintained
+capabilities. Shared geometry, motion/periodicity and solver closures retain
+their existing qualified scopes.
 
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
