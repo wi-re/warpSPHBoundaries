@@ -196,10 +196,23 @@ provider = SceneBoundary(scene, backend="native")
 `provider.execution_dtype` reports the configured process edge arithmetic.
 Keep it separate from `provider.compute_dtype(state)`, which describes existing
 frame/output storage: SurfaceRep can use FP64 frames/topology/output with FP32
-edge arithmetic. A migration must preserve both choices explicitly. Current
-compact FP32 polygon workspaces quantize their geometry/topology together; they
-do not express that mixed surface contract. Preserve the Scene route rather
-than silently promoting execution or replacing topology/conditioning.
+edge arithmetic. A migration must preserve both choices explicitly. Native
+compact polygons now offer an explicit split:
+
+```python
+evaluator = PolygonEvaluator(
+    points, precision="float32", topology_precision="float64",
+)
+```
+
+This retains FP64 geometry/query topology and FP64 aggregate/product storage,
+with existing protected FP32 integral arithmetic and FP32 pair storage. Omitting
+`topology_precision` retains the coupled precision defaults. See the
+[precision contract and qualification limits](fluxbridge-operators.md#compact-polygon-precision-contract).
+The new mode has CPU component coverage; CUDA qualification and the downstream
+scheme controls remain pending. FP32 surfaces remain Scene-backed until those
+gates pass. This option does not change topology conditioning, closures or
+provider routing automatically.
 
 The adapter checks the selected Scene backend at construction and evaluation;
 it never changes environment variables or silently falls back. Existing Warp

@@ -57,9 +57,9 @@ class SolidStep:
         e=self.evaluator;n=self.query_count
         if e.bundle=='density':raise ValueError('Pressure contraction needs G')
         if gradients is not None and e.bundle=='pressure':raise ValueError('Gradient contraction needs Cov')
-        array(coefficients,e.dtype,(n,),self.device,'coefficients')
+        array(coefficients,self.aggregate.dtype,(n,),self.device,'coefficients')
         if gradients is None:gradients=self._zero_gradient
-        array(gradients,e.dtype,(n,e.dimension),self.device,'gradients')
+        array(gradients,self.aggregate.dtype,(n,e.dimension),self.device,'gradients')
         build('stage').solid_contract(self.aggregate,coefficients,gradients,self.status,self.contraction,e.bundle!='pressure')
         return self.contraction
 
@@ -82,12 +82,12 @@ class SolidStep:
         if not self._ready:raise RuntimeError('Call update before differentiating moments')
         e=self.evaluator;n=self.query_count
         if e.bundle in ('density','pressure'):raise ValueError('Density VJP needs G and Cov channels')
-        array(cotangent,e.dtype,(n,),self.device,'density cotangent')
+        array(cotangent,self.aggregate.dtype,(n,),self.device,'density cotangent')
         buffers=getattr(self,'_density_vjp_buffers',None)
         if buffers is None:
             if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm density VJP buffers before capture')
             if self.array_bytes+(n*e.dimension+n)*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Native density VJP storage exceeds 1 GiB budget')
-            buffers=(torch.empty((n,e.dimension),device=self.device,dtype=e.dtype),torch.empty(n,device=self.device,dtype=e.dtype));self._density_vjp_buffers=buffers
+            buffers=(torch.empty((n,e.dimension),device=self.device,dtype=self.aggregate.dtype),torch.empty(n,device=self.device,dtype=self.aggregate.dtype));self._density_vjp_buffers=buffers
         _reject_aliases((cotangent,),buffers)
         tensors=[self.aggregate,cotangent,self.adjacency.supports,self.status,*buffers]
         if self.device.type=='cuda':
@@ -106,15 +106,15 @@ class SolidStep:
         e=self.evaluator;n=self.query_count
         if e.bundle=='density':raise ValueError('Pressure contraction needs G')
         if gradients is not None and e.bundle=='pressure':raise ValueError('Gradient contraction needs Cov')
-        array(cotangent,e.dtype,(n,e.dimension),self.device,'force cotangent');array(coefficients,e.dtype,(n,),self.device,'coefficients')
+        array(cotangent,self.aggregate.dtype,(n,e.dimension),self.device,'force cotangent');array(coefficients,self.aggregate.dtype,(n,),self.device,'coefficients')
         supplied=gradients is not None
         if gradients is None:gradients=self._zero_gradient
-        array(gradients,e.dtype,(n,e.dimension),self.device,'gradients')
+        array(gradients,self.aggregate.dtype,(n,e.dimension),self.device,'gradients')
         buffers=getattr(self,'_contract_vjp_buffers',None)
         if buffers is None:
             if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm contraction VJP buffers before capture')
             if self.array_bytes+(n+n*e.dimension+self.aggregate.numel())*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Native contraction VJP storage exceeds 1 GiB budget')
-            buffers=(torch.empty(n,device=self.device,dtype=e.dtype),torch.empty_like(self.contraction),torch.empty_like(self.aggregate));self._contract_vjp_buffers=buffers
+            buffers=(torch.empty(n,device=self.device,dtype=self.aggregate.dtype),torch.empty_like(self.contraction),torch.empty_like(self.aggregate));self._contract_vjp_buffers=buffers
         _reject_aliases((cotangent,coefficients,gradients),buffers)
         tensors=[self.aggregate,coefficients,gradients,cotangent,self.status,*buffers]
         if self.device.type=='cuda':

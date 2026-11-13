@@ -1283,6 +1283,58 @@ across updates. CPU/CUDA differences, complements/holes, units, transposes,
 alias/budget/recovery guards, changed-input replay and explicit normalized-cone
 range controls are in `tests/test_fluxbridge_polygon_extras.py`.
 
+## Compact polygon precision contract
+
+Native `fluxbridge.PolygonEvaluator` accepts `topology_precision=None` (default),
+`"float32"` or `"float64"`. The supported combinations are:
+
+| `precision` | `topology_precision` | Integral/pair dtype | Geometry/input precision; output storage |
+|---|---|---|---|
+| `float32` | omitted or `float32` | FP32, protected arithmetic | FP32 |
+| `float64` | omitted or `float64` | FP64 | FP64 |
+| `float32` | `float64` | FP32, protected arithmetic | FP64 |
+
+Topology search arrays are internally FP64 in all modes; default FP32 geometry
+and query values have already been quantized before they enter those arrays.
+The last row is an explicit native-only policy. It preserves FP64 loop vertices,
+query positions, supports, exact-segment search and classification inputs rather
+than quantizing them to FP32 before topology selection. The conservative BVH
+proxy remains FP32 with existing outward rounding; exact tests remain FP64.
+The existing protected edge integrals consume FP32 query/support ingress and
+FP32 high/low geometry words, and emit FP32 pair values. Row assembly already
+sums those values in FP64; the split mode stores that sum directly in FP64.
+It does not replace the integral algorithm or make FP32 arithmetic equivalent
+to FP64 execution. It does not guarantee bitwise equivalence to Scene algorithms.
+
+`precision`, `dtype` and `execution_dtype` describe the integral/pair policy.
+`topology_precision`, `topology_dtype`, `input_dtype` and `output_dtype` expose
+the storage contract; input/output storage follow topology precision. Update
+positions/supports and JVP directions must use `input_dtype`. Aggregates,
+contractions, Jacobians, VJP cotangents/results and density AD snapshots use
+`output_dtype`. Derivative pair storage remains at execution precision.
+Activity metadata retains its separate FP64 guard contract. No input dtype is
+inferred and no backend fallback or execution promotion occurs.
+
+W, physical-Laplacian and first-moment/cover products retain their existing
+units and first-order, fixed-geometry/topology scope. Wider storage does not
+differentiate the discrete rounding or topology choices. Live inputs whose
+FP32 ingress is nonfinite, or whose support narrows to zero, set the existing
+invalid-input status; output/product zeroing and recovery follow the usual
+status contract. Static geometry must fit finite execution storage. Base and
+lazy companion budgets account separately for FP32 pairs and FP64 outputs.
+Warm products before capture and check status before accepting results.
+
+`tests/test_fluxbridge_polygon_precision.py` covers retained topology, explicit
+row sums, C2/C4 moments/products, transposes, AD storage, budgets, allocation and
+failure/recovery on CPU. A bounded unconditioned rectangular Scene surface
+comparison covers W moments under FP32 process arithmetic and FP64 storage.
+The installed `polygon_precision` validation suite checks the canonical API
+without Warp/Core installed. CUDA replay/stream tests are present but require
+a working driver; that qualification and the full downstream scheme controls
+are still pending. FP32 surface routing therefore remains Scene-backed.
+Conditioning rules, stable tensile W^5 plans, physical closures and maintained
+Scene/Body geometry remain separate and unchanged.
+
 ## Selective Scene bridge profiles
 
 `SceneBoundary.profiles(ps, support, kernel, profiles=("tens",),

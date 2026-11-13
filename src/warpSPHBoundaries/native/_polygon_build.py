@@ -10,7 +10,11 @@ from ._compiler import host_flags
 _lock=Lock()
 
 @lru_cache(None)
-def polygon_build(kernel,precision,bundle,derivatives=False,activity=False,cover_mode='area'):
+def polygon_build(kernel,precision,bundle,derivatives=False,activity=False,cover_mode='area',topology_precision=None):
+    topology_precision=precision if topology_precision is None else topology_precision
+    if (precision,topology_precision) not in (('float32','float32'),('float32','float64'),('float64','float64')):
+        raise ValueError('Expected matching precisions or FP64 topology with FP32 execution')
+    mixed=precision!=topology_precision
     base='float' if precision=='float32' else 'double';dtype='at::kFloat' if precision=='float32' else 'at::kDouble'
     conditioning='protected' if precision=='float32' else 'raw'
     source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True,derivatives=derivatives,activity=activity,cover_mode=cover_mode),conditioning)
@@ -33,6 +37,19 @@ def polygon_build(kernel,precision,bundle,derivatives=False,activity=False,cover
         common=common.replace('evaluate(int64_t i,Args<'+base+'> a)', 'evaluate(int64_t i,Args<'+base+'> a,double *activity)')
         common=common.replace('Matrix<'+base+'>{a.pairs,a.k},i,', 'Matrix<'+base+'>{a.pairs,a.k},Matrix<double>{activity,a.k},i,')
         common=common[:-2]+f'''B_SOLID_HD inline void assemble_activity(int64_t i,Args<{base}> a,const double *pairs,double *out){{if(i>=a.n)return;double total=0.;if(!*a.status)for(auto j=a.offsets[i];j<a.offsets[i+1];++j)total+=pairs[j];out[i]=total;}}\n}}\n'''
+    if mixed:
+        # Keep the integral source, pair outputs and all arithmetic templates
+        # FP32. Only topology ingress and the existing FP64 row sum are wider.
+        if derivatives:
+            common=common.replace(f'assemble_products(int64_t i,Args<{base}> a)',f'assemble_products(int64_t i,Args<{base}> a,double *out)')
+            common=common.replace(f'a.aggregate[i]={base}(total);','out[i]=total;')
+        else:
+            common=common[:-2]+'''B_SOLID_HD inline void assemble_wide(int64_t i,Args<float> a,double *out){int64_t channel=i/a.n,qi=i%a.n;double total=0.;if(!*a.status){double correction=a.contained[qi]?a.background:a.indicator[qi];if(channel==0||((a.channels>3)&&(channel==3||channel==5)))total=correction;for(auto j=a.offsets[qi];j<a.offsets[qi+1];++j)total+=double(a.pairs[channel*a.k+j]);}out[i]=total;}
+}\n'''
+        # A wider topology input is not permission to evaluate unrepresentable
+        # FP32 coordinates/supports. Fail through the ordinary device status.
+        common=common[:-2]+'''B_SOLID_HD inline void count_mixed(int64_t i,Args<float> a){if(!std::isfinite(float(a.x[3*i]))||!std::isfinite(float(a.x[3*i+1]))||!std::isfinite(float(a.h[i]))||float(a.h[i])<=0.f){a.counts[i]=0;boundary_native::search_error(a.status,4);return;}a.count(i);}
+}\n'''
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
@@ -90,6 +107,20 @@ void NAME_cuda(at::TensorList t,int64_t mode,int64_t cells,double background,boo
         gpu=gpu.replace('boundary_polygon::evaluate(i,a)', 'boundary_polygon::evaluate(i,a,activityPairs)')
         gpu=gpu.replace('else a.assemble(i);','else {a.assemble(i);boundary_polygon::assemble_activity(i,a,activityPairs,activityOut);}')
         gpu=gpu.replace('(a,mode,count,supplied);','(a,mode,count,supplied,t[24].mutable_data_ptr<double>(),t[25].mutable_data_ptr<double>());')
+    if mixed:
+        # Args<float>::aggregate is unused by this mode; never reinterpret the
+        # FP64 public output as an FP32 array. Pass its pointer separately.
+        wrapper=wrapper.replace('t[23].mutable_data_ptr<float>()','nullptr')
+        gpu=gpu.replace('t[23].mutable_data_ptr<float>()','nullptr')
+        wrapper=wrapper.replace('auto dtype=j==2?', 'auto dtype=j==23?at::kDouble:j==2?')
+        wrapper=wrapper.replace('a.count(i)', 'boundary_polygon::count_mixed(i,a)')
+        gpu=gpu.replace('a.count(i)', 'boundary_polygon::count_mixed(i,a)')
+        assembled='boundary_polygon::assemble_products' if derivatives else 'boundary_polygon::assemble_wide'
+        old='boundary_polygon::assemble_products(i,a)' if derivatives else 'a.assemble(i)'
+        wrapper=wrapper.replace(old,assembled+'(i,a,t[23].mutable_data_ptr<double>())')
+        gpu=gpu.replace(old,assembled+'(i,a,wideOutput)')
+        gpu=gpu.replace('int64_t count,bool supplied','int64_t count,bool supplied,double *wideOutput')
+        gpu=gpu.replace('(a,mode,count,supplied', '(a,mode,count,supplied,t[23].mutable_data_ptr<double>()')
     with _lock:
         for path,text in ((root/'polygon_generated.h',common),(root/'polygon.cpp',wrapper.replace('NAME',name).replace('DTYPE',dtype).replace('CHANNELS',str(channels))),(root/'polygon.cu',gpu.replace('NAME',name))):
             if not path.exists() or path.read_text()!=text:path.write_text(text)

@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls','solid_pointer','frontend'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls','solid_pointer','frontend','polygon_precision'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -530,6 +530,42 @@ def frontend_suite():
                                        0., atol=2e-5 if precision == 'float32' else 1e-9)
             cases.append(f'canonical_frontend/{dimension}/{precision}')
 
+def polygon_precision_suite():
+    from warpSPHBoundaries import fluxbridge as fb
+    points = [[-.5,-.4],[.5,-.4],[.5,.4],[-.5,.4]]
+    x = torch.tensor([[.4,.08],[-.39,.1],[.36,.31],[0.,0.],[.8,.8]], dtype=torch.float64, device=dev)
+    h = torch.full((len(x),), .35, dtype=x.dtype, device=dev)
+    for kernel in ('w2','w4'):
+        e = fb.PolygonEvaluator(points, precision='float32', topology_precision='float64',
+                                kernel=kernel, bundle='wcsph_extended', cover_mode='gradient',
+                                laplacian_activity=True, device=dev)
+        assert e.backend == 'native' and e.execution_dtype == torch.float32
+        s = e.simulation(len(x), 4*len(x)).update(x,h);s.check()
+        assert e.simulation_bytes(len(x), 4*len(x)) == s.array_bytes
+        assert s.pairs.dtype == torch.float32 and s.aggregate.dtype == torch.float64
+        reference = fb.PolygonEvaluator(points, precision='float64', kernel=kernel,
+                                        bundle='wcsph_extended', cover_mode='gradient', device=dev)
+        control = reference.simulation(len(x), 4*len(x)).update(x,h);control.check()
+        torch.testing.assert_close(s.aggregate, control.aggregate, atol=3e-4, rtol=2e-5)
+        for output in (s.moment_jacobian(), s.laplacian_jacobian(), s.extra_jacobian(),
+                       s.contract(torch.ones_like(h)), s.laplacian_activity()):
+            assert output.dtype == torch.float64 and output.isfinite().all()
+        dx, dh = torch.full_like(x,.03), torch.full_like(h,-.02)
+        load = torch.ones((6,len(x)), dtype=x.dtype, device=dev)
+        bar = s.moments_vjp(load)
+        lhs = (bar.positions*dx).sum()+(bar.supports*dh).sum()
+        torch.testing.assert_close(lhs, (s.moments_jvp(dx,dh)*load).sum(), atol=1e-12, rtol=1e-12)
+        if dev.startswith('cuda'):
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                s.update(x,h);s.moment_jacobian();s.laplacian_jacobian();s.extra_jacobian()
+            x.add_(.001);h.mul_(.99);graph.replay();s.check()
+            saved = s.aggregate.clone()
+            s.update(x,h);s.check()
+            torch.testing.assert_close(saved,s.aggregate,atol=0,rtol=0)
+        cases.append('canonical_polygon/fp32_execution_fp64_topology/'+kernel)
+
+if args.suite in ('all','polygon_precision'):polygon_precision_suite()
 if args.suite in ('all','frontend'):frontend_suite()
 if args.suite in ('all','solid_pointer'):solid_pointer_suite()
 if args.suite in ('all','material_controls'):material_controls_suite()

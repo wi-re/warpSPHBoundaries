@@ -52,21 +52,27 @@ identical error diagnostics; collected/capture status ownership is unchanged.
 
 SceneBoundary now exposes `execution_dtype` separately from frame/output
 `compute_dtype(state)`. FP32 SurfaceRep uses FP64 topology/storage and FP32 edge
-arithmetic; current compact FP32 polygons quantize topology too. A downstream
-surface migration must retain that route until the distinct contract is
-represented, rather than auto-promoting execution.
+arithmetic. Native `PolygonEvaluator(..., precision="float32",
+topology_precision="float64")` now represents an explicit split: FP64 topology,
+inputs, aggregate and products; protected FP32 integrals/pairs. Coupled defaults
+are unchanged. CPU component and product checks cover this mode, including a
+bounded retained-Scene comparison. CUDA replay/stream qualification and the
+downstream scheme controls remain pending. **Keep FP32 surfaces Scene-backed**
+until those gates pass; no provider routing, numerical guards or closures were
+changed. See the [precision contract](docs/fluxbridge-operators.md#compact-polygon-precision-contract).
 
 ## Next migration work
 
-The [frontend kickoff](docs/handoffs/fluxbridge-warpsph-port.md) contains the
-construction/type-guard migration and acceptance checklist for warpSPH.
+The [frontend kickoff](docs/handoffs/fluxbridge-warpsph-port.md) starts with the
+current FP32 surface continuation and retains the original construction migration
+as reference. Construction/type-guard migration and bounded FP64 convex surfaces
+are already present in the sibling frontend; inspect its current handoff and
+actual revision before continuing.
 
-1. Change warpSPH provider construction to `fluxbridge.SceneBoundary`, preserving
-   its explicit process backend selection. Existing Scene geometry remains
-   compatible. Audit exact-type guards, especially
-   `warpSPH/evaluation/nativeLayout.py::_validate_provider`: explicitly allow
-   `SceneBoundary.provider_type()` alongside the qualified old provider without
-   accepting arbitrary subclasses. Run full physical/lifecycle/AD qualification.
+1. Qualify the explicit topology/execution split on CUDA, then migrate the
+   bounded FP32 convex-surface scope through the frontend's existing five-entry
+   matrix. Preserve Scene retention until component and solver controls pass.
+   Keep provider construction, exact type guards and polygon/table policy intact.
 2. Replace remaining provider internals with FluxBridge operators only when all
    consumed channels, scaling, body/contact/periodic semantics and buffer
    lifetimes are represented. The W baseline does not include every wall profile.
@@ -99,6 +105,18 @@ was narrowed only for the explicit transition adapter; the final layering gate
 passes. A built wheel passed four canonical 2D/3D FP32/FP64 geometry/field/material
 cases in an isolated environment without Warp/Core installed or import hooks
 (`native_install_no_warp.py --suite frontend`). No new GPU/performance claim.
+
+The explicit FP32-execution/FP64-topology polygon mode has 15 passing CPU cases
+in `tests/test_fluxbridge_polygon_precision.py` (one CUDA case skipped). The
+existing polygon products/status/native polygon, solid VJP and density AD
+regressions have 171 passes and 18 skips. The combined new precision/frontend/
+layering check has 38 passes and one skip. Thirty-six default generated-source
+hashes match the preceding revision. A fresh installed wheel passed C2/C4 split
+precision cases without Warp/Core installed or import hooks:
+`scripts/validation/native_install_no_warp.py --suite polygon_precision --device cpu`.
+Receipt: `/tmp/codex-polygon-precision-installed-20261113/receipt.json`.
+The CUDA driver was unavailable during this work; no CUDA or solver migration
+qualification is claimed for this new mode.
 
 Earlier physical/performance work is retained in the
 [previous handoff](legacy/native-integration-handoff.md) and native plan. Its

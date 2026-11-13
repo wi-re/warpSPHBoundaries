@@ -1,5 +1,41 @@
 # warpSPH migration kickoff
 
+## Current continuation: FP32 surface precision
+
+Work in `/home/lu26029/dev/warpSPH` from its current qualified branch. Read its
+`AGENTS.md`, `NATIVE_FRONTEND_PORT_HANDOFF.md` and `NATIVE_FRONTEND_PORT_PLAN.md`,
+then this library's `HANDOFF.md` and the
+[polygon precision contract](../fluxbridge-operators.md#compact-polygon-precision-contract).
+Record both repositories' actual revisions and dirty state; preserve unrelated
+work. Pin the exact boundary commit supplied with this handoff. The initial
+provider construction migration below is already present in the current frontend.
+
+Continue the bounded static-convex-surface port using canonical native
+`PolygonEvaluator(..., precision="float32", topology_precision="float64")`.
+Preserve FP64 geometry/query/output storage and protected FP32 edge arithmetic.
+Select execution from `SceneBoundary.execution_dtype`, independently of
+`compute_dtype(state)`. Validate library CUDA replay/streams first when a driver
+is available; this library session qualified CPU only. Keep existing coupled
+precision routes intact. Do not switch production FP32 surfaces before the
+relevant acceptance checks pass.
+
+Run the same five-entry shared-contract matrix against retained Scene controls:
+moments, contractions, physical units, mirror viscosity and coverage activity,
+first moments/normalized cover, loads/contact, first-order products, workspace
+budgets and owned status, copies/rebuild/restart and changed-input replay. Include
+edge/vertex cases and matched FP64/half-step controls at existing tolerances.
+Preserve stable W^5 requests and all numerical/conditioning guards and closures.
+Conditioned triangles, unsupported geometry/motion/periodicity and unqualified
+scopes remain Scene-backed. Do not broaden the existing 4–64 vertex/64 static
+body scope or change box policy as an incidental part of this port.
+
+Run source and installed-consumer checks separately. Commit only the qualified
+scope and update the frontend handoff/plan with precise remaining limitations.
+If a contract fails, retain the route and report a reproducible library gap;
+do not promote execution or add a competing frontend implementation.
+
+## Original construction migration (reference)
+
 Work in `/home/lu26029/dev/warpSPH`. Use the exact boundary Git revision supplied
 with this handoff from `/home/lu26029/dev/curvatureBoundaries` on
 `codex/fluxbridge-frontend`; record both repositories' actual revisions and dirty
