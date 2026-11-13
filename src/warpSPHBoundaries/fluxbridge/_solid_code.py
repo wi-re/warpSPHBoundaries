@@ -205,9 +205,12 @@ def tetrahedron(kernel,bundle,precision):
     return code.replace('STEPS','\n'.join(steps))+outputs(3,bundle,normalizer(3,phi))
 
 
-def triangle(kernel,bundle,precision,compact_edge=False):
+def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False):
     phi=polynomial(kernel);suffix='f' if precision=='float32' else ''
     aux=auxiliary(phi) if bundle=='wcsph_extended' else ({'lap':auxiliary(phi)['lap']} if bundle=='wcsph' else {})
+    if derivatives:
+        if not compact_edge or bundle!='lean':raise ValueError('Moment products require the compact lean polygon')
+        aux={'lap':auxiliary(phi)['lap']}
     last=max([max(phi)]+[max(c) for c in aux.values()])
     code=common(precision)+'''T ih=T(1)/h,m0=0;
  V G{0,0,0};T vxx=0,vxy=0,vyy=0;
@@ -224,6 +227,8 @@ def triangle(kernel,bundle,precision,compact_edge=False):
  if(inside){
   if(c2==T(0)){
 '''
+    if derivatives:
+        code=code.replace('for(int edge=0;', _moment_product_accumulators()+'for(int edge=0;')
     code=code.replace('for(int edge=0;', ''.join('T lap=0;' if n=='lap' else f'V {n}{{0,0,0}};' for n in aux)+'for(int edge=0;')
     if compact_edge:
         # One directed polygon edge: endpoints, outward normal and tangent.
@@ -284,6 +289,48 @@ def triangle(kernel,bundle,precision,compact_edge=False):
 '''
     for name in aux:
         code+=('lap+=w*E_lap;\n' if name=='lap' else f'{name}=add({name},mul(n,E_{name}));\n')
+    if derivatives:code+=_moment_product_edge(phi)
     code+='}\n'
     for name,fun in [('SQRT','sqrt'),('ABS','fabs'),('ATAN2','atan2'),('POW','pow')]:code=code.replace(name,fun+suffix)
-    return code+outputs(2,bundle,normalizer(2,phi))
+    return code+(_moment_product_outputs(normalizer(2,phi)) if derivatives else outputs(2,bundle,normalizer(2,phi)))
+
+
+def _moment_product_accumulators():
+    # Boundary identities for d/dx, d/dy and d/dh of lambda, G and Cov.
+    return 'T '+','.join('J'+str(i)+'=0' for i in range(15))+';\n'
+
+
+def _moment_product_edge(phi):
+    # r/h = n*w + t*s along a clipped edge. D_j = int s^j phi'(q)/q ds.
+    # D1..D3 follow integration by parts, so no new profile compiler is needed.
+    def value(r):
+        result='T(0)'
+        for n in range(max(phi),-1,-1):result='('+result+'*'+r+'+'+literal(phi.get(n,F(0)))+')'
+        return result
+    code='if(inside){\nT fl='+value('rl')+',fu='+value('ru')+';\n'
+    code+='T D0=E_lap,D1=fu-fl,D2=u*fu-l*fl-E,D3=u*u*fu-l*l*fl-T(2)*B;\n'
+    code+='V V1=add(mul(n,w*D0),mul(t,D1));\n'
+    code+='V R=add(mul(U,T(2)),add(mul(n,w*(w*w*D0+D2)),mul(t,w*w*D1+D3)));\n'
+    def q(a,b):return f'(n.{a}*n.{b}*w*w*D0+(n.{a}*t.{b}+t.{a}*n.{b})*w*D1+t.{a}*t.{b}*D2)'
+    j=0
+    for a in 'xy':
+        for b in 'xy':code+=f'J{j}+=n.{a}*V1.{b};\n';j+=1
+        code+=f'J{j}+=n.{a}*(T(2)*E+w*w*D0+D2);\n';j+=1
+    for a,b in [('x','x'),('x','y'),('y','y')]:
+        for k in 'xy':
+            left=f'n.{b}*'+q(a,k)+(f'+n.{b}*E' if a==k else '')
+            right=f'n.{a}*'+q(b,k)+(f'+n.{a}*E' if b==k else '')
+            code+=f'J{j}+=T(.5)*({left}+{right});\n';j+=1
+        code+=f'J{j}+=T(.5)*(n.{b}*R.{a}+n.{a}*R.{b});\n';j+=1
+    assert j==15
+    return code+'}\n'
+
+
+def _moment_product_outputs(C):
+    values=['-C*ih*G.x','-C*ih*G.y','-C*ih*(vxx+vyy)']
+    values += [f'C*ih*ih*J{i}' for i in range(6)]
+    for offset,(a,b) in zip((6,9,12),[('x','x'),('x','y'),('y','y')]):
+        for k in range(3):
+            correction=('-G.'+'xy'[k] if k<2 else '-(vxx+vyy)') if a==b else ''
+            values.append(f'C*ih*(J{offset+k}{correction})')
+    return 'T C='+literal(C)+';\n'+''.join(f'LD(output,{i},row)={v};\n' for i,v in enumerate(values))+'#undef LD\nreturn T(0);\n'

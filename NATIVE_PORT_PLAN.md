@@ -7,6 +7,16 @@
 > The qualification and numerical scopes below remain in force.
 
 Updated 13 November 2026. Index: [PLAN.md](PLAN.md).
+
+The compact canonical polygon workspace now supplies first-order query/support
+Jacobian, VJP and JVP products for its six W channels (lambda/G/Cov). A lazy
+companion reuses adjacency and clipped-edge integrals without legacy coefficient
+plans. CPU: 13 passes / 2 CUDA skips; CUDA: 15 passes, with Warp/Core imports
+blocked. Primal generation remains unchanged unless products are requested.
+Geometry derivatives, Laplacian/extra-profile products and automatic Torch
+registration remain separate. See the maintained
+[operator contract](docs/fluxbridge-operators.md#compact-polygon-w-moment-products).
+
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
 The [shared rigid-frame bundle](../warpSPHDevelopment/core/experiments/native-rigid-frame-fusion/2026-11-13-r1/REPORT.md)

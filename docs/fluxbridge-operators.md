@@ -1175,3 +1175,43 @@ accepted native arrays. Explicit chunk-128 streaming at 2,048 queries costs
 257 MB for a full batch. Comparison/static/host memory and synchronization remain
 separate costs. See the plan checkpoint and
 [derivation](derivations/weighted-disk-volume.md) for limits and complete evidence.
+
+
+## Compact polygon W moment products
+
+For canonical `PolygonEvaluator(..., backend="native", bundle="lean")`, a
+warmed simulation workspace exposes `moment_jacobian()`, `moments_vjp(load)`
+and `moments_jvp(dx, dh)`. The six W values are ordered
+`lambda, Gx, Gy, Covxx, Covxy, Covyy`. The Jacobian has shape `[6, N, 3]`, with
+columns query x/y and support h; VJP loads and JVP results have shape `[6, N]`.
+VJPs return query `[N,2]` and support `[N]` views. These outputs reuse workspace
+storage: clone snapshots needed across updates or backward lifetimes.
+
+The products are first-order, fixed-geometry/selected-topology contracts for
+C2/C4, FP64 or the existing protected FP32 polygon arithmetic. There is no
+geometry, higher-order or automatic Torch differentiation registration. Lean,
+wcsph and extended workspaces support these six **W channels**; this API does
+not provide Laplacian, cover or first-moment derivatives. Native backend choice
+does not widen precision/method policies or enable these methods on Warp.
+
+A lazy companion kernel reuses the current compact adjacency and existing
+clipped-edge recurrences. No legacy edge coefficient plan is prepared. For a
+normalized edge coordinate `z = n*w + t*s`, write `L(q)=phi'(q)/q`. Its line
+moments obey `D1 = phi(ru)-phi(rl)`,
+`D2 = u*phi(ru)-l*phi(rl)-int phi ds`, and
+`D3 = u*u*phi(ru)-l*l*phi(rl)-2*int s*phi ds`.
+Boundary differentiation then supplies the G/Cov query and support products;
+the density rows agree with the existing density VJP. Differentiating Cov
+includes the derivative of the relative coordinate, not just a kernel Hessian.
+Physical scaling is preserved: lambda/Cov derivatives scale as inverse length,
+and G derivatives as inverse length squared.
+
+Preparation accounts for companion pair storage, Jacobians and reusable product
+buffers under the 1-GiB workspace budget. Warm products before capture. An update
+invalidates the cached Jacobian; failure status zeroes the products, and callers
+must check/defer status before accepting results. Existing stream ownership and
+immutable-geometry rules remain. CPU/CUDA FP32/FP64 finite differences,
+complements, physical scaling, linear transposes, resource guards, recovery and
+changed-input component replay are covered by
+`tests/test_fluxbridge_polygon_products.py`, including runs without Warp/Core
+imports. No new primal integration algorithm or performance claim is implied.

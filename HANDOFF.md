@@ -19,6 +19,12 @@ not an alternative consumer API.
   preserves legacy `isinstance`/shallow-copy behavior. Exact-type allowlists
   need `SceneBoundary.provider_type()`. It still delegates to the
   existing Scene evaluation/provider machinery.
+- Compact native polygon workspaces provide first-order query/support Jacobian,
+  VJP and JVP products for all six W moments. They reuse adjacency and existing
+  edge integrals, without legacy coefficient plans. CPU/CUDA FP32/FP64 and
+  no-Warp/no-Core source checks pass; primal generated sources remain unchanged.
+  Geometry and extra-profile derivatives remain separate. See
+  [the contract](docs/fluxbridge-operators.md#compact-polygon-w-moment-products).
 - Reference/backend tests and benchmark controls select Warp explicitly.
 - Independent numerical references and old implementation dependencies remain.
   Historical guidance is under `legacy/`; do not resume it as the primary task.

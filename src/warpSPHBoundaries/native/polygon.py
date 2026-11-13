@@ -6,7 +6,7 @@ import torch
 from ..fluxbridge.polygon_plan import _loop,classification_tables
 from ..fluxbridge.geometry import Geometry,fingerprint
 from .solid import labels
-from .solid_step import SolidStep
+from .solid_step import SolidStep, DensityVJP, _reject_aliases
 from .search import MAX_BYTES,size,array
 from ._polygon_build import polygon_build
 
@@ -100,4 +100,59 @@ class PolygonStep(SolidStep):
         if self.adjacency.array_bytes+(len(self.labels)*(n+k)+4*n)*torch.tensor([],dtype=evaluator.dtype).element_size()>MAX_BYTES:raise ValueError('polygon simulation workspace exceeds 1 GiB budget')
         self.pairs=torch.empty((len(self.labels),k),device=self.device,dtype=evaluator.dtype);self.aggregate=torch.zeros((len(self.labels),n),device=self.device,dtype=evaluator.dtype);self.contraction=torch.zeros((n,2),device=self.device,dtype=evaluator.dtype);self._zero_gradient=torch.zeros_like(self.contraction);self.status=self.adjacency.status;self._ready=False
     def update(self,positions,supports,*,indicator=None):
+        self._moment_jacobian_ready=False
         a=self.adjacency;e=self.evaluator;a.update(positions,supports,indicator=indicator);t=a.tensors(pairs=self.pairs,aggregate=self.aggregate);e.api.run(t,3,e.cells,float(e.background),False);e.api.run(t,4,e.cells,float(e.background),False);self._ready=True;return self
+
+
+    @property
+    def array_bytes(self):
+        return super().array_bytes+sum(t.numel()*t.element_size() for t in getattr(self,'_moment_buffers',()))
+
+    def moment_jacobian(self):
+        """Reusable [6,N,3] Jacobian of lean W channels in query x/y and h.
+
+        Fixed geometry and selected topology, first order only. Geometry/period
+        derivatives are not supplied. The public value order is lambda, Gx, Gy,
+        Covxx, Covxy, Covyy. Warm before capture; outputs are overwritten after
+        update. Status and failure zeroing match the primal workspace.
+        """
+        if not self._ready:raise RuntimeError('Call update before differentiating moments')
+        e=self.evaluator;n=self.query_count;k=self.pair_capacity
+        if e.bundle not in ('lean','wcsph','wcsph_extended'):raise ValueError('Moment products need G and Cov channels')
+        if not hasattr(self,'_moment_buffers'):
+            if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm polygon moment products before capture')
+            if self.array_bytes+(18*k+48*n)*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Polygon moment products exceed 1 GiB budget')
+            # Prepare everything before publishing the cache, including the
+            # product kernel. A failed preparation cannot leave a partial hit.
+            api=polygon_build(e.kernel,e.precision,'lean',derivatives=True)
+            shapes=((18,k),(18,n),(6,n,3),(n,3),(n,3),(6,n))
+            buffers=tuple(torch.empty(shape,device=self.device,dtype=e.dtype) for shape in shapes)
+            self._moment_buffers=buffers;self._moment_api=api
+        pairs,out,*_=self._moment_buffers
+        if not getattr(self,'_moment_jacobian_ready',False):
+            e.wait();t=self.adjacency.tensors(pairs=pairs,aggregate=out)
+            self._moment_api.run(t,3,e.cells,float(e.background),False)
+            self._moment_api.run(t,4,e.cells,float(e.background),False)
+            self._moment_jacobian_ready=True
+        return out.reshape(6,3,n).permute(0,2,1)
+
+    def moments_vjp(self,cotangent):
+        """Lean-channel transpose in query/support; returned buffers are reused."""
+        array(cotangent,self.evaluator.dtype,(6,self.query_count),self.device,'moment cotangent')
+        jac=self.moment_jacobian();_,_,scratch,result,direction,tangent=self._moment_buffers
+        _reject_aliases((cotangent,),self._moment_buffers)
+        torch.mul(jac,cotangent[:,:,None],out=scratch)
+        torch.sum(scratch,dim=0,out=result)
+        return DensityVJP(result[:,:2],result[:,2])
+
+    def moments_jvp(self,positions,supports):
+        """Lean-channel direction in query/support; returned [6,N] is reused."""
+        n=self.query_count;e=self.evaluator
+        array(positions,e.dtype,(n,2),self.device,'position tangent')
+        array(supports,e.dtype,(n,),self.device,'support tangent')
+        jac=self.moment_jacobian();_,_,scratch,result,direction,tangent=self._moment_buffers
+        _reject_aliases((positions,supports),self._moment_buffers)
+        direction[:,:2].copy_(positions);direction[:,2].copy_(supports)
+        torch.mul(jac,direction[None],out=scratch)
+        torch.sum(scratch,dim=2,out=tangent)
+        return tangent

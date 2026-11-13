@@ -10,10 +10,10 @@ from ._compiler import host_flags
 _lock=Lock()
 
 @lru_cache(None)
-def polygon_build(kernel,precision,bundle):
+def polygon_build(kernel,precision,bundle,derivatives=False):
     base='float' if precision=='float32' else 'double';dtype='at::kFloat' if precision=='float32' else 'at::kDouble'
     conditioning='protected' if precision=='float32' else 'raw'
-    source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True),conditioning)
+    source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True,derivatives=derivatives),conditioning)
     source=source.replace('#define LD(...) (*wp::address(__VA_ARGS__))','#define LD(...) native_at(__VA_ARGS__)').replace('\n FB_PAIR_INLINE ','\n B_SOLID_HD FB_PAIR_INLINE ').replace('#define FB_PAIR_INLINE inline','#define FB_PAIR_INLINE inline __attribute__((always_inline))')
     if 'wp::' in source:raise RuntimeError('Unexpected Warp ABI')
     support=Path(__file__).parent/'csrc'
@@ -22,6 +22,8 @@ def polygon_build(kernel,precision,bundle):
     common+=f'''B_SOLID_HD inline void evaluate(int64_t i,Args<{base}> a){{if(*a.status||i>=a.offsets[a.n])return;int64_t qi=a.query[i],e=a.edges[i];const double *p=a.x+3*qi,*v=a.endpoints+6*e;double ax=(v[0]-p[0])/a.h[qi],ay=(v[1]-p[1])/a.h[qi],bx=(v[3]-p[0])/a.h[qi],by=(v[4]-p[1])/a.h[qi];double c=cross(ax,ay,bx,by);int side=c>0.?1:c<0.?-1:0;element(Vector3<{base}>{{{base}(p[0]),{base}(p[1]),{base}(p[2])}},{base}(a.h[qi]),e,side,a.contained[qi],Matrix<{base}>{{a.pairs,a.k}},i,Geometry<{base}>{{{{a.data,4}},{{a.low,4}},nullptr}});}}
 }}
 '''
+    if derivatives:
+        common=common[:-2]+f'''B_SOLID_HD inline void assemble_products(int64_t i,Args<{base}> a){{int64_t c=i/a.n,q=i%a.n;double total=0.;if(!*a.status)for(auto j=a.offsets[q];j<a.offsets[q+1];++j)total+=double(a.pairs[c*a.k+j]);a.aggregate[i]={base}(total);}}\n}}\n'''
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
@@ -35,7 +37,7 @@ def polygon_build(kernel,precision,bundle):
  t[20].const_data_ptr<{base}>(),t[21].const_data_ptr<{base}>(),t[22].mutable_data_ptr<{base}>(),t[23].mutable_data_ptr<{base}>(),t[0].size(0),t[14].numel(),t[2].size(0),t[23].size(0),int(cells),background}};}}
 '''
     from .solid import labels
-    channels=len(labels(2,bundle))
+    channels=18 if derivatives else len(labels(2,bundle))
     wrapper='''#include <ATen/ATen.h>
 #include <ATen/Parallel.h>
 #include <torch/library.h>
@@ -67,6 +69,9 @@ TORCH_LIBRARY(NAME,m){m.def("run(Tensor[] tensors, int mode, int cells, float ba
 __global__ void polygon_kernel(boundary_polygon::Args<{base}> a,int mode,int64_t count,bool supplied){{int64_t i=int64_t(blockIdx.x)*blockDim.x+threadIdx.x;if(i<count){{if(mode==0)a.count(i);else if(mode==1)a.fill(i);else if(mode==2)a.classify(i,supplied);else if(mode==3)boundary_polygon::evaluate(i,a);else a.assemble(i);}}}}
 void NAME_cuda(at::TensorList t,int64_t mode,int64_t cells,double background,bool supplied){{const c10::cuda::CUDAGuard guard(t[0].device());auto a=arguments(t,cells,background);int64_t count=mode==3?a.k:mode==4?t[23].numel():a.n;if(count)polygon_kernel<<<(count+127)/128,128,0,at::cuda::getCurrentCUDAStream(t[0].get_device())>>>(a,mode,count,supplied);C10_CUDA_KERNEL_LAUNCH_CHECK();}}
 '''
+    if derivatives:
+        wrapper=wrapper.replace('a.assemble(i)', 'boundary_polygon::assemble_products(i,a)')
+        gpu=gpu.replace('a.assemble(i)', 'boundary_polygon::assemble_products(i,a)')
     with _lock:
         for path,text in ((root/'polygon_generated.h',common),(root/'polygon.cpp',wrapper.replace('NAME',name).replace('DTYPE',dtype).replace('CHANNELS',str(channels))),(root/'polygon.cu',gpu.replace('NAME',name))):
             if not path.exists() or path.read_text()!=text:path.write_text(text)

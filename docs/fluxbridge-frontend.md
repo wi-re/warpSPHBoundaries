@@ -52,6 +52,12 @@ on solid/polygon evaluators, followed by device `update()`, `check()` and cached
 `contract()`. Workspace factories infer their owner's backend and reject a
 conflicting explicit backend.
 
+Native polygon workspaces additionally expose first-order W moment
+`moment_jacobian()`, `moments_vjp(load)` and `moments_jvp(dx, dh)` for fixed
+geometry. These cover lambda/G/Cov query/support products, with lazy bounded
+companion storage and explicit warmup before capture; see the
+[operator contract](fluxbridge-operators.md#compact-polygon-w-moment-products).
+
 Native is the **execution default**, not a promise that every family is fastest.
 There is no automatic backend fallback, numerical-method substitution or
 precision promotion. Existing constructor options and resource/domain guards
