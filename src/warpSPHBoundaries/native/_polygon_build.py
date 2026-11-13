@@ -10,10 +10,10 @@ from ._compiler import host_flags
 _lock=Lock()
 
 @lru_cache(None)
-def polygon_build(kernel,precision,bundle,derivatives=False,activity=False):
+def polygon_build(kernel,precision,bundle,derivatives=False,activity=False,cover_mode='area'):
     base='float' if precision=='float32' else 'double';dtype='at::kFloat' if precision=='float32' else 'at::kDouble'
     conditioning='protected' if precision=='float32' else 'raw'
-    source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True,derivatives=derivatives,activity=activity),conditioning)
+    source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True,derivatives=derivatives,activity=activity,cover_mode=cover_mode),conditioning)
     source=source.replace('#define LD(...) (*wp::address(__VA_ARGS__))','#define LD(...) native_at(__VA_ARGS__)').replace('\n FB_PAIR_INLINE ','\n B_SOLID_HD FB_PAIR_INLINE ').replace('#define FB_PAIR_INLINE inline','#define FB_PAIR_INLINE inline __attribute__((always_inline))')
     if activity:
         # Guard metadata only: export the raw protected flux before the ordinary
@@ -46,7 +46,7 @@ def polygon_build(kernel,precision,bundle,derivatives=False,activity=False):
  t[20].const_data_ptr<{base}>(),t[21].const_data_ptr<{base}>(),t[22].mutable_data_ptr<{base}>(),t[23].mutable_data_ptr<{base}>(),t[0].size(0),t[14].numel(),t[2].size(0),t[23].size(0),int(cells),background}};}}
 '''
     from .solid import labels
-    channels=(18 if derivatives is True else 3) if derivatives else len(labels(2,bundle))
+    channels=(18 if derivatives is True else 12 if derivatives=='extras' else 3) if derivatives else len(labels(2,bundle))
     wrapper='''#include <ATen/ATen.h>
 #include <ATen/Parallel.h>
 #include <torch/library.h>

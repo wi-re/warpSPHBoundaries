@@ -32,6 +32,12 @@ not an alternative consumer API.
   units, underflow-guard handling and component replay pass. Solver closures and
   common-support normalization remain frontend responsibilities. See
   [the contract](docs/fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
+- Extended compact polygons now supply first-order first-moment/cover products.
+  Explicit normalized-cone units avoid unnecessary area rescaling. Selective
+  `SceneBoundary.profiles` requests isolate retained cover/tensile groups without
+  preparing W/viscosity. CPU/CUDA products and bridge consumers pass; the stable
+  W^5 plan and Scene contact geometry remain required. See
+  [the product/request contracts](docs/fluxbridge-operators.md#compact-first-moment-and-cover-products).
 - Reference/backend tests and benchmark controls select Warp explicitly.
 - Independent numerical references and old implementation dependencies remain.
   Historical guidance is under `legacy/`; do not resume it as the primary task.

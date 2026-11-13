@@ -1252,3 +1252,49 @@ CPU/CUDA products, finite differences, complement/hole and physical-unit
 controls, warmed allocation/readback guards, overflow/recovery and changed-input
 component capture are covered in `tests/test_fluxbridge_polygon_laplacian.py`.
 Whole solver capture and scheme-specific physical closures remain consumer work.
+
+
+## Compact first-moment and cover products
+
+Native `PolygonEvaluator(..., bundle="wcsph_extended")` exposes
+`extra_jacobian()` (`[4,N,3]`, query x/y and h), `extra_vjp(load[4,N])`
+and `extra_jvp(dx[N,2], dh[N])` (`[4,N]`). The value order is
+`m1x, m1y, coverx, covery`, matching `aggregate[7:11]`. First moments have
+physical length units. Default `cover_mode="area"` retains the existing area
+vector and all default generated sources. Explicit `cover_mode="gradient"`
+returns the normalized cone-kernel gradient (inverse length), using its direct
+boundary flux before physical-area scaling. This avoids an h^2 intermediate
+followed by h^-3 conversion. Gradient mode is native/2D/extended only; it never
+changes the kernel or precision automatically.
+
+Products differentiate the selected units. First-moment Jacobians are
+scale-invariant; area-cover Jacobians scale as length, normalized-gradient
+Jacobians as inverse length squared. They reuse the current adjacency, W
+boundary moments, endpoint radii and existing q^-1 logarithm recurrence.
+`d m1/dx = Cov - lambda I`; the h derivative uses the q^2*phi edge integral.
+The cone gradient uses its own profile and normalization, not the W Hessian.
+C2/C4, protected FP32/FP64, fixed geometry/topology and first order remain the
+qualified scope. There is no geometry or automatic Torch AD registration.
+
+Companion buffers are lazy, reusable, counted against the 1-GiB budget, and must
+be warmed before capture. Update invalidates Jacobians; failures zero products
+and require status checking before acceptance. Clone values/products retained
+across updates. CPU/CUDA differences, complements/holes, units, transposes,
+alias/budget/recovery guards, changed-input replay and explicit normalized-cone
+range controls are in `tests/test_fluxbridge_polygon_extras.py`.
+
+## Selective Scene bridge profiles
+
+`SceneBoundary.profiles(ps, support, kernel, profiles=("tens",),
+fixedAdjacency=True)` explicitly requests a nonempty unique tuple of `cover`
+and/or `tens`. It delegates to the existing Scene evaluator with only those
+profile groups. It prepares no scheme-W or viscosity group. Group indices follow
+the requested order; there is no implicit W group zero. `.out` retains the old
+raw normalized cone/tensile values, world frame and provider compute dtype.
+Apply the existing physical factors once in the consumer. `.cone_area()` and
+`.dir_extreme()` retain the existing Scene topology/precision/product contracts.
+
+Backend/box policy and polygon fixed-adjacency guards are unchanged. The stable
+W^5 coefficient plan remains required for `tens`; this request interface neither
+adds a new integral algorithm nor retires that plan. Scene geometry/poses and
+scheme-specific physical closures remain separate maintained responsibilities.

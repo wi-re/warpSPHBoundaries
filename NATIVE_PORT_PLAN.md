@@ -24,6 +24,15 @@ precision. CPU/CUDA unit, derivative, lifecycle and component replay controls
 pass. Remaining extra profiles/geometry and solver closures stay separate; see
 [the contract](docs/fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
 
+First-moment/cover query-support products and explicit normalized-cone units
+are now qualified for compact native extended polygons. The default primal
+sources remain unchanged. Selective Scene bridge requests prepare only named
+extra profiles and retain their existing stable evaluation. CPU standalone:
+25 passes / 4 CUDA skips; combined reference regression: 121 passes / 10 skips;
+CUDA W/Laplacian/extras: 62 passes. Source import freedom remains distinct from
+installed qualification. W^5, broader geometry/motion and whole solver capture
+remain separate; see [the contract](docs/fluxbridge-operators.md#compact-first-moment-and-cover-products).
+
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
 The [shared rigid-frame bundle](../warpSPHDevelopment/core/experiments/native-rigid-frame-fusion/2026-11-13-r1/REPORT.md)

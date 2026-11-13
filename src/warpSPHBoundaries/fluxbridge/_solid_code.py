@@ -132,7 +132,7 @@ def auxiliary(phi):
     return {'lap':lap,'first':ell,'cover':{0:F(-1),1:F(1)}}
 
 
-def outputs(dimension,bundle,C):
+def outputs(dimension,bundle,C,cover_mode='area'):
     values=['C*m0']
     if bundle!='density':values += ['-C*ih*G.'+a for a in 'xyz'[:dimension]]
     if bundle in ('lean','wcsph','wcsph_extended'):
@@ -142,7 +142,10 @@ def outputs(dimension,bundle,C):
     if bundle in ('wcsph','wcsph_extended'):values+=['C*ih*ih*lap']
     if bundle=='wcsph_extended':
         values+=['C*h*first.'+a for a in 'xyz'[:dimension]]
-        values+=['-'+('*'.join(['h']*dimension))+'*cover.'+a for a in 'xyz'[:dimension]]
+        if cover_mode=='gradient':
+            if dimension!=2:raise ValueError('Normalized cone gradient requires a 2D polygon')
+            values += [literal(3/pi)+'*ih*cover.'+a for a in 'xy']
+        else:values+=['-'+('*'.join(['h']*dimension))+'*cover.'+a for a in 'xyz'[:dimension]]
     return f'T C={literal(C)};\n'+''.join(f'LD(output,{i},row)={v};\n' for i,v in enumerate(values))+'#undef LD\nreturn T(0);\n'
 
 
@@ -205,7 +208,9 @@ def tetrahedron(kernel,bundle,precision):
     return code.replace('STEPS','\n'.join(steps))+outputs(3,bundle,normalizer(3,phi))
 
 
-def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False,activity=False):
+def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False,activity=False,cover_mode='area'):
+    if cover_mode not in ('area','gradient') or (cover_mode=='gradient' and (not compact_edge or bundle!='wcsph_extended')):
+        raise ValueError('Normalized cone gradient requires the compact extended polygon')
     phi=polynomial(kernel);suffix='f' if precision=='float32' else ''
     aux=auxiliary(phi) if bundle=='wcsph_extended' else ({'lap':auxiliary(phi)['lap']} if bundle=='wcsph' else {})
     if derivatives is True:
@@ -215,6 +220,10 @@ def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False,activi
         if not compact_edge or bundle!='wcsph':raise ValueError('Laplacian products require the compact wcsph polygon')
         lap=auxiliary(phi)['lap']
         aux={'lap':lap,'dlap':{n-2:n*c for n,c in lap.items() if n},'hlap':{n:n*c for n,c in lap.items() if n}}
+    elif derivatives == 'extras':
+        if not compact_edge or bundle!='wcsph_extended':raise ValueError('Extra products require the compact extended polygon')
+        base=auxiliary(phi)
+        aux={'first':base['first'],'cover':base['cover'],'invq':{-1:F(1)},'mh':{n+2:c for n,c in phi.items()}}
     elif derivatives is not False:raise ValueError('Invalid polygon derivative product')
     if activity and (not compact_edge or bundle not in ('wcsph','wcsph_extended') or derivatives):
         raise ValueError('Laplacian activity requires a primal compact wcsph polygon')
@@ -238,6 +247,7 @@ def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False,activi
         code=code.replace('for(int edge=0;', _moment_product_accumulators()+'for(int edge=0;')
     elif derivatives == 'laplacian':
         code=code.replace('for(int edge=0;', 'T Jlx=0,Jly=0,Jlh=0;for(int edge=0;')
+    if derivatives == 'extras':code=code.replace('for(int edge=0;', 'T Kxx=0,Kxy=0,Kyx=0,Kyy=0,Khx=0,Khy=0;for(int edge=0;')
     code=code.replace('for(int edge=0;', ''.join('T lap=0;' if n=='lap' else f'V {n}{{0,0,0}};' for n in aux)+'for(int edge=0;')
     if compact_edge:
         # One directed polygon edge: endpoints, outward normal and tangent.
@@ -302,12 +312,20 @@ def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False,activi
         code+=('lap+=w*E_lap;\n' if name=='lap' else f'{name}=add({name},mul(n,E_{name}));\n')
     if derivatives is True:code+=_moment_product_edge(phi)
     elif derivatives == 'laplacian':code+=_laplacian_product_edge(aux['lap'])
+    elif derivatives == 'extras':
+        code+='if(inside){V Vq=add(mul(n,w*E_invq),mul(t,ru-rl));\nKxx+=n.x*Vq.x;Kxy+=n.x*Vq.y;Kyx+=n.y*Vq.x;Kyy+=n.y*Vq.y;Khx+=n.x*(u-l);Khy+=n.y*(u-l);\n}\n'
     code+='}\n'
     for name,fun in [('SQRT','sqrt'),('ABS','fabs'),('ATAN2','atan2'),('POW','pow')]:code=code.replace(name,fun+suffix)
     if derivatives is True:return code+_moment_product_outputs(normalizer(2,phi))
     if derivatives == 'laplacian':
         return code+'T C='+literal(normalizer(2,phi))+';\n'+''.join(f'LD(output,{i},row)=-C*ih*ih*ih*Jl{v};\n' for i,v in enumerate('xyh'))+'#undef LD\nreturn T(0);\n'
-    result=outputs(2,bundle,normalizer(2,phi))
+    if derivatives == 'extras':
+        values=['-C*vxx','-C*vxy','-C*mh.x','-C*vxy','-C*vyy','-C*mh.y','h*Kxx','h*Kxy','h*Khx','h*Kyx','h*Kyy','h*Khy']
+        if cover_mode=='gradient':
+            K=literal(-3/pi)+'*ih*ih*'
+            values[6:]=[K+'Kxx',K+'Kxy',K+'(Khx+T(3)*cover.x)',K+'Kyx',K+'Kyy',K+'(Khy+T(3)*cover.y)']
+        return code+'T C='+literal(normalizer(2,phi))+';\n'+''.join(f'LD(output,{i},row)={v};\n' for i,v in enumerate(values))+'#undef LD\nreturn T(0);\n'
+    result=outputs(2,bundle,normalizer(2,phi),cover_mode=cover_mode)
     if activity:result=result.replace('#undef LD','LD(activity,0,row)=FB_RAW_LAPLACIAN;\n#undef LD')
     return code+result
 

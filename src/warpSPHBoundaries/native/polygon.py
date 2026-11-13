@@ -11,7 +11,7 @@ from .search import MAX_BYTES,size,array
 from ._polygon_build import polygon_build
 
 class PolygonEvaluator:
-    def __init__(self,points,*,holes=(),solid='inside',device='cpu',kernel='w2',precision='float64',bundle='lean',cells=None,laplacian_activity=False):
+    def __init__(self,points,*,holes=(),solid='inside',device='cpu',kernel='w2',precision='float64',bundle='lean',cells=None,laplacian_activity=False,cover_mode='area'):
         if solid not in ('inside','outside'):raise ValueError('solid must be inside or outside')
         if precision not in ('float32','float64') or kernel not in ('w2','w4'):raise ValueError('Expected w2/w4 and float32/float64')
         self.device=torch.device(device)
@@ -20,6 +20,9 @@ class PolygonEvaluator:
         self.dimension=2;self.precision=precision;self.dtype=getattr(torch,precision);self.kernel=kernel;self.bundle=bundle;self.labels=labels(2,bundle);self.background=int(solid=='outside')
         if type(laplacian_activity) is not bool or (laplacian_activity and bundle not in ('wcsph','wcsph_extended')):
             raise ValueError('laplacian_activity requires a wcsph bundle and an explicit bool')
+        if cover_mode not in ('area','gradient') or (cover_mode=='gradient' and bundle!='wcsph_extended'):
+            raise ValueError('cover_mode=gradient requires wcsph_extended')
+        self.cover_mode=cover_mode
         self.laplacian_activity=laplacian_activity
         self.loops=tuple([_loop(points,solid=='inside',precision)]+[_loop(h,solid!='inside',precision) for h in holes])
         endpoints=np.concatenate([np.stack([p,np.roll(p,-1,axis=0)],axis=1) for p in self.loops]);count=len(endpoints)
@@ -52,7 +55,7 @@ class PolygonEvaluator:
         if self.array_bytes>MAX_BYTES:raise ValueError('polygon static arrays exceed 1 GiB budget')
         self.ready=None
         if self.device.type=='cuda':self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(self.device))
-        self.api=polygon_build(kernel,precision,bundle,activity=laplacian_activity)
+        self.api=polygon_build(kernel,precision,bundle,activity=laplacian_activity,cover_mode=cover_mode)
 
     @property
     def array_bytes(self):return sum(t.numel()*t.element_size() for t in (*self.static,self.data,self.low))
@@ -107,12 +110,13 @@ class PolygonStep(SolidStep):
     def update(self,positions,supports,*,indicator=None):
         self._moment_jacobian_ready=False
         self._laplacian_jacobian_ready=False
+        self._extra_jacobian_ready=False
         a=self.adjacency;e=self.evaluator;a.update(positions,supports,indicator=indicator);t=a.tensors(pairs=self.pairs,aggregate=self.aggregate,activity=self._activity);e.api.run(t,3,e.cells,float(e.background),False);e.api.run(t,4,e.cells,float(e.background),False);self._ready=True;return self
 
 
     @property
     def array_bytes(self):
-        return super().array_bytes+sum(t.numel()*t.element_size() for t in (*self._activity,*getattr(self,'_moment_buffers',()),*getattr(self,'_laplacian_buffers',())))
+        return super().array_bytes+sum(t.numel()*t.element_size() for t in (*self._activity,*getattr(self,'_moment_buffers',()),*getattr(self,'_laplacian_buffers',()),*getattr(self,'_extra_buffers',())))
 
     def moment_jacobian(self):
         """Reusable [6,N,3] Jacobian of lean W channels in query x/y and h.
@@ -218,4 +222,50 @@ class PolygonStep(SolidStep):
         direction[:,:2].copy_(positions);direction[:,2].copy_(supports)
         torch.mul(jac,direction,out=scratch)
         torch.sum(scratch,dim=1,out=tangent)
+        return tangent
+
+
+    def extra_jacobian(self):
+        """Reusable [4,N,3] query/support derivatives of m1x/y and coverx/y.
+
+        m1 has physical length units. Cover uses evaluator cover_mode: area
+        or normalized cone gradient (inverse length). Fixed
+        geometry/topology and first order only. Warm before capture; outputs
+        reuse storage and failures zero products. No automatic Torch AD.
+        """
+        if not self._ready:raise RuntimeError('Call update before differentiating extra profiles')
+        e=self.evaluator;n=self.query_count;k=self.pair_capacity
+        if e.bundle!='wcsph_extended':raise ValueError('Extra products require wcsph_extended channels')
+        if not hasattr(self,'_extra_buffers'):
+            if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm polygon extra products before capture')
+            if self.array_bytes+(12*k+34*n)*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Polygon extra products exceed 1 GiB budget')
+            api=polygon_build(e.kernel,e.precision,'wcsph_extended',derivatives='extras',cover_mode=e.cover_mode)
+            shapes=((12,k),(12,n),(4,n,3),(n,3),(n,3),(4,n))
+            buffers=tuple(torch.empty(shape,device=self.device,dtype=e.dtype) for shape in shapes)
+            self._extra_buffers=buffers;self._extra_api=api
+        pairs,out,*_=self._extra_buffers
+        if not getattr(self,'_extra_jacobian_ready',False):
+            e.wait();t=self.adjacency.tensors(pairs=pairs,aggregate=out,with_activity=False)
+            self._extra_api.run(t,3,e.cells,float(e.background),False)
+            self._extra_api.run(t,4,e.cells,float(e.background),False)
+            self._extra_jacobian_ready=True
+        return out.reshape(4,3,n).permute(0,2,1)
+
+    def extra_vjp(self,cotangent):
+        """m1/cover transpose; returned position/support views reuse storage."""
+        array(cotangent,self.evaluator.dtype,(4,self.query_count),self.device,'extra cotangent')
+        jac=self.extra_jacobian();_,_,scratch,result,direction,tangent=self._extra_buffers
+        _reject_aliases((cotangent,),self._extra_buffers)
+        torch.mul(jac,cotangent[:,:,None],out=scratch);torch.sum(scratch,dim=0,out=result)
+        return DensityVJP(result[:,:2],result[:,2])
+
+    def extra_jvp(self,positions,supports):
+        """m1/cover direction; returned [4,N] buffer reuses storage."""
+        n=self.query_count;e=self.evaluator
+        array(positions,e.dtype,(n,2),self.device,'position tangent')
+        array(supports,e.dtype,(n,),self.device,'support tangent')
+        jac=self.extra_jacobian();_,_,scratch,result,direction,tangent=self._extra_buffers
+        _reject_aliases((positions,supports),self._extra_buffers)
+        direction[:,:2].copy_(positions);direction[:,2].copy_(supports)
+        torch.mul(jac,direction[None],out=scratch);torch.sum(scratch,dim=2,out=tangent)
         return tangent

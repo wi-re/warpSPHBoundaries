@@ -64,6 +64,16 @@ Explicit `laplacian_activity=True` enables raw pre-narrowing flux metadata for
 coverage guards. Its isolated FP64 storage is not an ordinary output precision
 change; see [the units, lifetime and guard contract](fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
 
+Native extended polygon workspaces provide `extra_jacobian()`, `extra_vjp()`
+and `extra_jvp()` for physical first moments and the selected cover units.
+Explicit `cover_mode="gradient"` requests the normalized cone gradient directly;
+default area units and generated sources are unchanged. See
+[products/units](fluxbridge-operators.md#compact-first-moment-and-cover-products).
+The Scene transition bridge also supports an explicit
+[`profiles=("tens",)` partial request](fluxbridge-operators.md#selective-scene-bridge-profiles),
+without preparing scheme-W/viscosity groups. Its W^5 evaluation remains the
+existing stable implementation.
+
 Native is the **execution default**, not a promise that every family is fastest.
 There is no automatic backend fallback, numerical-method substitution or
 precision promotion. Existing constructor options and resource/domain guards
