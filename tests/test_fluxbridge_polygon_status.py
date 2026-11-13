@@ -34,3 +34,17 @@ def test_status_only_guards_readbacks_and_recovery(precision,workspace,monkeypat
         with pytest.raises(OverflowError,match='capacity is 0') as exc:check()
         messages.append(str(exc.value))
     assert messages[0]==messages[1]
+
+
+@pytest.mark.parametrize('precision',['float32','float64'])
+@pytest.mark.parametrize('bundle,activity',[('lean',False),('wcsph',False),('wcsph',True),('wcsph_extended',True)])
+@pytest.mark.parametrize('n,k',[(0,0),(3,7)])
+def test_simulation_byte_estimate_matches_arrays_without_allocations(precision,bundle,activity,n,k,monkeypatch):
+    e=PolygonEvaluator.box((-.5,-.4),(.5,.4),backend='native',device=DEVICE,precision=precision,bundle=bundle,laplacian_activity=activity)
+    actual=e.simulation(n,k).array_bytes
+    def forbidden(*a,**k):raise AssertionError('byte estimate allocated or read device storage')
+    with monkeypatch.context() as m:
+        for name in ('empty','zeros','tensor'):m.setattr(torch,name,forbidden)
+        m.setattr(torch.Tensor,'item',forbidden)
+        assert e.simulation_bytes(n,k)==actual
+    with pytest.raises(ValueError):e.simulation_bytes(-1,k)

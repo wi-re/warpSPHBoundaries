@@ -69,6 +69,16 @@ class PolygonEvaluator:
         if lo.shape!=(2,) or hi.shape!=(2,) or not np.all(hi>lo):raise ValueError('finite rectangle bounds lo < hi required')
         return cls([[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]],solid=solid,**options)
     def adjacency(self,query_count,pair_capacity):return PolygonAdjacency(self,query_count,pair_capacity)
+    def simulation_bytes(self,query_count,pair_capacity):
+        """Base simulation array bytes, before lazy products/owned snapshots.
+
+        Pure metadata: no workspace allocation or device readback. Immutable
+        evaluator arrays are reported separately by ``array_bytes``.
+        """
+        n,k=size(query_count,'query_count'),size(pair_capacity,'pair_capacity')
+        scalar=4 if self.dtype==torch.float32 else 8
+        channels=len(self.labels);activity=int(self.laplacian_activity)
+        return (60+(2*channels+4)*scalar+16*activity)*n+(16+channels*scalar+8*activity)*k+12
     def simulation(self,query_count,pair_capacity):return PolygonStep(self,query_count,pair_capacity)
 
 class PolygonAdjacency:

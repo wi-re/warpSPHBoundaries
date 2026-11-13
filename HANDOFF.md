@@ -42,6 +42,10 @@ not an alternative consumer API.
 - Independent numerical references and old implementation dependencies remain.
   Historical guidance is under `legacy/`; do not resume it as the primary task.
 
+Native polygon evaluators also provide allocation-free `simulation_bytes(N,K)`
+metadata for consumer stack budgets. It matches fresh base workspace arrays;
+static evaluator data, lazy products and owned snapshots remain separate.
+
 Native polygon eager consumers can use `check_status()` to validate without an
 unused successful pair-count readback. `check()` retains its count return and
 identical error diagnostics; collected/capture status ownership is unchanged.

@@ -52,6 +52,12 @@ on solid/polygon evaluators, followed by device `update()`, `check()` and cached
 `contract()`. Workspace factories infer their owner's backend and reject a
 conflicting explicit backend.
 
+Native polygon evaluators expose `simulation_bytes(query_count, pair_capacity)`
+to preflight the base workspace allocation across multiple owners. It reports
+the same bytes as a fresh simulation workspace, excluding immutable evaluator
+arrays, lazy derivative companions and consumer-owned snapshots. It allocates
+no arrays and performs no device readback.
+
 Native polygon workspaces and adjacency also expose eager `check_status()` when
 the successful pair count is not needed. It preserves the same status errors and
 overflow diagnostic as `check()`, with one successful status readback rather than
