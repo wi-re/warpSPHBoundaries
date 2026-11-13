@@ -17,6 +17,13 @@ Geometry derivatives, Laplacian/extra-profile products and automatic Torch
 registration remain separate. See the maintained
 [operator contract](docs/fluxbridge-operators.md#compact-polygon-w-moment-products).
 
+Physical-Laplacian query/support Jacobian and JVP/VJP products now reuse the
+same native compact edge machinery. Explicit raw-activity guard metadata
+preserves pre-narrowing nonzero coverage checks; ordinary channels retain their
+precision. CPU/CUDA unit, derivative, lifecycle and component replay controls
+pass. Remaining extra profiles/geometry and solver closures stay separate; see
+[the contract](docs/fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
+
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
 The [shared rigid-frame bundle](../warpSPHDevelopment/core/experiments/native-rigid-frame-fusion/2026-11-13-r1/REPORT.md)

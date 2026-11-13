@@ -58,6 +58,12 @@ geometry. These cover lambda/G/Cov query/support products, with lazy bounded
 companion storage and explicit warmup before capture; see the
 [operator contract](fluxbridge-operators.md#compact-polygon-w-moment-products).
 
+Native wcsph/extended polygon workspaces also provide physical-Laplacian
+`laplacian_jacobian()`, `laplacian_vjp(load)` and `laplacian_jvp(dx, dh)`.
+Explicit `laplacian_activity=True` enables raw pre-narrowing flux metadata for
+coverage guards. Its isolated FP64 storage is not an ordinary output precision
+change; see [the units, lifetime and guard contract](fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
+
 Native is the **execution default**, not a promise that every family is fastest.
 There is no automatic backend fallback, numerical-method substitution or
 precision promotion. Existing constructor options and resource/domain guards

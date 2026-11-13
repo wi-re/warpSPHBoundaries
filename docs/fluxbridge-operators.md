@@ -1215,3 +1215,40 @@ complements, physical scaling, linear transposes, resource guards, recovery and
 changed-input component replay are covered by
 `tests/test_fluxbridge_polygon_products.py`, including runs without Warp/Core
 imports. No new primal integration algorithm or performance claim is implied.
+
+
+## Compact polygon Laplacian products and activity
+
+Native `PolygonEvaluator(..., bundle="wcsph")` and `wcsph_extended`
+workspaces expose `laplacian_jacobian()` (`[N,3]`, query x/y and h),
+`laplacian_vjp(load[N])` (query `[N,2]`, support `[N]`) and
+`laplacian_jvp(dx[N,2], dh[N])` (`[N]`). These differentiate the physical
+`aggregate[6]` integral, including normalization and h^-2. Jacobians scale as
+inverse length cubed. Products are first order at fixed geometry/selected
+topology, with the existing C2/C4 FP64/protected FP32 policies. There is no
+geometry or automatic Torch AD registration. Outputs are reusable; clone
+snapshots needed beyond an update. Companion preparation is lazy and bounded;
+warm it before capture. Status failures zero products and require checking.
+
+The companion differentiates the existing compact boundary flux
+`C/h^2 * sum(w * int L(q) ds)`, where `L=phi'/q` and
+`q=sqrt(w*w+s*s)`. It reuses the edge recurrence for `L'/q`, endpoint L
+values, and `q L'`. The C2 q^-1 auxiliary uses the existing logarithm recurrence
+only for nonzero w. At w=0 its w-weighted term vanishes. There are no new
+integral algorithms, legacy coefficient plans or viscosity closures here.
+
+Explicit `laplacian_activity=True` on a native wcsph/extended evaluator enables
+`step.laplacian_activity()`: a reused FP64 `[N]` raw boundary flux, before
+normalization, h scaling and narrowing. This is **guard metadata only**, for
+nonzero coverage tests; it is not a physical channel or differentiable output.
+The protected FP32 kernel exports its hi/lo accumulator words separately into
+this one guard sum, avoiding an intervening float conversion. Ordinary channels
+and products retain the requested precision. This isolated wider guard preserves
+coverage even when the physical output underflows to zero. Default constructors
+retain their existing generated ABI/source. Activity storage and product buffers
+count toward the 1-GiB workspace budget; failure zeros activity too.
+
+CPU/CUDA products, finite differences, complement/hole and physical-unit
+controls, warmed allocation/readback guards, overflow/recovery and changed-input
+component capture are covered in `tests/test_fluxbridge_polygon_laplacian.py`.
+Whole solver capture and scheme-specific physical closures remain consumer work.

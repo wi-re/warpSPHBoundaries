@@ -10,11 +10,15 @@ from ._compiler import host_flags
 _lock=Lock()
 
 @lru_cache(None)
-def polygon_build(kernel,precision,bundle,derivatives=False):
+def polygon_build(kernel,precision,bundle,derivatives=False,activity=False):
     base='float' if precision=='float32' else 'double';dtype='at::kFloat' if precision=='float32' else 'at::kDouble'
     conditioning='protected' if precision=='float32' else 'raw'
-    source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True,derivatives=derivatives),conditioning)
+    source=_condition_source(_solid_code.triangle(kernel,bundle,precision,compact_edge=True,derivatives=derivatives,activity=activity),conditioning)
     source=source.replace('#define LD(...) (*wp::address(__VA_ARGS__))','#define LD(...) native_at(__VA_ARGS__)').replace('\n FB_PAIR_INLINE ','\n B_SOLID_HD FB_PAIR_INLINE ').replace('#define FB_PAIR_INLINE inline','#define FB_PAIR_INLINE inline __attribute__((always_inline))')
+    if activity:
+        # Guard metadata only: export the raw protected flux before the ordinary
+        # output cast/scaling. Pair's scalar conversion would narrow hi+lo first.
+        source=source.replace('FB_RAW_LAPLACIAN','(double(lap.hi)+double(lap.lo))' if precision=='float32' else 'double(lap)')
     if 'wp::' in source:raise RuntimeError('Unexpected Warp ABI')
     support=Path(__file__).parent/'csrc'
     common='#include "polygon.h"\nnamespace boundary_polygon {\n'
@@ -24,6 +28,11 @@ def polygon_build(kernel,precision,bundle,derivatives=False):
 '''
     if derivatives:
         common=common[:-2]+f'''B_SOLID_HD inline void assemble_products(int64_t i,Args<{base}> a){{int64_t c=i/a.n,q=i%a.n;double total=0.;if(!*a.status)for(auto j=a.offsets[q];j<a.offsets[q+1];++j)total+=double(a.pairs[c*a.k+j]);a.aggregate[i]={base}(total);}}\n}}\n'''
+    if activity:
+        common=common.replace('Matrix<'+base+'> output,int64_t row','Matrix<'+base+'> output,Matrix<double> activity,int64_t row')
+        common=common.replace('evaluate(int64_t i,Args<'+base+'> a)', 'evaluate(int64_t i,Args<'+base+'> a,double *activity)')
+        common=common.replace('Matrix<'+base+'>{a.pairs,a.k},i,', 'Matrix<'+base+'>{a.pairs,a.k},Matrix<double>{activity,a.k},i,')
+        common=common[:-2]+f'''B_SOLID_HD inline void assemble_activity(int64_t i,Args<{base}> a,const double *pairs,double *out){{if(i>=a.n)return;double total=0.;if(!*a.status)for(auto j=a.offsets[i];j<a.offsets[i+1];++j)total+=pairs[j];out[i]=total;}}\n}}\n'''
     mode=os.environ.get('WARPSPHBOUNDARIES_NATIVE_BUILD','auto')
     if mode not in ('cpu','cuda','auto'):raise ValueError('Invalid native build mode')
     cuda=torch.cuda.is_available() if mode=='auto' else mode=='cuda';flags=list(host_flags());gpu_flags=['-O2','--fmad=false','--diag-error=20011,20014']
@@ -37,7 +46,7 @@ def polygon_build(kernel,precision,bundle,derivatives=False):
  t[20].const_data_ptr<{base}>(),t[21].const_data_ptr<{base}>(),t[22].mutable_data_ptr<{base}>(),t[23].mutable_data_ptr<{base}>(),t[0].size(0),t[14].numel(),t[2].size(0),t[23].size(0),int(cells),background}};}}
 '''
     from .solid import labels
-    channels=18 if derivatives else len(labels(2,bundle))
+    channels=(18 if derivatives is True else 3) if derivatives else len(labels(2,bundle))
     wrapper='''#include <ATen/ATen.h>
 #include <ATen/Parallel.h>
 #include <torch/library.h>
@@ -72,6 +81,15 @@ void NAME_cuda(at::TensorList t,int64_t mode,int64_t cells,double background,boo
     if derivatives:
         wrapper=wrapper.replace('a.assemble(i)', 'boundary_polygon::assemble_products(i,a)')
         gpu=gpu.replace('a.assemble(i)', 'boundary_polygon::assemble_products(i,a)')
+    if activity:
+        wrapper=wrapper.replace('t.size()==24','t.size()==26').replace('j<24','j<26').replace('j>=20?DTYPE','j>=20&&j<24?DTYPE')
+        wrapper=wrapper.replace(' if(d.is_cuda()){',' TORCH_CHECK(t[24].dim()==1&&(t[24].numel()==k||(mode<=2&&t[24].numel()==0))&&t[25].dim()==1&&t[25].numel()==n,"Invalid polygon activity shapes");\n if(d.is_cuda()){')
+        wrapper=wrapper.replace('boundary_polygon::evaluate(i,a)', 'boundary_polygon::evaluate(i,a,t[24].mutable_data_ptr<double>())')
+        wrapper=wrapper.replace('else a.assemble(i);','else {a.assemble(i);boundary_polygon::assemble_activity(i,a,t[24].const_data_ptr<double>(),t[25].mutable_data_ptr<double>());}')
+        gpu=gpu.replace('int64_t count,bool supplied)', 'int64_t count,bool supplied,double *activityPairs,double *activityOut)')
+        gpu=gpu.replace('boundary_polygon::evaluate(i,a)', 'boundary_polygon::evaluate(i,a,activityPairs)')
+        gpu=gpu.replace('else a.assemble(i);','else {a.assemble(i);boundary_polygon::assemble_activity(i,a,activityPairs,activityOut);}')
+        gpu=gpu.replace('(a,mode,count,supplied);','(a,mode,count,supplied,t[24].mutable_data_ptr<double>(),t[25].mutable_data_ptr<double>());')
     with _lock:
         for path,text in ((root/'polygon_generated.h',common),(root/'polygon.cpp',wrapper.replace('NAME',name).replace('DTYPE',dtype).replace('CHANNELS',str(channels))),(root/'polygon.cu',gpu.replace('NAME',name))):
             if not path.exists() or path.read_text()!=text:path.write_text(text)

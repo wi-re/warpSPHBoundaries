@@ -11,13 +11,16 @@ from .search import MAX_BYTES,size,array
 from ._polygon_build import polygon_build
 
 class PolygonEvaluator:
-    def __init__(self,points,*,holes=(),solid='inside',device='cpu',kernel='w2',precision='float64',bundle='lean',cells=None):
+    def __init__(self,points,*,holes=(),solid='inside',device='cpu',kernel='w2',precision='float64',bundle='lean',cells=None,laplacian_activity=False):
         if solid not in ('inside','outside'):raise ValueError('solid must be inside or outside')
         if precision not in ('float32','float64') or kernel not in ('w2','w4'):raise ValueError('Expected w2/w4 and float32/float64')
         self.device=torch.device(device)
         if self.device.type not in ('cpu','cuda'):raise ValueError('Expected CPU/CUDA')
         if self.device.type=='cuda' and self.device.index is None:self.device=torch.device('cuda',torch.cuda.current_device())
         self.dimension=2;self.precision=precision;self.dtype=getattr(torch,precision);self.kernel=kernel;self.bundle=bundle;self.labels=labels(2,bundle);self.background=int(solid=='outside')
+        if type(laplacian_activity) is not bool or (laplacian_activity and bundle not in ('wcsph','wcsph_extended')):
+            raise ValueError('laplacian_activity requires a wcsph bundle and an explicit bool')
+        self.laplacian_activity=laplacian_activity
         self.loops=tuple([_loop(points,solid=='inside',precision)]+[_loop(h,solid!='inside',precision) for h in holes])
         endpoints=np.concatenate([np.stack([p,np.roll(p,-1,axis=0)],axis=1) for p in self.loops]);count=len(endpoints)
         self.cells=operator.index(cells) if cells is not None else min(128,max(4,int(np.ceil(np.sqrt(count)))))
@@ -49,7 +52,7 @@ class PolygonEvaluator:
         if self.array_bytes>MAX_BYTES:raise ValueError('polygon static arrays exceed 1 GiB budget')
         self.ready=None
         if self.device.type=='cuda':self.ready=torch.cuda.Event(external=True);self.ready.record(torch.cuda.current_stream(self.device))
-        self.api=polygon_build(kernel,precision,bundle)
+        self.api=polygon_build(kernel,precision,bundle,activity=laplacian_activity)
 
     @property
     def array_bytes(self):return sum(t.numel()*t.element_size() for t in (*self.static,self.data,self.low))
@@ -69,17 +72,18 @@ class PolygonAdjacency:
     def __init__(self,evaluator,query_count,pair_capacity):
         self.evaluator=evaluator;self.device=evaluator.device;self.query_count=size(query_count,'query_count');self.pair_capacity=size(pair_capacity,'pair_capacity');n,k=self.query_count,self.pair_capacity
         scalar_bytes=4 if evaluator.dtype==torch.float32 else 8
-        if (60+len(evaluator.labels)*scalar_bytes)*n+16*k+12>MAX_BYTES:raise ValueError('polygon adjacency storage exceeds 1 GiB budget')
+        if (60+8*int(evaluator.laplacian_activity)+len(evaluator.labels)*scalar_bytes)*n+16*k+12>MAX_BYTES:raise ValueError('polygon adjacency storage exceeds 1 GiB budget')
         def zeros(shape,dtype):return torch.zeros(shape,device=self.device,dtype=dtype)
         self.positions=zeros((n,3),torch.float64);self.supports=zeros(n,torch.float64);self.counts=zeros(n,torch.int64);self.offsets=zeros(n+1,torch.int64);self.query=zeros(k,torch.int64);self.element=zeros(k,torch.int64);self.indicator=zeros(n,torch.float64);self.contained=zeros(n,torch.int32);self.status=zeros(1,torch.int32);self._built=False
         self._pairs=torch.empty((len(evaluator.labels),0),device=self.device,dtype=evaluator.dtype);self._aggregate=torch.empty((len(evaluator.labels),n),device=self.device,dtype=evaluator.dtype)
+        self._activity=tuple(zeros(m,torch.float64) for m in (0,n)) if evaluator.laplacian_activity else ()
     @property
-    def array_bytes(self):return sum(t.numel()*t.element_size() for t in (self.positions,self.supports,self.counts,self.offsets,self.query,self.element,self.indicator,self.contained,self.status,self._pairs,self._aggregate))
-    def tensors(self,supplied=None,pairs=None,aggregate=None):
+    def array_bytes(self):return sum(t.numel()*t.element_size() for t in (*self._activity,self.positions,self.supports,self.counts,self.offsets,self.query,self.element,self.indicator,self.contained,self.status,self._pairs,self._aggregate))
+    def tensors(self,supplied=None,pairs=None,aggregate=None,activity=None,with_activity=True):
         e=self.evaluator
         # Adjacency-only operations do not consume pair storage; expose matching
         # bounded shapes without allocating flux storage for standalone search.
-        return [self.positions,self.supports,*e.static,self.counts,self.offsets,self.query,self.element,self.indicator,self.contained,self.status,self.indicator if supplied is None else supplied,e.data,e.low,self._pairs if pairs is None else pairs,self._aggregate if aggregate is None else aggregate]
+        return [self.positions,self.supports,*e.static,self.counts,self.offsets,self.query,self.element,self.indicator,self.contained,self.status,self.indicator if supplied is None else supplied,e.data,e.low,self._pairs if pairs is None else pairs,self._aggregate if aggregate is None else aggregate]+(list(self._activity if activity is None else activity) if with_activity else [])
     def update(self,positions,supports,*,indicator=None):
         e=self.evaluator;n=self.query_count
         if e.geometry.revision!=e.revision:raise ValueError('stale polygon geometry; rebuild the evaluator')
@@ -97,16 +101,18 @@ class PolygonAdjacency:
 class PolygonStep(SolidStep):
     def __init__(self,evaluator,query_count,pair_capacity):
         self.evaluator=evaluator;self.device=evaluator.device;self.labels=evaluator.labels;self.adjacency=evaluator.adjacency(query_count,pair_capacity);self.query_count=self.adjacency.query_count;self.pair_capacity=self.adjacency.pair_capacity;n,k=self.query_count,self.pair_capacity
-        if self.adjacency.array_bytes+(len(self.labels)*(n+k)+4*n)*torch.tensor([],dtype=evaluator.dtype).element_size()>MAX_BYTES:raise ValueError('polygon simulation workspace exceeds 1 GiB budget')
+        if self.adjacency.array_bytes+(len(self.labels)*(n+k)+4*n)*torch.tensor([],dtype=evaluator.dtype).element_size()+8*(n+k)*int(evaluator.laplacian_activity)>MAX_BYTES:raise ValueError('polygon simulation workspace exceeds 1 GiB budget')
         self.pairs=torch.empty((len(self.labels),k),device=self.device,dtype=evaluator.dtype);self.aggregate=torch.zeros((len(self.labels),n),device=self.device,dtype=evaluator.dtype);self.contraction=torch.zeros((n,2),device=self.device,dtype=evaluator.dtype);self._zero_gradient=torch.zeros_like(self.contraction);self.status=self.adjacency.status;self._ready=False
+        self._activity=tuple(torch.empty(m,device=self.device,dtype=torch.float64) for m in (k,n)) if evaluator.laplacian_activity else ()
     def update(self,positions,supports,*,indicator=None):
         self._moment_jacobian_ready=False
-        a=self.adjacency;e=self.evaluator;a.update(positions,supports,indicator=indicator);t=a.tensors(pairs=self.pairs,aggregate=self.aggregate);e.api.run(t,3,e.cells,float(e.background),False);e.api.run(t,4,e.cells,float(e.background),False);self._ready=True;return self
+        self._laplacian_jacobian_ready=False
+        a=self.adjacency;e=self.evaluator;a.update(positions,supports,indicator=indicator);t=a.tensors(pairs=self.pairs,aggregate=self.aggregate,activity=self._activity);e.api.run(t,3,e.cells,float(e.background),False);e.api.run(t,4,e.cells,float(e.background),False);self._ready=True;return self
 
 
     @property
     def array_bytes(self):
-        return super().array_bytes+sum(t.numel()*t.element_size() for t in getattr(self,'_moment_buffers',()))
+        return super().array_bytes+sum(t.numel()*t.element_size() for t in (*self._activity,*getattr(self,'_moment_buffers',()),*getattr(self,'_laplacian_buffers',())))
 
     def moment_jacobian(self):
         """Reusable [6,N,3] Jacobian of lean W channels in query x/y and h.
@@ -130,7 +136,7 @@ class PolygonStep(SolidStep):
             self._moment_buffers=buffers;self._moment_api=api
         pairs,out,*_=self._moment_buffers
         if not getattr(self,'_moment_jacobian_ready',False):
-            e.wait();t=self.adjacency.tensors(pairs=pairs,aggregate=out)
+            e.wait();t=self.adjacency.tensors(pairs=pairs,aggregate=out,with_activity=False)
             self._moment_api.run(t,3,e.cells,float(e.background),False)
             self._moment_api.run(t,4,e.cells,float(e.background),False)
             self._moment_jacobian_ready=True
@@ -155,4 +161,61 @@ class PolygonStep(SolidStep):
         direction[:,:2].copy_(positions);direction[:,2].copy_(supports)
         torch.mul(jac,direction[None],out=scratch)
         torch.sum(scratch,dim=2,out=tangent)
+        return tangent
+
+
+    def laplacian_activity(self):
+        """Reused FP64 raw flux for pre-narrowing nonzero coverage guards only.
+
+        Explicit evaluator opt-in is required. This is not a normalized physical
+        integral or a differentiable output. Update overwrites it; failure zeros
+        it. Ordinary channels retain the requested compute precision.
+        """
+        if not self._ready:raise RuntimeError('Call update before inspecting activity')
+        if not self.evaluator.laplacian_activity:raise ValueError('Enable laplacian_activity on the evaluator')
+        return self._activity[1]
+
+    def laplacian_jacobian(self):
+        """Reusable [N,3] physical-Laplacian derivative in query x/y and h.
+
+        Fixed geometry/topology, first order only. Warm before capture. Failure
+        zeros products, as for the primal. Ordinary precision is unchanged.
+        """
+        if not self._ready:raise RuntimeError('Call update before differentiating Laplacian')
+        e=self.evaluator;n=self.query_count;k=self.pair_capacity
+        if e.bundle not in ('wcsph','wcsph_extended'):raise ValueError('Laplacian products require wcsph channels')
+        if not hasattr(self,'_laplacian_buffers'):
+            if self.device.type=='cuda' and torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm polygon Laplacian products before capture')
+            if self.array_bytes+(3*k+13*n)*self.aggregate.element_size()>MAX_BYTES:raise ValueError('Polygon Laplacian products exceed 1 GiB budget')
+            api=polygon_build(e.kernel,e.precision,'wcsph',derivatives='laplacian')
+            shapes=((3,k),(3,n),(n,3),(n,3),(n,2),(n,),(n,))
+            buffers=tuple(torch.empty(shape,device=self.device,dtype=e.dtype) for shape in shapes)
+            self._laplacian_buffers=buffers;self._laplacian_api=api
+        pairs,out,*_=self._laplacian_buffers
+        if not getattr(self,'_laplacian_jacobian_ready',False):
+            e.wait();t=self.adjacency.tensors(pairs=pairs,aggregate=out,with_activity=False)
+            self._laplacian_api.run(t,3,e.cells,float(e.background),False)
+            self._laplacian_api.run(t,4,e.cells,float(e.background),False)
+            self._laplacian_jacobian_ready=True
+        return out.T
+
+    def laplacian_vjp(self,cotangent):
+        """Physical-Laplacian transpose; returned position/support buffers reused."""
+        array(cotangent,self.evaluator.dtype,(self.query_count,),self.device,'Laplacian cotangent')
+        jac=self.laplacian_jacobian();_,_,scratch,direction,positions,supports,tangent=self._laplacian_buffers
+        _reject_aliases((cotangent,),self._laplacian_buffers)
+        torch.mul(jac,cotangent[:,None],out=scratch)
+        positions.copy_(scratch[:,:2]);supports.copy_(scratch[:,2])
+        return DensityVJP(positions,supports)
+
+    def laplacian_jvp(self,positions,supports):
+        """Physical-Laplacian direction; returned [N] buffer reused."""
+        n=self.query_count;e=self.evaluator
+        array(positions,e.dtype,(n,2),self.device,'position tangent')
+        array(supports,e.dtype,(n,),self.device,'support tangent')
+        jac=self.laplacian_jacobian();_,_,scratch,direction,xbar,hbar,tangent=self._laplacian_buffers
+        _reject_aliases((positions,supports),self._laplacian_buffers)
+        direction[:,:2].copy_(positions);direction[:,2].copy_(supports)
+        torch.mul(jac,direction,out=scratch)
+        torch.sum(scratch,dim=1,out=tangent)
         return tangent

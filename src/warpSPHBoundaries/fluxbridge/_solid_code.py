@@ -205,12 +205,19 @@ def tetrahedron(kernel,bundle,precision):
     return code.replace('STEPS','\n'.join(steps))+outputs(3,bundle,normalizer(3,phi))
 
 
-def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False):
+def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False,activity=False):
     phi=polynomial(kernel);suffix='f' if precision=='float32' else ''
     aux=auxiliary(phi) if bundle=='wcsph_extended' else ({'lap':auxiliary(phi)['lap']} if bundle=='wcsph' else {})
-    if derivatives:
+    if derivatives is True:
         if not compact_edge or bundle!='lean':raise ValueError('Moment products require the compact lean polygon')
         aux={'lap':auxiliary(phi)['lap']}
+    elif derivatives == 'laplacian':
+        if not compact_edge or bundle!='wcsph':raise ValueError('Laplacian products require the compact wcsph polygon')
+        lap=auxiliary(phi)['lap']
+        aux={'lap':lap,'dlap':{n-2:n*c for n,c in lap.items() if n},'hlap':{n:n*c for n,c in lap.items() if n}}
+    elif derivatives is not False:raise ValueError('Invalid polygon derivative product')
+    if activity and (not compact_edge or bundle not in ('wcsph','wcsph_extended') or derivatives):
+        raise ValueError('Laplacian activity requires a primal compact wcsph polygon')
     last=max([max(phi)]+[max(c) for c in aux.values()])
     code=common(precision)+'''T ih=T(1)/h,m0=0;
  V G{0,0,0};T vxx=0,vxy=0,vyy=0;
@@ -227,8 +234,10 @@ def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False):
  if(inside){
   if(c2==T(0)){
 '''
-    if derivatives:
+    if derivatives is True:
         code=code.replace('for(int edge=0;', _moment_product_accumulators()+'for(int edge=0;')
+    elif derivatives == 'laplacian':
+        code=code.replace('for(int edge=0;', 'T Jlx=0,Jly=0,Jlh=0;for(int edge=0;')
     code=code.replace('for(int edge=0;', ''.join('T lap=0;' if n=='lap' else f'V {n}{{0,0,0}};' for n in aux)+'for(int edge=0;')
     if compact_edge:
         # One directed polygon edge: endpoints, outward normal and tangent.
@@ -253,6 +262,8 @@ def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False):
  else j_odd=log_one_plus((u+u*u/(ru+c))/c)+log_one_plus((-l+l*l/(rl+c))/c);
  T pl=1,pu=1;
 '''
+    for name,c in aux.items():
+        if -1 in c:code+=f'E_{name}+={literal(c[-1])}*j_odd;\n'
     for m in range(last+1):
         parity='even' if m%2==0 else 'odd'
         if m:
@@ -289,10 +300,16 @@ def triangle(kernel,bundle,precision,compact_edge=False,derivatives=False):
 '''
     for name in aux:
         code+=('lap+=w*E_lap;\n' if name=='lap' else f'{name}=add({name},mul(n,E_{name}));\n')
-    if derivatives:code+=_moment_product_edge(phi)
+    if derivatives is True:code+=_moment_product_edge(phi)
+    elif derivatives == 'laplacian':code+=_laplacian_product_edge(aux['lap'])
     code+='}\n'
     for name,fun in [('SQRT','sqrt'),('ABS','fabs'),('ATAN2','atan2'),('POW','pow')]:code=code.replace(name,fun+suffix)
-    return code+(_moment_product_outputs(normalizer(2,phi)) if derivatives else outputs(2,bundle,normalizer(2,phi)))
+    if derivatives is True:return code+_moment_product_outputs(normalizer(2,phi))
+    if derivatives == 'laplacian':
+        return code+'T C='+literal(normalizer(2,phi))+';\n'+''.join(f'LD(output,{i},row)=-C*ih*ih*ih*Jl{v};\n' for i,v in enumerate('xyh'))+'#undef LD\nreturn T(0);\n'
+    result=outputs(2,bundle,normalizer(2,phi))
+    if activity:result=result.replace('#undef LD','LD(activity,0,row)=FB_RAW_LAPLACIAN;\n#undef LD')
+    return code+result
 
 
 def _moment_product_accumulators():
@@ -334,3 +351,17 @@ def _moment_product_outputs(C):
             correction=('-G.'+'xy'[k] if k<2 else '-(vxx+vyy)') if a==b else ''
             values.append(f'C*ih*(J{offset+k}{correction})')
     return 'T C='+literal(C)+';\n'+''.join(f'LD(output,{i},row)={v};\n' for i,v in enumerate(values))+'#undef LD\nreturn T(0);\n'
+
+
+def _laplacian_product_edge(lap):
+    # Differentiate w*int L(sqrt(w*w+s*s)) ds in physical x/y/h.
+    # Kernel-endpoint terms vanish. M=L'/q includes a q^-1 term for C2;
+    # its existing log recurrence is used only when w!=0, where it is finite.
+    def value(r):
+        result='T(0)'
+        for n in range(max(lap),-1,-1):result='('+result+'*'+r+'+'+literal(lap.get(n,F(0)))+')'
+        return result
+    return ('if(inside){T delta='+value('ru')+'-'+value('rl')+';\n'
+            'Jlx+=n.x*E_lap+w*(n.x*w*E_dlap+t.x*delta);\n'
+            'Jly+=n.y*E_lap+w*(n.y*w*E_dlap+t.y*delta);\n'
+            'Jlh+=w*(T(4)*E_lap+E_hlap);\n}\n')

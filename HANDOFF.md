@@ -25,6 +25,13 @@ not an alternative consumer API.
   no-Warp/no-Core source checks pass; primal generated sources remain unchanged.
   Geometry and extra-profile derivatives remain separate. See
   [the contract](docs/fluxbridge-operators.md#compact-polygon-w-moment-products).
+- Native compact polygon wcsph/extended workspaces now also expose first-order
+  physical-Laplacian query/support products. Explicit activity opt-in exports
+  raw pre-narrowing guard flux without legacy coefficient plans. The isolated
+  wider guard leaves ordinary compute precision unchanged. CPU/CUDA products,
+  units, underflow-guard handling and component replay pass. Solver closures and
+  common-support normalization remain frontend responsibilities. See
+  [the contract](docs/fluxbridge-operators.md#compact-polygon-laplacian-products-and-activity).
 - Reference/backend tests and benchmark controls select Warp explicitly.
 - Independent numerical references and old implementation dependencies remain.
   Historical guidance is under `legacy/`; do not resume it as the primary task.
