@@ -193,6 +193,14 @@ from warpSPHBoundaries.fluxbridge import SceneBoundary
 provider = SceneBoundary(scene, backend="native")
 ```
 
+`provider.execution_dtype` reports the configured process edge arithmetic.
+Keep it separate from `provider.compute_dtype(state)`, which describes existing
+frame/output storage: SurfaceRep can use FP64 frames/topology/output with FP32
+edge arithmetic. A migration must preserve both choices explicitly. Current
+compact FP32 polygon workspaces quantize their geometry/topology together; they
+do not express that mixed surface contract. Preserve the Scene route rather
+than silently promoting execution or replacing topology/conditioning.
+
 The adapter checks the selected Scene backend at construction and evaluation;
 it never changes environment variables or silently falls back. Existing Warp
 consumers can select `backend="warp"` under their Warp process stack. Standalone

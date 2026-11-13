@@ -50,6 +50,12 @@ Native polygon eager consumers can use `check_status()` to validate without an
 unused successful pair-count readback. `check()` retains its count return and
 identical error diagnostics; collected/capture status ownership is unchanged.
 
+SceneBoundary now exposes `execution_dtype` separately from frame/output
+`compute_dtype(state)`. FP32 SurfaceRep uses FP64 topology/storage and FP32 edge
+arithmetic; current compact FP32 polygons quantize topology too. A downstream
+surface migration must retain that route until the distinct contract is
+represented, rather than auto-promoting execution.
+
 ## Next migration work
 
 The [frontend kickoff](docs/handoffs/fluxbridge-warpsph-port.md) contains the

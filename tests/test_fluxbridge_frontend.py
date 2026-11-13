@@ -128,6 +128,8 @@ def test_scene_bridge_preserves_provider_identity_and_wall_outputs(monkeypatch):
     assert isinstance(provider, AnalyticBoundary) and isinstance(provider, fb.SceneBoundary)
     assert type(provider) is fb.SceneBoundary.provider_type()
     assert type(copy.copy(provider)) is fb.SceneBoundary.provider_type()
+    from warpSPHCore.type_config import get_torch_precision
+    assert provider.execution_dtype == get_torch_precision()
     assert provider.box_mode == "polygon" and provider.bodies is scene.bodies
     assert copy.copy(provider).scene is scene
     x = torch.tensor([[.8, .2], [0., 0.]], dtype=torch.float64)
@@ -146,9 +148,12 @@ def test_scene_bridge_preserves_provider_identity_and_wall_outputs(monkeypatch):
     monkeypatch.setenv("WARPSPHBOUNDARIES_BACKEND", "warp")
     with pytest.raises(RuntimeError, match="changed"):
         provider.signed_distance(x)
+    with pytest.raises(RuntimeError, match="changed"):
+        _ = provider.execution_dtype
     with pytest.raises(ValueError, match="configure"):
         fb.SceneBoundary(scene)
-    assert fb.SceneBoundary(scene, backend="warp").backend == "warp"
+    reference = fb.SceneBoundary(scene, backend="warp")
+    assert reference.backend == "warp" and reference.execution_dtype == get_torch_precision()
 
 
 def test_native_frontend_runs_without_warp_or_core_imports():

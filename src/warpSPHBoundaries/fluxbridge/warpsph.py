@@ -45,6 +45,18 @@ class SceneBoundary:
                 f"{self.backend} before importing/constructing the Scene runtime")
         super().__init__(scene, box_mode=box_mode)
 
+    @property
+    def execution_dtype(self):
+        """Configured edge arithmetic, independently of frame/output storage.
+
+        Scene/Core share one process precision. In particular, FP32 surface
+        evaluation can have FP64 kinematics/topology/output storage. Reporting
+        that storage alone must not silently select FP64 edge execution.
+        """
+        self._check_backend()
+        from warpSPHCore.type_config import get_torch_precision
+        return get_torch_precision()
+
     def aggregate(self, *args, **options):
         self._check_backend()
         return super().aggregate(*args, **options)
