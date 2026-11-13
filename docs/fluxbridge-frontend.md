@@ -52,6 +52,12 @@ on solid/polygon evaluators, followed by device `update()`, `check()` and cached
 `contract()`. Workspace factories infer their owner's backend and reject a
 conflicting explicit backend.
 
+Native polygon workspaces and adjacency also expose eager `check_status()` when
+the successful pair count is not needed. It preserves the same status errors and
+overflow diagnostic as `check()`, with one successful status readback rather than
+a second pair-count readback. Neither host check belongs inside graph capture;
+device status collection retains its separate acceptance/lifetime contract.
+
 Native polygon workspaces additionally expose first-order W moment
 `moment_jacobian()`, `moments_vjp(load)` and `moments_jvp(dx, dh)` for fixed
 geometry. These cover lambda/G/Cov query/support products, with lazy bounded

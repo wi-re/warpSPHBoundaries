@@ -94,11 +94,18 @@ class PolygonAdjacency:
         if indicator is not None:array(indicator,torch.float64,(n,),self.device,'indicator')
         self.positions.zero_();self.positions[:,:2].copy_(positions);self.supports.copy_(supports);self.status.zero_();e.wait();t=self.tensors(indicator)
         e.api.run(t,0,e.cells,float(e.background),indicator is not None);self.offsets[:1].zero_();torch.cumsum(self.counts,0,out=self.offsets[1:]);e.api.run(t,1,e.cells,float(e.background),indicator is not None);e.api.run(t,2,e.cells,float(e.background),indicator is not None);self._built=True;return self
-    def check(self):
+    def check_status(self):
+        """Validate the last update without reading an unused successful pair count.
+
+        This is an eager host check. Device/capture callers must continue to
+        collect status (and overflow count) for an accepted-step checkpoint.
+        """
         if not self._built:raise RuntimeError('Adjacency has not been updated')
         code=int(self.status.item())
         if code==3:raise OverflowError(f'adjacency needs {int(self.offsets[-1])} pairs; capacity is {self.pair_capacity}; recreate workspace')
         if code:raise ValueError('finite positions, positive supports and solid indicators in [0,1] required')
+    def check(self):
+        self.check_status()
         return int(self.offsets[-1])
 
 class PolygonStep(SolidStep):
@@ -113,6 +120,8 @@ class PolygonStep(SolidStep):
         self._extra_jacobian_ready=False
         a=self.adjacency;e=self.evaluator;a.update(positions,supports,indicator=indicator);t=a.tensors(pairs=self.pairs,aggregate=self.aggregate,activity=self._activity);e.api.run(t,3,e.cells,float(e.background),False);e.api.run(t,4,e.cells,float(e.background),False);self._ready=True;return self
 
+
+    def check_status(self):return self.adjacency.check_status()
 
     @property
     def array_bytes(self):

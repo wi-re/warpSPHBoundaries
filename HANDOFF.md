@@ -42,6 +42,10 @@ not an alternative consumer API.
 - Independent numerical references and old implementation dependencies remain.
   Historical guidance is under `legacy/`; do not resume it as the primary task.
 
+Native polygon eager consumers can use `check_status()` to validate without an
+unused successful pair-count readback. `check()` retains its count return and
+identical error diagnostics; collected/capture status ownership is unchanged.
+
 ## Next migration work
 
 The [frontend kickoff](docs/handoffs/fluxbridge-warpsph-port.md) contains the
