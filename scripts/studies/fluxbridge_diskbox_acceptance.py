@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import baseline,Request,Evaluator,Geometry
+from warpSPHBoundaries.fluxbridge import baseline, Request, Geometry
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.fluxbridge import disk,disks
 from warpSPHBoundaries.fluxbridge.disk import DiskQuadratureEvaluator
 from warpSPHBoundaries.fluxbridge.disks import DiskArrayEvaluator

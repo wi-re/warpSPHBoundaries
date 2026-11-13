@@ -8,7 +8,8 @@ import hashlib
 import json
 from pathlib import Path
 import numpy as np
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request
+from warpSPHBoundaries.fluxbridge import Geometry, Request
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 
 ROOT=Path(__file__).resolve().parents[2]
 

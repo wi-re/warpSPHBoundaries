@@ -1,4 +1,11 @@
-"""Layer B, the scene layer: bodies with surface / box / volume / implicit / SDF representations, the boundary operations in the warpSPH call shape, the wall operators of the delta+-SPH scheme (cover
+"""Maintained body, pose and geometry-representation layer, independent of schemes.
+
+Scene/Body and their representations remain supported. FluxBridge is the
+evaluation frontend; older Scene evaluation/provider entry points remain
+compatibility paths while their execution migrates. New wall integration starts
+at fluxbridge.SceneBoundary. See docs/fluxbridge-frontend.md and legacy/README.md.
+
+Layer B, the scene layer: bodies with surface / box / volume / implicit / SDF representations, the boundary operations in the warpSPH call shape, the wall operators of the delta+-SPH scheme (cover
 vector, cone area, tensile term, wall Laplacian) and the boundary PROVIDER a scheme consumes (`AnalyticBoundary`, `provider.py`).  See docs/scene-architecture.md.
 
 Public surface (lazy: importing the package does not import warp / torch kernels):  Scene, Body, SurfaceRep, BoxRep, ImplicitRep, SdfRep, VolumeRep, DiskBody, HalfPlaneBody,

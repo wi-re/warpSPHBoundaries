@@ -1,4 +1,9 @@
-"""Persistent solid-simplex search and moment cache for a simulation stage."""
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Persistent solid-simplex search and moment cache for a simulation stage."""
 from functools import lru_cache
 
 import warp as wp

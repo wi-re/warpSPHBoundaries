@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import baseline,Request,Evaluator,Geometry
+from warpSPHBoundaries.fluxbridge import baseline, Request, Geometry
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.fluxbridge.box import BoxEvaluator
 from warpSPHBoundaries.fluxbridge.disk import DiskQuadratureEvaluator
 from warpSPHBoundaries.fluxbridge.disks import DiskArrayEvaluator
@@ -142,7 +143,8 @@ def test_box_rotation_periodicity_and_fields(device):
     p=tile.evaluate([[.1,.2],[3.1,-4.8]],1.5,periods=(1,1))
     np.testing.assert_allclose(p[:,0],1.,atol=1e-10)
     # Arbitrary Cartesian polynomial fields are available; no quad FEM basis is implied.
-    from warpSPHBoundaries.fluxbridge import PolynomialField,FieldEvaluator
+    from warpSPHBoundaries.fluxbridge import PolynomialField
+    from warpSPHBoundaries.fluxbridge.backends.warp import FieldEvaluator
     field=PolynomialField(base.geometry,[{(0,0):np.array([2.]),(1,0):np.array([3.])}])
     f=FieldEvaluator(field,device=device).evaluate(q,1)
     origin=base.geometry.elements[0][0]

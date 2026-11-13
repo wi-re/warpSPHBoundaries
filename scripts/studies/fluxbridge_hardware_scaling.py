@@ -13,7 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry, Evaluator
+from warpSPHBoundaries.fluxbridge import Geometry
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from fluxbridge_term_throughput import masks, ROOT
 from fluxbridge_shell_acceptance import timed
 

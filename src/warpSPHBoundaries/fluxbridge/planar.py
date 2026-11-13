@@ -1,4 +1,9 @@
-"""Exact support clipping for infinite solid half-spaces and planar bands.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Exact support clipping for infinite solid half-spaces and planar bands.
 
 The compact radial kernel makes a query-centred rectangle/box sufficient:
 its artificial tangent faces lie outside support. All faces still participate

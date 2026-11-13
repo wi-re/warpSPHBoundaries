@@ -1,4 +1,9 @@
-"""Opt-in C++/CUDA boundary primals; see NATIVE_PORT_PLAN.md for coverage."""
+"""Native implementation backend; direct consumer imports are legacy.
+
+New consumers use warpSPHBoundaries.fluxbridge with backend='native' (default).
+Compatibility imports remain; backend implementations are maintained.
+See legacy/README.md, docs/fluxbridge-frontend.md and NATIVE_PORT_PLAN.md.
+"""
 from .edge import EdgePlan, edge_channels, indicator_vector, second_channels
 from .box import BoxTables, box_tables
 from .solid import SolidEvaluator

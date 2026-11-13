@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline,monomials,PolynomialField,FieldEvaluator
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline, monomials, PolynomialField
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator, FieldEvaluator
 from warpSPHBoundaries.fluxbridge.box import BoxEvaluator
 from warpSPHBoundaries.fluxbridge.planar import PlanarEvaluator
 from fluxbridge_radial_acceptance import timed

@@ -33,7 +33,8 @@ def test_paired_arithmetic_primitives(op,device):
 def test_compensated_fixtures(compact,device):
     import json
     from pathlib import Path
-    from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request
+    from warpSPHBoundaries.fluxbridge import Geometry, Request
+    from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
     cases=json.loads((Path(__file__).parents[1]/'fixtures/fluxbridge-v1.json').read_text())['cases']
     worst=0.
     for case in cases:
@@ -52,7 +53,8 @@ def test_compensated_fixtures(compact,device):
 @pytest.mark.parametrize('degree',[0,1,2,3])
 @pytest.mark.parametrize("device",DEVICES)
 def test_compensated_fused_fields_and_transpose(dimension,degree,device):
-    from warpSPHBoundaries.fluxbridge import Geometry,PolynomialField,FieldEvaluator
+    from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField
+    from warpSPHBoundaries.fluxbridge.backends.warp import FieldEvaluator
     d=dimension
     primitive=np.vstack([np.zeros(d),2*np.eye(d)])
     geometry=Geometry([primitive,primitive+np.array([4.]+[0.]*(d-1))],d)
@@ -83,7 +85,8 @@ def test_compensated_fused_fields_and_transpose(dimension,degree,device):
 @pytest.mark.parametrize("device",DEVICES)
 def test_compensated_degree_nine_material_work(dimension,device):
     from math import comb
-    from warpSPHBoundaries.fluxbridge import Geometry,ResistanceMaterial
+    from warpSPHBoundaries.fluxbridge import Geometry
+    from warpSPHBoundaries.fluxbridge.backends.warp import ResistanceMaterial
     d=dimension
     geometry=Geometry([np.vstack([np.zeros(d),2*np.eye(d)])],d)
     n=comb(3+d,d)
@@ -106,7 +109,8 @@ def test_compensated_degree_nine_material_work(dimension,device):
 
 
 def test_compensated_precision_range_rejections_and_large_asinh():
-    from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request
+    from warpSPHBoundaries.fluxbridge import Geometry, Request
+    from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
     ev=Evaluator(Geometry([[[0,0],[1,0],[0,1]]],2),[Request((0,0))],precision='float32_compensated')
     for support in (1e-50,1e40):
         with pytest.raises(ValueError,match='fp32 storage range'):
@@ -118,7 +122,8 @@ def test_compensated_precision_range_rejections_and_large_asinh():
 
 
 def test_compensated_element_local_coordinates_and_periodic_multiple_interactions():
-    from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline,PolynomialField,FieldEvaluator
+    from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline, PolynomialField
+    from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator, FieldEvaluator
     primitive=np.array([[0.,0.],[2.,0.],[0.,2.]])
     geometry=Geometry([primitive,primitive+np.array([1e6,0.])],2)
     queries=[[.2,.2],[1e6+.2,.2]]

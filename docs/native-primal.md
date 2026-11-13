@@ -1,8 +1,10 @@
 # Native boundary primal APIs
 
-Use `warpSPHBoundaries.native` for opt-in Torch-owned C++/CUDA primals. The
-established Warp interfaces remain the default. See
-[NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md) for current qualification gates.
+Consumers use [the FluxBridge frontend](fluxbridge-frontend.md), with native
+execution by default or explicit Warp execution. Direct `native.*` imports in
+this document identify maintained implementations and legacy compatibility APIs;
+they are not the recommended new consumer path. See
+[NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md) for qualification gates.
 Independent fixtures and existing standalone reference tests are reused; raw
 measurements and failure diagnostics live outside the checkout.
 

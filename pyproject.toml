@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "warpSPHBoundaries"
 version = "0.1.5"
-description = "Exact SPH boundary integrals via divergence-theorem edge reductions (2D) and a scene layer of analytic boundaries (consumed by warpSPH)"
+description = "FluxBridge SPH boundary integrals, polynomial fields and resistance materials with native C++/CUDA and Warp backends"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = { text = "MIT" }

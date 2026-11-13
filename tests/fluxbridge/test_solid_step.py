@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import warp as wp
 
-from warpSPHBoundaries.fluxbridge import SolidEvaluator
+from warpSPHBoundaries.fluxbridge.backends.warp import SolidEvaluator
 from test_device_adjacency import inputs
 
 DEVICES = ['cpu'] + (['cuda:0'] if wp.is_cuda_available() else [])

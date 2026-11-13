@@ -1,5 +1,10 @@
 # FluxBridge native operator baseline
 
+> Numerical/backend contract reference. Start new consumers at
+> [the unified FluxBridge frontend](fluxbridge-frontend.md). Historical Warp
+> implementation examples below require explicit `backend="warp"` or
+> `fluxbridge.backends.warp` when reproducing Warp-specific array/function usage.
+
 Implemented in `src/warpSPHBoundaries/fluxbridge`. This is an independent
 library checkpoint, **not completion of all Stages 0–4**. See
 [coverage](fluxbridge-coverage.md) and the [implementation plan](plan-porous-coupling.md).

@@ -1,4 +1,8 @@
-"""warpSPHBoundaries.curvbound — curvature-aware SPH boundary integrals (the PLAN track; formerly the top-level package `curvbound`).
+"""Reference implementation; original consumer path is legacy.
+
+Use warpSPHBoundaries.reference for validation and fluxbridge for consumers.
+
+warpSPHBoundaries.curvbound — curvature-aware SPH boundary integrals (the PLAN track; formerly the top-level package `curvbound`).
 
 Closed forms (Maple-generated, data/symbolic/) plus independent
 high-precision quadrature oracles, for the semi-analytic SPH boundary

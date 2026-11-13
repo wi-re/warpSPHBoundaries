@@ -17,7 +17,8 @@ import tempfile
 from time import perf_counter
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline,adjacency
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline, adjacency
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.fluxbridge.fields import PolynomialField,FieldEvaluator
 from warpSPHBoundaries.fluxbridge.material import ResistanceMaterial
 from warpSPHBoundaries.fluxbridge.affine import AffineResistanceMaterial

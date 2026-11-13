@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls','solid_pointer'),default='all');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');p.add_argument('--prefix',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--suite',choices=('all','baseline','weighted','shell','disks','planar','conditioned','boxes','tet','panels','polygon','persistent','general','solid_vjp','field_transpose','quad_transpose','material_vjp','material_autograd','density_autograd','field_parallel','field_parallel_material','pair_transpose','material_coefficient','material_controls','solid_pointer','frontend'),default='all');args=p.parse_args()
 for name in ('warp','warpSPHCore','warpSPHCore_config'):
     assert importlib.util.find_spec(name) is None,name+' is available'
 for name in ('warp-lang','warpSPHCore'):
@@ -504,6 +504,33 @@ def general_suite():
                 b.work.fill_(123.);fb.work.fill_(123.);u.fill_(2.);graph.replay();np.testing.assert_array_equal(b.numpy(),expected);np.testing.assert_array_equal(fb.numpy(),field);torch.testing.assert_close(material.force,2*force,atol=tol,rtol=tol);torch.testing.assert_close(material.power,4*power,atol=tol,rtol=tol)
             cases.append(f'general_primitive_cubic_field_affine/{dimension}/{precision}')
 
+def frontend_suite():
+    from warpSPHBoundaries import fluxbridge as fb
+    assert fb.DEFAULT_BACKEND == 'native'
+    for dimension in (2, 3):
+        g = fb.Geometry([np.vstack([np.zeros(dimension), 2*np.eye(dimension)])], dimension)
+        for precision in ('float32', 'float64'):
+            options = dict(device=dev, precision=precision, compact=True,
+                           method='conditioned_boundary' if dimension == 2 else 'tet_quadrature')
+            ev = fb.Evaluator(g, fb.baseline(dimension), **options)
+            assert ev.backend == 'native'
+            q = [[.2]*dimension]
+            values = ev.evaluate(q, 1.)
+            assert np.isfinite(values).all() and values[0,0] > 0
+            field = fb.PolynomialField.basis(g, degree=1)
+            field_ev = fb.FieldEvaluator(field, **options)
+            assert np.isfinite(field_ev.evaluate(q, 1.)).all()
+            model = fb.AffineResistanceMaterial(g, [[np.eye(dimension)]], np.zeros((1,dimension+1,dimension)))
+            compiled = model.compile(**options)
+            assert compiled.backend == 'native'
+            batch = compiled.prepare(q, 1.)
+            result = batch.apply([[1.]*dimension], [1.], np.zeros((1,dimension,dimension)))
+            assert np.isfinite(result.fluid_force).all() and result.dissipation > 0
+            np.testing.assert_allclose(result.fluid_force.sum(0)+result.reaction.sum((0,1)),
+                                       0., atol=2e-5 if precision == 'float32' else 1e-9)
+            cases.append(f'canonical_frontend/{dimension}/{precision}')
+
+if args.suite in ('all','frontend'):frontend_suite()
 if args.suite in ('all','solid_pointer'):solid_pointer_suite()
 if args.suite in ('all','material_controls'):material_controls_suite()
 if args.suite in ('all','material_coefficient'):material_coefficient_suite()

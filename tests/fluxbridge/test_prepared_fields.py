@@ -8,7 +8,8 @@ import mpmath as mp
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,PolynomialField,FieldEvaluator,AffineResistanceMaterial,Request,monomials
+from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField, Request, monomials
+from warpSPHBoundaries.fluxbridge.backends.warp import FieldEvaluator, AffineResistanceMaterial
 
 DEVICES=['cpu']+(['cuda:0'] if wp.is_cuda_available() else [])
 

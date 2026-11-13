@@ -1,4 +1,9 @@
-"""Bounded, reusable CSR for moving particles, without device-to-host transfers.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Bounded, reusable CSR for moving particles, without device-to-host transfers.
 
 Uses DeviceSearch's conservative whole-element BVH and periodic enumeration.
 A count/scan/fill pipeline writes caller-sized storage; rows are heapsorted by

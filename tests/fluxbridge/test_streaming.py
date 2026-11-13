@@ -4,8 +4,8 @@ import weakref
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import (Geometry,Evaluator,FieldEvaluator,PolynomialField,
-    ResistanceMaterial,AffineResistanceMaterial,baseline,adjacency)
+from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField, baseline, adjacency
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator, FieldEvaluator, ResistanceMaterial, AffineResistanceMaterial
 
 DEVICES=['cpu']+(['cuda:0'] if wp.is_cuda_available() else [])
 

@@ -1,18 +1,33 @@
-"""warpSPHBoundaries -- exact 2D SPH boundary integrals via divergence-theorem edge reductions.
+"""SPH boundary operators: use warpSPHBoundaries.fluxbridge.
 
-Sub-packages: `curvbound` (closed forms and quadrature oracles of the PLAN track), `edge` (the edge machinery), `mesh3d` (analytic tetrahedral/surface reference), `scene` (bodies, boundary operations, wall operators, the boundary provider); `paths`.  The DFSPH / delta+-SPH reference solvers (`sim`) were retired into warpSPH on 2026-10-11 (git tag oracle-solvers-2026-10-11).
-Derivations: docs/derivations/*.md.  The 2D edge reductions (`edge`) and the PLAN-track closed forms (`curvbound`) are separate tracks that share the kernels.
+FluxBridge is the canonical consumer API with native and Warp backends.
+Independent validation implementations are exposed through .reference.
+Original root integral names remain deprecated compatibility aliases.
+See docs/fluxbridge-frontend.md and legacy/README.md before adding integrations.
 """
-__version__ = "0.1.5"          # keep equal to pyproject.toml (scripts/publish_pypi.sh checks it)
+from importlib import import_module
+import warnings
 
-from .edge._precision_policy import ensure_default as _ensure_default      # warpSPHCore precision: warpSPHBoundaries defaults to float64 unless configured (edge/precision.py); before any warpSPHCore import
+__version__ = "0.1.5"  # keep equal to pyproject.toml
+
+# Preserve legacy Core precision selection during the consumer migration.
+from .edge._precision_policy import ensure_default as _ensure_default
 _ensure_default()
 
-from .edge.core import gradient, moment, moment_gradient, value
-from .edge.geometry import prepare
-from .edge.kernels import KERNELS, disk_moment, kernel
-from .edge.oracle import polar_disk_gradient, polar_disk_moment, polar_disk_value, polar_gradient, polar_moment, polar_value
+__all__ = ["fluxbridge", "reference"]
 
-__all__ = ["value", "gradient", "moment", "moment_gradient", "prepare",
-           "KERNELS", "kernel", "disk_moment",
-           "polar_value", "polar_gradient", "polar_moment", "polar_disk_value", "polar_disk_moment", "polar_disk_gradient"]
+
+def __getattr__(name):
+    if name in __all__:
+        value = import_module("." + name, __name__)
+    else:
+        reference = import_module(".reference", __name__)
+        if name not in reference._EXPORTS:
+            raise AttributeError(name)
+        warnings.warn(
+            f"warpSPHBoundaries.{name} is deprecated; use warpSPHBoundaries.reference.{name} "
+            "for validation or warpSPHBoundaries.fluxbridge for consumer evaluation",
+            DeprecationWarning, stacklevel=2)
+        value = getattr(reference, name)
+    globals()[name] = value
+    return value

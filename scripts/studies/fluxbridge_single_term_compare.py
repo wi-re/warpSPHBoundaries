@@ -7,7 +7,8 @@ import sys
 
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField, FieldEvaluator
+from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField
+from warpSPHBoundaries.fluxbridge.backends.warp import FieldEvaluator
 from fluxbridge_single_term import tetrahedron_kernel, triangle_kernel
 from fluxbridge_single_term_study import arrays, rule, launch
 from fluxbridge_shell_acceptance import timed

@@ -5,12 +5,19 @@ Native implementation scope: [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).
 
 ## Current priority
 
-Integrate the current fast geometry into warpSPH simulations, extend missing
-scheme support and complete AD through that execution path. Work starts from
-canonical local mains, coordinated by the
-[frontend plan](../warpSPH/NATIVE_FRONTEND_PORT_PLAN.md#next-phase). ACSPH and
-compressible wall coupling are now explicit work, superseding old blanket
-deferrals. No numerical default or stabilizing closure is selected by this plan.
+The canonical FluxBridge frontend now selects native or explicit Warp execution.
+See [the frontend guide](docs/fluxbridge-frontend.md) and
+[legacy migration policy](legacy/README.md). No new consumer should start at
+old native/Scene/edge evaluation entry points. Scene bodies, poses and geometry
+representations remain maintained and scheme-independent.
+
+First transition warpSPH provider construction through `fluxbridge.SceneBoundary`,
+then replace its remaining Scene evaluation machinery consumer by consumer with
+qualified FluxBridge operators, retaining the Scene body model. Preserve physical wall channels, scaling, contact/body
+semantics, AD, graph replay and restart. Explicit pressure/porosity coupling for
+material actions remains separate. Backend implementation work below supports
+that frontend; it is not a competing API. Physical removal of legacy paths waits
+for complete downstream migration.
 
 ## Workstreams and references
 

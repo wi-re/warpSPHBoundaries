@@ -1,4 +1,9 @@
-"""Polynomial resistance and work-consistent loads, independent of timestepping.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Polynomial resistance and work-consistent loads, independent of timestepping.
 
 D has units 1/time; K has units length² and is deliberately a separate input
 model. Polynomial K is not inverted coefficientwise. No pressure or porosity

@@ -12,7 +12,8 @@ from pathlib import Path
 
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField, FieldEvaluator
+from warpSPHBoundaries.fluxbridge import Geometry, PolynomialField
+from warpSPHBoundaries.fluxbridge.backends.warp import FieldEvaluator
 from fluxbridge_single_term_study import cases, ROOT
 from fluxbridge_shell_acceptance import timed
 

@@ -16,7 +16,8 @@ import resource
 import time
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,AffineResistanceMaterial
+from warpSPHBoundaries.fluxbridge import Geometry
+from warpSPHBoundaries.fluxbridge.backends.warp import AffineResistanceMaterial
 from fluxbridge_shell_acceptance import timed
 
 ROOT=Path(__file__).resolve().parents[2]

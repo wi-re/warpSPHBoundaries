@@ -1,4 +1,9 @@
-"""Fast ordinary-fluid baselines for solid circles and infinite cylinders.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Fast ordinary-fluid baselines for solid circles and infinite cylinders.
 
 Exact circular geometry, fixed-order one-dimensional flux quadrature. Cylinders
 use reusable projected 3D kernel profiles, not an ordinary 2D SPH kernel.

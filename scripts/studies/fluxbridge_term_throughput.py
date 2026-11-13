@@ -16,7 +16,8 @@ from pathlib import Path
 import time
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry, Evaluator, Request, baseline
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.fluxbridge.contract import monomials
 from fluxbridge_shell_acceptance import timed
 

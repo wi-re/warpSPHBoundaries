@@ -11,7 +11,7 @@ import time
 import numpy as np
 import warp as wp
 
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator
+from warpSPHBoundaries.fluxbridge.backends.warp import PolygonEvaluator
 from solid_step_bench import timed
 
 

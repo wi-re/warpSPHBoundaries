@@ -15,7 +15,7 @@ import numpy as np
 import torch
 import warp as wp
 from solid_step_bench import slab
-from warpSPHBoundaries.fluxbridge import SolidEvaluator as WarpSolid
+from warpSPHBoundaries.fluxbridge.backends.warp import SolidEvaluator as WarpSolid
 from warpSPHBoundaries.native import SolidEvaluator as NativeSolid
 
 

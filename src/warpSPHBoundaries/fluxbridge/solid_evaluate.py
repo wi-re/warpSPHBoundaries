@@ -1,4 +1,9 @@
-"""Standalone solid-simplex adjacency, evaluation and deterministic CSR assembly.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Standalone solid-simplex adjacency, evaluation and deterministic CSR assembly.
 
 This is a library bridge for static, nonoverlapping volume meshes, not a fluid
 solver or BoundaryProvider adapter. Host input/output preparation is explicit.

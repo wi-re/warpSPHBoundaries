@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline,AffineResistanceMaterial,PolynomialField,FieldEvaluator
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline, PolynomialField
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator, AffineResistanceMaterial, FieldEvaluator
 
 DEVICES=['cpu']+(['cuda:0'] if wp.is_cuda_available() else [])
 FIXTURES=Path(__file__).parents[1]/'fixtures'

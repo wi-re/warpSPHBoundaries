@@ -11,7 +11,8 @@ from pathlib import Path
 import mpmath as mp
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,AffineResistanceMaterial
+from warpSPHBoundaries.fluxbridge import Geometry, Request
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator, AffineResistanceMaterial
 from fluxbridge_shell_acceptance import timed
 
 ROOT=Path(__file__).resolve().parents[2]

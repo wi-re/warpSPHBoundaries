@@ -1,4 +1,9 @@
-"""Standalone solid disk arrays with conservative search and periodic images.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Standalone solid disk arrays with conservative search and periodic images.
 
 Circle quadrature remains explicit. Contributions add, including overlaps;
 there is no geometric union or porous resistance attached to resolved fibres.

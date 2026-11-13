@@ -7,7 +7,7 @@ from pathlib import Path
 from time import perf_counter
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import SolidEvaluator
+from warpSPHBoundaries.fluxbridge.backends.warp import SolidEvaluator
 from warpSPHBoundaries.fluxbridge.solid import solid_functions,prepare_solid_geometry
 from fluxbridge_solid_probe import scene,inputs
 from fluxbridge_solid_study import evaluate,metrics,ROOT

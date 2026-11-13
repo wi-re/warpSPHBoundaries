@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import warp as wp
 from scipy.integrate import quad
-from warpSPHBoundaries.fluxbridge import prepare_solid_geometry, solid_functions
+from warpSPHBoundaries.fluxbridge.backends.warp import prepare_solid_geometry, solid_functions
 from warpSPHBoundaries.fluxbridge._solid_code import polynomial, normalizer
 from test_solid import cases, expected, launch
 

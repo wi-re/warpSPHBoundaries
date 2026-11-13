@@ -1,11 +1,20 @@
 # Documentation index
 
+**Start here: [FluxBridge frontend](fluxbridge-frontend.md)** — canonical data,
+evaluation, material models, native/Warp selection and the warpSPH bridge.
+[Current work](../HANDOFF.md) · [Migration policy](../legacy/README.md) ·
+[Native qualification](../NATIVE_PORT_PLAN.md) · [Validation](validation.md).
+
+The documents below include retained implementation references and historical
+interfaces. Their API examples do not supersede the canonical frontend.
+
 > **2026-10-11:** the solver docs (`deltasph-*`, `dfsph-validation`, `plan-upstreaming`, `plan-next-steps`, `audit-warpsph-boundary-hooks`) were removed with the retired `sim/` solvers; they are at the git tag `oracle-solvers-2026-10-11` and the validation records are archived in warpSPH `docs/analytic_boundaries/oracle_docs/`. Docs that mention `sim/`, `DeltaSPH2D` or `DFSPH2D` describe the retired solvers.
 
 Status tags: **[V]** verified numerically · **[D]** derived, not verified · **[P]** plan.
 
 | file | content | status |
 |---|---|---|
+| [consumer-interfaces.md](consumer-interfaces.md) | start here: public API inventory, downstream usage, actual defaults and explicit native material example | source audit, 13 November 2026 |
 | [native-primal.md](native-primal.md) | native triangle/tet primal stages, provider subset, units, guards and matched benchmark protocol | qualified subsets; full coverage and performance pending |
 | [native-edge.md](native-edge.md) | opt-in native C++/CUDA edge API, precision contracts, focused gates and next dependencies | [V] CPU/CUDA FP32/64 subset; Scene and no-Warp installation pending |
 | [validation.md](validation.md) | accuracy scope, limitations, external evidence storage and reproduction commands | development progress and generated artifacts are outside the repo |

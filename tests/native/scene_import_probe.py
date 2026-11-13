@@ -7,6 +7,7 @@ import sys
 p = argparse.ArgumentParser()
 p.add_argument('--output', required=True)
 p.add_argument('--device', default='cpu')
+p.add_argument('--frontend', choices=('legacy', 'fluxbridge'), default='legacy')
 a = p.parse_args()
 if os.environ.get('WARPSPHCORE_BACKEND') == 'native':
     class NoWarp(importlib.abc.MetaPathFinder):
@@ -24,6 +25,8 @@ else:
 import torch
 from warpSPHCore import ParticleState, KernelFunctions
 from warpSPHBoundaries.scene import AnalyticBoundary, Body, BoxRep, Scene, SurfaceRep
+if a.frontend == 'fluxbridge':
+    from warpSPHBoundaries.fluxbridge import SceneBoundary as AnalyticBoundary
 from warpSPHBoundaries.scene.fused import WallOutput
 from warpSPHBoundaries.scene.periodic import Periodic
 from warpSPHBoundaries.edge.fused_group import FusedGroup

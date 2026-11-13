@@ -14,7 +14,7 @@ import time
 import numpy as np
 import warp as wp
 
-from warpSPHBoundaries.fluxbridge import SolidEvaluator
+from warpSPHBoundaries.fluxbridge.backends.warp import SolidEvaluator
 
 
 def slab(d, cells):

@@ -15,7 +15,8 @@ from pathlib import Path
 import resource
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,DeviceSearch,adjacency
+from warpSPHBoundaries.fluxbridge import Geometry, adjacency
+from warpSPHBoundaries.fluxbridge.backends.warp import DeviceSearch
 from fluxbridge_shell_acceptance import timed
 
 ROOT=Path(__file__).resolve().parents[2]

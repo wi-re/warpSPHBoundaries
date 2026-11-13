@@ -1,4 +1,9 @@
-"""Explicit interior-volume quadrature for weighted solid disks/cross sections.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Explicit interior-volume quadrature for weighted solid disks/cross sections.
 
 Host fp64 geometry prepares radial nodes, including a boundary-angle change of
 variable at circular tangencies. Profile evaluation and moment contractions are

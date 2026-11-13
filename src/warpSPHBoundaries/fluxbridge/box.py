@@ -1,4 +1,9 @@
-"""Exact rectangular geometry through the shared analytic polygon family.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Exact rectangular geometry through the shared analytic polygon family.
 
 This is an explicit geometry adapter, not a new lookup or a different integral.
 It retains the complete requested degree-nine/derivative-two mesh contract.

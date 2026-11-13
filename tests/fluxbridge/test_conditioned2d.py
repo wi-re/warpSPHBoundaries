@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline,PolynomialField,FieldEvaluator,ResistanceMaterial,AffineResistanceMaterial
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline, PolynomialField
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator, FieldEvaluator, ResistanceMaterial, AffineResistanceMaterial
 from warpSPHBoundaries.fluxbridge.box import BoxEvaluator
 from warpSPHBoundaries.fluxbridge.planar import PlanarEvaluator
 

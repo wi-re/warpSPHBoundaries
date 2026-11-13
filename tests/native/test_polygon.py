@@ -6,7 +6,7 @@ import pytest
 import torch
 import warp as wp
 from warpSPHBoundaries.native import PolygonEvaluator,SolidEvaluator
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator as Reference
+from warpSPHBoundaries.fluxbridge.backends.warp import PolygonEvaluator as Reference
 DEVICE=os.environ.get('BOUNDARIES_TEST_DEVICE','cpu')
 RECT=np.array([[0.,0.],[2,0],[2,2],[0,2]])
 CONCAVE=np.array([[0.,0.],[2,0],[2,1],[1,1],[1,2],[0,2]])

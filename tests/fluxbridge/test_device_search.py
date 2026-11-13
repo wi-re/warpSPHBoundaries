@@ -3,8 +3,8 @@ from itertools import product
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import (Geometry, DeviceSearch, adjacency,
-    Evaluator, Request, baseline, PolynomialField, FieldEvaluator, AffineResistanceMaterial)
+from warpSPHBoundaries.fluxbridge import Geometry, adjacency, Request, baseline, PolynomialField
+from warpSPHBoundaries.fluxbridge.backends.warp import DeviceSearch, Evaluator, FieldEvaluator, AffineResistanceMaterial
 
 DEVICES=['cpu']+(['cuda:0'] if wp.is_cuda_available() else [])
 
@@ -167,7 +167,7 @@ def test_ordinary_solid_disks_and_periodic_fibres(device,precision,tol):
 
 @pytest.mark.parametrize('device',DEVICES)
 def test_two_dimensional_differential_reuses_explicit_search(device,monkeypatch):
-    from warpSPHBoundaries.fluxbridge import differential
+    from warpSPHBoundaries.fluxbridge.backends.warp import differential
     from warpSPHBoundaries.fluxbridge import fields
     g=Geometry([[[0,0],[2,0],[0,2]],[[4,0],[6,0],[4,2]]],2)
     field=PolynomialField.constant(g,[[1.,2.],[3.,4.]])

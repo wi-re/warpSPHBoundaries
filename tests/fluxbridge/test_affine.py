@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
-from warpSPHBoundaries.fluxbridge import Geometry,AffineResistanceMaterial,pullback_gradient
+from warpSPHBoundaries.fluxbridge import Geometry, pullback_gradient
+from warpSPHBoundaries.fluxbridge.backends.warp import AffineResistanceMaterial
 
 
 @pytest.mark.parametrize('dimension',[2,3])

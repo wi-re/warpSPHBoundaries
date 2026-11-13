@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline,adjacency
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline, adjacency
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 
 DEVICES=["cpu"] + (["cuda:0"] if wp.is_cuda_available() else [])
 

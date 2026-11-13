@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import prepare_solid_geometry,solid_functions
+from warpSPHBoundaries.fluxbridge.backends.warp import prepare_solid_geometry, solid_functions
 from warpSPHBoundaries.fluxbridge.solid import solid_source
 
 FIXTURES=Path(__file__).resolve().parents[1]/'fixtures'

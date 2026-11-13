@@ -15,7 +15,8 @@ import platform
 from time import perf_counter
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import baseline,Geometry,Evaluator
+from warpSPHBoundaries.fluxbridge import baseline, Geometry
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.fluxbridge import radial
 
 ROOT=Path(__file__).resolve().parents[2]

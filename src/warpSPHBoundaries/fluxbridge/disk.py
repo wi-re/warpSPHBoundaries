@@ -1,4 +1,9 @@
-"""Complete 2D disk baseline by explicitly selected circle quadrature.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Complete 2D disk baseline by explicitly selected circle quadrature.
 
 This is numerical integration of an exact circle, not an analytic disk formula,
 table lookup, polygon replacement or a silent fallback of another evaluator.

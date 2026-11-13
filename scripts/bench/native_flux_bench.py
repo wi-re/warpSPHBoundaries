@@ -12,7 +12,7 @@ import warp as wp
 from solid_step_bench import slab
 from native_solid_bench import acquire_gpu,gpu_state,timing_pair
 from warpSPHBoundaries.fluxbridge import Geometry,Request,baseline,adjacency,PolynomialField,monomials
-from warpSPHBoundaries.fluxbridge import Evaluator as WarpEvaluator,FieldEvaluator as WarpField
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator as WarpEvaluator, FieldEvaluator as WarpField
 from warpSPHBoundaries.native import Evaluator as NativeEvaluator,FieldEvaluator as NativeField
 
 def lean(d):

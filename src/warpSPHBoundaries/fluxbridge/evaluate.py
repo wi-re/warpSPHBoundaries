@@ -1,4 +1,9 @@
-"""Host preparation and thin batches around the shared analytic device function."""
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Host preparation and thin batches around the shared analytic device function."""
 import numpy as np
 import warp as wp
 from .geometry import adjacency, queries_and_supports

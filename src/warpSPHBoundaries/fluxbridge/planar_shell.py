@@ -1,4 +1,9 @@
-"""Explicit spherical-shell quadrature for weighted 3D planes/bands.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Explicit spherical-shell quadrature for weighted 3D planes/bands.
 
 Split radial intervals at material planes and kernel knots. Azimuthal trapezoid
 and polar Gauss rules integrate the advertised angular polynomial exactly in

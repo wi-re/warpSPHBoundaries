@@ -4,7 +4,7 @@ import pytest
 import torch
 import warp as wp
 
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator, SolidEvaluator
+from warpSPHBoundaries.fluxbridge.backends.warp import PolygonEvaluator, SolidEvaluator
 from warpSPHBoundaries.edge import warpbc
 from warpSPHBoundaries.scene.scene import SurfaceRep
 from test_device_adjacency import inputs

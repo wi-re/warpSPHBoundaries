@@ -2,7 +2,8 @@
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,ResistanceMaterial,AffineResistanceMaterial
+from warpSPHBoundaries.fluxbridge import Geometry
+from warpSPHBoundaries.fluxbridge.backends.warp import ResistanceMaterial, AffineResistanceMaterial
 
 DEVICES=['cpu']+(['cuda:0'] if wp.is_cuda_available() else [])
 

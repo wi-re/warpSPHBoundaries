@@ -1,4 +1,9 @@
-"""Reusable whole-element BVH search, with explicit fp64 geometric filtering.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Reusable whole-element BVH search, with explicit fp64 geometric filtering.
 
 Warp's BVH stores outward-rounded fp32 boxes. Count, traversal, scans, image
 enumeration and deterministic sorting run on the selected CPU/CUDA device.

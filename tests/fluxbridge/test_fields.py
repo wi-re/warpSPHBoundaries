@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request
+from warpSPHBoundaries.fluxbridge import Geometry, Request
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.fluxbridge.fields import PolynomialField,FieldEvaluator
 
 

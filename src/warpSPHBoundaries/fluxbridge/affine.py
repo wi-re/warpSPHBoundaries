@@ -1,4 +1,9 @@
-"""Supplied-affine fluid/material work, with a gradient-load transpose contract.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Supplied-affine fluid/material work, with a gradient-load transpose contract.
 
 No velocity reconstruction or solver is installed here. The caller supplies L
 in u(s)=u_i+L_i(s-x_i), then pulls the returned gradient load back through the
@@ -144,15 +149,4 @@ class AffineMaterialBatch(MaterialBatch):
                           values[:,o[1]:o[2]],self.gradient_load.numpy(),self.rhs.numpy())
 
 
-def pullback_gradient(result,transpose_action):
-    """Chain rule f=base_force+G^T gradient_load for a supplied linear G.
-
-    The supplied G must be the one used to obtain velocity_gradient. Particle
-    masses are already included in the generalized loads; do not weight twice.
-    """
-    if result.gradient_load is None:
-        raise ValueError('an affine result with a gradient load is required')
-    transferred=np.asarray(transpose_action(result.gradient_load))
-    if transferred.shape!=result.fluid_force.shape or not np.isfinite(transferred).all():
-        raise ValueError('gradient transpose must return finite particle force arrays')
-    return result.fluid_force+transferred
+from .material_plan import pullback_gradient

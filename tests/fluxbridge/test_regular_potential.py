@@ -3,7 +3,8 @@ import mpmath as mp
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Geometry,Evaluator,Request,baseline
+from warpSPHBoundaries.fluxbridge import Geometry, Request, baseline
+from warpSPHBoundaries.fluxbridge.backends.warp import Evaluator
 from warpSPHBoundaries.edge.kernels import KERNELS
 from warpSPHBoundaries.curvbound.kernels import KERNELS as SHAPES
 

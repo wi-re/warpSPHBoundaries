@@ -1,5 +1,11 @@
 # Native boundaries — integration and derivative plan
 
+> Backend implementation reference. The consumer API is now
+> [FluxBridge](docs/fluxbridge-frontend.md), defaulting to native execution.
+> Direct native evaluators/old Scene evaluation paths are [legacy compatibility](legacy/README.md).
+> The Scene body/geometry model remains maintained and scheme-independent.
+> The qualification and numerical scopes below remain in force.
+
 Updated 13 November 2026. Index: [PLAN.md](PLAN.md).
 [Starting guide](HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 

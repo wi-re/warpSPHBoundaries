@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import SolidEvaluator
+from warpSPHBoundaries.fluxbridge.backends.warp import SolidEvaluator
 
 
 @pytest.mark.parametrize('device',['cpu','cuda:0'])

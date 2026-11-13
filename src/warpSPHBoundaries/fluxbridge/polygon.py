@@ -1,4 +1,9 @@
-"""Compact polygon-edge flux with reusable device CSR and solid indicators.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Compact polygon-edge flux with reusable device CSR and solid indicators.
 
 Filled simple polygons, holes and their exterior complements; no triangulation,
 periodic images, moving meshes or solver dispatch. Loops must not intersect.

@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 import warp as wp
 
-from warpSPHBoundaries.fluxbridge import Geometry, DeviceSearch, adjacency
+from warpSPHBoundaries.fluxbridge import Geometry, adjacency
+from warpSPHBoundaries.fluxbridge.backends.warp import DeviceSearch
 
 DEVICES = ['cpu'] + (['cuda:0'] if wp.is_cuda_available() else [])
 

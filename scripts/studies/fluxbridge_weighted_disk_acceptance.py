@@ -9,7 +9,8 @@ from pathlib import Path
 import resource
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Request,baseline,WeightedDiskEvaluator
+from warpSPHBoundaries.fluxbridge import Request, baseline
+from warpSPHBoundaries.fluxbridge.backends.warp import WeightedDiskEvaluator
 from warpSPHBoundaries.fluxbridge.disks import DiskArrayEvaluator
 from fluxbridge_shell_acceptance import timed
 

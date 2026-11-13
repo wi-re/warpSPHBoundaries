@@ -1,216 +1,75 @@
-# curvatureBoundaries
+# warpSPHBoundaries — FluxBridge
 
-Curvature-aware closed forms for the semi-analytic SPH boundary integral of
-Winchenbach, Akhunov & Kolb (2020),
+FluxBridge computes SPH kernel integrals over geometric boundaries and material
+volumes, including moments, kernel derivatives, polynomial fields and resistance
+coupling. It is the **canonical consumer API**, with native C++/CUDA execution by
+default and an explicit Warp backend.
 
-```
-lambda(x) = Int_{D_B(x)} W(|x-x'|, h) dx',     W(r,h) = C_n/h^n W_hat(r/h)
-```
+Start with [the frontend guide](docs/fluxbridge-frontend.md). For current work,
+read [HANDOFF.md](HANDOFF.md); for numerical/backend limits, read
+[NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).
 
-extended beyond the paper's 3-D planar cubic-spline result to:
-
-* **2-D planar** boundaries for all four kernels — new arccos/ln closed forms
-  (`maple/01_planar.mpl`, §3 of `docs/derivation.md`);
-* **3-D planar** Wendland kernels w2/w4/w6 — single polynomials of degree 2n
-  via the monomial basis `F(n,p,x)`;
-* **curved boundaries**: solid sphere for the Wendland kernels — both
-  branches (`2R+d >= 1` and `2R+d < 1`) are rational `N(R,d)/(R+d)`, with
-  exact planar limit `R -> infinity`.
-
-Kernels and conventions follow warpSPHCore
-(`src/warpSPHCore/kernels/`, `scripts/kernels/kernel_specs.yaml`):
-`q = r/h` with `h` the support radius.
-
-## Native C++/CUDA port
-
-Native CPU/CUDA primals are qualified for edges, solid stages, general analytic
-DAGs, polynomial fields and material forward actions. Surface/contact and FP64
-disk provider subsets also pass; FP32 disk/box tables retain explicit accuracy gaps.
-See the [native primal APIs](docs/native-primal.md),
-[native edge validation](docs/native-edge.md) and
-[port sequence](NATIVE_PORT_PLAN.md). Production Scene dispatch remains on its
-existing backend; standalone installed execution without Warp/Core is qualified on CPU/CUDA.
-Remaining operator and legacy Scene/Core import gates are tracked separately. Warp/Core dependencies are explicit in the `warp` extra; numerical
-precision and reference-backend defaults remain unchanged.
-
-## Layout
-
-```
-maple/00_setup.mpl          kernel table, normalization, F(n,p,x) basis checks
-maple/01_planar.mpl         2-D + 3-D planar, all kernels
-maple/03_sphere.mpl         solid sphere (Wendland w2/w4/w6)
-maple/run_all.sh            regenerate src/warpSPHBoundaries/data/symbolic/ (needs Maple 2026)
-src/warpSPHBoundaries/curvbound/              PLAN track: kernel table, closed-form evaluators, oracles (curvature-aware planar / sphere integrals)
-src/warpSPHBoundaries/edge/         HANDOFF track: exact 2D edge-reduction integrals (mpmath -> numpy -> torch -> Warp), FEM weights, tiers 3 / 4
-src/warpSPHBoundaries/scene/        bodies and representations, boundary operations, wall operators of the delta+-SPH solver, the boundary provider (`AnalyticBoundary`, `scene/provider.py`)
-src/warpSPHBoundaries/data/tables/  pre-tabulated tier-3 kernel tables (package data)
-scripts/                    derivation checks, studies of the integrals (scripts/studies), benchmarks (scripts/bench)
-tests/                      pytest suite: tests/{edge,scene,curvbound}
-notebooks/demo.ipynb        runnable demo: geometry, curves, validation
-docs/derivation.md          full mathematical write-up
-PLAN.md                     project status & roadmap
-src/warpSPHBoundaries/data/symbolic/  Maple exports (committed, shipped with the package; consumed by warpSPHBoundaries.curvbound)
-../warpSPHDevelopment/curvatureBoundaries/   development progress and generated evidence (outside this repo)
-```
-
-## Package layering
-
-`edge` <- `scene`: the edge machinery and the scene layer (`pip install .[warp]` for the reference Scene backend) are the boundary library `warpSPHBoundaries` (renamed from `edgebound` on 2026-10-06).  A scheme consumes the analytic bodies
-through `warpSPHBoundaries.scene.AnalyticBoundary` (the `BoundaryProvider` protocol: integrals at the fluid particles, signed distance, body kinematics); warpSPH (`warpSPH.boundary`, `warpSPH.modules.analyticBoundary`) is the
-consumer and hosts every solver.  The layering is enforced by `tests/test_package_layering.py`.
-
-**Retired solvers.** The reference solvers `DeltaSPH2D` / `DFSPH2D` (the former `sim/` sub-package), their cases, validation runners, tests and example notebooks were removed on 2026-10-11 once warpSPH hosted the
-same schemes on analytic walls (ANALYTIC_BOUNDARIES_PLAN in the warpSPH repository, stage 2 / 3).  They are kept at the git tag `oracle-solvers-2026-10-11`; warpSPH's `scripts/probe_*Oracle*.py` need them.
-
-## Quick start
-
-Development progress and generated evidence live in the sibling
-`warpSPHDevelopment/curvatureBoundaries/` directory. See the
-[validation and reproduction guide](docs/validation.md) for output configuration,
-documented limitations and the external acceptance matrix.
+## Install and evaluate
 
 ```bash
-# 1. (re)generate the symbolic results — needs Maple 2026
-maple/run_all.sh                       # MAPLE=/path/to/maple to override
-
-# 2. install (editable) and run the validation suite; 
-pip install -e '.[warp,test]'       # reference Scene/Warp backend
-# Native-only runtime: pip install -e '.[native]' (no Warp/Core dependency)
-python -m pytest tests/ -q -n 4     # ~3 min with pytest-xdist; GPU tests use cuda:0
-
-# 3. run the demo notebook (jupyter + matplotlib)
-python -m jupyter nbconvert --to notebook --execute --inplace \
-    notebooks/demo.ipynb --ExecutePreprocessor.kernel_name=python3
+pip install -e '.[native,test]'
+# Optional Warp backend: pip install -e '.[warp]'
 ```
 
-Python API sketch:
+Native JIT execution needs a C++ compiler and Ninja; CUDA additionally needs the
+corresponding toolchain. No Warp/Core runtime is required for covered standalone
+native operators.
 
 ```python
-from fractions import Fraction
-from curvbound import planar2d, planar3d, sphere
+from warpSPHBoundaries.fluxbridge import Geometry, Evaluator, baseline
 
-planar3d("w4", Fraction(1, 3))          # exact rational (polynomial in d)
-planar2d("w4", "0.3")                   # mpf (arccos/ln closed form)
-sphere("w4", Fraction(4, 10), Fraction(1, 5))   # solid ball R=0.4, d=0.2
+geometry = Geometry([[[0., 0.], [2., 0.], [0., 2.]]], dimension=2)
+evaluator = Evaluator(
+    geometry, baseline(2), backend="native", device="cpu",
+    method="conditioned_boundary", precision="float32", compact=True,
+)
+batch = evaluator.prepare([[0.2, 0.2]], supports=1.)
+batch.launch()
+values = batch.numpy()
 ```
 
-## Validation
+Use the same frontend with `backend="warp"` for Warp evaluation. Shared
+`PolynomialField`, `ResistanceMaterial` and `AffineResistanceMaterial` models
+support backend selection without changing their physical definitions.
+Solid/polygon evaluators expose persistent `.simulation(...)` workspaces.
+See [material and simulation usage](docs/fluxbridge-frontend.md).
 
-The [validation guide](docs/validation.md) describes the accuracy contracts,
-independent references and commands to regenerate the evidence. Study commands
-write reports, figures and raw arrays outside the checkout by default. Set
-`WARPSPH_DEVELOPMENT_ROOT` or an explicit `--output` to select another location.
-The development archive is backed up manually, separately from the source repo.
+Native execution does not imply universal speedups, ordinary FP32 support for
+every method, or complete AD. General analytic, conditioned numerical and
+specialized geometry families have distinct precision/accuracy contracts.
+Unsupported combinations report their limits; there is no silent fallback.
 
-```bash
-python scripts/studies/boundary_atlas.py
-python scripts/studies/curvature_corrections.py --device cpu
-python -m warpSPHBoundaries.validation.robustness --device cuda:0
-```
+## warpSPH integration
 
-Every tier uses the same twelve-moment order and distinguishes numerical,
-SDF reconstruction and geometry/model errors. Missing channels remain explicit;
-quadrature refinements are empirical estimates rather than certified bounds.
-See the [surface moment contract](docs/surface-moments.md),
-[SDF domain guard](docs/sdf-guard.md),
-[distance-only reference](docs/sdf-distance-only.md), and
-[accepted smooth-SDF limitations](docs/sdf-accepted-accuracy.md).
+`fluxbridge.SceneBoundary(scene, backend="native")` provides the transition
+wall-provider entry point, defaulting to polygon boxes. It preserves the
+qualified Scene wall/contact/body contract while consumers migrate. This
+adapter still uses the existing Scene evaluation machinery; the full solver migration and explicit
+pressure/porosity coupling remain subsequent work. See
+[the integration contract](docs/fluxbridge-frontend.md#hook-into-warpsph).
 
-The 2D surface implementation exposes all twelve moments in Scene and
-FusedWall, with conditioned integration for small/sliver triangles. The SDF
-guard validates differential-field conditioning; it does not certify an integral
-tolerance. Scene SDFs expose all twelve moments through a shared order-two
-curvature/variation expansion, including tangential gradient terms. Requested
-moment families determine the work performed; the default guarded SDF
-backend fuses sampling, support checks and moment evaluation into one float64
-Warp kernel. A Torch backend remains available for diagnostics. FusedWall
-continues to lower SDF representations to polygons. Higher geometric orders
-and sampled differentials still limit the local model's accuracy. Shipped
-disk/box tables also have restricted accuracy regimes.
-These limitations and their reproducible checks are documented in the guide.
+## Compatibility and references
 
-## Status
+Scene/Body, poses and geometry representations remain supported under
+`warpSPHBoundaries.scene`; they describe bodies independently of any SPH scheme.
+FluxBridge evaluates their geometry through adapters.
 
-The 2D implementation includes polygon moments, triangular FEM weights,
-disk/box tables, sampled SDF models with polygon fallbacks, and scene operations.
-The adversarial audit documents unresolved numerical and model-validity failures;
-uniform few-eps accuracy is not established. Current priorities are remaining representation/moment coverage,
-higher-order model errors, and per-moment accuracy/fallback decisions.
+Old root integral exports, direct native evaluators, older Scene/edge evaluation paths, and direct
+FluxBridge execution-module imports are deprecated consumer paths. They remain
+available while downstream callers migrate. Start at the
+[legacy inventory](legacy/README.md) when maintaining an existing caller.
 
-The experimental `warpSPHBoundaries.mesh3d` reference evaluates analytic
-tetrahedral meshes, closed triangular boundaries, and standalone triangle
-area integrals, with polynomial moments, kernel derivatives and P0–P3 FEM
-weights. It uses arbitrary precision; conditioned float32/float64 and GPU
-backends remain open. See the [tetrahedral derivation](docs/derivations/tet-face-edge-chain.md)
-and [triangle surface contract](docs/derivations/tri-mesh-surfaces-3d.md).
-Sphere/tetrahedron overlap comparisons and plane-slice plots are reproducible
-with `scripts/studies/mesh3d_overlap.py` and `mesh3d_slices.py`.
-General curved-tube solutions remain deferred.
+Independent numerical references are maintained through
+`warpSPHBoundaries.reference`; backend code and shared plan compilers remain
+required implementation machinery. Physical cleanup follows downstream migration.
+The [documentation index](docs/README.md), [validation guide](docs/validation.md)
+and [historical mathematical background](legacy/background.md) retain derivations
+and evidence. The optional `boundary-lab` visualizer is a diagnostic tool.
 
-## Interactive boundary laboratory
-
-Compare triangle meshes, exact polygons/rectangles, distance-only SDFs, curvature
-models, and circle references in linked browser viewports:
-
-```bash
-python -m warpSPHBoundaries.visualizer
-# Open http://127.0.0.1:8765
-```
-
-Geometry sliders, kernel/support/grid controls, twelve moment channels, shared
-colormaps, difference plots, probes, and cross-sections run directly in the browser.
-The optional Python provider retains closed-form polygon evaluation; browser
-polygons use split Gauss quadrature, labeled separately from geometry-model error.
-The 2D tab now defaults to WebGPU fp32, with an explicit float64 worker option
-and automatic fallback; all fields and models retain the same quadrature rules.
-[Open the live laboratory](https://fluids.dev/warpSPHBoundaries/volume.html) or
-[the 2D interface](https://fluids.dev/warpSPHBoundaries/index.html?2d=1).
-See the [visualizer guide](docs/visualizer.md) for models, accuracy limits, and
-static hosting. The **3D volumes** tab now computes 30 moment/derivative selections
-directly in the browser, with equations and validity notes alongside the plots.
-It includes sphere/plane integrals, curvature orders 0–2, small-ball orders
-0/2/4, and approximate cubature of sphere/box/tetrahedron solids. WebGPU compute
-and a float64 JavaScript worker enable live static-site experiments without a
-local Python or warpSPH installation. The local Python voxel-FFT provider remains
-available. WebGPU ray casting, transfer functions and XY/XZ/YZ slices share the
-computed grids. See the [new 3D derivations](docs/derivations/radial-terms-3d.md).
-
-### Dedicated solid-simplex Warp bundles
-
-`warpSPHBoundaries.fluxbridge.solid_functions` supplies C2/C4 triangle/tet
-`density`, `pressure`, `lean`, `wcsph` and `wcsph_extended` device/batch kernels
-in native fp64 or protected all-fp32. `SolidEvaluator` adds conservative
-whole-element search, periodic images and deterministic CSR assembly.
-See [the solid WCSPH trial handoff](docs/handoffs/solid-simplex-wcsph.md) for
-physical units, the viscosity conversion and the remaining solver adapter.
-These standalone kernels do not require porous coupling; no fluid-solver
-dispatch changes automatically when they are imported.
-
-For simulation loops, `SolidEvaluator.simulation()` adds persistent device CSR
-and a lambda/G/Cov cache, with explicit updates after motion/support changes
-and inexpensive contractions during pressure iterations. Search and evaluation
-stay on device; capacity overflow is explicit. See the
-[simulation-stage handoff](docs/handoffs/solid-simplex-simulation.md) for the
-API, cache lifetime, CPU timings and remaining warpSPH integration work.
-
-`PolygonEvaluator` supplies the analogous 2D path for general polygons and
-rectangular domain bounds: particle–edge CSR plus a cached solid indicator,
-with holes and exterior walls. Only segments within support are integrated;
-callers can also supply their own indicator. See the
-[polygon simulation handoff](docs/handoffs/polygon-simulation.md).
-
-### Circle and infinite-cylinder fluid baselines
-
-`fluxbridge.CircleEvaluator` and `CylinderEvaluator` evaluate occupancy, first
-and second moments, kernel gradients, first gradient moments, and Hessians
-(15/28 channels) from signed distance, outward radial direction, radius and
-support; cylinders also take an axis direction. They expose composable Warp
-functions and reusable batches, including circular fluid-tube complements.
-The cylinder uses a projected 3D kernel. See the
-[API, derivation and accuracy checks](docs/derivations/fluid-round.md).
-
-Keep notebooks stripped of execution outputs. Work orders, chronological logs,
-raw benchmark receipts and unpromoted campaign prototypes belong in the external
-development archive; maintained derivations, APIs and independent regression fixtures
-belong in this repository. Historical Git citations identify retired source material
-without making normal tests or documentation depend on that archive.
+Generated studies and benchmark evidence live outside this checkout, following
+the validation guide. No symbolic regeneration is required to use shipped data.

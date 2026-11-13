@@ -1,4 +1,9 @@
-"""Persistent exact segment CSR and indexed solid classification for 2D loops."""
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Persistent exact segment CSR and indexed solid classification for 2D loops."""
 import numpy as np
 import warp as wp
 

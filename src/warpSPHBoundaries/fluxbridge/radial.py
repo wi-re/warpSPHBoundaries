@@ -1,4 +1,9 @@
-"""Composable native 3D plane/sphere baseline functions and reusable batches.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Composable native 3D plane/sphere baseline functions and reusable batches.
 
 This family advertises exactly the degree-two combined moment/derivative
 contract: the 28 baseline channels and subsets. Higher weighted products are

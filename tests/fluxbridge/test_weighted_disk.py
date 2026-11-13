@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import warp as wp
-from warpSPHBoundaries.fluxbridge import WeightedDiskEvaluator,Request,baseline
+from warpSPHBoundaries.fluxbridge import Request, baseline
+from warpSPHBoundaries.fluxbridge.backends.warp import WeightedDiskEvaluator
 from warpSPHBoundaries.fluxbridge.disk import DiskQuadratureEvaluator
 
 DEVICES=['cpu']+(['cuda:0'] if wp.is_cuda_available() else [])

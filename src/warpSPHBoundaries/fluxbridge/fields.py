@@ -1,4 +1,9 @@
-"""Element-local polynomial fields and fused device contractions.
+"""Warp backend implementation; direct consumer imports are legacy.
+
+Use the FluxBridge package frontend with backend="warp" or the explicit
+fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
+
+Element-local polynomial fields and fused device contractions.
 
 Straight simplices support exact rational P0–P3 basis construction. Products
 are algebraic through total degree nine. Coefficients are physical monomials

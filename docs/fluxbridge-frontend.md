@@ -1,0 +1,190 @@
+# FluxBridge consumer frontend
+
+FluxBridge is the canonical evaluation frontend for geometry, requests, polynomial fields
+and resistance materials. **Constructors default to `backend="native"`.** Use
+`backend="warp"` explicitly for Warp execution. Both reuse the same data models.
+Direct native evaluators and old Scene/edge evaluation entry points are
+[legacy compatibility paths](../legacy/README.md).
+
+```text
+application / warpSPH wall consumer
+             ↓
+Scene bodies / representations → FluxBridge evaluation frontend
+             ↓
+native C++/CUDA or explicit Warp backend
+```
+
+Scene is the maintained body/geometry layer: it owns bodies, local geometry
+representations, poses, rigid kinematics and periodic context. It is independent
+of a particular SPH scheme and is not deprecated. FluxBridge owns the evaluation
+contract and backend selection. Scheme-specific closures, pressure laws and
+time integration belong to warpSPH. Older Scene evaluation orchestration is
+being consolidated behind FluxBridge; the Scene geometry model remains.
+
+## Evaluate geometry
+
+```python
+from warpSPHBoundaries.fluxbridge import Geometry, Evaluator, baseline
+
+geometry = Geometry([[[0., 0.], [2., 0.], [0., 2.]]], dimension=2)
+evaluator = Evaluator(
+    geometry, baseline(2), backend="native", device="cpu",
+    method="conditioned_boundary", precision="float32", compact=True,
+)
+batch = evaluator.prepare([[0.2, 0.2]], supports=1.)
+device_values = batch.launch()  # reusable backend-owned output
+values = batch.numpy()          # explicit readback, [query, request]
+assert evaluator.backend == "native"
+```
+
+Changing `backend="warp"` selects the Warp implementation of that request.
+Factories return the selected implementation directly: launch/capture paths gain
+no proxy, environment switching, copies or extra dispatch. Native device arrays
+are Torch tensors; Warp device arrays are Warp arrays. Host `evaluate()`/`numpy()`
+results use NumPy. Backend-specific derivative/device methods remain explicit.
+
+The frontend also exposes `FieldEvaluator`, `differential`, `DeviceSearch`,
+`SolidEvaluator`, `PolygonEvaluator`, `BoxEvaluator`, `PlanarEvaluator`,
+`RadialEvaluator`, `CircleEvaluator`, `CylinderEvaluator`, disk/weighted-disk/
+disk-array and sphere/planar-shell evaluators. Their supported parameters and
+methods remain family-specific. For simulation loops prefer `.simulation(...)`
+on solid/polygon evaluators, followed by device `update()`, `check()` and cached
+`contract()`. Workspace factories infer their owner's backend and reject a
+conflicting explicit backend.
+
+Native is the **execution default**, not a promise that every family is fastest.
+There is no automatic backend fallback, numerical-method substitution or
+precision promotion. Existing constructor options and resource/domain guards
+still apply. In particular:
+
+| Method/family | Precision contract |
+|---|---|
+| General native `analytic` | FP64 or explicit `float32_compensated`; ordinary FP32 rejects |
+| 2D `conditioned_boundary` | Ordinary FP32/FP64; explicit numerical boundary quadrature |
+| 3D volume-tet `tet_quadrature` | Ordinary FP32/FP64 with existing preparation/convergence checks |
+| Specialized solid/polygon bundles | FP64 or their protected FP32 contract; C2/C4 |
+| Reduced primitives and weighted quadratures | Family-specific contracts; baseline-only and degree-nine families are distinct |
+| Legacy full-channel box/disk tables | Native FP32 remains unqualified |
+
+Precision, method, search and device defaults have not been widened or silently
+changed. Only canonical frontend **backend selection** now defaults to native.
+See [native implementation contracts](native-primal.md) and
+[qualification scope](../NATIVE_PORT_PLAN.md).
+
+## Circles and cylinders
+
+These use the same frontend, request contract and backend selector. Reduced
+geometry is supplied as signed distance from the boundary, outward radial
+normal, radius and support; a cylinder also takes its axis:
+
+```python
+from warpSPHBoundaries.fluxbridge import CircleEvaluator, CylinderEvaluator
+
+circle = CircleEvaluator(backend="native", precision="float32")
+circle_batch = circle.prepare([0.1], [1., 0.], 1., radii=0.5)
+circle_batch.launch()
+circle_values = circle_batch.numpy()  # 15 baseline channels
+
+cylinder = CylinderEvaluator(backend="native", precision="float32")
+cylinder_batch = cylinder.prepare(
+    [0.1], [1., 0., 0.], 1., radii=0.5, axes=[0., 0., 1.],
+)
+cylinder_batch.launch()
+cylinder_values = cylinder_batch.numpy()  # 28 baseline channels
+```
+
+Use `backend="warp"` for the matching Warp implementation. Optional `requests`
+select baseline subsets. `solid="outside"` represents an exterior/tube domain.
+The cylinder is infinite, with no end caps. These reduced evaluators support
+combined moment/derivative degree at most two, not arbitrary degree-nine fields.
+Weighted disk/shell integration is a separate explicit family under the same
+frontend. No separate public backend API is needed for round primitives.
+
+## Fields and permeable resistance
+
+```python
+import numpy as np
+from warpSPHBoundaries.fluxbridge import Geometry, ResistanceMaterial
+
+geometry = Geometry([[[0., 0.], [2., 0.], [0., 2.]]], dimension=2)
+material = ResistanceMaterial(
+    geometry, [[np.diag([2., 5.])]], np.zeros((1, 3, 2)),
+)
+compiled = material.compile(
+    backend="native", device="cpu", method="conditioned_boundary",
+    precision="float32", compact=True,
+)
+batch = compiled.prepare([[0.2, 0.2]], 1.)
+loads = batch.apply([[1., 0.]], [1.])
+```
+
+The same model can `compile(backend="warp", ...)` for comparison. Constructor
+`backend=...` sets the model's preferred backend. `prepare()` is a convenience
+compile-and-prepare operation; `compile()` snapshots static material data.
+`apply_device()` consumes selected-backend arrays and reuses output buffers;
+`apply()` uploads/reads back. Reprepare after query/support/adjacency changes;
+recompile after material/geometry changes.
+
+`AffineResistanceMaterial` supplies the gradient-work contract. Resistance is
+not porosity/permeability, and these actions do not define a pressure solve.
+Point-only drag has a known torque defect; affine coupling requires a matching
+supplied gradient and transpose. Native VJPs/control VJPs and opt-in reverse AD
+retain their existing first-order/fixed-input limits. See the
+[material work contract](fluxbridge-operators.md#work-reaction-and-mobility).
+
+## Hook into warpSPH
+
+`fluxbridge.SceneBoundary(scene, backend="native")` is the transition provider.
+It defaults to polygon boxes and preserves the existing `bodies`, `aggregate`,
+`signed_distance`, wall outputs, contractions, cone/direction methods and body
+kinematics through the qualified Scene evaluation machinery. It remains an instance of legacy
+`AnalyticBoundary`, preserving `isinstance` checks and shallow-copy behavior. Exact type
+guards require an explicit allowlist update: the bridge's concrete class is
+`SceneBoundary.provider_type()`, not the factory class `SceneBoundary`. Keep
+those guards narrow; accepting arbitrary subclasses is a separate decision.
+
+Configure the existing native process stack **before importing Scene/Core**:
+
+```bash
+WARPSPHCORE_BACKEND=native WARPSPHCORE_OPERATORS=native \
+WARPSPHBOUNDARIES_BACKEND=native python your_simulation.py
+```
+
+Then the downstream factory can replace provider construction with:
+
+```python
+from warpSPHBoundaries.fluxbridge import SceneBoundary
+
+provider = SceneBoundary(scene, backend="native")
+```
+
+The adapter checks the selected Scene backend at construction and evaluation;
+it never changes environment variables or silently falls back. Existing Warp
+consumers can select `backend="warp"` under their Warp process stack. Standalone
+FluxBridge evaluator selection is independent of these legacy process settings.
+
+When migrating an existing consumer, preserve its previous box policy explicitly.
+The current warpSPH factory uses polygon boxes only when both frontend and
+boundary backends are native, otherwise table boxes. The bridge's polygon default
+does not authorize changing that matrix as part of a construction-only port.
+
+This bridge is an actual provider entry point, **not completion of the warpSPH
+migration**. It still delegates evaluation to existing Scene provider machinery.
+Replacing that evaluation machinery while preserving the Scene body model
+requires preserving special wall-viscosity/cone/W⁵ profiles, contact, moving
+frames, physical normalization, body loads, capacity and graph/AD lifetimes.
+General W-Hessian requests do not supply all those channels. Solver pressure/
+porosity coupling remains separate. No warpSPH source was changed here.
+
+## References and backend authors
+
+Use `warpSPHBoundaries.reference` for independent integral checks and its
+`curvbound`, `mesh3d`, `np2d`, `torch2d` attributes for reference implementations.
+These references remain maintained. Backend/device-function authors and tests
+can explicitly import `fluxbridge.backends.warp`; old direct implementation
+modules remain compatibility paths. `backends.warp.solid_functions` and related
+factories are Warp-specific and are not automatically native-dispatched.
+
+The historical [interface census](../legacy/consumer-interface-audit.md) records
+the old discovery problem. Current inventory can be regenerated with
+`scripts/validation/audit_interfaces.py`.

@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 import numpy as np
 import warp as wp
-from warpSPHBoundaries.fluxbridge import Request,baseline,SphereShellEvaluator
+from warpSPHBoundaries.fluxbridge import Request, baseline
+from warpSPHBoundaries.fluxbridge.backends.warp import SphereShellEvaluator
 from fluxbridge_shell_acceptance import timed
 
 ROOT=Path(__file__).resolve().parents[2]
