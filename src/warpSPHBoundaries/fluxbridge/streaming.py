@@ -1,4 +1,4 @@
-"""Explicit bounded host drivers around reusable native CPU/CUDA providers.
+"""Explicit bounded host drivers around reusable analytic Warp providers.
 
 Each chunk prepares, evaluates and reads back one ordinary batch, then releases
 it before yielding. Kernel methods/precision and resource/convergence policies
@@ -23,7 +23,7 @@ class EvaluationChunk:
 def _evaluator(provider):
     ev=provider
     while not hasattr(ev,'geometry') and hasattr(ev,'evaluator'):ev=ev.evaluator
-    if not hasattr(ev,'geometry'):raise TypeError('a compiled native provider is required')
+    if not hasattr(ev,'geometry'):raise TypeError('a compiled analytic provider is required')
     return ev
 
 
@@ -70,33 +70,22 @@ def _shape(provider,ev):
 
 def _batch_metrics(batch,start,stop,elapsed):
     return dict(start=start,stop=stop,interactions=batch.count,owned_batch_bytes=batch.bytes,
-        elapsed_ms=elapsed,quadrature=dict(batch.quadrature) if hasattr(batch,'quadrature') else None)
+        elapsed_ms=elapsed)
 
 
 def _execution(ev,n,chunk_size):
     return dict(query_count=n,chunk_size=chunk_size,chunks=0,total_interactions=0,
-        peak_owned_batch_bytes=0,method=getattr(ev,'method','disk_quadrature'),precision=ev.precision,
-        requested_nodes=getattr(ev,'nodes',None),quadrature_orders={},quadrature_interactions_by_order={},
-        quadrature_promotions=0,field_promotions=0,accepted_rule_samples=0,comparison_rule_samples=0,
+        peak_owned_batch_bytes=0,method='analytic',precision=ev.precision,
         device=str(ev.device),search=getattr(ev,'search','host'),graph_compatible=False,
         static_search_array_bytes=0 if getattr(ev,'device_search',None) is None else ev.device_search.array_bytes,
         memory_scope='maximum accepted batch-owned arrays; static plans/coefficients/BVH, comparison temporaries and allocator reservation are separate',
-        execution='explicit host chunk preparation, native evaluation and readback; no method/precision fallback')
+        execution='explicit host chunk preparation, Warp evaluation and readback; no method/precision fallback')
 
 
 def _record(execution,metrics):
     execution['chunks']+=1
     execution['total_interactions']+=metrics['interactions']
     execution['peak_owned_batch_bytes']=max(execution['peak_owned_batch_bytes'],metrics['owned_batch_bytes'])
-    rule=metrics['quadrature']
-    if rule is not None and metrics['interactions']:
-        order=str(rule['nodes'])
-        execution['quadrature_orders'][order]=execution['quadrature_orders'].get(order,0)+1
-        execution['quadrature_interactions_by_order'][order]=execution['quadrature_interactions_by_order'].get(order,0)+metrics['interactions']
-        execution['quadrature_promotions']+=rule['promotions']
-        execution['field_promotions']+=rule.get('field_promotions',0)
-        execution['accepted_rule_samples']+=rule['samples']
-        execution['comparison_rule_samples']+=rule.get('comparison_sample_count',0)
 
 
 def _evaluation_chunks(provider,state,chunk_size,exhaustive):
@@ -137,7 +126,7 @@ def evaluate_streamed(provider,queries,supports,*,chunk_size=32,neighbors=None,p
 
 def apply_material_streamed(provider,queries,supports,fluid_velocity,masses,velocity_gradient=None,*,
                             chunk_size=32,neighbors=None,periods=None,exhaustive=False):
-    """Bound native rule storage and accumulate reactions in deterministic chunks.
+    """Bound analytic batch storage and accumulate reactions in deterministic chunks.
 
     Evaluation uses the selected native dtype. Host reaction/energy aggregation
     uses fp64; reactions round once to the selected output dtype. No pressure

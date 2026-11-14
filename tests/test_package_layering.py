@@ -1,7 +1,6 @@
 """Implementation layering and legacy provider compatibility.
 
-FluxBridge is the consumer frontend; only its explicit transition adapter may
-import the legacy Scene provider. Operator/data code remains Scene-independent.
+FluxBridge is the consumer frontend; it has no dependency on the legacy Scene provider. Operator/data code remains Scene-independent.
 The retained boundary engine layers are `edge` <- `scene`. `edge` and `scene` may import `warpSPHCore` (particle state, operation vocabulary, precision) but never
 `warpSPH` and never a higher layer, so that the scene layer installs and runs without the scheme library; the public scene surface exists and the analytic provider satisfies the `BoundaryProvider` protocol.
 """
@@ -38,10 +37,6 @@ def test_no_upward_imports(layer, forbidden):
     bad = []
     for f in sorted((SRC / layer).rglob("*.py")):
         for m in imports(f):
-            # Only the explicit migration adapter may delegate to the legacy
-            # provider. FluxBridge operator/data/backend code stays Scene-free.
-            if f == SRC / "fluxbridge" / "warpsph.py" and m == "warpSPHBoundaries.scene.provider":
-                continue
             if m == "warpSPH" or m.startswith("warpSPH.") or any(m == fb.rstrip(".") or m.startswith(fb.rstrip(".") + ".") for fb in forbidden if fb.startswith("warpSPHBoundaries")):
                 bad.append((f.name, m))
     assert not bad, bad

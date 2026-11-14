@@ -1,4 +1,4 @@
-"""Explicit implementation access for backend tests and device-function authors.
+"""Explicit Warp implementation access for backend tests and device authors.
 
-Applications use the parent FluxBridge frontend with backend='native' or 'warp'.
+Applications use the canonical FluxBridge frontend. Native porting is deferred.
 """

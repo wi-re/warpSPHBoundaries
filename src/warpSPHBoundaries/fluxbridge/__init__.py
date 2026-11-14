@@ -1,12 +1,11 @@
 """Canonical SPH geometry, field and material frontend.
 
-Evaluators default to backend='native'; select backend='warp' explicitly for
-Warp execution. Data preparation is shared. Numerical methods/precision retain
-their qualified contracts; unsupported combinations never silently fall back.
+The active frontend uses Warp analytic evaluation and ordinary FP32/FP64.
+Native dispatch, Scene bridging and numerical quadrature selectors are removed.
+Unsupported geometry/consumer combinations remain implementation gaps.
 See docs/fluxbridge-frontend.md and legacy/README.md.
 """
 from importlib import import_module
-import warnings
 
 _EXPORTS = {
     "CONTRACT_VERSION": ("contract", "CONTRACT_VERSION"),
@@ -25,23 +24,7 @@ _EXPORTS = {
     "MaterialEvaluator": ("frontend", "MaterialEvaluator"),
     "local_response": ("frontend", "local_response"),
     "DeviceSearch": ("frontend", "DeviceSearch"), "DeviceAdjacency": ("frontend", "DeviceAdjacency"),
-    "SolidEvaluator": ("frontend", "SolidEvaluator"), "SolidStep": ("frontend", "SolidStep"),
-    "PolygonEvaluator": ("frontend", "PolygonEvaluator"), "PolygonStep": ("frontend", "PolygonStep"),
-    "PolygonAdjacency": ("frontend", "PolygonAdjacency"),
-    "RadialEvaluator": ("frontend", "RadialEvaluator"), "CircleEvaluator": ("frontend", "CircleEvaluator"),
-    "CylinderEvaluator": ("frontend", "CylinderEvaluator"),
-    "DiskQuadratureEvaluator": ("frontend", "DiskQuadratureEvaluator"),
-    "WeightedDiskEvaluator": ("frontend", "WeightedDiskEvaluator"),
-    "DiskArrayEvaluator": ("frontend", "DiskArrayEvaluator"),
-    "SphereShellEvaluator": ("frontend", "SphereShellEvaluator"),
-    "PlanarEvaluator": ("frontend", "PlanarEvaluator"), "BoxEvaluator": ("frontend", "BoxEvaluator"),
-    "SceneBoundary": ("warpsph", "SceneBoundary"),
-}
-_LEGACY_EXPORTS = {
-    "solid_functions": ("solid", "solid_functions"),
-    "prepare_solid_geometry": ("solid", "prepare_solid_geometry"),
-    "polygon_functions": ("polygon", "polygon_functions"),
-    "round_functions": ("round", "functions"),
+
 }
 __all__ = list(_EXPORTS)
 
@@ -49,11 +32,6 @@ __all__ = list(_EXPORTS)
 def __getattr__(name):
     if name in _EXPORTS:
         module, attribute = _EXPORTS[name]
-    elif name in _LEGACY_EXPORTS:
-        warnings.warn(
-            f"fluxbridge.{name} is a deprecated Warp-specific alias; "
-            f"use fluxbridge.backends.warp.{name}", DeprecationWarning, stacklevel=2)
-        module, attribute = _LEGACY_EXPORTS[name]
     else:
         raise AttributeError(name)
     value = getattr(import_module("." + module, __name__), attribute)

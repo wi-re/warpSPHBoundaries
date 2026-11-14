@@ -7,6 +7,7 @@ import numpy as np
 from ..edge.kernels import KERNELS as BLOCKS
 from ..curvbound.kernels import KERNELS as SHAPES
 from .contract import Request, KERNELS
+from ..edge.kernels import pmul
 
 
 def lower(a, i):
@@ -33,14 +34,36 @@ class AnalyticPlan:
         self.boundaries=[]; self.boundary_ids={}
         self.volumes=[]; self.volume_ids={}
         self.outputs=[]
+        self.normalizers=[]
         ratio=F(1) if dimension==2 else SHAPES[kernel].c3_pi/SHAPES[kernel].c2_pi
         self.profile=tuple((n,b.R,c*ratio) for b in BLOCKS[kernel].blocks for n,c in enumerate(b.coeffs) if c)
         for req in self.requests:
+            profile=self.profile
+            norm=1
+            if req.profile=="cone":
+                profile=tuple((n,b.R,c) for b in BLOCKS["cone"].blocks for n,c in enumerate(b.coeffs) if c)
+            elif req.profile=="support":
+                if req.derivative:
+                    raise ValueError("support indicator derivatives require distributional boundary terms")
+                profile=((0,F(1),F(1)),)
+                norm=np.pi
+            elif req.profile=="kernel_power5":
+                # Exact polynomial powers on each piece, then exact truncation
+                # differences. pi^-4 is applied only at final scalar storage.
+                pieces=[]
+                for lo,hi,c in BLOCKS[kernel].pieces:
+                    powered=[F(1)]
+                    for _ in range(5):powered=pmul(powered,c)
+                    pieces.append((lo,hi,powered))
+                from ..edge.kernels import _blocks_from_pieces
+                profile=tuple((n,b.R,c*ratio**5) for b in _blocks_from_pieces(pieces) for n,c in enumerate(b.coeffs) if c)
+                norm=np.pi**-4
             terms={}
-            for n,R,c in self.profile:
+            for n,R,c in profile:
                 for key,value in self.operator(req.alpha,req.derivative,n,R).items():
                     terms[key]=terms.get(key,F(0))+c*value
             self.outputs.append({k:v for k,v in terms.items() if v})
+            self.normalizers.append(norm)
 
     def face(self,a,n,R):
         key=(a,n,R)
@@ -138,8 +161,8 @@ class AnalyticPlan:
         b=[[axis,n,s,ext,clip] for axis,n,R,s,ext,clip in self.boundaries]
         v=[list(row[:7]) for row in self.volumes]
         terms=[]; offsets=[0]
-        for out in self.outputs:
-            terms.extend((kind,index,float(c)/np.pi) for (kind,index),c in out.items())
+        for out,norm in zip(self.outputs,self.normalizers):
+            terms.extend((kind,index,float(c)*norm/np.pi) for (kind,index),c in out.items())
             offsets.append(len(terms))
         return dict(f=np.array(f,dtype=np.int32).reshape(-1,9),dep=np.array(dep,dtype=np.int32).reshape(-1,9),
                     fr=np.array([float(r[2]) for r in self.face_nodes]),

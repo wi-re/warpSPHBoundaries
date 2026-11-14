@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import numpy as np
 import pytest
 import torch
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator
+from warpSPHBoundaries.native.polygon import PolygonEvaluator
 
 DEVICE=os.environ.get('BOUNDARIES_TEST_DEVICE','cpu')
 POINTS=np.array([[-.5,-.4],[.5,-.4],[.5,.4],[-.5,.4]])

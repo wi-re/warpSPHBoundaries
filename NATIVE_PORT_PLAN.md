@@ -1,3 +1,7 @@
+> Deferred historical native qualification plan. Current work is the
+> [shared Warp analytic target](docs/fluxbridge-frontend.md); native porting
+> resumes only after that implementation and its consumer contract settle.
+
 # Native boundaries — integration and derivative plan
 
 > Backend implementation reference. The consumer API is now

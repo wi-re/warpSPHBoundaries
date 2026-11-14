@@ -1,118 +1,49 @@
-# FluxBridge — start here
+# FluxBridge handoff
 
-FluxBridge is the canonical frontend. Read
-[the consumer guide](docs/fluxbridge-frontend.md) before changing APIs.
-Old consumer entry points are [deprecated compatibility](legacy/README.md).
-The [native plan](NATIVE_PORT_PLAN.md) describes implementation qualification,
-not an alternative consumer API.
+Read the [foundation repair plan](FLUXBRIDGE_FOUNDATION_PLAN.md) first, then the
+[consumer contract](docs/fluxbridge-frontend.md),
+[consumer/units matrix](docs/fluxbridge-primal-matrix.md) and
+[implementation plan](docs/plan-fluxbridge-analytic.md).
 
-## Current implementation
+Repair the supporting execution path before further geometry work. After its
+gates pass, work on Warp analytic primals in this order: triangle areas -> polygon
+boundaries -> discs -> tetrahedra -> triangle skins -> cylinders. Complete
+analytic term coverage before scheme comparisons and targeted tuning. Native,
+VJP and JVP sweeps remain later work. Preserve the intentional frontend cleanup;
+do not restore Scene bridging, removed evaluators or numerical integration.
 
-- Package-level FluxBridge evaluators select `backend="native"` by default or
-  explicit `backend="warp"`. Factories return backend objects directly.
-- Geometry, requests, polynomial fields and resistance models are shared.
-  A material can compile either backend; numerical policy remains explicit.
-- Scene/Body, poses, representations and rigid/periodic geometry remain maintained,
-  reusable and independent of solver schemes.
-- `fluxbridge.SceneBoundary` is the transition provider, backed by existing Scene
-  evaluation machinery. Preserve its exact type allowlists, shallow copies,
-  backend configuration and explicit polygon/table box policy.
-- Native compact `PolygonEvaluator(..., precision="float32")` or `"float64"`
-  now uses that single precision throughout device geometry, search,
-  classification, profiles, reductions, activity, contractions and products.
-  No high/low geometry, paired FP32 arithmetic or FP64 evaluation buffers/reductions
-  remain in its FP32 path. The temporary mixed `topology_precision` option from
-  `3cf32b9` is removed. Use `precision` alone.
-- Both precisions use analytic power/log edge antiderivatives. FP32 collects
-  exact coefficients and evaluates factored endpoint/logarithm-remainder forms
-  with ordinary FMA. FP64 retains its ordinary analytic recurrence. There are
-  no quadrature samples or implicit method changes. Kernels, normalization,
-  units and boundary identities remain the same.
-- Workspaces supply first-order W, physical-Laplacian and first-moment/cover
-  Jacobian/VJP/JVP products. Geometry/topology stay fixed. Raw pre-scaling
-  activity uses the selected dtype and preserves the physical-underflow guard.
-  Owned density reverse AD retains its first-order snapshot/lifetime contract.
-- `simulation_bytes(N,K)` preflights the base workspace; lazy products and owned
-  snapshots remain separate. `check_status()` avoids a successful pair-count
-  readback; collected capture status retains its ownership/checkpoint contract.
-- Selective Scene profiles retain contact geometry and stable W^5 evaluation.
-  Independent references and shared implementation dependencies remain required.
-  Other evaluator families retain their own documented methods/precision guards.
+Current state:
 
-Read the [polygon precision/operator contract](docs/fluxbridge-operators.md#compact-polygon-precision-contract)
-for the numerical method, guards, products and qualification limits. Host static
-geometry/node preparation may use wider construction arithmetic; updates do not.
-Adversarial cancellation/overflow documents limits of both floating-point types.
-It does not establish a need for mixed or paired arithmetic. Any exception needs
-representative application error and measured physical/AD accuracy and cost.
+- Triangles share prepared endpoints, moments and translated weights across
+  field/material contractions. Cone gradients and support area are implemented.
+- W^5 has no runtime implementation. Rejected iterative and inaccurate expanded
+  evaluators were removed; requests fail before compilation/device allocation.
+- Independent frozen triangle kernel jets pass in FP32/FP64. Thin/rotated FP32
+  P3 material conditioning remains unresolved; triangle qualification is open.
+- Missing terms include angular wedge areas, Morris/alpha no-slip closure
+  profiles/frame contractions and canonical contact/body state. Moving culled/
+  periodic search and broader geometry-update lifetimes also remain incomplete.
+- Prepared device actions reuse buffers and support changed inputs. Their
+  preparation still builds candidates/reverse adjacency on the CPU. Device
+  search promotes FP32; wrappers/streaming assemble and read material data on
+  the host. Even device wrappers retain NumPy shape calls. These violate the
+  execution rules; the complete canonical path is not accepted.
 
-## Next migration work
+Next: implement F1–F6 in the foundation plan. The canonical backend fails the
+no-conversion/no-host-assembly/no-NumPy/no-material-readback rules; SciPy, CPU
+Torch and indirect numerical substitutes are also prohibited. Native has real
+device kernels but shares several defects; its read-only audit is in that plan.
+Resume missing analytic terms only after foundation acceptance, with finite,
+shared primitive work.
+Catastrophic errors and brute-force special-function iteration are rejected
+implementations, not coverage to retain for later tuning. Preserve units,
+physical models, domain guards and the unchanged accuracy budgets.
 
-The [frontend kickoff](docs/handoffs/fluxbridge-warpsph-port.md) starts with the
-current uniform-precision continuation. Construction/type-guard migration and
-bounded FP64 convex surfaces already exist in the sibling frontend. Read its
-current handoff/plan and actual revision before continuing.
-
-1. Refresh CUDA execution/replay qualification, then explicitly adopt uniform
-   FP32 for the bounded convex-surface scope through the frontend five-entry
-   matrix. Legacy FP64 frame/output storage must not select execution implicitly.
-   **FP32 surfaces remain Scene-backed until those gates pass.** Preserve all
-   conditioning guards, stable W^5, closures, unsupported scopes and box policy.
-2. Replace remaining provider internals only when all consumed channels, scaling,
-   loads/contact/motion/periodic semantics and buffer lifetimes are represented.
-3. Connect resistance materials to explicit solver pressure/porosity and supplied
-   gradient/transpose contracts. Provider migration does not provide that coupling.
-4. Qualify other evaluator/geometry/derivative families independently; this change
-   does not claim uniform precision throughout every retained implementation.
-5. Remove legacy entry points only after downstream source/installed checks
-   confirm migration. Extract shared compilers/references before deleting modules.
-
-## Verification
-
-Use `/home/lu26029/miniconda3/envs/warp/bin/python`, CPU build selection and
-writable temporary Torch/Warp caches. Ninja is in `/tmp/warpsph-build-tools/bin`.
-GPU measurements require their existing serialized/quiet-window workflow.
-
-The final analytic source suite passes **211 cases / 20 skips** at the existing
-numerical tolerances: W/Laplacian/extra products, statuses, all polygon bundles,
-independent Warp/simplex controls, holes/complements, physical scaling, owned AD,
-shared solid VJPs/density AD, frontend and package layering. Shared channels retain
-bitwise bundle consistency by using one common logarithm-remainder evaluation.
-Log: `/tmp/codex-polygon-ordinary-analytic-final-tests.log`.
-Eight FP32 primal/product bodies also pass compiled x86 instruction inspection.
-
-Offline CUDA compilation/precision inspection passes all 16 C2/C4 FP32/FP64
-primal/product variants, including topology, density VJP and contractions. The
-FP32 PTX contains zero FP64 instructions/conversions. Receipt:
-`/tmp/codex-polygon-ordinary-analytic-cuda-final-20261113/receipt.json`.
-Reproduce with `scripts/validation/polygon_precision_codegen.py --output PATH`.
-The driver remains unavailable, so actual GPU execution/replay and downstream
-solver acceptance are still pending. Keep FP32 surfaces Scene-backed meanwhile.
-
-Four C2/C4 FP32/FP64 installed cases pass without Warp/Core installed or import
-hooks, including independent volume controls, products and owned density AD.
-Reproduce with
-`scripts/validation/native_install_no_warp.py --suite polygon_precision --device cpu`.
-Receipt: `/tmp/codex-polygon-ordinary-analytic-installed-20261113/receipt.json`.
-The rejected Gaussian candidate's accuracy/performance/installed receipts do not
-qualify this analytic implementation. No quadrature candidate was committed.
-
-A warm single-thread CPU component ABBA screen (2,000 rectangular queries,
-update alone / update plus all three product groups) compares against the prior
-protected installed wheel, with package origins recorded. C2/C4 FP32 primal
-medians improve 2.15–2.23x and primal/products 2.74–2.86x. Base workspace bytes
-fall 904,012 to 816,012. FP64 is 8–22% slower in this small component screen with
-fully FP64 topology/bounds. These are CPU component measurements, not GPU or
-solver throughput claims. Timings:
-`/tmp/codex-polygon-ordinary-analytic-bench-{new-a,old-a,old-b,new-b}.json`;
-fixture: `/tmp/polygon_uniform_bench.py`.
-
-The raw expanded-polynomial screen preceding the factored implementation had
-14 failures/96 passes/8 skips: ordinary C4 rectangles, holes and product/scaling
-checks missed existing tolerances. This motivated a better ordinary-scalar
-formulation, not a precision exception. Historical protected/mixed-source and
-GPU receipts describe their earlier implementations only.
-
-Earlier physical/performance work remains in the
-[previous handoff](legacy/native-integration-handoff.md) and native plan, within
-its recorded implementation and scope.
+The [operator baseline table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/operator-baseline-20261114/operator-baseline.md)
+contains per-operator FP32/FP64 errors and CPU/CUDA interactions/s, large-batch
+scaling, preparation/storage and pinned comparisons. The failing
+[execution audit](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/operator-baseline-20261114/execution-audit.md)
+lists host processing, transfers and promotions with source locations. Run
+`scripts/bench/fluxbridge_execution_audit.py` to reproduce its nonzero gate.
+See [validation.md](docs/validation.md) for evidence policy. This file is a short
+current handoff; measurement history and worklogs stay outside the repository.

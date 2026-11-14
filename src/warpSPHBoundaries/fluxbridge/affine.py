@@ -22,7 +22,7 @@ wp.set_module_options({'enable_backward':False,'fuse_fp':False})
 
 class AffineResistanceMaterial(AffineMaterialData,ResistanceMaterial):
     def prepare(self,queries,supports,**kwargs):
-        options={k:kwargs.pop(k) for k in list(kwargs) if k in ('kernel','precision','device','compact','method','nodes','preparation','search')}
+        options={k:kwargs.pop(k) for k in list(kwargs) if k in ('kernel','precision','device','compact','search')}
         evaluator=FieldEvaluator(self.field,**options)
         return AffineMaterialBatch(self,evaluator.prepare(queries,supports,**kwargs))
 
@@ -116,8 +116,7 @@ class AffineMaterialBatch(MaterialBatch):
         d=material.geometry.dimension
         self.gradient_load=wp.empty((len(batch.queries),d,d),dtype=ev.api.real,device=ev.device)
         self.rhs=wp.empty(self.force.shape,dtype=ev.api.real,device=ev.device)
-        relative=batch.queries[batch.neighbors.query]-batch.neighbors.shift-material.field.origins[batch.neighbors.element]
-        self.relative=wp.array(np.pad(relative,((0,0),(0,3-d))),dtype=ev.api.vec,device=ev.device)
+        self.relative=batch.field_relative
         self.o=wp.array(material.offsets.astype(np.int32),dtype=int,device=ev.device)
         self.ao=wp.array(material.affine_offsets.astype(np.int32),dtype=int,device=ev.device)
         self.fluid_kernel,self.reaction_kernel=affine_functions(ev.precision)

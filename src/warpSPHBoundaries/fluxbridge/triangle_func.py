@@ -1,0 +1,276 @@
+"""Warp scalar evaluation of the exactly collected triangle plan."""
+from functools import lru_cache
+from types import SimpleNamespace
+import warp as wp
+from .wp_func import functions as common_functions
+
+wp.set_module_options({'enable_backward': False, 'fuse_fp': False})
+
+
+@lru_cache(None)
+def functions(precision):
+    common = common_functions(precision)
+    real, vec, power = common.real, common.vec, common.power
+    poly = wp.types.vector(length=12, dtype=real)
+    edges = wp.types.matrix(shape=(3,3),dtype=real)
+    remainder_terms = 192 if precision == 'float32' else 384
+
+    @wp.func_native('return ::fmaf(a,b,c);' if precision == 'float32' else 'return ::fma(a,b,c);')
+    def multiply_add(a: real, b: real, c: real) -> real: ...
+
+    @wp.struct
+    class Plan:
+        meta: wp.array2d(dtype=int)
+        data: wp.array(dtype=real)
+        groups: wp.array2d(dtype=int)
+        radii: wp.array(dtype=real)
+        unique_radii: wp.array(dtype=real)
+        radius_groups: wp.array(dtype=int)
+        radius_offsets: wp.array(dtype=int)
+        radius_modes: wp.array2d(dtype=int)
+        primitives: wp.array2d(dtype=int)
+        interior_start: wp.array(dtype=int)
+        interior_limit: wp.array(dtype=real)
+        terms: wp.array2d(dtype=int)
+        factors: wp.array(dtype=real)
+        offsets: wp.array(dtype=int)
+
+    @wp.struct
+    class PreparedLine:
+        lo: real
+        hi: real
+        off: vec
+        c2: real
+        rl: real
+        ru: real
+        tail_l: real
+        tail_u: real
+        log_l: real
+        log_u: real
+
+    @wp.func
+    def log_tail(s: real,r: real):
+        # One elementary-log remainder per edge/radius endpoint. All profile
+        # orders share it, as in native/_polygon_code.py's log_remainders.
+        # K=16 covers the supported degree-nine primitives; lower orders are
+        # recovered by a finite polynomial, not another long evaluation.
+        value=real(0.0)
+        if r>=real(.5) and wp.abs(s)<=real(.95)*r:
+            t=s/r
+            v=t*t
+            for kk in range(wp.static(remainder_terms)):
+                k=wp.static(remainder_terms)-1-kk
+                value=multiply_add(value,v,real(1.0)/real(2*(16+k)+1))
+            value=power(t,33)*value
+        return value
+
+    @wp.func
+    def prepare_line(R: real,lower: real,upper: real,offset: vec,mode: int):
+        line=PreparedLine()
+        line.lo=lower;line.hi=upper;line.off=offset
+        if R>real(0.0):
+            line.lo=lower/R;line.hi=upper/R;line.off=offset/R
+        line.c2=wp.dot(line.off,line.off)
+        if R>real(0.0):
+            cut=wp.sqrt(wp.max(real(0.0),(real(1.0)-wp.sqrt(line.c2))*(real(1.0)+wp.sqrt(line.c2))))
+            line.lo=wp.max(line.lo,-cut);line.hi=wp.min(line.hi,cut)
+            if line.c2>=real(1.0):line.hi=line.lo
+        if line.hi>line.lo and mode>0:
+            line.rl=wp.sqrt(line.lo*line.lo+line.c2)
+            line.ru=wp.sqrt(line.hi*line.hi+line.c2)
+            if line.c2>real(0.0) and mode>1:
+                line.tail_l=log_tail(line.lo,line.rl)
+                line.tail_u=log_tail(line.hi,line.ru)
+                if line.rl<real(.5) or wp.abs(line.lo)>real(.95)*line.rl:
+                    line.log_l=common.asinh(line.lo/wp.sqrt(line.c2))
+                if line.ru<real(.5) or wp.abs(line.hi)>real(.95)*line.ru:
+                    line.log_u=common.asinh(line.hi/wp.sqrt(line.c2))
+        return line
+
+    @wp.func
+    def polynomial(plan: Plan, index: int, x: real, y: real):
+        offset = plan.meta[index, 0]
+        nr = plan.meta[index, 1]
+        nc = plan.meta[index, 2]
+        value = real(0.0)
+        for ir in range(nr+1):
+            r = nr-ir
+            row = real(0.0)
+            for ic in range(nc+1):
+                c = nc-ic
+                row = multiply_add(row,y,plan.data[offset+r*(nc+1)+c])
+            value = multiply_add(value,x,row)
+        return value
+
+    @wp.func
+    def endpoint_poly(plan: Plan, index: int, r: real, c2: real):
+        x = r
+        y = c2
+        i = index
+        if r >= real(.5):
+            i = i+2
+            x = real(1.0)-r
+        if c2 >= real(.5):
+            i = i+1
+            y = real(1.0)-c2
+        return polynomial(plan, i, x, y)
+
+    @wp.func
+    def endpoint(plan: Plan, prim: int, j: int, s: real, r: real, c2: real, tail: real, logarithm: real):
+        qi = plan.primitives[prim, 0]
+        ci = plan.primitives[prim, 1]
+        hi = plan.primitives[prim, 2]
+        K = plan.primitives[prim, 3]
+        q = endpoint_poly(plan, qi, r, c2)
+        value = q
+        if j % 2 == 0:
+            c = endpoint_poly(plan, ci, real(0.0), c2)
+            value = s*q
+            if c2 > real(0.0):
+                if r >= real(.5) and wp.abs(s) <= real(.95)*r:
+                    t = s/r
+                    v = t*t
+                    low = real(0.0)
+                    for kk in range(16-K):
+                        k=15-kk
+                        low=multiply_add(low,v,real(1.0)/real(2*k+1))
+                    remainder=multiply_add(power(t,2*K+1),low,tail)
+                    value = multiply_add(c,remainder,t*polynomial(plan, hi, real(1.0)-r, v))
+                elif c != real(0.0):
+                    value = multiply_add(c,logarithm,value)
+        return value
+
+    @wp.func
+    def line(plan: Plan, group: int, tangent: vec, prepared: PreparedLine):
+        lo=prepared.lo
+        hi=prepared.hi
+        off=prepared.off
+        c2=prepared.c2
+        value = real(0.0)
+        if hi > lo:
+            if plan.groups[group, 3] == 1:
+                c = wp.sqrt(c2)
+                if c > real(0.0):
+                    value = wp.atan2(c*(hi-lo), c2+lo*hi)/c
+            else:
+                coefficients = poly()
+                coefficients[0] = real(1.0)
+                degree = int(0)
+                for axis in range(2):
+                    for k in range(plan.groups[group, axis]):
+                        for jj in range(degree+2):
+                            j = degree+1-jj
+                            v = real(0.0)
+                            if j > 0:
+                                v = coefficients[j-1]*tangent[axis]
+                            if j <= degree:
+                                v = v+coefficients[j]*off[axis]
+                            coefficients[j] = v
+                        degree = degree+1
+                rl = prepared.rl
+                ru = prepared.ru
+                residual = real(0.0)
+                for j in range(degree+1):
+                    if coefficients[j] != real(0.0):
+                        prim = plan.groups[group, 2]+j
+                        term = coefficients[j]*(endpoint(plan, prim, j, hi, ru, c2,prepared.tail_u,prepared.log_u)-endpoint(plan, prim, j, lo, rl, c2,prepared.tail_l,prepared.log_l))
+                        new = value+term
+                        if wp.abs(value) >= wp.abs(term):residual = residual+((value-new)+term)
+                        else:residual = residual+((term-new)+value)
+                        value = new
+                value = value+residual
+        return value
+
+    @wp.func
+    def element(query: vec, h: real, facets: wp.array2d(dtype=vec), first: int, last: int,
+                plan: Plan, work: wp.array2d(dtype=real), row: int):
+        tangents=edges()
+        offsets=edges()
+        lowers=vec()
+        uppers=vec()
+        heights=vec()
+        interior=plan.interior_limit[0]>real(0.0)
+        for face in range(first,last):
+            e=face-first
+            p=(facets[face,0]-query)/h
+            q=(facets[face,1]-query)/h
+            interior=interior and wp.dot(p,p)<=plan.interior_limit[0]*plan.interior_limit[0]
+            tangent=wp.normalize(q-p)
+            lo=wp.dot(tangent,p)
+            off=p-lo*tangent
+            lowers[e]=lo
+            uppers[e]=wp.dot(tangent,q)
+            heights[e]=tangent[1]*p[0]-tangent[0]*p[1]
+            for j in range(3):
+                tangents[e,j]=tangent[j]
+                offsets[e,j]=off[j]
+        begin=int(0)
+        end=plan.interior_start[0]
+        mode=real(0.0)
+        if interior:
+            begin=end
+            end=plan.groups.shape[0]
+            mode=real(1.0)
+        for k in range(work.shape[1]):work[row,k]=real(0.0)
+        work[row,work.shape[1]-1]=mode
+        for e in range(last-first):
+            tangent=vec(tangents[e,0],tangents[e,1],tangents[e,2])
+            off=vec(offsets[e,0],offsets[e,1],offsets[e,2])
+            for radius in range(plan.unique_radii.shape[0]):
+                prepared=prepare_line(plan.unique_radii[radius],lowers[e],uppers[e],off,plan.radius_modes[radius,int(mode)])
+                for g in range(plan.radius_offsets[radius],plan.radius_offsets[radius+1]):
+                    group=plan.radius_groups[g]
+                    if group>=begin and group<end:
+                        integral=line(plan,group,tangent,prepared)
+                        work[row,3*group]=work[row,3*group]+tangent[1]*integral
+                        work[row,3*group+1]=work[row,3*group+1]-tangent[0]*integral
+                        work[row,3*group+2]=work[row,3*group+2]+heights[e]*integral
+
+    @wp.func
+    def output(plan: Plan, work: wp.array2d(dtype=real), row: int, column: int):
+        total = real(0.0)
+        residual = real(0.0)
+        col=column
+        if work[row,work.shape[1]-1]>real(.5):col=column+(plan.offsets.shape[0]-1)//2
+        for k in range(plan.offsets[col], plan.offsets[col+1]):
+            term = plan.factors[k]*work[row, 3*plan.terms[k, 0]+plan.terms[k, 1]]
+            new = total+term
+            if wp.abs(total) >= wp.abs(term):residual = residual+((total-new)+term)
+            else:residual = residual+((term-new)+total)
+            total = new
+        return total+residual
+
+    @wp.kernel
+    def batch(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
+              facets: wp.array2d(dtype=vec), starts: wp.array(dtype=int),
+              pq: wp.array(dtype=int), pe: wp.array(dtype=int), shifts: wp.array(dtype=vec),
+              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real)):
+        row = wp.tid()
+        qi = pq[row]; ei = pe[row]
+        h = supports[qi]
+        x=queries[qi]-shifts[row]
+        if h > real(0.0) and wp.isfinite(h) and wp.isfinite(x[0]) and wp.isfinite(x[1]):
+            inside=bool(True)
+            distance=real(wp.inf)
+            for face in range(starts[ei],starts[ei+1]):
+                a=(facets[face,0]-x)/h
+                b=(facets[face,1]-x)/h
+                edge=b-a
+                inside=inside and edge[0]*(-a[1])-edge[1]*(-a[0])>=real(0.0)
+                t=wp.clamp(-wp.dot(a,edge)/wp.dot(edge,edge),real(0.0),real(1.0))
+                nearest=a+t*edge
+                distance=wp.min(distance,wp.dot(nearest,nearest))
+            if not inside and distance>=real(1.0):
+                for col in range(work.shape[1]):work[row,col]=real(0.0)
+                for col in range(out.shape[1]):out[row,col]=real(0.0)
+            else:
+                element(x, h, facets, starts[ei], starts[ei+1], plan, work, row)
+                for col in range(out.shape[1]):
+                    out[row, col] = output(plan, work, row, col)*power(h, scales[col])
+        else:
+            for col in range(work.shape[1]):work[row,col]=real(wp.nan)
+            for col in range(out.shape[1]):out[row,col]=real(wp.nan)
+
+    return SimpleNamespace(real=real, vec=vec, Plan=Plan, work_dtype=real, coefficient_dtype=real,
+                           field_dtype=real, output_cache=False, local_geometry=False,
+                           element=element, output=output, batch=batch, power=power)

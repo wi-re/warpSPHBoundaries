@@ -1,7 +1,8 @@
 # Documentation index
 
 **Start here: [FluxBridge frontend](fluxbridge-frontend.md)** — canonical data,
-evaluation, material models, native/Warp selection and the warpSPH bridge.
+evaluation and material models for the Warp analytic target. Scene bridging,
+numerical-method selection and native dispatch are removed.
 [Current work](../HANDOFF.md) · [Migration policy](../legacy/README.md) ·
 [Native qualification](../NATIVE_PORT_PLAN.md) · [Validation](validation.md).
 
@@ -14,7 +15,9 @@ Status tags: **[V]** verified numerically · **[D]** derived, not verified · **
 
 | file | content | status |
 |---|---|---|
-| [consumer-interfaces.md](consumer-interfaces.md) | start here: public API inventory, downstream usage, actual defaults and explicit native material example | source audit, 13 November 2026 |
+| [fluxbridge-frontend.md](fluxbridge-frontend.md) | current Warp analytic contract, six target geometries, consumer actions and implementation gaps | active target and breaking cutover |
+| [plan-fluxbridge-analytic.md](plan-fluxbridge-analytic.md) | geometry order, permeable fast-path design, Warp/native primal then VJP/JVP phases and performance gates | current implementation plan; Warp primals only now |
+| [consumer-interfaces.md](consumer-interfaces.md) | historical public API/native-default audit | superseded |
 | [native-primal.md](native-primal.md) | native triangle/tet primal stages, provider subset, units, guards and matched benchmark protocol | qualified subsets; full coverage and performance pending |
 | [native-edge.md](native-edge.md) | opt-in native C++/CUDA edge API, precision contracts, focused gates and next dependencies | [V] CPU/CUDA FP32/64 subset; Scene and no-Warp installation pending |
 | [validation.md](validation.md) | accuracy scope, limitations, external evidence storage and reproduction commands | development progress and generated artifacts are outside the repo |

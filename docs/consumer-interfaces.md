@@ -1,3 +1,5 @@
+> Historical audit, superseded by [the Warp analytic contract](fluxbridge-frontend.md). Native defaults, Scene bridging and numerical-method options described below are removed from the active frontend.
+
 # Consumer entry points
 
 Use [the unified FluxBridge frontend](fluxbridge-frontend.md). It provides shared

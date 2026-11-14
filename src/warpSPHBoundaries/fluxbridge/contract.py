@@ -11,6 +11,7 @@ MAX_DEGREE = 9
 class Request:
     alpha: tuple
     derivative: tuple = ()
+    profile: str = "kernel"
 
     def __post_init__(self):
         object.__setattr__(self, "alpha", tuple(self.alpha))
@@ -22,10 +23,15 @@ class Request:
             raise ValueError("polynomial degree exceeds nine")
         if len(self.derivative) > 2 or any(not isinstance(j, Integral) or j not in range(d) for j in self.derivative):
             raise ValueError("kernel derivatives must have order 0..2 and valid axes")
+        if self.profile not in ("kernel", "cone", "kernel_power5", "support"):
+            raise ValueError("unsupported analytic profile")
+        if self.profile == "cone" and d != 2:
+            raise ValueError("normalized cover cone is a 2D profile")
 
     @property
     def scale(self):
-        return sum(self.alpha)-len(self.derivative)
+        extra = len(self.alpha) if self.profile == "support" else -4*len(self.alpha) if self.profile == "kernel_power5" else 0
+        return sum(self.alpha)-len(self.derivative)+extra
 
 
 def monomials(dimension, degree):

@@ -292,7 +292,7 @@ def test_sparse_outputs_empty_request_and_surface_scaling():
     np.testing.assert_allclose(doubled,values*np.array([3.**(r.scale-1) for r in req]),atol=1e-10,rtol=1e-10)
     assert Evaluator(geo,[]).evaluate(q,1).shape==(1,0)
 
-@pytest.mark.parametrize('precision,tolerance',[('float64',1e-10),('float32',1e-2),('float32_compensated',1e-5)])
+@pytest.mark.parametrize('precision,tolerance',[('float64',1e-10),('float32',1e-2)])
 def test_compact_empty_surface_overwrites_stale_scratch(precision,tolerance):
     geometry=Geometry([[[0,0,.25],[2,0,.25],[0,2,.25]]],3,'surface')
     queries=[[3,3,0],[3,3,3],[3,0,.25]]

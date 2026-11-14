@@ -9,15 +9,7 @@ high-precision quadrature oracles, for the semi-analytic SPH boundary
 handling of Winchenbach, Akhunov, Kolb (2020) extended to Wendland kernels
 and to curved (solid-sphere) boundaries.
 """
-from .kernels import KERNELS, Kernel, kernel
-from .oracle import (
-    physical_planar3d,
-    quad_planar2d,
-    quad_planar2d_cartesian,
-    quad_planar3d,
-    quad_sphere,
-)
-from .symbolic import PLANAR_EXPORT, SPHERE_EXPORT, planar2d, planar3d, sphere
+from importlib import import_module
 
 __all__ = [
     "KERNELS", "Kernel", "kernel",
@@ -26,3 +18,13 @@ __all__ = [
     "quad_planar2d", "quad_planar2d_cartesian", "quad_planar3d",
     "quad_sphere", "physical_planar3d",
 ]
+
+
+def __getattr__(name):
+    if name not in __all__:
+        raise AttributeError(name)
+    module = "kernels" if name in {"KERNELS", "Kernel", "kernel"} else (
+        "oracle" if name.startswith("quad_") or name == "physical_planar3d" else "symbolic")
+    value = getattr(import_module("." + module, __name__), name)
+    globals()[name] = value
+    return value

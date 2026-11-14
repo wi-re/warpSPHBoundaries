@@ -5,7 +5,7 @@ from warpSPHBoundaries.fluxbridge.backends.warp import AffineResistanceMaterial
 
 
 @pytest.mark.parametrize('dimension',[2,3])
-@pytest.mark.parametrize('precision,tol',[('float64',1e-9),('float32_compensated',1e-5)])
+@pytest.mark.parametrize('precision,tol',[('float64',1e-9)])
 def test_affine_common_work_torque_and_rigid_rotation(dimension,precision,tol):
     d=dimension
     vertices=np.vstack([np.zeros(d),2*np.eye(d)])
@@ -55,7 +55,7 @@ def test_supplied_gradient_transpose_conserves_particle_work_and_torque(dimensio
     np.testing.assert_allclose(torque(queries,force)+torque(vertices,result.reaction[0]),0,atol=1e-9)
 
 @pytest.mark.parametrize('dimension',[2,3])
-@pytest.mark.parametrize('precision,tol',[('float64',1e-8),('float32_compensated',1e-5)])
+@pytest.mark.parametrize('precision,tol',[('float64',1e-8)])
 def test_affine_rotation_covariance(dimension,precision,tol):
     d=dimension
     vertices=np.vstack([np.zeros(d),2*np.eye(d)])
@@ -92,7 +92,7 @@ def test_affine_virtual_work_directional_derivative(dimension):
 
 
 @pytest.mark.parametrize('dimension',[2,3])
-@pytest.mark.parametrize('precision,tol',[('float64',1e-8),('float32_compensated',1e-5)])
+@pytest.mark.parametrize('precision,tol',[('float64',1e-8)])
 def test_cubic_affine_material_through_degree_nine(dimension,precision,tol):
     from math import comb
     from warpSPHBoundaries.mesh3d.fem import expansion

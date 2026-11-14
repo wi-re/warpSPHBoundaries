@@ -1,11 +1,12 @@
-"""Exact wall part of the delta+ shifting tensile control (Q2).
+"""Wall part of the delta+ shifting tensile control (Q2), evaluated by quadrature.
 
 The wall part of the shifting tensile term (Sun 2017 Eq. 7, in the retired `DeltaSPH2D.shift`; now warpSPH `modules/analyticBoundary/shifting.py`) is
 
     T_i = int_solid W^4 grad_x W dA'
 
 (the integral of W^4 times the kernel gradient over the solid within the support of particle i).  This module
-gives it in closed form for the Wendland C2 and C4 kernels, from the identity (which holds for both families)
+uses the following exact identity for Wendland C2 and C4, then evaluates the
+resulting boundary integral numerically (the identity holds for both families):
 
     grad_x W^5 = 5 W^4 grad_x W,
 
@@ -61,7 +62,8 @@ def tensile_factor(H, family="w2"):
 
 def tensile_vector_scene(scene, positions, H, family="w2", adjacency=None):
     """T_i = int_solid W^4 grad_x W dA' for `positions` [N,2] (the wall part of the shifting tensile control, Q2), the
-    scene-layer route: the exact edge kernel W^5 (the kernel `{family}p5`) in the Gradient operation,
+    scene-layer route: the W^5 profile (the kernel `{family}p5`) in the Gradient operation,
+    evaluated with the registered Chebyshev-profile Gaussian quadrature,
 
         T = (1/5) c^5 / (pi^4 c5 H^8) * grad_x int_solid W^5 dA'.
 

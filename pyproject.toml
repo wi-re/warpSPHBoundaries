@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "warpSPHBoundaries"
 version = "0.1.5"
-description = "FluxBridge SPH boundary integrals, polynomial fields and resistance materials with native C++/CUDA and Warp backends"
+description = "FluxBridge SPH boundary integrals, polynomial fields and resistance materials with analytic Warp evaluation"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -20,11 +20,13 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-dependencies = ["numpy", "scipy", "mpmath", "torch"]
+dependencies = ["numpy", "mpmath", "warp-lang"]
 
 [project.optional-dependencies]
-warp = ["warp-lang", "warpSPHCore>=0.6.0"]
-native = ["ninja"]
+warp = []
+native = ["torch", "ninja"]
+legacy = ["torch", "scipy", "warpSPHCore>=0.6.0"]
+reference = ["scipy"]
 scripts = ["matplotlib", "markdown-it-py"]
 test = ["pytest"]
 

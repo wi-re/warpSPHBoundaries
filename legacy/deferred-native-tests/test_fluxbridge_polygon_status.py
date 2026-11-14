@@ -2,7 +2,7 @@
 import os
 import pytest
 import torch
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator
+from warpSPHBoundaries.native.polygon import PolygonEvaluator
 
 DEVICE=os.environ.get('BOUNDARIES_TEST_DEVICE','cpu')
 

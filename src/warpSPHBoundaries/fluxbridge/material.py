@@ -27,7 +27,7 @@ class ResistanceMaterial(MaterialData):
     The immutable prepared field has explicit provenance and no fluid solver.
     """
     def prepare(self,queries,supports,**kwargs):
-        options={k:kwargs.pop(k) for k in list(kwargs) if k in ("kernel","precision","device","compact","method","nodes","preparation","search")}
+        options={k:kwargs.pop(k) for k in list(kwargs) if k in ("kernel","precision","device","compact","search")}
         evaluator=FieldEvaluator(self.field,**options)
         return MaterialBatch(self,evaluator.prepare(queries,supports,**kwargs))
 
@@ -35,8 +35,8 @@ class ResistanceMaterial(MaterialData):
         """Copy material fields and reuse static device preparation across queries.
 
         Build a new evaluator after changes to geometry/material or evaluation
-        options. Each prepare() still rebuilds query adjacency, quadrature and
-        convergence checks; no completed integrals are cached across queries.
+        options. Each prepare() rebuilds query adjacency and analytic integral storage;
+        no completed integrals are cached across queries.
         """
         return MaterialEvaluator(self,MaterialBatch,**options)
 
@@ -58,6 +58,9 @@ class MaterialEvaluator:
 
     def prepare(self,queries,supports,**options):
         return self.batch_type(self.material,self.evaluator.prepare(queries,supports,**options))
+
+    def prepare_device(self,local_queries,supports,*,pair_capacity):
+        return self.batch_type(self.material,self.evaluator.prepare_device(local_queries,supports,pair_capacity=pair_capacity))
 
     def apply_streamed(self,queries,supports,fluid_velocity,masses,velocity_gradient=None,**options):
         from .streaming import apply_material_streamed
@@ -119,7 +122,7 @@ class MaterialBatch:
         Compiled coefficients/BVH, comparison temporaries and allocator scratch
         are separate. The affine subclass's extra action arrays are included.
         """
-        names=('force','reaction','power','gradient_load','rhs','relative','o','ao')
+        names=('force','reaction','power','gradient_load','rhs','o','ao')
         return self.batch.bytes+sum(getattr(self,name).capacity for name in names if hasattr(self,name))
 
     def apply_device(self,velocity,masses):
@@ -135,6 +138,14 @@ class MaterialBatch:
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[self.batch.pairs,self.batch.pq,self.batch.reverse,self.batch.reverse_offsets,
                 velocity,masses,int(o[2]),int(o[3]),self.reaction],device=ev.device)
         return self.force,self.reaction,self.power
+
+    def update_device(self,local_queries,supports):
+        """Update the field batch's qualified fixed candidate set in place."""
+        self.batch.update_device(local_queries,supports)
+        return self
+
+    def check(self):
+        return self.batch.check()
 
     def apply(self,fluid_velocity,masses):
         d=self.material.geometry.dimension

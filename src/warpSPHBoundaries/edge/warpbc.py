@@ -806,7 +806,10 @@ def edge_channels(pair_q, pair_e, positions, supports, vertices, edges, kernel, 
     """edge-local channels c[P,9] (dimensionless, units of h) of every (query, edge) pair; edges [E,2] counter-clockwise around the solid (solid on the left).
     The total of a closed body is  sum_edges c + indicator * indicator_vector(kernel).  `stable` selects the route: a tuple (nodes, panels)
     -> the Chebyshev-quadrature plan at that resolution; False -> the monomial plan; None -> a passed ChebPlan / a STABLE_KERNELS entry, else the
-    monomial plan (the default, unchanged).  `channels` (iterable of 0..8, default all): evaluate only the terms of these channels (the others stay 0; the kept ones are bit-identical)."""
+    monomial plan in FP64. FP32 defaults to Chebyshev-profile Gaussian quadrature
+    with (8, 6); registered W^5 kernels use (16, 8) in either precision. Native
+    dispatch preserves these defaults. `channels` (iterable of 0..8, default all):
+    evaluate only the terms of these channels (the others stay 0; the kept ones are bit-identical)."""
     import torch
     from ..native.backend import is_native
     if is_native():

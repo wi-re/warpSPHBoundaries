@@ -103,7 +103,10 @@ def _spec_arrays(outputs, B, N, dev, groups):
 
 class WallAggregate:
     """marker base of the wall aggregates a scheme consumes (the contract is documented in `provider.py`): `.out` (lam, G, Cov, cover, lap, tens per body), `evaluate(outputs, a1)`, `cone_area(axes, half_angle)`.
-    `FusedWall` is the analytic one (exact edge integrals), `particles.ParticleAggregate` the wall-particle quadrature."""
+    `FusedWall` uses boundary profiles: analytic edge integrals or selected/default
+    Gaussian quadrature, plus conditioned triangle area quadrature where eligible.
+    `particles.ParticleAggregate` uses wall-particle quadrature. The aggregate type
+    alone does not identify an analytic integration or uniform-precision path."""
 
 
 class FusedWall(WallAggregate):

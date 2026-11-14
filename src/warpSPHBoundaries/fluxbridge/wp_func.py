@@ -11,19 +11,9 @@ wp.set_module_options({"enable_backward": False, "fuse_fp": False})
 
 
 @lru_cache(None)
-def functions(precision="float64",*,method="analytic",nodes=16):
-    if method=="tet_quadrature":
-        from .tet_quadrature import functions as tet_functions
-        return tet_functions(precision,nodes)
-    if method=="conditioned_boundary":
-        from .conditioned2d import functions as conditioned_functions
-        return conditioned_functions(precision,nodes)
-    if method!="analytic":raise ValueError("unknown integration method")
-    if precision=="float32_compensated":
-        from .paired import functions as paired_functions
-        return paired_functions()
+def functions(precision="float64"):
     if precision not in ("float32","float64"):
-        raise ValueError("precision must be float32, float64 or float32_compensated")
+        raise ValueError("precision must be ordinary float32 or float64")
     real=wp.float64 if precision=="float64" else wp.float32
     vec=wp.types.vector(length=3,dtype=real)
     poly=wp.types.vector(length=12,dtype=real)
@@ -368,4 +358,4 @@ def functions(precision="float64",*,method="analytic",nodes=16):
         for col in range(out.shape[1]):
             out[row,col]=output(plan,work,row,col)*power(h,scales[col])
 
-    return SimpleNamespace(real=real,vec=vec,Plan=Plan,work_dtype=real,coefficient_dtype=real,field_dtype=real,output_cache=False,local_geometry=False,element=element,output=output,batch=batch,power=power)
+    return SimpleNamespace(real=real,vec=vec,Plan=Plan,work_dtype=real,coefficient_dtype=real,field_dtype=real,output_cache=False,local_geometry=False,element=element,output=output,batch=batch,power=power,asinh=asinh)

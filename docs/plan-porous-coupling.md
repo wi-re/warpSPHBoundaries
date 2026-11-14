@@ -1,3 +1,10 @@
+> Current implementation direction is [Warp analytic FluxBridge](fluxbridge-frontend.md): six target geometries, ordinary FP32/FP64 and no runtime quadrature or paired-mode selectors. Native porting is deferred; older method/backend checkpoints below do not override that contract.
+
+The [ordered analytic implementation plan](plan-fluxbridge-analytic.md) controls
+library delivery: triangles -> polygons -> discs -> tetrahedra -> triangle
+meshes -> cylinders, with a complete Warp primal sweep before native primal,
+VJP and JVP sweeps. The physical coupling/solver scope below remains separate.
+
 # Flux boundaries and porous material coupling
 
 Current integration priorities are owned by [the roadmap](../PLAN.md) and

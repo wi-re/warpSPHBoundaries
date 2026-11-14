@@ -1,9 +1,19 @@
+> Historical implementation/qualification inventory. The active contract is
+> [Warp analytic FluxBridge](fluxbridge-frontend.md). Quadrature, paired,
+> native-dispatch and Scene-bridge examples below are superseded and may no
+> longer execute. Do not restore their selectors or imports for compatibility.
+
 # FluxBridge native operator baseline
 
 > Numerical/backend contract reference. Start new consumers at
 > [the unified FluxBridge frontend](fluxbridge-frontend.md). Historical Warp
 > implementation examples below require explicit `backend="warp"` or
 > `fluxbridge.backends.warp` when reproducing Warp-specific array/function usage.
+
+For downstream ports, read the [integration/defaults and precision inventory](fluxbridge-frontend.md#integration-methods-and-porting).
+Circle/cylinder, weighted-disk/sphere-shell and retained Scene paths can use
+quadrature behind the same frontend contract. Analytic integration and uniform
+precision are family-specific qualifications, not properties of the package name.
 
 Implemented in `src/warpSPHBoundaries/fluxbridge`. This is an independent
 library checkpoint, **not completion of all Stages 0–4**. See
@@ -117,7 +127,9 @@ S_alpha[n] = z normal_i S_beta[n]
 
 This is independently compared with the reference's local-plane polynomial
 expansion. Line integrals and scalar terminal face integrals use elementary
-antiderivatives. No native analytic route contains a quadrature rule.
+antiderivatives. This general `Evaluator(method="analytic")` implementation
+contains no quadrature rule. This statement does not cover Scene-backed
+evaluation or the separate circle/cylinder and weighted quadrature families.
 
 Compact open-triangle evaluation initializes face scratch before rejecting a
 support-disjoint or tangent triangle. Poisoned-scratch tests ensure empty area

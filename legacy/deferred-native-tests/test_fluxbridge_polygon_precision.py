@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator
+from warpSPHBoundaries.native.polygon import PolygonEvaluator
 
 DEVICE = os.environ.get('BOUNDARIES_TEST_DEVICE', 'cpu')
 POINTS = np.array([[-.5, -.4], [.5, -.4], [.5, .4], [-.5, .4]])
@@ -131,7 +131,7 @@ class Reject(importlib.abc.MetaPathFinder):
   if name.split('.')[0] in ('warp','warpSPHCore'):raise AssertionError(name)
 sys.meta_path.insert(0,Reject())
 import torch
-from warpSPHBoundaries.fluxbridge import PolygonEvaluator
+from warpSPHBoundaries.native.polygon import PolygonEvaluator
 for precision in ('float32','float64'):
  e=PolygonEvaluator.box([0.,0.],[1.,1.],precision=precision)
  s=e.simulation(1,4).update(torch.tensor([[.1,.2]],dtype=e.dtype),torch.ones(1,dtype=e.dtype));s.check()
