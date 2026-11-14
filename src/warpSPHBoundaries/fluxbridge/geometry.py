@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from itertools import product
 import numpy as np
+import warp as wp
 
 
 def fingerprint(*arrays):
@@ -19,10 +20,16 @@ def fingerprint(*arrays):
 
 class Geometry:
     def __init__(self, elements, dimension, measure="volume"):
+        if isinstance(elements,wp.array):
+            from ._device_geometry import initialize
+            initialize(self,elements,dimension,measure)
+            return
+        self.device_resident=False
         self.dimension=dimension
         self.measure=measure
         self.elements=tuple(np.array(v,dtype=np.float64,copy=True) for v in elements)
         facets=[]; starts=[0]; bounds=[]
+        triangle_pivots=[]
         if dimension not in (2,3) or measure not in ("volume","surface"):
             raise ValueError("invalid geometry dimension/measure")
         for vertices in self.elements:
@@ -36,6 +43,10 @@ class Geometry:
                 if area==0:
                     raise ValueError("degenerate polygon")
                 oriented=vertices if area>0 else vertices[::-1]
+                if len(vertices)==3:
+                    # Original vertex zero's index in the oriented edge cycle.
+                    # Conditioning uses its original basis, independent of winding.
+                    triangle_pivots.append(0 if area>0 else 2)
                 pairs=zip(oriented,np.roll(oriented,-1,axis=0))
                 for p,q in pairs:
                     if np.array_equal(p,q):
@@ -60,6 +71,15 @@ class Geometry:
             starts.append(len(facets))
             bounds.append([vertices.min(axis=0),vertices.max(axis=0)])
         self._finish(facets,starts,bounds)
+        self.triangle_pivots=tuple(triangle_pivots)
+
+    def check(self):
+        """Explicit synchronizing device-geometry diagnostic."""
+        if not self.device_resident:
+            raise ValueError('check() is for device geometry')
+        if int(self.status.numpy()[0]):
+            raise ValueError('nonfinite, degenerate or ill-conditioned device geometry')
+        return self
 
     def _finish(self,facets,starts,bounds):
         self.facets=np.array(facets,dtype=np.float64).reshape(-1,3,3)

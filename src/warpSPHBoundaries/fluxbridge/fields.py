@@ -12,7 +12,7 @@ in source-origin; device consumers translate them relative to each query.
 from fractions import Fraction
 from functools import lru_cache
 from itertools import product
-from math import comb, factorial
+from math import comb, factorial, prod
 import numpy as np
 import warp as wp
 from ..mesh3d.fem import expansion, _lattice
@@ -22,6 +22,7 @@ from .evaluate import Evaluator,Batch
 from .geometry import queries_and_supports,adjacency
 from .wp_func import functions
 from .field_plan import PolynomialField
+from .device_buffers import require_array, dense_reverse, dense_offsets
 
 wp.set_module_options({"enable_backward":False,"fuse_fp":False})
 
@@ -33,13 +34,12 @@ def field_functions(precision):
     real,vec=api.real,api.vec
     power=api.power
 
-    @wp.kernel
-    def weights(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
+    @wp.func
+    def weight_row(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
                 pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),
                 origins: wp.array(dtype=vec),moments: wp.array2d(dtype=real),
                 terms: wp.array2d(dtype=int),factors: wp.array(dtype=real),
-                offsets: wp.array(dtype=int),relative: wp.array(dtype=vec),out: wp.array2d(dtype=real)):
-        row,a=wp.tid()
+                offsets: wp.array(dtype=int),relative: wp.array(dtype=vec),out: wp.array2d(dtype=real),row: int,a: int):
         qi=pq[row]
         delta=queries[qi]-shifts[row]-origins[pe[row]]
         if a==0:relative[row]=delta
@@ -55,10 +55,9 @@ def field_functions(precision):
             total=new
         out[row,a]=total+residual
 
-    @wp.kernel
-    def contract(weights: wp.array2d(dtype=real),pe: wp.array(dtype=int),
-                 coefficients: wp.array3d(dtype=real),out: wp.array2d(dtype=real)):
-        row,col=wp.tid()
+    @wp.func
+    def contract_row(weights: wp.array2d(dtype=real),pe: wp.array(dtype=int),
+                 coefficients: wp.array3d(dtype=real),out: wp.array2d(dtype=real),row: int,col: int):
         total=real(0.0)
         residual=real(0.0)
         for a in range(weights.shape[1]):
@@ -69,11 +68,10 @@ def field_functions(precision):
             total=new
         out[row,col]=total+residual
 
-    @wp.kernel
-    def transpose(weights: wp.array2d(dtype=real),pq: wp.array(dtype=int),
+    @wp.func
+    def transpose_row(weights: wp.array2d(dtype=real),pq: wp.array(dtype=int),
                   reverse: wp.array(dtype=int),offsets: wp.array(dtype=int),
-                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real)):
-        ei,a,c=wp.tid()
+                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real),ei: int,a: int,c: int):
         total=real(0.0)
         residual=real(0.0)
         for k in range(offsets[ei],offsets[ei+1]):
@@ -85,12 +83,71 @@ def field_functions(precision):
             else:residual=residual+((value-new)+total)
             total=new
         out[ei,a,c]=total+residual
-    return weights,contract,transpose
+    @wp.kernel
+    def weights(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
+                pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),
+                origins: wp.array(dtype=vec),moments: wp.array2d(dtype=real),
+                terms: wp.array2d(dtype=int),factors: wp.array(dtype=real),
+                offsets: wp.array(dtype=int),relative: wp.array(dtype=vec),out: wp.array2d(dtype=real)):
+        row,a=wp.tid()
+        weight_row(queries,supports,pq,pe,shifts,origins,moments,terms,factors,offsets,relative,out,row,a)
+
+    @wp.kernel
+    def contract(weights: wp.array2d(dtype=real),pe: wp.array(dtype=int),
+                 coefficients: wp.array3d(dtype=real),out: wp.array2d(dtype=real)):
+        row,col=wp.tid()
+        contract_row(weights,pe,coefficients,out,row,col)
+
+    @wp.kernel
+    def transpose(weights: wp.array2d(dtype=real),pq: wp.array(dtype=int),
+                  reverse: wp.array(dtype=int),offsets: wp.array(dtype=int),
+                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real)):
+        ei,a,c=wp.tid()
+        transpose_row(weights,pq,reverse,offsets,loads,volumes,out,ei,a,c)
+
+    @wp.kernel
+    def weights_resident(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
+                pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),
+                origins: wp.array(dtype=vec),moments: wp.array2d(dtype=real),
+                terms: wp.array2d(dtype=int),factors: wp.array(dtype=real),
+                offsets: wp.array(dtype=int),relative: wp.array(dtype=vec),out: wp.array2d(dtype=real),status: wp.array(dtype=int),live: wp.array(dtype=wp.int64)):
+        row,a=wp.tid()
+        if status[0]==0 and wp.int64(row)<live[0]:weight_row(queries,supports,pq,pe,shifts,origins,moments,terms,factors,offsets,relative,out,row,a)
+        else:
+            value=real(0.0)
+            if status[0]!=0:value=real(wp.nan)
+            out[row,a]=value
+            if a==0:relative[row]=vec(real(0.0))
+
+    @wp.kernel
+    def contract_resident(weights: wp.array2d(dtype=real),pe: wp.array(dtype=int),
+                 coefficients: wp.array3d(dtype=real),out: wp.array2d(dtype=real),status: wp.array(dtype=int),live: wp.array(dtype=wp.int64)):
+        row,col=wp.tid()
+        if status[0]==0 and wp.int64(row)<live[0]:contract_row(weights,pe,coefficients,out,row,col)
+        else:
+            value=real(0.0)
+            if status[0]!=0:value=real(wp.nan)
+            out[row,col]=value
+
+    @wp.kernel
+    def transpose_resident(weights: wp.array2d(dtype=real),pq: wp.array(dtype=int),
+                  reverse: wp.array(dtype=int),offsets: wp.array(dtype=int),
+                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real),status: wp.array(dtype=int)):
+        ei,a,c=wp.tid()
+        if status[0]==0:transpose_row(weights,pq,reverse,offsets,loads,volumes,out,ei,a,c)
+        else:
+            value=real(0.0)
+            if status[0]!=0:value=real(wp.nan)
+            out[ei,a,c]=value
+
+    return weights,contract,transpose,weights_resident,contract_resident,transpose_resident
 
 
 class FieldEvaluator:
     def __init__(self,field,*,derivative=(),kernel="w2",precision="float64",device="cpu",compact=True,search="host"):
         self.field=field
+        if getattr(field,'device_resident',False) and (field.geometry.precision!=precision or field.geometry.device!=wp.get_device(device)):
+            raise ValueError('field evaluator dtype/device must match device geometry/coefficients')
         self.alphas=monomials(field.geometry.dimension,field.degree)
         self.evaluator=Evaluator(field.geometry,[Request(a,derivative) for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search)
         ev=self.evaluator
@@ -99,27 +156,36 @@ class FieldEvaluator:
         for i,a in enumerate(self.alphas):
             for beta in product(*(range(t+1) for t in a)):
                 terms.append([i,ids[beta]]+[x-y for x,y in zip(a,beta)]+[0]*(3-len(a)))
-                factors.append(np.prod([comb(x,y) for x,y in zip(a,beta)]))
-        self.terms=wp.array(np.array(terms,dtype=np.int32),dtype=int,device=ev.device)
+                factors.append(prod(comb(x,y) for x,y in zip(a,beta)))
+        self.terms=wp.array(terms,dtype=int,device=ev.device).reshape((len(terms),5))
         self.factors=wp.array(factors,dtype=ev.api.real,device=ev.device)
-        origins=np.pad(field.origins,((0,0),(0,3-field.geometry.dimension)))-ev.coordinate_origin
-        if ev.api.local_geometry:
-            origins=np.zeros_like(origins)
-        self.origins=wp.array(origins,dtype=ev.api.vec,device=ev.device)
-        self.components=int(np.prod(field.shape))
-        coeff=np.zeros((len(field.coefficients),len(self.alphas),self.components))
-        for e,p in enumerate(field.coefficients):
-            for a,c in p.items():
-                coeff[e,ids[a]]=np.ravel(c)
-        if ev.api.field_dtype==wp.float32:
-            with np.errstate(over="ignore",under="ignore"):
-                coeff=coeff.astype(np.float32)
-            if not np.isfinite(coeff).all():
-                raise ValueError("field coefficients exceed finite fp32 storage range")
-        self.coefficients=wp.array(coeff,dtype=ev.api.field_dtype,device=ev.device)
-        counts=np.bincount(np.array(terms)[:,0],minlength=len(self.alphas))
-        self.term_offsets=wp.array(np.r_[0,np.cumsum(counts)].astype(np.int32),dtype=int,device=ev.device)
-        self.weight_kernel,self.contract_kernel,self.transpose_kernel=field_functions(precision)
+        self.components=prod(field.shape)
+        if getattr(field,'device_resident',False):
+            self.origins=field.origins
+            self.coefficients=wp.clone(field.coefficients)
+            self.coefficient_status=wp.clone(field.status)
+            ev.status_source=self.coefficient_status
+        else:
+            origins=np.pad(field.origins,((0,0),(0,3-field.geometry.dimension)))-ev.coordinate_origin
+            if ev.api.local_geometry:
+                origins=np.zeros_like(origins)
+            self.origins=wp.array(origins,dtype=ev.api.vec,device=ev.device)
+            self.components=prod(field.shape)
+            coeff=np.zeros((len(field.coefficients),len(self.alphas),self.components))
+            for e,p in enumerate(field.coefficients):
+                for a,c in p.items():
+                    coeff[e,ids[a]]=np.ravel(c)
+            if ev.api.field_dtype==wp.float32:
+                with np.errstate(over="ignore",under="ignore"):
+                    coeff=coeff.astype(np.float32)
+                if not np.isfinite(coeff).all():
+                    raise ValueError("field coefficients exceed finite fp32 storage range")
+            self.coefficients=wp.array(coeff,dtype=ev.api.field_dtype,device=ev.device)
+        offsets=[0]
+        for alpha in self.alphas:offsets.append(offsets[-1]+prod(a+1 for a in alpha))
+        self.term_offsets=wp.array(offsets,dtype=int,device=ev.device)
+        (self.weight_kernel,self.contract_kernel,self.transpose_kernel,
+         self.resident_weight_kernel,self.resident_contract_kernel,self.resident_transpose_kernel)=field_functions(precision)
         self.static_bytes=ev.static_bytes+sum(a.capacity for a in (self.terms,self.factors,self.origins,self.coefficients,self.term_offsets))
 
     def update_coefficients_device(self,coefficients):
@@ -130,12 +196,16 @@ class FieldEvaluator:
         physical coefficients; material models require their own recompilation.
         """
         ev=self.evaluator
-        if not isinstance(coefficients,wp.array) or coefficients.shape!=self.coefficients.shape or coefficients.dtype!=ev.api.real or coefficients.device!=ev.device:
-            raise ValueError("coefficient array must match compiled shape, precision and device")
+        require_array(coefficients,self.coefficients.shape,ev.api.real,ev.device,"coefficients")
         wp.copy(self.coefficients,coefficients)
+        if hasattr(self,'coefficient_status'):
+            from ._device_geometry import coefficient_guard
+            wp.copy(self.coefficient_status,ev.geometry_status)
+            if coefficients.size:wp.launch(coefficient_guard(ev.precision),coefficients.shape,inputs=[coefficients,self.coefficient_status],device=ev.device)
 
     def prepare(self,queries,supports,*,neighbors=None,exhaustive=False,periods=None):
         ev=self.evaluator
+        if ev.device_geometry:raise ValueError('device Geometry requires prepare_device')
         q,h=queries_and_supports(ev.geometry,queries,supports)
         ev._check_storage(q,h)
         if neighbors is None:
@@ -172,33 +242,42 @@ class FieldBatch(Batch):
         self.moments=wp.empty((self.count,len(owner.alphas)),dtype=self.evaluator.api.real,device=self.evaluator.device)
         self.field_weights=wp.empty_like(self.moments)
         self.field_relative=wp.empty(self.count,dtype=self.evaluator.api.vec,device=self.evaluator.device)
-        order=np.argsort(neighbors.element,kind="stable").astype(np.int32)
-        counts=np.bincount(neighbors.element,minlength=len(owner.field.geometry.elements))
-        self.reverse=wp.array(order,dtype=int,device=self.evaluator.device)
-        self.reverse_offsets=wp.array(np.r_[0,np.cumsum(counts)].astype(np.int32),dtype=int,device=self.evaluator.device)
+        if self.sparse:
+            self.reverse=neighbors.reverse;self.reverse_offsets=neighbors.reverse_offsets
+        elif self.device_prepared:
+            ne=len(owner.field.geometry.elements)
+            self.reverse=wp.empty(self.count,dtype=int,device=self.evaluator.device)
+            self.reverse_offsets=wp.empty(ne+1,dtype=int,device=self.evaluator.device)
+            if self.count:
+                wp.launch(dense_reverse,self.count,inputs=[self.query_count,ne,self.reverse],device=self.evaluator.device)
+            wp.launch(dense_offsets,ne+1,inputs=[self.query_count,self.reverse_offsets],device=self.evaluator.device)
+        else:
+            order=np.argsort(neighbors.element,kind="stable").astype(np.int32)
+            counts=np.bincount(neighbors.element,minlength=len(owner.field.geometry.elements))
+            self.reverse=wp.array(order,dtype=int,device=self.evaluator.device)
+            self.reverse_offsets=wp.array(np.r_[0,np.cumsum(counts)].astype(np.int32),dtype=int,device=self.evaluator.device)
 
     @property
     def bytes(self):
-        return super().bytes+self.reverse.capacity+self.reverse_offsets.capacity+self.moments.capacity+self.field_weights.capacity+self.field_relative.capacity
+        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments.capacity+self.field_weights.capacity+self.field_relative.capacity
 
     def integrate(self):
-        ev=self.evaluator
-        if self.count:
-            wp.launch(ev.api.batch,self.count,inputs=[self.evaluation_queries,self.h,ev.facets,ev.starts,self.pq,self.pe,self.shifts,
-                self.integration_plan,ev.scales,self.work,self.moments],device=ev.device)
+        self.integrate_into(self.moments)
 
     def translate(self):
         ev=self.evaluator; o=self.owner
         if self.count:
-            wp.launch(o.weight_kernel,self.field_weights.shape,inputs=[self.q,self.h,self.pq,self.pe,self.shifts,
-                o.origins,self.moments,o.terms,o.factors,o.term_offsets,self.field_relative,self.field_weights],device=ev.device)
+            args=[self.q,self.h,self.pq,self.pe,self.shifts,o.origins,self.moments,o.terms,o.factors,o.term_offsets,self.field_relative,self.field_weights]
+            if self.sparse:wp.launch(o.resident_weight_kernel,self.field_weights.shape,inputs=args+[self.status,self.neighbors.live_count],device=ev.device)
+            else:wp.launch(o.weight_kernel,self.field_weights.shape,inputs=args,device=ev.device)
 
     def contract(self):
         ev=self.evaluator; o=self.owner
         if self.count:
-            wp.launch(o.contract_kernel,self.pairs.shape,inputs=[self.field_weights,self.pe,o.coefficients,self.pairs],device=ev.device)
-        if len(self.queries):
-            wp.launch(self.reduce,self.values.shape,inputs=[self.offsets,self.pairs,self.values],device=ev.device)
+            args=[self.field_weights,self.pe,o.coefficients,self.pairs]
+            if self.sparse:wp.launch(o.resident_contract_kernel,self.pairs.shape,inputs=args+[self.status,self.neighbors.live_count],device=ev.device)
+            else:wp.launch(o.contract_kernel,self.pairs.shape,inputs=args,device=ev.device)
+        self.reduce_into()
 
     def launch(self):
         self.integrate()
@@ -214,13 +293,15 @@ class FieldBatch(Batch):
         This is physical assembly, not a VJP of geometry or integration.
         """
         ev=self.evaluator
-        for array,shape in ((loads,(len(self.queries),self.owner.components)),
-                            (volumes,(len(self.queries),)),(out,self.owner.coefficients.shape)):
-            if not isinstance(array,wp.array) or array.shape!=shape or array.dtype!=ev.api.real or array.device!=ev.device:
-                raise ValueError("transpose arrays must match batch shape, precision and device")
+        for name,array,shape in (("loads",loads,(self.query_count,self.owner.components)),
+                                 ("volumes",volumes,(self.query_count,)),("coefficient loads",out,self.owner.coefficients.shape)):
+            require_array(array,shape,ev.api.real,ev.device,name)
         if not self.launched:raise RuntimeError("launch the field batch before its physical transpose")
-        if np.prod(out.shape):
-            wp.launch(self.owner.transpose_kernel,out.shape,inputs=[self.field_weights,self.pq,self.reverse,self.reverse_offsets,loads,volumes,out],device=ev.device)
+        self.refresh_status()
+        if all(out.shape):
+            args=[self.field_weights,self.pq,self.reverse,self.reverse_offsets,loads,volumes,out]
+            if self.sparse:wp.launch(self.owner.resident_transpose_kernel,out.shape,inputs=args+[self.status],device=ev.device)
+            else:wp.launch(self.owner.transpose_kernel,out.shape,inputs=args,device=ev.device)
         return out
 
     def transpose(self,loads,volumes):

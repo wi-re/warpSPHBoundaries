@@ -7,9 +7,8 @@ analytical logarithm remainder avoid expanded-profile cancellation. No nodes,
 profile fitting, numerical integration or extra precision enter this plan.
 """
 from fractions import Fraction as F
-from math import comb
+from math import comb, pi
 from functools import lru_cache
-import numpy as np
 from .plan import AnalyticPlan
 from ..edge.kernels import KERNELS as BLOCKS
 
@@ -18,8 +17,6 @@ from ..edge.kernels import KERNELS as BLOCKS
 def compile_plan(requests, kernel, compact):
     plan = TrianglePlan(requests, kernel, compact)
     arrays = plan.arrays()
-    for value in arrays.values():
-        value.flags.writeable = False
     return plan, arrays
 
 
@@ -130,7 +127,7 @@ class TrianglePlan:
                         ids[key] = len(self.groups)
                         self.groups.append(key)
                     scale=R**(sum(alpha)+1) if R > 0 else F(1)
-                    terms.append((ids[key], axis, float(factor*scale)*norm/np.pi))
+                    terms.append((ids[key], axis, float(factor*scale)*norm/pi))
             self.outputs.append(terms)
         self.width = len(self.groups)
         self.interior_start=len(self.groups)
@@ -145,7 +142,7 @@ class TrianglePlan:
                 key=(request.alpha,F(-1),normalized)
                 if key not in ids:
                     ids[key]=len(self.groups);self.groups.append(key)
-                self.outputs.append([(ids[key],2,float(factor)/np.pi)])
+                self.outputs.append([(ids[key],2,float(factor)/pi)])
         self.width=len(self.groups)
 
     def arrays(self):
@@ -203,12 +200,8 @@ class TrianglePlan:
             radius_modes.append([max((2 if group_logs[i] else 1 for i in indices
                                       if (i>=self.interior_start)==bool(phase) and group_meta[i][3]==0),default=0)
                                  for phase in range(2)])
-        return dict(meta=np.array(meta, np.int32).reshape(-1, 3), data=np.array(data),
-                    groups=np.array(group_meta, np.int32).reshape(-1, 4), radii=np.array(radii),
-                    unique_radii=np.array(unique_radii),radius_groups=np.array(radius_groups,np.int32),
-                    radius_offsets=np.array(radius_offsets,np.int32),
-                    radius_modes=np.array(radius_modes,np.int32).reshape(-1,2),
-                    interior_start=np.array([self.interior_start],np.int32),interior_limit=np.array([self.interior_limit]),
-                    primitives=np.array(prims, np.int32).reshape(-1, 4),
-                    terms=np.array(terms, np.int32).reshape(-1, 2), factors=np.array(factors),
-                    offsets=np.array(offsets, np.int32))
+        return dict(meta=tuple(meta), data=tuple(data), groups=tuple(group_meta), radii=tuple(radii),
+                    unique_radii=tuple(unique_radii), radius_groups=tuple(radius_groups),
+                    radius_offsets=tuple(radius_offsets), radius_modes=tuple(tuple(r) for r in radius_modes),
+                    interior_start=(self.interior_start,), interior_limit=(self.interior_limit,),
+                    primitives=tuple(prims), terms=tuple(terms), factors=tuple(factors), offsets=tuple(offsets))

@@ -17,6 +17,7 @@ import warp as wp
 from .fields import PolynomialField,FieldEvaluator
 from .wp_func import functions
 from .material_plan import MaterialData,DragResult,_pack,check_psd
+from .device_buffers import require_array
 
 
 class ResistanceMaterial(MaterialData):
@@ -44,17 +45,28 @@ class ResistanceMaterial(MaterialData):
 class MaterialEvaluator:
     """Explicit compiled material snapshot, independent of any fluid solver."""
     def __init__(self,material,batch_type,**options):
-        self.material=copy(material)
-        for name in ('field','test','resistance','skeleton'):
-            field=getattr(material,name)
-            setattr(self.material,name,PolynomialField(field.geometry,field.coefficients))
-        for name in ('offsets','controls','affine_offsets'):
-            if hasattr(material,name):
-                array=np.array(getattr(material,name),copy=True);array.flags.writeable=False
-                setattr(self.material,name,array)
+        if getattr(material.geometry,'device_resident',False):
+            self.material=type(material)(material.geometry,material.resistance_controls,material.controls,
+                resistance_degree=material.provenance['resistance_degree'],velocity_degree=material.provenance['velocity_degree'])
+        else:
+            self.material=copy(material)
+            for name in ('field','test','resistance','skeleton'):
+                field=getattr(material,name)
+                setattr(self.material,name,PolynomialField(field.geometry,field.coefficients))
+            for name in ('offsets','controls','affine_offsets'):
+                if hasattr(material,name):
+                    array=np.array(getattr(material,name),copy=True);array.flags.writeable=False
+                    setattr(self.material,name,array)
         self.material.provenance=dict(material.provenance)
         self.evaluator=FieldEvaluator(self.material.field,**options)
         self.batch_type=batch_type
+
+    def update_device(self,resistance_controls,skeleton_controls):
+        """Update this compiled snapshot and its retained contraction buffers."""
+        self.material.update_device(resistance_controls,skeleton_controls)
+        wp.copy(self.evaluator.coefficients,self.material.field.coefficients)
+        wp.copy(self.evaluator.coefficient_status,self.material.field.status)
+        return self
 
     def prepare(self,queries,supports,**options):
         return self.batch_type(self.material,self.evaluator.prepare(queries,supports,**options))
@@ -73,9 +85,13 @@ def material_functions(precision):
 
     @wp.kernel
     def fluid(values: wp.array2d(dtype=real),velocity: wp.array2d(dtype=real),masses: wp.array(dtype=real),
-              b_offset: int,energy_offset: int,forces: wp.array2d(dtype=real),power: wp.array(dtype=real)):
+              b_offset: int,energy_offset: int,forces: wp.array2d(dtype=real),power: wp.array(dtype=real),status:wp.array(dtype=int)):
         i=wp.tid()
         d=forces.shape[1]
+        if status[0]!=0:
+            power[i]=real(wp.nan)
+            for j in range(d):forces[i,j]=real(wp.nan)
+            return
         energy=values[i,energy_offset]
         for j in range(d):
             force=real(0.0)
@@ -88,8 +104,11 @@ def material_functions(precision):
     @wp.kernel
     def reaction(pairs: wp.array2d(dtype=real),pq: wp.array(dtype=int),reverse: wp.array(dtype=int),offsets: wp.array(dtype=int),
                  velocity: wp.array2d(dtype=real),masses: wp.array(dtype=real),C_offset: int,c_offset: int,
-                 loads: wp.array3d(dtype=real)):
+                 loads: wp.array3d(dtype=real),status:wp.array(dtype=int)):
         ei,a,j=wp.tid()
+        if status[0]!=0:
+            loads[ei,a,j]=real(wp.nan)
+            return
         d=loads.shape[2]
         total=real(0.0)
         for index in range(offsets[ei],offsets[ei+1]):
@@ -110,9 +129,9 @@ class MaterialBatch:
         ev=batch.evaluator
         real=ev.api.real
         d=material.geometry.dimension
-        self.force=wp.empty((len(batch.queries),d),dtype=real,device=ev.device)
+        self.force=wp.empty((batch.query_count,d),dtype=real,device=ev.device)
         self.reaction=wp.empty((len(material.geometry.elements),material.test.shape[0],d),dtype=real,device=ev.device)
-        self.power=wp.empty(len(batch.queries),dtype=real,device=ev.device)
+        self.power=wp.empty(batch.query_count,dtype=real,device=ev.device)
         self.fluid_kernel,self.reaction_kernel=material_functions(ev.precision)
 
     @property
@@ -128,15 +147,15 @@ class MaterialBatch:
     def apply_device(self,velocity,masses):
         """Allocation-free composed consumer; particle arrays are caller owned."""
         ev=self.batch.evaluator
-        if velocity.shape!=self.force.shape or masses.shape!=(len(self.batch.queries),):
-            raise ValueError("particle array shape mismatch")
+        require_array(velocity,self.force.shape,ev.api.real,ev.device,"velocity")
+        require_array(masses,(self.batch.query_count,),ev.api.real,ev.device,"masses")
         self.batch.launch()
         o=self.material.offsets
-        if len(self.batch.queries):
-            wp.launch(self.fluid_kernel,len(self.batch.queries),inputs=[self.batch.values,velocity,masses,int(o[1]),int(o[4]),self.force,self.power],device=ev.device)
-        if np.prod(self.reaction.shape):
+        if self.batch.query_count:
+            wp.launch(self.fluid_kernel,self.batch.query_count,inputs=[self.batch.values,velocity,masses,int(o[1]),int(o[4]),self.force,self.power,self.batch.status],device=ev.device)
+        if all(self.reaction.shape):
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[self.batch.pairs,self.batch.pq,self.batch.reverse,self.batch.reverse_offsets,
-                velocity,masses,int(o[2]),int(o[3]),self.reaction],device=ev.device)
+                velocity,masses,int(o[2]),int(o[3]),self.reaction,self.batch.status],device=ev.device)
         return self.force,self.reaction,self.power
 
     def update_device(self,local_queries,supports):

@@ -17,31 +17,30 @@ BASE = ROOT / 'src/warpSPHBoundaries/fluxbridge'
 # File, symbol, phase, evidence, consequence. These describe actual current code,
 # not future allowances or an alternative execution facade.
 FINDINGS = [
-    ('evaluate.py','Evaluator.__init__','construction','device="cpu"','Warp backend defaults to CPU; GPU execution must be selected explicitly.'),
-    ('geometry.py','Geometry.__init__','geometry preparation','dtype=np.float64','Geometry is constructed on CPU in FP64, independent of evaluation precision.'),
+    ('geometry.py','Geometry.__init__','geometry preparation','dtype=np.float64','Host-input geometry uses CPU FP64; typed triangle Geometry now prepares on device without this branch.'),
     ('geometry.py','Geometry._finish','geometry preparation','np.linalg.cond','Bounds/orientation/condition estimates and the host tree require NumPy.'),
     ('geometry.py','queries_and_supports','query preparation','dtype=np.float64','Queries/supports are converted to CPU FP64.'),
     ('geometry.py','adjacency','search','for qi,','Per-query Python/NumPy search, periodic-image enumeration, sorting and CSR construction.'),
     ('domain.py','DomainPolicy._check_domain','validation','spans/h','Geometry/support domain checks execute on CPU; they must be preserved in a device implementation.'),
-    ('device_search.py','DeviceSearch.prepare','device search preparation','offsets.numpy()','Device search uses FP64 geometry and reads offsets/pairs/shifts back to host before evaluation preparation.'),
+    ('device_search.py','DeviceSearch.prepare','device search preparation','offsets.numpy()','The older host-geometry BVH uses FP64/readbacks. Typed triangles now consume borrowed Core compact-hash views and resident CSR instead; typed Core fixed-slot production is now resident; older host-input production remains unaccepted.'),
     ('device_adjacency.py','_snapshot','moving device search','wp.float64(positions','FP32 inputs are promoted to FP64 on device; selected input dtype is not selected search arithmetic.'),
-    ('evaluate.py','Evaluator._device_inputs','prepare_device','neighbors=adjacency','Device preparation builds exhaustive candidates on the host; live inputs are not read back but construction is not GPU-only.'),
-    ('fields.py','FieldBatch.__init__','reverse assembly','np.argsort','Reverse element adjacency is sorted/scanned with NumPy before upload.'),
-    ('field_plan.py','PolynomialField.__init__','field preparation','dtype=np.float64','Field coefficients are assembled/copied as CPU FP64.'),
-    ('material_plan.py','MaterialData.__init__','material assembly','np.matmul','Resistance/skeleton/energy/test products are assembled on the CPU.'),
-    ('fields.py','FieldEvaluator.__init__','coefficient preparation','coeff.astype(np.float32)','Packed host FP64 coefficients are converted before device upload.'),
+    ('evaluate.py','Evaluator._device_inputs','dense candidate lifetime','dense_capacity','The host-geometry dense branch reserves query × element candidates. Typed geometry uses sparse particle-hash CSR; this finding still applies to the older branch.'),
+    ('fields.py','FieldBatch.__init__','host-prepared reverse assembly','np.argsort','Host-prepared batches still sort/scan reverse adjacency with NumPy; dense and typed sparse preparation build stable reverse indices on device.'),
+    ('field_plan.py','PolynomialField.__init__','field preparation','dtype=np.float64','Host-dictionary fields use CPU FP64; typed packed coefficients and basis/control/product preparation bypass this branch.'),
+    ('material_plan.py','MaterialData.__init__','material assembly','np.matmul','Host-input resistance/skeleton/energy/test products are assembled on CPU. Typed triangle material construction and same-layout updates now run in selected-type Warp; F3 accuracy/cost qualification remains open.'),
+    ('fields.py','FieldEvaluator.__init__','coefficient preparation','coeff.astype(np.float32)','Host-field coefficients are converted before upload; typed packed fields own same-type device snapshots instead.'),
     ('evaluate.py','Evaluator.evaluate','convenience evaluation','batch.numpy()','Evaluation prepares on host and returns a synchronizing host readback.'),
     ('material.py','MaterialBatch.apply','material wrapper','self.power.numpy().sum()','Material wrapper uploads CPU-converted inputs, reads material outputs back, and sums total dissipation on CPU.'),
     ('affine.py','AffineMaterialBatch.apply','affine wrapper','self.power.numpy().sum()','Affine wrapper converts inputs through CPU FP64 and reads material outputs/total energy to host.'),
     ('fields.py','FieldBatch.transpose','physical transpose wrapper','dtype=np.float64','Transpose wrapper converts loads/volumes on CPU, allocates/uploads, then reads coefficient loads back.'),
+    ('material.py','MaterialBatch.apply_device','device physical-input guards','require_array(masses','Device action validates metadata only; finite velocity and nonnegative mass value guards from apply() remain F4 work. Current receipts use finite velocities and positive masses.'),
+    ('affine.py','AffineMaterialBatch.apply_device','device affine-input guards','require_array(velocity_gradient','Device affine action validates metadata only; finite gradient/velocity and nonnegative mass value guards remain F4 work.'),
+    ('fields.py','FieldBatch.transpose_device','device transpose-input guards','require_array(array','Device transpose validates metadata only; finite loads and nonnegative volume value guards from transpose() remain F4 work.'),
     ('fields.py','differential','derivative assembly','gradient=np.stack','Separate derivative batches read back before NumPy gradient/Hessian/divergence/curl/Laplacian assembly.'),
     ('material.py','local_response','local-response wrapper','D=check_psd','CPU FP64 PSD/eigenvalue validation plus allocation/upload, device solve, then host readback.'),
     ('material_plan.py','pullback_gradient','reconstruction transpose','np.asarray','Supplied physical gradient transpose and final force assembly require host arrays.'),
     ('streaming.py','_evaluation_chunks','streaming','np.array(batch.numpy()','Each chunk prepares, allocates, evaluates and reads back; this is not a GPU-resident streaming pipeline.'),
     ('streaming.py','apply_material_streamed','material streaming','reaction+=result.reaction.astype(np.float64)','Reactions and total energy aggregate on CPU in FP64, including FP32 runs; default chunks are only 32 queries.'),
-    ('material.py','MaterialBatch.apply_device','warmed metadata','np.prod(self.reaction.shape)','Even warmed device wrappers call NumPy for shape metadata (not material arithmetic); forbidden by the no-NumPy rule.'),
-    ('affine.py','AffineMaterialBatch.apply_device','warmed metadata','np.prod(self.reaction.shape)','Affine warmed wrapper also uses NumPy for shape metadata.'),
-    ('fields.py','FieldBatch.transpose_device','warmed metadata','np.prod(out.shape)','Physical device transpose wrapper also uses NumPy for shape metadata.'),
 ]
 
 
@@ -68,11 +67,12 @@ def main(args):
     runtime_sha=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
     report=dict(runtime_sha256=runtime_sha,accepted=False,findings=findings,
                 scope='Known canonical execution violations. Source review, not a whole-vendor-library proof. No numerical/quadrature fallback was found in current triangle kernel execution. Explicit numpy()/check() diagnostics are separate from hidden host processing.',
-                rules=['No precision conversions','No GPU-to-CPU material transfer','No CPU term/physical assembly','No NumPy or substitute CPU numerical library','Avoid synchronization; explicit diagnostics outside actions'])
+                repaired_slice='Typed triangle geometry, P0–P3 basis/control transforms, degree-nine products, PSD checks/material packing and borrowed Core particle-hash traversal now prepare resident shared actions without physical host arithmetic/readback or warmed allocation. Typed Core production and material updates use retained buffers. F3 has a failing P3 FP32 pointwise product cell; older host-input branches, periodic/moving geometry and full F4 assembly remain unresolved. The earlier explicitly dense lifetime remains separate.',
+                rules=['No precision conversions','No GPU-to-CPU material transfer','No CPU term/physical assembly','No NumPy or substitute CPU numerical library for numerical execution; small shape/index metadata allowed','Avoid synchronization; explicit diagnostics outside actions'])
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'execution-audit.json').write_text(json.dumps(report,indent=2)+'\n')
-    lines=['# Canonical FluxBridge execution audit','',f'**FAIL: {len(findings)} recorded violations; canonical GPU/FP32 acceptance is open.**',
-           '',f'Runtime source SHA256: `{runtime_sha}`. This audit distinguishes CPU preprocessing, on-device FP64 promotion, host wrappers, and warmed metadata calls. Prepared analytic kernels alone do not qualify the call path.',
+    lines=['# Canonical FluxBridge execution audit','',f'**FAIL: {len(findings)} unresolved findings/limitations; canonical GPU/FP32 acceptance is open.**',
+           '',f'Runtime source SHA256: `{runtime_sha}`. This audit distinguishes CPU preprocessing, on-device FP64 promotion, host wrappers and incomplete producer/search lifetimes. Small shape/index metadata is allowed. Prepared analytic kernels alone do not qualify the call path.',
            '', '| Phase / entry point | Actual operation and consequence | Source |','|---|---|---|']
     for r in findings:
         lines.append(f"| {r['phase']}: `{r['symbol']}` | {r['consequence']} | [{Path(r['file']).name}:{r['line']}]({r['file']}:{r['line']}) |")

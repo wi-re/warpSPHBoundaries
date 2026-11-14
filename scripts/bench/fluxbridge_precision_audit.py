@@ -6,16 +6,23 @@ Warp's internal code-generation API is pinned by the receipt's version.
 import argparse
 import hashlib
 import json
+import subprocess
+from types import SimpleNamespace
 from pathlib import Path
 import numpy as np
 import warp as wp
 import warp._src.build as build
 from warpSPHBoundaries.fluxbridge import (
-    Geometry, baseline, Evaluator, AffineResistanceMaterial,
+    Geometry, baseline, Evaluator, AffineResistanceMaterial, DeviceSearch, Request,
 )
-from warpSPHBoundaries.fluxbridge.evaluate import update_function
+from warpSPHBoundaries.fluxbridge.evaluate import update_function, geometry_guard_function
+from warpSPHBoundaries.fluxbridge.device_buffers import dense_pairs, dense_offsets, dense_reverse
 from warpSPHBoundaries.fluxbridge.material import material_functions
 from fluxbridge_primal import provenance
+from warpSPHBoundaries.fluxbridge._device_geometry import kernels as geometry_kernels, coefficient_guard
+from warpSPHBoundaries.fluxbridge._resident_search import kernels as search_kernels, _sort_rows, _reverse_keys, _reverse_offsets
+from warpSPHBoundaries.fluxbridge._integer_ops import _scan_blocks, _add_prefix, _merge
+from warpSPHBoundaries.fluxbridge._device_fields import kernels as material_preparation_kernels
 
 
 def main(args):
@@ -29,6 +36,35 @@ def main(args):
     kernels=[ev.api.batch,owner.weight_kernel,owner.contract_kernel,owner.transpose_kernel,
              batch.reduce,action.fluid_kernel,action.reaction_kernel,update_function('float32')]
     kernels.extend(material_functions('float32'))
+    kernels.extend(k for k in vars(material_preparation_kernels('float32')).values() if isinstance(k,wp._src.context.Kernel))
+    kernels.extend([geometry_guard_function('float32'),dense_pairs,dense_offsets,dense_reverse])
+    kernels.extend([ev.api.batch_resident,owner.resident_weight_kernel,owner.resident_contract_kernel,owner.resident_transpose_kernel,
+                    geometry_kernels('float32').prepare,coefficient_guard('float32'),_sort_rows,_reverse_keys,_reverse_offsets,_scan_blocks,_add_prefix,_merge])
+    for index_type in (wp.int32,wp.int64):
+        search=search_kernels('float32',index_type)
+        kernels.extend(k for k in vars(search).values() if isinstance(k,wp._src.context.Kernel))
+    typed=Geometry(wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=wp.float32),2)
+    grid=SimpleNamespace(D=2,sortedPositions=wp.array([[.2,.2]],dtype=wp.float32),
+                         sortedSupports=wp.ones(1),sortIndex=wp.zeros(1,dtype=int),
+                         hashTable=wp.array([[0,1]],dtype=int),sortedCellTable=wp.array([[0,0,1]],dtype=wp.int64),
+                         qMin=wp.zeros(2),numCells=wp.ones(2,dtype=int))
+    search=DeviceSearch(typed,particle_grid=grid,cell_width=wp.ones(1),support_bound=wp.ones(1),cell_capacity=4)
+    resident=Evaluator(typed,[Request((0,0))],precision='float32',search=search)
+    batch=resident.prepare_device(wp.array([[.2,.2,0.]],dtype=resident.api.vec),wp.ones(1),pair_capacity=1)
+    kernels.append(batch.reduce_sparse)
+    core_source=None
+    if args.include_core_producer:
+        from warpSPHCore.radiusSearch.compactHash.slots import makeHashMapSlots,buildFixed
+        from warpSPHCore.radiusSearch.compactHash import _warp_slots,_warp_integer
+        domain=SimpleNamespace(dim=2,min=wp.array([-1.,-1.],dtype=wp.float32),max=wp.array([3.,3.],dtype=wp.float32),periodic=wp.zeros(2,dtype=bool))
+        slots=makeHashMapSlots(1,domain,wp.ones(1),device='cpu')
+        slots.update_device(wp.array([[.2,.2]],dtype=wp.float32),wp.ones(1))
+        kernels.extend(k for k in vars(slots.kernels).values() if isinstance(k,wp._src.context.Kernel))
+        for module in (_warp_slots,_warp_integer):kernels.extend(k for k in vars(module).values() if isinstance(k,wp._src.context.Kernel))
+        core_root=Path(_warp_slots.__file__).resolve().parents[4]
+        paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','src'],cwd=core_root).decode().split('\0')
+        files={p:hashlib.sha256((core_root/p).read_bytes()).hexdigest() for p in sorted(set(paths)) if p and (core_root/p).is_file()}
+        core_source=dict(root=str(core_root),files=files,runtime_sha256=hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest())
     modules={k.module.name:k.module for k in kernels}
     args.output.mkdir(parents=True,exist_ok=True)
     rows=[]
@@ -45,8 +81,10 @@ def main(args):
                       if '.f64' in line and not line.strip().startswith(('.', '//'))]
         rows.append(dict(module=name,source=str(path),ptx=str(ptx),source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                          fp64_instructions=instructions,ptx_bytes=ptx.stat().st_size))
-    report=dict(source=provenance(),warp=wp.__version__,arch=args.arch,modules=rows,
-                scope='FP32 triangle integration, translation, contraction, transpose, reduction, affine action and selected-dtype update; no claim for the existing BVH search')
+    report=dict(source=provenance(),core_source=core_source,warp=wp.__version__,arch=args.arch,modules=rows,
+                scope='FP32 triangle integration, translation, contraction, transpose, reduction, affine action, selected-dtype geometry guard/update and integer dense/reverse layout; typed triangle geometry, compact-particle-hash traversal, resident integration/fields and preallocated integer scan/reverse sorting included; older host-input Core builder, host branches and wider BVH search excluded')
+    if core_source:report['scope']+='; selected-type Core producer parameter preparation and retained scan/sorts INCLUDED; older host-input Core builder remains excluded'
+    report['scope']+='; selected-type physical basis/control transforms, polynomial products/packing and PSD guards INCLUDED'
     (args.output/'audit.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
     if any(row['fp64_instructions'] for row in rows):raise RuntimeError('FP64 instruction in FP32 primal path')
@@ -54,5 +92,6 @@ def main(args):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--include-core-producer',action='store_true')
     parser.add_argument('--arch',type=int,default=120)
     main(parser.parse_args())

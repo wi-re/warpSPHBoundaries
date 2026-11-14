@@ -4,6 +4,10 @@ import numpy as np
 from .field_plan import PolynomialField
 
 def _pack(fields):
+    if getattr(fields[0],'device_resident',False):
+        from ._device_fields import Pack
+        plan=Pack(fields)
+        return plan.out,plan.offsets
     geometry=fields[0].geometry
     sizes=[int(np.prod(f.shape)) for f in fields]
     offsets=np.r_[0,np.cumsum(sizes)]
@@ -32,6 +36,9 @@ def check_psd(matrices):
 
 class MaterialData:
     def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1):
+        if getattr(geometry,'device_resident',False):
+            self._initialize_device(geometry,resistance_controls,skeleton_controls,resistance_degree,velocity_degree)
+            return
         if geometry.measure!="volume":
             raise ValueError("bulk resistance requires volume elements; surface laws have different units")
         controls=check_psd(resistance_controls)
@@ -54,12 +61,56 @@ class MaterialData:
         energy=self.skeleton.product(Du,np.dot)
         self.field,self.offsets=_pack([D,Du,ND,NDu,energy])
 
+    def _initialize_device(self,geometry,resistance_controls,skeleton_controls,rd,vd):
+        from ._device_fields import basis_schedule,lattice
+        from .device_buffers import require_array
+        basis_schedule(rd,'bernstein');basis_schedule(vd,'lagrange')
+        d=geometry.dimension
+        if geometry.measure!='volume':raise ValueError('bulk resistance requires volume elements')
+        for value,degree,tail,name in ((resistance_controls,rd,(d,d),'resistance controls'),(skeleton_controls,vd,(d,),'skeleton controls')):
+            require_array(value,(geometry.element_count,len(lattice(degree)))+tail,geometry.elements.dtype,geometry.device,name)
+        self.geometry=geometry
+        self.resistance=PolynomialField.from_controls(geometry,resistance_controls,rd,'bernstein')
+        self.skeleton=PolynomialField.from_controls(geometry,skeleton_controls,vd,'lagrange')
+        self.resistance._device_plan.psd=True;self.resistance._device_plan.run()
+        self.resistance_controls=self.resistance._device_plan.controls
+        self.controls=self.skeleton._device_plan.controls
+        self.test=self.skeleton._device_plan.basis
+        self.provenance=dict(contract=1,model='a=-D(u-us)',resistance_basis='Bernstein',resistance_degree=rd,
+                             velocity_degree=vd,geometry=geometry.revision,porosity='not integrated',permeability='not inverted')
+        D=self.resistance;Du=D.product(self.skeleton,'matmul');self._Du=Du
+        ND=self.test.product(D,'outer');NDu=self.test.product(Du,'outer');energy=self.skeleton.product(Du,'dot')
+        self.field,self.offsets=_pack([D,Du,ND,NDu,energy])
+        self._update_fields=[D,self.skeleton,Du,ND,NDu,energy,self.field]
+
+    def update_device(self,resistance_controls,skeleton_controls):
+        """Same-layout material update, including PSD checks and all products.
+
+        Errors remain device status; check an action explicitly to read status.
+        Compiled evaluators own independent material snapshots.
+        """
+        import warp as wp
+        if not getattr(self.geometry,'device_resident',False):raise ValueError('device material geometry required')
+        dplan=self.resistance._device_plan;uplan=self.skeleton._device_plan
+        dplan.validate(resistance_controls);uplan.validate(skeleton_controls)
+        wp.copy(self.resistance_controls,resistance_controls);wp.copy(self.controls,skeleton_controls)
+        for f in self._update_fields:f._device_plan.run()
+        return self
+
 
 class AffineMaterialData(MaterialData):
     def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1):
         if velocity_degree not in (1,2,3):
             raise ValueError('affine work requires P1–P3 skeleton/test bases reproducing position')
         super().__init__(geometry,resistance_controls,skeleton_controls,resistance_degree=resistance_degree,velocity_degree=velocity_degree)
+        if getattr(geometry,'device_resident',False):
+            from ._device_fields import position
+            z=position(geometry);D=self.resistance;Du=self._Du
+            ZD=D.product(z,'outer');ZZD=ZD.product(z,'outer');ZDu=Du.product(z,'outer');NZD=self.test.product(ZD,'outer')
+            self.field,self.affine_offsets=_pack([self.field,ZD,ZZD,ZDu,NZD])
+            self._update_fields.extend([ZD,ZZD,ZDu,NZD,self.field])
+            self.provenance.update(fluid_reconstruction='supplied affine gradient',gradient_transpose='caller supplied; required')
+            return
         d=geometry.dimension
         position=PolynomialField(geometry,[{tuple(int(k==j) for k in range(d)):np.eye(d)[j] for j in range(d)} for _ in geometry.elements])
         D=self.resistance

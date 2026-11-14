@@ -5,6 +5,10 @@
 porting further geometry operations. The canonical supporting path is currently
 unusable under the execution rules. Its F1–F6 gates precede the geometry sweep
 below; this document does not authorize bypassing them or switching to native.
+The complete pre-repair state is checkpointed at `7e34e3c`. The first foundation
+slice repairs typed snapshots and device layout/guards in the existing bounded
+dense triangle path. Sparse search, host geometry/material construction and full
+resident assembly remain open; see the root plan's implementation status.
 
 This is the implementation order for the [current consumer contract](fluxbridge-frontend.md).
 It supersedes native-first, Scene-bridge and numerical-quadrature continuations.
@@ -56,6 +60,12 @@ profiles and kernel powers: these are physical output quantities. It excludes
 VJPs/JVPs of the evaluation program. Existing field transposes used to assemble
 physical reaction/work are primal consumer actions, not permission to start
 general reverse AD. No derivative tapes or unused derivative buffers in Phase A.
+
+Typed triangle geometry/packed fields and resident CSR now consume the existing
+Core particle compact hash through the canonical interface. This is partial
+foundation work: typed Core production and material basis/products/PSD/packing
+are resident; F3 accuracy/cost, periodic/moving geometry and full F4 consumers
+remain unaccepted. See HANDOFF for current receipts.
 
 ## Architectural starting point: the permeable fast path
 
@@ -402,16 +412,18 @@ in that directory. The [handoff](../HANDOFF.md) links the actual operator table
 and execution audit directly. Receipts live outside the
 checkout and include dirty-source manifests; see [HANDOFF.md](../HANDOFF.md).
 
-A1 implementation now includes collected triangle moments, ordinary scalar
-endpoint/profile reformulations, shared translated weights, physical field
-transposes, point/affine material kernels, and bounded selected-dtype device
-updates. Candidate/reverse-adjacency preparation still uses the CPU, and total
-dissipation/reconstruction-transpose assembly is not a complete device action.
-The canonical frontend fails the execution audit: FP32 device search promotes,
-host wrappers/streaming process and read back material data, and static physical
-assembly uses NumPy. No CPU-library substitution is permitted. CPU and actual
-CUDA execution/changed-input graph checks
-are separate from PTX inspection. The original triangle fixture failures are
+A1 includes collected triangle moments, shared translated weights, physical
+field transposes and point/affine material kernels. Typed triangle geometry,
+the existing Core particle-hash producer, sparse forward/reverse CSR, P0–P3
+bases/controls and degree-nine material products now prepare/update on device
+in the selected type. Qualification is limited to fixed, nonperiodic 2D state.
+F4 physical-input value guards, total energy, differential/local response,
+reconstruction transpose/body loads and streaming remain incomplete. Older
+host-input/BVH/wrapper branches still violate the execution rules; they are not
+fallbacks for the typed path. F3 retains two strict P3 FP32 pointwise failures;
+the [foundation plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) records the current gates.
+Actual CPU/CUDA execution and changed-input replay are separate from PTX checks.
+The original triangle fixture failures are
 resolved without changing their budgets. An interior Euler-flux identity also
 removes severe small-element cancellation in real P3 actions, including FP64.
 The attempted W^5 continuation was rejected: nested beta evaluation cost seconds
@@ -420,7 +432,7 @@ Both runtime routes were withdrawn. `scripts/bench/fluxbridge_triangle_terms.py`
 now reports missing implementation and exits nonzero. Independent oracles and
 the rejected receipts remain available for a proper replacement.
 
-**A1 qualification remains open; analytic term coverage is the immediate work.**
+**A1 qualification remains open; foundation completion is the immediate work.**
 Independent thin and rotated FP32 P3 applications still
 miss the frozen budget. The conditioning reproducer exits nonzero and does not
 turn these failures into expected-failure acceptance. General selected-dtype

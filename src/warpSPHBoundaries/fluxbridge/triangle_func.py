@@ -240,12 +240,11 @@ def functions(precision):
             total = new
         return total+residual
 
-    @wp.kernel
-    def batch(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
+    @wp.func
+    def interaction(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
               facets: wp.array2d(dtype=vec), starts: wp.array(dtype=int),
               pq: wp.array(dtype=int), pe: wp.array(dtype=int), shifts: wp.array(dtype=vec),
-              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real)):
-        row = wp.tid()
+              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real), row: int):
         qi = pq[row]; ei = pe[row]
         h = supports[qi]
         x=queries[qi]-shifts[row]
@@ -271,6 +270,27 @@ def functions(precision):
             for col in range(work.shape[1]):work[row,col]=real(wp.nan)
             for col in range(out.shape[1]):out[row,col]=real(wp.nan)
 
+    @wp.kernel
+    def batch(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
+              facets: wp.array2d(dtype=vec), starts: wp.array(dtype=int),
+              pq: wp.array(dtype=int), pe: wp.array(dtype=int), shifts: wp.array(dtype=vec),
+              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real)):
+        interaction(queries,supports,facets,starts,pq,pe,shifts,plan,scales,work,out,wp.tid())
+
+    @wp.kernel
+    def batch_resident(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
+              facets: wp.array2d(dtype=vec), starts: wp.array(dtype=int),
+              pq: wp.array(dtype=int), pe: wp.array(dtype=int), shifts: wp.array(dtype=vec),
+              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real), live: wp.array(dtype=wp.int64), status: wp.array(dtype=int)):
+        row=wp.tid()
+        if status[0]==0 and wp.int64(row)<live[0]:
+            interaction(queries,supports,facets,starts,pq,pe,shifts,plan,scales,work,out,row)
+        else:
+            value=real(0.0)
+            if status[0]!=0:value=real(wp.nan)
+            for col in range(work.shape[1]):work[row,col]=value
+            for col in range(out.shape[1]):out[row,col]=value
+
     return SimpleNamespace(real=real, vec=vec, Plan=Plan, work_dtype=real, coefficient_dtype=real,
                            field_dtype=real, output_cache=False, local_geometry=False,
-                           element=element, output=output, batch=batch, power=power)
+                           element=element, output=output, batch=batch, batch_resident=batch_resident, power=power)

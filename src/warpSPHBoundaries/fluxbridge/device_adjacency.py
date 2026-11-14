@@ -139,6 +139,12 @@ class DeviceAdjacency:
     including particle reordering. Geometry motion needs a new search. Separate
     workspaces are needed for concurrent streams or snapshots.
     """
+    def __new__(cls,search,query_count,pair_capacity,**options):
+        if getattr(search,'resident',False):
+            from ._resident_search import ResidentAdjacency
+            return ResidentAdjacency(search,query_count,pair_capacity,**options)
+        return super().__new__(cls)
+
     def __init__(self, search, query_count, pair_capacity, *, periods=None, precision='float64'):
         self.search = search
         self.device = search.device

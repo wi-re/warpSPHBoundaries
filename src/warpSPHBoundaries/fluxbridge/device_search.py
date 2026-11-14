@@ -128,7 +128,18 @@ def gather_pairs(elements: int, keys: wp.array(dtype=wp.int64), values: wp.array
 
 
 class DeviceSearch:
-    """Static whole-element boxes/BVH, reused for new query/support snapshots."""
+    """Prepared search through the canonical geometry interface.
+
+    Typed triangle geometry consumes the caller's Core compact particle hash.
+    The older host-geometry branch below retains wider BVH preparation and is
+    outside the accepted selected-type path.
+    """
+    def __new__(cls,geometry,**options):
+        if getattr(geometry,'device_resident',False):
+            from ._resident_search import PreparedSearch
+            return PreparedSearch(geometry,**options)
+        return super().__new__(cls)
+
     def __init__(self, geometry, *, device='cpu'):
         self.geometry = geometry
         self.revision = geometry.revision

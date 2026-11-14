@@ -42,8 +42,9 @@
 - Analytic identities do not justify brute-force runtime series. Reject nested
   special-function iteration and catastrophic numerical results as failed
   implementations, not implemented-but-unqualified coverage. Inspect recent
-  prepared primitive sharing before writing evaluation loops; reuse endpoint
-  quantities once per interaction/radius, then finite algebraic contractions.
+  prepared primitive sharing before writing evaluation loops; prefer sharing
+  expensive endpoint quantities within each interaction/radius, then finite
+  algebraic contractions. Bounded recomputation follows the storage rule below.
 - Report achieved throughput in millions of query-element interactions/second
   for every implemented operator, FP32/FP64 and CPU/CUDA separately. Flag rates
   below one million/s as suspicious and explain the measured bottleneck. GPU
@@ -56,3 +57,22 @@
   host numerical helpers are not substitutes or exceptions. Independent
   validation oracles remain outside runtime execution. Audit complete call
   paths; a device-only warmed kernel does not qualify its surrounding frontend.
+- Small shape/index metadata calculations are acceptable; use `.shape`, Python
+  integers and exact integer schedules directly where possible. This exception
+  does not permit host arithmetic on geometry, queries, fields or materials.
+- Minimize intermediate lifetimes. Never store hundreds of scalars per
+  interaction in global scratch just in case or to preserve a generic buffer
+  interface. Keep only requested components and live consumers; remove unused
+  buffers/reductions. Prefer interaction-local state/registers or bounded tile
+  workspace. Global intermediates require an explicit consumer/lifetime and
+  measured benefit; allocation-free reuse alone is not justification.
+- Do not default to gigabytes of dedicated scratch. Prefer lower-storage
+  execution when accuracy is preserved and performance is comparable or better.
+  A small local-storage slowdown is a tradeoff, not evidence that global scratch
+  is required. The measured scratch alternatives remain prototypes until adopted.
+- Measure retained intermediates against register-local evaluation and bounded
+  recomputation on matched-accuracy FP32/FP64 CPU/CUDA workloads. Report complete
+  action throughput, storage/bytes per interaction, register use, occupancy,
+  spills/local-memory traffic and launch cost where applicable. A local array
+  is not proof of register residency. Choose from measurements; preserve guards
+  and accuracy budgets, and never replace storage with long iterative evaluation.

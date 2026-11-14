@@ -20,9 +20,11 @@ They are not restricted to warmed kernels.
 2. Never transfer material data from GPU to CPU in the canonical execution
    path. Forces, coefficient loads, reactions, per-query power, total energy,
    gradient loads and reconstruction-transpose results stay on the device.
-3. Never use NumPy in the accepted implementation, including ostensibly harmless
-   shape helpers. Do not substitute SciPy, CPU Torch, array-compatibility shims,
-   indirect host helpers or another CPU numerical library.
+3. Never use NumPy for numerical execution. Small shape/index metadata
+   operations are acceptable; keep them on `.shape` and Python integers where
+   possible. This exception covers no physical data arithmetic. Do not
+   substitute SciPy, CPU Torch, array-compatibility shims, indirect host helpers
+   or another CPU numerical library.
 4. Never assemble numerical geometry, physical fields/material products, terms,
    derivative outputs or reductions on the CPU. Moving this work into a
    constructor, preparation helper or imported module does not exempt it.
@@ -50,6 +52,19 @@ They are not restricted to warmed kernels.
     CPU/CUDA separately. Flag every rate below one million/s as suspicious.
     Small GPU batches establish latency, not throughput. Do not count scalar
     outputs, recurrence iterations or integration samples as interactions.
+11. Minimize intermediate lifetimes; never retain hundreds of scalars per
+    interaction in global scratch just in case or for a generic buffer layout.
+    Compile only requested components and remove unused buffers/reductions.
+    Prefer interaction-local state/registers or bounded tile workspace. Global
+    retention requires an explicit consumer/lifetime and measured benefit;
+    reusable allocation alone is not justification. Compare retention, registers
+    and bounded recomputation at matched accuracy on FP32/FP64 CPU/CUDA. Measure
+    complete action throughput, bytes per interaction, register use, occupancy,
+    spills/local-memory traffic and launch cost where applicable. Local arrays
+    do not guarantee register residency. Preserve guards/budgets; no long
+    iterative evaluator may substitute for storage. Do not default to gigabytes
+    of dedicated scratch; prefer lower storage at comparable or better measured
+    performance. Small slowdowns are tradeoffs, not proof of a storage requirement.
 
 Static compiler generation of exact symbolic formulas and integer layouts is
 separate from numerical assembly using geometry/query/material values. It must
@@ -70,24 +85,26 @@ scope is the canonical frontend and its reachable supporting implementations.
 | Area | Actual current behavior | Required repair |
 |---|---|---|
 | Device selection | Constructors default to `device="cpu"`; Warp does not imply CUDA. | Require/validate execution placement and report it. Never route a CUDA request to CPU. |
-| Geometry | `geometry.py` constructs FP64 NumPy vertices/facets/bounds, orientation, condition estimates and a Python tree. | Typed device geometry preparation and status guards; preserve exact topology semantics. |
+| Geometry | Host-input `geometry.py` constructs FP64 NumPy data/tree; typed triangle input now prepares all geometry/guards on device. | Typed device geometry preparation and status guards; preserve exact topology semantics. |
 | Query/support preparation | `queries_and_supports` converts inputs to NumPy FP64. Local frames, fingerprints and domain checks operate on host arrays. | Accept selected-type device inputs; validate and transform on device without staging through CPU. |
 | Default search | `adjacency` loops over queries in Python, traverses host bounds, enumerates periodic images and builds/sorts host CSR. | Reusable device search/count/scan/fill with typed predicates and bounded storage. |
-| Device search | `DeviceSearch.prepare` uses FP64 geometric filtering and reads offsets, pairs and shifts back into host `Adjacency`. | Consume device CSR directly; no host roundtrip or narrower proxy type. |
+| Device search | Older host-geometry BVH uses FP64/readbacks; typed triangles now borrow the particle hash and consume sparse CSR directly. Typed Core fixed-slot production now runs on device; the old host-input producer remains unaccepted. | Consume device CSR directly; no host roundtrip or narrower proxy type. |
 | Moving adjacency | `DeviceAdjacency(precision="float32")` copies FP32 inputs into FP64 positions/supports and searches in FP64. | True selected-type storage/arithmetic; mismatches reject before work. |
-| `prepare_device` | Builds exhaustive query × element candidates using NumPy/host adjacency; does not read live inputs back, but preparation is not device-only. | Device preparation; do not use all-pairs storage as the production substitute for search. |
-| Reverse adjacency | `FieldBatch.__init__` sorts/scans element indices with NumPy before upload. | Device deterministic reverse CSR and reusable capacity. |
-| Field/material assembly | `PolynomialField`, material products, basis expansion, PSD checks and packing run on CPU, generally in FP64; coefficients are then cast/uploaded. | Device basis transforms, products, validation and packing in the selected type. |
-| Material snapshots | Compilation copies host polynomial/coefficient dictionaries and control arrays. | Explicit owned device snapshots and same-layout updates; no CPU material staging. |
+| `prepare_device` | The existing explicitly dense triangle lifetime now allocates owned typed query/support snapshots and generates candidate indices on device. It still uses query × element storage and is not sparse search. | Connect typed device geometry and selected-type sparse search; do not promote the dense path to a production search substitute. |
+| Reverse adjacency | Dense device preparation now generates stable reverse indices on device. Host-prepared batches still sort/scan element indices with NumPy before upload. | Device deterministic reverse CSR for sparse/periodic candidates and reusable capacity. |
+| Field/material assembly | Host-input branches use CPU FP64; typed triangles now prepare P0–P3 bases/controls, degree-nine products, PSD checks and packing in selected-type Warp. | Finish F3 accuracy/cost qualification; remove remaining host execution from accepted consumers. |
+| Material snapshots | Host-input compilation copies CPU dictionaries/controls; typed materials now own independent device control/product snapshots and retained updates. | Qualify complete consumers and lifetimes without CPU material staging. |
+| Intermediate storage | Canonical affine P3 still reserves 472 scratch scalars/pair and computes unused 175-channel query reductions. The [measured prototypes](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-scratch-20261114/scratch-comparison.md) show no tested path requires full-batch primitive scratch; local storage loses 8.3%/5.8%/5.3% for CUDA FP32 degree-nine field/point P3/affine P3, while all other CUDA FP32 and all CUDA FP64 paths improve. | Prefer lower storage under rule 11; bounded workspace provides additional high-degree gains, not a correctness requirement. Remove dead reductions and measure remaining consumers. 440 study cells pass; production adoption/acceptance remains open. |
+| Physical input guards | Device material/transpose actions check metadata; finite velocity/gradient/load and nonnegative mass/volume value checks exist only in host wrappers. | F4 device guards with recoverable action status; current receipts use finite inputs and positive masses/volumes. |
 | Evaluation wrappers | `evaluate`, material `apply` and field `transpose` prepare/convert/upload inputs and read results back. | Canonical device inputs/outputs or explicit unsupported errors; host references outside runtime. |
 | Total dissipation | Device action produces per-query power; `apply` reads it back and sums on CPU. | Selected-type deterministic device total-energy reduction. |
 | Derivative assembly | `differential` runs separate batches, reads each back, and uses NumPy to assemble gradients/Hessians/divergence/curl/Laplacian. | Union of analytic requests; shared device moments/weights and device assembly. These remain primal quantities. |
 | Reconstruction transpose | `pullback_gradient` expects NumPy callback output and combines host force arrays. | Device callable/buffer contract and device physical load accumulation. |
 | Local response | CPU FP64 PSD/eigenvalue validation and input conversion, allocation/upload, device inverse, then readback. | Device guards, reused typed inputs/outputs and device local response. |
 | Streaming | Default chunks of 32 repeatedly prepare/allocate/read back; material reactions and energy aggregate on CPU in FP64, including FP32 runs. | Resident bounded device batches and device reductions; no precision substitution or CPU chunk assembly. |
-| Warmed metadata | Material `apply_device` and `transpose_device` still call `np.prod` for shapes. | Remove NumPy from the complete invocation graph, including metadata. |
-| Reductions | Reaction kernels loop serially over every query attached to one element/output; high-degree translation/contraction remains costly. | Deterministic bounded device reductions; measure both concentrated and distributed interactions. |
-| Lifetimes | Selected-type updates only cover fixed complete nonperiodic triangle candidates; sparse moving search, periodic candidates and geometry/material changes do not have a complete resident lifetime. | Explicit device rebuild/update/invalidation contracts, overflow status, stale-state rejection and graph replay. |
+| Metadata | Small shape/index calculations are allowed by the user's relaxation. Resident shape checks now use `.shape`/Python integers. | Keep numerical physical data out of metadata helpers. |
+| Reductions | Reaction kernels loop serially over every query attached to one element/output; high-degree translation/contraction remains costly. Exact large-workload validation now also finds FP32 P1 reaction errors 8.02e-5 (point), 7.97e-5 (affine), budget 1e-5, over 65,536 queries/element in both checkpoint and repair. | Deterministic bounded parallel device reductions with unchanged accuracy; measure both concentrated and distributed interactions. |
+| Lifetimes | Typed sparse nonperiodic particle updates now work with a current borrowed hash. Periodic candidates and geometry/material changes do not have a complete resident lifetime. | Explicit device rebuild/update/invalidation contracts, overflow status, stale-state rejection and graph replay. |
 | Qualification | Kernel-only allocation/PTX checks did not inspect all preparation/wrapper/assembly paths. | Whole-path device/dtype/dependency/transfer checks, independently of kernel accuracy and timing. |
 
 Explicit readback helpers currently exist. Their visibility is not permission to
@@ -98,7 +115,8 @@ in a prepared action did not establish the no-NumPy or no-CPU-assembly contract.
 
 Pinned measured runtime SHA256:
 `6ca9fc271fd716b0e467fe140438a8c5de8c4b64ef1d08e9ecd41d393314414c`.
-HEAD is `8e03502` plus the preserved dirty frontend cleanup and recorded edits.
+That historical baseline used `8e03502` plus the preserved frontend cleanup;
+current checkpoint/status is in HANDOFF.
 See the actual [operator baseline table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/operator-baseline-20261114/operator-baseline.md)
 for errors, matched generic-control costs, wall/device timing, scaling, stages,
 storage, source hashes and raw repetitions. These are component measurements;
@@ -180,44 +198,82 @@ canonical dispatch to native to bypass these failures.
 
 ## Repair sequence and gates
 
-| Step | Concrete implementation | Exit gate |
-|---|---|---|
-| F0 — expose failures | Preserve source/receipts, record every execution limitation and rule, retract whole-path qualification and publish actual operator tables. | Reproducible failing audit and directly readable baseline; no missing/failed cell reported as support. |
-| F1 — typed ownership | Extend canonical shared data structures to own selected-type device geometry, queries, supports, material fields and status. Validate dtype/device/shape without copies or scalar extraction. Define explicit same-type upload/snapshot/update lifetimes. | Wrong dtype/device rejects before work; no hidden cast; no host numerical package in construction or resident preparation. |
-| F2 — device preparation/search | Build geometry predicates/bounds/conditioning and selected-type search/count/scan/fill, periodic candidates and reverse CSR on device. Accept explicit capacity, gate overflow, reuse arrays and keep live counts on device. Replace host all-pair candidate construction. | Changing queries/supports/poses rebuilds correct candidates without host data, promotions or stale outputs; FP32/FP64 geometry/search instruction audits pass. |
-| F3 — device fields/materials | Generate physical basis transforms, coefficient products, PSD validation, packing and material snapshots/updates on device; host compiler emits only exact symbolic formulas/index schedules. | P0–P3 controls/products through degree nine, discontinuous fields and selected-type guards work without NumPy/CPU assembly or dtype conversion. |
-| F4 — complete device consumers | Assemble differential outputs, physical transposes, local response, element/body reactions, total energy and supplied reconstruction-transpose loads on device. Rework canonical host wrappers to device contracts or reject unsupported execution. Replace host streaming aggregation with bounded reusable device assembly. | Full consumer returns device outputs with correct units/force/work/torque, no material readback, host numerical operations, per-query host dispatch or implicit synchronization. |
-| F5 — cost and stability | Preserve once-per-interaction primitives/weights; share finite endpoint work, remove repeated per-output translation and serial reduction hotspots, bound high-degree storage. | Matched accuracy/workload large-batch scaling, separate stage/launch/storage/preparation costs; every sub-million rate investigated, regressions visible. No long iterative integral evaluator accepted. |
-| F6 — whole-path acceptance | Exercise constructor/preparation/update/action/assembly with numerical host libraries and data readback/casting blocked. Audit generated kernels and call paths; validate changed inputs and failure status. | Both dtypes and CPU/CUDA pass independent numerical/physical/lifecycle tests and complete execution rules. Missing hardware/cells remain explicit, not substituted. |
+| Step | Concrete implementation | Exit gate | Current status |
+|---|---|---|---|
+| F0 — expose failures | Preserve source/receipts, record every execution limitation and rule, retract whole-path qualification and publish actual operator tables. | Reproducible failing audit and directly readable baseline; no missing/failed cell reported as support. | Exposure delivered; current audit retains 24 unresolved findings. |
+| F1 — typed ownership | Extend canonical shared data structures to own selected-type device geometry, queries, supports, material fields and status. Validate dtype/device/shape without copies or scalar extraction. Define explicit same-type upload/snapshot/update lifetimes. | Wrong dtype/device rejects before work; no hidden cast; no host numerical package in construction or resident preparation. | Implemented/tested for typed triangles, queries and fields/materials; older host contracts and broader lifetimes remain open. |
+| F2 — device preparation/search | Build geometry predicates/bounds/conditioning and selected-type search/count/scan/fill, periodic candidates and reverse CSR on device. Accept explicit capacity, gate overflow, reuse arrays and keep live counts on device. Replace host all-pair candidate construction. | Changing queries/supports/poses rebuilds correct candidates without host data, promotions or stale outputs; FP32/FP64 geometry/search instruction audits pass. | Typed Core producer + sparse forward/reverse CSR tested on CPU/CUDA; nonperiodic fixed 2D only. Moving geometry/frames, periodic images and typed 3D remain open. |
+| F3 — device fields/materials | Generate physical basis transforms, coefficient products, PSD validation, packing and material snapshots/updates on device; host compiler emits only exact symbolic formulas/index schedules. | P0–P3 controls/products through degree nine, discontinuous fields and selected-type guards work without NumPy/CPU assembly or dtype conversion. | Implemented through degree nine with retained updates; strict P3 FP32 pointwise products fail 1.31e-5 against 1e-5 on CPU/CUDA. |
+| F4 — complete device consumers | Assemble differential outputs, physical transposes, local response, element/body reactions, total energy and supplied reconstruction-transpose loads on device. Rework canonical host wrappers to device contracts or reject unsupported execution. Replace host streaming aggregation with bounded reusable device assembly. | Full consumer returns device outputs with correct units/force/work/torque, no material readback, host numerical operations, per-query host dispatch or implicit synchronization. | Main functional gap: physical-input value guards, total energy, differential/local response/reconstruction transpose/body loads and streaming; host wrappers remain. |
+| F5 — cost and stability | Share finite primitive/weight work; remove unused buffers/reductions, shorten lifetimes and compare register-local state, bounded tiles and bounded recomputation before retaining global intermediates. Remove translation/reduction hotspots. | Matched accuracy/workload CPU/CUDA FP32/FP64 scaling and stage/launch/storage/preparation costs, including register/occupancy/spill evidence where applicable; every sub-million rate investigated. No long iterative evaluator accepted. | Scratch comparison complete, production storage adoption pending; unused affine reduction, CPU/high-degree cost and FP32 conditioning/reaction failures remain. |
+| F6 — whole-path acceptance | Exercise constructor/preparation/update/action/assembly with numerical host libraries and data readback/casting blocked. Audit generated kernels and call paths; validate changed inputs and failure status. | Both dtypes and CPU/CUDA pass independent numerical/physical/lifecycle tests and complete execution rules. Missing hardware/cells remain explicit, not substituted. | Tested resident slices only; full consumer/streaming/moving/periodic and allocator-peak gates remain open. CUDA is available outside the sandbox. |
 
-F0 documentation/evidence is present. F1–F6 are unresolved. The failing source
+Checkpoint `7e34e3c` preserves the complete pre-repair state, including the
+frontend cleanup and intentional legacy moves.
+
+F1/F2 remain partial. Typed triangle geometry now prepares owned selected-type
+vertices, orientation, facets, bounds, basis origins and guards on the device.
+Packed polynomial snapshots, basis/control transforms, degree-nine products,
+PSD validation and point/affine material packing now use selected-type device
+buffers. Compiled control updates rebuild retained products without allocation
+or readback. F3 is unqualified: direct P3 FP32 pointwise product error is 1.31e-5
+against 1e-5, and expensive CPU/high-degree execution remains F5 work.
+
+Search now **reuses the existing Core compact particle hash**, not a new BVH.
+Borrowed device views plus whole-element support-expanded cell tasks feed
+preallocated forward/stable reverse CSR. Current-query/grid consistency, overflow
+and domain status gate all results. Warmed consumer updates/actions perform no
+physical host work, readback or allocation. Nonperiodic fixed-frame/fixed-geometry
+reuse is tested; periodic images and moving geometry are still missing.
+Core's fixed-slot factory now specializes typed Warp parameters: device grid
+preparation, stable particle/cell sorting and hash publication use retained
+scratch and no host numerical processing. Producer failure status gates consumer
+outputs. The old host/Torch-input producer remains unaccepted; typed periodic/3D
+production and moving frames are unsupported. Material failures gate outputs
+separately from search; valid controls recover without rebuilding adjacency.
+
+The [typed-producer table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-typed-producer-20261114/typed-producer.md)
+and earlier [particle-hash table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-particle-hash-20261114/particle-hash.md)
+and `scripts/bench/fluxbridge_particle_hash.py` separate actual Core producer,
+resident search, action, stage, launch and storage costs, with independent area
+checks and CPU/CUDA FP32/FP64 scaling. Tests live in
+`tests/fluxbridge/test_resident_search.py`; FP32 emitted-code coverage includes
+typed geometry, hash traversal and integer scan/reverse sorting.
+
+The earlier [dense-buffer comparison](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-buffers-20261114/foundation-comparison.md)
+remains a separately pinned baseline. Its large FP32 material reaction failures
+are unchanged. Next implement F4 device input-value guards and total energy,
+then remaining assembly/streaming and unsupported shared lifetimes;
+preserve older host-branch violations in the audit until repaired.
+No geometry-term port, native implementation or AD work was started.
+
+The [typed-material baseline](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-material-20261114/typed-material.md)
+records full point/affine outputs, independent control/area checks, CPU/CUDA
+scaling and source-pinned stages/updates/storage. Strict tests retain two failing
+P3 FP32 pointwise cells; 303 tests pass. F3 coverage does not close its gate.
+
+F0 documentation/evidence is present. F1–F6 remain open. The failing source
 audit is an initial inventory, not a passing runtime enforcement test. Fixing
 only its listed text anchors or moving calls into helpers does not pass F6.
 Implement these steps in supporting code before continuing geometry operations;
 do not replace one hidden CPU dependency with another.
 
-Required F6 evidence:
+Required F6 evidence (in addition to the binding rules):
 
-- Run with NumPy/SciPy/CPU numerical shims blocked across the entire consumer
-  call path. Inspect indirect helpers, not just the top-level module.
-- Fail on GPU data extraction and floating dtype conversion; inspect FP32
-  geometry, search, preparation, integration, contraction, assembly and reduction
-  code for FP64/paired instructions. Check FP64 for narrower numerical proxies.
-- Block implicit synchronizations and exercise CUDA graph replay, correct stream
-  ordering, changed queries/supports/coefficients, poisoned buffers, empty rows,
-  periodic images, stale snapshots, invalid inputs and capacity overflow.
-- Verify device allocations in preparation are bounded; warmed updates/actions
-  allocate nothing and reuse addresses. Report owned arrays, scratch, static
-  storage and measured allocator peak separately. Current receipts do not
-  establish peak memory or complete resident streaming.
-- Preserve independent 1e-5/1e-10 budgets, oracle refinement evidence and physical
-  units. Thin/rotated P3 failures remain failures. No expected-failure acceptance,
-  silent promotion, domain shrinkage or fallback introduced to obtain a pass.
-- Benchmark low/high-degree fields, all material outputs, concentrated/distributed
-  elements, changing inputs, varied density/empty rows and support/element
-  ratios. Use large enough GPU batches to establish throughput scaling; report
-  unresolved non-plateaus and hardware contention. Include preparation/search,
-  update+action and full assembly as well as prepared-action timings.
+- Block host numerical packages, GPU extraction, casts and implicit sync across
+  complete call paths; inspect generated FP32/FP64 geometry/search/assembly code.
+- Check changed inputs, poisoned buffers, empty rows, graph replay, stream order,
+  stale state, invalid data, capacity overflow, periodic and moving geometry.
+- Bound preparation/storage and measure allocator peak; warmed actions allocate
+  nothing. Current receipts do not establish full peak memory or streaming.
+- For intermediate-storage choices, compare retention/registers/recomputation;
+  report bytes per interaction and register/occupancy/spill evidence as well as
+  complete throughput. The present full-batch primitive scratch fails rule 11.
+- Preserve independent 1e-5/1e-10 budgets, oracle refinement, units and existing
+  domains. Thin/rotated material failures stay failures, never expected support.
+- Benchmark low/high degrees, all material outputs, distributed/concentrated
+  elements, varying supports/empty rows, complete assembly and large GPU scaling.
+  Report stages, full costs, unresolved non-plateaus and hardware contention.
 
 ## Deferred coverage, explicitly still missing
 

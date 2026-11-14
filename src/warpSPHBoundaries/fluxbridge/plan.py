@@ -3,6 +3,7 @@
 All recurrences are algebraic. No quadrature nodes enter a native plan.
 """
 from fractions import Fraction as F
+from math import pi
 import numpy as np
 from ..edge.kernels import KERNELS as BLOCKS
 from ..curvbound.kernels import KERNELS as SHAPES
@@ -46,7 +47,7 @@ class AnalyticPlan:
                 if req.derivative:
                     raise ValueError("support indicator derivatives require distributional boundary terms")
                 profile=((0,F(1),F(1)),)
-                norm=np.pi
+                norm=pi
             elif req.profile=="kernel_power5":
                 # Exact polynomial powers on each piece, then exact truncation
                 # differences. pi^-4 is applied only at final scalar storage.
@@ -57,7 +58,7 @@ class AnalyticPlan:
                     pieces.append((lo,hi,powered))
                 from ..edge.kernels import _blocks_from_pieces
                 profile=tuple((n,b.R,c*ratio**5) for b in _blocks_from_pieces(pieces) for n,c in enumerate(b.coeffs) if c)
-                norm=np.pi**-4
+                norm=pi**-4
             terms={}
             for n,R,c in profile:
                 for key,value in self.operator(req.alpha,req.derivative,n,R).items():
@@ -162,7 +163,7 @@ class AnalyticPlan:
         v=[list(row[:7]) for row in self.volumes]
         terms=[]; offsets=[0]
         for out,norm in zip(self.outputs,self.normalizers):
-            terms.extend((kind,index,float(c)*norm/np.pi) for (kind,index),c in out.items())
+            terms.extend((kind,index,float(c)*norm/pi) for (kind,index),c in out.items())
             offsets.append(len(terms))
         return dict(f=np.array(f,dtype=np.int32).reshape(-1,9),dep=np.array(dep,dtype=np.int32).reshape(-1,9),
                     fr=np.array([float(r[2]) for r in self.face_nodes]),

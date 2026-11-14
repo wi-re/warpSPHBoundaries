@@ -1,14 +1,32 @@
 """Pure element-local polynomial fields and exact translation metadata."""
 from fractions import Fraction
 from itertools import product
-from math import comb,factorial
+from math import comb,factorial,prod
 import numpy as np
+import warp as wp
 from ..mesh3d.fem import expansion,_lattice
 from ..mesh3d.reference import _poly_mul
 from .contract import Request,monomials
 
 class PolynomialField:
-    def __init__(self,geometry,coefficients):
+    def __init__(self,geometry,coefficients,*,degree=None):
+        if getattr(geometry,'device_resident',False):
+            if not isinstance(coefficients,wp.array):
+                raise ValueError('device geometry requires typed device field coefficients')
+            if degree not in range(10):raise ValueError('device polynomial degree must be specified in [0,9]')
+            from .device_buffers import require_array
+            from ._device_geometry import coefficient_guard
+            if coefficients.ndim<2 or coefficients.shape[:2]!=(geometry.element_count,len(monomials(geometry.dimension,degree))):
+                raise ValueError('device coefficients require (elements, full_monomial_count, components...) layout')
+            require_array(coefficients,coefficients.shape,geometry.elements.dtype,geometry.device,'coefficients')
+            self.geometry=geometry;self.degree=degree;self.shape=coefficients.shape[2:]
+            self.coefficients=wp.clone(coefficients).reshape((geometry.element_count,coefficients.shape[1],prod(self.shape)))
+            self.origins=geometry.origins;self.device_resident=True;self.status=wp.clone(geometry.status)
+            if self.coefficients.size:
+                wp.launch(coefficient_guard(geometry.precision),self.coefficients.shape,inputs=[self.coefficients,self.status],device=geometry.device)
+            return
+        if degree is not None:raise ValueError('degree metadata is only needed for packed device coefficients')
+        self.device_resident=False
         if len(coefficients)!=len(geometry.elements):
             raise ValueError("one polynomial per element required")
         self.geometry=geometry
@@ -46,6 +64,10 @@ class PolynomialField:
 
     @classmethod
     def constant(cls,geometry,values):
+        if getattr(geometry,'device_resident',False):
+            if not isinstance(values,wp.array) or not values.ndim:
+                raise ValueError('device constant field requires typed Warp values')
+            return cls(geometry,values.reshape((values.shape[0],1)+values.shape[1:]),degree=0)
         values=np.asarray(values)
         if len(values)!=len(geometry.elements):
             raise ValueError("one constant value per element required")
@@ -53,6 +75,9 @@ class PolynomialField:
 
     @classmethod
     def basis(cls,geometry,degree=1,kind="lagrange"):
+        if getattr(geometry,'device_resident',False):
+            from ._device_fields import Basis
+            return Basis(geometry,degree,kind).out
         if degree not in range(4) or kind not in ("lagrange","bernstein"):
             raise ValueError("simplex basis must be P0–P3 Lagrange or Bernstein")
         polynomials=[]
@@ -86,13 +111,20 @@ class PolynomialField:
 
     @classmethod
     def from_controls(cls,geometry,controls,degree=1,kind="bernstein"):
+        if getattr(geometry,'device_resident',False):
+            from ._device_fields import Controls
+            return Controls(geometry,controls,degree,kind).out
         basis=cls.basis(geometry,degree,kind)
         controls=np.asarray(controls,dtype=np.float64)
         if controls.ndim<2 or controls.shape[:2]!=(len(geometry.elements),basis.shape[0]):
             raise ValueError("controls must have shape [element,basis,...]")
         return cls(geometry,[{a:np.tensordot(c,controls[e],axes=(0,0)) for a,c in poly.items()} for e,poly in enumerate(basis.coefficients)])
 
-    def product(self,other,action=np.multiply):
+    def product(self,other,action=None):
+        if self.device_resident or getattr(other,'device_resident',False):
+            from ._device_fields import Product
+            return Product(self,other,action).out
+        if action is None:action=np.multiply
         if other.geometry is not self.geometry:
             raise ValueError("field products require the same geometry snapshot and origin")
         out=[]
@@ -106,6 +138,18 @@ class PolynomialField:
                     r[key]=r.get(key,0)+value
             out.append(r)
         return PolynomialField(self.geometry,out)
+
+    def update_controls_device(self,controls):
+        """Replace a control snapshot in place; derived products need rebuilding.
+
+        Material/evaluator updates rebuild their complete retained dependency
+        graph. This field-only operation changes just this control field.
+        """
+        from ._device_fields import Controls
+        plan=getattr(self,'_device_plan',None)
+        if not isinstance(plan,Controls):raise ValueError('requires a device field prepared from controls')
+        plan.validate(controls);wp.copy(plan.controls,controls);plan.run()
+        return self
 
 
 

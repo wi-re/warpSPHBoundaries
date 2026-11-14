@@ -7,3 +7,23 @@ quadrature and specialized evaluator contracts are historical and no longer
 apply to the canonical frontend; do not restore implementations for them.
 Device search tests remain useful for the retained wider-preparation policy.
 Native tests are deferred implementation evidence, not the active backend.
+
+`test_resident_search.py` exercises the typed triangle branch and the Core
+compact-hash ABI, with independent host hash/AABB/integral oracles outside
+runtime. It blocks host numerical operations/readbacks during construction and
+preparation, blocks allocator calls during warmed actions, and checks changed
+queries/coefficients, overflow, stale indices and CUDA graph replay. The actual
+Core builder interoperability/cost receipt uses `fluxbridge_particle_hash.py`;
+the older host-input producer remains unaccepted. The typed Core specialization
+and full producer/consumer lifetime are covered by `test_particle_producer.py`.
+`test_benchmark_stages.py` guards state-correct per-kernel event profiling.
+
+`test_device_materials.py` checks typed P0–P3 bases/controls and degree-nine
+material products against direct barycentric values, plus independent area
+force/reaction/work checks. It blocks host numerics/readbacks through actual Core
+production, construction, updates and actions; tests snapshot ownership,
+allocation-free changed controls, graph replay, PSD/domain guards and recovery.
+The strict direct P3 FP32 pointwise product checks currently fail at 1.31e-5
+against 1e-5 on CPU/CUDA; they are not expected failures or accepted support.
+`fluxbridge_material_foundation.py` measures complete material paths, including
+control updates, all device outputs, stages/storage and large GPU scaling.

@@ -1,0 +1,50 @@
+"""Internal typed buffer contracts; no numerical host preparation.
+
+The dense layout below implements the existing explicit, bounded triangle
+candidate lifetime. It is not a spatial search or a sparse-search fallback.
+"""
+import operator
+
+import warp as wp
+
+
+def require_array(value, shape, dtype, device, name):
+    """Check metadata before allocation, mutation or launching any work."""
+    if (not isinstance(value, wp.array) or value.shape != shape or
+            not wp.types.types_equal(value.dtype,dtype) or value.device != device or not value.is_contiguous):
+        raise ValueError(f"{name} must be a contiguous Warp {dtype} array of shape {shape} on {device}")
+
+
+def dense_capacity(query_count, element_count, capacity):
+    try:
+        capacity = operator.index(capacity)
+    except TypeError:
+        raise ValueError("pair_capacity must be a nonnegative integer") from None
+    if capacity < 0:
+        raise ValueError("pair_capacity must be a nonnegative integer")
+    required = query_count * element_count
+    if required > 2**31 - 1:
+        raise OverflowError("complete triangle candidates exceed int32 indexing")
+    if required > capacity:
+        raise OverflowError(f"complete triangle candidates need {required} pairs; capacity is {capacity}")
+    return required
+
+
+@wp.kernel(enable_backward=False)
+def dense_pairs(elements: int, queries: wp.array(dtype=int), owners: wp.array(dtype=int)):
+    row = wp.tid()
+    queries[row] = row // elements
+    owners[row] = row % elements
+
+
+@wp.kernel(enable_backward=False)
+def dense_offsets(elements: int, offsets: wp.array(dtype=int)):
+    i = wp.tid()
+    offsets[i] = i * elements
+
+
+@wp.kernel(enable_backward=False)
+def dense_reverse(query_count: int, element_count: int, reverse: wp.array(dtype=int)):
+    row = wp.tid()
+    # Stable element-major order, with ascending query rows within each element.
+    reverse[row] = (row % query_count) * element_count + row // query_count

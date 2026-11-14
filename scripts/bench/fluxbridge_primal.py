@@ -121,25 +121,49 @@ def audit(call,device):
 
 
 def kernel_stages(call,device,repeats):
-    """Replay the exact launches of a prepared action, with prepared inputs.
+    """Time launches within complete, state-correct invocations.
 
-    This measures each kernel separately; the samples do not sum exactly to
-    the complete action. No production dispatch or argument list is copied.
+    Replaying atomic count/fill kernels independently corrupts their scratch
+    state. Record per-kernel events around the real call instead, so copies,
+    clears, status resets and every dependency execute in their original order.
+    Event instrumentation has overhead; complete-action timing stays separate.
     """
-    launches=[]
-    original=wp.launch
-    def capture(*args,**kwargs):
-        launches.append((args,kwargs))
+    launches=[];original=wp.launch
+    def inventory(*args,**kwargs):
+        launches.append(args[0] if args else kwargs['kernel'])
         return original(*args,**kwargs)
     try:
-        wp.launch=capture
-        call()
-    finally:
-        wp.launch=original
+        wp.launch=inventory;call()
+    finally:wp.launch=original
     wp.synchronize_device(device)
-    return [dict(kernel=args[0].key if args else kwargs['kernel'].key,
-                 timing=timed(lambda:original(*args,**kwargs),device,repeats))
-            for args,kwargs in launches]
+    rows=[dict(kernel=k.key,timing=dict(samples_ms=[],submission_ms=[],device_event_ms=[])) for k in launches]
+    for _ in range(repeats):
+        events=[(wp.Event(device,enable_timing=True),wp.Event(device,enable_timing=True)) for _ in launches] if device.is_cuda else None
+        index=0
+        def measured(*args,**kwargs):
+            nonlocal index
+            i=index;index+=1
+            kernel=args[0] if args else kwargs['kernel']
+            if kernel.key!=launches[i].key:raise RuntimeError('launch sequence changed while profiling')
+            start=perf_counter()
+            if events:wp.record_event(events[i][0])
+            result=original(*args,**kwargs)
+            submitted=perf_counter()
+            if events:wp.record_event(events[i][1])
+            rows[i]['timing']['samples_ms'].append((perf_counter()-start)*1e3)
+            rows[i]['timing']['submission_ms'].append((submitted-start)*1e3)
+            return result
+        try:
+            wp.launch=measured;call()
+        finally:wp.launch=original
+        if index!=len(launches):raise RuntimeError('launch count changed while profiling')
+        wp.synchronize_device(device)
+        if events:
+            for row,(start,end) in zip(rows,events):row['timing']['device_event_ms'].append(wp.get_event_elapsed_time(start,end))
+    for row in rows:
+        row['timing']['median_ms']=float(np.median(row['timing']['samples_ms']))
+        row['scope']='Events/submission around kernels in complete calls; scratch reset/order preserved; instrumentation overhead separate from complete timings'
+    return rows
 
 
 def run(args):

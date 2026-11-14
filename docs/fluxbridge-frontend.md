@@ -62,7 +62,17 @@ specified as geometry/physical contracts, not inferred by an evaluator.
   or assemble numerical terms on the CPU. Avoid device synchronizations;
   diagnostics/readback must be explicit and outside resident actions. SciPy,
   CPU Torch, shims and indirect CPU numerical helpers are also prohibited.
+  Small shape/index metadata operations are acceptable; use `.shape` and Python
+  integers where possible. This does not exempt physical data arithmetic.
   Independent validation oracles are separate from production execution.
+- Minimize intermediate lifetimes and allocate only requested, consumed data.
+  Hundreds of global scratch scalars per interaction "just in case" are
+  prohibited. Compare register-local state, bounded tile workspace and bounded
+  recomputation using matched accuracy, full action throughput, memory and
+  register/occupancy/spill measurements; local arrays may spill. Global retention
+  needs an explicit consumer/lifetime and measured benefit. Do not default to
+  gigabytes of dedicated scratch when lower storage gives comparable or better
+  performance; a small slowdown does not establish necessity. See foundation rule 11.
 
 ## Current implementation
 
@@ -82,8 +92,9 @@ families. In particular:
   and [collected derivation](derivations/fluxbridge-triangle-collection.md).
 - The four remaining expected failures in the older fixture suite concern 3D
   cells. They are deferred failures, not accepted support.
-- Host geometry/query preparation and current device search retain wider
-  arithmetic. End-to-end uniform FP32 still needs implementation/qualification.
+- Host-input geometry/query preparation and the older BVH search retain wider
+  arithmetic. The typed triangle branch below avoids them; complete frontend
+  and particle-hash-producer acceptance remains open.
 - Analytic implicit disc/cylinder implementations are missing. The old numerical
   circle/cylinder evaluators are removed from discovery, not substituted.
 - Full wall-profile, contact/load, motion/periodicity and first-order-product
@@ -114,6 +125,127 @@ process-environment switching or per-query dispatch. Search may be selected as
 Frozen geometry, queries/supports and adjacency define a reusable batch. Reprepare
 when they change, except for the explicitly bounded triangle device path below.
 
+### Typed triangles using the existing particle hash
+
+For triangle meshes already on a Warp device, `Geometry(vertices, 2)` accepts
+contiguous scalar `(elements, 3, 2)` FP32/FP64 arrays. It owns a same-type snapshot;
+orientation, facets, bounds, basis origins and conditioning are prepared on the
+selected device. Queries use the same coordinate frame; no implicit recentering
+or precision conversion occurs.
+
+Pass the caller's existing **nonperiodic, current** Core compact particle hash:
+
+```python
+from warpSPHBoundaries.fluxbridge import DeviceSearch, Request
+
+# vertices, queries, supports, cell_width and support_bound are device arrays.
+# queries: (N,) vec3/vec3d, z=0; scalar supports: (N,).
+# cell_width and support_bound: (1,), same scalar dtype/device as vertices.
+geometry = Geometry(vertices, 2)
+search = DeviceSearch(
+    geometry, particle_grid=particle_grid,
+    cell_width=cell_width, support_bound=support_bound,
+    cell_capacity=element_cell_capacity, device=vertices.device,
+)
+evaluator = Evaluator(
+    geometry, [Request((0, 0))], search=search,
+    precision="float32", device=vertices.device,
+)
+batch = evaluator.prepare_device(queries, supports, pair_capacity=pair_capacity)
+batch.launch()                     # output stays in batch.values on device
+# After rebuilding the caller's particle grid in the same buffers:
+batch.update_device(changed_queries, changed_supports)
+batch.launch()
+batch.check()                      # explicit synchronizing diagnostic
+```
+
+`DeviceSearch` borrows `sortedPositions`, `sortedSupports`, `sortIndex`,
+`hashTable`, `sortedCellTable`, `qMin` and `numCells` in the existing
+`warpSPHCore.radiusSearch.compactHash` layout. Warp arrays and exact-type
+zero-copy Torch views are accepted. No Core import, global precision change,
+Core builder or native dispatch is hidden inside FluxBridge. The producer must
+preserve buffer addresses, grid frame, cell width, support bound and particle
+count; otherwise construct a new search. Keep its owner alive and order producer
+writes before Warp consumption using the caller's stream/event dependencies.
+The adapter introduces no device-wide synchronization.
+
+Static tasks cover each **whole triangle's** support-expanded AABB. Device
+count/scan/fill builds query-major element-sorted CSR and stable reverse CSR.
+Capacities bound element-cell tasks and query-element pairs, not the all-pairs
+product. Live counts and overflow status stay on device. Invalid/stale grids,
+invalid inputs or overflow invalidate the entire action with NaNs; `check()`
+explains the failure. Geometry/grid changes require rebuilding search. Nonzero
+periodic images and moving geometry are unsupported. Cell indices are int32;
+per-axis counts above 2^24 in FP32 or int32 maximum in FP64 reject explicitly.
+
+Packed `PolynomialField` device coefficients have shape
+`(elements, monomial_count, components...)`, explicit `degree`, and the same
+scalar dtype/device. The monomial order is `monomials(2, degree)`; powers are
+relative to the original first vertex for either winding. Shared field actions
+and coefficient transposes consume the same resident CSR. `basis` and
+`from_controls` prepare P0–P3 Lagrange/Bernstein fields on device. Controls have
+shape `(elements, simplex_basis_count, components...)`. Device `product` accepts
+the default componentwise product or explicit `"outer"`, matrix-vector
+`"matmul"` and vector `"dot"`; arbitrary host callbacks are rejected. Products
+retain full monomial layouts through degree nine.
+
+`ResistanceMaterial` and `AffineResistanceMaterial` accept same-type device
+controls. Geometry inverses, transforms, PSD checks, products and packing run in
+Warp; only exact symbolic coefficients/index schedules are compiled on host.
+`compiled.update_device(resistance_controls, skeleton_controls)` rebuilds its
+independent snapshot and contraction coefficients without allocation/readback.
+`material.update_device(...)` changes the source model only. Controls must keep
+their degree/shape/device/type; changes require rebuilding the model. The field
+operation `update_controls_device` changes that control field alone; separately
+constructed products/evaluators are snapshots and must be rebuilt. Invalid
+controls gate every material output, including empty query rows; a valid update
+recovers without rebuilding search. Status inspection remains explicit.
+
+F3 qualification is open: a direct P3 FP32 pointwise product check fails at
+1.31e-5 (budget 1e-5), and older thin/rotated/concentrated material failures
+remain. End-to-end integral fixtures passing does not qualify those cells.
+Total-energy reduction, local response, differential and reconstruction
+transpose assembly and streaming still require F4 repair. Device material and
+transpose actions currently check metadata; finite velocity/gradient/load and
+nonnegative mass/volume value guards from host wrappers are also missing F4
+work. Invalid physical inputs are unqualified; current receipts use finite
+inputs and positive masses/volumes.
+
+### Device producer through the existing Core factory
+
+Core's `makeHashMapSlots` selects its typed Warp specialization when given a
+Warp radius array and typed device domain parameters:
+
+```python
+from warpSPHCore.dataTypes import DomainDescription
+from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
+
+domain = DomainDescription(low, high, periodic_flags, 2)
+slots = makeHashMapSlots(query_count, domain, radius_bound, device=vertices.device)
+particle_grid = slots.update_device(particle_positions, supports)
+# Pass particle_grid, slots.hCell and slots.radius to DeviceSearch above.
+# Rebuild these same slots after moving particles, before batch.update_device.
+```
+
+`low/high` are scalar `(2,)` arrays; `radius_bound` is `(1,)`; positions are
+`(N,2)` and supports `(N,)`, all in the selected dtype/device. Periodic flags
+are device bool `(2,)`, currently required to be false. Parameters are owned
+snapshots. Cell width/counts and particle/cell/hash preparation run on device;
+all sort/scan scratch is retained. Core's existing `buildFixed` and `GraphedBuild`
+entry points also specialize these slots. No Torch numerical operation or host
+scalar extraction is introduced. FluxBridge joins the producer's device status
+before traversing its output. Producer failures invalidate the complete action.
+
+This device-parameter Core grid is qualified here for the listed nonperiodic 2D
+producer/FluxBridge path. Older particle consumers expecting a host `hCell`,
+3D typed producer support, periodic images and changing frames are unsupported.
+No native implementation was added. The old host/Torch-input builder still uses
+host readbacks/NumPy/wider calculations and eager temporaries; it is not a fallback
+for the typed producer. The
+[typed-producer comparison](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-typed-producer-20261114/typed-producer.md)
+includes its cost as an explicitly unaccepted matched control. Independent host
+fixtures in `validation/particle_hash.py` remain oracles, never runtime producers.
+
 ### Bounded triangle device actions
 
 `Evaluator`, `FieldEvaluator` and compiled materials accept
@@ -127,23 +259,28 @@ arithmetic. Storage is bounded by that envelope, rather than the number of
 geometrically active interactions. Large sparse scenes still need a qualified
 selected-dtype moving search.
 
-Despite its name, current `prepare_device` constructs that envelope on the
-host with NumPy/host adjacency; field batches also build reverse adjacency on
-the CPU. It is not accepted device preparation. Only subsequent array updates
-and analytic kernels have the stated selected-dtype execution boundary.
+`prepare_device` now generates that dense envelope and stable reverse indices
+on the device and owns same-type query/support snapshots. Its `.queries` and
+`.supports` refer to owned local-frame device buffers. Wrong dtype/device/shape
+or noncontiguous inputs reject before allocation or mutation. Device geometry
+guards use compiled selected-type facets; invalid contents produce status and
+NaN rows, inspected through explicit `check()`. This paragraph describes the older host-geometry dense branch; typed device
+geometry uses the sparse particle-hash branch above. Material construction and unsupported producer lifetimes still require repair.
+This bounded dense lifetime does not qualify the complete frontend.
 
 `batch.update_device(local_queries, supports)` snapshots changed inputs into
 the same buffers. Every launch recomputes moments and weights. `batch.check()`
 is the explicit synchronizing input/domain diagnostic. Invalid updated rows
-produce NaNs, and disjoint rows overwrite poisoned scratch with zeros. Host
-`batch.queries`/`supports` describe the initial preparation, not subsequent
-device state. Geometry changes require recompilation. Moving culled/periodic
+produce NaNs, and disjoint rows overwrite poisoned scratch with zeros. For
+host-prepared batches, `batch.queries`/`supports` describe initial preparation.
+Geometry changes require recompilation. Moving culled/periodic
 candidate sets require host repreparation and remain outside this update scope.
 
 Fields share the same weights with `transpose_device(loads, volumes, out)`;
 the caller owns its output. Same-layout field coefficient snapshots can be
-copied with `update_coefficients_device`; degree/layout changes and material
-model changes require recompilation. These are physical primal actions, not AD.
+copied with `update_coefficients_device`. Typed material controls use the
+compiled material's `update_device`; degree/layout/model changes require
+recompilation. These are physical primal actions, not AD.
 
 ### Extra triangle profiles
 
