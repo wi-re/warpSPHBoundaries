@@ -59,17 +59,24 @@ Current state:
   update retained snapshots/products without allocation/readback. F3 is still
   unqualified: direct P3 FP32 pointwise products fail at 1.31e-5 (budget 1e-5).
   Full F4 consumers, periodic/moving geometry and older host branches remain open.
+- F4 point/affine material and coefficient-transpose actions now validate finite
+  physical inputs and nonnegative finite masses/volumes on device. Separate
+  action status gates outputs and recovers without rebuilding search/materials.
+  Point/affine `dissipation` is a selected-type device scalar summing per-query
+  power deterministically; the hierarchy uses 4113 scalars at 1,048,576 queries.
+  Empty/invalid rows overwrite outputs; changed-input graph and allocation/host
+  blocking checks pass. See the frontend contract for units and explicit checks.
 
 
-Next: continue F4, starting with retained device physical-input value guards
-and deterministic total-energy reduction, then differential/local response,
-reconstruction transpose/body loads and bounded device streaming. Device point/
+Next: continue F4 differential/local response, reconstruction transpose/body
+loads and bounded device streaming, then replace unaccepted host wrappers.
+Device physical-input guards and total dissipation are now implemented. Point/
 affine force, element reactions, per-query power, gradient loads and coefficient
 transposes already exist; this is completion of their surrounding consumers.
 F1/F2 remain partial for broader lifetimes; F3 retains strict FP32 failures;
 F5 must adopt lower-storage execution and address remaining cost/accuracy gaps;
 F6 must qualify the complete path. No external blocker or missing CUDA hardware
-prevents this work. The fresh source audit still has 24 unresolved findings.
+prevents this work. The fresh source audit still has 21 unresolved findings.
 Older host branches remain unaccepted. Resume geometry terms after foundation
 acceptance; native and AD remain deferred.
 Catastrophic errors and brute-force special-function iteration are rejected
@@ -79,7 +86,7 @@ physical models, domain guards and the unchanged accuracy budgets.
 The [operator baseline table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/operator-baseline-20261114/operator-baseline.md)
 contains per-operator FP32/FP64 errors and CPU/CUDA interactions/s, large-batch
 scaling, preparation/storage and pinned comparisons. The failing
-[execution audit](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-status-20261114/execution-audit.md)
+[execution audit](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-consumers-20261114/execution/execution-audit.md)
 lists host processing, transfers and promotions with source locations. Run
 `scripts/bench/fluxbridge_execution_audit.py` to reproduce its nonzero gate.
 See [validation.md](docs/validation.md) for evidence policy. This file is a short
@@ -106,5 +113,11 @@ geometry terms, native implementation or AD were added.
 The [typed-material table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-material-20261114/typed-material.md)
 records per-output independent accuracy, CPU/CUDA scaling, complete material
 rates, preparation/updates/stages/launches/storage and exact source snapshots.
-Strict regression: 303 passed, 2 failing P3 FP32 pointwise cells; no xfails.
-FP32 instruction audit: 36 modules, zero FP64 instructions. F4/F5/F6 remain open.
+The F3 receipt records 303 passes and two strict FP32 failures. Current F4
+regression: 347 passed, the same two failures; no xfails. Current FP32 instruction
+audit: 40 modules, zero FP64 instructions. F4/F5/F6 remain open. Foundation
+checkpoint: Boundaries `8f91ea0`, Core dependency `c96e32e`; F4 changes follow it.
+The [F4 consumer comparison](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-consumers-20261114/foundation-consumers.md)
+records added guard/dissipation cost against that checkpoint: all 50 new
+integral/aggregate cells pass. CUDA million-query FP32 actions lose 0.3–4.6%;
+small-batch launch overhead reaches 29%. CPU/P3 cost and F3 failures remain open.

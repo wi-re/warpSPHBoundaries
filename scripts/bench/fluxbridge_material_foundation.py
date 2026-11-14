@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 from statistics import median
+from math import fsum
 from time import perf_counter
 import numpy as np
 import warp as wp
@@ -63,8 +64,7 @@ def main(args):
     core_files={str(p.relative_to(core_root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((core_root/'src').rglob('*.py'))}
     report=dict(source=provenance(),core_source_files=core_files,core_runtime_sha256=hashlib.sha256(json.dumps(core_files,sort_keys=True).encode()).hexdigest(),
         device=str(device),device_name=device.name,precision=args.precision,warp=wp.__version__,rows=[],
-        scope='Nonperiodic fixed typed triangles; full point/affine force, element reactions, per-query power and gradient load. Total-energy device reduction, local response and reconstruction transpose remain F4. No native or AD.',
-        before='Pre-F3 typed material construction explicitly unsupported; old host assembly is unaccepted. Action baseline is linked separately; no invented before/after rate.')
+        scope='Nonperiodic fixed typed triangles; point/affine force, element reactions, per-query power and gradient load. Device dissipation and physical-input guards are reported explicitly when implemented. Local response/reconstruction transpose/full F4 remain open. No native or AD.')
     e=args.elements;corners=np.column_stack((np.arange(e)%64,np.arange(e)//64))*4.
     vertices=(corners[:,None,:]+np.array([[[0.,0.],[2.,0.],[0.,2.]]])).astype(args.precision)
     g=Geometry(wp.array(vertices,dtype=real,device=device),2)
@@ -88,6 +88,7 @@ def main(args):
             def construct():return model(g,Dw,sw,resistance_degree=rd,velocity_degree=p)
             m=construct();o=m.compile(precision=args.precision,device=device,search=search)
             b=o.prepare_device(qw,hw,pair_capacity=n)
+            device_dissipation=hasattr(b,'dissipation')
             def action():return b.apply_device(uw,mw,lw) if affine else b.apply_device(uw,mw)
             def query_action():b.update_device(qw,hw);action()
             def complete():producer();query_action()
@@ -106,11 +107,16 @@ def main(args):
                     actual=getattr(b,name).numpy()
                     target=(count.reshape((e,)+(1,)*expected[name].ndim)*expected[name] if name=='reaction' else active.reshape((n,)+(1,)*expected[name].ndim)*expected[name])
                     out[name]=float(np.max(abs(actual-target)/(1+abs(target))))
+                if device_dissipation:
+                    target=int(active.sum())*expected['power']
+                    out['dissipation']=float(abs(b.dissipation.numpy()[0]-target)/(1+abs(target)))
+                    out['dissipation_vs_fsum']=float(abs(b.dissipation.numpy()[0]-fsum(float(x) for x in b.power.numpy()))/(1+abs(target)))
                 return out
             error=errors();refinement=max(float(np.max(abs(expected[k]-low[k])/(1+abs(expected[k])))) for k in expected)
             def prep(call):
                 wp.synchronize_device(device);start=perf_counter();result=call();wp.synchronize_device(device);return (perf_counter()-start)*1e3
             row=dict(operator=('affine' if affine else 'point')+f'-P{p}',degree=p,resistance_degree=rd,queries=n,elements=e,interactions=interactions,
+                capabilities=dict(device_dissipation=device_dissipation,physical_input_guards=hasattr(b,'input_guards')),
                 accuracy=dict(errors=error,budget=budget,oracle_refinement=refinement,passed=max(error.values())<=budget and refinement<budget/10),
                 constructor_ms=prep(construct),compile_ms=prep(lambda:m.compile(precision=args.precision,device=device,search=search)),
                 batch_preparation_ms=prep(lambda:o.prepare_device(qw,hw,pair_capacity=n)),
@@ -120,6 +126,9 @@ def main(args):
                 material_update=timed(control_update,device,args.repeats),material_update_complete=timed(control_action,device,args.repeats),
                 action_audit=audit(action,device),material_update_audit=audit(control_update,device),complete_audit=audit(complete,device),
                 action_stages=kernel_stages(action,device,3),material_stages=kernel_stages(control_update,device,3))
+            if device_dissipation:
+                row['storage']['dissipation_reduction']=b.energy_reduction.array_bytes
+                row['storage']['action_status']=b.action_status.capacity
             if device.is_cuda:
                 with wp.ScopedCapture(device=device) as capture:control_action()
                 row['captured_material_update_complete']=timed(lambda:wp.capture_launch(capture.graph),device,args.repeats)

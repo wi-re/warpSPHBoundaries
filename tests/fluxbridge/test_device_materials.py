@@ -121,31 +121,34 @@ def test_whole_material_action_update_guards_and_work(device,precision,budget,de
     observed=[b.force.numpy()[0],b.reaction.numpy()[0],b.power.numpy()[0]]
     if affine:observed.append(b.gradient_load.numpy()[0])
     for a,z in zip(observed,expected):assert np.max(abs(a-z)/(1+abs(z)))<=budget
+    np.testing.assert_allclose(b.dissipation.numpy()[0],expected[2],atol=budget,rtol=budget)
     np.testing.assert_allclose(observed[0]+observed[1].sum(0),0,atol=budget)
     work=observed[0]@u+np.sum(observed[1]*us[0])+(np.sum(observed[3]*L) if affine else 0)
     np.testing.assert_allclose(work,-observed[2],atol=budget,rtol=budget)
-    pointers=[x.ptr for x in (o.material.field.coefficients,o.material.controls,o.evaluator.coefficients,b.force,b.reaction,b.power,b.batch.work)]
+    pointers=[x.ptr for x in (o.material.field.coefficients,o.material.controls,o.evaluator.coefficients,b.force,b.reaction,b.power,b.dissipation,b.batch.work)]
     changed=wp.array(us*.5,dtype=real,device=device)
     def update():o.update_device(Dw,changed);apply(b)
     with monkeypatch.context() as patch:block(patch,device,True);update()
-    assert pointers==[x.ptr for x in (o.material.field.coefficients,o.material.controls,o.evaluator.coefficients,b.force,b.reaction,b.power,b.batch.work)]
+    assert pointers==[x.ptr for x in (o.material.field.coefficients,o.material.controls,o.evaluator.coefficients,b.force,b.reaction,b.power,b.dissipation,b.batch.work)]
     # Updates affect the compiled snapshot, not the source material or inputs.
     np.testing.assert_array_equal(m.controls.numpy(),us);np.testing.assert_array_equal(sw.numpy(),us)
     updated=area_reference(v[0],D[0],us[0]*.5,degree,q,u,L,.7,360)
     for a,z in zip([b.force.numpy()[0],b.reaction.numpy()[0],b.power.numpy()[0]]+([b.gradient_load.numpy()[0]] if affine else []),updated):
         assert np.max(abs(a-z)/(1+abs(z)))<=budget
+    np.testing.assert_allclose(b.dissipation.numpy()[0],updated[2],atol=budget,rtol=budget)
     # Rejected PSD/finite controls gate every output, including empty query rows.
     for bad in (np.array([[-1.,0.],[0.,1.]]),np.array([[1.,.2],[0.,1.]]),np.array([[1.,0.],[0.,np.nan]])):
         invalid=wp.array(np.broadcast_to(bad,D.shape).copy(),dtype=real,device=device)
         o.update_device(invalid,changed);apply(b)
         with pytest.raises(ValueError):b.check()
-        for output in (b.force,b.reaction,b.power):assert np.isnan(output.numpy()).all()
+        for output in (b.force,b.reaction,b.power,b.dissipation):assert np.isnan(output.numpy()).all()
         o.update_device(Dw,changed);apply(b);b.check()
     if device.is_cuda:
         with wp.ScopedCapture(device=device) as capture:update()
         changed.zero_();wp.capture_launch(capture.graph);b.check()
         reference=area_reference(v[0],D[0],us[0]*0,degree,q,u,L,.7,360)
         np.testing.assert_allclose(b.force.numpy()[0],reference[0],atol=budget,rtol=budget)
+        np.testing.assert_allclose(b.dissipation.numpy()[0],reference[2],atol=budget,rtol=budget)
 
 
 @pytest.mark.parametrize('device',DEVICES)

@@ -27,3 +27,10 @@ The strict direct P3 FP32 pointwise product checks currently fail at 1.31e-5
 against 1e-5 on CPU/CUDA; they are not expected failures or accepted support.
 `fluxbridge_material_foundation.py` measures complete material paths, including
 control updates, all device outputs, stages/storage and large GPU scaling.
+
+`test_device_consumers.py` covers F4 material/transpose physical-input guards,
+disjoint invalid rows, status isolation/recovery, empty results, wrong-type
+rejection before mutation, retained buffers and changed-input CUDA graph replay.
+Device total dissipation is checked against independent area/work references
+and `math.fsum`; block-boundary sizes and selected-type reduction storage are
+checked with host numerics/readback/allocation blocked during warmed execution.

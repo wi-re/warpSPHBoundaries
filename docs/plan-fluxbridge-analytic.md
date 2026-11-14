@@ -417,8 +417,9 @@ field transposes and point/affine material kernels. Typed triangle geometry,
 the existing Core particle-hash producer, sparse forward/reverse CSR, P0–P3
 bases/controls and degree-nine material products now prepare/update on device
 in the selected type. Qualification is limited to fixed, nonperiodic 2D state.
-F4 physical-input value guards, total energy, differential/local response,
-reconstruction transpose/body loads and streaming remain incomplete. Older
+F4 physical-input value guards and device total dissipation are implemented;
+differential/local response, reconstruction transpose/body loads and streaming
+remain incomplete. Older
 host-input/BVH/wrapper branches still violate the execution rules; they are not
 fallbacks for the typed path. F3 retains two strict P3 FP32 pointwise failures;
 the [foundation plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) records the current gates.

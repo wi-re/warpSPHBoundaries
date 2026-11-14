@@ -23,6 +23,7 @@ from warpSPHBoundaries.fluxbridge._device_geometry import kernels as geometry_ke
 from warpSPHBoundaries.fluxbridge._resident_search import kernels as search_kernels, _sort_rows, _reverse_keys, _reverse_offsets
 from warpSPHBoundaries.fluxbridge._integer_ops import _scan_blocks, _add_prefix, _merge
 from warpSPHBoundaries.fluxbridge._device_fields import kernels as material_preparation_kernels
+from warpSPHBoundaries.fluxbridge._device_actions import kernels as action_kernels
 
 
 def main(args):
@@ -36,6 +37,7 @@ def main(args):
     kernels=[ev.api.batch,owner.weight_kernel,owner.contract_kernel,owner.transpose_kernel,
              batch.reduce,action.fluid_kernel,action.reaction_kernel,update_function('float32')]
     kernels.extend(material_functions('float32'))
+    kernels.extend(vars(action_kernels('float32')).values())
     kernels.extend(k for k in vars(material_preparation_kernels('float32')).values() if isinstance(k,wp._src.context.Kernel))
     kernels.extend([geometry_guard_function('float32'),dense_pairs,dense_offsets,dense_reverse])
     kernels.extend([ev.api.batch_resident,owner.resident_weight_kernel,owner.resident_contract_kernel,owner.resident_transpose_kernel,

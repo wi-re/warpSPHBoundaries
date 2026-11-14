@@ -27,12 +27,13 @@ def main(args):
     out+=['','Every rate below 1 M/s is suspicious. All measured CPU complete paths are below that threshold; CPU P0 action alone exceeds it. The stage table identifies the finite moment/contraction cost and expensive coefficient products/packing; P0 also pays producer/search overhead. These costs are not accepted as a finished performance milestone. GPU P3 is also substantially slower than lower degree, with degree-nine moments and large prepared storage; billions/s from density or particle sorting do not apply to that workload.',
           '', '## Independent accuracy, every output', '',
           'Direct area integration uses separately evaluated barycentric Bernstein/Lagrange controls and a Duffy rule, refined 360→512. Production uses analytic moments only. Reactions include every particle attached to an element. Errors are max |observed-reference|/(1+|reference|), before **and after** profiling/timing.', '',
-          '| Device/type | Operator | Force | Reaction | Power | Gradient load | Refinement | Budget | Integral cell |',
-          '|---|---|---:|---:|---:|---:|---:|---:|---|']
+          '| Device/type | Operator | Force | Reaction | Power | Dissipation | Gradient load | Refinement | Budget | Integral cell |',
+          '|---|---|---:|---:|---:|---:|---:|---:|---:|---|']
     for report,row in largest:
         errors={k:max(v,row['post_measurement_errors'][k]) for k,v in row['accuracy']['errors'].items()}
         gradient=f"{errors['gradient_load']:.3e}" if 'gradient_load' in errors else 'not requested'
-        out.append(f"| {report['device']} {report['precision']} | {row['operator']} | {errors['force']:.3e} | {errors['reaction']:.3e} | {errors['power']:.3e} | {gradient} | {row['accuracy']['oracle_refinement']:.3e} | {row['accuracy']['budget']:.0e} | {'PASS' if row['accuracy']['passed'] else 'FAIL'} |")
+        dissipation=f"{errors['dissipation']:.3e}" if 'dissipation' in errors else 'not implemented'
+        out.append(f"| {report['device']} {report['precision']} | {row['operator']} | {errors['force']:.3e} | {errors['reaction']:.3e} | {errors['power']:.3e} | {dissipation} | {gradient} | {row['accuracy']['oracle_refinement']:.3e} | {row['accuracy']['budget']:.0e} | {'PASS' if row['accuracy']['passed'] else 'FAIL'} |")
     out+=['','## Scaling sweep','', '| Device/type | Operator | N | I | Complete M/s | Complete ms | Action M/s | Captured material-update complete M/s |',
           '|---|---|---:|---:|---:|---:|---:|---:|']
     for report in reports:
@@ -43,12 +44,12 @@ def main(args):
     out+=['','GPU references include a million-query workload, not small-batch latency. Device shared with desktop/LLM workloads; medians are achieved rates, not isolated hardware peaks. Raw event/submission/wall samples are in each receipt. Unsettled scaling or timing noise is not a peak-throughput claim.',
           '', '## Stage costs at largest workload (ms)', '',
           'Per-kernel events run within complete calls, preserving clears/copies and ordering. Instrumentation overhead is present; summing these medians need not reproduce the independently timed action.', '',
-          '| Device/type | Operator | Moments | Translation | Contraction | Query reduction | Fluid/work | Reaction | Other action | Material products | Material packing | Other material update |',
-          '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+          '| Device/type | Operator | Moments | Translation | Contraction | Query reduction | Fluid/work | Reaction | Physical guards | Dissipation sum | Other action | Material products | Material packing | Other material update |',
+          '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     for report,row in largest:
-        totals={k:0. for k in ('moments','translation','contraction','reduction','fluid','reaction','other','products','packing','material_other')}
+        totals={k:0. for k in ('moments','translation','contraction','reduction','fluid','reaction','guards','energy','other','products','packing','material_other')}
         for item in row['action_stages']:
-            name=item['kernel'];key=('moments' if 'batch_resident' in name else 'translation' if 'weights_resident' in name else 'contraction' if 'contract_resident' in name else 'reduction' if 'reduce_sparse' in name else 'fluid' if name.endswith('fluid') else 'reaction' if name.endswith('reaction') else 'other')
+            name=item['kernel'];key=('moments' if 'batch_resident' in name else 'translation' if 'weights_resident' in name else 'contraction' if 'contract_resident' in name else 'reduction' if 'reduce_sparse' in name else 'fluid' if name.endswith('fluid') else 'reaction' if name.endswith('reaction') else 'guards' if name.endswith(('point_inputs','affine_inputs')) else 'energy' if name.endswith('sum_blocks') else 'other')
             totals[key]+=ms(item['timing'])
         for item in row['material_stages']:
             name=item['kernel'];key='products' if 'binary' in name else 'packing' if name.endswith('pack') else 'material_other'
@@ -71,8 +72,8 @@ def main(args):
           '- The prior typed producer/density/P3-field table remains [separate evidence](../foundation-typed-producer-20261114/typed-producer.md). Its ~2.26 billion FP32 density action interactions/s and ~1.84 billion particle rebuilds/s are different workloads. P3 here includes degree-nine energy and all physical material outputs, not just two cubic field outputs.',
           '- Earlier strict thin/rotated FP32 P3 and concentrated FP32 P1 reaction failures remain unresolved. This distributed fixture does not replace them. Affine P0 is unsupported because its test basis cannot reproduce position.',
           '- P2 basis/control/material cells have independent numerical tests; P2 throughput and other kernels are not measured in this receipt. See the separate operator baseline for retained profile/kernel measurements, without promoting them to whole-path qualification.',
-          '- F4 total-energy device reduction, differential assembly, local response, supplied reconstruction transpose and bounded streaming remain open. No total-energy CPU reduction is hidden in these timings: per-query power is the current device output.',
-          '- Device actions currently check velocity/gradient/mass metadata but lack the host wrappers’ finite-value/nonnegative-mass checks; transpose similarly lacks device load/volume value guards. Invalid physical inputs are unqualified F4 cells. These receipts use finite inputs and positive masses.',
+          '- Device total dissipation is reported only when present in that receipt’s capabilities; it has power units, not time-integrated energy. New F4 actions reduce on device in the selected precision. Differential assembly, local response, reconstruction transpose and bounded streaming remain open.',
+          '- Physical-input value guards are identified in each receipt’s capabilities. New F4 material/transpose guards reject finite-value/nonnegative-mass/volume violations through recoverable device status; older receipts do not qualify invalid inputs. Timings use finite inputs and positive masses.',
           '- Nonperiodic fixed geometry/frame only. Periodic/moving and other geometries, native, VJP and JVP remain unsupported/deferred. Ordinary selected-type FP32/FP64 only.',
           '', '## Exact receipts','']
     for path,report in zip(args.receipts,reports):

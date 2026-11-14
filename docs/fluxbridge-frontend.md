@@ -204,12 +204,25 @@ recovers without rebuilding search. Status inspection remains explicit.
 F3 qualification is open: a direct P3 FP32 pointwise product check fails at
 1.31e-5 (budget 1e-5), and older thin/rotated/concentrated material failures
 remain. End-to-end integral fixtures passing does not qualify those cells.
-Total-energy reduction, local response, differential and reconstruction
-transpose assembly and streaming still require F4 repair. Device material and
-transpose actions currently check metadata; finite velocity/gradient/load and
-nonnegative mass/volume value guards from host wrappers are also missing F4
-work. Invalid physical inputs are unqualified; current receipts use finite
-inputs and positive masses/volumes.
+Point/affine device actions now validate finite velocity/gradient and finite
+nonnegative masses; coefficient transposes validate finite loads and finite
+nonnegative volumes. Invalid inputs gate all action outputs, including disjoint
+rows, through separate device status; valid subsequent calls recover without
+rebuilding search or coefficients. Metadata mismatches reject before mutation.
+`material_batch.check()` explicitly inspects both integration and last-action
+status; it is not part of resident execution. Field batches similarly inspect
+the last physical transpose status through `check()`.
+
+After `apply_device`, `material_batch.dissipation` is a same-precision device
+array of shape `(1,)`, the deterministic sum of per-query `power`. Its units
+are `M L^2 T^-3` (dissipation rate), not time-integrated energy. The retained
+reduction hierarchy needs 4113 scalars at 1,048,576 queries (16,452 bytes FP32,
+32,904 bytes FP64, including the scalar result). Existing return tuples are
+unchanged. Material actions recompute this scalar on every call, including
+empty/invalid actions; warmed actions and graph replay allocate nothing.
+Local response, differential/reconstruction-transpose/body-load assembly and
+resident streaming still require F4 repair. Host convenience wrappers remain
+unaccepted; their total dissipation now uses the device-reduced scalar.
 
 ### Device producer through the existing Core factory
 

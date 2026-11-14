@@ -137,12 +137,17 @@ class AffineMaterialBatch(MaterialBatch):
         require_array(masses,(b.query_count,),ev.api.real,ev.device,"masses")
         require_array(velocity_gradient,self.gradient_load.shape,ev.api.real,ev.device,"velocity gradient")
         b.launch()
+        wp.copy(self.action_status,b.status)
+        if b.query_count:
+            wp.launch(self.input_guards.affine,b.query_count,inputs=[velocity,masses,velocity_gradient,self.action_status],device=ev.device)
         if b.query_count:
             wp.launch(self.fluid_kernel,b.query_count,inputs=[b.pairs,b.offsets,b.pe,self.relative,b.shifts,b.owner.origins,velocity,velocity_gradient,
-                masses,self.o,self.ao,self.force,self.gradient_load,self.power,self.rhs,b.status],device=ev.device)
+                masses,self.o,self.ao,self.force,self.gradient_load,self.power,self.rhs,self.action_status],device=ev.device)
         if all(self.reaction.shape):
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[b.pairs,b.pq,b.reverse,b.reverse_offsets,self.relative,b.shifts,b.owner.origins,
-                velocity,velocity_gradient,masses,self.o,self.ao,self.reaction,b.status],device=ev.device)
+                velocity,velocity_gradient,masses,self.o,self.ao,self.reaction,self.action_status],device=ev.device)
+        self.energy_reduction.run(self.power,self.action_status)
+        self.action_launched=True
         return self.force,self.gradient_load,self.reaction,self.power
 
     def apply(self,fluid_velocity,masses,velocity_gradient):
@@ -155,7 +160,7 @@ class AffineMaterialBatch(MaterialBatch):
         self.apply_device(wp.array(u,dtype=ev.api.real,device=ev.device),wp.array(mass,dtype=ev.api.real,device=ev.device),
                           wp.array(L,dtype=ev.api.real,device=ev.device))
         values=self.batch.numpy(); o=self.material.offsets
-        return DragResult(self.force.numpy(),self.reaction.numpy(),float(self.power.numpy().sum()),values[:,:d*d].reshape(-1,d,d),
+        return DragResult(self.force.numpy(),self.reaction.numpy(),float(self.dissipation.numpy()[0]),values[:,:d*d].reshape(-1,d,d),
                           values[:,o[1]:o[2]],self.gradient_load.numpy(),self.rhs.numpy())
 
 

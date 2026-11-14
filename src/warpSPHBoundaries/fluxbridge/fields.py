@@ -23,6 +23,7 @@ from .geometry import queries_and_supports,adjacency
 from .wp_func import functions
 from .field_plan import PolynomialField
 from .device_buffers import require_array, dense_reverse, dense_offsets
+from ._device_actions import kernels as action_kernels
 
 wp.set_module_options({"enable_backward":False,"fuse_fp":False})
 
@@ -101,9 +102,10 @@ def field_functions(precision):
     @wp.kernel
     def transpose(weights: wp.array2d(dtype=real),pq: wp.array(dtype=int),
                   reverse: wp.array(dtype=int),offsets: wp.array(dtype=int),
-                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real)):
+                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real),status: wp.array(dtype=int)):
         ei,a,c=wp.tid()
-        transpose_row(weights,pq,reverse,offsets,loads,volumes,out,ei,a,c)
+        if status[0]==0:transpose_row(weights,pq,reverse,offsets,loads,volumes,out,ei,a,c)
+        else:out[ei,a,c]=real(wp.nan)
 
     @wp.kernel
     def weights_resident(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
@@ -242,6 +244,9 @@ class FieldBatch(Batch):
         self.moments=wp.empty((self.count,len(owner.alphas)),dtype=self.evaluator.api.real,device=self.evaluator.device)
         self.field_weights=wp.empty_like(self.moments)
         self.field_relative=wp.empty(self.count,dtype=self.evaluator.api.vec,device=self.evaluator.device)
+        self.transpose_status=wp.zeros(1,dtype=int,device=self.evaluator.device)
+        self.transpose_launched=False
+        self.transpose_guard=action_kernels(self.evaluator.precision).transpose
         if self.sparse:
             self.reverse=neighbors.reverse;self.reverse_offsets=neighbors.reverse_offsets
         elif self.device_prepared:
@@ -259,9 +264,10 @@ class FieldBatch(Batch):
 
     @property
     def bytes(self):
-        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments.capacity+self.field_weights.capacity+self.field_relative.capacity
+        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments.capacity+self.field_weights.capacity+self.field_relative.capacity+self.transpose_status.capacity
 
     def integrate(self):
+        self.transpose_launched=False
         self.integrate_into(self.moments)
 
     def translate(self):
@@ -298,11 +304,21 @@ class FieldBatch(Batch):
             require_array(array,shape,ev.api.real,ev.device,name)
         if not self.launched:raise RuntimeError("launch the field batch before its physical transpose")
         self.refresh_status()
+        wp.copy(self.transpose_status,self.status)
+        if self.query_count:
+            wp.launch(self.transpose_guard,self.query_count,inputs=[loads,volumes,self.transpose_status],device=ev.device)
         if all(out.shape):
             args=[self.field_weights,self.pq,self.reverse,self.reverse_offsets,loads,volumes,out]
-            if self.sparse:wp.launch(self.owner.resident_transpose_kernel,out.shape,inputs=args+[self.status],device=ev.device)
-            else:wp.launch(self.owner.transpose_kernel,out.shape,inputs=args,device=ev.device)
+            kernel=self.owner.resident_transpose_kernel if self.sparse else self.owner.transpose_kernel
+            wp.launch(kernel,out.shape,inputs=args+[self.transpose_status],device=ev.device)
+        self.transpose_launched=True
         return out
+
+    def check(self):
+        super().check()
+        if self.transpose_launched and int(self.transpose_status.numpy()[0]):
+            raise ValueError('invalid physical transpose inputs: finite loads and nonnegative finite volumes required')
+        return self
 
     def transpose(self,loads,volumes):
         if not self.launched:

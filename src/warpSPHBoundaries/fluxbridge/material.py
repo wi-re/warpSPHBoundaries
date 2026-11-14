@@ -18,6 +18,7 @@ from .fields import PolynomialField,FieldEvaluator
 from .wp_func import functions
 from .material_plan import MaterialData,DragResult,_pack,check_psd
 from .device_buffers import require_array
+from ._device_actions import DeviceSum, kernels as action_kernels
 
 
 class ResistanceMaterial(MaterialData):
@@ -132,6 +133,11 @@ class MaterialBatch:
         self.force=wp.empty((batch.query_count,d),dtype=real,device=ev.device)
         self.reaction=wp.empty((len(material.geometry.elements),material.test.shape[0],d),dtype=real,device=ev.device)
         self.power=wp.empty(batch.query_count,dtype=real,device=ev.device)
+        self.action_status=wp.zeros(1,dtype=int,device=ev.device)
+        self.energy_reduction=DeviceSum(batch.query_count,ev.precision,ev.device)
+        self.dissipation=self.energy_reduction.output
+        self.input_guards=action_kernels(ev.precision)
+        self.action_launched=False
         self.fluid_kernel,self.reaction_kernel=material_functions(ev.precision)
 
     @property
@@ -141,8 +147,8 @@ class MaterialBatch:
         Compiled coefficients/BVH, comparison temporaries and allocator scratch
         are separate. The affine subclass's extra action arrays are included.
         """
-        names=('force','reaction','power','gradient_load','rhs','o','ao')
-        return self.batch.bytes+sum(getattr(self,name).capacity for name in names if hasattr(self,name))
+        names=('force','reaction','power','gradient_load','rhs','o','ao','action_status')
+        return self.batch.bytes+self.energy_reduction.array_bytes+sum(getattr(self,name).capacity for name in names if hasattr(self,name))
 
     def apply_device(self,velocity,masses):
         """Allocation-free composed consumer; particle arrays are caller owned."""
@@ -150,12 +156,17 @@ class MaterialBatch:
         require_array(velocity,self.force.shape,ev.api.real,ev.device,"velocity")
         require_array(masses,(self.batch.query_count,),ev.api.real,ev.device,"masses")
         self.batch.launch()
+        wp.copy(self.action_status,self.batch.status)
+        if self.batch.query_count:
+            wp.launch(self.input_guards.point,self.batch.query_count,inputs=[velocity,masses,self.action_status],device=ev.device)
         o=self.material.offsets
         if self.batch.query_count:
-            wp.launch(self.fluid_kernel,self.batch.query_count,inputs=[self.batch.values,velocity,masses,int(o[1]),int(o[4]),self.force,self.power,self.batch.status],device=ev.device)
+            wp.launch(self.fluid_kernel,self.batch.query_count,inputs=[self.batch.values,velocity,masses,int(o[1]),int(o[4]),self.force,self.power,self.action_status],device=ev.device)
         if all(self.reaction.shape):
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[self.batch.pairs,self.batch.pq,self.batch.reverse,self.batch.reverse_offsets,
-                velocity,masses,int(o[2]),int(o[3]),self.reaction,self.batch.status],device=ev.device)
+                velocity,masses,int(o[2]),int(o[3]),self.reaction,self.action_status],device=ev.device)
+        self.energy_reduction.run(self.power,self.action_status)
+        self.action_launched=True
         return self.force,self.reaction,self.power
 
     def update_device(self,local_queries,supports):
@@ -164,7 +175,11 @@ class MaterialBatch:
         return self
 
     def check(self):
-        return self.batch.check()
+        """Explicit status readback; never called by a resident action."""
+        self.batch.check()
+        if self.action_launched and int(self.action_status.numpy()[0]):
+            raise ValueError('invalid physical material inputs: finite velocity/gradient and nonnegative finite masses required')
+        return self
 
     def apply(self,fluid_velocity,masses):
         d=self.material.geometry.dimension
@@ -181,7 +196,7 @@ class MaterialBatch:
         o=self.material.offsets
         A=values[:,o[0]:o[1]].reshape(-1,d,d)
         b=values[:,o[1]:o[2]]
-        return DragResult(self.force.numpy(),self.reaction.numpy(),float(self.power.numpy().sum()),A,b)
+        return DragResult(self.force.numpy(),self.reaction.numpy(),float(self.dissipation.numpy()[0]),A,b)
 
 
 @lru_cache(None)
