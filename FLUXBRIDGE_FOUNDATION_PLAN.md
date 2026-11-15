@@ -7,8 +7,13 @@ native implementation, AD, old dispatch restoration or a second frontend.
 The user explicitly requested this root-level plan. Raw measurements and
 chronological development history remain in the external development archive.
 Complete each step's original exit gate before advancing. Restricted consumer
-slices do not accept their dependencies. This task closes F1 only; retain existing F4 consumers as regression tests.
-Do not implement another foundation level as part of the F1 closeout.
+slices do not accept their dependencies. The user-authorized F3 field/material
+preparation work now passes its original gate for current typed 2D triangles.
+See docs/fluxbridge-fields.md for numerical, lifecycle, cost and storage evidence. The frame/wall
+continuation is regression coverage. Keep the measured Warp CPU search cost
+(3D 0.767/0.738 M interactions/s FP32/FP64) as a follow-up for native multicore
+optimization; the user explicitly defers that tuning and it does not block F3.
+Do not start native work or invent extreme-case requirements.
 
 ## Binding execution rules
 
@@ -95,13 +100,13 @@ scope is the canonical frontend and its reachable supporting implementations.
 | Device selection | Geometry follows its typed input's device; fields/materials/search/evaluators require the same placement. Wrong device rejects before work. | F1 closed; never substitute CPU for a CUDA request. |
 | Geometry | Host NumPy construction/tree removed. Typed triangle snapshots and guards prepare on device; other geometry constructors reject. | F1 closed; additional geometry preparation remains explicitly unsupported. |
 | Query/support preparation | Host conversion/fingerprinting removed. `prepare_device` owns exact-type query/support snapshots. | F1 closed; moving-frame transforms remain F2. |
-| Default search | Host adjacency removed; prepared typed particle search is required before a batch can be built. | No fallback; missing moving/periodic/3D search remains F2. |
+| Default search | Host adjacency removed; prepared typed particle search is required before a batch can be built. | No fallback; explicit frame/periodic/3D preparation/search is closed under F2. |
 | Device search | Host-prepared BVH removed. Typed triangles borrow the particle hash and consume sparse CSR. Typed Core producer is explicit; old host-input production is unaccepted. | Preserve device CSR; qualify additional F2 algorithms separately. |
-| Moving adjacency | Promoting adjacency removed. Ordinary FP32/FP64 sparse snapshots and metadata validation are mandatory. | F1 closed; moving geometry is unsupported F2 work. |
+| Moving adjacency | Promoting adjacency removed. Ordinary FP32/FP64 sparse snapshots and metadata validation are mandatory. | F1/F2 closed for explicit same-layout coordinate and body-frame updates. |
 | `prepare_device` | Requires matching typed sparse search and explicit capacities; dense host-geometry batch construction removed. | Existing fixed nonperiodic 2D only; no dense substitute. |
-| Reverse adjacency | Existing typed sparse preparation generates stable reverse CSR on device; host sorting route removed. | Periodic candidates remain F2. |
-| Field/material assembly | Host-input branches use CPU FP64; typed triangles now prepare P0–P3 bases/controls, degree-nine products, PSD checks and packing in selected-type Warp. | Finish F3 accuracy/cost qualification; remove remaining host execution from accepted consumers. |
-| Material snapshots | Host dictionaries/compilation removed. Typed materials own independent device controls/products; explicit updates invalidate saved actions. | F1 closed; F3 numerical and F4 consumer gates remain separate. |
+| Reverse adjacency | Existing typed sparse preparation generates stable reverse CSR on device; host sorting route removed. | Ordinary periodic candidates/reverse CSR pass F2 CPU/CUDA checks. |
+| Field/material assembly | Host-input branches use CPU FP64; typed triangles now prepare P0–P3 bases/controls, degree-nine products, PSD checks and packing in selected-type Warp. | F3 preparation passes for current 2D triangles; remove remaining F4 host execution and F5 storage/cost gaps before whole-path acceptance. |
+| Material snapshots | Host dictionaries/compilation removed. Typed materials own independent device controls/products; explicit updates invalidate saved actions. | F1/F3 closed for current inputs; F4 consumer acceptance remains separate. |
 | Intermediate storage | Canonical affine P3 still reserves 472 scratch scalars/pair and computes unused 175-channel query reductions. The [measured prototypes](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-scratch-20261114/scratch-comparison.md) show no tested path requires full-batch primitive scratch; local storage loses 8.3%/5.8%/5.3% for CUDA FP32 degree-nine field/point P3/affine P3, while all other CUDA FP32 and all CUDA FP64 paths improve. | Prefer lower storage under rule 11; bounded workspace provides additional high-degree gains, not a correctness requirement. Remove dead reductions and measure remaining consumers. 440 study cells pass; differential jets now use measured bounded workspace. Existing material storage adoption/acceptance remains open; bare kernel Evaluator also still builds unused reverse CSR. |
 | Physical input guards | Point/affine material and coefficient-transpose actions now check finite inputs and nonnegative finite mass/volume on device, with separate recoverable action status. | CPU/CUDA invalid/disjoint/empty/recovery/graph tests pass; extend guards with remaining F4 consumers. |
 | Evaluation wrappers | Host `evaluate` preparation rejects. Material `apply` and field `transpose` still convert/upload/read back and remain unaccepted. | Reject/replace the five named F4 wrappers; host references outside runtime. |
@@ -112,7 +117,7 @@ scope is the canonical frontend and its reachable supporting implementations.
 | Streaming | Old host chunks cannot pass removed host preparation; resident bounded streaming is unsupported. | Implement F4 device batches/reductions; no CPU aggregation fallback. |
 | Metadata | Small shape/index calculations are allowed by the user's relaxation. Resident shape checks now use `.shape`/Python integers. | Keep numerical physical data out of metadata helpers. |
 | Reductions | Reaction kernels loop serially over every query attached to one element/output; high-degree translation/contraction remains costly. Synthetic 65,536-repeat-query concentration gives FP32 P1 reaction errors 8.02e-5 (point), 7.97e-5 (affine), budget 1e-5, in both checkpoint and repair. | Preserve failed diagnostic; establish realistic occupancy before using it to dictate a replacement. Measure required deterministic reductions on representative distributed workloads. |
-| Lifetimes | F1 defines immutable geometry, owned field/material snapshots, exact borrowed hash bindings, explicit updates, saved errors and device generations. | F1 closed; moving/periodic algorithms remain F2, without an implied update fallback. |
+| Lifetimes | F1 defines immutable geometry, owned field/material snapshots, exact borrowed hash bindings, explicit updates, saved errors and device generations. | F1/F2 closed within the published frame/periodic domain; no implicit update fallback. |
 | Qualification | Kernel-only allocation/PTX checks did not inspect all preparation/wrapper/assembly paths. | Whole-path device/dtype/dependency/transfer checks, independently of kernel accuracy and timing. |
 
 Explicit readback helpers currently exist. Their visibility is not permission to
@@ -209,18 +214,22 @@ canonical dispatch to native to bypass these failures.
 | Step | Concrete implementation | Exit gate | Current status |
 |---|---|---|---|
 | F0 — expose failures | Preserve source/receipts, record every execution limitation and rule, retract whole-path qualification and publish actual operator tables. | Reproducible failing audit and directly readable baseline; no missing/failed cell reported as support. | Exposure delivered; re-audit after F1 retains five named F4 host wrappers, and reports unsupported execution separately. |
-| F1 — typed ownership | Extend canonical shared data structures to own selected-type device geometry, queries, supports, material fields and status. Validate dtype/device/shape without copies or scalar extraction. Define explicit same-type upload/snapshot/update lifetimes. | Wrong dtype/device rejects before work; no hidden cast; no host numerical package in construction or resident preparation. | Closed: 139 CPU/CUDA FP32/FP64 ownership/type/lifetime tests pass, including Torch borrowing, graph replay and explicit cross-stream events; 63 constructor/update source checks pass. Host constructors/BVH/promotion are removed; unsupported geometry rejects. See docs/fluxbridge-ownership.md for exact input, snapshot and update contracts. |
-| F2 — device preparation/search | Build geometry predicates/bounds/conditioning and selected-type search/count/scan/fill, periodic candidates and reverse CSR on device. Accept explicit capacity, gate overflow, reuse arrays and keep live counts on device. Replace host all-pair candidate construction. | Changing queries/supports/poses rebuilds correct candidates without host data, promotions or stale outputs; FP32/FP64 geometry/search instruction audits pass. | Typed Core producer + sparse forward/reverse CSR tested on CPU/CUDA; nonperiodic fixed 2D only. Moving geometry/frames, periodic images and typed 3D remain open. |
-| F3 — device fields/materials | Generate physical basis transforms, coefficient products, PSD validation, packing and material snapshots/updates on device; host compiler emits only exact symbolic formulas/index schedules. | P0–P3 controls/products through degree nine, discontinuous fields and selected-type guards work without NumPy/CPU assembly or dtype conversion. | Implemented through degree nine with retained updates; strict P3 FP32 pointwise products fail 1.31e-5 against 1e-5 on CPU/CUDA. |
-| F4 — complete device consumers | Assemble differential outputs, physical transposes, local response, element/body reactions, total energy and supplied reconstruction-transpose loads on device. Rework canonical host wrappers to device contracts or reject unsupported execution. Replace host streaming aggregation with bounded reusable device assembly. | Full consumer returns device outputs with correct units/force/work/torque, no material readback, host numerical operations, per-query host dispatch or implicit synchronization. | Device dissipation/guards, bounded differential outputs, 2D response, supplied reconstruction transpose and bounded body force/torque reduction implemented. P0 torque unsupported; synthetic origin-centred torque diagnostics fail ~2e-5 against 1e-5, without defining a general workload gate. Differential-bundle transpose, streaming and host-wrapper replacement remain. |
-| F5 — cost and stability | Share finite primitive/weight work; remove unused buffers/reductions, shorten lifetimes and compare register-local state, bounded tiles and bounded recomputation before retaining global intermediates. Remove translation/reduction hotspots. | Matched accuracy/workload CPU/CUDA FP32/FP64 scaling and stage/launch/storage/preparation costs, including register/occupancy/spill evidence where applicable; every sub-million rate investigated. No long iterative evaluator accepted. | Scratch comparison complete; bounded/coalesced differential workspace adopted (8 MiB CPU / 128 MiB CUDA ceilings), material storage adoption pending. Unused affine reduction, CPU/high-degree cost and FP32 conditioning/reaction failures remain. |
+| F1 — typed ownership | Extend canonical shared data structures to own selected-type device geometry, queries, supports, material fields and status. Validate dtype/device/shape without copies or scalar extraction. Define explicit same-type upload/snapshot/update lifetimes. | Wrong dtype/device rejects before work; no hidden cast; no host numerical package in construction or resident preparation. | Closed: 139 CPU/CUDA FP32/FP64 ownership/type/lifetime tests pass, including Torch borrowing, graph replay and explicit cross-stream events; 65 constructor/update source checks now pass, including direct material packing. Host constructors/BVH/promotion are removed; unsupported geometry rejects. See docs/fluxbridge-ownership.md for exact input, snapshot and update contracts. |
+| F2 — device preparation/search | Build geometry predicates/bounds/conditioning and selected-type search/count/scan/fill, periodic candidates and reverse CSR on device. Accept explicit capacity, gate overflow, reuse arrays and keep live counts on device. Replace host all-pair candidate construction. | Changing queries/supports/poses rebuilds correct candidates without host data, promotions or stale outputs; FP32/FP64 geometry/search instruction audits pass. | Closed for typed 2D triangles/3D tetrahedra/surface triangles: geometry/domain updates, ordinary periodic images and body-local frame/search updates pass CPU/CUDA FP32/FP64 candidate/lifetime/physical checks. Core periodic primals and existing Scene.Pose packing are reused; no per-element vertex pose updater remains. Both emitted-code audits cover 204 modules without opposite-precision instructions. Spanning periodic source tiles use element-image shifts in the query frame; the compact-body size rejection is removed. The practical semi-periodic channel and tensor/world-load continuation are qualified separately in docs/fluxbridge-frames.md. CPU search tuning is deferred by user direction to later native multicore work; CPU material cost remains F5. F3 preparation now passes for current 2D triangles; see docs/fluxbridge-fields.md. |
+| F3 — device fields/materials | Generate physical basis transforms, coefficient products, PSD validation, packing and material snapshots/updates on device; host compiler emits only exact symbolic formulas/index schedules. | P0–P3 controls/products through degree nine, discontinuous fields and selected-type guards work without NumPy/CPU assembly or dtype conversion. | Closed for current 2D triangles: all P0–P3 degree combinations/products through nine, discontinuous controls, PSD/finite guards and retained updates pass CPU/CUDA. Element-centred coordinates repair the strict FP32 failures without changing budgets. 812 regression tests plus 12 distinct physical checks pass; all 84 preparation scaling cells pass. One direct affine pack replaces duplicate packing. 3D preparation remains later geometry work; F4–F6 remain open. See docs/fluxbridge-fields.md. |
+| F4 — complete device consumers | Assemble differential outputs, physical transposes, local response, element/body reactions, total energy and supplied reconstruction-transpose loads on device. Rework canonical host wrappers to device contracts or reject unsupported execution. Replace host streaming aggregation with bounded reusable device assembly. | Full consumer returns device outputs with correct units/force/work/torque, no material readback, host numerical operations, per-query host dispatch or implicit synchronization. | Device dissipation/guards, bounded differential outputs, 2D response, supplied reconstruction transpose and bounded body force/torque reduction implemented. The user-authorized frame continuation adds rank-two conversions and 2D world loads for moving/periodic source tiles, with 304 targeted CPU/CUDA passes; this does not close full F4. P0 torque unsupported; synthetic origin-centred torque diagnostics fail ~2e-5 against 1e-5, without defining a general workload gate. Differential-bundle transpose, streaming and host-wrapper replacement remain. |
+| F5 — cost and stability | Share finite primitive/weight work; remove unused buffers/reductions, shorten lifetimes and compare register-local state, bounded tiles and bounded recomputation before retaining global intermediates. Remove translation/reduction hotspots. | Matched accuracy/workload CPU/CUDA FP32/FP64 scaling and stage/launch/storage/preparation costs, including register/occupancy/spill evidence where applicable; every sub-million rate investigated. No long iterative evaluator accepted. | The control-only material action avoids material coefficient/product preparation. Shared triangle profiles now remove unused/duplicate polynomial blocks (w2 degree nine 449,192→22,243→10,218 entries; 885→84 primitive records; latest compact rows are general per-evaluator data, not per interaction) and share endpoint evaluations within each radial family. Direct translation is table-free, bounded and in place (715→440 contributions). At 1,048,576 matched w2 P3 affine interactions, latest complete throughput is 52.826/7.365 M/s (FP32/FP64). Compact payloads are 39.9/79.8 KiB; shared-copy/tile trials remain prototypes because capacity alone does not establish throughput or complete lifetime support. P3 affine has zero measured local traffic; FP64 P0 retains a 16 B/interaction regression, other 13 profiled cells zero. Corrected retained spans include Plan arrays; full CPU/CUDA accuracy, alternatives, preparation/stages/storage/provenance are in docs/fluxbridge-direct-material.md. Thin FP32 conditioning, expanded-default adoption, A/b exports and whole-path gates remain open. CPU rates are still sub-million; native tuning remains deferred. This does not accept F5 or bypass F4. |
 | F6 — whole-path acceptance | Exercise constructor/preparation/update/action/assembly with numerical host libraries and data readback/casting blocked. Audit generated kernels and call paths; validate changed inputs and failure status. | Both dtypes and CPU/CUDA pass independent numerical/physical/lifecycle tests and complete execution rules. Missing hardware/cells remain explicit, not substituted. | Tested resident slices only; full consumer/streaming/moving/periodic and allocator-peak gates remain open. CUDA is available outside the sandbox. |
 
 Checkpoint `7e34e3c` preserves the complete pre-repair state, including the
 frontend cleanup and intentional legacy moves.
 
-F1 is closed; F2 remains partial. Uncommitted F2 extensions include typed 3D and
-periodic search. The artificial period-1e6/support-.225 probe is withdrawn as an
+F1–F3 are closed within their published typed ownership/preparation domains. Checkpoints `db8e1b6` (Boundaries) and `dcb14a7`
+(Core) preserve ownership closure and partial 3D/periodic preparation. The
+continuation reuses Core's source-typed position projection, preserves in-domain
+bits and Scene's half-period support domain. Ordinary seams reach P1 fields and
+point/affine physical actions with independent area/work checks. The
+artificial period-1e6/support-.225 probe is withdrawn as an
 acceptance blocker: no intended workload justified that requirement or the
 proposed redesign. The additional design audit in HANDOFF identifies extreme
 local-response/PSD ranges, oversized periodic support and synthetic body/reaction
@@ -230,29 +239,36 @@ not a demand for unconditional accuracy on anisotropic meshes. Scope qualificati
 to a justified mesh-quality domain; do not invent a new aspect-ratio cutoff or
 mark the failed diagnostic as accepted support. Small/rotated shape-regular
 elements and ordinary P3 failures remain separate from this issue.
-The per-element rigid updater is not acceptance
-of Scene's body-local frame architecture. Reuse Core's existing periodic math
-and Scene's pose/geometry ownership before accepting these extensions; the
-unused alternative periodic helper has been removed from runtime.
+The per-element rigid updater is removed. F2 now keeps geometry/bases local,
+updates one typed body frame and world bounds/tasks, and explicitly transforms
+queries through the shared Core minimum-image expressions. The requested
+semi-periodic spanning walls retain the existing per-element image offsets in
+body coordinates instead of imposing a compact-body restriction. Rank-two tensor
+conversions and 2D world body loads share that frame. Source-tile torque, input
+anchoring, supported tensor ranks and remaining 3D limits are explicit in
+docs/fluxbridge-frames.md. No alternative periodic helper exists.
 Typed triangle geometry prepares owned selected-type
 vertices, orientation, facets, bounds, basis origins and guards on the device.
 Packed polynomial snapshots, basis/control transforms, degree-nine products,
 PSD validation and point/affine material packing now use selected-type device
 buffers. Compiled control updates rebuild retained products without allocation
-or readback. F3 is unqualified: direct P3 FP32 pointwise product error is 1.31e-5
-against 1e-5, and expensive CPU/high-degree execution remains F5 work.
+or readback. F3 now uses the triangle centroid and the affine barycentric map
+there; the nodal/energy errors are 4.36e-7/1.51e-7 against unchanged 1e-5.
+Affine preparation packs live products directly, removing the retained point
+prefix. Dense padding/product lifetimes remain an explicit F5 storage issue;
+CPU tuning is deferred to later native multicore work.
 
 Search now **reuses the existing Core compact particle hash**, not a new BVH.
 Borrowed device views plus whole-element support-expanded cell tasks feed
 preallocated forward/stable reverse CSR. Current-query/grid consistency, overflow
 and domain status gate all results. Warmed consumer updates/actions perform no
-physical host work, readback or allocation. Nonperiodic fixed-frame/fixed-geometry
-reuse is tested; periodic images and moving geometry are still missing.
+physical host work, readback or allocation. Explicit coordinate/domain updates,
+ordinary periodic images and 3D candidates have selected-type CPU/CUDA checks.
 Core's fixed-slot factory now specializes typed Warp parameters: device grid
 preparation, stable particle/cell sorting and hash publication use retained
 scratch and no host numerical processing. Producer failure status gates consumer
-outputs. The old host/Torch-input producer remains unaccepted; typed periodic/3D
-production and moving frames are unsupported. Material failures gate outputs
+outputs. The old host/Torch-input producer remains unaccepted. Body-local rigid
+frames are explicit device operations; 3D integration remains deferred. Material failures gate outputs
 separately from search; valid controls recover without rebuilding adjacency.
 
 The [typed-producer table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-typed-producer-20261114/typed-producer.md)
@@ -265,17 +281,18 @@ typed geometry, hash traversal and integer scan/reverse sorting.
 
 The earlier [dense-buffer comparison](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-buffers-20261114/foundation-comparison.md)
 remains a separately pinned baseline. Its large FP32 material reaction failures
-are unchanged. F4 guards, device dissipation, differential and local response exist;
-F4 continuation is suspended; this closeout makes no F2–F6 implementation change;
+are historical failures of that source, not current support. F4 guards, device dissipation, differential and local response exist;
+F4 remains the next original gate after F3; this work did not extend it;
 preserve older host-branch violations in the audit until repaired.
 No geometry-term port, native implementation or AD work was started.
 
 The [typed-material baseline](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-material-20261114/typed-material.md)
 records full point/affine outputs, independent control/area checks, CPU/CUDA
-scaling and source-pinned stages/updates/storage. Strict tests retain two failing
-P3 FP32 pointwise cells; 303 tests pass. F3 coverage does not close its gate.
+scaling and source-pinned stages/updates/storage. Its two failed P3 FP32
+pointwise cells are repaired in the current [F3 tables](docs/fluxbridge-fields.md);
+old receipts retain their exact source and failed results.
 
-F0 evidence is present and F1 is closed. F2–F6 remain open. The failing source
+F0 evidence is present; F1–F3 pass in their published input domains. F4–F6 remain open. The failing source
 audit is an initial inventory, not a passing runtime enforcement test. Fixing
 only its listed text anchors or moving calls into helpers does not pass F6.
 Implement these steps in supporting code before continuing geometry operations;

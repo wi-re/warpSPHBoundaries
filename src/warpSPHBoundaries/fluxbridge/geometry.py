@@ -33,16 +33,6 @@ class Geometry:
         update(self,elements)
         return self
 
-    def update_pose_device(self,reference,rotation,translation):
-        """Apply per-element rigid poses to typed reference vertices on device.
-
-        Rotation is (E,D,D), translation (E,D). No body state is packed on host.
-        Invalid/nonrigid poses invalidate geometry through its device status.
-        """
-        from ._device_geometry import update_pose
-        update_pose(self,reference,rotation,translation)
-        return self
-
     @classmethod
     def closed_surface(cls,vertices,faces):
         raise NotImplementedError('typed closed-surface geometry preparation is not implemented; no host fallback')

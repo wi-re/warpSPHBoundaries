@@ -114,7 +114,7 @@ def test_constructor_source_policy_is_separate_from_unaccepted_consumers(tmp_pat
     result=subprocess.run([sys.executable,str(script),'--phase','F1','--output',str(tmp_path)],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
     report=json.loads((tmp_path/'execution-audit.json').read_text())
-    assert report['f1_source_passed'] and len(report['construction'])==63
+    assert report['f1_source_passed'] and len(report['construction'])==65
     assert report['accepted'] is False  # Passing F1 does not accept F4 wrappers.
     assert {f['phase'].split()[0] for f in report['findings']}=={'F4'}
 

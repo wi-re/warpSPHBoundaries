@@ -8,6 +8,15 @@ from the frontend, without compatibility aliases or fallback dispatch.
 
 The root [foundation repair plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) is the current
 priority: repair supporting code before further geometry operations.
+The [control-only material action](fluxbridge-direct-material.md), selected with
+`precompute=False` on the existing material constructors, now evaluates directly
+from device controls with finite local recurrences and bounded analytic workspace.
+The shared triangle evaluator shares radial endpoint evaluations and stores compact
+analytic rows (w2 degree nine: 10,218 coefficients per evaluator, not per interaction).
+Shared-memory table staging remains experimental; direct material translation
+no longer retains device schedules.
+Its measured comparison, limits and remaining thin FP32 failures are explicit;
+it has not replaced the expanded default or completed the foundation gates.
 Read [HANDOFF.md](../HANDOFF.md) for implementation gaps. Historical qualification
 of another implementation does not qualify the current consumer contract.
 Follow the [ordered implementation plan](plan-fluxbridge-analytic.md): Warp
@@ -88,8 +97,8 @@ families. In particular:
   have been removed; requests fail before compilation or device allocation.
 - The independent frozen triangle jets pass the unchanged FP32/FP64 budgets for
   C2/C4/C6/cubic, including degree nine. This does **not** qualify the full
-  triangle milestone: thin and rotated FP32 P3 material actions still fail the
-  application budget. See the [consumer matrix](fluxbridge-primal-matrix.md)
+  triangle milestone: thin FP32 P3 material actions still fail the application budget. The current
+  typed small/rotated fixtures pass; see the control-only comparison. See the [consumer matrix](fluxbridge-primal-matrix.md)
   and [collected derivation](derivations/fluxbridge-triangle-collection.md).
 - The four remaining expected failures in the older fixture suite concern 3D
   cells. They are deferred failures, not accepted support.
@@ -152,10 +161,11 @@ batch.check()                      # explicit synchronizing diagnostic
 `DeviceSearch` borrows `sortedPositions`, `sortedSupports`, `sortIndex`,
 `hashTable`, `sortedCellTable`, `qMin` and `numCells` in the existing
 `warpSPHCore.radiusSearch.compactHash` layout. Warp arrays and exact-type
-zero-copy Torch views are accepted. No Core import, global precision change,
-Core builder or native dispatch is hidden inside FluxBridge. The producer must
-preserve buffer addresses, grid frame, cell width, support bound and particle
-count; otherwise construct a new search. Keep its owner alive and order producer
+zero-copy Torch views are accepted. Core's existing position projection is reused;
+no global precision change, Core builder or native dispatch is hidden inside
+FluxBridge. Preserve buffer addresses/layout and particle count. Numerical domain,
+width and support-bound changes require explicit producer/search rebuilds, as
+specified in [the search contract](fluxbridge-search.md). Keep the producer owner alive and order producer
 writes before Warp consumption using the caller's stream/event dependencies.
 The adapter introduces no device-wide synchronization.
 Preparation/update reject a changed borrowed address, shape, stride, dtype,
@@ -168,14 +178,23 @@ count/scan/fill builds query-major element-sorted CSR and stable reverse CSR.
 Capacities bound element-cell tasks and query-element pairs, not the all-pairs
 product. Live counts and overflow status stay on device. Invalid/stale grids,
 invalid inputs or overflow invalidate the entire action with NaNs; `check()`
-explains the failure. Geometry/grid changes require rebuilding search. Nonzero
-periodic images and moving geometry are unsupported. Cell indices are int32;
+explains the failure. Geometry/grid changes require rebuilding search. Ordinary
+periodic candidates, same-layout coordinate updates and body-local rigid frames
+are tested on CPU/CUDA in both types. A framed search takes typed
+`frame=(center, rotation)` arrays and explicit `local_queries_device` output;
+geometry, coefficients and physical components remain body-local. Scene's existing
+`Pose.copy_frame_device` packs prepared device centre/cosine/sine inputs without
+host trigonometry or numerical Torch work. See the [frame contract](fluxbridge-search.md#explicit-geometry-and-frame-updates)
+for input/output conversions, independent shared-hash bodies, periodic spanning-wall
+tiles, world tensor/body-load conversions and measured costs. There is no per-element vertex pose updater. Cell indices are int32;
 per-axis counts above 2^24 in FP32 or int32 maximum in FP64 reject explicitly.
 
 Packed `PolynomialField` device coefficients have shape
 `(elements, monomial_count, components...)`, explicit `degree`, and the same
 scalar dtype/device. The monomial order is `monomials(2, degree)`; powers are
-relative to the original first vertex for either winding. Shared field actions
+relative to geometry.origins, the same-type triangle centroid for either
+winding. This replaces the first-vertex convention; supplied raw monomial
+coefficients must use that origin. There is no automatic rebasing. Shared field actions
 and coefficient transposes consume the same resident CSR. `basis` and
 `from_controls` prepare P0–P3 Lagrange/Bernstein fields on device. Controls have
 shape `(elements, simplex_basis_count, components...)`. Device `product` accepts
@@ -209,9 +228,13 @@ every previously returned array. Use the producer's update methods: writing its
 owned buffers directly bypasses this lifetime contract. Cross-stream users must
 order updates and consumers with their own stream/event dependencies.
 
-F3 qualification is open: a direct P3 FP32 pointwise product check fails at
-1.31e-5 (budget 1e-5), and older thin/rotated/concentrated material failures
-remain. End-to-end integral fixtures passing does not qualify those cells.
+F3 preparation passes for current typed 2D triangles: the strict P3 FP32
+products now meet unchanged budgets using the centred basis; all degree
+combinations through nine and changed-input guards pass CPU/CUDA. Affine
+preparation packs live products once. See [field/material preparation](fluxbridge-fields.md)
+for the coefficient convention, original before/after errors, directly readable
+cost/storage tables and remaining F4–F6 limits. Older integral-conditioning
+receipts are not requalified by these pointwise checks.
 Point/affine device actions now validate finite velocity/gradient and finite
 nonnegative masses; coefficient transposes validate finite loads and finite
 nonnegative volumes. Invalid inputs gate all action outputs, including disjoint
@@ -287,9 +310,12 @@ loads.check()  # explicit synchronizing diagnostic
 
 Centres are same-type/device `(bodies,2)` Warp arrays; strided read-only views
 are allowed. Changing a centre changes the torque reference point; it does not
-move geometry or update search. The current geometry and all reactions must
-already share the same fixed, nonperiodic world frame. Moving/periodic/3D
-state remains unsupported. The reduction sums element nodal reactions; it does
+move geometry or update search. Unframed batches use world geometry/reactions.
+Framed batches retain local
+geometry/reactions and return world forces and moments about the supplied world
+centres. Ordinary periodic and spanning source-tile conventions are supported in
+2D; see [frames and periodic walls](fluxbridge-frames.md). 3D body loads remain
+unsupported. The reduction sums element nodal reactions; it does
 not weight them by mass a second time. Force units are `M L T^-2`, torque units
 `M L^2 T^-2`. P1–P3 Lagrange tests reproduce position and supply torque. P0
 reactions contain no first moment: request `torque=False` for force only and
@@ -313,8 +339,10 @@ geometric-centre complete-action fixtures pass in both types. A synthetic fixtur
 with interleaved ownership and every torque centre at the world origin fails
 around 2e-5 against 1e-5 in FP32, dominated by inherited nodal material errors.
 That failed diagnostic has no established representative body workload and does
-not define a general support gate. Body reduction does not qualify moving body
-state. Keep measured failures visible with their actual workload scope.
+not define a general support gate. That historical fixture does not qualify
+moving state; current framed and periodic source-tile reductions have separate
+checks in the frame contract. Keep measured failures visible with their actual
+workload scope.
 
 ### Device producer through the existing Core factory
 
@@ -334,16 +362,19 @@ particle_grid = slots.update_device(particle_positions, supports)
 
 `low/high` are scalar `(2,)` arrays; `radius_bound` is `(1,)`; positions are
 `(N,2)` and supports `(N,)`, all in the selected dtype/device. Periodic flags
-are device bool `(2,)`, currently required to be false. Parameters are owned
+are device bool `(2,)`. Periodic search requires explicit opt-in/capacity and
+support below half each periodic extent; see [the search contract](fluxbridge-search.md).
+Parameters are owned
 snapshots. Cell width/counts and particle/cell/hash preparation run on device;
 all sort/scan scratch is retained. Core's existing `buildFixed` and `GraphedBuild`
 entry points also specialize these slots. No Torch numerical operation or host
 scalar extraction is introduced. FluxBridge joins the producer's device status
 before traversing its output. Producer failures invalidate the complete action.
 
-This device-parameter Core grid is qualified here for the listed nonperiodic 2D
-producer/FluxBridge path. Older particle consumers expecting a host `hCell`,
-3D typed producer support, periodic images and changing frames are unsupported.
+The current device-parameter Core producer/search checks include 2D/3D and
+ordinary periodic images. Older particle consumers expecting a host `hCell`
+remain outside this contract. Body-local frames use this same world producer,
+with explicit same-type query conversion; no second particle hash is built.
 No native implementation was added. The old host/Torch-input builder still uses
 host readbacks/NumPy/wider calculations and eager temporaries; it is not a fallback
 for the typed producer. The

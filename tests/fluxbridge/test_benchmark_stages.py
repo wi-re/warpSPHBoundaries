@@ -31,3 +31,19 @@ def test_stages_execute_complete_reset_sequence(device):
     np.testing.assert_array_equal(out.numpy(),[1]);np.testing.assert_array_equal(counter.numpy(),[1])
     assert [r['kernel'] for r in rows]==['count','publish']
     assert all(len(r['timing']['samples_ms'])==3 for r in rows)
+
+
+@wp.struct
+class RetainedArrays:
+    first: wp.array(dtype=wp.float32)
+    alias: wp.array(dtype=wp.float32)
+
+
+@pytest.mark.parametrize('device',['cpu']+(['cuda:0'] if wp.is_cuda_available() else []))
+def test_retained_storage_counts_warp_struct_members_once(device):
+    import sys
+    sys.path.insert(0,str(Path(__file__).parents[2]/'scripts/bench'))
+    from fluxbridge_memory import retained_bytes
+    values=wp.empty(11,dtype=wp.float32,device=device)
+    owner=RetainedArrays();owner.first=values;owner.alias=values
+    assert retained_bytes({'plan':owner},owner,device=device)==values.capacity

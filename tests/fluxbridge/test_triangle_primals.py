@@ -45,6 +45,38 @@ def test_all_frozen_triangle_channels(device,precision,budget,kernel):
             assert np.isfinite(error).all() and error.max()<=budget,(kernel,precision,case['query'],np.argmax(error),error.max())
 
 
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',PRECISIONS)
+@pytest.mark.parametrize('kernel',['w2','w4','w6','cubic'])
+def test_corner_cap_weighted_moments(device,precision,budget,kernel):
+    # A particle at distance .8h above a right-angle solid corner. The overlap
+    # is half a circular cap: c²>.5 on its horizontal edge, and odd tangential
+    # moments are nonzero. This exercises the conditioned coordinate choices.
+    # Integrate the physical kernel independently, without endpoint profiles.
+    from warpSPHBoundaries.curvbound.kernels import KERNELS
+    alphas=monomials(2,9)
+    def reference(order):
+        nodes,weights=np.polynomial.legendre.leggauss(order)
+        u=(nodes+1)/2;w=weights/2
+        y=-1+.2*u*u
+        extent=np.sqrt(1-y*y)
+        x=extent[:,None]*u[None,:]
+        radius=np.sqrt(x*x+y[:,None]**2)
+        shape=KERNELS[kernel];t=1-radius
+        W=float(shape.c2_pi)/np.pi*(t**3 if shape.kind=='cubic' else
+            t**shape.n*sum(float(c)*radius**p for p,c in shape.poly))
+        measure=(.4*u*extent*w)[:,None]*w[None,:]*W
+        return np.array([np.sum(measure*x**a*y[:,None]**b) for a,b in alphas])
+    expected=reference(96)
+    np.testing.assert_allclose(expected,reference(64),rtol=1e-12,atol=1e-14)
+    g=geometry([[[0.,0.],[0.,-2.],[2.,0.]]],precision,device)
+    s,q,h,_=inputs(g,[[0.,.8]],1.)
+    b=Evaluator(g,[Request(a) for a in alphas],kernel=kernel,precision=precision,
+                device=device,search=s).prepare_device(q,h,pair_capacity=3)
+    actual=b.launch().numpy()[0];b.check()
+    assert max(abs(actual-expected)/(1+abs(expected)))<=budget
+
+
 @lru_cache(None)
 def flat_profile_reference(height,dps):
     with mp.workdps(dps):
@@ -79,7 +111,8 @@ def material_oracle(v,D,controls,query,u,L,mass,kernel,order,rd=3,vd=3):
     a,b=np.meshgrid((nodes+1)/2,(nodes+1)/2,indexing='ij');wa,wb=np.meshgrid(weights/2,weights/2,indexing='ij')
     bary=np.stack(((1-a)*(1-b),a,(1-a)*b),axis=-1).reshape(-1,3)
     x=bary@v;r=x-query;radius=np.linalg.norm(r,axis=1);shape=KERNELS[kernel];t=np.maximum(1-radius,0)
-    W=float(shape.c2_pi)/np.pi*t**shape.n*sum(float(c)*radius**p for p,c in shape.poly)
+    W=(float(shape.c2_pi)/np.pi*(t**3-4*np.maximum(.5-radius,0)**3) if shape.kind=='cubic' else
+       float(shape.c2_pi)/np.pi*t**shape.n*sum(float(c)*radius**p for p,c in shape.poly))
     w=(wa*wb*(1-a)*abs(np.linalg.det((v[1:]-v[0]).T))).ravel()*W
     N=basis_values(bary,vd,'lagrange');Dp=np.einsum('nb,bij->nij',basis_values(bary,rd,'bernstein'),D)
     relative=u+r@L.T-N@controls;force=np.einsum('nij,nj->ni',Dp,relative)
@@ -161,3 +194,24 @@ def test_small_element_p3_uses_regular_interior_flux(device,precision,budget):
     s,q,h,_=inputs(g,[query],1.);b=m.compile(precision=precision,device=device,search=s).prepare_device(q,h,pair_capacity=1)
     b.apply_device(wp.array(u,dtype=real,device=device),wp.full(1,.7,dtype=real,device=device),wp.array(L,dtype=real,device=device))
     for a,z in zip((b.force.numpy()[0],b.gradient_load.numpy()[0],b.reaction.numpy()[0],b.dissipation.numpy()[0]),expected):assert np.max(abs(a-z)/(1+abs(z)))<=budget
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',PRECISIONS)
+@pytest.mark.parametrize('kernel',['w2','w4','w6','cubic'])
+def test_reordered_repeated_triangle_requests_against_frozen_reference(device,precision,budget,kernel):
+    # Sharing must not depend on request order, unique outputs, or encountering
+    # a profile's highest tangential order before its lower-order consumers.
+    cases=json.loads((Path(__file__).parents[1]/'fixtures/fluxbridge-v1.json').read_text())['cases']
+    case=next(c for c in cases if c['dimension']==2 and c['kernel']==kernel and len(c['requests'])==330)
+    indices=[329,0,41,77,220,2,140,0,329,18]
+    requests=[Request(**case['requests'][i]) for i in indices]
+    expected=np.array([float(case['values'][i]) for i in indices])
+    g=geometry([case['vertices']],precision,device);s,q,h,_=inputs(g,[case['query']],case['h'])
+    for compact in (False,True):
+        b=Evaluator(g,requests,kernel=kernel,precision=precision,device=device,compact=compact,search=s).prepare_device(q,h,pair_capacity=3)
+        b.work.fill_(wp.nan);b.pairs.fill_(wp.nan);b.launch();b.check()
+        actual=b.numpy()[0]
+        assert np.max(abs(actual-expected)/(1+abs(expected)))<=budget
+        np.testing.assert_array_equal(b.pairs.numpy()[1:],0)
+        assert actual[0]==actual[8] and actual[1]==actual[7]

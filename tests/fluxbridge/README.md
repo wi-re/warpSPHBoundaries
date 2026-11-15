@@ -1,5 +1,17 @@
 # Warp analytic tests and historical numerical evidence
 
+`test_direct_materials.py` checks the control-only material action selected by
+`precompute=False`: 80 checks per CPU/CUDA device set cover independent physical
+oracles, every degree combination, all kernels, units, guards, ownership and
+graphs. `test_periodic_channel.py` exercises both execution paths. See
+[the measured comparison](../../docs/fluxbridge-direct-material.md); the separate
+typed conditioning script keeps failed thin FP32 cells visible and exits nonzero. The register
+revision adds 240 current CPU/CUDA checks plus 238-module audits per precision.
+`scripts/bench/fluxbridge_register_profile.py` emits raw Nsight metrics and a
+ready-to-read summary normalized by the first tile's actual live interactions;
+this matters when the cubic FP64 tile is smaller than the requested count.
+The comparison reports the remaining material spills and FP64 slowdown explicitly.
+
 The active frontend requires exact-type Warp arrays. F1 constructor, ownership,
 update/recovery, graph and stream tests are in `test_device_foundation.py`,
 `test_device_lifetimes.py`, `test_resident_search.py` and
@@ -29,8 +41,13 @@ material products against direct barycentric values, plus independent area
 force/reaction/work checks. It blocks host numerics/readbacks through actual Core
 production, construction, updates and actions; tests snapshot ownership,
 allocation-free changed controls, graph replay, PSD/domain guards and recovery.
-The strict direct P3 FP32 pointwise product checks currently fail at 1.31e-5
-against 1e-5 on CPU/CUDA; they are not expected failures or accepted support.
+The former P3 FP32 nodal/energy failures now pass unchanged budgets with
+element-centred coordinates. Checks cover every resistance/velocity degree
+combination through nine, rotated/small elements, vertices and nodal points,
+deformation/controls, one direct affine pack, static metadata and empty models.
+See docs/fluxbridge-fields.md for current CPU/CUDA receipts.
+`fluxbridge_field_preparation.py` measures construction/update cost in elements/s,
+with independent barycentric checks; it does not count integration interactions.
 `fluxbridge_material_foundation.py` measures complete material paths, including
 control updates, all device outputs, stages/storage and large GPU scaling.
 
@@ -40,6 +57,21 @@ rejection before mutation, retained buffers and changed-input CUDA graph replay.
 Device total dissipation is checked against independent area/work references
 and `math.fsum`; block-boundary sizes and selected-type reduction storage are
 checked with host numerics/readback/allocation blocked during warmed execution.
+
+`test_search_foundation.py` checks same-layout coordinate/domain updates, 2D/3D
+forward/reverse candidates, ordinary periodic seams, retained capacities and
+Scene's support < half-period guard. In-domain positions retain their exact bits
+through Core and FluxBridge. Seam interactions reach independently checked P1
+fields and point/affine force/reaction/dissipation/work. Oversized-support accuracy
+is not a requirement. Per-element vertex pose updates have been removed.
+`test_device_frames.py` checks 2D/3D body-local queries and world bounds, periodic
+motion, unchanged local geometry/bases/material coefficients, graph/lifetime
+rejection, independent bodies sharing one world hash, empty/invalid recovery and
+metadata/alias rejection. The existing Scene.Pose adapter is checked with Warp
+and zero-copy Torch inputs while numerical Torch operations are blocked. Refined
+radial-sector area oracles independently check density/gradient, P1 fields and
+point/affine force/reaction/power/gradient loads and virtual work. Runtime warm
+updates/actions additionally block allocator calls; quadrature stays in tests.
 
 `test_device_differential.py` checks the bounded union field jets through degree
 nine against frozen independent 70-digit C2/C4/C6/cubic moments, including scalar,
@@ -77,3 +109,16 @@ element/nodal-load rates, not integration throughput. The complete benchmark
 `fluxbridge_reconstruction_foundation.py --bodies 64` reports actual interaction
 rates; `--body-center origin` preserves failed synthetic FP32 torque diagnostics,
 not a representative body/centre qualification or a new acceptance requirement.
+
+`test_periodic_channel.py` checks a practical x-periodic channel with only
+top/bottom walls. It covers a single full-period mesh tile, seam-crossing/moving
+tiles, no y images, finite wall strips and exterior bands covering the full
+kernel reach. Independent circle/strip quadrature checks density/gradient,
+P1 interpolation, point/affine forces, power, gradient loads and world body
+force/torque, with particle and rigid-body virtual work. Separate motion/action
+CUDA graphs and stale results are checked. Tensor tests include non-symmetric
+conjugate work and strided views of packed material integrals. Framed hierarchical
+P0-force/P1/P3-force/torque tests reuse independent fsum references and enforce
+unchanged bounded workspace and frame generations. Device tensor body counts
+reject before extraction. These are primal tests; no new geometry integration,
+native implementation or AD scope is implied.

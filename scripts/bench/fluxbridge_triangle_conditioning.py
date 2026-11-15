@@ -1,66 +1,64 @@
-"""Independent application-conditioning gate; failure is NOT accepted support.
+"""Independent typed triangle conditioning checks, never runtime fallbacks.
 
-The numerical area oracle is validation-only. In particular it is never an
-execution fallback for the Warp implementation. This script currently records
-unresolved FP32 thin/rotated P3 material errors and exits nonzero on those cells.
+Compare expanded and control-only actions on the existing small/thin/rotated
+fixtures. Failures remain failures; no expected-failure acceptance or changed
+conditioning limit. Geometry and query construction below are test fixtures.
 """
-import argparse
-import importlib.util
-import json
+import argparse,json,sys
 from pathlib import Path
 import numpy as np
-from warpSPHBoundaries.fluxbridge import Geometry,ResistanceMaterial,AffineResistanceMaterial
+import warp as wp
+from warpSPHBoundaries.fluxbridge import Geometry,DeviceSearch,ResistanceMaterial,AffineResistanceMaterial
+from warpSPHBoundaries.validation.particle_hash import ParticleHashFixture
 from fluxbridge_primal import ROOT,provenance
+sys.path.insert(0,str(ROOT/'tests/fluxbridge'))
+from test_triangle_primals import material_oracle
 
 
 def main(args):
-    spec=importlib.util.spec_from_file_location('triangle_oracles',ROOT/'tests/fluxbridge/test_triangle_primals.py')
-    oracle=importlib.util.module_from_spec(spec);spec.loader.exec_module(oracle)
-    rng=np.random.default_rng(22)
-    f=rng.normal(size=(1,10,2,2));D=f@f.swapaxes(-1,-2)+np.eye(2)*.2
+    rng=np.random.default_rng(22);a=rng.normal(size=(1,10,2,2))
+    D=a@a.swapaxes(-1,-2)+np.eye(2)*.2
     controls=rng.normal(size=(1,10,2));u=rng.normal(size=(1,2));L=rng.normal(size=(1,2,2))
-    rows=[]
     shapes=[('small',np.array([[0.,0.],[.03,0.],[0.,.03]])),
             ('thin',np.array([[0.,0.],[1.,0.],[.2,.03]])),
             ('rotated',np.array([[0.,0.],[2.,0.],[0.,2.]])@np.array([[.8,-.6],[.6,.8]]))]
-    for family in args.families:
-      for label,v in shapes:
-        geometry=Geometry([v],2)
-        affine=family=='affine'
-        model_type=AffineResistanceMaterial if affine else ResistanceMaterial
-        model=model_type(geometry,D,controls,resistance_degree=3,velocity_degree=3)
-        gradient=L if affine else np.zeros_like(L)
-        query=v.mean(axis=0)
-        reference=oracle.material_oracle(model,query,u[0],gradient[0],.7,'w2',1024)
-        coarse=oracle.material_oracle(model,query,u[0],gradient[0],.7,'w2',720)
-        uncertainty=max(float(np.max(abs(a-b)/(1+abs(a)))) for a,b in zip(reference,coarse))
-        diagnostic=model.prepare([query],1,precision='float64',device=args.device)
-        diagnostic.batch.launch()
-        weights64=diagnostic.batch.field_weights.numpy()[0]
-        coefficients64=diagnostic.batch.owner.coefficients.numpy()[0]
-        projection64=weights64@coefficients64
-        for precision,budget in [('float32',1e-5),('float64',1e-10)]:
-            action=model.prepare([query],1,precision=precision,device=args.device)
-            result=action.apply(u,[.7],gradient) if affine else action.apply(u,[.7])
-            outputs=[result.fluid_force[0],result.gradient_load[0] if affine else reference[1],result.reaction[0],result.dissipation]
-            error=max(float(np.max(abs(a-b)/(1+abs(b)))) for a,b in zip(outputs,reference))
-            coefficients=action.batch.owner.coefficients.numpy()[0].astype(np.float64)
-            weights=action.batch.field_weights.numpy()[0].astype(np.float64)
-            coefficient_error=float(np.max(abs(weights64@(coefficients-coefficients64))/(1+abs(projection64))))
-            weight_error=float(np.max(abs((weights-weights64)@coefficients)/(1+abs(projection64))))
-            rows.append(dict(family=family,case=label,precision=precision,budget=budget,error=error,
-                             oracle_refinement=uncertainty,accepted=bool(error<=budget and uncertainty<=1e-11),
-                             geometry_condition=float(geometry.condition[0]),dissipation=result.dissipation,
-                             offline_coefficient_rounding_contribution=coefficient_error,
-                             offline_weight_contribution=weight_error))
-    report=dict(source=provenance(),device=args.device,kernel='w2',seed=22,rows=rows,
-                diagnostic_scope='Offline FP64 decomposition of packed projection error; never runtime arithmetic or an independent accuracy oracle')
-    args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,indent=2)+'\n')
-    print(json.dumps(rows,indent=2))
-    if any(not row['accepted'] for row in rows):raise SystemExit('A1 conditioning qualification FAILED; retain these cells for scheme comparisons while completing analytic term coverage')
+    rows=[];source=provenance()
+    for precision,budget in [('float32',1e-5),('float64',1e-10)]:
+        real=getattr(wp,precision);vec=wp.vec3 if real==wp.float32 else wp.vec3d
+        dc=D.astype(precision);us=controls.astype(precision);velocity=u.astype(precision)
+        dw=wp.array(dc,dtype=real,device=args.device);sw=wp.array(us,dtype=real,device=args.device)
+        uw=wp.array(velocity,dtype=real,device=args.device);mw=wp.full(1,.7,dtype=real,device=args.device)
+        for family in args.families:
+            affine=family=='affine';gradient=(L if affine else L*0).astype(precision)
+            lw=wp.array(gradient,dtype=real,device=args.device)
+            for label,vertices in shapes:
+                selected=vertices.astype(precision);query=selected.mean(0,dtype=np.dtype(precision))
+                g=Geometry(wp.array(selected[None],dtype=real,device=args.device),2)
+                grid=ParticleHashFixture([query],[1.],precision=precision,device=args.device)
+                search=DeviceSearch(g,particle_grid=grid,cell_width=grid.width,support_bound=grid.bound,cell_capacity=128,device=args.device)
+                q=wp.array([[query[0],query[1],0]],dtype=vec,device=args.device);h=wp.ones(1,dtype=real,device=args.device)
+                mass=float(np.asarray(.7,dtype=precision))
+                ref=material_oracle(selected,dc[0],us[0],query,velocity[0],gradient[0],mass,'w2',1024)
+                low=material_oracle(selected,dc[0],us[0],query,velocity[0],gradient[0],mass,'w2',720)
+                uncertainty=max(float(np.max(abs(a-z)/(1+abs(z)))) for a,z in zip(low,ref))
+                for name in args.variants:
+                    cls=AffineResistanceMaterial if affine else ResistanceMaterial
+                    model=cls(g,dw,sw,resistance_degree=3,velocity_degree=3,precompute=name=='expanded')
+                    b=model.compile(precision=precision,device=args.device,search=search).prepare_device(q,h,pair_capacity=1)
+                    b.apply_device(uw,mw,lw) if affine else b.apply_device(uw,mw)
+                    b.check()
+                    values=[b.force.numpy()[0],b.gradient_load.numpy()[0] if affine else ref[1],b.reaction.numpy()[0],b.power.numpy()[0]]
+                    errors={key:float(np.max(abs(a-z)/(1+abs(z)))) for key,a,z in zip(('force','gradient_load','reaction','power'),values,ref)}
+                    row=dict(precision=precision,family=family,case=label,variant=name,errors=errors,budget=budget,
+                        oracle_refinement=uncertainty,passed=max(errors.values())<=budget and uncertainty<=1e-11)
+                    rows.append(row);print(row,flush=True)
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    args.output.write_text(json.dumps(dict(source=source,device=args.device,rows=rows),indent=2)+'\n')
+    if any(not r['passed'] for r in rows):raise SystemExit('Conditioning cells FAILED; no tolerance or expected-failure exception')
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu')
-    p.add_argument('--families',nargs='+',choices=['point','affine'],default=['affine'])
+    p=argparse.ArgumentParser();p.add_argument('--device',required=True);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--families',nargs='+',choices=['point','affine'],default=['point','affine'])
+    p.add_argument('--variants',nargs='+',choices=['expanded','direct'],default=['expanded','direct'])
     main(p.parse_args())

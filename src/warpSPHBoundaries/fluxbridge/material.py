@@ -50,14 +50,20 @@ class MaterialEvaluator:
         if type(compact) is not bool:raise ValueError('compact must be boolean metadata')
         validate_construction(material.geometry,precision,device,search)
         self.material=type(material)(material.geometry,material.resistance_controls,material.controls,
-            resistance_degree=material.provenance['resistance_degree'],velocity_degree=material.provenance['velocity_degree'])
+            resistance_degree=material.provenance['resistance_degree'],velocity_degree=material.provenance['velocity_degree'],precompute=material.precompute)
         self.material.provenance=dict(material.provenance)
+        if not material.precompute:
+            from ._device_material_direct import DirectEvaluator,DirectMaterialBatch
+            self.evaluator=DirectEvaluator(self.material,kernel,precision,device,compact,search)
+            self.batch_type=DirectMaterialBatch
+            return
         self.evaluator=FieldEvaluator(self.material.field,kernel=kernel,precision=precision,device=device,compact=compact,search=search)
         self.batch_type=batch_type
 
     def update_device(self,resistance_controls,skeleton_controls):
         """Update this compiled snapshot and its retained contraction buffers."""
         self.material.update_device(resistance_controls,skeleton_controls)
+        if not self.material.precompute:return self
         wp.copy(self.evaluator.coefficients,self.material.field.coefficients)
         wp.copy(self.evaluator.coefficient_status,self.material.field.status)
         wp.copy(self.evaluator.coefficient_geometry_generation,self.material.geometry.generation)

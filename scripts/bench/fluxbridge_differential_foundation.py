@@ -54,11 +54,11 @@ def polar_moments(degree,q=(.25,.25),order=128):
     return result
 
 
-def field_reference(coefficients,degree,order=128):
+def field_reference(coefficients,degree,order=128,origin=(0.,0.)):
     alphas=monomials(2,degree);moments=polar_moments(degree,order=order);weights=np.zeros_like(moments)
     for a,(ax,ay) in enumerate(alphas):
         for bx in range(ax+1):
-            for by in range(ay+1):weights[:,a]+=comb(ax,bx)*comb(ay,by)*.25**(ax+ay-bx-by)*moments[:,alphas.index((bx,by))]
+            for by in range(ay+1):weights[:,a]+=comb(ax,bx)*comb(ay,by)*(.25-origin[0])**(ax-bx)*(.25-origin[1])**(ay-by)*moments[:,alphas.index((bx,by))]
     j=weights@coefficients
     return dict(interpolation=j[0],gradient=j[1:3].T,hessian=np.stack((j[3],j[4],j[4],j[5]),-1).reshape(2,2,2),
                 laplacian=j[3]+j[5],divergence=np.array(j[1,0]+j[2,1]),curl=np.array(j[1,1]-j[2,0]))
@@ -141,9 +141,13 @@ def run(args):
             def update():b.update_device(x,hw)
             timings=measure(action,update,producer,device,args.repeats,I)
             b.check();assert b.neighbors.check()==I
-            expected=field_reference(coeff,degree);low=field_reference(coeff,degree,64)
-            errors={k:float(np.max(abs(out.numpy()-active.reshape((n,)+(1,)*np.ndim(expected[k]))*expected[k])/(1+abs(expected[k])))) for k,out in outputs.items()}
-            refinement=max(float(np.max(abs(expected[k]-low[k])/(1+abs(expected[k])))) for k in expected)
+            offsets=g.origins.numpy()[:,:2]-corners
+            unique,which=np.unique(offsets,axis=0,return_inverse=True)
+            refs=[field_reference(coeff,degree,origin=origin) for origin in unique]
+            coarse=[field_reference(coeff,degree,64,origin=origin) for origin in unique]
+            expected={k:np.asarray([ref[k] for ref in refs])[which[index]] for k in refs[0]}
+            errors={k:float(np.max(abs(out.numpy()-active.reshape((n,)+(1,)*(expected[k].ndim-1))*expected[k])/(1+abs(expected[k])))) for k,out in outputs.items()}
+            refinement=max(float(np.max(abs(ref[k]-low[k])/(1+abs(ref[k])))) for ref,low in zip(refs,coarse) for k in ref)
             budget=1e-5 if real==wp.float32 else 1e-10
             # Count shared CSR once; other batches borrow it. Do not hide outputs
             # or unused buffers retained by the explicit old six-action control.

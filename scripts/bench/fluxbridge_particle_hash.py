@@ -56,10 +56,12 @@ def independent_reference(queries,precision,order,family):
     a,b=np.meshgrid((t+1)/2,(t+1)/2,indexing='ij');wa,wb=np.meshgrid(w/2,w/2,indexing='ij')
     s=np.column_stack((2*a.ravel(),(2*(1-a)*b).ravel()));measure=(4*(1-a)*wa*wb).ravel()
     dtype=np.dtype(precision).type
-    values=np.ones((len(s),1)) if family=='density' else np.column_stack((1+float(dtype(.3))*s[:,0]**3,2+float(dtype(-.2))*s[:,0]**3))
     out=[]
     for q in queries:
-        r=np.linalg.norm(s-q,axis=1)
+        origin=q[2:] if len(q)==4 else np.zeros(2)
+        local=s-origin
+        values=np.ones((len(s),1)) if family=='density' else np.column_stack((1+float(dtype(.3))*local[:,0]**3,2+float(dtype(-.2))*local[:,0]**3))
+        r=np.linalg.norm(s-q[:2],axis=1)
         weights=measure*(7/np.pi)*np.maximum(1-r,0)**4*(1+4*r)
         out.append(weights@values)
     return np.asarray(out)
@@ -114,7 +116,11 @@ def main(args):
             b.check();assert b.neighbors.check()==interactions
             # Explicit area quadrature is confined to this independent oracle.
             local=q-corners[np.arange(n)%e]
-            unique,inverse=np.unique(local,axis=0,return_inverse=True)
+            # Raw coefficients are about the explicit geometry origin. Include
+            # its rounded local offset in the independent validation key.
+            offsets=g.origins.numpy()[np.arange(n)%e,:2]-corners[np.arange(n)%e]
+            key=local if family=='density' else np.column_stack((local,offsets))
+            unique,inverse=np.unique(key,axis=0,return_inverse=True)
             high=independent_reference(unique,args.precision,512,family)
             low=independent_reference(unique,args.precision,360,family)
             expected=high[inverse];actual=b.numpy().copy()

@@ -1,6 +1,7 @@
 """Owned selected-type polynomial fields and exact symbolic index metadata."""
 from math import prod
 import operator
+from numbers import Integral
 import warp as wp
 from .contract import monomials
 from .geometry import require_geometry
@@ -8,10 +9,17 @@ from .device_buffers import require_array
 
 
 class PolynomialField:
+    """Physical monomials about geometry.origins, not absolute world powers.
+
+    For typed 2D triangles that origin is the same-type element centroid.
+    from_controls/basis perform this conversion; raw coefficients must already
+    use that frame. Request moments remain query-centred.
+    """
     def __init__(self,geometry,coefficients,*,degree=None):
         require_geometry(geometry)
         if not isinstance(coefficients,wp.array):
             raise ValueError('PolynomialField requires typed device coefficients; host dictionaries/conversion are removed')
+        if not isinstance(degree,Integral):raise ValueError('device polynomial degree must be static integer metadata in [0,9]')
         try:degree=operator.index(degree)
         except TypeError:raise ValueError('device polynomial degree must be specified in [0,9]') from None
         if degree not in range(10):raise ValueError('device polynomial degree must be specified in [0,9]')

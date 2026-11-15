@@ -18,8 +18,9 @@ from warpSPHBoundaries.fluxbridge import (
 from warpSPHBoundaries.fluxbridge.evaluate import geometry_guard_function
 from warpSPHBoundaries.fluxbridge.material import material_functions
 from fluxbridge_primal import provenance
-from warpSPHBoundaries.fluxbridge._device_geometry import kernels as geometry_kernels, coefficient_guard, pose_kernel
-from warpSPHBoundaries.fluxbridge._resident_search import kernels as search_kernels, _capacity, _image_capacity, _reverse_keys, _reverse_offsets
+from warpSPHBoundaries.fluxbridge._device_geometry import kernels as geometry_kernels, coefficient_guard
+from warpSPHBoundaries.fluxbridge._resident_search import kernels as search_kernels, frame_kernels, _capacity, _image_capacity, _reverse_keys, _reverse_offsets
+from warpSPHBoundaries.scene._device_pose import pack_kernel
 from warpSPHBoundaries.fluxbridge._integer_ops import _scan_blocks, _add_prefix, _merge
 from warpSPHBoundaries.fluxbridge._device_fields import kernels as material_preparation_kernels
 from warpSPHBoundaries.fluxbridge._device_actions import kernels as action_kernels
@@ -53,21 +54,34 @@ def main(args):
     kernels.extend(vars(reconstruction(precision)).values())
     kernels.extend((body_loads.ownership,body_loads.tile_counts,body_loads.join_status))
     for degree,torque in ((0,False),(1,False),(2,False),(3,False),(1,True),(2,True),(3,True)):
-        for first in (True,False):kernels.extend(vars(body_loads.kernels(precision,degree,torque,first)).values())
+        for first in (True,False):
+            for framed in (False,True):kernels.extend(vars(body_loads.kernels(precision,degree,torque,first,framed)).values())
     for components,vector in ((1,False),(2,True),(4,False)):
         for jets in (3,6):kernels.extend(vars(differential_kernels(precision,components,jets,vector)).values())
     kernels.extend(k for k in vars(material_preparation_kernels(precision)).values() if isinstance(k,wp._src.context.Kernel))
+    from warpSPHBoundaries.fluxbridge._device_material_direct import kernels as direct_material_kernels
+    for rd in range(4):
+        for degree,affine in [(p,False) for p in range(4)]+[(p,True) for p in range(1,4)]:
+            # CPU/register and CUDA/shared material specializations are distinct
+            # programs; audit both, even though this driver builds on the CPU.
+            for shared in ((False,True) if degree>=2 else (False,)):
+                kernels.extend(k for k in vars(direct_material_kernels(precision,rd,degree,affine,shared)).values()
+                               if isinstance(k,wp._src.context.Kernel))
     kernels.append(geometry_guard_function(precision))
     kernels.extend([ev.api.batch_resident,owner.resident_weight_kernel,owner.resident_contract_kernel,owner.resident_transpose_kernel,
                     geometry_kernels(precision).prepare,coefficient_guard(precision),_capacity,_image_capacity,_reverse_keys,_reverse_offsets,_scan_blocks,_add_prefix,_merge])
     for index_type in (wp.int32,wp.int64):
         for dimension in (2,3):
             for images in (False,True):
-                search=search_kernels(precision,index_type,dimension,images)
-                kernels.extend(k for k in vars(search).values() if isinstance(k,wp._src.context.Kernel))
+                for framed in (False,True):
+                    search=search_kernels(precision,index_type,dimension,images,framed)
+                    kernels.extend(k for k in vars(search).values() if isinstance(k,wp._src.context.Kernel))
+    for dimension in (2,3):
+        for images in (False,True):
+            kernels.extend(k for k in vars(frame_kernels(precision,dimension,images)).values() if isinstance(k,wp._src.context.Kernel))
+    kernels.append(pack_kernel(precision))
     for dimension,measure in ((3,'surface'),(3,'volume')):
         kernels.append(geometry_kernels(precision,dimension,measure).prepare3)
-    for dimension in (2,3):kernels.append(pose_kernel(precision,dimension))
     typed=Geometry(wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=real,device='cpu'),2)
     grid=SimpleNamespace(D=2,sortedPositions=wp.array([[.2,.2]],dtype=real,device='cpu'),
                          sortedSupports=wp.ones(1,dtype=real,device='cpu'),sortIndex=wp.zeros(1,dtype=int,device='cpu'),
@@ -88,7 +102,13 @@ def main(args):
         kernels.extend(k for k in vars(_warp_slots.kernels(precision,3)).values() if isinstance(k,wp._src.context.Kernel))
         for module in (_warp_slots,_warp_integer):kernels.extend(k for k in vars(module).values() if isinstance(k,wp._src.context.Kernel))
         core_root=Path(_warp_slots.__file__).resolve().parents[4]
-        paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','src'],cwd=core_root).decode().split('\0')
+        if (core_root/'.git').exists():
+            paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','src'],cwd=core_root).decode().split('\0')
+        else:
+            # Immutable A/B snapshots need not contain Git metadata. Match the
+            # loaded-Python inventory used by the complete-action benchmark.
+            paths=[str(p.relative_to(core_root)) for p in sorted((core_root/'src').rglob('*.py'))
+                   if '__pycache__' not in p.parts]
         files={p:hashlib.sha256((core_root/p).read_bytes()).hexdigest() for p in sorted(set(paths)) if p and (core_root/p).is_file()}
         core_source=dict(root=str(core_root),files=files,runtime_sha256=hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest())
     modules={k.module.name:k.module for k in kernels}
@@ -108,9 +128,10 @@ def main(args):
         rows.append(dict(module=name,source=str(path),ptx=str(ptx),source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                          unexpected_float_instructions=instructions,fp64_instructions=instructions if precision=='float32' else [],fp32_instructions=instructions if precision=='float64' else [],ptx_bytes=ptx.stat().st_size))
     report=dict(precision=precision,source=provenance(),core_source=core_source,warp=wp.__version__,arch=args.arch,modules=rows,
-                scope='FP32 triangle integration, translation, contraction, transpose, reduction, affine action, selected-dtype geometry guards and resident integer reverse layout; retired host/dense constructors are excluded; typed triangle geometry, compact-particle-hash traversal, resident integration/fields and preallocated integer scan/reverse sorting included; older host-input Core builder, host branches and wider BVH search excluded')
+                scope=f'{precision} triangle integration, translation, contraction, transpose, reduction, affine action, selected-dtype geometry guards and resident integer reverse layout; retired host/dense constructors are excluded; typed triangle geometry, compact-particle-hash traversal, resident integration/fields and preallocated integer scan/reverse sorting included; older host-input Core builder, host branches and wider BVH search excluded')
     if core_source:report['scope']+='; selected-type Core producer parameter preparation and retained scan/sorts INCLUDED; older host-input Core builder remains excluded'
     report['scope']+='; selected-type physical basis/control transforms, polynomial products/packing and PSD guards INCLUDED'
+    report['scope']+='; control-only P0-P3 point/P1-P3 affine actions for every P0-P3 resistance degree, local polynomial recurrence and finite-result gates INCLUDED'
     report['scope']+='; bounded union gradient/Hessian field integration/translation/contraction/assembly (scalar, vector, tensor), and guarded local response INCLUDING explicit same-type FMA INCLUDED'
     report['scope']+='; physical reconstruction transpose/final force assembly and validation fixture G/G^T kernels INCLUDED'
     report['scope']+='; integer body ownership preparation and bounded deterministic P0-force/P1-P3-force-torque reductions INCLUDED'

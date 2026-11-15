@@ -5,6 +5,7 @@ Geometry inverses, control transforms, products and validation execute in Warp.
 Plans retain their inputs and scratch for allocation-free same-layout updates.
 """
 from fractions import Fraction
+from numbers import Integral
 from functools import lru_cache
 from math import comb, factorial, prod
 from types import SimpleNamespace
@@ -25,7 +26,7 @@ def lattice(n, size=3):
 @lru_cache(None)
 def basis_schedule(degree, kind):
     """Exact reference basis followed by the symbolic linear substitution."""
-    if degree not in range(4) or kind not in ('lagrange','bernstein'):
+    if not isinstance(degree,Integral) or not isinstance(kind,str) or degree not in range(4) or kind not in ('lagrange','bernstein'):
         raise ValueError('simplex basis must be P0–P3 Lagrange or Bernstein')
     lam=({(0,0):1,(1,0):-1,(0,1):-1},{(1,0):1},{(0,1):1})
     polys=[]
@@ -45,11 +46,15 @@ def basis_schedule(degree, kind):
     for a,b in monomials(2,degree):
         for p in polys:
             for (i,j),c in p.items():
-                if i+j!=a+b:continue
-                for k in range(i+1):
+                # u = c1 + g1x*x + g1y*y, v = c2 + g2x*x + g2y*y.
+                # Include constants at the shared element-centred origin.
+                for k in range(min(i,a)+1):
                     l=a-k
-                    if 0<=l<=j:
-                        powers.append((k,i-k,l,j-l));factors.append(c*comb(i,k)*comb(j,l))
+                    for r in range(min(i-k,b)+1):
+                        t=b-r
+                        if 0<=l<=j and 0<=t<=j-l:
+                            powers.append((k,r,l,t,i-k-r,j-l-t))
+                            factors.append(c*comb(i,k)*comb(i-k,r)*comb(j,l)*comb(j-l,t))
             offsets.append(len(powers))
     return tuple(offsets),tuple(powers),tuple(factors)
 
@@ -57,10 +62,10 @@ def basis_schedule(degree, kind):
 @lru_cache(None)
 def kernels(precision):
     api=functions(precision);real=api.real
-    grad=wp.types.vector(length=4,dtype=real);power=api.power
+    grad=wp.types.vector(length=6,dtype=real);power=api.power
 
     @wp.kernel(module='unique',enable_backward=False)
-    def gradients(v:wp.array3d(dtype=real),out:wp.array(dtype=grad),status:wp.array(dtype=int),current:wp.array(dtype=wp.int64),saved:wp.array(dtype=wp.int64)):
+    def gradients(v:wp.array3d(dtype=real),origins:wp.array(dtype=api.vec),out:wp.array(dtype=grad),status:wp.array(dtype=int),current:wp.array(dtype=wp.int64),saved:wp.array(dtype=wp.int64)):
         if current[0]==saved[0]:return
         e=wp.tid();g=grad(real(0.0))
         if status[0]==0:
@@ -69,7 +74,10 @@ def kernels(precision):
             scale=wp.max(wp.max(wp.abs(ux),wp.abs(uy)),wp.max(wp.abs(vx),wp.abs(vy)))
             ux=ux/scale;uy=uy/scale;vx=vx/scale;vy=vy/scale
             det=ux*vy-uy*vx
-            g=grad((vy/det)/scale,(-vx/det)/scale,(-uy/det)/scale,(ux/det)/scale)
+            g[0]=(vy/det)/scale;g[1]=(-vx/det)/scale
+            g[2]=(-uy/det)/scale;g[3]=(ux/det)/scale
+            x=origins[e][0]-v[e,0,0];y=origins[e][1]-v[e,0,1]
+            g[4]=g[0]*x+g[1]*y;g[5]=g[2]*x+g[3]*y
         out[e]=g
 
     @wp.kernel(module='unique',enable_backward=False)
@@ -80,7 +88,7 @@ def kernels(precision):
         if status[0]==0:
             for t in range(offsets[index],offsets[index+1]):
                 term=factors[t]
-                for j in range(4):term=term*power(g[e][j],powers[t,j])
+                for j in range(6):term=term*power(g[e][j],powers[t,j])
                 value=value+term
         else:value=real(wp.nan)
         out[e,a,c]=value
@@ -178,7 +186,7 @@ class Basis(Plan):
         offsets,powers,factors=basis_schedule(degree,kind)
         super().__init__(field(geometry,degree,(len(lattice(degree)),)))
         self.offsets=wp.array(offsets,dtype=int,device=self.device)
-        self.powers=wp.array(powers,dtype=int,device=self.device).reshape((len(powers),4))
+        self.powers=wp.array(powers,dtype=int,device=self.device).reshape((len(powers),6))
         self.factors=wp.array([float(c) for c in factors],dtype=geometry.elements.dtype,device=self.device)
         self.gradients=wp.empty(geometry.element_count,dtype=self.api.grad,device=self.device)
         self.run()
@@ -186,7 +194,7 @@ class Basis(Plan):
     def run(self):
         self.begin(update_generation=False)
         if self.geo.element_count:
-            wp.launch(self.api.gradients,self.geo.element_count,inputs=[self.geo.elements,self.gradients,self.out.status,self.geo.generation,self.out.geometry_generation],device=self.device)
+            wp.launch(self.api.gradients,self.geo.element_count,inputs=[self.geo.elements,self.geo.origins,self.gradients,self.out.status,self.geo.generation,self.out.geometry_generation],device=self.device)
             wp.launch(self.api.basis,self.out.coefficients.shape,inputs=[self.gradients,self.offsets,self.powers,self.factors,self.out.coefficients,self.out.status,self.geo.generation,self.out.geometry_generation],device=self.device)
         self.finish()
         wp.copy(self.out.geometry_generation,self.geo.generation)

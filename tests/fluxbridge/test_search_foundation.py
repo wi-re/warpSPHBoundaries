@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import warp as wp
 from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
-from warpSPHBoundaries.fluxbridge import Geometry,DeviceSearch,DeviceAdjacency,Evaluator,Request,ResistanceMaterial,AffineResistanceMaterial,PolynomialField,monomials
+from warpSPHBoundaries.fluxbridge import Geometry,DeviceSearch,DeviceAdjacency,Evaluator,FieldEvaluator,Request,ResistanceMaterial,AffineResistanceMaterial,PolynomialField,monomials
 from test_resident_search import DEVICES,TYPES,block
 
 
@@ -80,10 +80,16 @@ def test_candidates_images_and_changed_geometry(device,precision,budget,dimensio
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
 @pytest.mark.parametrize('dimension',[2,3])
-def test_large_support_multiple_images_and_capacity_recovery(device,precision,budget,dimension):
-    c=setup_case(device,precision,dimension,[True]*dimension,n=3,e=1,bound=2.4)
+def test_periodic_capacity_overflow_and_recovery(device,precision,budget,dimension):
+    c=setup_case(device,precision,dimension,[True]*dimension,n=3,e=1)
+    # Ordinary seam images, with support below half the shortest period.
+    c.vertices[:]=.02+np.vstack((np.zeros(dimension),np.eye(dimension)*.17))
+    c.q[:]=.08
+    c.geo.update_device(wp.array(c.vertices,dtype=c.real,device=device))
+    c.x.assign(c.q);c.packed.assign(np.pad(c.q,((0,0),(0,3-dimension))))
+    c.slots.update_device(c.x,c.r);c.search.rebuild_device()
     c.adj.update(c.packed,c.r);assert_pairs(c)
-    assert c.adj.check()>3  # distinct images of one element are real interactions
+    assert c.adj.check()==3
     for options in (dict(cell_capacity=1,image_capacity=512),dict(cell_capacity=4096,image_capacity=1)):
         s=DeviceSearch(c.geo,particle_grid=c.grid,cell_width=c.slots.hCell,support_bound=c.slots.radius,periodic=c.slots.periodicT,device=device,**options)
         a=DeviceAdjacency(s,3,512);a.update(c.packed,c.r)
@@ -93,26 +99,58 @@ def test_large_support_multiple_images_and_capacity_recovery(device,precision,bu
     with pytest.raises(OverflowError):small.check()
     assert small.live_count.numpy()[0]==0
     # A failed update can recover in the same buffers when the workload fits.
-    c.r.fill_(.01);c.h[:]=.01;c.slots.update_device(c.x,c.r);small.update(c.packed,c.r);small.check()
+    c.q[:]=.8;c.x.assign(c.q);c.packed.assign(np.pad(c.q,((0,0),(0,3-dimension))))
+    c.r.fill_(.01);c.h[:]=.01;c.slots.update_device(c.x,c.r);small.update(c.packed,c.r)
+    assert small.check()==0
 
 
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
-def test_geometry_pose_and_material_dependency_recovery(device,precision,budget,monkeypatch):
+@pytest.mark.parametrize('dimension',[2,3])
+def test_periodic_support_preserves_existing_half_period_contract(device,precision,budget,dimension):
+    c=setup_case(device,precision,dimension,[True]*dimension,n=3,e=1,bound=.75)
+    c.adj.update(c.packed,c.r)
+    assert c.adj.status.numpy()[0]==4 and c.adj.live_count.numpy()[0]==0
+    with pytest.raises(ValueError):c.adj.check()
+    c.r.fill_(.2);c.h[:]=.2
+    radius=wp.full(1,.37,dtype=c.real,device=device)
+    c.slots.update_domain_device(c.domain.min,c.domain.max,c.slots.periodicT,radius)
+    c.slots.update_device(c.x,c.r);c.search.rebuild_device();c.adj.update(c.packed,c.r)
+    assert_pairs(c)
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_periodic_in_domain_coordinates_keep_their_bits(device,precision,budget):
+    c=setup_case(device,precision,2,[True,True],n=3,e=1)
+    c.q[:]=[[.1,.2],[1.69,.2],[-.29,.2]]
+    c.low[:]=[-.3,-.4];c.high[:]=[1.7,1.9]
+    low=wp.array(c.low,dtype=c.real,device=device);high=wp.array(c.high,dtype=c.real,device=device)
+    c.slots.update_domain_device(low,high,c.slots.periodicT,c.radius)
+    c.x.assign(c.q);c.packed.assign(np.pad(c.q,((0,0),(0,1))))
+    c.slots.update_device(c.x,c.r);c.search.rebuild_device();c.adj.update(c.packed,c.r)
+    c.adj.check()
+    np.testing.assert_array_equal(c.adj.positions.numpy()[:,:2],c.q)
+    order=c.slots.sortIndex.numpy()
+    np.testing.assert_array_equal(c.slots.sortedPositions.numpy(),c.q[order])
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_geometry_coordinates_and_material_dependency_recovery(device,precision,budget,monkeypatch):
     c=setup_case(device,precision,2,[False,False],n=3,e=1)
     opts=dict(precision=precision,device=device,search=c.search)
     ev=Evaluator(c.geo,[Request((0,0))],**opts);b=ev.prepare_device(c.packed,c.r,pair_capacity=3);b.launch()
     D=wp.array([[[[2.,0.],[0.,3.]]]],dtype=c.real,device=device);u=wp.zeros((1,3,2),dtype=c.real,device=device)
     material=ResistanceMaterial(c.geo,D,u).compile(**opts);mb=material.prepare_device(c.packed,c.r,pair_capacity=3)
     velocity=wp.ones((3,2),dtype=c.real,device=device);mass=wp.ones(3,dtype=c.real,device=device);mb.apply_device(velocity,mass)
-    rotation=wp.array([[[0.,-1.],[1.,0.]]],dtype=c.real,device=device);translation=wp.array([[1.,.2]],dtype=c.real,device=device)
+    c.vertices=c.vertices@np.array([[0.,1.],[-1.,0.]],dtype=precision)+np.array([1.,.2],dtype=precision)
     reference=wp.array(c.vertices,dtype=c.real,device=device)
     with monkeypatch.context() as patch:
         block(patch,wp.get_device(device),allocations=True)
-        c.geo.update_pose_device(reference,rotation,translation)
+        c.geo.update_device(reference)
         b.launch();mb.apply_device(velocity,mass)
     assert np.isnan(b.numpy()).all() and np.isnan(mb.force.numpy()).all()
-    c.vertices=c.vertices@np.array([[0.,1.],[-1.,0.]],dtype=precision)+np.array([1.,.2],dtype=precision)
     np.testing.assert_allclose(c.geo.elements.numpy(),c.vertices,atol=budget,rtol=0)
     c.search.rebuild_device();mb.update_device(c.packed,c.r);mb.apply_device(velocity,mass)
     assert np.isnan(mb.force.numpy()).all()  # search is current; coefficients are still old
@@ -120,11 +158,10 @@ def test_geometry_pose_and_material_dependency_recovery(device,precision,budget,
         block(patch,wp.get_device(device),allocations=True)
         material.update_device(D,u);mb.apply_device(velocity,mass)
     mb.check();assert np.isfinite(mb.force.numpy()).all()
-    # A malformed rigid pose cannot quietly become an affine deformation.
-    rotation.fill_(0.);c.geo.update_pose_device(reference,rotation,translation)
+    # A degenerate coordinate update invalidates the retained geometry.
+    bad=wp.zeros_like(reference);c.geo.update_device(bad)
     with pytest.raises(ValueError):c.geo.check()
-    rotation=wp.array([[[1.,0.],[0.,1.]]],dtype=c.real,device=device)
-    c.geo.update_pose_device(reference,rotation,translation);c.geo.check()
+    c.geo.update_device(reference);c.geo.check()
 
 
 @pytest.mark.parametrize('device',DEVICES)
@@ -185,18 +222,16 @@ def test_invalid_domain_geometry_and_missing_periodic_opt_in(device,precision,bu
 @pytest.mark.skipif(not wp.is_cuda_available(),reason='CUDA unavailable')
 @pytest.mark.parametrize('precision,budget',TYPES)
 @pytest.mark.parametrize('dimension',[2,3])
-def test_moving_pose_graph_invalidates_independent_consumer(precision,budget,dimension):
+def test_coordinate_graph_invalidates_independent_consumer(precision,budget,dimension):
     c=setup_case('cuda:0',precision,dimension,[True]*dimension,n=19,e=2)
     c.adj.update(c.packed,c.r)
     reference=wp.array(c.vertices,dtype=c.real,device='cuda:0')
-    rotation=wp.array(np.tile(np.eye(dimension),(2,1,1)),dtype=c.real,device='cuda:0')
-    translation=wp.zeros((2,dimension),dtype=c.real,device='cuda:0')
-    def move():c.geo.update_pose_device(reference,rotation,translation)
+    def move():c.geo.update_device(reference)
     def rebuild():c.search.rebuild_device();c.adj.update(c.packed,c.r)
     move();rebuild()
     with wp.ScopedCapture(device='cuda:0') as capture:move()
     with wp.ScopedCapture(device='cuda:0') as update:rebuild()
-    translation.fill_(.27);wp.capture_launch(capture.graph)
+    reference.assign(c.vertices+np.asarray(.27,dtype=precision));wp.capture_launch(capture.graph)
     with pytest.raises(ValueError):c.adj.check()
     wp.capture_launch(update.graph);c.vertices+=np.asarray(.27,dtype=precision);assert_pairs(c)
 
@@ -208,8 +243,8 @@ def test_rotated_3d_surface_and_volume_bounds(device,precision,budget):
         c=setup_case(device,precision,3,[True,False,True],surface=surface,n=19,e=2)
         rotation=np.tile(np.asarray([[0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]],dtype=precision),(2,1,1))
         translation=np.full((2,3),.21,dtype=precision)
-        c.geo.update_pose_device(wp.array(c.vertices,dtype=c.real,device=device),wp.array(rotation,dtype=c.real,device=device),wp.array(translation,dtype=c.real,device=device))
         c.vertices=np.einsum('eij,evj->evi',rotation,c.vertices)+translation[:,None,:]
+        c.geo.update_device(wp.array(c.vertices,dtype=c.real,device=device))
         c.search.rebuild_device();c.adj.update(c.packed,c.r);assert_pairs(c)
         np.testing.assert_allclose(c.geo.lower.numpy(),c.vertices.min(1),atol=budget,rtol=0)
         np.testing.assert_allclose(c.geo.upper.numpy(),c.vertices.max(1),atol=budget,rtol=0)
@@ -240,12 +275,56 @@ def test_periodic_translation_reaches_analytic_density_and_gradient(device,preci
         return np.asarray([density,gradient])
     expected=integral(64);np.testing.assert_allclose(expected,integral(40),atol=1e-12,rtol=1e-12)
     assert np.max(abs(b.numpy()[0]-expected)/(1+abs(expected)))<=budget
-    D=wp.array([[[[2.,0.],[0.,3.]]]],dtype=real,device=device);u=wp.zeros((1,3,2),dtype=real,device=device)
-    mb=ResistanceMaterial(geo,D,u).compile(**options).prepare_device(x,h,pair_capacity=8)
-    ownership=wp.zeros(1,dtype=int,device=device)
-    with monkeypatch.context() as patch:
-        patch.setattr(wp.get_device(device).get_allocator(),'allocate',lambda *a,**k:pytest.fail('unsupported body loads allocated'))
-        with pytest.raises(NotImplementedError,match='periodic body'):mb.prepare_body_loads(ownership,1)
+    # The same seam interaction must reach polynomial and physical consumers,
+    # not just the scalar density path. Reference values use direct P1 basis
+    # values on the translated triangle, without production field coefficients.
+    controls=np.asarray([[.1,-.2],[.3,.1],[-.1,.2]],dtype=precision)
+    tensor=np.asarray([[2.,.25],[.25,1.]],dtype=precision)
+    velocity=np.asarray([.3,-.2],dtype=precision)
+    gradient=np.asarray([[.1,.2],[-.1,.3]],dtype=precision)
+    mass=float(np.asarray(.7,dtype=precision))
+    def physical_reference(order,L):
+        t,w=np.polynomial.legendre.leggauss(order)
+        a,z=np.meshgrid((t+1)/2,(t+1)/2,indexing='ij');wa,wz=np.meshgrid(w/2,w/2,indexing='ij')
+        N=np.stack(((1-a)*(1-z),a,(1-a)*z),axis=-1).reshape(-1,3)
+        tri=vertices[0].astype(float)+[1.,0.];y=N@tri;r=y-q[0].astype(float)
+        h0=float(radius[0]);distance=np.linalg.norm(r,axis=1)/h0
+        weight=(wa*wz*(1-a)*abs(np.linalg.det((tri[1:]-tri[0]).T))).ravel()*7/np.pi/h0**2*(1-distance)**4*(1+4*distance)
+        us=N@controls.astype(float);slip=velocity.astype(float)+r@L.T-us;drag=slip@tensor.astype(float).T
+        return [-mass*np.einsum('n,ni->i',weight,drag),-mass*np.einsum('n,ni,nj->ij',weight,drag,r),
+                mass*np.einsum('n,na,ni->ai',weight,N,drag),mass*np.einsum('n,ni,ni->',weight,slip,drag),weight@us]
+    control_array=wp.array(controls[None],dtype=real,device=device)
+    field=PolynomialField.from_controls(geo,control_array,1,'lagrange')
+    fb=FieldEvaluator(field,**options).prepare_device(x,h,pair_capacity=8);fb.launch();fb.check()
+    for affine in (False,True):
+        L=gradient.astype(float) if affine else np.zeros((2,2))
+        target=physical_reference(64,L);coarse=physical_reference(40,L)
+        for a,z in zip(target,coarse):np.testing.assert_allclose(a,z,atol=1e-12,rtol=1e-12)
+        model=AffineResistanceMaterial if affine else ResistanceMaterial
+        material=model(geo,wp.array(tensor[None,None],dtype=real,device=device),control_array).compile(**options)
+        mb=material.prepare_device(x,h,pair_capacity=8)
+        uw=wp.array(velocity[None],dtype=real,device=device);mw=wp.full(1,mass,dtype=real,device=device)
+        lw=wp.array(gradient[None],dtype=real,device=device)
+        with monkeypatch.context() as patch:
+            block(patch,wp.get_device(device),allocations=True)
+            mb.apply_device(uw,mw,lw) if affine else mb.apply_device(uw,mw)
+        mb.check()
+        values=[mb.force.numpy()[0],mb.gradient_load.numpy()[0] if affine else target[1],mb.reaction.numpy()[0],mb.dissipation.numpy()[0],fb.numpy()[0]]
+        for a,z in zip(values,target):assert np.max(abs(a-z)/(1+abs(z)))<=budget
+        np.testing.assert_allclose(values[0]+values[2].sum(0),0,atol=budget,rtol=0)
+        work=values[0]@velocity+np.sum(values[2]*controls)+np.sum(values[1]*L)
+        np.testing.assert_allclose(work,-values[3],atol=budget,rtol=budget)
+        ownership=wp.zeros(1,dtype=int,device=device)
+        center=np.asarray([[.1,.2]],dtype=precision);cw=wp.array(center,dtype=real,device=device)
+        loads=mb.prepare_body_loads(ownership,1)
+        with monkeypatch.context() as patch:
+            block(patch,wp.get_device(device),allocations=True);loads.apply_device(cw)
+        loads.check()
+        np.testing.assert_allclose(loads.force.numpy()[0],target[2].sum(0),atol=budget,rtol=budget)
+        lever=vertices[0].astype(float)-center[0].astype(float)
+        moment=np.sum(lever[:,0]*target[2][:,1]-lever[:,1]*target[2][:,0])
+        np.testing.assert_allclose(loads.torque.numpy()[0],moment,atol=budget,rtol=budget)
+
 
 
 @pytest.mark.parametrize('device',DEVICES)
@@ -285,8 +364,8 @@ def test_control_only_updates_reuse_basis_and_geometry_updates_refresh_it(device
     initial=basis.gradients.numpy().copy();coefficients=basis.out.coefficients.numpy().copy()
     controls.fill_(2.);field.update_controls_device(controls)
     np.testing.assert_array_equal(basis.gradients.numpy(),initial);np.testing.assert_array_equal(basis.out.coefficients.numpy(),coefficients)
-    rotation=wp.array([[[0.,-1.],[1.,0.]]],dtype=real,device=device);translation=wp.array([[.5,.25]],dtype=real,device=device)
-    geo.update_pose_device(reference,rotation,translation);wp.copy(controls,wp.array(values,dtype=real,device=device));field.update_controls_device(controls)
+    changed=wp.array([[[.5,.25],[.5,2.25],[-1.5,.25]]],dtype=real,device=device)
+    geo.update_device(changed);wp.copy(controls,wp.array(values,dtype=real,device=device));field.update_controls_device(controls)
     assert not np.array_equal(basis.gradients.numpy(),initial)
     y=np.asarray([-.6,.4])+[.5,.25];origin=geo.origins.numpy()[0,:2];delta=y-origin
     value=sum(field.coefficients.numpy()[0,k,0]*np.prod(delta**a) for k,a in enumerate(monomials(2,1)))

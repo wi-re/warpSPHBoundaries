@@ -34,7 +34,9 @@ def kernels(precision,dimension=2,measure='volume'):
             uu=u/scale;vv=v/scale
             determinant=uu[0]*vv[1]-uu[1]*vv[0]
             valid=wp.isfinite(determinant) and determinant!=real(0.0)
-        origins[e]=a
+        # Centre the physical polynomial basis without changing source vertices
+        # or the query-centred analytic moments. Reuse the existing origin array.
+        origins[e]=a+u/real(3.0)+v/real(3.0)
         pivots[e]=0
         if determinant<real(0.0):
             temp=a;a=c;c=temp
@@ -145,44 +147,3 @@ def update(geometry,elements):
     else:
         wp.launch(api.prepare3,n,inputs=[elements,geometry.elements,geometry.origins,geometry.lower,geometry.upper,
                   geometry.spans,geometry.minimum_span,geometry.status],**kw)
-
-
-@lru_cache(None)
-def pose_kernel(precision,dimension):
-    api=functions(precision);real,vec=api.real,api.vec
-    tolerance=64*(2**-23 if precision=='float32' else 2**-52)
-    @wp.kernel(module='unique',enable_backward=False)
-    def transform(source: wp.array3d(dtype=real),rotation: wp.array3d(dtype=real),translation: wp.array2d(dtype=real),out: wp.array3d(dtype=real)):
-        e=wp.tid();valid=bool(True)
-        for i in range(dimension):
-            valid=valid and wp.isfinite(translation[e,i])
-            for j in range(dimension):
-                value=real(0.0)
-                for k in range(dimension):value=value+rotation[e,k,i]*rotation[e,k,j]
-                target=real(0.0)
-                if i==j:target=real(1.0)
-                valid=valid and wp.isfinite(value) and wp.abs(value-target)<=real(tolerance)
-        # Reject reflections; this API is a rigid pose, not an affine deformation.
-        a=vec(rotation[e,0,0],rotation[e,1,0],real(0.0));b=vec(rotation[e,0,1],rotation[e,1,1],real(0.0))
-        determinant=a[0]*b[1]-a[1]*b[0]
-        if wp.static(dimension==3):
-            a[2]=rotation[e,2,0];b[2]=rotation[e,2,1]
-            determinant=wp.dot(wp.cross(a,b),vec(rotation[e,0,2],rotation[e,1,2],rotation[e,2,2]))
-        valid=valid and determinant>real(0.0)
-        for v in range(source.shape[1]):
-            x=vec(real(0.0))
-            for k in range(dimension):x[k]=source[e,v,k]
-            for j in range(dimension):
-                value=translation[e,j]
-                for k in range(dimension):value=value+rotation[e,j,k]*x[k]
-                if not valid:value=real(wp.nan)
-                out[e,v,j]=value
-    return transform
-
-
-def update_pose(geometry,reference,rotation,translation):
-    n=geometry.element_count;d=geometry.dimension;real=geometry.elements.dtype;device=geometry.device
-    for a,shape,name in ((reference,geometry.elements.shape,'reference vertices'),(rotation,(n,d,d),'rotation'),(translation,(n,d),'translation')):
-        require_array(a,shape,real,device,name)
-    if n:wp.launch(pose_kernel(geometry.precision,d),n,inputs=[reference,rotation,translation,geometry.elements],device=device)
-    update(geometry,geometry.elements)

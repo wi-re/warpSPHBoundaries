@@ -6,9 +6,13 @@
   Warp geometry/term order. Native and AD implementation remain deferred.
 - Finish each foundation step's original acceptance gate before advancing.
   Restricted consumer slices or scaffolding do not accept their dependencies.
-  F1 is closed. Current task: F2 only, including reusable geometry/frame updates,
-  periodic candidates and typed 3D search. Do not advance to F3–F6 or geometry
-  integration terms. Repair downstream lifetime dependencies when F2 requires it.
+  F1–F3 gates are closed in their published input domains. The latest authorized
+  F3 work covers current 2D triangle field/material preparation; see
+  docs/fluxbridge-fields.md. F4–F6 remain open before geometry-term continuation.
+  Retain the CPU preparation/search cost finding for later native multicore
+  work; do not make Warp CPU optimization a blocker or start native work now.
+  Framed tensors, world body loads and spanning periodic walls remain regression
+  coverage. Do not advance to F4 or geometry terms before closing F3.
 - Start with `docs/fluxbridge-frontend.md` and `HANDOFF.md`.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.

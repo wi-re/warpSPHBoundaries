@@ -48,6 +48,15 @@ class Pose:
     angle: float = 0.0
     cs: Optional[tuple] = None      # (cos, sin) as 0-d device tensors: set while a CUDA graph is captured / replayed (the pose is then a device input, not a baked host float)
 
+    def copy_frame_device(self,center,rotation,status):
+        """Copy this pose to caller-owned selected-type frame arrays on device.
+
+        Prepared cs tensors/arrays are required; no host angle/trigonometry,
+        dtype conversion or numerical Torch operation enters this path.
+        """
+        from ._device_pose import copy_frame
+        return copy_frame(self,center,rotation,status)
+
     def _cs(self):
         if self.cs is not None:
             return self.cs

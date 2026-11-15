@@ -207,3 +207,44 @@ def test_force_only_drops_torque_storage_and_validates_updates(device,precision,
         block(patch,device,True)
         with pytest.raises(ValueError,match='body rows'):p.update_device(wrong)
     np.testing.assert_array_equal(p.force.numpy(),old)
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+@pytest.mark.parametrize('degree',[0,1,3])
+def test_framed_hierarchy_world_loads_and_pose_lifetime(device,precision,budget,degree,monkeypatch):
+    device=wp.get_device(device);old,b,ids,C,data=synthetic(device,precision,17001,degree,torque=degree>0)
+    real=getattr(wp,precision);v,R,body_ids,local_centers=data
+    rotation=np.asarray([[0.,-1.],[1.,0.]],dtype=precision);origin=np.asarray([.5,-.25],dtype=precision)
+    search=SimpleNamespace(framed=True,frame_center=wp.array(origin,dtype=real,device=device),
+        frame_rotation=wp.array(rotation,dtype=real,device=device),generation=wp.zeros(1,dtype=wp.int64,device=device),
+        status=wp.zeros(1,dtype=int,device=device))
+    b.batch=SimpleNamespace(neighbors=SimpleNamespace(search=search))
+    p=MaterialBatch.prepare_body_loads(b,ids,7,torque=degree>0)
+    world_centers=(local_centers@rotation.T+origin).astype(precision)
+    centers=wp.array(world_centers,dtype=real,device=device)
+    with monkeypatch.context() as patch:
+        block(patch,device,True);p.apply_device(centers if degree else None)
+    p.check()
+    world_vertices=v.astype(float)@rotation.astype(float).T+origin.astype(float)
+    world_reactions=R.astype(float)@rotation.astype(float).T
+    F,T=reference(world_vertices,world_reactions,body_ids,world_centers,degree)
+    np.testing.assert_allclose(p.force.numpy(),F,atol=budget,rtol=budget)
+    if degree:np.testing.assert_allclose(p.torque.numpy(),T,atol=budget,rtol=budget)
+    assert p.workspace_bytes==old.workspace_bytes
+    # A current material action cannot make a body reduction from the old pose
+    # current; the body reduction retains its own frame generation.
+    search.generation.fill_(1)
+    with pytest.raises(ValueError,match='body loads'):p.check()
+    p.apply_device(centers if degree else None);p.check()
+
+
+@pytest.mark.parametrize('device',DEVICES)
+def test_body_count_rejects_device_scalar_before_extraction(device,monkeypatch):
+    torch=pytest.importorskip('torch');p,b,ids,C,data=synthetic(device,'float32',1,1)
+    count=torch.tensor(7,device=device)
+    def reject(*a,**k):raise AssertionError('body-count extraction')
+    with monkeypatch.context() as patch:
+        block(patch,wp.get_device(device),True)
+        for name in ['item','cpu','numpy','__index__','__int__','__bool__']:patch.setattr(torch.Tensor,name,reject)
+        with pytest.raises(ValueError,match='static'):MaterialBatch.prepare_body_loads(b,ids,count)

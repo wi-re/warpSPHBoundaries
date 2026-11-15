@@ -13,9 +13,9 @@ CASES={c['kernel']:c for c in json.loads((Path(__file__).parents[1]/'fixtures/fl
 JETS=((),(0,),(1,),(0,0),(0,1),(1,1))
 
 
-def reference(kernel,coefficients,degree,shape):
+def reference(kernel,coefficients,degree,shape,origin):
     case=CASES[kernel];moments={(tuple(r['alpha']),tuple(r['derivative'])):float(v) for r,v in zip(case['requests'],case['values'])}
-    alphas=monomials(2,degree);q=np.array([.2,.2]);weights=np.zeros((6,len(alphas)))
+    alphas=monomials(2,degree);q=np.array([.2,.2])-origin;weights=np.zeros((6,len(alphas)))
     for j,ds in enumerate(JETS):
         for a,(ax,ay) in enumerate(alphas):
             weights[j,a]=sum(comb(ax,bx)*comb(ay,by)*q[0]**(ax-bx)*q[1]**(ay-by)*moments[((bx,by),ds)] for bx in range(ax+1) for by in range(ay+1))
@@ -47,7 +47,7 @@ def prepare(device,precision,degree,shape,kernel='w2',hessian=True,capacity=2):
 def test_union_differential_against_frozen_moments(device,precision,budget,kernel,degree,shape,monkeypatch):
     device=wp.get_device(device)
     field,owner,b,coeff,x,h,grid=prepare(device,precision,degree,shape,kernel)
-    result=b.launch();b.check();expected=reference(kernel,coeff,degree,shape)
+    result=b.launch();b.check();expected=reference(kernel,coeff,degree,shape,field.origins.numpy()[0,:2])
     assert set(result)==set(expected)
     for key,out in result.items():
         assert out.shape==((2,)+shape if key=='hessian' else (2,)+np.shape(expected[key]))
@@ -102,7 +102,7 @@ def test_bounded_workspace_updates_poisoning_graph_and_frontend(device,precision
     result=differential(field2,x2,h2,pair_capacity=2,precision=precision,device=device,search=o2.evaluator.device_search)
     assert set(result)=={'interpolation','gradient','divergence','curl'}
     for key,out in result.items():assert isinstance(out,wp.array)
-    ref=reference('w2',c2,1,(2,))
+    ref=reference('w2',c2,1,(2,),field2.origins.numpy()[0,:2])
     for key,out in result.items():np.testing.assert_allclose(out.numpy()[0],ref[key],atol=budget,rtol=budget)
 
 
@@ -121,7 +121,7 @@ def test_empty_union_outputs(device,precision,budget,monkeypatch):
     assert all(out.shape[0]==0 for out in outputs.values())
 
 
-def interior_reference(coefficients,order):
+def interior_reference(coefficients,order,origin):
     # Independent smooth area quadrature: this small triangle is wholly inside
     # the regular radial interval, away from r=0 and the support boundary.
     nodes,w=np.polynomial.legendre.leggauss(order)
@@ -137,7 +137,8 @@ def interior_reference(coefficients,order):
             jet[:,3]+=radial*(1+(n-2)*u[:,0]**2)
             jet[:,4]+=radial*(n-2)*u[:,0]*u[:,1]
             jet[:,5]+=radial*(1+(n-2)*u[:,1]**2)
-    values=np.stack([points[:,0]**ax*points[:,1]**ay for ax,ay in monomials(2,9)],-1)@coefficients
+    local=points-origin
+    values=np.stack([local[:,0]**ax*local[:,1]**ay for ax,ay in monomials(2,9)],-1)@coefficients
     j=(jet*measure[:,None]).T@values;H=np.stack((j[3],j[4],j[4],j[5]),-1).reshape(2,2,2)
     return dict(interpolation=j[0],gradient=j[1:3].T,hessian=H,laplacian=j[3]+j[5],divergence=j[1,0]+j[2,1],curl=j[1,1]-j[2,0])
 
@@ -155,7 +156,7 @@ def test_contained_small_triangle(device,precision,budget):
     b.launch();b.check()
     # Derivative unions use the general Green path, including contained cells;
     # the existing value-only regular-interior shortcut is not selected here.
-    high=interior_reference(coefficients,40);low=interior_reference(coefficients,24)
+    high=interior_reference(coefficients,40,field.origins.numpy()[0,:2]);low=interior_reference(coefficients,24,field.origins.numpy()[0,:2])
     for key,out in b.results.items():
         assert np.max(abs(high[key]-low[key])/(1+abs(high[key])))<1e-12
         assert np.max(abs(out.numpy()[0]-high[key])/(1+abs(high[key])))<=budget

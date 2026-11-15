@@ -21,9 +21,15 @@ def check_psd(matrices):
 
 
 class MaterialData:
-    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1):
+    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1,precompute=True):
         from .geometry import require_geometry
         require_geometry(geometry)
+        if type(precompute) is not bool:raise ValueError('precompute must be boolean metadata')
+        self.precompute=precompute
+        if not precompute:
+            from ._device_material_direct import initialize_controls
+            initialize_controls(self,geometry,resistance_controls,skeleton_controls,resistance_degree,velocity_degree)
+            return
         self._initialize_device(geometry,resistance_controls,skeleton_controls,resistance_degree,velocity_degree)
 
     def _initialize_device(self,geometry,resistance_controls,skeleton_controls,rd,vd):
@@ -45,8 +51,12 @@ class MaterialData:
                              velocity_degree=vd,geometry=geometry.revision,porosity='not integrated',permeability='not inverted')
         D=self.resistance;Du=D.product(self.skeleton,'matmul');self._Du=Du
         ND=self.test.product(D,'outer');NDu=self.test.product(Du,'outer');energy=self.skeleton.product(Du,'dot')
-        self.field,self.offsets=_pack([D,Du,ND,NDu,energy])
-        self._update_fields=[D,self.skeleton,Du,ND,NDu,energy,self.field]
+        self._update_fields=[D,self.skeleton,Du,ND,NDu,energy]
+        self._pack_fields([D,Du,ND,NDu,energy])
+
+    def _pack_fields(self,fields):
+        self.field,self.offsets=_pack(fields)
+        self._update_fields.append(self.field)
 
     def update_device(self,resistance_controls,skeleton_controls):
         """Same-layout material update, including PSD checks and all products.
@@ -55,6 +65,9 @@ class MaterialData:
         Compiled evaluators own independent material snapshots.
         """
         import warp as wp
+        if not self.precompute:
+            from ._device_material_direct import update_controls
+            return update_controls(self,resistance_controls,skeleton_controls)
         if not getattr(self.geometry,'device_resident',False):raise ValueError('device material geometry required')
         dplan=self.resistance._device_plan;uplan=self.skeleton._device_plan
         dplan.validate(resistance_controls);uplan.validate(skeleton_controls)
@@ -64,16 +77,22 @@ class MaterialData:
 
 
 class AffineMaterialData(MaterialData):
-    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1):
+    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1,precompute=True):
         if velocity_degree not in (1,2,3):
             raise ValueError('affine work requires P1–P3 skeleton/test bases reproducing position')
-        super().__init__(geometry,resistance_controls,skeleton_controls,resistance_degree=resistance_degree,velocity_degree=velocity_degree)
-        from ._device_fields import position
-        z=position(geometry);D=self.resistance;Du=self._Du
-        ZD=D.product(z,'outer');ZZD=ZD.product(z,'outer');ZDu=Du.product(z,'outer');NZD=self.test.product(ZD,'outer')
-        self.field,self.affine_offsets=_pack([self.field,ZD,ZZD,ZDu,NZD])
-        self._update_fields.extend([ZD,ZZD,ZDu,NZD,self.field])
+        super().__init__(geometry,resistance_controls,skeleton_controls,resistance_degree=resistance_degree,velocity_degree=velocity_degree,precompute=precompute)
         self.provenance.update(fluid_reconstruction='supplied affine gradient',gradient_transpose='caller supplied; required')
+
+    def _pack_fields(self,fields):
+        from ._device_fields import position
+        z=position(self.geometry);D=self.resistance;Du=self._Du
+        ZD=D.product(z,'outer');ZZD=ZD.product(z,'outer');ZDu=Du.product(z,'outer');NZD=self.test.product(ZD,'outer')
+        # Pack each live product directly into the final affine layout. A second
+        # full point pack has no consumer after this copy and must not be kept.
+        self.field,offsets=_pack([*fields,ZD,ZZD,ZDu,NZD])
+        self.offsets=offsets[:6]
+        self.affine_offsets=(0,)+offsets[5:]
+        self._update_fields.extend([ZD,ZZD,ZDu,NZD,self.field])
 
 
 

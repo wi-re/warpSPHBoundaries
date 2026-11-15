@@ -6,6 +6,7 @@ P0 test functions do not reproduce position and cannot supply body torque.
 """
 from functools import lru_cache
 import operator
+from numbers import Integral
 from types import SimpleNamespace
 import warp as wp
 from .device_buffers import require_array,array_span
@@ -38,7 +39,7 @@ def join_status(source:wp.array(dtype=int),target:wp.array(dtype=int)):
 
 
 @lru_cache(None)
-def kernels(precision,degree,torque,first):
+def kernels(precision,degree,torque,first,framed=False):
     real=getattr(wp,precision);channels=3 if torque else 2
 
     @wp.func
@@ -51,8 +52,16 @@ def kernels(precision,degree,torque,first):
     @wp.func
     def chunk(body:int,start:int,end:int,c:int,rows:wp.array(dtype=int),
               reaction:wp.array3d(dtype=real),vertices:wp.array3d(dtype=real),
-              centers:wp.array2d(dtype=real),bary:wp.array2d(dtype=int),values:wp.array2d(dtype=real)):
-        total=real(0.0);residual=real(0.0)
+              centers:wp.array2d(dtype=real),bary:wp.array2d(dtype=int),values:wp.array2d(dtype=real),
+              frame_center:wp.array(dtype=real),rotation:wp.array2d(dtype=real)):
+        total=real(0.0);residual=real(0.0);cx=real(0.0);cy=real(0.0)
+        if wp.static(first and torque):
+            if c==2:
+                cx=centers[body,0];cy=centers[body,1]
+                if wp.static(framed):
+                    x=cx-frame_center[0];y=cy-frame_center[1]
+                    cx=rotation[0,0]*x+rotation[1,0]*y
+                    cy=rotation[0,1]*x+rotation[1,1]*y
         for row in range(start,end):
             if wp.static(first):
                 e=rows[row]
@@ -62,7 +71,7 @@ def kernels(precision,degree,torque,first):
                     elif wp.static(torque):
                         # Subtract the torque origin before interpolation. This
                         # avoids reconstructing a large absolute nodal position.
-                        x=vertices[e,0,0]-centers[body,0];y=vertices[e,0,1]-centers[body,1]
+                        x=vertices[e,0,0]-cx;y=vertices[e,0,1]-cy
                         if wp.static(degree>0):
                             s=real(bary[a,0])/real(degree);t=real(bary[a,1])/real(degree)
                             x=x+s*(vertices[e,1,0]-vertices[e,0,0])+t*(vertices[e,2,0]-vertices[e,0,0])
@@ -74,7 +83,7 @@ def kernels(precision,degree,torque,first):
 
     @wp.kernel(module='unique',enable_backward=False)
     def tiles(rows:wp.array(dtype=int),reaction:wp.array3d(dtype=real),vertices:wp.array3d(dtype=real),
-              centers:wp.array2d(dtype=real),bary:wp.array2d(dtype=int),values:wp.array2d(dtype=real),
+              centers:wp.array2d(dtype=real),bary:wp.array2d(dtype=int),frame_center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),values:wp.array2d(dtype=real),
               offsets:wp.array(dtype=wp.int64),next_offsets:wp.array(dtype=wp.int64),
               out:wp.array2d(dtype=real),status:wp.array(dtype=int)):
         tile,c=wp.tid();value=real(0.0);bodies=next_offsets.shape[0]-1
@@ -86,17 +95,23 @@ def kernels(precision,degree,torque,first):
                 else:hi=mid
             start=offsets[lo]+(wp.int64(tile)-next_offsets[lo])*wp.int64(BLOCK)
             end=wp.min(start+wp.int64(BLOCK),offsets[lo+1])
-            value=chunk(lo,int(start),int(end),c,rows,reaction,vertices,centers,bary,values)
+            value=chunk(lo,int(start),int(end),c,rows,reaction,vertices,centers,bary,values,frame_center,rotation)
             if not wp.isfinite(value):wp.atomic_max(status,0,6)
         out[tile,c]=value
 
     @wp.kernel(module='unique',enable_backward=False)
     def finish(rows:wp.array(dtype=int),reaction:wp.array3d(dtype=real),vertices:wp.array3d(dtype=real),
-               centers:wp.array2d(dtype=real),bary:wp.array2d(dtype=int),values:wp.array2d(dtype=real),
+               centers:wp.array2d(dtype=real),bary:wp.array2d(dtype=int),frame_center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),values:wp.array2d(dtype=real),
                offsets:wp.array(dtype=wp.int64),force:wp.array2d(dtype=real),moment:wp.array(dtype=real),status:wp.array(dtype=int)):
         body,c=wp.tid();value=real(0.0)
         if status[0]==0:
-            value=chunk(body,int(offsets[body]),int(offsets[body+1]),c,rows,reaction,vertices,centers,bary,values)
+            value=chunk(body,int(offsets[body]),int(offsets[body+1]),c,rows,reaction,vertices,centers,bary,values,frame_center,rotation)
+            if wp.static(framed):
+                if c<2:
+                    # Only the final bounded chunk is reread for the other force
+                    # component. No global transformed reaction/position buffer.
+                    other=chunk(body,int(offsets[body]),int(offsets[body+1]),1-c,rows,reaction,vertices,centers,bary,values,frame_center,rotation)
+                    value=rotation[c,c]*value+rotation[c,1-c]*other
             if not wp.isfinite(value):wp.atomic_max(status,0,6)
         if c<2:force[body,c]=value
         elif wp.static(torque):moment[body]=value
@@ -128,12 +143,12 @@ class BodyLoads:
     def __init__(self,batch,element_body,body_count,torque):
         geo=batch.material.geometry
         if not getattr(geo,'device_resident',False) or geo.dimension!=2:
-            raise NotImplementedError('body loads require typed fixed nonperiodic 2D triangle material batches')
+            raise NotImplementedError('body loads require typed 2D triangle material batches')
         prepared=getattr(getattr(batch,'batch',None),'neighbors',None)
-        if getattr(getattr(prepared,'search',None),'periodic_images',False):
-            raise NotImplementedError('periodic body force/torque image conventions are not implemented; search support does not qualify body loads')
-        try:body_count=operator.index(body_count)
-        except TypeError:raise ValueError('body_count must be a nonnegative int32 integer') from None
+        self.search=getattr(prepared,'search',None)
+        self.framed=getattr(self.search,'framed',False)
+        if not isinstance(body_count,Integral):raise ValueError('body_count must be static nonnegative int32 integer metadata')
+        body_count=operator.index(body_count)
         if body_count<0 or body_count>2**31-1:raise ValueError('body_count must be a nonnegative int32 integer')
         if type(torque) is not bool:raise ValueError('torque must be a boolean')
         degree=batch.material.provenance['velocity_degree']
@@ -141,6 +156,9 @@ class BodyLoads:
         require_array(element_body,(geo.element_count,),int,geo.device,'element body rows')
         self.batch=batch;self.geo=geo;self.body_count=body_count;self.want_torque=torque;self.degree=degree
         self.device=geo.device;self.real=geo.elements.dtype;self.channels=3 if torque else 2
+        self.frame_center=self.search.frame_center if self.framed else wp.empty(0,dtype=self.real,device=self.device)
+        self.frame_rotation=self.search.frame_rotation if self.framed else wp.empty((0,0),dtype=self.real,device=self.device)
+        self.frame_generation=wp.empty(1 if self.framed else 0,dtype=wp.int64,device=self.device)
         self.element_body=wp.empty_like(element_body)
         self.ownership_status=wp.empty(1,dtype=int,device=self.device);self.status=wp.empty_like(self.ownership_status)
         self.sort=MergePairs(geo.element_count,self.device)
@@ -161,7 +179,7 @@ class BodyLoads:
         self._no_centers=wp.empty((0,2),dtype=self.real,device=self.device)
         self.bary=(wp.array([(b[1],b[2]) for b in lattice(degree)],dtype=int,device=self.device)
                    if torque else wp.empty((0,2),dtype=int,device=self.device))
-        self.first=kernels(geo.precision,degree,torque,True);self.partial=kernels(geo.precision,degree,torque,False)
+        self.first=kernels(geo.precision,degree,torque,True,self.framed);self.partial=kernels(geo.precision,degree,torque,False,self.framed)
         self.update_device(element_body);self.launched=False
 
     @property
@@ -169,7 +187,7 @@ class BodyLoads:
 
     @property
     def array_bytes(self):
-        arrays=(self.element_body,self.ownership_status,self.status,self.counts,self.force,self.bary,self._no_centers)
+        arrays=(self.element_body,self.ownership_status,self.status,self.counts,self.force,self.bary,self._no_centers,self.frame_generation)
         return sum(a.capacity for a in arrays)+(self.torque.capacity if self.torque is not None else 0)+self.workspace_bytes+self.sort.array_bytes+self.scan.array_bytes+sum(c.capacity+s.array_bytes for c,s,_ in self.schedules)
 
     def update_device(self,element_body):
@@ -196,12 +214,13 @@ class BodyLoads:
         elif centers is not None:raise ValueError('force-only body loads do not consume centers')
         else:centers=self._no_centers
         self.batch.refresh_action_status(self.status)
+        if self.framed:wp.copy(self.frame_generation,self.search.generation)
         wp.launch(join_status,1,inputs=[self.ownership_status,self.status],device=self.device)
         if self.batch.reaction.size:
             wp.launch(self.first.reactions,self.batch.reaction.shape[:2],inputs=[self.batch.reaction,self.status],device=self.device)
         if self.want_torque and self.body_count:
             wp.launch(self.first.centers,self.body_count,inputs=[centers,self.status],device=self.device)
-        args=[self.sort.sorted_values,self.batch.reaction,self.geo.elements,centers,self.bary]
+        args=[self.sort.sorted_values,self.batch.reaction,self.geo.elements,centers,self.bary,self.frame_center,self.frame_rotation]
         offsets=self.offsets;values=self.force;api=self.first
         for (_,scan,capacity),out in zip(self.schedules,self.views):
             if capacity:wp.launch(api.tiles,out.shape,inputs=[*args,values,offsets,scan.output,out,self.status],device=self.device)
@@ -217,6 +236,9 @@ class BodyLoads:
         self.batch.check()
         if int(self.ownership_status.numpy()[0]):raise ValueError('element body rows must be in [0, body_count)')
         if self.launched:
+            if self.framed:
+                from ._device_lifetime import validate
+                wp.launch(validate,1,inputs=[self.search.generation,self.frame_generation,self.search.status,self.status],device=self.device)
             code=int(self.status.numpy()[0])
             if code:raise ValueError(f'invalid/nonrepresentable body loads (status {code})')
         return self

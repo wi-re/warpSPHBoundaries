@@ -7,7 +7,8 @@ Element-local polynomial fields and fused device contractions.
 
 Straight simplices support exact rational P0–P3 basis construction. Products
 are algebraic through total degree nine. Coefficients are physical monomials
-in source-origin; device consumers translate them relative to each query.
+in position - geometry.origins (the 2D triangle centroid); device consumers
+translate weights once relative to that origin for each query.
 """
 from functools import lru_cache
 from itertools import product

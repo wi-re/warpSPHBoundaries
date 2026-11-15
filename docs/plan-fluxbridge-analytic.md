@@ -5,10 +5,11 @@
 porting further geometry operations. The canonical supporting path is currently
 unusable under the execution rules. Its F1–F6 gates precede the geometry sweep
 below; this document does not authorize bypassing them or switching to native.
-The complete pre-repair state is checkpointed at `7e34e3c`. The first foundation
-slice repairs typed snapshots and device layout/guards in the existing bounded
-dense triangle path. Sparse search, host geometry/material construction and full
-resident assembly remain open; see the root plan's implementation status.
+The complete pre-repair state is checkpointed at 7e34e3c. F1 ownership, F2
+preparation/search and F3 field/material preparation now pass within their
+published domains. F4 consumer/streaming, F5 storage/integration stability and F6
+whole-path acceptance remain open; see HANDOFF and the root plan. CPU tuning is
+recorded for later native multicore work and does not authorize native work now.
 
 This is the implementation order for the [current consumer contract](fluxbridge-frontend.md).
 It supersedes native-first, Scene-bridge and numerical-quadrature continuations.
@@ -61,14 +62,12 @@ VJPs/JVPs of the evaluation program. Existing field transposes used to assemble
 physical reaction/work are primal consumer actions, not permission to start
 general reverse AD. No derivative tapes or unused derivative buffers in Phase A.
 
-Typed triangle geometry/packed fields and resident CSR now consume the existing
-Core particle compact hash through the canonical interface. This is partial
-foundation work: typed Core production and material basis/products/PSD/packing
-are resident; F3 accuracy/cost, periodic/moving geometry and full F4 consumers
-remain unaccepted. See HANDOFF for current receipts.
-F1 construction/ownership is closed; F4 extension remains suspended until F2
-and F3 pass. This task adds no F2–F6 implementation. Existing
-consumers remain regression coverage, not foundation acceptance.
+Typed triangle geometry/packed fields and resident CSR consume the existing
+Core particle compact hash. Typed Core production, moving/periodic frames and
+current 2D field/material preparation pass their foundation gates. F3 uses
+centred polynomial coordinates and direct affine packing; its original FP32
+product failures are repaired at unchanged budgets. See [F3 tables](fluxbridge-fields.md).
+The remaining F4–F6 gates still precede the analytic geometry continuation.
 F4 now includes bounded shared triangle differential jets and caller-owned 2D
 device local response, supplied reconstruction transpose and bounded body loads; streaming and host wrappers
 remain open. Small-batch launch tuning is deferred by user direction.
@@ -422,14 +421,16 @@ A1 includes collected triangle moments, shared translated weights, physical
 field transposes and point/affine material kernels. Typed triangle geometry,
 the existing Core particle-hash producer, sparse forward/reverse CSR, P0–P3
 bases/controls and degree-nine material products now prepare/update on device
-in the selected type. Qualification is limited to fixed, nonperiodic 2D state.
+in the selected type. The current frame/wall contract also checks moving and semi-periodic 2D state;
+these slices do not close F4–F6.
 F4 physical-input value guards and device total dissipation are implemented;
 differential/local response and supplied reconstruction-transpose assembly now exist;
 body reduction exists with a P0-torque gap and failed synthetic origin-centred
 FP32 diagnostics (not a general body-load gate; see the HANDOFF design audit);
 streaming remains incomplete. Older
 host-input/BVH/wrapper branches still violate the execution rules; they are not
-fallbacks for the typed path. F3 retains two strict P3 FP32 pointwise failures;
+fallbacks for the typed path. F3’s former strict P3 FP32 pointwise failures
+are repaired using centred coordinates and direct affine packing;
 the [foundation plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) records the current gates.
 Actual CPU/CUDA execution and changed-input replay are separate from PTX checks.
 The original triangle fixture failures are
@@ -442,8 +443,8 @@ now reports missing implementation and exits nonzero. Independent oracles and
 the rejected receipts remain available for a proper replacement.
 
 **A1 qualification remains open; foundation completion is the immediate work.**
-Independent thin and rotated FP32 P3 applications still
-miss the frozen budget. The conditioning reproducer exits nonzero and does not
+The current typed thin FP32 P3 application still misses the frozen budget;
+small/rotated fixtures now pass in the [control-only comparison](fluxbridge-direct-material.md). The conditioning reproducer exits nonzero and does not
 turn these failures into expected-failure acceptance. General selected-dtype
 moving BVH/periodic state, angular wedge areas and canonical contact/body state
 are also incomplete, as are the distinct Morris/alpha no-slip moment profiles

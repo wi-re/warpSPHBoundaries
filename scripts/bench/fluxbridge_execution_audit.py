@@ -37,6 +37,7 @@ CONSTRUCTION = [
     ('field_plan.py','PolynomialField.update_controls_device'),('material_plan.py','_pack'),
     ('material_plan.py','MaterialData.__init__'),('material_plan.py','MaterialData._initialize_device'),
     ('material_plan.py','MaterialData.update_device'),('material_plan.py','AffineMaterialData.__init__'),
+    ('material_plan.py','MaterialData._pack_fields'),('material_plan.py','AffineMaterialData._pack_fields'),
     ('device_search.py','DeviceSearch.__new__'),('device_adjacency.py','DeviceAdjacency.__new__'),
     ('_resident_search.py','_view'),('_resident_search.py','PreparedSearch.__init__'),
     ('_resident_search.py','PreparedSearch.validate_bindings'),('_resident_search.py','PreparedSearch.workspace'),
@@ -69,17 +70,52 @@ UNSUPPORTED = [
     'Typed preparation/search handles 2D triangles, 3D tetrahedra and 3D surface triangles. Other geometry representations remain subsequent geometry work; analytic evaluation still rejects 3D before allocation.',
     'Geometry/frame updates and periodic search are explicit retained device operations. Geometry-dependent coefficient snapshots require explicit refresh; no automatic physical material rotation or host fallback exists.',
     'Host prepare/evaluate/adjacency/streaming cannot construct a batch. Resident bounded streaming remains unimplemented F4 work, not accepted host aggregation.',
-    'F3 strict P3 FP32 product accuracy and F5/F6 cost/whole-path acceptance remain independent open gates.',
+    'F3 preparation qualification is separate from F5/F6 integration cost and whole-path acceptance; see docs/fluxbridge-fields.md.',
 ]
 
 F2_DEFINITIONS = [
-    ('geometry.py','Geometry.update_device'),('geometry.py','Geometry.update_pose_device'),
-    ('_device_geometry.py','kernels'),('_device_geometry.py','update'),('_device_geometry.py','update_pose'),('_device_geometry.py','pose_kernel'),
+    ('geometry.py','Geometry.update_device'),
+    ('_device_geometry.py','kernels'),('_device_geometry.py','update'),
     ('evaluate.py','geometry_guard_function'),('_integer_ops.py','Scan64.run'),('_integer_ops.py','MergePairs.run'),
     ('_resident_search.py','kernels'),('_resident_search.py','PreparedSearch.rebuild_device'),
+    ('_resident_search.py','frame_kernels'),('_resident_search.py','PreparedSearch._frame_inputs'),
+    ('_resident_search.py','PreparedSearch.update_frame_device'),('_resident_search.py','PreparedSearch._frame_output'),
+    ('_resident_search.py','PreparedSearch.local_queries_device'),('_resident_search.py','PreparedSearch._vectors_device'),
+    ('_resident_search.py','PreparedSearch._tensors_device'),
     ('_resident_search.py','ResidentAdjacency.update'),('_resident_search.py','_image_capacity'),
     ('evaluate.py','Batch.refresh_geometry_status'),('_device_lifetime.py','environment_status'),
+    ('_device_body_loads.py','kernels'),('_device_body_loads.py','BodyLoads.__init__'),
+    ('_device_body_loads.py','BodyLoads.update_device'),('_device_body_loads.py','BodyLoads.apply_device'),
 ]
+
+
+F3_DEFINITIONS = [
+    ('_device_fields.py','kernels'),('_device_fields.py','basis_schedule'),
+    ('_device_fields.py','channel_schedule'),('_device_fields.py','field'),
+    ('_device_fields.py','Plan.begin'),('_device_fields.py','Plan.finish'),
+    ('_device_fields.py','Basis.__init__'),('_device_fields.py','Basis.run'),
+    ('_device_fields.py','Controls.__init__'),('_device_fields.py','Controls.validate'),
+    ('_device_fields.py','Controls.run'),('_device_fields.py','Product.__init__'),
+    ('_device_fields.py','Product.run'),('_device_fields.py','Pack.__init__'),
+    ('_device_fields.py','Pack.run'),('_device_fields.py','position'),
+    ('field_plan.py','PolynomialField.__init__'),('field_plan.py','PolynomialField.update_controls_device'),
+    ('material_plan.py','MaterialData._initialize_device'),('material_plan.py','MaterialData.update_device'),
+    ('material_plan.py','AffineMaterialData.__init__'),('material_plan.py','MaterialData._pack_fields'),
+    ('material_plan.py','AffineMaterialData._pack_fields'),('material.py','MaterialEvaluator.__init__'),
+    ('material.py','MaterialEvaluator.update_device'),
+]
+
+
+def f3_checks():
+    rows=[]
+    for filename,symbol in F3_DEFINITIONS:
+        path=BASE/filename;node=dict(symbols(ast.parse(path.read_text())))[symbol]
+        for call in (n for n in ast.walk(node) if isinstance(n,ast.Call)):
+            name=ast.unparse(call.func)
+            if name.startswith(('np.','numpy.','scipy.','torch.')) or name.rsplit('.',1)[-1] in ('numpy','cpu','item','tolist','astype','from_numpy','to_torch','to','synchronize','synchronize_device'):
+                raise RuntimeError(f'F3 numerical host/conversion call: {path}:{symbol}:{call.lineno}: {name}')
+        rows.append(dict(file=str(path),symbol=symbol,line=node.lineno,source_sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    return rows
 
 
 def f2_checks():
@@ -88,6 +124,8 @@ def f2_checks():
     if spec is None or not spec.origin:raise RuntimeError('F2 requires the actual Core typed particle-hash producer')
     core=Path(spec.origin).parent/'radiusSearch/compactHash'
     paths.extend((core/'_warp_slots.py',symbol) for symbol in ('_view','_require','_hash','kernels','WarpHashMapSlots.__init__','WarpHashMapSlots.build','WarpHashMapSlots.update_device','WarpHashMapSlots.update_domain_device'))
+    paths.extend((core.parents[1]/'math/wp_distance.py',symbol) for symbol in ('project_mod','_mod_warp_value','_modulo_distance_value'))
+    paths.extend((BASE.parent/'scene/_device_pose.py',symbol) for symbol in ('_view','_require','pack_kernel','copy_frame'))
     rows=[]
     for path,symbol in paths:
         node=dict(symbols(ast.parse(path.read_text())))[symbol]
@@ -151,6 +189,7 @@ def constructor_checks():
 def main(args):
     constructors=constructor_checks()
     preparation=f2_checks() if args.phase!='F1' else []
+    fields=f3_checks() if args.phase in ('all','F3') else []
     findings=[]
     for filename,symbol,phase,anchor,consequence in FINDINGS:
         path=BASE/filename;source=path.read_text();node=dict(symbols(ast.parse(source)))[symbol]
@@ -169,13 +208,13 @@ def main(args):
     paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','src'],cwd=ROOT).decode().split('\0')
     hashes={p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in sorted(set(paths)) if p and (ROOT/p).is_file()}
     runtime_sha=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
-    report=dict(runtime_sha256=runtime_sha,accepted=False,f1_source_passed=True,f2_source_passed=True if preparation else None,construction=constructors,preparation=preparation,unsupported=UNSUPPORTED,findings=findings,repaired=repaired,
+    report=dict(runtime_sha256=runtime_sha,accepted=False,f1_source_passed=True,f2_source_passed=True if preparation else None,construction=constructors,preparation=preparation,f3_source_passed=True if fields else None,fields=fields,unsupported=UNSUPPORTED,findings=findings,repaired=repaired,
                 scope='Known canonical execution violations. Source review, not a whole-vendor-library proof. No numerical/quadrature fallback was found in current triangle kernel execution. Explicit numpy()/check() diagnostics are separate from hidden host processing.',
                 repaired_slice='F1 host geometry/dictionary-field/material preparation, wider host-prepared BVH and promoting adjacency are removed. Constructors require selected-type Warp ownership/explicit borrowing; exact metadata rejects before work. Device generations and saved status prevent stale/failed buffer reuse. Typed Core production and canonical resident actions remain selected-type; F3/F4/F5/F6 qualification remains separate.',
                 rules=['No precision conversions','No GPU-to-CPU material transfer','No CPU term/physical assembly','No NumPy or substitute CPU numerical library for numerical execution; small shape/index metadata allowed','Avoid synchronization; explicit diagnostics outside actions'])
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'execution-audit.json').write_text(json.dumps(report,indent=2)+'\n')
-    lines=['# Canonical FluxBridge execution audit','',f'F1 source checks: **PASS**, {len(constructors)} constructor/update definitions; F2 source checks: **PASS**, {len(preparation)} preparation/update definitions including the actual Core producer. Runtime ownership/type/lifetime/accuracy tests are required separately.','',f'**FAIL: {len(findings)} unresolved findings/limitations; canonical GPU/FP32 acceptance is open.**',
+    lines=['# Canonical FluxBridge execution audit','',f'F1 source checks: **PASS**, {len(constructors)} constructor/update definitions; F2 source checks: **PASS**, {len(preparation)} preparation/update definitions including the actual Core producer; F3 source checks: **PASS**, {len(fields)} field/material definitions when requested. Runtime ownership/type/lifetime/accuracy tests are required separately.','',f'**FAIL: {len(findings)} unresolved findings/limitations; canonical GPU/FP32 acceptance is open.**',
            '',f'Runtime source SHA256: `{runtime_sha}`. This audit distinguishes CPU preprocessing, on-device FP64 promotion, host wrappers and incomplete producer/search lifetimes. Small shape/index metadata is allowed. Prepared analytic kernels alone do not qualify the call path.',
            '', '| Phase / entry point | Actual operation and consequence | Source |','|---|---|---|']
     for r in findings:
@@ -190,5 +229,5 @@ def main(args):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--phase',choices=['all','F1','F2'],default='all')
+    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--phase',choices=['all','F1','F2','F3'],default='all')
     main(p.parse_args())

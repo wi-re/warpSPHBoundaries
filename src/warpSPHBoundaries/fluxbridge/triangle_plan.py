@@ -146,40 +146,82 @@ class TrianglePlan:
         self.width=len(self.groups)
 
     def arrays(self):
-        # Dense bivariate Horner blocks. Exact shifts happen before scalar casts.
-        data = []; meta = []
-        def polynomial(poly):
-            first = len(meta)
-            for sr, sc in ((False, False), (False, True), (True, False), (True, True)):
-                p = shift(poly, 0) if sr else poly
-                p = shift(p, 1) if sc else p
-                nr = max((a for a, b in p), default=0)
-                nc = max((b for a, b in p), default=0)
-                meta.append((len(data), nr, nc))
-                data.extend(float(p.get((a, b), 0)) for a in range(nr+1) for b in range(nc+1))
+        # Retain conditioned coordinate forms only where endpoints consume them.
+        # Share equal coefficient rows and omit leading/trailing zero padding;
+        # the selected-type Horner/FMA sequence over live coefficients is unchanged.
+        data = []; meta = []; blocks = {}; bundles = {}; rows = []; row_values = {}
+        all_coordinates=((False, False), (False, True), (True, False), (True, True))
+        def polynomial(poly, coordinates=all_coordinates):
+            result=[]
+            for sr,sc in coordinates:
+                p=shift(poly,0) if sr else poly
+                p=shift(p,1) if sc else p
+                nr=max((a for a,b in p),default=0)
+                nc=max((b for a,b in p),default=0)
+                result.append((nr,nc,tuple(float(p.get((a,b),0)) for a in range(nr+1) for b in range(nc+1))))
+            key=tuple(result)
+            if key in bundles:return bundles[key]
+            first=len(meta);bundles[key]=first
+            for nr,nc,values in result:
+                block=(nr,nc,values)
+                if block not in blocks:
+                    blocks[block]=len(rows)
+                    for r in range(nr+1):
+                        row=values[r*(nc+1):(r+1)*(nc+1)]
+                        indices=[c for c,v in enumerate(row) if v]
+                        if not indices:
+                            rows.append(0)
+                            continue
+                        lo,hi=indices[0],indices[-1]
+                        live=row[lo:hi+1]
+                        if live not in row_values:
+                            row_values[live]=len(data);data.extend(live)
+                        offset=row_values[live]
+                        # One exact integer per radial row: 20-bit coefficient
+                        # offset, 5-bit lowest power, 5-bit span length. Empty
+                        # rows use descriptor zero; no numerical data is encoded.
+                        if offset>=1<<20 or lo>=32 or len(live)>=32:
+                            raise NotImplementedError("triangle polynomial row exceeds packed analytic layout")
+                        rows.append(offset | lo<<20 | len(live)<<25)
+                meta.append((blocks[block],nr,nc))
             return first
+        profile_degrees={}
+        for alpha,R,items in self.groups:
+            if min(dict(items))>=-1:
+                profile_degrees[items]=max(profile_degrees.get(items,0),sum(alpha))
+        primitive_bases={};profile_logs={}
         group_meta = []; radii = []; prims = []; group_logs=[]
         for group,(alpha, R, items) in enumerate(self.groups):
             profile = dict(items)
-            first = len(prims)
-            needs_log=False
-            for j in range(sum(alpha)+1) if min(profile) >= -1 else ():
-                q, c = primitive(profile, j)
-                needs_log=needs_log or bool(c)
-                cpoly = {(0, k): v for k, v in c.items()}
-                K = max((n for n, k in q), default=0)//2+2
-                h = {}
-                if not j % 2:
-                    # s Q + C atanh(t) = t H(r,t²)+C R_K(t), t=s/r.
-                    for (n, k), a in q.items():
-                        for i in range(k+1):
-                            add(h, (n+2*k+1, i), a*comb(k, i)*(-1)**i)
-                    for k, a in c.items():
-                        for i in range(k+1):
-                            for l in range(K):
-                                add(h, (2*k, i+l), a*comb(k, i)*(-1)**i/F(2*l+1))
-                    h = shift(h, 0)
-                prims.append((polynomial(q), polynomial(cpoly), polynomial(h), K))
+            first=0;needs_log=False
+            if min(profile)>=-1:
+                if items not in primitive_bases:
+                    primitive_bases[items]=len(prims)
+                    for j in range(profile_degrees[items]+1):
+                        q, c = primitive(profile, j)
+                        needs_log=needs_log or bool(c)
+                        cpoly = {(0, k): v for k, v in c.items()}
+                        K = max((n for n, k in q), default=0)//2+2
+                        h = {}
+                        if not j % 2:
+                            # s Q + C atanh(t) = t H(r,t²)+C R_K(t), t=s/r.
+                            for (n, k), a in q.items():
+                                for i in range(k+1):
+                                    add(h, (n+2*k+1, i), a*comb(k, i)*(-1)**i)
+                            for k, a in c.items():
+                                for i in range(k+1):
+                                    for l in range(K):
+                                        add(h, (2*k, i+l), a*comb(k, i)*(-1)**i/F(2*l+1))
+                            h = shift(h, 0)
+                        # c² <= r² excludes (r,1-c²) for r<1/2. Even
+                        # primitives use H whenever c²>=1/2 and r>=1/2.
+                        qcoords=((False,False),(True,False))
+                        if j%2:qcoords=qcoords+((True,True),)
+                        prims.append((polynomial(q,qcoords),
+                                      polynomial(cpoly,((False,False),(False,True))) if not j%2 else 0,
+                                      polynomial(h,((False,False),)) if not j%2 else 0,K))
+                    profile_logs[items]=needs_log
+                first=primitive_bases[items];needs_log=profile_logs[items]
             group_meta.append((*alpha, first, int(min(profile) < -1)))
             radii.append(float(R))
             group_logs.append(needs_log)
@@ -192,15 +234,30 @@ class TrianglePlan:
         if any(p[3]>16 for p in prims):
             raise NotImplementedError("triangle endpoint remainder order exceeds the degree-nine contract")
         unique_radii=sorted(set(radii))
+        # Endpoint differences depend on the radial profile and tangential
+        # order, not on the Cartesian monomial consuming them. A family keeps
+        # only a degree-bounded local vector, consumed before the next family.
+        family_ids={};families=[];members=[]
+        for group,(alpha,R,items) in enumerate(self.groups):
+            key=(R,items,group>=self.interior_start)
+            if key not in family_ids:
+                family_ids[key]=len(families)
+                families.append([group_meta[group][2],sum(alpha),group_meta[group][3],int(key[2])])
+                members.append([])
+            f=family_ids[key];families[f][1]=max(families[f][1],sum(alpha));members[f].append(group)
+        family_groups=[];family_offsets=[0]
+        for indices in members:
+            family_groups.extend(indices);family_offsets.append(len(family_groups))
         radius_groups=[];radius_offsets=[0];radius_modes=[]
         for radius in unique_radii:
             indices=[i for i,r in enumerate(radii) if r==radius]
-            radius_groups.extend(indices)
+            radius_groups.extend(i for key,i in family_ids.items() if float(key[0])==radius)
             radius_offsets.append(len(radius_groups))
             radius_modes.append([max((2 if group_logs[i] else 1 for i in indices
                                       if (i>=self.interior_start)==bool(phase) and group_meta[i][3]==0),default=0)
                                  for phase in range(2)])
-        return dict(meta=tuple(meta), data=tuple(data), groups=tuple(group_meta), radii=tuple(radii),
+        return dict(meta=tuple(meta), data=tuple(data), rows=tuple(rows), groups=tuple(group_meta), radii=tuple(radii),
+                    families=tuple(tuple(f) for f in families),family_groups=tuple(family_groups),family_offsets=tuple(family_offsets),
                     unique_radii=tuple(unique_radii), radius_groups=tuple(radius_groups),
                     radius_offsets=tuple(radius_offsets), radius_modes=tuple(tuple(r) for r in radius_modes),
                     interior_start=(self.interior_start,), interior_limit=(self.interior_limit,),

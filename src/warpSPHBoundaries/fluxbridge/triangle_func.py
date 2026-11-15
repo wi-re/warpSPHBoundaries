@@ -12,7 +12,6 @@ def functions(precision):
     common = common_functions(precision)
     real, vec, power = common.real, common.vec, common.power
     poly = wp.types.vector(length=12, dtype=real)
-    edges = wp.types.matrix(shape=(3,3),dtype=real)
     remainder_terms = 192 if precision == 'float32' else 384
 
     @wp.func_native('return ::fmaf(a,b,c);' if precision == 'float32' else 'return ::fma(a,b,c);')
@@ -24,6 +23,10 @@ def functions(precision):
         slots: wp.array2d(dtype=int)
         meta: wp.array2d(dtype=int)
         data: wp.array(dtype=real)
+        rows: wp.array(dtype=int)
+        families: wp.array2d(dtype=int)
+        family_groups: wp.array(dtype=int)
+        family_offsets: wp.array(dtype=int)
         groups: wp.array2d(dtype=int)
         radii: wp.array(dtype=real)
         unique_radii: wp.array(dtype=real)
@@ -93,57 +96,68 @@ def functions(precision):
     def polynomial(plan: Plan, index: int, x: real, y: real):
         offset = plan.meta[index, 0]
         nr = plan.meta[index, 1]
-        nc = plan.meta[index, 2]
         value = real(0.0)
         for ir in range(nr+1):
             r = nr-ir
+            # Missing high powers start from exact zero. Missing low powers
+            # retain their original multiply-by-y steps, without table loads.
+            descriptor = plan.rows[offset+r]
+            first = descriptor & 1048575
+            lo = (descriptor >> 20) & 31
+            count = (descriptor >> 25) & 31
             row = real(0.0)
-            for ic in range(nc+1):
-                c = nc-ic
-                row = multiply_add(row,y,plan.data[offset+r*(nc+1)+c])
+            for ic in range(count):
+                row = multiply_add(row,y,plan.data[first+count-1-ic])
+            for ic in range(lo):
+                row = row*y
             value = multiply_add(value,x,row)
         return value
 
     @wp.func
-    def endpoint_poly(plan: Plan, index: int, r: real, c2: real):
+    def endpoint_q(plan: Plan, index: int, j: int, r: real, c2: real):
         x = r
         y = c2
         i = index
         if r >= real(.5):
-            i = i+2
-            x = real(1.0)-r
-        if c2 >= real(.5):
             i = i+1
-            y = real(1.0)-c2
+            x = real(1.0)-r
+            if j % 2 != 0 and c2 >= real(.5):
+                i = i+1
+                y = real(1.0)-c2
         return polynomial(plan, i, x, y)
 
     @wp.func
     def endpoint(plan: Plan, prim: int, j: int, s: real, r: real, c2: real, tail: real, logarithm: real):
         qi = plan.primitives[prim, 0]
-        ci = plan.primitives[prim, 1]
-        hi = plan.primitives[prim, 2]
-        K = plan.primitives[prim, 3]
-        q = endpoint_poly(plan, qi, r, c2)
-        value = q
+        value = real(0.0)
         if j % 2 == 0:
-            c = endpoint_poly(plan, ci, real(0.0), c2)
-            value = s*q
-            if c2 > real(0.0):
-                if r >= real(.5) and wp.abs(s) <= real(.95)*r:
-                    t = s/r
-                    v = t*t
-                    low = real(0.0)
-                    for kk in range(16-K):
-                        k=15-kk
-                        low=multiply_add(low,v,real(1.0)/real(2*k+1))
-                    remainder=multiply_add(power(t,2*K+1),low,tail)
-                    value = multiply_add(c,remainder,t*polynomial(plan, hi, real(1.0)-r, v))
-                elif c != real(0.0):
+            ci = plan.primitives[prim, 1]
+            y = c2
+            if c2 >= real(.5):
+                ci = ci+1
+                y = real(1.0)-c2
+            c = polynomial(plan, ci, real(0.0), y)
+            if c2 > real(0.0) and r >= real(.5) and wp.abs(s) <= real(.95)*r:
+                hi = plan.primitives[prim, 2]
+                K = plan.primitives[prim, 3]
+                t = s/r
+                v = t*t
+                low = real(0.0)
+                for kk in range(16-K):
+                    k=15-kk
+                    low=multiply_add(low,v,real(1.0)/real(2*k+1))
+                remainder=multiply_add(power(t,2*K+1),low,tail)
+                value = multiply_add(c,remainder,t*polynomial(plan, hi, real(1.0)-r, v))
+            else:
+                value = s*endpoint_q(plan,qi,j,r,c2)
+                if c2 > real(0.0) and c != real(0.0):
                     value = multiply_add(c,logarithm,value)
+        else:
+            value = endpoint_q(plan,qi,j,r,c2)
         return value
 
     @wp.func
-    def line(plan: Plan, group: int, tangent: vec, prepared: PreparedLine):
+    def line(plan: Plan, group: int, tangent: vec, prepared: PreparedLine, integrals: poly):
         lo=prepared.lo
         hi=prepared.hi
         off=prepared.off
@@ -151,31 +165,31 @@ def functions(precision):
         value = real(0.0)
         if hi > lo:
             if plan.groups[group, 3] == 1:
-                c = wp.sqrt(c2)
-                if c > real(0.0):
-                    value = wp.atan2(c*(hi-lo), c2+lo*hi)/c
+                value=integrals[0]
             else:
                 coefficients = poly()
                 coefficients[0] = real(1.0)
                 degree = int(0)
                 for axis in range(2):
                     for k in range(plan.groups[group, axis]):
-                        for jj in range(degree+2):
-                            j = degree+1-jj
-                            v = real(0.0)
-                            if j > 0:
-                                v = coefficients[j-1]*tangent[axis]
-                            if j <= degree:
-                                v = v+coefficients[j]*off[axis]
-                            coefficients[j] = v
+                        # Fixed component indices let the compiler scalarize
+                        # this small recurrence instead of addressing a stack array.
+                        for jj in range(12):
+                            j = 11-jj
+                            if j <= degree+1:
+                                v = real(0.0)
+                                if j > 0:
+                                    v = coefficients[j-1]*tangent[axis]
+                                if j <= degree:
+                                    v = v+coefficients[j]*off[axis]
+                                coefficients[j] = v
                         degree = degree+1
                 rl = prepared.rl
                 ru = prepared.ru
                 residual = real(0.0)
-                for j in range(degree+1):
-                    if coefficients[j] != real(0.0):
-                        prim = plan.groups[group, 2]+j
-                        term = coefficients[j]*(endpoint(plan, prim, j, hi, ru, c2,prepared.tail_u,prepared.log_u)-endpoint(plan, prim, j, lo, rl, c2,prepared.tail_l,prepared.log_l))
+                for j in range(12):
+                    if j <= degree and coefficients[j] != real(0.0):
+                        term = coefficients[j]*integrals[j]
                         new = value+term
                         if wp.abs(value) >= wp.abs(term):residual = residual+((value-new)+term)
                         else:residual = residual+((term-new)+value)
@@ -186,26 +200,10 @@ def functions(precision):
     @wp.func
     def element(query: vec, h: real, facets: wp.array2d(dtype=vec), first: int, last: int,
                 plan: Plan, work: wp.array2d(dtype=real), row: int):
-        tangents=edges()
-        offsets=edges()
-        lowers=vec()
-        uppers=vec()
-        heights=vec()
         interior=plan.interior_limit[0]>real(0.0)
         for face in range(first,last):
-            e=face-first
             p=(facets[face,0]-query)/h
-            q=(facets[face,1]-query)/h
             interior=interior and wp.dot(p,p)<=plan.interior_limit[0]*plan.interior_limit[0]
-            tangent=wp.normalize(q-p)
-            lo=wp.dot(tangent,p)
-            off=p-lo*tangent
-            lowers[e]=lo
-            uppers[e]=wp.dot(tangent,q)
-            heights[e]=tangent[1]*p[0]-tangent[0]*p[1]
-            for j in range(3):
-                tangents[e,j]=tangent[j]
-                offsets[e,j]=off[j]
         begin=int(0)
         end=plan.interior_start[0]
         mode=real(0.0)
@@ -215,26 +213,46 @@ def functions(precision):
             mode=real(1.0)
         for k in range(work.shape[1]):work[row,k]=real(0.0)
         work[row,work.shape[1]-1]=mode
-        for e in range(last-first):
-            tangent=vec(tangents[e,0],tangents[e,1],tangents[e,2])
-            off=vec(offsets[e,0],offsets[e,1],offsets[e,2])
+        for face in range(first,last):
+            # Recompute cheap edge coordinates once before its radius loop;
+            # no dynamically indexed per-edge matrices survive the interaction.
+            p=(facets[face,0]-query)/h
+            q=(facets[face,1]-query)/h
+            tangent=wp.normalize(q-p)
+            lower=wp.dot(tangent,p)
+            upper=wp.dot(tangent,q)
+            off=p-lower*tangent
+            height=tangent[1]*p[0]-tangent[0]*p[1]
             for radius in range(plan.unique_radii.shape[0]):
-                prepared=prepare_line(plan.unique_radii[radius],lowers[e],uppers[e],off,plan.radius_modes[radius,int(mode)])
-                for g in range(plan.radius_offsets[radius],plan.radius_offsets[radius+1]):
-                    group=plan.radius_groups[g]
-                    if group>=begin and group<end:
-                        integral=line(plan,group,tangent,prepared)
-                        if plan.compact==0:
-                            work[row,3*group]=work[row,3*group]+tangent[1]*integral
-                            work[row,3*group+1]=work[row,3*group+1]-tangent[0]*integral
-                            work[row,3*group+2]=work[row,3*group+2]+heights[e]*integral
-                        else:
-                            for axis in range(3):
-                                slot=plan.slots[group,axis]
-                                if slot>=0:
-                                    if axis==0:work[row,slot]=work[row,slot]+tangent[1]*integral
-                                    if axis==1:work[row,slot]=work[row,slot]-tangent[0]*integral
-                                    if axis==2:work[row,slot]=work[row,slot]+heights[e]*integral
+                prepared=prepare_line(plan.unique_radii[radius],lower,upper,off,plan.radius_modes[radius,int(mode)])
+                for f in range(plan.radius_offsets[radius],plan.radius_offsets[radius+1]):
+                    family=plan.radius_groups[f]
+                    if plan.families[family,3]==int(mode):
+                        integrals=poly()
+                        if prepared.hi>prepared.lo:
+                            if plan.families[family,2]==1:
+                                c=wp.sqrt(prepared.c2)
+                                if c>real(0.0):
+                                    integrals[0]=wp.atan2(c*(prepared.hi-prepared.lo),prepared.c2+prepared.lo*prepared.hi)/c
+                            else:
+                                for j in range(12):
+                                    if j<=plan.families[family,1]:
+                                        prim=plan.families[family,0]+j
+                                        integrals[j]=endpoint(plan,prim,j,prepared.hi,prepared.ru,prepared.c2,prepared.tail_u,prepared.log_u)-endpoint(plan,prim,j,prepared.lo,prepared.rl,prepared.c2,prepared.tail_l,prepared.log_l)
+                        for g in range(plan.family_offsets[family],plan.family_offsets[family+1]):
+                            group=plan.family_groups[g]
+                            integral=line(plan,group,tangent,prepared,integrals)
+                            if plan.compact==0:
+                                work[row,3*group]=work[row,3*group]+tangent[1]*integral
+                                work[row,3*group+1]=work[row,3*group+1]-tangent[0]*integral
+                                work[row,3*group+2]=work[row,3*group+2]+height*integral
+                            else:
+                                for axis in range(3):
+                                    slot=plan.slots[group,axis]
+                                    if slot>=0:
+                                        if axis==0:work[row,slot]=work[row,slot]+tangent[1]*integral
+                                        if axis==1:work[row,slot]=work[row,slot]-tangent[0]*integral
+                                        if axis==2:work[row,slot]=work[row,slot]+height*integral
 
     @wp.func
     def output(plan: Plan, work: wp.array2d(dtype=real), row: int, column: int):
