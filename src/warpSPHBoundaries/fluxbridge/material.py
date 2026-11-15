@@ -219,12 +219,17 @@ def response_function(precision):
     return mobility,response,mat
 
 
-def local_response(resistance,velocity,forcing,dt,*,precision="float64",device="cpu"):
+def local_response(resistance,velocity,forcing,dt,*,precision="float64",device="cpu",out=None,status=None):
     """Apply (I+dt D)^-1(u+dt forcing), returning velocity and mobility.
 
     forcing can include ∫D us W and a supplied acceleration. This is a local
     algebra action, not a split porous-flow solver or pressure projection.
     """
+    if isinstance(resistance,wp.array):
+        from ._device_response import local_response_into
+        return local_response_into(resistance,velocity,forcing,dt,out,status,precision,device)
+    if out is not None or status is not None:
+        raise ValueError('device out/status require typed device resistance')
     D=check_psd(resistance)
     u=np.asarray(velocity,dtype=np.float64)
     b=np.asarray(forcing,dtype=np.float64)

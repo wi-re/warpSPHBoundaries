@@ -150,6 +150,9 @@ class Evaluator(DomainPolicy):
             else:
                 array=wp.array(value,dtype=int if value.dtype==np.int32 else api.real,device=self.device)
             setattr(self.plan,name,array)
+        if self.triangles:
+            self.plan.compact=0
+            self.plan.slots=wp.empty((0,3),dtype=int,device=self.device)
         if not self.triangles:
             terms=arrays["terms"]
             self.plan.term_kind=wp.array(terms[:,0].astype(np.int32),dtype=int,device=self.device)
@@ -227,7 +230,7 @@ class Evaluator(DomainPolicy):
         batch.launch()
         return batch.numpy()
 
-    def _device_inputs(self,local_queries,supports,pair_capacity):
+    def _device_inputs(self,local_queries,supports,pair_capacity,*,build_reverse=True):
         if not self.triangles:
             raise ValueError("selected-dtype device preparation currently supports triangle area meshes only")
         if not isinstance(local_queries,wp.array) or local_queries.ndim!=1:
@@ -236,7 +239,7 @@ class Evaluator(DomainPolicy):
         require_array(local_queries,(n,),self.api.vec,self.device,"local queries")
         require_array(supports,(n,),self.api.real,self.device,"supports")
         if self.device_geometry:
-            neighbors=self.device_search.workspace(n,pair_capacity,scales=self.scales,status_source=self.geometry_status)
+            neighbors=self.device_search.workspace(n,pair_capacity,scales=self.scales,status_source=self.geometry_status,build_reverse=build_reverse)
             return local_queries,supports,neighbors
         dense_capacity(n,len(self.geometry.elements),pair_capacity)
         return local_queries,supports,None
@@ -268,7 +271,7 @@ class Batch:
     Geometry, adjacency, plan and material snapshots are frozen. Changes require
     a new batch. Kernels have no per-query host dispatch and no float atomics.
     """
-    def __init__(self,evaluator,queries,supports,neighbors,columns=None):
+    def __init__(self,evaluator,queries,supports,neighbors,columns=None,*,workspace_count=None,value_columns=None,transpose_workspace=False):
         self.evaluator=evaluator
         self.neighbors=neighbors
         api=evaluator.api
@@ -316,9 +319,11 @@ class Batch:
         if api.local_geometry:
             relative=pad(queries[neighbors.query])-pad(neighbors.shift)-evaluator.element_origins[neighbors.element]
             self.evaluation_queries=wp.array(relative,dtype=api.vec,device=evaluator.device)
-        self.work=wp.empty((self.count,evaluator.width),dtype=api.work_dtype,device=evaluator.device)
+        work_shape=(self.count if workspace_count is None else workspace_count,evaluator.width)
+        self.work_storage=wp.empty(work_shape[::-1] if transpose_workspace else work_shape,dtype=api.work_dtype,device=evaluator.device)
+        self.work=self.work_storage.transpose() if transpose_workspace else self.work_storage
         self.pairs=wp.empty((self.count,self.columns),dtype=api.real,device=evaluator.device)
-        self.values=wp.zeros((n,self.columns),dtype=api.real,device=evaluator.device)
+        self.values=wp.zeros((n,self.columns if value_columns is None else value_columns),dtype=api.real,device=evaluator.device)
         # A material failure must not poison reusable search state. A subsequent
         # valid coefficient update can recover without rebuilding adjacency.
         self.status=(wp.empty(1,dtype=int,device=evaluator.device) if self.sparse and evaluator.status_source is not evaluator.geometry_status
@@ -351,9 +356,9 @@ class Batch:
 
     @property
     def bytes(self):
-        arrays=(self.work,self.pairs,self.values,self.q,self.h,self.pq,self.pe,self.shifts,self.offsets,self.status)
+        arrays=(self.work_storage,self.pairs,self.values,self.q,self.h,self.pq,self.pe,self.shifts,self.offsets,self.status)
         if self.sparse:
-            return self.neighbors.array_bytes+sum(a.capacity for a in (self.work,self.pairs,self.values))+(self.status.capacity if self.status is not self.neighbors.status else 0)
+            return self.neighbors.array_bytes+sum(a.capacity for a in (self.work_storage,self.pairs,self.values))+(self.status.capacity if self.status is not self.neighbors.status else 0)
         return sum(a.capacity for a in arrays)+(self.evaluation_queries.capacity if self.evaluation_queries is not self.q else 0)
 
     def integrate_into(self,out):

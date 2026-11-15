@@ -315,16 +315,16 @@ class PreparedSearch:
         if code:raise ValueError('invalid device geometry or particle-grid parameters')
         return int(self.cell_live.numpy()[0])
 
-    def workspace(self,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None):
+    def workspace(self,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
         if query_count!=self.particle_count:raise ValueError('query count must match the borrowed particle grid')
-        return ResidentAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision,scales=scales,status_source=status_source)
+        return ResidentAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision,scales=scales,status_source=status_source,build_reverse=build_reverse)
 
     def prepare(self,*args,**kwargs):
         raise ValueError('use workspace(...).update(typed_queries,supports) with an up-to-date particle grid')
 
 
 class ResidentAdjacency:
-    def __init__(self,search,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None):
+    def __init__(self,search,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
         if periods is not None and (len(periods)!=2 or any(periods)):raise NotImplementedError('resident selected-type periodic search requires two zero periods')
         if precision not in (None,search.precision):raise ValueError('adjacency precision must match device geometry')
         self.search=search;self.device=search.device;self.precision=search.precision;self.resident=True
@@ -340,13 +340,15 @@ class ResidentAdjacency:
         self.counts=wp.zeros(n+1,dtype=wp.int64,**kw);self.scan=Scan64(n+1,self.device)
         self.offsets=wp.empty(n+1,dtype=int,**kw);self.live_count=wp.zeros(1,dtype=wp.int64,**kw)
         self.status=wp.empty(1,dtype=int,**kw)
-        self.sort=MergePairs(k,self.device);self.reverse=self.sort.sorted_values
-        self.reverse_offsets=wp.empty(search.count+1,dtype=int,**kw)
+        self.build_reverse=bool(build_reverse)
+        self.sort=MergePairs(k,self.device) if self.build_reverse else None
+        self.reverse=self.sort.sorted_values if self.build_reverse else wp.empty(0,dtype=int,**kw)
+        self.reverse_offsets=wp.empty(search.count+1 if self.build_reverse else 0,dtype=int,**kw)
         self.scales=wp.empty(0,dtype=int,**kw) if scales is None else scales
         self.status_source=search.geometry.status if status_source is None else status_source
         self.cursors=wp.empty(n,dtype=int,**kw);self.seen=wp.empty(n,dtype=int,**kw)
         self._built=False
-        self.array_bytes=sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen'))+self.scan.array_bytes+self.sort.array_bytes
+        self.array_bytes=sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen'))+self.scan.array_bytes+(self.sort.array_bytes if self.build_reverse else 0)
 
     def update(self,positions,supports):
         s=self.search;n=self.query_count;kw=dict(device=self.device)
@@ -375,10 +377,10 @@ class ResidentAdjacency:
         if s.cell_capacity:
             wp.launch(s.kernels.fill_cells,(s.cell_capacity,s.lanes),inputs=self._common()+[self.offsets,self.cursors,self.query,self.element,self.status],**kw)
         if n:wp.launch(_sort_rows,n,inputs=[self.offsets,self.element,self.status],**kw)
-        if self.pair_capacity:
+        if self.build_reverse and self.pair_capacity:
             wp.launch(_reverse_keys,self.pair_capacity,inputs=[self.element,self.live_count,self.status,self.sort.keys[0],self.sort.values[0]],**kw)
             self.sort.run()
-        wp.launch(_reverse_offsets,s.count+1,inputs=[self.sort.sorted_keys,self.status,self.reverse_offsets],**kw)
+        if self.build_reverse:wp.launch(_reverse_offsets,s.count+1,inputs=[self.sort.sorted_keys,self.status,self.reverse_offsets],**kw)
         self._built=True
         return self
 

@@ -220,8 +220,8 @@ reduction hierarchy needs 4113 scalars at 1,048,576 queries (16,452 bytes FP32,
 32,904 bytes FP64, including the scalar result). Existing return tuples are
 unchanged. Material actions recompute this scalar on every call, including
 empty/invalid actions; warmed actions and graph replay allocate nothing.
-Local response, differential/reconstruction-transpose/body-load assembly and
-resident streaming still require F4 repair. Host convenience wrappers remain
+Reconstruction-transpose/body-load assembly and resident streaming still require
+F4 repair. Typed differential and local response are described below. Host wrappers remain
 unaccepted; their total dissipation now uses the device-reduced scalar.
 
 ### Device producer through the existing Core factory
@@ -294,6 +294,50 @@ the caller owns its output. Same-layout field coefficient snapshots can be
 copied with `update_coefficients_device`. Typed material controls use the
 compiled material's `update_device`; degree/layout/model changes require
 recompilation. These are physical primal actions, not AD.
+
+### Device differential and local response
+
+`FieldEvaluator(field, differential=True, hessian=True, ...)` compiles one union
+of interpolation, gradient and symmetric Hessian requests for typed 2D triangles.
+`prepare_device(...)` returns a reusable batch; `batch.launch()` returns device
+arrays under `interpolation`, `gradient`, `hessian`, `laplacian`, plus `divergence`
+and scalar 2D `curl` for vector fields. Omitting `hessian=True` requests only the
+first derivatives. These are physical kernel derivatives, not AD.
+
+Moments are computed once per interaction. Translation and field contraction
+consume them immediately, using at most 8 MiB on CPU or 128 MiB on CUDA for
+reusable primitive/moment workspace. CUDA uses a coalesced column layout and
+at most two blocks per SM; low degrees allocate less than the ceiling. Only
+requested field jets survive per interaction for deterministic
+query reduction. No global translated-weight or relative-coordinate array is
+retained. Differential batches omit reverse CSR and its sort; this action only
+reduces through forward query rows. Ordinary field/material batches retain the
+reverse indices used by their physical transposes/reactions. Output arrays
+preserve field shape. `hessian` uses selected-type Warp
+`mat22` elements with shape `(N,) + field.shape`, avoiding Warp's four-dimensional
+array limit; each element carries its final two derivative axes. Other outputs
+use scalar elements, with gradient's final axis of length two.
+
+The existing `differential(field, queries, supports, pair_capacity=..., ...)`
+function also dispatches typed inputs to this device action. This one-shot call
+allocates preparation; retain a `FieldEvaluator` batch for warmed reuse. Returned
+arrays keep that preparation alive. Differential-bundle coefficient transpose,
+3D geometry and moving/periodic lifetimes are explicitly unsupported.
+
+`local_response(D, velocity, forcing, dt, out=(y, B), status=status, ...)` accepts
+same-type device `D: (N,2,2)`, velocity/forcing `(N,2)` and `dt: (1,)`. Caller-owned
+outputs are `y: (N,2)` and mobility `B: (N,2,2)`; status is device `int32 (1,)`.
+It computes `B=(I+dt D)^-1`, `y=B(velocity+dt forcing)` with selected-type scaled
+algebra, preserving representable forcing responses for stiff PSD matrices.
+Resistance has units `T^-1`, forcing `L T^-2`, timestep `T`, mobility is
+dimensionless and output velocity `L T^-1`. No timestep-integrated energy is
+implied. Strided read-only views over packed material integrals are accepted;
+inputs and outputs must not overlap. Shapes/dtypes reject before mutation;
+device status 5 reports invalid physical inputs, 6 nonrepresentable results.
+Either gates all outputs to NaN; valid subsequent inputs recover. Device 3D
+response remains unsupported. Explicit status readback is the caller's diagnostic.
+Older host-input differential/response branches remain unaccepted, never a
+fallback for typed device inputs. Small-batch launch tuning is deferred.
 
 ### Extra triangle profiles
 

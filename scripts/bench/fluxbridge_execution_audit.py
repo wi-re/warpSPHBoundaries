@@ -33,8 +33,8 @@ FINDINGS = [
     ('material.py','MaterialBatch.apply','material wrapper','self.dissipation.numpy()[0]','Material wrapper uploads CPU-converted inputs and reads material outputs back. Total dissipation is now reduced on device.'),
     ('affine.py','AffineMaterialBatch.apply','affine wrapper','self.dissipation.numpy()[0]','Affine wrapper converts inputs through CPU FP64 and reads material outputs/device-reduced dissipation to host.'),
     ('fields.py','FieldBatch.transpose','physical transpose wrapper','dtype=np.float64','Transpose wrapper converts loads/volumes on CPU, allocates/uploads, then reads coefficient loads back.'),
-    ('fields.py','differential','derivative assembly','gradient=np.stack','Separate derivative batches read back before NumPy gradient/Hessian/divergence/curl/Laplacian assembly.'),
-    ('material.py','local_response','local-response wrapper','D=check_psd','CPU FP64 PSD/eigenvalue validation plus allocation/upload, device solve, then host readback.'),
+    ('fields.py','differential','host derivative assembly','gradient=np.stack','Host-input branch still reads separate derivative batches back and assembles with NumPy. Typed device branch now uses one bounded union plan and device assembly; no host fallback.'),
+    ('material.py','local_response','host local-response wrapper','D=check_psd','Host-input branch still uses CPU FP64 PSD validation/upload/readback. Typed device branch now validates and solves into caller-owned outputs without this branch.'),
     ('material_plan.py','pullback_gradient','reconstruction transpose','np.asarray','Supplied physical gradient transpose and final force assembly require host arrays.'),
     ('streaming.py','_evaluation_chunks','streaming','np.array(batch.numpy()','Each chunk prepares, allocates, evaluates and reads back; this is not a GPU-resident streaming pipeline.'),
     ('streaming.py','apply_material_streamed','material streaming','reaction+=result.reaction.astype(np.float64)','Reactions and total energy aggregate on CPU in FP64, including FP32 runs; default chunks are only 32 queries.'),
@@ -49,6 +49,8 @@ REPAIRED = [
     ('fields.py','FieldBatch.transpose_device','self.transpose_guard','Finite loads and finite nonnegative volume guard, separate recoverable transpose status.'),
     ('material.py','MaterialBatch.apply_device','self.energy_reduction.run','Selected-type deterministic device total dissipation, retained bounded hierarchy.'),
     ('affine.py','AffineMaterialBatch.apply_device','self.energy_reduction.run','Affine action shares the same device dissipation reduction.'),
+    ('fields.py','differential',"if getattr(field.geometry,'device_resident',False)",'Typed device differential dispatch: shared union of analytic kernel jets, retained bounded workspace, device gradient/Hessian/Laplacian/divergence/curl assembly.'),
+    ('material.py','local_response','return local_response_into','Typed device local response: selected-type PSD/value guards and scaled solve into caller-owned outputs/status; strided material-integral views accepted without extraction.'),
 ]
 
 
@@ -81,7 +83,7 @@ def main(args):
     runtime_sha=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
     report=dict(runtime_sha256=runtime_sha,accepted=False,findings=findings,repaired=repaired,
                 scope='Known canonical execution violations. Source review, not a whole-vendor-library proof. No numerical/quadrature fallback was found in current triangle kernel execution. Explicit numpy()/check() diagnostics are separate from hidden host processing.',
-                repaired_slice='Typed triangle geometry, P0–P3 basis/control transforms, degree-nine products, PSD checks/material packing and borrowed Core particle-hash traversal now prepare resident shared actions without physical host arithmetic/readback or warmed allocation. Typed Core production and material updates use retained buffers. F4 material/transpose physical-input guards and deterministic device total dissipation are implemented with separate recoverable action status. F3 has a failing P3 FP32 pointwise product cell; older host-input branches, periodic/moving geometry and full F4 assembly remain unresolved. The earlier explicitly dense lifetime remains separate.',
+                repaired_slice='Typed triangle geometry, P0–P3 basis/control transforms, degree-nine products, PSD checks/material packing and borrowed Core particle-hash traversal now prepare resident shared actions without physical host arithmetic/readback or warmed allocation. Typed Core production and material updates use retained buffers. F4 material/transpose physical-input guards, deterministic device dissipation, bounded differential jet assembly and caller-owned local response are implemented. F3 retains failing P3 FP32 cells; host branches, reconstruction/body loads, streaming, periodic/moving geometry remain unresolved. The earlier explicitly dense lifetime remains separate.',
                 rules=['No precision conversions','No GPU-to-CPU material transfer','No CPU term/physical assembly','No NumPy or substitute CPU numerical library for numerical execution; small shape/index metadata allowed','Avoid synchronization; explicit diagnostics outside actions'])
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'execution-audit.json').write_text(json.dumps(report,indent=2)+'\n')

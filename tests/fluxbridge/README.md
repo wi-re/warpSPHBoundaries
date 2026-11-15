@@ -34,3 +34,17 @@ rejection before mutation, retained buffers and changed-input CUDA graph replay.
 Device total dissipation is checked against independent area/work references
 and `math.fsum`; block-boundary sizes and selected-type reduction storage are
 checked with host numerics/readback/allocation blocked during warmed execution.
+
+`test_device_differential.py` checks the bounded union field jets through degree
+nine against frozen independent 70-digit C2/C4/C6/cubic moments, including scalar,
+vector and tensor fields, poisoned buffers, retained pointers, changed controls,
+invalid data/recovery and changed-query CUDA graphs. Contained small triangles
+also use a separately refined area oracle, covering the general derivative path
+where the value-only interior shortcut is unavailable. `test_device_response.py`
+uses a 160-digit independent inverse, including stiff rank-one/extreme diagonal
+PSD inputs, status/recovery, alias rejection, retained outputs and zero-copy
+material-integral views. Both types and CPU/CUDA are exercised. The benchmark
+`fluxbridge_differential_foundation.py` compares six separate device derivative
+actions with a shared CSR against the bounded union action, and reports local
+response queries/s separately from the complete material-integral chain's
+interactions/s. Its polar angular oracle is outside runtime execution.

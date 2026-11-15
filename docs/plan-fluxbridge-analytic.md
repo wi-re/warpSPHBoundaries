@@ -66,6 +66,9 @@ Core particle compact hash through the canonical interface. This is partial
 foundation work: typed Core production and material basis/products/PSD/packing
 are resident; F3 accuracy/cost, periodic/moving geometry and full F4 consumers
 remain unaccepted. See HANDOFF for current receipts.
+F4 now includes bounded shared triangle differential jets and caller-owned 2D
+device local response; reconstruction/body loads, streaming and host wrappers
+remain open. Small-batch launch tuning is deferred by user direction.
 
 ## Architectural starting point: the permeable fast path
 

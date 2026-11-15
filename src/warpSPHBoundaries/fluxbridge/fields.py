@@ -146,13 +146,21 @@ def field_functions(precision):
 
 
 class FieldEvaluator:
-    def __init__(self,field,*,derivative=(),kernel="w2",precision="float64",device="cpu",compact=True,search="host"):
+    def __init__(self,field,*,derivative=(),kernel="w2",precision="float64",device="cpu",compact=True,search="host",differential=False,hessian=False):
+        if hessian and not differential:raise ValueError('hessian requires differential=True')
+        if differential and (derivative or not getattr(field.geometry,'device_resident',False)):
+            raise NotImplementedError('differential batches require typed device triangles and no separate derivative')
+        self.differential=bool(differential);self.hessian=bool(hessian)
+        self.derivatives=((),(0,),(1,))+(((0,0),(0,1),(1,1)) if hessian else ()) if differential else (tuple(derivative),)
         self.field=field
         if getattr(field,'device_resident',False) and (field.geometry.precision!=precision or field.geometry.device!=wp.get_device(device)):
             raise ValueError('field evaluator dtype/device must match device geometry/coefficients')
         self.alphas=monomials(field.geometry.dimension,field.degree)
-        self.evaluator=Evaluator(field.geometry,[Request(a,derivative) for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search)
+        self.evaluator=Evaluator(field.geometry,[Request(a,ds) for ds in self.derivatives for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search)
         ev=self.evaluator
+        if self.differential:
+            from ._device_differential import compact_plan
+            compact_plan(ev)
         terms=[]; factors=[]
         ids={a:i for i,a in enumerate(self.alphas)}
         for i,a in enumerate(self.alphas):
@@ -224,7 +232,7 @@ class FieldEvaluator:
         return batch.numpy().reshape((len(batch.queries),)+self.field.shape)
 
     def prepare_device(self,local_queries,supports,*,pair_capacity):
-        q,h,neighbors=self.evaluator._device_inputs(local_queries,supports,pair_capacity)
+        q,h,neighbors=self.evaluator._device_inputs(local_queries,supports,pair_capacity,build_reverse=not self.differential)
         return FieldBatch(self,q,h,neighbors).update_device(local_queries,supports)
 
     def iter_evaluate(self,queries,supports,**options):
@@ -238,12 +246,26 @@ class FieldEvaluator:
 
 class FieldBatch(Batch):
     def __init__(self,owner,queries,supports,neighbors):
-        super().__init__(owner.evaluator,queries,supports,neighbors,columns=owner.components)
+        if not owner.differential and not getattr(neighbors,'build_reverse',True):
+            raise ValueError('ordinary field batches require reverse CSR for physical transpose')
+        workspace_count=None
+        if owner.differential:
+            from ._device_differential import workspace_budget
+            ev=owner.evaluator
+            per_worker=(ev.width+len(ev.host_plan.requests))*wp.types.type_size_in_bytes(ev.api.real)
+            workspace_count=min(neighbors.pair_capacity,max(1,workspace_budget(ev.device)//per_worker))
+            if ev.device.is_cuda:workspace_count=min(workspace_count,ev.device.sm_count*512)
+        super().__init__(owner.evaluator,queries,supports,neighbors,columns=owner.components*len(owner.derivatives),
+                         workspace_count=workspace_count,value_columns=owner.components,
+                         transpose_workspace=owner.differential and owner.evaluator.device.is_cuda)
         self.owner=owner
         self.launched=False
-        self.moments=wp.empty((self.count,len(owner.alphas)),dtype=self.evaluator.api.real,device=self.evaluator.device)
-        self.field_weights=wp.empty_like(self.moments)
-        self.field_relative=wp.empty(self.count,dtype=self.evaluator.api.vec,device=self.evaluator.device)
+        moment_shape=(self.count if workspace_count is None else workspace_count,len(owner.alphas)*len(owner.derivatives))
+        transposed=owner.differential and self.evaluator.device.is_cuda
+        self.moments_storage=wp.empty(moment_shape[::-1] if transposed else moment_shape,dtype=self.evaluator.api.real,device=self.evaluator.device)
+        self.moments=self.moments_storage.transpose() if transposed else self.moments_storage
+        self.field_weights=wp.empty((0,0),dtype=self.evaluator.api.real,device=self.evaluator.device) if owner.differential else wp.empty_like(self.moments)
+        self.field_relative=wp.empty(0 if owner.differential else self.count,dtype=self.evaluator.api.vec,device=self.evaluator.device)
         self.transpose_status=wp.zeros(1,dtype=int,device=self.evaluator.device)
         self.transpose_launched=False
         self.transpose_guard=action_kernels(self.evaluator.precision).transpose
@@ -261,16 +283,26 @@ class FieldBatch(Batch):
             counts=np.bincount(neighbors.element,minlength=len(owner.field.geometry.elements))
             self.reverse=wp.array(order,dtype=int,device=self.evaluator.device)
             self.reverse_offsets=wp.array(np.r_[0,np.cumsum(counts)].astype(np.int32),dtype=int,device=self.evaluator.device)
+        if owner.differential:
+            from ._device_differential import initialize
+            initialize(self)
 
     @property
     def bytes(self):
-        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments.capacity+self.field_weights.capacity+self.field_relative.capacity+self.transpose_status.capacity
+        extra=sum(getattr(self,name).capacity for name in ('gradient','hessian','laplacian','divergence','curl')) if self.owner.differential else 0
+        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments_storage.capacity+self.field_weights.capacity+self.field_relative.capacity+self.transpose_status.capacity+extra
+
+    def integrate_into(self,out):
+        if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
+        return super().integrate_into(out)
 
     def integrate(self):
+        if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
         self.transpose_launched=False
         self.integrate_into(self.moments)
 
     def translate(self):
+        if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
         ev=self.evaluator; o=self.owner
         if self.count:
             args=[self.q,self.h,self.pq,self.pe,self.shifts,o.origins,self.moments,o.terms,o.factors,o.term_offsets,self.field_relative,self.field_weights]
@@ -278,6 +310,7 @@ class FieldBatch(Batch):
             else:wp.launch(o.weight_kernel,self.field_weights.shape,inputs=args,device=ev.device)
 
     def contract(self):
+        if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
         ev=self.evaluator; o=self.owner
         if self.count:
             args=[self.field_weights,self.pe,o.coefficients,self.pairs]
@@ -286,6 +319,9 @@ class FieldBatch(Batch):
         self.reduce_into()
 
     def launch(self):
+        if self.owner.differential:
+            from ._device_differential import launch
+            return launch(self)
         self.integrate()
         self.translate()
         self.contract()
@@ -298,6 +334,7 @@ class FieldBatch(Batch):
         Uses weights from the last launch. Call launch after changing inputs.
         This is physical assembly, not a VJP of geometry or integration.
         """
+        if self.owner.differential:raise NotImplementedError('physical transpose of differential bundles is not implemented')
         ev=self.evaluator
         for name,array,shape in (("loads",loads,(self.query_count,self.owner.components)),
                                  ("volumes",volumes,(self.query_count,)),("coefficient loads",out,self.owner.coefficients.shape)):
@@ -340,9 +377,18 @@ def differential(field,queries,supports,*,hessian=False,**options):
     """Batched interpolation and kernel-derivative contractions.
 
     Gradient index order is [query, field components..., derivative axis].
-    Vector divergence/curl differentiate W in the query coordinate. Each
-    derivative batch reuses one adjacency; this wrapper is not a fused jet.
+    Vector divergence/curl differentiate W in the query coordinate. Typed device
+    triangles use a shared union jet. The older host branch uses separate batches.
     """
+    if getattr(field.geometry,'device_resident',False):
+        pair_capacity=options.pop('pair_capacity',None)
+        if pair_capacity is None:raise ValueError('device differential requires explicit pair_capacity')
+        owner=FieldEvaluator(field,differential=True,hessian=hessian,**options)
+        batch=owner.prepare_device(queries,supports,pair_capacity=pair_capacity)
+        result=batch.launch()
+        # Returned tensors own the asynchronous preparation/workspace lifetime.
+        for array in result.values():array._fluxbridge_batch=batch
+        return result
     geometry=field.geometry
     neighbors=options.pop("neighbors",None)
     compile_options={k:options.pop(k) for k in list(options) if k in ("kernel","precision","device","compact","search")}

@@ -8,11 +8,12 @@ import operator
 import warp as wp
 
 
-def require_array(value, shape, dtype, device, name):
+def require_array(value, shape, dtype, device, name, *, contiguous=True):
     """Check metadata before allocation, mutation or launching any work."""
     if (not isinstance(value, wp.array) or value.shape != shape or
-            not wp.types.types_equal(value.dtype,dtype) or value.device != device or not value.is_contiguous):
-        raise ValueError(f"{name} must be a contiguous Warp {dtype} array of shape {shape} on {device}")
+            not wp.types.types_equal(value.dtype,dtype) or value.device != device or (contiguous and not value.is_contiguous)):
+        layout='contiguous ' if contiguous else ''
+        raise ValueError(f"{name} must be a {layout}Warp {dtype} array of shape {shape} on {device}")
 
 
 def dense_capacity(query_count, element_count, capacity):

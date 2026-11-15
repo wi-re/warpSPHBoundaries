@@ -20,6 +20,8 @@ def functions(precision):
 
     @wp.struct
     class Plan:
+        compact: int
+        slots: wp.array2d(dtype=int)
         meta: wp.array2d(dtype=int)
         data: wp.array(dtype=real)
         groups: wp.array2d(dtype=int)
@@ -222,9 +224,17 @@ def functions(precision):
                     group=plan.radius_groups[g]
                     if group>=begin and group<end:
                         integral=line(plan,group,tangent,prepared)
-                        work[row,3*group]=work[row,3*group]+tangent[1]*integral
-                        work[row,3*group+1]=work[row,3*group+1]-tangent[0]*integral
-                        work[row,3*group+2]=work[row,3*group+2]+heights[e]*integral
+                        if plan.compact==0:
+                            work[row,3*group]=work[row,3*group]+tangent[1]*integral
+                            work[row,3*group+1]=work[row,3*group+1]-tangent[0]*integral
+                            work[row,3*group+2]=work[row,3*group+2]+heights[e]*integral
+                        else:
+                            for axis in range(3):
+                                slot=plan.slots[group,axis]
+                                if slot>=0:
+                                    if axis==0:work[row,slot]=work[row,slot]+tangent[1]*integral
+                                    if axis==1:work[row,slot]=work[row,slot]-tangent[0]*integral
+                                    if axis==2:work[row,slot]=work[row,slot]+heights[e]*integral
 
     @wp.func
     def output(plan: Plan, work: wp.array2d(dtype=real), row: int, column: int):
@@ -233,7 +243,9 @@ def functions(precision):
         col=column
         if work[row,work.shape[1]-1]>real(.5):col=column+(plan.offsets.shape[0]-1)//2
         for k in range(plan.offsets[col], plan.offsets[col+1]):
-            term = plan.factors[k]*work[row, 3*plan.terms[k, 0]+plan.terms[k, 1]]
+            slot=3*plan.terms[k,0]+plan.terms[k,1]
+            if plan.compact!=0:slot=plan.slots[plan.terms[k,0],plan.terms[k,1]]
+            term = plan.factors[k]*work[row,slot]
             new = total+term
             if wp.abs(total) >= wp.abs(term):residual = residual+((total-new)+term)
             else:residual = residual+((term-new)+total)
@@ -241,10 +253,10 @@ def functions(precision):
         return total+residual
 
     @wp.func
-    def interaction(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
+    def interaction_row(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
               facets: wp.array2d(dtype=vec), starts: wp.array(dtype=int),
               pq: wp.array(dtype=int), pe: wp.array(dtype=int), shifts: wp.array(dtype=vec),
-              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real), row: int):
+              plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real), row: int, target: int):
         qi = pq[row]; ei = pe[row]
         h = supports[qi]
         x=queries[qi]-shifts[row]
@@ -260,15 +272,22 @@ def functions(precision):
                 nearest=a+t*edge
                 distance=wp.min(distance,wp.dot(nearest,nearest))
             if not inside and distance>=real(1.0):
-                for col in range(work.shape[1]):work[row,col]=real(0.0)
-                for col in range(out.shape[1]):out[row,col]=real(0.0)
+                for col in range(work.shape[1]):work[target,col]=real(0.0)
+                for col in range(out.shape[1]):out[target,col]=real(0.0)
             else:
-                element(x, h, facets, starts[ei], starts[ei+1], plan, work, row)
+                element(x, h, facets, starts[ei], starts[ei+1], plan, work, target)
                 for col in range(out.shape[1]):
-                    out[row, col] = output(plan, work, row, col)*power(h, scales[col])
+                    out[target, col] = output(plan, work, target, col)*power(h, scales[col])
         else:
-            for col in range(work.shape[1]):work[row,col]=real(wp.nan)
-            for col in range(out.shape[1]):out[row,col]=real(wp.nan)
+            for col in range(work.shape[1]):work[target,col]=real(wp.nan)
+            for col in range(out.shape[1]):out[target,col]=real(wp.nan)
+
+    @wp.func
+    def interaction(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
+                    facets: wp.array2d(dtype=vec), starts: wp.array(dtype=int),
+                    pq: wp.array(dtype=int), pe: wp.array(dtype=int), shifts: wp.array(dtype=vec),
+                    plan: Plan, scales: wp.array(dtype=int), work: wp.array2d(dtype=real), out: wp.array2d(dtype=real), row: int):
+        interaction_row(queries,supports,facets,starts,pq,pe,shifts,plan,scales,work,out,row,row)
 
     @wp.kernel
     def batch(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
@@ -293,4 +312,4 @@ def functions(precision):
 
     return SimpleNamespace(real=real, vec=vec, Plan=Plan, work_dtype=real, coefficient_dtype=real,
                            field_dtype=real, output_cache=False, local_geometry=False,
-                           element=element, output=output, batch=batch, batch_resident=batch_resident, power=power)
+                           element=element, output=output, interaction_row=interaction_row, batch=batch, batch_resident=batch_resident, power=power)

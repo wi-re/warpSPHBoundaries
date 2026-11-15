@@ -24,6 +24,8 @@ from warpSPHBoundaries.fluxbridge._resident_search import kernels as search_kern
 from warpSPHBoundaries.fluxbridge._integer_ops import _scan_blocks, _add_prefix, _merge
 from warpSPHBoundaries.fluxbridge._device_fields import kernels as material_preparation_kernels
 from warpSPHBoundaries.fluxbridge._device_actions import kernels as action_kernels
+from warpSPHBoundaries.fluxbridge._device_response import kernels as response_kernels
+from warpSPHBoundaries.fluxbridge._device_differential import kernels as differential_kernels
 
 
 def main(args):
@@ -38,6 +40,9 @@ def main(args):
              batch.reduce,action.fluid_kernel,action.reaction_kernel,update_function('float32')]
     kernels.extend(material_functions('float32'))
     kernels.extend(vars(action_kernels('float32')).values())
+    kernels.extend(vars(response_kernels('float32')).values())
+    for components,vector in ((1,False),(2,True),(4,False)):
+        for jets in (3,6):kernels.extend(vars(differential_kernels('float32',components,jets,vector)).values())
     kernels.extend(k for k in vars(material_preparation_kernels('float32')).values() if isinstance(k,wp._src.context.Kernel))
     kernels.extend([geometry_guard_function('float32'),dense_pairs,dense_offsets,dense_reverse])
     kernels.extend([ev.api.batch_resident,owner.resident_weight_kernel,owner.resident_contract_kernel,owner.resident_transpose_kernel,
@@ -87,6 +92,7 @@ def main(args):
                 scope='FP32 triangle integration, translation, contraction, transpose, reduction, affine action, selected-dtype geometry guard/update and integer dense/reverse layout; typed triangle geometry, compact-particle-hash traversal, resident integration/fields and preallocated integer scan/reverse sorting included; older host-input Core builder, host branches and wider BVH search excluded')
     if core_source:report['scope']+='; selected-type Core producer parameter preparation and retained scan/sorts INCLUDED; older host-input Core builder remains excluded'
     report['scope']+='; selected-type physical basis/control transforms, polynomial products/packing and PSD guards INCLUDED'
+    report['scope']+='; bounded union gradient/Hessian field integration/translation/contraction/assembly (scalar, vector, tensor), and guarded local response INCLUDING explicit same-type FMA INCLUDED'
     (args.output/'audit.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
     if any(row['fp64_instructions'] for row in rows):raise RuntimeError('FP64 instruction in FP32 primal path')

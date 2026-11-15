@@ -117,9 +117,8 @@ def kernels(precision):
     def position(out:wp.array3d(dtype=real)):
         e=wp.tid();out[e,1,0]=real(1.0);out[e,2,1]=real(1.0)
 
-    @wp.kernel(module='unique',enable_backward=False)
-    def psd(v:wp.array3d(dtype=real),status:wp.array(dtype=int)):
-        e,n=wp.tid();a=v[e,n,0];b=v[e,n,1];c=v[e,n,2];d=v[e,n,3]
+    @wp.func
+    def psd2(a:real,b:real,c:real,d:real):
         valid=wp.isfinite(a) and wp.isfinite(b) and wp.isfinite(c) and wp.isfinite(d)
         valid=valid and wp.abs(b-c)<=real(1.e-12)+real(1.e-12)*wp.min(wp.abs(b),wp.abs(c))
         valid=valid and a>=real(0.0) and d>=real(0.0)
@@ -131,10 +130,15 @@ def kernels(precision):
             if off>lo:
                 valid=lo>real(0.0) and off<=hi
                 if valid:valid=off/hi<=lo/off
-        if not valid:wp.atomic_max(status,0,4)
+        return valid
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def psd(v:wp.array3d(dtype=real),status:wp.array(dtype=int)):
+        e,n=wp.tid()
+        if not psd2(v[e,n,0],v[e,n,1],v[e,n,2],v[e,n,3]):wp.atomic_max(status,0,4)
 
     return SimpleNamespace(grad=grad,gradients=gradients,basis=basis,join=join,controls=controls,
-                           binary=binary,pack=pack,position=position,psd=psd)
+                           binary=binary,pack=pack,position=position,psd=psd,psd2=psd2)
 
 
 def field(geometry,degree,shape):
