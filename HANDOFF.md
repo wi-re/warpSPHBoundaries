@@ -41,15 +41,20 @@ Current implementation:
   mobility and status buffers. Scaled selected-type algebra handles stiff PSD
   inputs; strided views of packed material integrals require no extraction copy.
   Invalid inputs/nonrepresentable results gate all outputs; valid inputs recover.
-- CPU/CUDA FP32/FP64 strict regression: 439 passed and two unchanged P3 FP32
+- Typed affine batches now use `pullback_gradient(batch, transpose_action,
+  out=..., status=...)` for the supplied physical reconstruction transpose and
+  final particle force assembly. The same caller-supplied reconstruction must
+  produce the velocity gradient and transfer its load. No extra global scratch;
+  caller-owned output/status, finite guards and graph replay stay on device.
+- CPU/CUDA FP32/FP64 strict regression: 461 passed and two unchanged P3 FP32
   failures, including independent contained-small-triangle checks. Changed coefficients,
   poisoned buffers, retained pointers, blocked host numerics/readback/allocator
-  and changed-input CUDA graph checks pass. FP32 instruction audit: 56 modules,
+  and changed-input CUDA graph checks pass. FP32 instruction audit: 61 modules,
   zero FP64 instructions, including new consumers and typed Core production.
 
 Open gates and next work:
 
-- F4 remains incomplete: supplied reconstruction transpose/body loads, differential-
+- F4 remains incomplete: body loads, differential-
   bundle physical coefficient transpose, bounded resident streaming and rejection/
   replacement of unaccepted host wrappers. Device 3D local response is unsupported.
   Continue these consumers; small-batch launch tuning is deferred by user direction.
@@ -71,6 +76,10 @@ Open gates and next work:
   Hessians and physical field/material transposes are primal quantities; no AD.
 
 Evidence:
+
+The [F4 reconstruction-load table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-reconstruction-20261115/reconstruction.md)
+records independent area/work/force/torque checks, complete affine action and
+search/index rebuild scaling, output/storage costs, audits and exact sources.
 
 The [F4 differential/response tables](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-differential-response-20261114/differential-response.md)
 contain independent per-output errors, matched six-action controls, CPU/CUDA

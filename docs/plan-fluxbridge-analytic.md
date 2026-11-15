@@ -67,7 +67,7 @@ foundation work: typed Core production and material basis/products/PSD/packing
 are resident; F3 accuracy/cost, periodic/moving geometry and full F4 consumers
 remain unaccepted. See HANDOFF for current receipts.
 F4 now includes bounded shared triangle differential jets and caller-owned 2D
-device local response; reconstruction/body loads, streaming and host wrappers
+device local response and supplied reconstruction-transpose force assembly; body loads, streaming and host wrappers
 remain open. Small-batch launch tuning is deferred by user direction.
 
 ## Architectural starting point: the permeable fast path
@@ -421,8 +421,8 @@ the existing Core particle-hash producer, sparse forward/reverse CSR, P0–P3
 bases/controls and degree-nine material products now prepare/update on device
 in the selected type. Qualification is limited to fixed, nonperiodic 2D state.
 F4 physical-input value guards and device total dissipation are implemented;
-differential/local response, reconstruction transpose/body loads and streaming
-remain incomplete. Older
+differential/local response and supplied reconstruction-transpose assembly now exist;
+body loads and streaming remain incomplete. Older
 host-input/BVH/wrapper branches still violate the execution rules; they are not
 fallbacks for the typed path. F3 retains two strict P3 FP32 pointwise failures;
 the [foundation plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) records the current gates.

@@ -35,7 +35,7 @@ FINDINGS = [
     ('fields.py','FieldBatch.transpose','physical transpose wrapper','dtype=np.float64','Transpose wrapper converts loads/volumes on CPU, allocates/uploads, then reads coefficient loads back.'),
     ('fields.py','differential','host derivative assembly','gradient=np.stack','Host-input branch still reads separate derivative batches back and assembles with NumPy. Typed device branch now uses one bounded union plan and device assembly; no host fallback.'),
     ('material.py','local_response','host local-response wrapper','D=check_psd','Host-input branch still uses CPU FP64 PSD validation/upload/readback. Typed device branch now validates and solves into caller-owned outputs without this branch.'),
-    ('material_plan.py','pullback_gradient','reconstruction transpose','np.asarray','Supplied physical gradient transpose and final force assembly require host arrays.'),
+    ('material_plan.py','pullback_gradient','reconstruction transpose','np.asarray','Older host-result branch still uses NumPy. Typed affine batches now compose a caller-supplied device transpose with device guards/final force assembly; no fallback.'),
     ('streaming.py','_evaluation_chunks','streaming','np.array(batch.numpy()','Each chunk prepares, allocates, evaluates and reads back; this is not a GPU-resident streaming pipeline.'),
     ('streaming.py','apply_material_streamed','material streaming','reaction+=result.reaction.astype(np.float64)','Reactions and total energy aggregate on CPU in FP64, including FP32 runs; default chunks are only 32 queries.'),
 ]
@@ -51,6 +51,7 @@ REPAIRED = [
     ('affine.py','AffineMaterialBatch.apply_device','self.energy_reduction.run','Affine action shares the same device dissipation reduction.'),
     ('fields.py','differential',"if getattr(field.geometry,'device_resident',False)",'Typed device differential dispatch: shared union of analytic kernel jets, retained bounded workspace, device gradient/Hessian/Laplacian/divergence/curl assembly.'),
     ('material.py','local_response','return local_response_into','Typed device local response: selected-type PSD/value guards and scaled solve into caller-owned outputs/status; strided material-integral views accepted without extraction.'),
+    ('material_plan.py','pullback_gradient','return pullback_into','Typed affine batch: caller-owned force/status, supplied resident physical reconstruction transpose, selected-type guards and final force assembly. No added per-interaction storage.'),
 ]
 
 

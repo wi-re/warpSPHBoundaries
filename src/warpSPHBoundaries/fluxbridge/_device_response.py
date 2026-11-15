@@ -2,7 +2,7 @@
 from functools import lru_cache
 from types import SimpleNamespace
 import warp as wp
-from .device_buffers import require_array
+from .device_buffers import require_array,array_span
 from ._device_fields import kernels as field_kernels
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
@@ -92,13 +92,6 @@ def kernels(precision):
     return SimpleNamespace(timestep=timestep,guard=guard,solve=solve,gate=gate)
 
 
-def _span(array):
-    size=wp.types.type_size_in_bytes(array.dtype)
-    if not array.size:return (0,0)
-    return (array.ptr+sum(min(0,(n-1)*s) for n,s in zip(array.shape,array.strides)),
-            array.ptr+size+sum(max(0,(n-1)*s) for n,s in zip(array.shape,array.strides)))
-
-
 def local_response_into(D,u,b,dt,out,status,precision,device):
     if precision not in ('float32','float64'):raise ValueError('ordinary float32/float64 required')
     real=getattr(wp,precision);device=wp.get_device(device)
@@ -113,7 +106,7 @@ def local_response_into(D,u,b,dt,out,status,precision,device):
     require_array(status,(1,),int,device,'response status')
     # Strided resistance views of packed device integrals are allowed; no
     # extraction/copy is needed. Outputs must not overwrite any input/status.
-    inputs=tuple(_span(x) for x in (D,u,b,dt,status));ys,bs=_span(y),_span(B)
+    inputs=tuple(array_span(x) for x in (D,u,b,dt,status));ys,bs=array_span(y),array_span(B)
     def overlap(a,b):return a[0]<b[1] and b[0]<a[1]
     if (overlap(ys,bs) or any(overlap(o,i) for o in (ys,bs) for i in inputs) or
             any(overlap(inputs[-1],i) for i in inputs[:-1])):

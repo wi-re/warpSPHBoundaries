@@ -25,6 +25,8 @@ from warpSPHBoundaries.fluxbridge._integer_ops import _scan_blocks, _add_prefix,
 from warpSPHBoundaries.fluxbridge._device_fields import kernels as material_preparation_kernels
 from warpSPHBoundaries.fluxbridge._device_actions import kernels as action_kernels
 from warpSPHBoundaries.fluxbridge._device_response import kernels as response_kernels
+from warpSPHBoundaries.fluxbridge._device_pullback import kernels as pullback_kernels
+from warpSPHBoundaries.validation.affine_loads import reconstruction
 from warpSPHBoundaries.fluxbridge._device_differential import kernels as differential_kernels
 
 
@@ -41,6 +43,8 @@ def main(args):
     kernels.extend(material_functions('float32'))
     kernels.extend(vars(action_kernels('float32')).values())
     kernels.extend(vars(response_kernels('float32')).values())
+    kernels.extend(vars(pullback_kernels('float32')).values())
+    kernels.extend(vars(reconstruction('float32')).values())
     for components,vector in ((1,False),(2,True),(4,False)):
         for jets in (3,6):kernels.extend(vars(differential_kernels('float32',components,jets,vector)).values())
     kernels.extend(k for k in vars(material_preparation_kernels('float32')).values() if isinstance(k,wp._src.context.Kernel))
@@ -93,6 +97,7 @@ def main(args):
     if core_source:report['scope']+='; selected-type Core producer parameter preparation and retained scan/sorts INCLUDED; older host-input Core builder remains excluded'
     report['scope']+='; selected-type physical basis/control transforms, polynomial products/packing and PSD guards INCLUDED'
     report['scope']+='; bounded union gradient/Hessian field integration/translation/contraction/assembly (scalar, vector, tensor), and guarded local response INCLUDING explicit same-type FMA INCLUDED'
+    report['scope']+='; physical reconstruction transpose/final force assembly and validation fixture G/G^T kernels INCLUDED'
     (args.output/'audit.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
     if any(row['fp64_instructions'] for row in rows):raise RuntimeError('FP64 instruction in FP32 primal path')

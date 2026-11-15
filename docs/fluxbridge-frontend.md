@@ -220,9 +220,42 @@ reduction hierarchy needs 4113 scalars at 1,048,576 queries (16,452 bytes FP32,
 32,904 bytes FP64, including the scalar result). Existing return tuples are
 unchanged. Material actions recompute this scalar on every call, including
 empty/invalid actions; warmed actions and graph replay allocate nothing.
-Reconstruction-transpose/body-load assembly and resident streaming still require
+Body-load assembly and resident streaming still require
 F4 repair. Typed differential and local response are described below. Host wrappers remain
 unaccepted; their total dissipation now uses the device-reduced scalar.
+
+For a typed affine material batch, finish the physical velocity-reconstruction
+loads with the existing `pullback_gradient` frontend:
+
+```python
+batch.apply_device(velocity, masses, velocity_gradient)
+pullback_gradient(batch, transpose_action, out=particle_force, status=status)
+```
+
+The caller supplies the same linear reconstruction `G` used to produce
+`velocity_gradient = G(velocity)`. Its resident callable
+`transpose_action(gradient_load, out, status)` must overwrite all of `out` with
+`G^T gradient_load`, preserve upstream nonzero status, and launch only same-type
+device work without allocation/readback/synchronization. The helper adds the
+base force in place: `particle_force = batch.force + G^T batch.gradient_load`.
+The gradient load already includes mass. Do not multiply by mass again or choose
+a different reconstruction for the transpose. This is physical load assembly,
+not AD, and FluxBridge does not install a velocity reconstruction or solver.
+
+`out` is a caller-owned contiguous selected-real `(queries, 2)` Warp array;
+`status` is a separate int32 `(1,)` device array. Neither may overlap retained
+batch arrays or each other. Metadata rejects before mutation and the material
+action must have run first. The helper preserves upstream action status, records
+5 for nonfinite physical inputs and 6 for nonfinite/nonrepresentable assembled
+forces, and gates all output forces to NaN on failure. Inspect this caller-owned
+status explicitly; `batch.check()` still checks the material action alone.
+Each call refreshes status, so valid subsequent inputs recover. Empty batches
+copy status without invoking the callback. Four launches for the measured
+single-kernel transpose (three guards/assembly plus the callback) and one device
+status copy need no extra global scratch. The output itself temporarily holds
+the transferred load. The old host-result overload remains an unaccepted host
+branch; typed batches do not enter it. Only current fixed, nonperiodic 2D typed
+triangle lifetimes are qualified by these tests.
 
 ### Device producer through the existing Core factory
 

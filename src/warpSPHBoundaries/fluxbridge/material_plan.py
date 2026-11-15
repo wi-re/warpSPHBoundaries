@@ -159,12 +159,21 @@ class DragResult:
 
 
 
-def pullback_gradient(result,transpose_action):
+def pullback_gradient(result,transpose_action,*,out=None,status=None):
     """Chain rule f=base_force+G^T gradient_load for a supplied linear G.
 
     The supplied G must be the one used to obtain velocity_gradient. Particle
     masses are already included in the generalized loads; do not weight twice.
+    For a device AffineMaterialBatch, supply caller-owned out/status and a
+    resident transpose_action(gradient_load, out, status) which overwrites out.
+    The return value is the same device output array. No reconstruction is chosen
+    here and no AD program is constructed.
     """
+    if getattr(getattr(result,'material',None),'geometry',None) is not None and result.material.geometry.device_resident:
+        from ._device_pullback import pullback_into
+        return pullback_into(result,transpose_action,out,status)
+    if out is not None or status is not None:
+        raise ValueError('out/status require a typed device affine material batch')
     if result.gradient_load is None:
         raise ValueError('an affine result with a gradient load is required')
     transferred=np.asarray(transpose_action(result.gradient_load))

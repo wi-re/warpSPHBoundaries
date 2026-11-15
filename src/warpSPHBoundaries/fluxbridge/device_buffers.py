@@ -16,6 +16,14 @@ def require_array(value, shape, dtype, device, name, *, contiguous=True):
         raise ValueError(f"{name} must be a {layout}Warp {dtype} array of shape {shape} on {device}")
 
 
+def array_span(array):
+    """Conservative address span from metadata, including noncontiguous views."""
+    size=wp.types.type_size_in_bytes(array.dtype)
+    if not array.size:return (0,0)
+    return (array.ptr+sum(min(0,(n-1)*s) for n,s in zip(array.shape,array.strides)),
+            array.ptr+size+sum(max(0,(n-1)*s) for n,s in zip(array.shape,array.strides)))
+
+
 def dense_capacity(query_count, element_count, capacity):
     try:
         capacity = operator.index(capacity)

@@ -48,3 +48,12 @@ material-integral views. Both types and CPU/CUDA are exercised. The benchmark
 actions with a shared CSR against the bounded union action, and reports local
 response queries/s separately from the complete material-integral chain's
 interactions/s. Its polar angular oracle is outside runtime execution.
+
+`test_device_pullback.py` checks the supplied physical reconstruction transpose
+and final force assembly on CPU/CUDA in both types. Independent refined area
+integration checks every physical output; force/work/torque identities cover
+the complete G/material/G^T chain. Tests block host numerics/readback/allocation,
+exercise changed velocities/invalid-input recovery with graph replay, aliases,
+empty outputs and nonrepresentable force sums. The benchmark
+`fluxbridge_reconstruction_foundation.py` separates material action, final force
+assembly, particle search-index rebuild, search, complete action and storage.
