@@ -8,39 +8,18 @@ invoked. Explicit device cell width/radius bounds replace host grid readbacks.
 from functools import lru_cache
 from types import SimpleNamespace
 import operator
+from numbers import Integral
 import warp as wp
 from .wp_func import functions
 from .device_buffers import require_array
 from ._integer_ops import Scan64, MergePairs
+from ._device_lifetime import advance
 
 
 @wp.func
-def _hash(x: int,y: int,length: int):
+def _hash(x: int,y: int,z: int,length: int):
     # Identical uint32 wrap and primes to compactHash/wp_hashCells.py.
-    return int((wp.uint32(x)*wp.uint32(73856093)+wp.uint32(y)*wp.uint32(19349663))%wp.uint32(length))
-
-
-@wp.func
-def _sift(values: wp.array(dtype=int),first: int,size: int,initial: int):
-    root=initial
-    while root<size//2:
-        child=2*root+1
-        if child+1<size and values[first+child]<values[first+child+1]:child=child+1
-        if values[first+root]>=values[first+child]:break
-        temp=values[first+root];values[first+root]=values[first+child];values[first+child]=temp
-        root=child
-
-
-@wp.kernel(enable_backward=False)
-def _sort_rows(offsets: wp.array(dtype=int),owners: wp.array(dtype=int),status: wp.array(dtype=int)):
-    q=wp.tid()
-    if status[0]==0:
-        first=offsets[q];size=offsets[q+1]-first;parent=size//2
-        while parent>0:parent=parent-1;_sift(owners,first,size,parent)
-        end=size-1
-        while end>0:
-            temp=owners[first];owners[first]=owners[first+end];owners[first+end]=temp
-            _sift(owners,first,end,0);end=end-1
+    return int((wp.uint32(x)*wp.uint32(73856093)+wp.uint32(y)*wp.uint32(19349663)+wp.uint32(z)*wp.uint32(83492791))%wp.uint32(length))
 
 
 @wp.kernel(enable_backward=False)
@@ -49,46 +28,146 @@ def _join_status(source: wp.array(dtype=int),status: wp.array(dtype=int)):
 
 
 @lru_cache(None)
-def kernels(precision,index_type):
+def kernels(precision,index_type,dimension=2,images=False):
     api=functions(precision);real,vec,power=api.real,api.vec,api.power
     margin=64*(2**-23 if precision=='float32' else 2**-52)
     tiny=1e-2 if precision=='float32' else 1e-4
     max_cells=2**24 if precision=='float32' else 2**31-1
 
+    @wp.func
+    def greater(a: int,sa: vec,b: int,sb: vec):
+        result=a>b
+        if a==b:
+            result=sa[0]>sb[0]
+            if sa[0]==sb[0]:
+                result=sa[1]>sb[1]
+                if sa[1]==sb[1]:result=sa[2]>sb[2]
+        return result
+
+    @wp.func
+    def sift(values: wp.array(dtype=int),shifts: wp.array(dtype=vec),first: int,size: int,initial: int):
+        root=initial
+        while root<size//2:
+            child=2*root+1
+            if child+1<size and greater(values[first+child+1],shifts[first+child+1],values[first+child],shifts[first+child]):child=child+1
+            if not greater(values[first+child],shifts[first+child],values[first+root],shifts[first+root]):break
+            value=values[first+root];shift=shifts[first+root]
+            values[first+root]=values[first+child];shifts[first+root]=shifts[first+child]
+            values[first+child]=value;shifts[first+child]=shift;root=child
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def sort_rows(offsets: wp.array(dtype=int),values: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
+        q=wp.tid()
+        if status[0]==0:
+            first=offsets[q];size=offsets[q+1]-first;parent=size//2
+            while parent>0:parent=parent-1;sift(values,shifts,first,size,parent)
+            end=size-1
+            while end>0:
+                value=values[first];shift=shifts[first]
+                values[first]=values[first+end];shifts[first]=shifts[first+end]
+                values[first+end]=value;shifts[first+end]=shift
+                sift(values,shifts,first,end,0);end=end-1
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def image_ranges(lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),
+                     periodic: wp.array(dtype=bool),bound: wp.array(dtype=real),capacity: wp.int64,
+                     starts: wp.array(dtype=wp.vec3i),sizes: wp.array(dtype=wp.vec3i),counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
+        e=wp.tid();first=wp.vec3i(0);size=wp.vec3i(1);valid=status[0]==0;count=wp.int64(1)
+        for j in range(dimension):
+            if periodic[j] and valid:
+                length=qmax[j]-qmin[j]
+                lo=(qmin[j]-upper[e][j]-bound[0])/length
+                hi=(qmax[j]-lower[e][j]+bound[0])/length
+                pad=real(margin)*wp.max(real(1.0),wp.max(wp.abs(lo),wp.abs(hi)))
+                a=wp.ceil(lo-pad);b=wp.floor(hi+pad)
+                valid=wp.isfinite(a) and wp.isfinite(b) and wp.abs(a)<=real(max_cells) and wp.abs(b)<=real(max_cells)
+                if valid:
+                    extent=wp.max(wp.int64(0),wp.int64(int(b))-wp.int64(int(a))+wp.int64(1))
+                    if extent>capacity:wp.atomic_max(status,0,8);valid=False
+                    else:first[j]=int(a);size[j]=int(extent)
+            if valid:
+                if wp.int64(size[j])>capacity or (size[j]>0 and count>capacity//wp.int64(size[j])):
+                    wp.atomic_max(status,0,8);valid=False
+                else:count=count*wp.int64(size[j])
+        counts[e]=wp.int64(0);starts[e]=first;sizes[e]=size
+        if valid:counts[e]=count
+        elif status[0]==0:wp.atomic_max(status,0,4)
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def image_fill(starts: wp.array(dtype=wp.vec3i),sizes: wp.array(dtype=wp.vec3i),offsets: wp.array(dtype=wp.int64),
+                   live: wp.array(dtype=wp.int64),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),
+                   owners: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
+        row=wp.tid();owners[row]=0;shifts[row]=vec(real(0.0))
+        if status[0]==0 and wp.int64(row)<live[0]:
+            lo=int(0);hi=starts.shape[0]
+            while lo<hi:
+                mid=lo+(hi-lo)//2
+                if offsets[mid+1]<=wp.int64(row):lo=mid+1
+                else:hi=mid
+            local=int(wp.int64(row)-offsets[lo]);size=sizes[lo]
+            index=starts[lo]+wp.vec3i(local%size[0],(local//size[0])%size[1],local//(size[0]*size[1]))
+            shift=vec(real(0.0))
+            for j in range(dimension):shift[j]=real(index[j])*(qmax[j]-qmin[j])
+            owners[row]=lo;shifts[row]=shift
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def domain_guard(qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),status: wp.array(dtype=int)):
+        for j in range(dimension):
+            if periodic[j] and not wp.static(images):wp.atomic_max(status,0,4)
+            if wp.static(images):
+                length=qmax[j]-qmin[j]
+                if not wp.isfinite(qmin[j]) or not wp.isfinite(qmax[j]) or not wp.isfinite(length) or length<=real(0.0):wp.atomic_max(status,0,4)
+
     @wp.kernel(module='unique',enable_backward=False)
     def parameters(qmin: wp.array(dtype=real),cells: wp.array(dtype=int),width: wp.array(dtype=real),
                    bound: wp.array(dtype=real),status: wp.array(dtype=int)):
         valid=wp.isfinite(width[0]) and width[0]>real(0.0) and wp.isfinite(bound[0]) and bound[0]>real(0.0)
-        for j in range(2):valid=valid and wp.isfinite(qmin[j]) and cells[j]>0 and cells[j]<=max_cells
+        total=wp.int64(1)
+        for j in range(dimension):
+            valid=valid and wp.isfinite(qmin[j]) and cells[j]>0 and cells[j]<=max_cells
+            if valid:
+                valid=total<=wp.int64(9223372036854775807)//wp.int64(cells[j])
+                if valid:total=total*wp.int64(cells[j])
         if not valid:wp.atomic_max(status,0,4)
 
     @wp.kernel(module='unique',enable_backward=False)
     def ranges(lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),qmin: wp.array(dtype=real),
                cells: wp.array(dtype=int),width: wp.array(dtype=real),bound: wp.array(dtype=real),
-               capacity: wp.int64,starts: wp.array(dtype=wp.vec2i),sizes: wp.array(dtype=wp.vec2i),
+               capacity: wp.int64,image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),image_live: wp.array(dtype=wp.int64),starts: wp.array(dtype=wp.vec3i),sizes: wp.array(dtype=wp.vec3i),
                counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
-        e=wp.tid();valid=wp.isfinite(width[0]) and width[0]>real(0.0) and wp.isfinite(bound[0]) and bound[0]>real(0.0)
-        first=wp.vec2i(0);size=wp.vec2i(0)
-        for j in range(2):
+        row=wp.tid();e=row;shift=vec(real(0.0))
+        active=bool(True)
+        if wp.static(images):
+            active=wp.int64(row)<image_live[0] and status[0]==0
+            if active:e=image_elements[row];shift=image_shifts[row]
+        valid=wp.isfinite(width[0]) and width[0]>real(0.0) and wp.isfinite(bound[0]) and bound[0]>real(0.0)
+        first=wp.vec3i(0);size=wp.vec3i(1)
+        for j in range(dimension):
             valid=valid and cells[j]>0 and wp.isfinite(qmin[j])
-            lo=(lower[e][j]-bound[0]-qmin[j])/width[0]
-            hi=(upper[e][j]+bound[0]-qmin[j])/width[0]
+            lo=real(0.0);hi=real(0.0)
+            if active:
+                lo=(lower[e][j]+shift[j]-bound[0]-qmin[j])/width[0]
+                hi=(upper[e][j]+shift[j]+bound[0]-qmin[j])/width[0]
             valid=valid and wp.isfinite(lo) and wp.isfinite(hi)
             if valid:
                 padding=real(margin)*wp.max(real(1.0),wp.max(wp.abs(lo),wp.abs(hi)))
                 first[j]=int(wp.clamp(wp.floor(lo-padding),real(0.0),real(cells[j]-1)))
                 last=int(wp.clamp(wp.floor(hi+padding),real(0.0),real(cells[j]-1)))
                 size[j]=last-first[j]+1
-        count=wp.int64(size[0])*wp.int64(size[1]);counts[e]=wp.int64(0)
-        starts[e]=first;sizes[e]=size
+        count=wp.int64(1);counts[row]=wp.int64(0)
+        for j in range(dimension):
+            if size[j]>0 and count<=capacity//wp.int64(size[j]):count=count*wp.int64(size[j])
+            else:count=capacity+wp.int64(1)
+        starts[row]=first;sizes[row]=size
+        if not active:count=wp.int64(0)
         if not valid:wp.atomic_max(status,0,4)
         elif count>capacity:wp.atomic_max(status,0,3)
-        else:counts[e]=count
+        else:counts[row]=count
 
     @wp.kernel(module='unique',enable_backward=False)
-    def tasks(starts: wp.array(dtype=wp.vec2i),sizes: wp.array(dtype=wp.vec2i),offsets: wp.array(dtype=wp.int64),
-              live: wp.array(dtype=wp.int64),status: wp.array(dtype=int),owners: wp.array(dtype=int),cells: wp.array(dtype=wp.vec2i)):
-        i=wp.tid();owners[i]=-1;cells[i]=wp.vec2i(0)
+    def tasks(starts: wp.array(dtype=wp.vec3i),sizes: wp.array(dtype=wp.vec3i),offsets: wp.array(dtype=wp.int64),
+              live: wp.array(dtype=wp.int64),status: wp.array(dtype=int),owners: wp.array(dtype=int),cells: wp.array(dtype=wp.vec3i)):
+        i=wp.tid();owners[i]=-1;cells[i]=wp.vec3i(0)
         if status[0]==0 and wp.int64(i)<live[0]:
             lo=int(0);hi=starts.shape[0]
             while lo<hi:
@@ -96,19 +175,25 @@ def kernels(precision,index_type):
                 if offsets[mid+1]<=wp.int64(i):lo=mid+1
                 else:hi=mid
             local=int(wp.int64(i)-offsets[lo]);size=sizes[lo]
-            owners[i]=lo;cells[i]=starts[lo]+wp.vec2i(local%size[0],local//size[0])
+            owners[i]=lo;cells[i]=starts[lo]+wp.vec3i(local%size[0],(local//size[0])%size[1],local//(size[0]*size[1]))
 
     @wp.kernel(module='unique',enable_backward=False)
     def snapshot(source: wp.array(dtype=vec),radius: wp.array(dtype=real),scales: wp.array(dtype=int),
-                 q: wp.array(dtype=vec),h: wp.array(dtype=real),status: wp.array(dtype=int)):
+                 q: wp.array(dtype=vec),h: wp.array(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),status: wp.array(dtype=int)):
         i=wp.tid();x=source[i];r=radius[i]
         valid=wp.isfinite(r) and r>real(0.0)
         for j in range(3):valid=valid and wp.isfinite(x[j])
-        valid=valid and x[2]==real(0.0)
+        if wp.static(dimension==2):valid=valid and x[2]==real(0.0)
         if valid:
             for k in range(scales.shape[0]):
                 f=power(r,scales[k]);g=power(r,wp.abs(scales[k]))
                 valid=valid and wp.isfinite(f) and f>real(0.0) and wp.isfinite(g) and g>real(0.0)
+        if wp.static(images):
+            for j in range(dimension):
+                if periodic[j]:
+                    length=qmax[j]-qmin[j];ratio=(x[j]-qmin[j])/length
+                    valid=valid and wp.isfinite(ratio) and wp.abs(ratio)<=real(max_cells)
+                    if wp.isfinite(ratio):x[j]=qmin[j]+(x[j]-qmin[j]-wp.floor(ratio)*length)
         q[i]=x;h[i]=r
         if not valid:h[i]=real(-1.0);wp.atomic_max(status,0,4)
 
@@ -120,19 +205,20 @@ def kernels(precision,index_type):
         slot=wp.tid();i=wp.int64(order[slot]);valid=status[0]==0 and i>=wp.int64(0) and i<wp.int64(q.shape[0])
         if valid:
             wp.atomic_add(seen,int(i),1)
-            for j in range(2):valid=valid and sorted_q[slot,j]==q[int(i)][j]
+            for j in range(dimension):valid=valid and sorted_q[slot,j]==q[int(i)][j]
             valid=valid and sorted_h[slot]==h[int(i)] and h[int(i)]<=bound[0]
             # Validate cell membership too: copying sorted positions without
             # rebuilding the caller's index must not silently drop pairs.
-            cell=wp.vec2i(0)
-            for j in range(2):
+            cell=wp.vec3i(0)
+            for j in range(dimension):
                 t=(sorted_q[slot,j]-qmin[j])/width[0]
                 valid=valid and wp.isfinite(t)
                 if wp.isfinite(t):cell[j]=int(wp.clamp(wp.floor(t),real(0.0),real(cells[j]-1)))
             found=int(0)
             if valid:
                 linear=wp.int64(cell[0])+wp.int64(cells[0])*wp.int64(cell[1])
-                bucket=_hash(cell[0],cell[1],hash_table.shape[0]);begin=hash_table[bucket,0];length=hash_table[bucket,1]
+                if wp.static(dimension==3):linear=linear+wp.int64(cells[0])*wp.int64(cells[1])*wp.int64(cell[2])
+                bucket=_hash(cell[0],cell[1],cell[2],hash_table.shape[0]);begin=hash_table[bucket,0];length=hash_table[bucket,1]
                 valid=begin>=0 and length>0 and begin<=cell_table.shape[0] and length<=cell_table.shape[0]-begin
                 if valid:
                     for c in range(begin,begin+length):
@@ -148,32 +234,38 @@ def kernels(precision,index_type):
 
     @wp.kernel(module='unique',enable_backward=False)
     def verify_parameters(source_min: wp.array(dtype=real),source_cells: wp.array(dtype=int),source_width: wp.array(dtype=real),source_bound: wp.array(dtype=real),
-                          qmin: wp.array(dtype=real),cells: wp.array(dtype=int),width: wp.array(dtype=real),bound: wp.array(dtype=real),status: wp.array(dtype=int)):
+                          source_max: wp.array(dtype=real),source_periodic: wp.array(dtype=bool),
+                          qmin: wp.array(dtype=real),cells: wp.array(dtype=int),width: wp.array(dtype=real),bound: wp.array(dtype=real),
+                          qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),status: wp.array(dtype=int)):
         valid=source_width[0]==width[0] and source_bound[0]==bound[0]
-        for j in range(2):valid=valid and source_min[j]==qmin[j] and source_cells[j]==cells[j]
+        for j in range(dimension):
+            valid=valid and source_min[j]==qmin[j] and source_cells[j]==cells[j] and source_periodic[j]==periodic[j]
+            if wp.static(images):valid=valid and source_max[j]==qmax[j]
         if not valid:wp.atomic_max(status,0,5)
 
     @wp.func
     def candidate(qi: int,e: int,lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),
-                  spans: wp.array(dtype=real),q: wp.array(dtype=vec),h: wp.array(dtype=real),status: wp.array(dtype=int)):
+                  spans: wp.array(dtype=real),q: wp.array(dtype=vec),h: wp.array(dtype=real),shift: vec,status: wp.array(dtype=int)):
         distance=real(0.0)
-        for j in range(2):
-            delta=wp.max(real(0.0),wp.max(lower[e][j]-q[qi][j],q[qi][j]-upper[e][j]))/h[qi]
+        for j in range(dimension):
+            delta=wp.max(real(0.0),wp.max(lower[e][j]+shift[j]-q[qi][j],q[qi][j]-upper[e][j]-shift[j]))/h[qi]
             distance=distance+delta*delta
         inside=distance<=real(1.0)+real(margin)
         if inside and spans[e]/h[qi]<real(tiny):wp.atomic_max(status,0,4)
         return inside
 
     @wp.kernel(module='unique',enable_backward=False)
-    def count_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec2i),live: wp.array(dtype=wp.int64),
+    def count_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec3i),live: wp.array(dtype=wp.int64),
                sorted_positions: wp.array2d(dtype=real),order: wp.array(dtype=index_type),hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
-               cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),
+               cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),
                q: wp.array(dtype=vec),h: wp.array(dtype=real),lanes: int,counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
         task,lane=wp.tid()
         if status[0]==0 and wp.int64(task)<live[0]:
-            e=work_elements[task];cell=work_cells[task]
+            e=work_elements[task];cell=work_cells[task];shift=vec(real(0.0))
+            if wp.static(images):shift=image_shifts[e];e=image_elements[e]
             linear=wp.int64(cell[0])+wp.int64(cells[0])*wp.int64(cell[1])
-            bucket=_hash(cell[0],cell[1],hash_table.shape[0])
+            if wp.static(dimension==3):linear=linear+wp.int64(cells[0])*wp.int64(cells[1])*wp.int64(cell[2])
+            bucket=_hash(cell[0],cell[1],cell[2],hash_table.shape[0])
             begin=hash_table[bucket,0];length=hash_table[bucket,1]
             if length<0 or begin< -1 or begin>cell_table.shape[0] or length>cell_table.shape[0]-wp.max(begin,0) or (length>0 and begin<0):wp.atomic_max(status,0,5)
             else:
@@ -185,19 +277,21 @@ def kernels(precision,index_type):
                             slot=first+wp.int64(lane)
                             while slot<end:
                                 qi=int(order[int(slot)])
-                                if candidate(qi,e,lower,upper,spans,q,h,status):wp.atomic_add(counts,qi,wp.int64(1))
+                                if candidate(qi,e,lower,upper,spans,q,h,shift,status):wp.atomic_add(counts,qi,wp.int64(1))
                                 slot=slot+wp.int64(lanes)
 
     @wp.kernel(module='unique',enable_backward=False)
-    def fill_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec2i),live: wp.array(dtype=wp.int64),
+    def fill_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec3i),live: wp.array(dtype=wp.int64),
                sorted_positions: wp.array2d(dtype=real),order: wp.array(dtype=index_type),hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
-               cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),
-               q: wp.array(dtype=vec),h: wp.array(dtype=real),lanes: int,offsets: wp.array(dtype=int),cursors: wp.array(dtype=int),pq: wp.array(dtype=int),pe: wp.array(dtype=int),status: wp.array(dtype=int)):
+               cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),
+               q: wp.array(dtype=vec),h: wp.array(dtype=real),lanes: int,offsets: wp.array(dtype=int),cursors: wp.array(dtype=int),pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
         task,lane=wp.tid()
         if status[0]==0 and wp.int64(task)<live[0]:
-            e=work_elements[task];cell=work_cells[task]
+            e=work_elements[task];cell=work_cells[task];shift=vec(real(0.0))
+            if wp.static(images):shift=image_shifts[e];e=image_elements[e]
             linear=wp.int64(cell[0])+wp.int64(cells[0])*wp.int64(cell[1])
-            bucket=_hash(cell[0],cell[1],hash_table.shape[0])
+            if wp.static(dimension==3):linear=linear+wp.int64(cells[0])*wp.int64(cells[1])*wp.int64(cell[2])
+            bucket=_hash(cell[0],cell[1],cell[2],hash_table.shape[0])
             begin=hash_table[bucket,0];length=hash_table[bucket,1]
             if length<0 or begin< -1 or begin>cell_table.shape[0] or length>cell_table.shape[0]-wp.max(begin,0) or (length>0 and begin<0):wp.atomic_max(status,0,5)
             else:
@@ -209,7 +303,7 @@ def kernels(precision,index_type):
                             slot=first+wp.int64(lane)
                             while slot<end:
                                 qi=int(order[int(slot)])
-                                if candidate(qi,e,lower,upper,spans,q,h,status):row=offsets[qi]+wp.atomic_add(cursors,qi,1);pq[row]=qi;pe[row]=e
+                                if candidate(qi,e,lower,upper,spans,q,h,shift,status):row=offsets[qi]+wp.atomic_add(cursors,qi,1);pq[row]=qi;pe[row]=e;shifts[row]=shift
                                 slot=slot+wp.int64(lanes)
 
     return SimpleNamespace(**locals())
@@ -219,6 +313,14 @@ def kernels(precision,index_type):
 def _capacity(offsets: wp.array(dtype=wp.int64),capacity: wp.int64,status: wp.array(dtype=int),live: wp.array(dtype=wp.int64)):
     total=offsets[offsets.shape[0]-1]
     if total>capacity:wp.atomic_max(status,0,3)
+    live[0]=total
+    if status[0]!=0:live[0]=wp.int64(0)
+
+
+@wp.kernel(enable_backward=False)
+def _image_capacity(offsets: wp.array(dtype=wp.int64),capacity: wp.int64,status: wp.array(dtype=int),live: wp.array(dtype=wp.int64)):
+    total=offsets[offsets.shape[0]-1]
+    if total>capacity:wp.atomic_max(status,0,8)
     live[0]=total
     if status[0]!=0:live[0]=wp.int64(0)
 
@@ -250,6 +352,7 @@ def _reverse_offsets(keys: wp.array(dtype=wp.int64),status: wp.array(dtype=int),
 
 
 def _size(value,name):
+    if not isinstance(value,Integral):raise ValueError(f'{name} must be static integer metadata')
     value=operator.index(value)
     if not 0<=value<=2**31-1:raise ValueError(f'{name} must fit nonnegative int32')
     return value
@@ -258,16 +361,20 @@ def _size(value,name):
 def _view(value):
     if isinstance(value,wp.array):return value
     if type(value).__module__.startswith('torch'):
-        return wp.from_torch(value)  # Borrow exact dtype/device; no tensor .to(), .cpu() or copies.
+        return wp.from_torch(value,requires_grad=False)  # Borrow exact dtype/device; no tensor .to(), .cpu() or copies.
     raise ValueError('compact-hash arrays must be Warp arrays or zero-copy Torch tensors')
 
 
+def _layout(array):
+    return (array.ptr,array.shape,array.strides,array.dtype,array.device)
+
+
 class PreparedSearch:
-    def __init__(self,geometry,*,particle_grid,cell_width,support_bound,cell_capacity,device='cpu',precision=None):
+    def __init__(self,geometry,*,particle_grid,cell_width,support_bound,cell_capacity,device='cpu',precision=None,periodic=None,domain_max=None,image_capacity=None):
         self.geometry=geometry;self.revision=geometry.revision;self.device=wp.get_device(device);self.precision=geometry.precision
         if self.device!=geometry.device or precision not in (None,self.precision):raise ValueError('search dtype/device must match geometry')
-        if particle_grid.D!=2:raise ValueError('triangle particle-grid traversal requires dimension 2')
-        self.resident=True;self.dimension=2;self.count=geometry.element_count;self.api=functions(self.precision)
+        if particle_grid.D!=geometry.dimension:raise ValueError('particle-grid dimension must match geometry')
+        self.resident=True;self.dimension=geometry.dimension;self.count=geometry.element_count;self.api=functions(self.precision)
         self.lanes=32 if self.device.is_cuda else 1
         self.particle_grid=particle_grid
         self.producer_status=getattr(particle_grid,'status',None)
@@ -277,11 +384,17 @@ class PreparedSearch:
         self.sort_index=_view(particle_grid.sortIndex);self.hash_table=_view(particle_grid.hashTable);self.cell_table=_view(particle_grid.sortedCellTable)
         self.source_min=_view(particle_grid.qMin);self.source_cells=_view(particle_grid.numCells)
         self.source_width=_view(cell_width);self.source_bound=_view(support_bound)
+        # Hold the original objects alive, and enforce their borrowed address/
+        # layout contract before preparing work or recording a graph. Equal
+        # values in newly allocated storage do not update existing graph bindings.
+        self._bindings={name:_layout(_view(getattr(particle_grid,name))) for name in (
+            'sortedPositions','sortedSupports','sortIndex','hashTable','sortedCellTable','qMin','numCells')}
+        self._producer_binding=None if self.producer_status is None else _layout(self.producer_status)
         self.particle_count=self.sorted_positions.shape[0]
         n=self.particle_count
         for name,array,shape,dtype in (
-            ('sortedPositions',self.sorted_positions,(n,2),self.api.real),('sortedSupports',self.sorted_supports,(n,),self.api.real),
-            ('qMin',self.source_min,(2,),self.api.real),('numCells',self.source_cells,(2,),wp.int32),
+            ('sortedPositions',self.sorted_positions,(n,self.dimension),self.api.real),('sortedSupports',self.sorted_supports,(n,),self.api.real),
+            ('qMin',self.source_min,(self.dimension,),self.api.real),('numCells',self.source_cells,(self.dimension,),wp.int32),
             ('cell_width',self.source_width,(1,),self.api.real),('support_bound',self.source_bound,(1,),self.api.real)):
             require_array(array,shape,dtype,self.device,name)
         if self.sort_index.dtype not in (wp.int32,wp.int64):raise ValueError('sortIndex must be int32/int64')
@@ -290,32 +403,95 @@ class PreparedSearch:
             if array.ndim!=2 or array.shape[1]!=columns:raise ValueError(name+' has an incompatible compact-hash layout')
             require_array(array,array.shape,dtype,self.device,name)
         if not self.hash_table.shape[0]:raise ValueError('compact hash needs at least one bucket')
+        self.periodic_images=periodic is not None
+        self.source_periodic=_view(periodic) if periodic is not None else getattr(particle_grid,'periodicT',None)
+        if self.source_periodic is not None:require_array(self.source_periodic,(self.dimension,),wp.bool,self.device,'periodic flags')
+        self.source_max=_view(domain_max) if domain_max is not None else getattr(particle_grid,'qMax',None)
+        if self.periodic_images and self.source_max is None:raise ValueError('periodic search requires typed domain_max')
+        if self.source_max is not None:require_array(self.source_max,(self.dimension,),self.api.real,self.device,'domain_max')
+        self.image_capacity=_size(self.count if image_capacity is None else image_capacity,'image_capacity') if self.periodic_images else 0
         self.cell_capacity=_size(cell_capacity,'cell_capacity')
-        if self.cell_capacity*12+(self.count+1)*64>2**30:raise ValueError('cell task storage exceeds 1 GiB budget')
-        self.kernels=kernels(self.precision,self.sort_index.dtype);kw=dict(device=self.device)
-        self.qmin=wp.clone(self.source_min);self.cells=wp.clone(self.source_cells)
-        self.width=wp.clone(self.source_width);self.support_bound=wp.clone(self.source_bound)
-        self.status=wp.clone(geometry.status)
+        if self.cell_capacity*16+(self.count+1)*64+self.image_capacity*128>2**30:raise ValueError('cell/image task storage exceeds 1 GiB budget')
+        self.kernels=kernels(self.precision,self.sort_index.dtype,self.dimension,self.periodic_images);kw=dict(device=self.device)
+        self.qmin=wp.clone(self.source_min,requires_grad=False);self.cells=wp.clone(self.source_cells,requires_grad=False)
+        self.width=wp.clone(self.source_width,requires_grad=False);self.support_bound=wp.clone(self.source_bound,requires_grad=False)
+        self.periodic=wp.zeros(self.dimension,dtype=bool,**kw) if self.source_periodic is None else wp.clone(self.source_periodic,requires_grad=False)
+        self.qmax=wp.empty(self.dimension,dtype=self.api.real,**kw) if self.source_max is None else wp.clone(self.source_max,requires_grad=False)
+        for name in ('qMax','periodicT'):
+            if getattr(particle_grid,name,None) is not None:self._bindings[name]=_layout(_view(getattr(particle_grid,name)))
+        self.status=wp.clone(geometry.status,requires_grad=False)
+        self.range_count=self.image_capacity if self.periodic_images else self.count
         wp.launch(self.kernels.parameters,1,inputs=[self.qmin,self.cells,self.width,self.support_bound,self.status],**kw)
-        starts=wp.empty(self.count,dtype=wp.vec2i,**kw);sizes=wp.empty_like(starts)
-        counts=wp.zeros(self.count+1,dtype=wp.int64,**kw);scan=Scan64(self.count+1,self.device)
+        self.range_starts=wp.empty(self.range_count,dtype=wp.vec3i,**kw);self.range_sizes=wp.empty_like(self.range_starts)
+        starts=self.range_starts;sizes=self.range_sizes
+        self.range_counts=wp.zeros(self.range_count+1,dtype=wp.int64,**kw);self.range_scan=Scan64(self.range_count+1,self.device)
+        counts=self.range_counts;scan=self.range_scan
+        self.image_elements=wp.empty(self.image_capacity,dtype=int,**kw);self.image_shifts=wp.empty(self.image_capacity,dtype=self.api.vec,**kw)
+        self.image_live=wp.zeros(1,dtype=wp.int64,**kw)
+        self.geometry_generation=wp.clone(geometry.generation,requires_grad=False)
+        self.generation=wp.zeros(1,dtype=wp.int64,**kw)
         self.cell_live=wp.zeros(1,dtype=wp.int64,**kw)
-        self.work_elements=wp.empty(self.cell_capacity,dtype=int,**kw);self.work_cells=wp.empty(self.cell_capacity,dtype=wp.vec2i,**kw)
-        if self.count:wp.launch(self.kernels.ranges,self.count,inputs=[geometry.lower,geometry.upper,self.qmin,self.cells,self.width,self.support_bound,wp.int64(self.cell_capacity),starts,sizes,counts,self.status],**kw)
-        scan.run(counts)
-        wp.launch(_capacity,1,inputs=[scan.output,wp.int64(self.cell_capacity),self.status,self.cell_live],**kw)
-        if self.cell_capacity:wp.launch(self.kernels.tasks,self.cell_capacity,inputs=[starts,sizes,scan.output,self.cell_live,self.status,self.work_elements,self.work_cells],**kw)
+        self.work_elements=wp.empty(self.cell_capacity,dtype=int,**kw);self.work_cells=wp.empty(self.cell_capacity,dtype=wp.vec3i,**kw)
+        if self.periodic_images:
+            self.image_starts=wp.empty(self.count,dtype=wp.vec3i,**kw);self.image_sizes=wp.empty_like(self.image_starts)
+            self.image_counts=wp.zeros(self.count+1,dtype=wp.int64,**kw);self.image_scan=Scan64(self.count+1,self.device)
+        self.rebuild_device()
         self.cell_offsets=scan.output
         self.array_bytes=sum(a.capacity for a in (self.qmin,self.cells,self.width,self.support_bound,self.status,self.cell_live,self.work_elements,self.work_cells,self.cell_offsets))
         self.build_scratch_bytes=starts.capacity+sizes.capacity+counts.capacity+scan.array_bytes-scan.output.capacity
+        self.array_bytes+=self.build_scratch_bytes+self.geometry_generation.capacity+self.generation.capacity+self.image_live.capacity+self.periodic.capacity+self.qmax.capacity+self.image_elements.capacity+self.image_shifts.capacity
+        if self.periodic_images:self.array_bytes+=self.image_starts.capacity+self.image_sizes.capacity+self.image_counts.capacity+self.image_scan.array_bytes
+
+    def rebuild_device(self):
+        """Rebuild tasks after geometry/domain changes, retaining every buffer."""
+        self.validate_bindings();kw=dict(device=self.device);g=self.geometry
+        wp.launch(advance,1,inputs=[self.generation],**kw)
+        wp.copy(self.geometry_generation,g.generation)
+        wp.copy(self.qmin,self.source_min);wp.copy(self.cells,self.source_cells)
+        wp.copy(self.width,self.source_width);wp.copy(self.support_bound,self.source_bound)
+        wp.copy(self.status,g.status)
+        if self.source_periodic is not None:wp.copy(self.periodic,self.source_periodic)
+        if self.source_max is not None:wp.copy(self.qmax,self.source_max)
+        wp.launch(self.kernels.domain_guard,1,inputs=[self.qmin,self.qmax,self.periodic,self.status],**kw)
+        wp.launch(self.kernels.parameters,1,inputs=[self.qmin,self.cells,self.width,self.support_bound,self.status],**kw)
+        if self.periodic_images:
+            self.image_counts.zero_()
+            if self.count:wp.launch(self.kernels.image_ranges,self.count,inputs=[g.lower,g.upper,self.qmin,self.qmax,self.periodic,self.support_bound,wp.int64(self.image_capacity),self.image_starts,self.image_sizes,self.image_counts,self.status],**kw)
+            self.image_scan.run(self.image_counts)
+            wp.launch(_image_capacity,1,inputs=[self.image_scan.output,wp.int64(self.image_capacity),self.status,self.image_live],**kw)
+            if self.image_capacity:wp.launch(self.kernels.image_fill,self.image_capacity,inputs=[self.image_starts,self.image_sizes,self.image_scan.output,self.image_live,self.qmin,self.qmax,self.image_elements,self.image_shifts,self.status],**kw)
+        self.range_counts.zero_()
+        if self.range_count:wp.launch(self.kernels.ranges,self.range_count,inputs=[g.lower,g.upper,self.qmin,self.cells,self.width,self.support_bound,wp.int64(self.cell_capacity),self.image_elements,self.image_shifts,self.image_live,self.range_starts,self.range_sizes,self.range_counts,self.status],**kw)
+        self.range_scan.run(self.range_counts)
+        wp.launch(_capacity,1,inputs=[self.range_scan.output,wp.int64(self.cell_capacity),self.status,self.cell_live],**kw)
+        if self.cell_capacity:wp.launch(self.kernels.tasks,self.cell_capacity,inputs=[self.range_starts,self.range_sizes,self.range_scan.output,self.cell_live,self.status,self.work_elements,self.work_cells],**kw)
+        return self
+
+    def validate_bindings(self):
+        if self.particle_grid.D!=self.dimension:raise ValueError('particle-grid dimension binding changed; recreate search and its batches/graphs')
+        for name,saved in self._bindings.items():
+            current=_view(getattr(self.particle_grid,name,None))
+            if _layout(current)!=saved:
+                raise ValueError(f'particle-grid {name} binding changed; recreate search and its batches/graphs')
+        current=getattr(self.particle_grid,'status',None)
+        if (current is None)!=(self.producer_status is None):
+            raise ValueError('particle-grid status binding changed; recreate search and its batches/graphs')
+        if current is not None and (not isinstance(current,wp.array) or _layout(current)!=self._producer_binding):
+            raise ValueError('particle-grid status binding changed; recreate search and its batches/graphs')
 
     def check(self):
+        from ._device_lifetime import validate
+        wp.launch(validate,1,inputs=[self.geometry.generation,self.geometry_generation,self.geometry.status,self.status],device=self.device)
         code=int(self.status.numpy()[0])
         if code==3:raise OverflowError('element-cell task capacity exceeded; recreate search with a larger cell_capacity')
+        if code==8:raise OverflowError('periodic image capacity exceeded; recreate search with a larger image_capacity')
+        if code==7:raise ValueError('geometry changed: call search.rebuild_device before updating adjacency')
         if code:raise ValueError('invalid device geometry or particle-grid parameters')
         return int(self.cell_live.numpy()[0])
 
     def workspace(self,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
+        self.validate_bindings()
+        query_count=_size(query_count,'query_count')
         if query_count!=self.particle_count:raise ValueError('query count must match the borrowed particle grid')
         return ResidentAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision,scales=scales,status_source=status_source,build_reverse=build_reverse)
 
@@ -325,12 +501,17 @@ class PreparedSearch:
 
 class ResidentAdjacency:
     def __init__(self,search,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
-        if periods is not None and (len(periods)!=2 or any(periods)):raise NotImplementedError('resident selected-type periodic search requires two zero periods')
+        if periods is not None:raise NotImplementedError('periodic arguments are unsupported; omit periods for fixed nonperiodic device search')
         if precision not in (None,search.precision):raise ValueError('adjacency precision must match device geometry')
         self.search=search;self.device=search.device;self.precision=search.precision;self.resident=True
         self.query_count=_size(query_count,'query_count');self.pair_capacity=_size(pair_capacity,'pair_capacity')
         if self.query_count!=search.particle_count:raise ValueError('query count must match the borrowed particle grid')
         self.api=search.api;n=self.query_count;k=self.pair_capacity;kw=dict(device=self.device)
+        if scales is not None:
+            if not isinstance(scales,wp.array) or scales.ndim!=1:raise ValueError('scales must be a one-dimensional Warp int32 array')
+            require_array(scales,scales.shape,wp.int32,self.device,'scales')
+        if status_source is not None:require_array(status_source,(1,),wp.int32,self.device,'status source')
+        if type(build_reverse) is not bool:raise ValueError('build_reverse must be boolean metadata')
         scalar_bytes=4 if self.precision=='float32' else 8
         if n*(4*scalar_bytes+64)+k*(3*scalar_bytes+32)+(search.count+1)*4>2**30:
             raise ValueError('resident adjacency/scan/sort storage exceeds 1 GiB budget')
@@ -346,16 +527,25 @@ class ResidentAdjacency:
         self.reverse_offsets=wp.empty(search.count+1 if self.build_reverse else 0,dtype=int,**kw)
         self.scales=wp.empty(0,dtype=int,**kw) if scales is None else scales
         self.status_source=search.geometry.status if status_source is None else status_source
+        self.search_generation=wp.empty(1,dtype=wp.int64,**kw)
+        self.geometry_generation=wp.empty(1,dtype=wp.int64,**kw)
         self.cursors=wp.empty(n,dtype=int,**kw);self.seen=wp.empty(n,dtype=int,**kw)
         self._built=False
-        self.array_bytes=sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen'))+self.scan.array_bytes+(self.sort.array_bytes if self.build_reverse else 0)
+        self.generation=wp.zeros(1,dtype=wp.int64,**kw)
+        self.array_bytes=sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen','generation','search_generation','geometry_generation'))+self.scan.array_bytes+(self.sort.array_bytes if self.build_reverse else 0)
 
     def update(self,positions,supports):
         s=self.search;n=self.query_count;kw=dict(device=self.device)
         require_array(positions,(n,),self.api.vec,self.device,'positions')
         require_array(supports,(n,),self.api.real,self.device,'supports')
         if s.geometry.revision is not s.revision:raise ValueError('stale geometry snapshot')
+        s.validate_bindings()
+        wp.launch(advance,1,inputs=[self.generation],**kw)
         wp.copy(self.status,s.status)
+        from ._device_lifetime import validate
+        wp.launch(validate,1,inputs=[s.geometry.generation,s.geometry_generation,s.geometry.status,self.status],**kw)
+        wp.copy(self.search_generation,s.generation)
+        wp.copy(self.geometry_generation,s.geometry_generation)
         if s.producer_status is not None:
             wp.launch(_join_status,1,inputs=[s.producer_status,self.status],**kw)
         wp.launch(_join_status,1,inputs=[self.status_source,self.status],**kw)
@@ -363,20 +553,21 @@ class ResidentAdjacency:
         self.counts.zero_()
         self.cursors.zero_()
         if n:
-            wp.launch(s.kernels.snapshot,n,inputs=[positions,supports,self.scales,self.positions,self.supports,self.status],**kw)
+            wp.launch(s.kernels.snapshot,n,inputs=[positions,supports,self.scales,self.positions,self.supports,s.qmin,s.qmax,s.periodic,self.status],**kw)
             wp.launch(s.kernels.verify,n,inputs=[s.sorted_positions,s.sorted_supports,s.sort_index,self.positions,self.supports,
                       s.support_bound,self.seen,self.status,s.qmin,s.cells,s.width,s.hash_table,s.cell_table],**kw)
             wp.launch(s.kernels.verify_seen,n,inputs=[self.seen,self.status],**kw)
         wp.launch(s.kernels.verify_parameters,1,inputs=[s.source_min,s.source_cells,s.source_width,s.source_bound,
-                  s.qmin,s.cells,s.width,s.support_bound,self.status],**kw)
+                  s.qmax if s.source_max is None else s.source_max,s.periodic if s.source_periodic is None else s.source_periodic,
+                  s.qmin,s.cells,s.width,s.support_bound,s.qmax,s.periodic,self.status],**kw)
         if s.cell_capacity:
             wp.launch(s.kernels.count_cells,(s.cell_capacity,s.lanes),inputs=self._common()+[self.counts,self.status],**kw)
         self.scan.run(self.counts)
         wp.launch(_capacity,1,inputs=[self.scan.output,wp.int64(self.pair_capacity),self.status,self.live_count],**kw)
         wp.launch(_offsets,n+1,inputs=[self.scan.output,self.status,self.offsets],**kw)
         if s.cell_capacity:
-            wp.launch(s.kernels.fill_cells,(s.cell_capacity,s.lanes),inputs=self._common()+[self.offsets,self.cursors,self.query,self.element,self.status],**kw)
-        if n:wp.launch(_sort_rows,n,inputs=[self.offsets,self.element,self.status],**kw)
+            wp.launch(s.kernels.fill_cells,(s.cell_capacity,s.lanes),inputs=self._common()+[self.offsets,self.cursors,self.query,self.element,self.shift,self.status],**kw)
+        if n:wp.launch(s.kernels.sort_rows,n,inputs=[self.offsets,self.element,self.shift,self.status],**kw)
         if self.build_reverse and self.pair_capacity:
             wp.launch(_reverse_keys,self.pair_capacity,inputs=[self.element,self.live_count,self.status,self.sort.keys[0],self.sort.values[0]],**kw)
             self.sort.run()
@@ -387,7 +578,7 @@ class ResidentAdjacency:
     def _common(self):
         s=self.search
         return [s.work_elements,s.work_cells,s.cell_live,s.sorted_positions,s.sort_index,s.hash_table,s.cell_table,
-                s.cells,s.geometry.lower,s.geometry.upper,s.geometry.spans,self.positions,self.supports,s.lanes]
+                s.cells,s.geometry.lower,s.geometry.upper,s.geometry.spans,s.image_elements,s.image_shifts,self.positions,self.supports,s.lanes]
 
     def check(self):
         if not self._built:raise RuntimeError('adjacency has not been updated')

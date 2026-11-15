@@ -14,6 +14,8 @@ class Request:
     profile: str = "kernel"
 
     def __post_init__(self):
+        if not isinstance(self.alpha,(tuple,list)) or not isinstance(self.derivative,(tuple,list)):
+            raise ValueError('request powers/derivative axes must be static Python tuples or lists of integers')
         object.__setattr__(self, "alpha", tuple(self.alpha))
         object.__setattr__(self, "derivative", tuple(self.derivative))
         d = len(self.alpha)
@@ -35,7 +37,7 @@ class Request:
 
 
 def monomials(dimension, degree):
-    if dimension not in (2, 3) or not isinstance(degree, Integral) or degree not in range(10):
+    if not isinstance(dimension,Integral) or dimension not in (2, 3) or not isinstance(degree, Integral) or degree not in range(10):
         raise ValueError("dimension must be 2 or 3 and degree 0..9")
     def lattice(d, n):
         if d == 1:

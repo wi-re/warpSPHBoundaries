@@ -4,6 +4,11 @@
   before adding or porting geometry operations. Its F1–F6 acceptance gates take
   priority over the analytic geometry continuation; then resume the stated
   Warp geometry/term order. Native and AD implementation remain deferred.
+- Finish each foundation step's original acceptance gate before advancing.
+  Restricted consumer slices or scaffolding do not accept their dependencies.
+  F1 is closed. Current task: F2 only, including reusable geometry/frame updates,
+  periodic candidates and typed 3D search. Do not advance to F3–F6 or geometry
+  integration terms. Repair downstream lifetime dependencies when F2 requires it.
 - Start with `docs/fluxbridge-frontend.md` and `HANDOFF.md`.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.

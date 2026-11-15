@@ -70,13 +70,15 @@ def main(args):
     vec=wp.vec3 if args.precision=='float32' else wp.vec3d
     evidence=dict(source=provenance(),scope='Selected-type typed geometry + borrowed Core compact-hash traversal + CSR + shared analytic moments/weights/field contraction. No native or AD implementation. Core producer is separately timed; core-typed selects its new resident Warp specialization, while the older core builder remains unaccepted.',
                   device=str(device),device_name=device.name,warp=wp.__version__,producer=args.producer,precision=args.precision,core_cpu_threads=1,rows=[])
-    core=Path('/home/lu26029/dev/warpSPHCore')
-    if core.is_dir():
+    import warpSPHCore
+    core=Path(warpSPHCore.__file__).resolve().parents[2]
+    evidence['core_loaded_root']=str(core)
+    core_paths=sorted(p for p in (core/'src').rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+    evidence['core_source_files']={str(p.relative_to(core)):hashlib.sha256(p.read_bytes()).hexdigest() for p in core_paths}
+    evidence['core_runtime_sha256']=hashlib.sha256(json.dumps(evidence['core_source_files'],sort_keys=True).encode()).hexdigest()
+    if (core/'.git').exists():
         evidence['core_head']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=core).decode().strip()
         evidence['core_dirty']=subprocess.check_output(['git','status','--porcelain'],cwd=core).decode()
-        core_paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','src'],cwd=core).decode().split('\0')
-        evidence['core_source_files']={p:hashlib.sha256((core/p).read_bytes()).hexdigest() for p in sorted(set(core_paths)) if p and (core/p).is_file()}
-        evidence['core_runtime_sha256']=hashlib.sha256(json.dumps(evidence['core_source_files'],sort_keys=True).encode()).hexdigest()
     e=args.elements
     corners=np.column_stack((np.arange(e)%64,np.arange(e)//64))*4.
     vertices=(corners[:,None,:]+np.array([[[0.,0.],[2.,0.],[0.,2.]]])).astype(args.precision)

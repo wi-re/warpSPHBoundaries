@@ -127,7 +127,7 @@ def run(args):
             owners,compile_ms=milliseconds(lambda:([FieldEvaluator(field,differential=True,hessian=True,**opts)] if args.mode=='union' else [FieldEvaluator(field,derivative=ds,**opts) for ds in JETS]),device)
             def prepare():
                 first=owners[0].prepare_device(x,hw,pair_capacity=n)
-                return [first]+[fields.FieldBatch(o,first.q,first.h,first.neighbors) for o in owners[1:]]
+                return [first]+[fields.FieldBatch(o,first.neighbors) for o in owners[1:]]
             batches,batch_ms=milliseconds(prepare,device);b=batches[0]
             if args.mode=='union':
                 outputs=b.results;action=b.launch;extra=[]

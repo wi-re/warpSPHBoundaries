@@ -1,12 +1,18 @@
 # Warp analytic tests and historical numerical evidence
 
-The active frontend regression is `tests/test_fluxbridge_frontend.py`.
-Analytic portions of test_native, test_fields, test_material and test_affine
-provide independent fixture/work/transpose checks. Tests for removed paired,
-quadrature and specialized evaluator contracts are historical and no longer
-apply to the canonical frontend; do not restore implementations for them.
-Device search tests remain useful for the retained wider-preparation policy.
-Native tests are deferred implementation evidence, not the active backend.
+The active frontend requires exact-type Warp arrays. F1 constructor, ownership,
+update/recovery, graph and stream tests are in `test_device_foundation.py`,
+`test_device_lifetimes.py`, `test_resident_search.py` and
+`tests/test_fluxbridge_frontend.py`. Wrong metadata and retired host constructors
+reject with allocator/copy/kernel/readback/host numerics blocked. F1 accepts
+fixed triangle snapshots; other geometry construction rejects explicitly.
+
+Historical host-construction tests are preserved under
+`legacy/removed-host-frontend-tests/`. They are not current 3D/periodic/native
+support. Active `test_triangle_primals.py` retains frozen 2D moments/profiles,
+P3/small-element independent accuracy/work/torque checks and W^5 rejection with
+unchanged budgets. `test_affine.py` retains typed 2D physical/covariance/work
+checks. No implementation was restored for retired input contracts.
 
 `test_resident_search.py` exercises the typed triangle branch and the Core
 compact-hash ABI, with independent host hash/AABB/integral oracles outside
@@ -41,8 +47,10 @@ vector and tensor fields, poisoned buffers, retained pointers, changed controls,
 invalid data/recovery and changed-query CUDA graphs. Contained small triangles
 also use a separately refined area oracle, covering the general derivative path
 where the value-only interior shortcut is unavailable. `test_device_response.py`
-uses a 160-digit independent inverse, including stiff rank-one/extreme diagonal
-PSD inputs, status/recovery, alias rejection, retained outputs and zero-copy
+uses a 160-digit independent inverse, including synthetic dt*D up to 1e60 and
+extreme diagonal PSD inputs. These invented ranges do not establish physical
+requirements or justify the solver's additional numerical machinery (see the
+HANDOFF design audit). Status/recovery, alias rejection, retained outputs and zero-copy
 material-integral views. Both types and CPU/CUDA are exercised. The benchmark
 `fluxbridge_differential_foundation.py` compares six separate device derivative
 actions with a shared CSR against the bounded union action, and reports local
@@ -67,4 +75,5 @@ updates/actions additionally block allocator calls. The isolated benchmark
 `fluxbridge_body_loads.py` uses exact integer/rational fixtures and reports
 element/nodal-load rates, not integration throughput. The complete benchmark
 `fluxbridge_reconstruction_foundation.py --bodies 64` reports actual interaction
-rates; `--body-center origin` preserves the failing long-lever FP32 stress cells.
+rates; `--body-center origin` preserves failed synthetic FP32 torque diagnostics,
+not a representative body/centre qualification or a new acceptance requirement.

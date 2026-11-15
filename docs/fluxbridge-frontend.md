@@ -17,8 +17,9 @@ current work. Build all analytic primal terms first, compare required schemes,
 then target individual gaps. Measure performance throughout and distinguish
 implementation coverage from numerical/lifetime/performance qualification.
 
-**The complete canonical execution path currently fails acceptance.** Host
-geometry/material assembly, wider search, readbacks and CPU reductions remain;
+**The complete canonical execution path currently fails acceptance.** F1
+construction/ownership is accepted under the [typed ownership contract](fluxbridge-ownership.md).
+Five older consumer wrappers still convert/assemble/read back on the host;
 the `device`/`precision` arguments do not qualify the whole call path. Prepared
 kernel throughput is a narrower measurement. The explicit failing
 `scripts/bench/fluxbridge_execution_audit.py` records these violations; the
@@ -92,9 +93,9 @@ families. In particular:
   and [collected derivation](derivations/fluxbridge-triangle-collection.md).
 - The four remaining expected failures in the older fixture suite concern 3D
   cells. They are deferred failures, not accepted support.
-- Host-input geometry/query preparation and the older BVH search retain wider
-  arithmetic. The typed triangle branch below avoids them; complete frontend
-  and particle-hash-producer acceptance remains open.
+- Host-input geometry/query/field/material construction, the wider host-prepared
+  BVH and promoting adjacency are removed. Only matching typed Warp construction
+  is accepted; unsupported geometry rejects without a numerical fallback.
 - Analytic implicit disc/cylinder implementations are missing. The old numerical
   circle/cylinder evaluators are removed from discovery, not substituted.
 - Full wall-profile, contact/load, motion/periodicity and first-order-product
@@ -104,26 +105,15 @@ families. In particular:
 
 ## Construct and prepare
 
-```python
-from warpSPHBoundaries.fluxbridge import Geometry, Evaluator, baseline
-
-geometry = Geometry([[[0., 0.], [2., 0.], [0., 2.]]], dimension=2)
-evaluator = Evaluator(
-    geometry, baseline(2), backend="warp", precision="float64", device="cpu",
-)
-batch = evaluator.prepare([[0.2, 0.2]], supports=1.)
-batch.launch()                 # reuses batch-owned Warp buffers
-values = batch.numpy()         # explicit NumPy readback
-```
+Geometry, fields, materials and queries require contiguous Warp buffers in the
+selected scalar type/device. Lists, NumPy vertices, dictionary fields and host
+query preparation are rejected. See the [ownership table](fluxbridge-ownership.md)
+for exact layouts, snapshots, updates, invalidation and stream lifetimes.
 
 `backend="warp"` is optional and is the only accepted backend. There are no
-`method`, `nodes`, `preparation` or `conditioning` constructor selectors.
-`float32_compensated`, `backend="native"` and removed selectors fail explicitly.
-The factory returns its implementation directly; launches add no frontend proxy,
-process-environment switching or per-query dispatch. Search may be selected as
-`search="host"` or `"device"`; this is a preparation policy, not another integral.
-Frozen geometry, queries/supports and adjacency define a reusable batch. Reprepare
-when they change, except for the explicitly bounded triangle device path below.
+`method`, `nodes`, `preparation` or `conditioning` selectors. Native and paired
+precision reject explicitly. Evaluators require a matching prepared `DeviceSearch`;
+`search="host"`/`"device"` strings cannot select another preparation path.
 
 ### Typed triangles using the existing particle hash
 
@@ -136,7 +126,7 @@ or precision conversion occurs.
 Pass the caller's existing **nonperiodic, current** Core compact particle hash:
 
 ```python
-from warpSPHBoundaries.fluxbridge import DeviceSearch, Request
+from warpSPHBoundaries.fluxbridge import Geometry, DeviceSearch, Evaluator, Request
 
 # vertices, queries, supports, cell_width and support_bound are device arrays.
 # queries: (N,) vec3/vec3d, z=0; scalar supports: (N,).
@@ -149,7 +139,7 @@ search = DeviceSearch(
 )
 evaluator = Evaluator(
     geometry, [Request((0, 0))], search=search,
-    precision="float32", device=vertices.device,
+    precision=geometry.precision, device=vertices.device,
 )
 batch = evaluator.prepare_device(queries, supports, pair_capacity=pair_capacity)
 batch.launch()                     # output stays in batch.values on device
@@ -168,6 +158,10 @@ preserve buffer addresses, grid frame, cell width, support bound and particle
 count; otherwise construct a new search. Keep its owner alive and order producer
 writes before Warp consumption using the caller's stream/event dependencies.
 The adapter introduces no device-wide synchronization.
+Preparation/update reject a changed borrowed address, shape, stride, dtype,
+device or status binding before device work; exact aliases are allowed. A graph
+retains the bindings recorded at capture: Python rebinding cannot retarget an
+already captured graph. Recreate the search, batches and graphs together.
 
 Static tasks cover each **whole triangle's** support-expanded AABB. Device
 count/scan/fill builds query-major element-sorted CSR and stable reverse CSR.
@@ -200,6 +194,20 @@ operation `update_controls_device` changes that control field alone; separately
 constructed products/evaluators are snapshots and must be rebuilt. Invalid
 controls gate every material output, including empty query rows; a valid update
 recovers without rebuilding search. Status inspection remains explicit.
+
+Explicit query/adjacency and compiled coefficient updates advance device integer
+generations in stream order, also on graph replay. Saved moments/weights,
+field results and material actions retain only their dependency generations.
+Saved stage error status remains invalid until that stage reruns successfully;
+a valid owner update alone cannot resurrect a failed saved buffer.
+Physical transposes, body loads and reconstruction loads reject stale results
+with status 7 and NaN outputs; rerun the producing action to recover. Two batches
+sharing adjacency invalidate independently. Coefficient-only updates preserve
+valid coefficient-transpose weights, but invalidate field/material values.
+`check()` diagnoses stale completed results explicitly; updates do not rewrite
+every previously returned array. Use the producer's update methods: writing its
+owned buffers directly bypasses this lifetime contract. Cross-stream users must
+order updates and consumers with their own stream/event dependencies.
 
 F3 qualification is open: a direct P3 FP32 pointwise product check fails at
 1.31e-5 (budget 1e-5), and older thin/rotated/concentrated material failures
@@ -301,11 +309,12 @@ Nonzero status gates all body outputs to NaN; valid updates/actions recover.
 `loads.status` is separate from material status and checked by `loads.check()`.
 
 Qualification is finite: exact-rational/independent-sum reduction checks and
-geometric-centre complete-action fixtures pass in both types. Long-lever FP32
-torque fixtures remain unqualified: nodal material errors are amplified by
-large lever arms/cancellation, reaching about 2e-5 against the unchanged 1e-5
-budget. Body reduction does not repair those material inputs or qualify moving
-body state. Keep these failures visible separately from reduction coverage.
+geometric-centre complete-action fixtures pass in both types. A synthetic fixture
+with interleaved ownership and every torque centre at the world origin fails
+around 2e-5 against 1e-5 in FP32, dominated by inherited nodal material errors.
+That failed diagnostic has no established representative body workload and does
+not define a general support gate. Body reduction does not qualify moving body
+state. Keep measured failures visible with their actual workload scope.
 
 ### Device producer through the existing Core factory
 
@@ -344,39 +353,19 @@ fixtures in `validation/particle_hash.py` remain oracles, never runtime producer
 
 ### Bounded triangle device actions
 
-`Evaluator`, `FieldEvaluator` and compiled materials accept
-`prepare_device(local_queries, supports, pair_capacity=...)`. Inputs are Warp
-arrays in the selected dtype/device; query vectors have three components with
-z=0, relative to `evaluator.coordinate_origin`. Capacity must cover
-`query_count*element_count`; insufficient capacity raises before allocation.
-The complete candidate envelope avoids the existing wider BVH. Whole-triangle
-support classification, integration and assembly then use selected-dtype
-arithmetic. Storage is bounded by that envelope, rather than the number of
-geometrically active interactions. Large sparse scenes still need a qualified
-selected-dtype moving search.
+`prepare_device(queries, supports, pair_capacity=...)` owns query/support snapshots
+and sparse forward/reverse adjacency from the supplied current particle hash.
+Capacity bounds query-element pairs; it need not reserve the all-pairs product.
+Insufficient capacity gates device status/live counts/outputs; `check()` reports
+it explicitly. The old dense host-geometry preparation branch is removed.
 
-`prepare_device` now generates that dense envelope and stable reverse indices
-on the device and owns same-type query/support snapshots. Its `.queries` and
-`.supports` refer to owned local-frame device buffers. Wrong dtype/device/shape
-or noncontiguous inputs reject before allocation or mutation. Device geometry
-guards use compiled selected-type facets; invalid contents produce status and
-NaN rows, inspected through explicit `check()`. This paragraph describes the older host-geometry dense branch; typed device
-geometry uses the sparse particle-hash branch above. Material construction and unsupported producer lifetimes still require repair.
-This bounded dense lifetime does not qualify the complete frontend.
-
-`batch.update_device(local_queries, supports)` snapshots changed inputs into
-the same buffers. Every launch recomputes moments and weights. `batch.check()`
-is the explicit synchronizing input/domain diagnostic. Invalid updated rows
-produce NaNs, and disjoint rows overwrite poisoned scratch with zeros. For
-host-prepared batches, `batch.queries`/`supports` describe initial preparation.
-Geometry changes require recompilation. Moving culled/periodic
-candidate sets require host repreparation and remain outside this update scope.
-
-Fields share the same weights with `transpose_device(loads, volumes, out)`;
-the caller owns its output. Same-layout field coefficient snapshots can be
-copied with `update_coefficients_device`. Typed material controls use the
-compiled material's `update_device`; degree/layout/model changes require
-recompilation. These are physical primal actions, not AD.
+`batch.update_device` reuses those buffers and invalidates saved results through
+device generations. Every complete launch recomputes moments and weights. Fields
+provide `transpose_device(loads, volumes, out)` into caller-owned storage.
+Same-layout coefficient/material updates reuse retained storage; type/device/
+shape/layout changes require reconstruction. These are physical primal actions,
+not AD. See the [ownership contract](fluxbridge-ownership.md) for failures,
+shared adjacency, graph replay, explicit stream ordering and source lifetimes.
 
 ### Device differential and local response
 
@@ -411,7 +400,9 @@ arrays keep that preparation alive. Differential-bundle coefficient transpose,
 same-type device `D: (N,2,2)`, velocity/forcing `(N,2)` and `dt: (1,)`. Caller-owned
 outputs are `y: (N,2)` and mobility `B: (N,2,2)`; status is device `int32 (1,)`.
 It computes `B=(I+dt D)^-1`, `y=B(velocity+dt forcing)` with selected-type scaled
-algebra, preserving representable forcing responses for stiff PSD matrices.
+algebra. Its extra branches target synthetic D/dt ranges reaching dt*D=1e60;
+those ranges have no linked application requirement and do not justify this
+complexity or a general stiffness qualification. See the design audit in HANDOFF.
 Resistance has units `T^-1`, forcing `L T^-2`, timestep `T`, mobility is
 dimensionless and output velocity `L T^-1`. No timestep-integrated energy is
 implied. Strided read-only views over packed material integrals are accepted;

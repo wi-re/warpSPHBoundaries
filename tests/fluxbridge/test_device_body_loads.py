@@ -21,6 +21,9 @@ def synthetic(device,precision,e,degree,bodies=7,torque=True):
     C=rng.uniform(-1,1,(bodies,2)).astype(precision)
     b=SimpleNamespace(material=SimpleNamespace(geometry=g,provenance={'velocity_degree':degree}),
         reaction=wp.array(R,dtype=real,device=device),action_status=wp.zeros(1,dtype=int,device=device),action_launched=True,check=lambda:None)
+    # This isolated reduction fixture supplies current reactions directly; the
+    # complete-action tests below exercise real material dependency generations.
+    b.refresh_action_status=lambda out:wp.copy(out,b.action_status)
     indices=wp.array(ids,dtype=int,device=device)
     plan=MaterialBatch.prepare_body_loads(b,indices,bodies,torque=torque)
     centers=wp.array(C,dtype=real,device=device)

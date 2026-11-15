@@ -66,6 +66,9 @@ Core particle compact hash through the canonical interface. This is partial
 foundation work: typed Core production and material basis/products/PSD/packing
 are resident; F3 accuracy/cost, periodic/moving geometry and full F4 consumers
 remain unaccepted. See HANDOFF for current receipts.
+F1 construction/ownership is closed; F4 extension remains suspended until F2
+and F3 pass. This task adds no F2–F6 implementation. Existing
+consumers remain regression coverage, not foundation acceptance.
 F4 now includes bounded shared triangle differential jets and caller-owned 2D
 device local response, supplied reconstruction transpose and bounded body loads; streaming and host wrappers
 remain open. Small-batch launch tuning is deferred by user direction.
@@ -422,7 +425,8 @@ bases/controls and degree-nine material products now prepare/update on device
 in the selected type. Qualification is limited to fixed, nonperiodic 2D state.
 F4 physical-input value guards and device total dissipation are implemented;
 differential/local response and supplied reconstruction-transpose assembly now exist;
-body reduction exists with P0-torque and long-lever FP32 qualification gaps;
+body reduction exists with a P0-torque gap and failed synthetic origin-centred
+FP32 diagnostics (not a general body-load gate; see the HANDOFF design audit);
 streaming remains incomplete. Older
 host-input/BVH/wrapper branches still violate the execution rules; they are not
 fallbacks for the typed path. F3 retains two strict P3 FP32 pointwise failures;

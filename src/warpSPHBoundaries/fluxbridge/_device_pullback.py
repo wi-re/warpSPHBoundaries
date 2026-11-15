@@ -60,7 +60,7 @@ def pullback_into(batch,transpose_action,out,status):
     if overlap(*outputs) or any(overlap(o,array_span(a)) for o in outputs for a in protected):
         raise ValueError('reconstruction output/status must not overlap retained batch arrays or each other')
     api=kernels(ev.precision)
-    wp.copy(status,batch.action_status)
+    batch.refresh_action_status(status)
     if n:
         wp.launch(api.inputs,n,inputs=[batch.force,batch.gradient_load,status],device=ev.device)
         # Callback launches device work and must overwrite every output. It may

@@ -60,7 +60,8 @@ def kernels(precision):
     grad=wp.types.vector(length=4,dtype=real);power=api.power
 
     @wp.kernel(module='unique',enable_backward=False)
-    def gradients(v:wp.array3d(dtype=real),out:wp.array(dtype=grad),status:wp.array(dtype=int)):
+    def gradients(v:wp.array3d(dtype=real),out:wp.array(dtype=grad),status:wp.array(dtype=int),current:wp.array(dtype=wp.int64),saved:wp.array(dtype=wp.int64)):
+        if current[0]==saved[0]:return
         e=wp.tid();g=grad(real(0.0))
         if status[0]==0:
             ux=v[e,1,0]-v[e,0,0];uy=v[e,1,1]-v[e,0,1]
@@ -73,7 +74,8 @@ def kernels(precision):
 
     @wp.kernel(module='unique',enable_backward=False)
     def basis(g:wp.array(dtype=grad),offsets:wp.array(dtype=int),powers:wp.array2d(dtype=int),
-              factors:wp.array(dtype=real),out:wp.array3d(dtype=real),status:wp.array(dtype=int)):
+              factors:wp.array(dtype=real),out:wp.array3d(dtype=real),status:wp.array(dtype=int),current:wp.array(dtype=wp.int64),saved:wp.array(dtype=wp.int64)):
+        if current[0]==saved[0]:return
         e,a,c=wp.tid();value=real(0.0);index=a*out.shape[2]+c
         if status[0]==0:
             for t in range(offsets[index],offsets[index+1]):
@@ -147,6 +149,7 @@ def field(geometry,degree,shape):
     out.geometry=geometry;out.degree=degree;out.shape=shape;out.origins=geometry.origins;out.device_resident=True
     out.coefficients=wp.empty((geometry.element_count,len(monomials(2,degree)),prod(shape)),dtype=geometry.elements.dtype,device=geometry.device)
     out.status=wp.empty_like(geometry.status)
+    out.geometry_generation=wp.full(1,-1,dtype=wp.int64,device=geometry.device)
     return out
 
 
@@ -155,10 +158,13 @@ class Plan:
         self.out=out;self.dependencies=dependencies;self.geo=out.geometry;self.api=kernels(self.geo.precision)
         self.device=self.geo.device;out._device_plan=self
 
-    def begin(self):
+    def begin(self,*,update_generation=True):
         wp.copy(self.out.status,self.geo.status)
+        if update_generation:wp.copy(self.out.geometry_generation,self.geo.generation)
         for dep in self.dependencies:
             wp.launch(self.api.join,1,inputs=[dep.status,self.out.status],device=self.device)
+            from ._device_lifetime import validate
+            wp.launch(validate,1,inputs=[self.geo.generation,dep.geometry_generation,dep.status,self.out.status],device=self.device)
 
     def finish(self):
         if self.out.coefficients.size:
@@ -168,6 +174,7 @@ class Plan:
 
 class Basis(Plan):
     def __init__(self,geometry,degree,kind):
+        if geometry.dimension!=2:raise NotImplementedError('physical field preparation currently implements 2D triangle areas only')
         offsets,powers,factors=basis_schedule(degree,kind)
         super().__init__(field(geometry,degree,(len(lattice(degree)),)))
         self.offsets=wp.array(offsets,dtype=int,device=self.device)
@@ -177,20 +184,22 @@ class Basis(Plan):
         self.run()
 
     def run(self):
-        self.begin()
+        self.begin(update_generation=False)
         if self.geo.element_count:
-            wp.launch(self.api.gradients,self.geo.element_count,inputs=[self.geo.elements,self.gradients,self.out.status],device=self.device)
-            wp.launch(self.api.basis,self.out.coefficients.shape,inputs=[self.gradients,self.offsets,self.powers,self.factors,self.out.coefficients,self.out.status],device=self.device)
+            wp.launch(self.api.gradients,self.geo.element_count,inputs=[self.geo.elements,self.gradients,self.out.status,self.geo.generation,self.out.geometry_generation],device=self.device)
+            wp.launch(self.api.basis,self.out.coefficients.shape,inputs=[self.gradients,self.offsets,self.powers,self.factors,self.out.coefficients,self.out.status,self.geo.generation,self.out.geometry_generation],device=self.device)
         self.finish()
+        wp.copy(self.out.geometry_generation,self.geo.generation)
 
 
 class Controls(Plan):
     def __init__(self,geometry,controls,degree,kind):
+        if geometry.dimension!=2:raise NotImplementedError('physical field preparation currently implements 2D triangle areas only')
         basis_schedule(degree,kind) # Validate static arguments before allocation.
         if not isinstance(controls,wp.array) or controls.ndim<2 or controls.shape[:2]!=(geometry.element_count,len(lattice(degree))):
             raise ValueError('controls require (elements, simplex_basis_count, components...) layout')
         require_array(controls,controls.shape,geometry.elements.dtype,geometry.device,'controls')
-        self.controls=wp.clone(controls)
+        self.controls=wp.clone(controls,requires_grad=False)
         self.basis=Basis(geometry,degree,kind).out
         super().__init__(field(geometry,degree,controls.shape[2:]),(self.basis,))
         self.packed=self.controls.reshape((geometry.element_count,controls.shape[1],prod(controls.shape[2:])))
@@ -200,6 +209,7 @@ class Controls(Plan):
         require_array(controls,self.controls.shape,self.geo.elements.dtype,self.device,'controls')
 
     def run(self):
+        self.basis._device_plan.run()
         self.begin()
         if self.out.coefficients.size:
             wp.launch(self.api.controls,self.out.coefficients.shape,inputs=[self.basis.coefficients,self.packed,self.out.coefficients],device=self.device)
@@ -275,6 +285,7 @@ class Pack(Plan):
 
 
 def position(geometry):
-    out=field(geometry,1,(2,));out.coefficients.zero_();wp.copy(out.status,geometry.status)
+    out=field(geometry,1,(2,));out.coefficients.zero_();out.status=geometry.status
+    out.geometry_generation=geometry.generation  # Exact relative-coordinate identity, independent of deformation.
     if geometry.element_count:wp.launch(kernels(geometry.precision).position,geometry.element_count,inputs=[out.coefficients],device=geometry.device)
     return out

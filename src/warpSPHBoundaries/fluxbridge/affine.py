@@ -23,9 +23,7 @@ wp.set_module_options({'enable_backward':False,'fuse_fp':False})
 
 class AffineResistanceMaterial(AffineMaterialData,ResistanceMaterial):
     def prepare(self,queries,supports,**kwargs):
-        options={k:kwargs.pop(k) for k in list(kwargs) if k in ('kernel','precision','device','compact','search')}
-        evaluator=FieldEvaluator(self.field,**options)
-        return AffineMaterialBatch(self,evaluator.prepare(queries,supports,**kwargs))
+        raise ValueError('host query preparation is removed; compile then use prepare_device with typed queries/supports')
 
     def compile(self,**options):
         return MaterialEvaluator(self,AffineMaterialBatch,**options)
@@ -147,6 +145,7 @@ class AffineMaterialBatch(MaterialBatch):
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[b.pairs,b.pq,b.reverse,b.reverse_offsets,self.relative,b.shifts,b.owner.origins,
                 velocity,velocity_gradient,masses,self.o,self.ao,self.reaction,self.action_status],device=ev.device)
         self.energy_reduction.run(self.power,self.action_status)
+        self.record_action()
         self.action_launched=True
         return self.force,self.gradient_load,self.reaction,self.power
 

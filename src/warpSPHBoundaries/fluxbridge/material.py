@@ -29,9 +29,7 @@ class ResistanceMaterial(MaterialData):
     The immutable prepared field has explicit provenance and no fluid solver.
     """
     def prepare(self,queries,supports,**kwargs):
-        options={k:kwargs.pop(k) for k in list(kwargs) if k in ("kernel","precision","device","compact","search")}
-        evaluator=FieldEvaluator(self.field,**options)
-        return MaterialBatch(self,evaluator.prepare(queries,supports,**kwargs))
+        raise ValueError('host query preparation is removed; compile then use prepare_device with typed queries/supports')
 
     def compile(self,**options):
         """Copy material fields and reuse static device preparation across queries.
@@ -45,21 +43,16 @@ class ResistanceMaterial(MaterialData):
 
 class MaterialEvaluator:
     """Explicit compiled material snapshot, independent of any fluid solver."""
-    def __init__(self,material,batch_type,**options):
-        if getattr(material.geometry,'device_resident',False):
-            self.material=type(material)(material.geometry,material.resistance_controls,material.controls,
-                resistance_degree=material.provenance['resistance_degree'],velocity_degree=material.provenance['velocity_degree'])
-        else:
-            self.material=copy(material)
-            for name in ('field','test','resistance','skeleton'):
-                field=getattr(material,name)
-                setattr(self.material,name,PolynomialField(field.geometry,field.coefficients))
-            for name in ('offsets','controls','affine_offsets'):
-                if hasattr(material,name):
-                    array=np.array(getattr(material,name),copy=True);array.flags.writeable=False
-                    setattr(self.material,name,array)
+    def __init__(self,material,batch_type,*,kernel='w2',precision='float64',device='cpu',compact=True,search=None):
+        from .evaluate import validate_construction
+        from .contract import KERNELS
+        if not isinstance(kernel,str) or kernel not in KERNELS:raise ValueError('unsupported kernel')
+        if type(compact) is not bool:raise ValueError('compact must be boolean metadata')
+        validate_construction(material.geometry,precision,device,search)
+        self.material=type(material)(material.geometry,material.resistance_controls,material.controls,
+            resistance_degree=material.provenance['resistance_degree'],velocity_degree=material.provenance['velocity_degree'])
         self.material.provenance=dict(material.provenance)
-        self.evaluator=FieldEvaluator(self.material.field,**options)
+        self.evaluator=FieldEvaluator(self.material.field,kernel=kernel,precision=precision,device=device,compact=compact,search=search)
         self.batch_type=batch_type
 
     def update_device(self,resistance_controls,skeleton_controls):
@@ -67,6 +60,9 @@ class MaterialEvaluator:
         self.material.update_device(resistance_controls,skeleton_controls)
         wp.copy(self.evaluator.coefficients,self.material.field.coefficients)
         wp.copy(self.evaluator.coefficient_status,self.material.field.status)
+        wp.copy(self.evaluator.coefficient_geometry_generation,self.material.geometry.generation)
+        from ._device_lifetime import advance
+        wp.launch(advance,1,inputs=[self.evaluator.coefficient_generation],device=self.evaluator.evaluator.device)
         return self
 
     def prepare(self,queries,supports,**options):
@@ -134,6 +130,8 @@ class MaterialBatch:
         self.reaction=wp.empty((len(material.geometry.elements),material.test.shape[0],d),dtype=real,device=ev.device)
         self.power=wp.empty(batch.query_count,dtype=real,device=ev.device)
         self.action_status=wp.zeros(1,dtype=int,device=ev.device)
+        self.action_query_generation=wp.full(1,-1,dtype=wp.int64,device=ev.device)
+        self.action_coefficient_generation=wp.full(1,-1,dtype=wp.int64,device=ev.device)
         self.energy_reduction=DeviceSum(batch.query_count,ev.precision,ev.device)
         self.dissipation=self.energy_reduction.output
         self.input_guards=action_kernels(ev.precision)
@@ -147,7 +145,7 @@ class MaterialBatch:
         Compiled coefficients/BVH, comparison temporaries and allocator scratch
         are separate. The affine subclass's extra action arrays are included.
         """
-        names=('force','reaction','power','gradient_load','rhs','o','ao','action_status')
+        names=('force','reaction','power','gradient_load','rhs','o','ao','action_status','action_query_generation','action_coefficient_generation')
         return self.batch.bytes+self.energy_reduction.array_bytes+sum(getattr(self,name).capacity for name in names if hasattr(self,name))
 
     def apply_device(self,velocity,masses):
@@ -166,6 +164,7 @@ class MaterialBatch:
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[self.batch.pairs,self.batch.pq,self.batch.reverse,self.batch.reverse_offsets,
                 velocity,masses,int(o[2]),int(o[3]),self.reaction,self.action_status],device=ev.device)
         self.energy_reduction.run(self.power,self.action_status)
+        self.record_action()
         self.action_launched=True
         return self.force,self.reaction,self.power
 
@@ -173,6 +172,17 @@ class MaterialBatch:
         """Update the field batch's qualified fixed candidate set in place."""
         self.batch.update_device(local_queries,supports)
         return self
+
+    def record_action(self):
+        wp.copy(self.action_query_generation,self.batch.query_generation)
+        wp.copy(self.action_coefficient_generation,self.batch.owner.coefficient_generation)
+
+    def refresh_action_status(self,out):
+        """Gate retained physical results against device updates, also in graphs."""
+        from ._device_lifetime import result_status
+        wp.launch(result_status,1,inputs=[self.action_status,self.batch.query_generation,self.action_query_generation,
+            self.batch.owner.coefficient_generation,self.action_coefficient_generation,out],device=self.batch.evaluator.device)
+        self.batch.refresh_geometry_status(out)
 
     def prepare_body_loads(self,element_body,body_count,*,torque=True):
         """Prepare reusable deterministic body reactions from this batch.
@@ -187,8 +197,11 @@ class MaterialBatch:
     def check(self):
         """Explicit status readback; never called by a resident action."""
         self.batch.check()
-        if self.action_launched and int(self.action_status.numpy()[0]):
-            raise ValueError('invalid physical material inputs: finite velocity/gradient and nonnegative finite masses required')
+        self.refresh_action_status(self.action_status)
+        if self.action_launched:
+            code=int(self.action_status.numpy()[0])
+            if code==7:raise ValueError('stale material action: reapply after query or coefficient updates')
+            if code:raise ValueError('invalid physical material inputs: finite velocity/gradient and nonnegative finite masses required')
         return self
 
     def apply(self,fluid_velocity,masses):

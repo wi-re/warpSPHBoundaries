@@ -51,6 +51,7 @@ def run(args):
         R[:,:,0]=((index%17-8)[:,None]+a)/8;R[:,:,1]=((index%17-8)[:,None]-a)/16
         batch=SimpleNamespace(material=SimpleNamespace(geometry=g,provenance={'velocity_degree':degree}),reaction=wp.array(R,dtype=real,device=device),
             action_status=wp.zeros(1,dtype=int,device=device),action_launched=True,check=lambda:None)
+        batch.refresh_action_status=lambda out:wp.copy(out,batch.action_status)
         for bodies in args.bodies:
             ids=wp.array((index*13%bodies).astype(np.int32),dtype=int,device=device)
             C=np.column_stack(((np.arange(bodies)%5)/8,-(np.arange(bodies)%3)/4)).astype(args.precision)

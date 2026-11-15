@@ -11,6 +11,45 @@ tetrahedra -> triangle skins -> cylinders. Complete analytic term coverage befor
 scheme comparisons and targeted tuning. Native, VJP and JVP sweeps remain later.
 Preserve the intentional frontend cleanup; no restored Scene bridge, old facade,
 native dispatch, numerical integration or catastrophic iterative evaluator.
+F1 constructor/ownership acceptance is closed under docs/fluxbridge-ownership.md.
+Current task is F2 only; retain F4 consumers as regression coverage. F2 is open.
+F2 checkpoint work adds same-layout geometry updates, generation checks, typed
+3D preparation/search and periodic image candidates. It is not accepted moving
+body or periodic support. The artificial period-1e6/support-.225 probe was not
+derived from an intended workload; it is withdrawn as an F2 acceptance blocker
+and provides no justification for a coordinate redesign or precision change.
+The per-element pose updater does not yet follow Scene's existing body-local
+geometry/query-frame design.
+Core already owns precision-preserving periodic displacement functions in
+`math/wp_distance.py` and `math/periodic.py`; examine and reuse those contracts
+before introducing different coordinate representations. The unused proposed
+periodic helper was removed from runtime. No F3–F6 continuation is authorized.
+Core dependency checkpoint: `dcb14a7` (typed 3D/periodic producer extensions;
+not whole-path periodic or moving-body qualification).
+
+Recent design audit covers the five foundation commits after `7e34e3c`, current
+F1/F2 edits and the typed Core producer changes. Source/test/report inspection
+found the following unsupported requirements; these are not new acceptance gates.
+
+| Case | Design/reporting consequence | Audit disposition |
+|---|---|---|
+| Local response: D eigenvalues 1e-30/1e30, dt through 1e30 | Scaled branches, FMA Schur correction and special dt*B ordering; a 160-digit test inverse | Production complexity directly targets invented ranges (dt*D up to 1e60). No linked application requirement or comparison justifies it. Review against the existing solver and actual dimensionless stiffness range; F4 is suspended. |
+| Periodic support bound 2.4, periods 1.5/1.7/2.1 | General image-range enumeration, image capacity and multi-image acceptance | Exceeds Scene's existing support < half-period guard. This extension lacks workload provenance; ordinary seam images remain required. |
+| PSD tensors with diagonal 1e30/1e-30 | Bounded-ratio PSD predicate | Extreme fixture lacks application provenance. The short guard also handles ordinary semidefinite controls; do not infer that its whole implementation should be discarded. |
+| 65,537 elements with +/-1e6 and unit reaction components | Cancellation test beside compensated bounded reduction | Synthetic arithmetic diagnostic, not physical support evidence. No isolated cost/benefit comparison establishes compensation as necessary. The bounded deterministic reduction itself is required. |
+| Synthetic interleaved body ownership, all torque centres at origin | ~2e-5 FP32 torque residual reported as a general blocker | Preserve failed rows, but withdraw the generalization: this is not a representative body/centre fixture. Geometric-centre rows pass; inherited reaction error dominates the diagnostic. |
+| 65,536 repeated queries per element on overlapping triangles | ~8e-5 FP32 reaction error and serial-loop bottleneck | Concentration/scaling diagnostic, not a representative SPH particle distribution. Keep the failure and serial-cost finding; establish actual occupancy before using this to dictate a replacement. |
+
+The million-period probe remains withdrawn. The thin fixture (height .03/width 1,
+largest angle about 169 degrees) is a mesh-conditioning diagnostic, not an
+unconditional foundation accuracy gate or a requirement to overcome arbitrary
+mesh anisotropy. Aspect ratio alone does not establish admissibility; retain its
+failed results without accepting support or inventing a replacement threshold.
+Small shape-regular elements (.03/support 1), rotated shape-regular elements and
+ordinary P3 products are separate cases. Degree-nine terms, large distributed CUDA batches, failure
+guards and changed-input/graph/buffer checks follow explicit requirements.
+This audit changes documentation only: no numerical implementation, test budget,
+test assertion or recorded result was changed; no precision exception is justified.
 
 Current implementation:
 
@@ -50,38 +89,52 @@ Current implementation:
   current reactions to world force and centre-relative torque with bounded
   128-element chunks and two reused partial-load buffers. P0 force only; P1–P3
   force/torque. Scene body ordering/conventions are preserved without a bridge.
-- CPU/CUDA FP32/FP64 strict regression: 557 passed and two unchanged P3 FP32
+- CPU/CUDA FP32/FP64 strict regression: 548 passed and two unchanged P3 FP32
   failures, including independent contained-small-triangle checks. Changed coefficients,
   poisoned buffers, retained pointers, blocked host numerics/readback/allocator
-  and changed-input CUDA graph checks pass. FP32 instruction audit: 94 modules,
+  and independent update/consumer CUDA graph checks pass. FP32 instruction audit: 94 modules,
   zero FP64 instructions, including new consumers and typed Core production.
 
 Open gates and next work:
 
-- F4 remains incomplete: differential-bundle physical coefficient transpose,
+- F1 is closed: 139 CPU/CUDA FP32/FP64 constructor/ownership tests pass,
+  including wrong metadata before work, owned/borrowed buffers, updates,
+  saved failures, independent graphs, Torch views and explicit cross-stream events.
+  All 63 constructor/update source checks pass. Host geometry/dictionary fields/
+  material preparation, wider host BVH and promoting adjacency are removed.
+  Unsupported geometry and host query construction reject without a fallback.
+- F4 remains suspended and incomplete: differential-bundle physical coefficient transpose,
   bounded resident streaming and rejection/
   replacement of unaccepted host wrappers. Device 3D local response is unsupported.
-  Continue these consumers; small-batch launch tuning is deferred by user direction.
+  Do not extend these consumers until F1–F3 pass; small-batch tuning remains deferred.
 - F3 fails strict P3 FP32 pointwise products at 1.31347e-5 against 1e-5 on CPU/CUDA.
-  Thin/rotated P3 material conditioning and concentrated P1 reaction errors around
-  8e-5 over 65,536 queries/element also remain. No weakened budgets or xfails.
-  Long-lever FP32 body torque also fails around 2e-5; isolated body reduction
-  and geometric-centre complete actions pass. The failure is not accepted support.
+  Thin/rotated P3 material conditioning remains open. Synthetic concentration
+  (~8e-5 at 65,536 repeated queries/element) and origin-centred torque (~2e-5)
+  remain failed diagnostics, with the workload limitations in the audit above;
+  neither defines a new general support gate. Isolated body reduction and
+  geometric-centre complete actions pass. No weakened budgets or xfails.
 - F5 must adopt measured lower-storage execution for existing ordinary field/
   material paths, remove unused affine reductions, and repair CPU/high-degree cost
   and FP32 stability. The new differential action is bounded; existing material
   full-batch primitive storage has not been repaired by this slice.
   New P9 fused kernels still generate about 160/319 KiB local traffic per
   interaction in FP32/FP64 (stack/spills, not dedicated allocation); F5 stays open.
-- F1/F2 broader lifetimes and F6 whole-path/allocator-peak acceptance remain open.
-  The source audit retains 21 findings, including older host differential/response
-  branches. There is no external blocker or missing CUDA hardware.
+- F2 moving geometry/frames, periodic images and typed 3D search remain absent;
+  F6 whole-path/allocator-peak acceptance remains open. The re-audit names five
+  remaining F4 host wrappers; unsupported streaming is reported separately.
+  Neither is an unclosed F1 constructor issue. CUDA is available.
 - W^5 remains rejected/missing, not implemented support. Angular wedge area,
   Morris/alpha no-slip closure profiles/frame contractions, canonical contact/body
   state and the other geometry milestones remain incomplete. Kernel gradients/
   Hessians and physical field/material transposes are primal quantities; no AD.
 
 Evidence:
+
+The temporary [F1 closeout table](/tmp/f1-closure/ownership.md)
+records the exact constructor/input/ownership gate, unchanged numerical failures,
+source-pinned before/after construction/search/action costs, scaling and storage.
+Permanent archival is pending authorization: automatic approval review rejected
+the source/test/log copy into the existing external development-results directory.
 
 The [F4 body-load table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-body-loads-20261115/body-loads.md)
 separates exact body reductions from complete material actions, includes the
@@ -109,8 +162,9 @@ Earlier pinned tables remain evidence for their own source/scope:
 [typed producer](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-typed-producer-20261114/typed-producer.md),
 [typed materials](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-material-20261114/typed-material.md),
 [guards/dissipation](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-consumers-20261114/foundation-consumers.md).
-The [current execution audit](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-differential-response-20261114/execution/execution-audit.md)
-is deliberately nonzero; run `scripts/bench/fluxbridge_execution_audit.py` to
+The [current execution audit](/tmp/f1-closure/execution/execution-audit.md)
+passes `--phase F1`; the all-phase command remains deliberately nonzero for the
+five named F4 wrappers. Run `scripts/bench/fluxbridge_execution_audit.py` to
 reproduce. See [validation.md](docs/validation.md) for evidence policy.
 Checkpoints: pre-repair `7e34e3c`; foundation `8f91ea0`; guards/dissipation
 `90d7f7a`; Core dependency `c96e32e`. The new F4 slice follows those commits.

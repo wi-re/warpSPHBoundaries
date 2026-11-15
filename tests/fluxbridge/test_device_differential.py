@@ -71,7 +71,7 @@ def test_union_differential_against_frozen_moments(device,precision,budget,kerne
     from warpSPHBoundaries.fluxbridge.fields import FieldBatch
     with pytest.raises(ValueError,match='reverse CSR'):
         ordinary=FieldEvaluator(field,precision=precision,device=device,search=owner.evaluator.device_search)
-        FieldBatch(ordinary,b.q,b.h,b.neighbors)
+        FieldBatch(ordinary,b.neighbors)
 
 
 @pytest.mark.parametrize('device',DEVICES)

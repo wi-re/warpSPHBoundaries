@@ -1,193 +1,219 @@
-"""Typed ownership gates for the shared bounded resident preparation path.
+"""F1 gate: every canonical construction boundary, ownership and explicit updates.
 
-Host geometry/material constructors are deliberately outside this slice. Their
-remaining violations and the missing sparse search still block F1/F2 acceptance.
+NumPy below is fixture/oracle code only. Runtime numerical aliases, readbacks,
+sync and (for rejection/reuse) the real device allocator are blocked.
 """
 from importlib import import_module
-
+from types import SimpleNamespace
 import numpy as np
 import pytest
 import warp as wp
-
-from warpSPHBoundaries.fluxbridge import (
-    Geometry, Evaluator, Request, PolynomialField, FieldEvaluator,
-    ResistanceMaterial, AffineResistanceMaterial,
-)
-
-DEVICES = ['cpu'] + (['cuda:0'] if wp.is_cuda_available() else [])
+from warpSPHBoundaries import fluxbridge as fb
+from test_resident_search import DEVICES,TYPES,block,reject,search_for
 
 
-def reject(*args, **kwargs):
-    raise AssertionError('host numerical operation, readback, synchronization or allocation')
+def fixture(device,precision):
+    device=wp.get_device(device);real=getattr(wp,precision)
+    vertices=wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=real,device=device)
+    geo=fb.Geometry(vertices,2);search,grid=search_for(geo,[[.2,.2]],[1.])
+    coeff=wp.ones((1,1,2),dtype=real,device=device)
+    D=wp.array([[[[2.,0.],[0.,3.]]]],dtype=real,device=device);c=wp.full((1,3,2),.1,dtype=real,device=device)
+    q=wp.array([[.2,.2,0.]],dtype=wp.vec3 if precision=='float32' else wp.vec3d,device=device);h=wp.ones(1,dtype=real,device=device)
+    return device,real,vertices,geo,search,grid,coeff,D,c,q,h
 
 
-class BlockHostNumerics:
-    def __getattr__(self, name):
-        reject()
+def no_work(patch,device):
+    block(patch,device,True)
+    patch.setattr(wp,'launch',reject);patch.setattr(wp,'copy',reject)
+    patch.setattr(wp,'clone',reject)
 
 
-def block_host(patch):
-    for name in ('evaluate', 'fields', 'geometry', 'domain', 'field_plan', 'material_plan', 'material', 'affine'):
-        patch.setattr(import_module('warpSPHBoundaries.fluxbridge.' + name), 'np', BlockHostNumerics())
-    patch.setattr(wp.array, 'numpy', reject)
-    patch.setattr(wp, 'synchronize', reject)
-    patch.setattr(wp, 'synchronize_device', reject)
-
-
-@pytest.mark.parametrize('device', DEVICES)
-@pytest.mark.parametrize('precision,budget', [('float32', 1e-5), ('float64', 1e-10)])
-@pytest.mark.parametrize('kind', ['moments', 'field', 'point', 'affine'])
-def test_resident_preparation_ownership_and_host_boundary(device, precision, budget, kind, monkeypatch):
-    geo = Geometry([[[0., 0.], [2., 0.], [0., 2.]], [[2., 0.], [2., 2.], [0., 2.]]], 2)
-    if kind == 'moments':
-        owner = Evaluator(geo, [Request((0, 0)), Request((1, 0), (0,))], precision=precision, device=device)
-    elif kind == 'field':
-        field = PolynomialField(geo, [{(0, 0): [1., 2.], (3, 0): [.3, -.2]}, {(0, 0): [-2., 3.]}])
-        owner = FieldEvaluator(field, precision=precision, device=device)
-    else:
-        model = AffineResistanceMaterial if kind == 'affine' else ResistanceMaterial
-        owner = model(geo, [[np.diag([2., 3.])], [np.diag([1., 4.])]],
-                      np.array([[[.1, .2], [.3, .4], [.2, .1]], [[.2, .3], [.1, .5], [.3, .2]]])).compile(precision=precision, device=device)
-    ev = owner if kind == 'moments' else owner.evaluator if kind == 'field' else owner.evaluator.evaluator
-    q = np.array([[.2, .3], [3., 3.], [1.7, 1.8]])
-    h = [1., .7, .8]
-    x = wp.array(np.pad(q, ((0, 0), (0, 1))) - ev.coordinate_origin, dtype=ev.api.vec, device=device)
-    supports = wp.array(h, dtype=ev.api.real, device=device)
-    velocity = wp.array([[.3, -.4], [.1, .2], [.5, -.1]], dtype=ev.api.real, device=device)
-    masses = wp.array([.7, .4, .5], dtype=ev.api.real, device=device)
-    gradient = wp.array([[[.1, .2], [-.1, .3]]] * 3, dtype=ev.api.real, device=device)
-    reference = owner.prepare(q, h, exhaustive=True)
-    if kind in ('moments', 'field'):
-        reference.launch()
-        expected = [reference.values.numpy()]
-    else:
-        arrays = reference.apply_device(velocity, masses, gradient) if kind == 'affine' else reference.apply_device(velocity, masses)
-        expected = [a.numpy() for a in arrays]
-    # Warm compilation before blocking application host dependencies.
-    warm = owner.prepare_device(x, supports, pair_capacity=6)
-    field_batch = warm if kind in ('moments', 'field') else warm.batch
-    if kind == 'field':
-        transpose = wp.empty_like(owner.coefficients)
-        field_batch.launch(); field_batch.transpose_device(velocity, masses, transpose)
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_all_constructor_rejections_precede_allocation_work_or_copy(device,precision,budget,monkeypatch):
+    device,real,v,g,s,grid,coeff,D,c,q,h=fixture(device,precision)
+    other=wp.float64 if real==wp.float32 else wp.float32
+    wrong=wp.ones(1,dtype=other,device=device)
+    field=fb.PolynomialField(g,coeff,degree=0)
+    model=fb.AffineResistanceMaterial(g,D,c,resistance_degree=0,velocity_degree=1)
+    owner=model.compile(precision=precision,device=device,search=s)
+    field_owner=fb.FieldEvaluator(field,precision=precision,device=device,search=s)
+    batch=owner.prepare_device(q,h,pair_capacity=1)
+    wrong_v=wp.empty((1,3,2),dtype=wp.float16,device=device)
+    wrong_D=wp.empty(D.shape,dtype=other,device=device);wrong_c=wp.empty(c.shape,dtype=other,device=device)
+    wrong_coeff=wp.empty(coeff.shape,dtype=other,device=device)
+    tetra=wp.empty((1,4,3),dtype=real,device=device)
+    bad_source_status=wp.zeros(1,dtype=wp.int64,device=device)
+    bad_scales=wp.zeros(1,dtype=real,device=device)
+    fake=SimpleNamespace(device_resident=False)
+    calls=[
+        lambda:fb.Geometry([[[0.,0.],[2.,0.],[0.,2.]]],2),
+        lambda:fb.Geometry(np.zeros((1,3,2),dtype=precision),2),
+        lambda:fb.Geometry(wrong_v,2),
+        lambda:fb.Geometry(v[:,:,::2],2),
+        lambda:fb.Geometry(v,3),lambda:fb.Geometry.closed_surface(v,[]),
+        lambda:fb.PolynomialField(g,[{(0,0):1.}]),lambda:fb.PolynomialField(g,wrong_coeff,degree=0),
+        lambda:fb.PolynomialField(fake,coeff,degree=0),lambda:fb.PolynomialField(g,coeff,degree=1),
+        lambda:fb.PolynomialField.constant(g,[1.]),lambda:fb.PolynomialField.constant(g,wrong),
+        lambda:fb.PolynomialField.basis(fake,1),lambda:fb.PolynomialField.from_controls(g,wrong_c,1),
+        lambda:field.product(field,lambda p,q:p*q),lambda:field.product(object()),
+        lambda:fb.ResistanceMaterial(fake,D,c),lambda:fb.ResistanceMaterial(g,wrong_D,c),
+        lambda:fb.AffineResistanceMaterial(g,D,wrong_c),lambda:fb.ResistanceMaterial(g,[[np.eye(2)]],c),
+        lambda:fb.Evaluator(fake,[fb.Request((0,0))]),
+        lambda:fb.Evaluator(g,[fb.Request((0,0))],precision='float64' if precision=='float32' else 'float32',device=device,search=s),
+        lambda:fb.Evaluator(g,[fb.Request((0,0))],precision=precision,device=device,search='host'),
+        lambda:fb.FieldEvaluator(field,precision='float64' if precision=='float32' else 'float32',device=device,search=s),
+        lambda:model.compile(precision='float64' if precision=='float32' else 'float32',device=device,search=s),
+        lambda:model.compile(precision=precision,device=device,search=s,nodes=16),
+        lambda:model.compile(precision=precision,device=device,search=s,kernel='bad'),
+        lambda:model.compile(precision=precision,device=device,search=s,compact=q),
+        lambda:fb.Evaluator(g,q,precision=precision,device=device,search=s),
+        lambda:fb.Request(q),lambda:fb.Request((0,0),q),
+        lambda:fb.FieldEvaluator(field,derivative=q,precision=precision,device=device,search=s),
+        lambda:fb.FieldEvaluator(field,differential=q,precision=precision,device=device,search=s),
+        lambda:fb.DeviceSearch(fake),lambda:fb.DeviceAdjacency(object(),1,1),lambda:fb.Adjacency(),
+        lambda:fb.adjacency(g,[[.2,.2]],1.),
+        lambda:fb.DeviceAdjacency(s,1,1,precision='float64' if precision=='float32' else 'float32'),
+        lambda:s.workspace(1,1,status_source=bad_source_status),lambda:s.workspace(1,1,scales=bad_scales),
+        lambda:s.workspace(1,1,periods=(0.,0.)),
+        lambda:fb.DeviceSearch(g,particle_grid=grid,cell_width=wrong,support_bound=grid.bound,cell_capacity=16,device=device),
+        lambda:owner.prepare_device(q,wrong,pair_capacity=1),lambda:owner.prepare_device(q,h,pair_capacity=-1),
+        lambda:batch.update_device(q,wrong),
+        lambda:owner.prepare([[.2,.2]],1.),lambda:field_owner.prepare([[.2,.2]],1.),lambda:model.prepare([[.2,.2]],1.),
+    ]
+    if device.is_cuda:
+        cpu=wp.empty_like(coeff,device='cpu')
+        calls.extend((lambda:fb.PolynomialField(g,cpu,degree=0),lambda:model.compile(precision=precision,device='cpu',search=s)))
+    # Constructing fixture NumPy expressions must not obscure accidental runtime
+    # work; even those calls are reached with every production numerical alias blocked.
     with monkeypatch.context() as patch:
-        block_host(patch)
-        batch = owner.prepare_device(x, supports, pair_capacity=6)
-        # Source mutation must not alter an owned preparation snapshot.
-        x.fill_(ev.api.vec(9., 9., 0.)); supports.fill_(.2)
-        if kind in ('moments', 'field'):
-            outputs = [batch.launch()]
-        else:
-            outputs = batch.apply_device(velocity, masses, gradient) if kind == 'affine' else batch.apply_device(velocity, masses)
-    fb = batch if kind in ('moments', 'field') else batch.batch
-    assert fb.queries is fb.q and fb.supports is fb.h
-    assert fb.q.ptr != x.ptr and fb.h.ptr != supports.ptr
-    np.testing.assert_array_equal(fb.pq.numpy(), [0, 0, 1, 1, 2, 2])
-    np.testing.assert_array_equal(fb.pe.numpy(), [0, 1, 0, 1, 0, 1])
-    np.testing.assert_array_equal(fb.offsets.numpy(), [0, 2, 4, 6])
-    if kind != 'moments':
-        np.testing.assert_array_equal(fb.reverse.numpy(), [0, 2, 4, 1, 3, 5])
-        np.testing.assert_array_equal(fb.reverse_offsets.numpy(), [0, 3, 6])
-    for actual, wanted in zip(outputs, expected):
-        np.testing.assert_allclose(actual.numpy(), wanted, atol=budget, rtol=budget)
-    # Changed inputs + physical transpose/actions reuse allocations and addresses.
-    addresses = [a.ptr for a in (fb.q, fb.h, fb.work, fb.pairs, fb.values, fb.pq, fb.pe, fb.offsets)]
+        no_work(patch,device)
+        for call in calls:
+            with pytest.raises((ValueError,TypeError,NotImplementedError)):call()
+    np.testing.assert_array_equal(batch.batch.q.numpy(),q.numpy())
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_each_borrowed_grid_array_rejects_wrong_layout_before_work(device,precision,budget,monkeypatch):
+    device,real,v,g,s,grid,coeff,D,c,q,h=fixture(device,precision)
+    base={name:getattr(grid,name) for name in ('sortedPositions','sortedSupports','sortIndex','hashTable','sortedCellTable','qMin','numCells')}
+    replacements={name:wp.empty(a.shape,dtype=wp.float64 if a.dtype!=wp.float64 else wp.float32,device=device) for name,a in base.items()}
+    replacements['status']=wp.zeros(1,dtype=wp.int64,device=device)
+    for name,bad in replacements.items():
+        changed=SimpleNamespace(D=2,**{**base,name:bad})
+        with monkeypatch.context() as patch:
+            no_work(patch,device)
+            with pytest.raises(ValueError):fb.DeviceSearch(g,particle_grid=changed,cell_width=grid.width,support_bound=grid.bound,cell_capacity=16,device=device)
+
+
+def test_constructor_source_policy_is_separate_from_unaccepted_consumers(tmp_path):
+    import json,subprocess,sys
+    from pathlib import Path
+    script=Path(__file__).parents[2]/'scripts/bench/fluxbridge_execution_audit.py'
+    result=subprocess.run([sys.executable,str(script),'--phase','F1','--output',str(tmp_path)],capture_output=True,text=True)
+    assert result.returncode==0,result.stdout+result.stderr
+    report=json.loads((tmp_path/'execution-audit.json').read_text())
+    assert report['f1_source_passed'] and len(report['construction'])==63
+    assert report['accepted'] is False  # Passing F1 does not accept F4 wrappers.
+    assert {f['phase'].split()[0] for f in report['findings']}=={'F4'}
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_optional_torch_hash_views_borrow_exact_buffers_without_tensor_computation(device,precision,budget,monkeypatch):
+    torch=pytest.importorskip('torch')
+    device,real,v,g,s,grid,coeff,D,c,q,h=fixture(device,precision)
+    arrays={name:wp.to_torch(getattr(grid,name)) for name in ('sortedPositions','sortedSupports','sortIndex','hashTable','sortedCellTable','qMin','numCells')}
+    for value in arrays.values():
+        if value.is_floating_point():value.requires_grad_(True)
+    borrowed=SimpleNamespace(D=2,**arrays)
+    def construct():
+        search=fb.DeviceSearch(g,particle_grid=borrowed,cell_width=grid.width,support_bound=grid.bound,cell_capacity=64,device=device)
+        owner=fb.Evaluator(g,[fb.Request((0,0))],precision=precision,device=device,search=search)
+        return search,owner.prepare_device(q,h,pair_capacity=1)
+    warm,before=construct();before.launch();expected=before.values.numpy().copy()
     with monkeypatch.context() as patch:
-        block_host(patch)
-        patch.setattr(ev.device.get_allocator(), 'allocate', reject)
-        batch.update_device(x, supports)
-        if kind in ('moments', 'field'):
-            batch.launch()
-            if kind == 'field': batch.transpose_device(velocity, masses, transpose)
-        elif kind == 'affine': batch.apply_device(velocity, masses, gradient)
-        else: batch.apply_device(velocity, masses)
-    assert addresses == [a.ptr for a in (fb.q, fb.h, fb.work, fb.pairs, fb.values, fb.pq, fb.pe, fb.offsets)]
-    np.testing.assert_allclose(fb.values.numpy(), 0., atol=budget)
+        block(patch,device)
+        for name in ('cpu','numpy','item','tolist','to','type','float','double','copy_','sum','matmul'):
+            patch.setattr(torch.Tensor,name,reject)
+        current,b=construct();b.launch()
+    assert current.sorted_positions.ptr==arrays['sortedPositions'].data_ptr()
+    for a in (current.sorted_positions,current.sorted_supports,current.qmin,current.width,b.q,b.h):
+        assert not a.requires_grad and a.grad is None
+    np.testing.assert_array_equal(b.values.numpy(),expected)
 
 
-@pytest.mark.parametrize('device', DEVICES)
-@pytest.mark.parametrize('precision', ['float32', 'float64'])
-def test_reject_mismatch_before_allocation_or_mutation(device, precision, monkeypatch):
-    geo = Geometry([[[0., 0.], [2., 0.], [0., 2.]]], 2)
-    owner = AffineResistanceMaterial(geo, [[np.eye(2)]], np.zeros((1, 3, 2))).compile(precision=precision, device=device)
-    ev = owner.evaluator.evaluator
-    real, vec = ev.api.real, ev.api.vec
-    other = wp.float64 if real == wp.float32 else wp.float32
-    x = wp.array([[.2, .2, 0.]], dtype=vec, device=device)
-    h = wp.ones(1, dtype=real, device=device)
-    batch = owner.prepare_device(x, h, pair_capacity=1)
-    u = wp.ones((1, 2), dtype=real, device=device)
-    m = wp.ones(1, dtype=real, device=device)
-    L = wp.zeros((1, 2, 2), dtype=real, device=device)
-    wrong_h = wp.ones(1, dtype=other, device=device)
-    wrong_L = wp.zeros((1, 2, 2), dtype=other, device=device)
-    strided_x = wp.empty(2, dtype=vec, device=device)[::2]
-    strided_u = wp.empty((1, 4), dtype=real, device=device)[:, ::2]
-    bad_device = wp.ones(1, dtype=real, device='cpu') if ev.device.is_cuda else None
+@pytest.mark.skipif(not wp.is_cuda_available(),reason='CUDA execution unavailable')
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_cross_stream_updates_use_explicit_events_and_owned_snapshots(precision,budget,monkeypatch):
+    device,real,v,g,s,grid,coeff,D,c,q,h=fixture('cuda:0',precision)
+    owner=fb.FieldEvaluator(fb.PolynomialField(g,coeff,degree=0),precision=precision,device=device,search=s)
+    b=owner.prepare_device(q,h,pair_capacity=1);b.launch();expected=b.values.numpy().copy()
+    changed=wp.full(owner.coefficients.shape,2.,dtype=real,device=device)
+    producer=wp.Stream(device=device);consumer=wp.Stream(device=device)
+    initial=wp.Event(device=device);ready=wp.Event(device=device);done=wp.Event(device=device)
+    with wp.ScopedDevice(device),monkeypatch.context() as patch:
+        block(patch,device,True)
+        wp.record_event(initial)
+        with wp.ScopedStream(producer,sync_enter=False,sync_exit=False):
+            wp.wait_event(initial);owner.update_coefficients_device(changed);b.update_device(q,h);wp.record_event(ready)
+        with wp.ScopedStream(consumer,sync_enter=False,sync_exit=False):
+            wp.wait_event(ready);b.launch();wp.record_event(done)
+        # Source writes after the explicit copy-complete event cannot change
+        # the compiled snapshot read by an independently ordered consumer.
+        wp.wait_event(ready);changed.fill_(9.);wp.wait_event(done)
+    np.testing.assert_allclose(b.values.numpy(),expected*2,atol=budget,rtol=budget);b.check()
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_whole_construction_owns_primal_snapshots_and_rejects_new_geometry_search(device,precision,budget,monkeypatch):
+    device,real,v,g,s,grid,coeff,D,c,q,h=fixture(device,precision)
+    # Requires-grad source buffers must not allocate unrequested AD companions.
+    for source in (v,coeff,D,c):source.requires_grad=True
+    def construct():
+        geometry=fb.Geometry(v,2);search,_=search_for(geometry,None,None,grid)
+        field=fb.PolynomialField(geometry,coeff,degree=0)
+        basis=fb.PolynomialField.basis(geometry,3)
+        control=fb.PolynomialField.from_controls(geometry,c,1,'lagrange')
+        product=control.product(control,'dot')
+        model=fb.AffineResistanceMaterial(geometry,D,c,resistance_degree=0,velocity_degree=1)
+        owner=model.compile(precision=precision,device=device,search=search)
+        field_owner=fb.FieldEvaluator(field,precision=precision,device=device,search=search)
+        return geometry,field,basis,control,product,model,owner,field_owner
+    expected=construct()
+    with monkeypatch.context() as patch:block(patch,device);objects=construct()
+    geometry,field,basis,control,product,model,owner,field_owner=objects
+    pairs=[(v,geometry.elements),(coeff,field.coefficients),(c,control._device_plan.controls),
+           (D,model.resistance_controls),(c,model.controls),(model.controls,owner.material.controls),
+           (model.field.coefficients,owner.evaluator.coefficients),(coeff,field_owner.coefficients)]
+    for original,snapshot in pairs:
+        assert original.ptr!=snapshot.ptr
+        assert snapshot.dtype==real and snapshot.device==device
+        assert not snapshot.requires_grad and snapshot.grad is None
+    values=[o.coefficients.numpy().copy() for o in (field,basis,control,product,model.field,owner.material.field)]
+    v.fill_(0.);coeff.fill_(9.);D.fill_(0.);c.fill_(7.)
+    for o,before in zip((field,basis,control,product,model.field,owner.material.field),values):np.testing.assert_array_equal(o.coefficients.numpy(),before)
+    # A new geometry owner cannot silently borrow a search compiled for another.
     with monkeypatch.context() as patch:
-        patch.setattr(wp, 'launch', reject)
-        patch.setattr(ev.device.get_allocator(), 'allocate', reject)
-        for query, radius in ((x, wrong_h), (strided_x, h)):
-            with pytest.raises(ValueError, match='contiguous Warp'):
-                owner.prepare_device(query, radius, pair_capacity=1)
-        for query, radius in ((x, wrong_h), (strided_x, h)):
-            with pytest.raises(ValueError, match='contiguous Warp'): batch.update_device(query, radius)
-        for velocity, mass, grad in ((strided_u, m, L), (u, wrong_h, L), (u, m, wrong_L)):
-            with pytest.raises(ValueError, match='contiguous Warp'): batch.apply_device(velocity, mass, grad)
-        if bad_device is not None:
-            with pytest.raises(ValueError, match='contiguous Warp'): batch.apply_device(u, bad_device, L)
-        with pytest.raises(OverflowError, match='need 1 pairs'): owner.prepare_device(x, h, pair_capacity=0)
+        no_work(patch,device)
+        with pytest.raises(ValueError,match='snapshot'):fb.Evaluator(geometry,[fb.Request((0,0))],precision=precision,device=device,search=s)
 
 
-@pytest.mark.parametrize('device', DEVICES)
-@pytest.mark.parametrize('precision,bad_height', [('float32', 1e-5), ('float64', 1e-9)])
-@pytest.mark.parametrize('clockwise', [False, True])
-def test_device_condition_guard_and_row_local_invalidity(device, precision, bad_height, clockwise):
-    for height, invalid in ((bad_height, True), (.1, False)):
-        vertices = [[0., 0.], [1., 0.], [0., height]]
-        if clockwise: vertices = [vertices[0], vertices[2], vertices[1]]
-        ev = Evaluator(Geometry([vertices], 2), [Request((0, 0))], precision=precision, device=device)
-        x = wp.array([[.1, .1, 0.], [.2, .2, 0.]], dtype=ev.api.vec, device=device)
-        h = wp.array([1., -1.], dtype=ev.api.real, device=device)
-        batch = ev.prepare_device(x, h, pair_capacity=2)
-        batch.launch()
-        with pytest.raises(ValueError, match='invalid device'): batch.check()
-        values = batch.numpy()
-        assert np.isnan(values[1]).all()
-        assert np.isnan(values[0]).all() if invalid else np.isfinite(values[0]).all()
-
-
-@pytest.mark.parametrize('device', DEVICES)
-@pytest.mark.parametrize('precision', ['float32', 'float64'])
-@pytest.mark.parametrize('elements,queries', [(0, 3), (1, 0)])
-def test_empty_device_layouts(device, precision, elements, queries):
-    ev = Evaluator(Geometry([[[0., 0.], [1., 0.], [0., 1.]]] * elements, 2), [Request((0, 0))], precision=precision, device=device)
-    x = wp.zeros(queries, dtype=ev.api.vec, device=device)
-    h = wp.ones(queries, dtype=ev.api.real, device=device)
-    b = ev.prepare_device(x, h, pair_capacity=0)
-    b.launch(); b.check()
-    assert b.values.shape == (queries, 1)
-    np.testing.assert_array_equal(b.offsets.numpy(), 0)
-    np.testing.assert_array_equal(b.numpy(), 0.)
-
-
-@pytest.mark.skipif(not wp.is_cuda_available(), reason='CUDA execution unavailable')
-@pytest.mark.parametrize('precision,budget', [('float32', 1e-5), ('float64', 1e-10)])
-def test_device_prepared_graph_replay(precision, budget):
-    owner = AffineResistanceMaterial(Geometry([[[0., 0.], [2., 0.], [0., 2.]]], 2),
-                                     [[np.eye(2)]], np.zeros((1, 3, 2))).compile(precision=precision, device='cuda:0')
-    ev = owner.evaluator.evaluator
-    x = wp.array([[.2, .2, 0.]], dtype=ev.api.vec, device=ev.device)
-    h = wp.ones(1, dtype=ev.api.real, device=ev.device)
-    u = wp.ones((1, 2), dtype=ev.api.real, device=ev.device)
-    m = wp.ones(1, dtype=ev.api.real, device=ev.device)
-    L = wp.full((1, 2, 2), .1, dtype=ev.api.real, device=ev.device)
-    batch = owner.prepare_device(x, h, pair_capacity=1)
-    batch.apply_device(u, m, L)
-    with wp.ScopedCapture(device=ev.device) as capture:
-        batch.update_device(x, h)
-        batch.apply_device(u, m, L)
-    x.fill_(ev.api.vec(.3, .1, 0.)); h.fill_(.8)
-    wp.capture_launch(capture.graph)
-    expected = owner.prepare([[.3, .1]], .8).apply([[1., 1.]], [1.], [[[.1, .1], [.1, .1]]])
-    np.testing.assert_allclose(batch.force.numpy(), expected.fluid_force, atol=budget, rtol=budget)
-    np.testing.assert_allclose(batch.gradient_load.numpy(), expected.gradient_load, atol=budget, rtol=budget)
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+def test_control_updates_are_explicit_snapshots_not_live_dependency_aliases(device,precision,budget,monkeypatch):
+    device,real,v,g,s,grid,coeff,D,c,q,h=fixture(device,precision)
+    field=fb.PolynomialField.from_controls(g,c,1,'lagrange');product=field.product(field,'dot')
+    compiled=fb.FieldEvaluator(field,precision=precision,device=device,search=s)
+    model=fb.AffineResistanceMaterial(g,D,c);owner=model.compile(precision=precision,device=device,search=s)
+    previous=[o.coefficients.numpy().copy() for o in (product,compiled,owner.material.field)]
+    changed=wp.full(c.shape,.4,dtype=real,device=device)
+    pointer=field.coefficients.ptr
+    with monkeypatch.context() as patch:block(patch,device,True);field.update_controls_device(changed);model.update_device(D,changed)
+    assert field.coefficients.ptr==pointer
+    for o,before in zip((product,compiled,owner.material.field),previous):np.testing.assert_array_equal(o.coefficients.numpy(),before)
+    with monkeypatch.context() as patch:block(patch,device,True);compiled.update_coefficients_device(field.coefficients);owner.update_device(D,changed)
+    assert not np.array_equal(compiled.coefficients.numpy(),np.full_like(previous[1],.1))
+    np.testing.assert_array_equal(owner.material.controls.numpy(),changed.numpy())

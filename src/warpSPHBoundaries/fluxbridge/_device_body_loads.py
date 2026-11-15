@@ -129,6 +129,9 @@ class BodyLoads:
         geo=batch.material.geometry
         if not getattr(geo,'device_resident',False) or geo.dimension!=2:
             raise NotImplementedError('body loads require typed fixed nonperiodic 2D triangle material batches')
+        prepared=getattr(getattr(batch,'batch',None),'neighbors',None)
+        if getattr(getattr(prepared,'search',None),'periodic_images',False):
+            raise NotImplementedError('periodic body force/torque image conventions are not implemented; search support does not qualify body loads')
         try:body_count=operator.index(body_count)
         except TypeError:raise ValueError('body_count must be a nonnegative int32 integer') from None
         if body_count<0 or body_count>2**31-1:raise ValueError('body_count must be a nonnegative int32 integer')
@@ -192,7 +195,7 @@ class BodyLoads:
                 raise ValueError('body centers must not overlap body outputs, status or workspace')
         elif centers is not None:raise ValueError('force-only body loads do not consume centers')
         else:centers=self._no_centers
-        wp.copy(self.status,self.batch.action_status)
+        self.batch.refresh_action_status(self.status)
         wp.launch(join_status,1,inputs=[self.ownership_status,self.status],device=self.device)
         if self.batch.reaction.size:
             wp.launch(self.first.reactions,self.batch.reaction.shape[:2],inputs=[self.batch.reaction,self.status],device=self.device)

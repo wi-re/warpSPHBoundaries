@@ -9,20 +9,17 @@ Straight simplices support exact rational P0–P3 basis construction. Products
 are algebraic through total degree nine. Coefficients are physical monomials
 in source-origin; device consumers translate them relative to each query.
 """
-from fractions import Fraction
 from functools import lru_cache
 from itertools import product
 from math import comb, factorial, prod
 import numpy as np
 import warp as wp
-from ..mesh3d.fem import expansion, _lattice
-from ..mesh3d.reference import _poly_mul
 from .contract import Request,monomials
 from .evaluate import Evaluator,Batch
 from .geometry import queries_and_supports,adjacency
 from .wp_func import functions
 from .field_plan import PolynomialField
-from .device_buffers import require_array, dense_reverse, dense_offsets
+from .device_buffers import require_array
 from ._device_actions import kernels as action_kernels
 
 wp.set_module_options({"enable_backward":False,"fuse_fp":False})
@@ -85,29 +82,6 @@ def field_functions(precision):
             total=new
         out[ei,a,c]=total+residual
     @wp.kernel
-    def weights(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
-                pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),
-                origins: wp.array(dtype=vec),moments: wp.array2d(dtype=real),
-                terms: wp.array2d(dtype=int),factors: wp.array(dtype=real),
-                offsets: wp.array(dtype=int),relative: wp.array(dtype=vec),out: wp.array2d(dtype=real)):
-        row,a=wp.tid()
-        weight_row(queries,supports,pq,pe,shifts,origins,moments,terms,factors,offsets,relative,out,row,a)
-
-    @wp.kernel
-    def contract(weights: wp.array2d(dtype=real),pe: wp.array(dtype=int),
-                 coefficients: wp.array3d(dtype=real),out: wp.array2d(dtype=real)):
-        row,col=wp.tid()
-        contract_row(weights,pe,coefficients,out,row,col)
-
-    @wp.kernel
-    def transpose(weights: wp.array2d(dtype=real),pq: wp.array(dtype=int),
-                  reverse: wp.array(dtype=int),offsets: wp.array(dtype=int),
-                  loads: wp.array2d(dtype=real),volumes: wp.array(dtype=real),out: wp.array3d(dtype=real),status: wp.array(dtype=int)):
-        ei,a,c=wp.tid()
-        if status[0]==0:transpose_row(weights,pq,reverse,offsets,loads,volumes,out,ei,a,c)
-        else:out[ei,a,c]=real(wp.nan)
-
-    @wp.kernel
     def weights_resident(queries: wp.array(dtype=vec),supports: wp.array(dtype=real),
                 pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),
                 origins: wp.array(dtype=vec),moments: wp.array2d(dtype=real),
@@ -142,22 +116,30 @@ def field_functions(precision):
             if status[0]!=0:value=real(wp.nan)
             out[ei,a,c]=value
 
-    return weights,contract,transpose,weights_resident,contract_resident,transpose_resident
+    return weights_resident,contract_resident,transpose_resident
 
 
 class FieldEvaluator:
-    def __init__(self,field,*,derivative=(),kernel="w2",precision="float64",device="cpu",compact=True,search="host",differential=False,hessian=False):
+    def __init__(self,field,*,derivative=(),kernel="w2",precision="float64",device="cpu",compact=True,search=None,differential=False,hessian=False):
+        if not isinstance(derivative,(tuple,list)):raise ValueError('derivative axes must be static Python tuples or lists')
+        if type(differential) is not bool or type(hessian) is not bool:raise ValueError('differential/hessian flags must be boolean metadata')
         if hessian and not differential:raise ValueError('hessian requires differential=True')
         if differential and (derivative or not getattr(field.geometry,'device_resident',False)):
             raise NotImplementedError('differential batches require typed device triangles and no separate derivative')
         self.differential=bool(differential);self.hessian=bool(hessian)
         self.derivatives=((),(0,),(1,))+(((0,0),(0,1),(1,1)) if hessian else ()) if differential else (tuple(derivative),)
+        if not isinstance(field,PolynomialField):raise ValueError('requires a typed PolynomialField')
         self.field=field
         if getattr(field,'device_resident',False) and (field.geometry.precision!=precision or field.geometry.device!=wp.get_device(device)):
             raise ValueError('field evaluator dtype/device must match device geometry/coefficients')
         self.alphas=monomials(field.geometry.dimension,field.degree)
+        require_array(field.coefficients,(field.geometry.element_count,len(self.alphas),prod(field.shape)),
+                      field.geometry.elements.dtype,field.geometry.device,'field snapshot coefficients')
+        require_array(field.status,(1,),wp.int32,field.geometry.device,'field snapshot status')
         self.evaluator=Evaluator(field.geometry,[Request(a,ds) for ds in self.derivatives for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search)
         ev=self.evaluator
+        self.coefficient_generation=wp.zeros(1,dtype=wp.int64,device=ev.device)
+        self.coefficient_geometry_generation=wp.clone(field.geometry_generation,requires_grad=False)
         if self.differential:
             from ._device_differential import compact_plan
             compact_plan(ev)
@@ -170,33 +152,15 @@ class FieldEvaluator:
         self.terms=wp.array(terms,dtype=int,device=ev.device).reshape((len(terms),5))
         self.factors=wp.array(factors,dtype=ev.api.real,device=ev.device)
         self.components=prod(field.shape)
-        if getattr(field,'device_resident',False):
-            self.origins=field.origins
-            self.coefficients=wp.clone(field.coefficients)
-            self.coefficient_status=wp.clone(field.status)
-            ev.status_source=self.coefficient_status
-        else:
-            origins=np.pad(field.origins,((0,0),(0,3-field.geometry.dimension)))-ev.coordinate_origin
-            if ev.api.local_geometry:
-                origins=np.zeros_like(origins)
-            self.origins=wp.array(origins,dtype=ev.api.vec,device=ev.device)
-            self.components=prod(field.shape)
-            coeff=np.zeros((len(field.coefficients),len(self.alphas),self.components))
-            for e,p in enumerate(field.coefficients):
-                for a,c in p.items():
-                    coeff[e,ids[a]]=np.ravel(c)
-            if ev.api.field_dtype==wp.float32:
-                with np.errstate(over="ignore",under="ignore"):
-                    coeff=coeff.astype(np.float32)
-                if not np.isfinite(coeff).all():
-                    raise ValueError("field coefficients exceed finite fp32 storage range")
-            self.coefficients=wp.array(coeff,dtype=ev.api.field_dtype,device=ev.device)
+        self.origins=field.origins
+        self.coefficients=wp.clone(field.coefficients,requires_grad=False)
+        self.coefficient_status=wp.clone(field.status,requires_grad=False)
+        ev.status_source=self.coefficient_status
         offsets=[0]
         for alpha in self.alphas:offsets.append(offsets[-1]+prod(a+1 for a in alpha))
         self.term_offsets=wp.array(offsets,dtype=int,device=ev.device)
-        (self.weight_kernel,self.contract_kernel,self.transpose_kernel,
-         self.resident_weight_kernel,self.resident_contract_kernel,self.resident_transpose_kernel)=field_functions(precision)
-        self.static_bytes=ev.static_bytes+sum(a.capacity for a in (self.terms,self.factors,self.origins,self.coefficients,self.term_offsets))
+        (self.resident_weight_kernel,self.resident_contract_kernel,self.resident_transpose_kernel)=field_functions(precision)
+        self.static_bytes=ev.static_bytes+sum(a.capacity for a in (self.terms,self.factors,self.origins,self.coefficients,self.term_offsets,self.coefficient_generation,self.coefficient_geometry_generation))
 
     def update_coefficients_device(self,coefficients):
         """Copy a same-layout selected-dtype coefficient snapshot without allocation.
@@ -207,6 +171,9 @@ class FieldEvaluator:
         """
         ev=self.evaluator
         require_array(coefficients,self.coefficients.shape,ev.api.real,ev.device,"coefficients")
+        from ._device_lifetime import advance
+        wp.launch(advance,1,inputs=[self.coefficient_generation],device=ev.device)
+        wp.copy(self.coefficient_geometry_generation,ev.geometry.generation)
         wp.copy(self.coefficients,coefficients)
         if hasattr(self,'coefficient_status'):
             from ._device_geometry import coefficient_guard
@@ -214,17 +181,7 @@ class FieldEvaluator:
             if coefficients.size:wp.launch(coefficient_guard(ev.precision),coefficients.shape,inputs=[coefficients,self.coefficient_status],device=ev.device)
 
     def prepare(self,queries,supports,*,neighbors=None,exhaustive=False,periods=None):
-        ev=self.evaluator
-        if ev.device_geometry:raise ValueError('device Geometry requires prepare_device')
-        q,h=queries_and_supports(ev.geometry,queries,supports)
-        ev._check_storage(q,h)
-        if neighbors is None:
-            neighbors=ev._neighbors(q,h,exhaustive=exhaustive,periods=periods)
-        neighbors.validate(ev.geometry,q,h)
-        if periods is not None and tuple(periods)!=neighbors.periodic:
-            raise ValueError("adjacency periodicity does not match the request")
-        ev._check_domain(q,h,neighbors)
-        return FieldBatch(self,q,h,neighbors)
+        raise ValueError('host query preparation is removed; use prepare_device with typed queries/supports and pair_capacity')
 
     def evaluate(self,queries,supports,**kwargs):
         batch=self.prepare(queries,supports,**kwargs)
@@ -233,7 +190,7 @@ class FieldEvaluator:
 
     def prepare_device(self,local_queries,supports,*,pair_capacity):
         q,h,neighbors=self.evaluator._device_inputs(local_queries,supports,pair_capacity,build_reverse=not self.differential)
-        return FieldBatch(self,q,h,neighbors).update_device(local_queries,supports)
+        return FieldBatch(self,neighbors).update_device(local_queries,supports)
 
     def iter_evaluate(self,queries,supports,**options):
         from .streaming import iter_evaluate
@@ -245,7 +202,7 @@ class FieldEvaluator:
 
 
 class FieldBatch(Batch):
-    def __init__(self,owner,queries,supports,neighbors):
+    def __init__(self,owner,neighbors):
         if not owner.differential and not getattr(neighbors,'build_reverse',True):
             raise ValueError('ordinary field batches require reverse CSR for physical transpose')
         workspace_count=None
@@ -255,7 +212,7 @@ class FieldBatch(Batch):
             per_worker=(ev.width+len(ev.host_plan.requests))*wp.types.type_size_in_bytes(ev.api.real)
             workspace_count=min(neighbors.pair_capacity,max(1,workspace_budget(ev.device)//per_worker))
             if ev.device.is_cuda:workspace_count=min(workspace_count,ev.device.sm_count*512)
-        super().__init__(owner.evaluator,queries,supports,neighbors,columns=owner.components*len(owner.derivatives),
+        super().__init__(owner.evaluator,neighbors,columns=owner.components*len(owner.derivatives),
                          workspace_count=workspace_count,value_columns=owner.components,
                          transpose_workspace=owner.differential and owner.evaluator.device.is_cuda)
         self.owner=owner
@@ -268,21 +225,16 @@ class FieldBatch(Batch):
         self.field_relative=wp.empty(0 if owner.differential else self.count,dtype=self.evaluator.api.vec,device=self.evaluator.device)
         self.transpose_status=wp.zeros(1,dtype=int,device=self.evaluator.device)
         self.transpose_launched=False
+        self.moments_generation=wp.full(0 if owner.differential else 1,-1,dtype=wp.int64,device=self.evaluator.device)
+        self.weights_generation=wp.full(0 if owner.differential else 1,-1,dtype=wp.int64,device=self.evaluator.device)
+        self.result_query_generation=wp.full(1,-1,dtype=wp.int64,device=self.evaluator.device)
+        self.result_coefficient_generation=wp.full(1,-1,dtype=wp.int64,device=self.evaluator.device)
+        self.moments_status=wp.zeros(0 if owner.differential else 1,dtype=int,device=self.evaluator.device)
+        self.weights_status=wp.zeros(0 if owner.differential else 1,dtype=int,device=self.evaluator.device)
+        self.result_status=wp.zeros(1,dtype=int,device=self.evaluator.device)
+        self.contracted=False
         self.transpose_guard=action_kernels(self.evaluator.precision).transpose
-        if self.sparse:
-            self.reverse=neighbors.reverse;self.reverse_offsets=neighbors.reverse_offsets
-        elif self.device_prepared:
-            ne=len(owner.field.geometry.elements)
-            self.reverse=wp.empty(self.count,dtype=int,device=self.evaluator.device)
-            self.reverse_offsets=wp.empty(ne+1,dtype=int,device=self.evaluator.device)
-            if self.count:
-                wp.launch(dense_reverse,self.count,inputs=[self.query_count,ne,self.reverse],device=self.evaluator.device)
-            wp.launch(dense_offsets,ne+1,inputs=[self.query_count,self.reverse_offsets],device=self.evaluator.device)
-        else:
-            order=np.argsort(neighbors.element,kind="stable").astype(np.int32)
-            counts=np.bincount(neighbors.element,minlength=len(owner.field.geometry.elements))
-            self.reverse=wp.array(order,dtype=int,device=self.evaluator.device)
-            self.reverse_offsets=wp.array(np.r_[0,np.cumsum(counts)].astype(np.int32),dtype=int,device=self.evaluator.device)
+        self.reverse=neighbors.reverse;self.reverse_offsets=neighbors.reverse_offsets
         if owner.differential:
             from ._device_differential import initialize
             initialize(self)
@@ -290,7 +242,7 @@ class FieldBatch(Batch):
     @property
     def bytes(self):
         extra=sum(getattr(self,name).capacity for name in ('gradient','hessian','laplacian','divergence','curl')) if self.owner.differential else 0
-        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments_storage.capacity+self.field_weights.capacity+self.field_relative.capacity+self.transpose_status.capacity+extra
+        return super().bytes+(0 if self.sparse else self.reverse.capacity+self.reverse_offsets.capacity)+self.moments_storage.capacity+self.field_weights.capacity+self.field_relative.capacity+self.transpose_status.capacity+self.moments_generation.capacity+self.weights_generation.capacity+self.result_query_generation.capacity+self.result_coefficient_generation.capacity+self.moments_status.capacity+self.weights_status.capacity+self.result_status.capacity+extra
 
     def integrate_into(self,out):
         if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
@@ -300,28 +252,48 @@ class FieldBatch(Batch):
         if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
         self.transpose_launched=False
         self.integrate_into(self.moments)
+        wp.copy(self.moments_generation,self.query_generation)
+        wp.copy(self.moments_status,self.status)
 
     def translate(self):
         if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
         ev=self.evaluator; o=self.owner
+        from ._device_lifetime import stage_status
+        wp.launch(stage_status,1,inputs=[self.moments_status,self.query_generation,self.moments_generation,self.status],device=ev.device)
+        self.refresh_geometry_status(self.status)
         if self.count:
             args=[self.q,self.h,self.pq,self.pe,self.shifts,o.origins,self.moments,o.terms,o.factors,o.term_offsets,self.field_relative,self.field_weights]
-            if self.sparse:wp.launch(o.resident_weight_kernel,self.field_weights.shape,inputs=args+[self.status,self.neighbors.live_count],device=ev.device)
-            else:wp.launch(o.weight_kernel,self.field_weights.shape,inputs=args,device=ev.device)
+            wp.launch(o.resident_weight_kernel,self.field_weights.shape,inputs=args+[self.status,self.neighbors.live_count],device=ev.device)
+        wp.copy(self.weights_generation,self.moments_generation)
+        wp.copy(self.weights_status,self.status)
 
     def contract(self):
         if self.owner.differential:raise NotImplementedError('use launch() for a fused differential action')
         ev=self.evaluator; o=self.owner
+        from ._device_lifetime import stage_status
+        wp.launch(stage_status,1,inputs=[self.weights_status,self.query_generation,self.weights_generation,self.status],device=ev.device)
+        self.refresh_geometry_status(self.status)
+        if ev.status_source is not None:
+            from .evaluate import _join_status
+            wp.launch(_join_status,1,inputs=[ev.status_source,self.status],device=ev.device)
         if self.count:
             args=[self.field_weights,self.pe,o.coefficients,self.pairs]
-            if self.sparse:wp.launch(o.resident_contract_kernel,self.pairs.shape,inputs=args+[self.status,self.neighbors.live_count],device=ev.device)
-            else:wp.launch(o.contract_kernel,self.pairs.shape,inputs=args,device=ev.device)
+            wp.launch(o.resident_contract_kernel,self.pairs.shape,inputs=args+[self.status,self.neighbors.live_count],device=ev.device)
         self.reduce_into()
+        self.record_result(self.weights_generation)
+
+    def record_result(self,query_generation):
+        wp.copy(self.result_query_generation,query_generation)
+        wp.copy(self.result_coefficient_generation,self.owner.coefficient_generation)
+        wp.copy(self.result_status,self.status)
+        self.contracted=True
 
     def launch(self):
         if self.owner.differential:
             from ._device_differential import launch
-            return launch(self)
+            result=launch(self)
+            self.record_result(self.query_generation)
+            return result
         self.integrate()
         self.translate()
         self.contract()
@@ -339,22 +311,33 @@ class FieldBatch(Batch):
         for name,array,shape in (("loads",loads,(self.query_count,self.owner.components)),
                                  ("volumes",volumes,(self.query_count,)),("coefficient loads",out,self.owner.coefficients.shape)):
             require_array(array,shape,ev.api.real,ev.device,name)
-        if not self.launched:raise RuntimeError("launch the field batch before its physical transpose")
+        # Device generations diagnose unavailable/stale weights even when
+        # Python flags have not observed an independently replayed update graph.
+        if not self.launched and not self.device_prepared:raise RuntimeError("launch the field batch before its physical transpose")
         self.refresh_status()
         wp.copy(self.transpose_status,self.status)
+        from ._device_lifetime import validate
+        wp.launch(validate,1,inputs=[self.query_generation,self.weights_generation,self.weights_status,self.transpose_status],device=ev.device)
         if self.query_count:
             wp.launch(self.transpose_guard,self.query_count,inputs=[loads,volumes,self.transpose_status],device=ev.device)
         if all(out.shape):
             args=[self.field_weights,self.pq,self.reverse,self.reverse_offsets,loads,volumes,out]
-            kernel=self.owner.resident_transpose_kernel if self.sparse else self.owner.transpose_kernel
+            kernel=self.owner.resident_transpose_kernel
             wp.launch(kernel,out.shape,inputs=args+[self.transpose_status],device=ev.device)
         self.transpose_launched=True
         return out
 
     def check(self):
         super().check()
+        if self.contracted:
+            from ._device_lifetime import result_status
+            wp.launch(result_status,1,inputs=[self.result_status,self.query_generation,self.result_query_generation,
+                self.owner.coefficient_generation,self.result_coefficient_generation,self.status],device=self.evaluator.device)
+            code=int(self.status.numpy()[0])
+            if code==7:raise ValueError('stale field result: relaunch after query or coefficient updates')
+            if code:raise ValueError('invalid retained field result: rerun the producing stages after valid updates')
         if self.transpose_launched and int(self.transpose_status.numpy()[0]):
-            raise ValueError('invalid physical transpose inputs: finite loads and nonnegative finite volumes required')
+            raise ValueError('stale field weights or invalid physical transpose inputs: relaunch after query updates; finite loads and nonnegative finite volumes required')
         return self
 
     def transpose(self,loads,volumes):

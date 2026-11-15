@@ -52,8 +52,7 @@ class _MaterialFrontend:
         return MaterialEvaluator(self, backend=backend, **options)
 
     def prepare(self, queries, supports, *, backend=None, **options):
-        compile_options = {key: options.pop(key) for key in list(options) if key in _COMPILE_OPTIONS}
-        return self.compile(backend=backend, **compile_options).prepare(queries, supports, **options)
+        raise ValueError('host query preparation is removed; compile then use prepare_device with typed queries/supports')
 
 
 class ResistanceMaterial(_MaterialFrontend, MaterialData):
