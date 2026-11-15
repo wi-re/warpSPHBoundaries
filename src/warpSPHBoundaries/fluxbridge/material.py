@@ -174,6 +174,16 @@ class MaterialBatch:
         self.batch.update_device(local_queries,supports)
         return self
 
+    def prepare_body_loads(self,element_body,body_count,*,torque=True):
+        """Prepare reusable deterministic body reactions from this batch.
+
+        Ownership is a device int32 element-to-body-row array. Output ordering
+        follows the caller's body ordering, with torque about supplied centres.
+        P0 test functions support force only (torque=False).
+        """
+        from ._device_body_loads import BodyLoads
+        return BodyLoads(self,element_body,body_count,torque)
+
     def check(self):
         """Explicit status readback; never called by a resident action."""
         self.batch.check()

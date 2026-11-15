@@ -46,21 +46,27 @@ Current implementation:
   final particle force assembly. The same caller-supplied reconstruction must
   produce the velocity gradient and transfer its load. No extra global scratch;
   caller-owned output/status, finite guards and graph replay stay on device.
-- CPU/CUDA FP32/FP64 strict regression: 461 passed and two unchanged P3 FP32
+- `batch.prepare_body_loads(...)` groups element ownership on device and reduces
+  current reactions to world force and centre-relative torque with bounded
+  128-element chunks and two reused partial-load buffers. P0 force only; P1–P3
+  force/torque. Scene body ordering/conventions are preserved without a bridge.
+- CPU/CUDA FP32/FP64 strict regression: 557 passed and two unchanged P3 FP32
   failures, including independent contained-small-triangle checks. Changed coefficients,
   poisoned buffers, retained pointers, blocked host numerics/readback/allocator
-  and changed-input CUDA graph checks pass. FP32 instruction audit: 61 modules,
+  and changed-input CUDA graph checks pass. FP32 instruction audit: 94 modules,
   zero FP64 instructions, including new consumers and typed Core production.
 
 Open gates and next work:
 
-- F4 remains incomplete: body loads, differential-
-  bundle physical coefficient transpose, bounded resident streaming and rejection/
+- F4 remains incomplete: differential-bundle physical coefficient transpose,
+  bounded resident streaming and rejection/
   replacement of unaccepted host wrappers. Device 3D local response is unsupported.
   Continue these consumers; small-batch launch tuning is deferred by user direction.
 - F3 fails strict P3 FP32 pointwise products at 1.31347e-5 against 1e-5 on CPU/CUDA.
   Thin/rotated P3 material conditioning and concentrated P1 reaction errors around
   8e-5 over 65,536 queries/element also remain. No weakened budgets or xfails.
+  Long-lever FP32 body torque also fails around 2e-5; isolated body reduction
+  and geometric-centre complete actions pass. The failure is not accepted support.
 - F5 must adopt measured lower-storage execution for existing ordinary field/
   material paths, remove unused affine reductions, and repair CPU/high-degree cost
   and FP32 stability. The new differential action is bounded; existing material
@@ -76,6 +82,10 @@ Open gates and next work:
   Hessians and physical field/material transposes are primal quantities; no AD.
 
 Evidence:
+
+The [F4 body-load table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-body-loads-20261115/body-loads.md)
+separates exact body reductions from complete material actions, includes the
+failing long-lever cells and pins source/accuracy/storage/scaling/counters.
 
 The [F4 reconstruction-load table](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-a01-20261114-01a1da4e/foundation-reconstruction-20261115/reconstruction.md)
 records independent area/work/force/torque checks, complete affine action and

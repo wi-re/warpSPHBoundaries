@@ -53,12 +53,27 @@ def run(args):
         b,batch_ms=milliseconds(lambda:owner.prepare_device(x,hw,pair_capacity=n),device)
         u=wp.array(np.tile(ulocal,(groups,1)),dtype=real,device=device);mass=wp.full(n,.7,dtype=real,device=device)
         L=wp.empty((n,2,2),dtype=real,device=device);out=wp.empty_like(u);status=wp.empty(1,dtype=int,device=device)
+        bodies=None
+        if args.bodies:
+            body_rows=(np.arange(e)*13%args.bodies).astype(np.int32)
+            ids=wp.array(body_rows,dtype=int,device=device)
+            C=np.zeros((args.bodies,2))
+            if args.body_center=='centroid':
+                np.add.at(C,body_rows,vertices.astype(float).mean(1))
+                C/=np.maximum(1,np.bincount(body_rows,minlength=args.bodies))[:,None]
+            # Explicit fixture preparation only; selected device centres are
+            # inputs, never computed by a runtime host helper.
+            C=C.astype(args.precision);centers=wp.array(C,dtype=real,device=device)
+            bodies,body_ms=milliseconds(lambda:b.prepare_body_loads(ids,args.bodies),device)
         def transpose(M,target,s):wp.launch(G.transpose,target.shape,inputs=[M,target,s],device=device)
         def finishing():pullback_gradient(b,transpose,out=out,status=status)
         def plain():
             wp.launch(G.forward,L.shape,inputs=[u,L],device=device)
             b.apply_device(u,mass,L)
-        def action():plain();finishing()
+        def action_without_body():plain();finishing()
+        def action():
+            action_without_body()
+            if bodies is not None:bodies.apply_device(centers)
         def update():b.update_device(x,hw)
         def query_action():update();action()
         def complete():producer();query_action()
@@ -66,6 +81,10 @@ def run(args):
         timings={key:timed(fn,device,args.repeats) for key,fn in (
             ('material_with_gradient',plain),('transpose_and_assembly',finishing),('action',action),
             ('search',update),('particle_index_rebuild',producer),('search_action',query_action),('complete',complete))}
+        if bodies is not None:
+            timings.update(body_reduction=timed(lambda:bodies.apply_device(centers),device,args.repeats),
+                body_ownership_update=timed(lambda:bodies.update_device(ids),device,args.repeats),
+                action_without_body=timed(action_without_body,device,args.repeats))
         if device.is_cuda:
             with wp.ScopedCapture(device=device) as capture:complete()
             timings['captured_complete']=timed(lambda:wp.capture_launch(capture.graph),device,args.repeats)
@@ -73,6 +92,7 @@ def run(args):
             ms=median(value['device_event_ms']) if device.is_cuda else value['median_ms']
             value['million_interactions_s']=n/(ms*1000)
         audits={key:audit(fn,device) for key,fn in (('action',action),('finishing',finishing),('complete',complete))}
+        if bodies is not None:audits['body_ownership_update']=audit(lambda:bodies.update_device(ids),device)
         stages=kernel_stages(action,device,3)
         complete();b.check();assert b.batch.neighbors.check()==n;assert status.numpy()[0]==0
         F,M,R,P,Y=(a.numpy().astype(float) for a in (b.force,b.gradient_load,b.reaction,b.power,out));E=float(b.dissipation.numpy()[0])
@@ -89,12 +109,21 @@ def run(args):
         torque=float(cross(q,Y).sum()+cross(vertices,R).sum())
         torque_scale=float(np.abs(cross(q,np.tile(expected_out,(groups,1)))).sum()+np.abs(cross(vertices,groupcounts[:,None,None]*expected_R)).sum())
         errors['torque']=abs(torque)/(1+torque_scale)
+        if bodies is not None:
+            bodies.check();BF=np.zeros((args.bodies,2));BT=np.zeros(args.bodies)
+            element_R=groupcounts[:,None,None]*expected_R
+            np.add.at(BF,body_rows,element_R.sum(1));np.add.at(BT,body_rows,cross(vertices-C[body_rows,None,:],element_R).sum(1))
+            errors['body_force']=error(bodies.force.numpy(),BF);errors['body_torque']=error(bodies.torque.numpy(),BT)
         row=dict(operator='affine-P0-resistance-P1-skeleton-physical-pullback',queries=n,elements=e,interactions=n,
             accuracy=dict(errors=errors,oracle_refinement=uncertainty,budget=budget,passed=bool(max(errors.values())<=budget and uncertainty<=budget/10)),
             preparation_ms=dict(geometry=geometry_ms,material=material_ms,particle_index=producer_ms,search=search_ms,compile=compile_ms,batch=batch_ms),
             storage=dict(batch=b.bytes,final_force=out.capacity,status=status.capacity,additional_global_scratch=0,gradient=L.capacity,
                 caller_velocity_mass_query_support=sum(a.capacity for a in (u,mass,x,hw)),geometry=g.array_bytes,search=search.array_bytes,
                 particle_index=slots.array_bytes,static=owner.evaluator.static_bytes),timings=timings,audits=audits,stages=stages)
+        if bodies is not None:
+            row.update(operator='affine-full-action-reconstruction-body-loads',body_count=args.bodies,body_center=args.body_center)
+            row['preparation_ms']['body_ownership']=body_ms
+            row['storage'].update(body_loads=bodies.array_bytes,body_float_workspace=bodies.workspace_bytes)
         report['rows'].append(row);args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,indent=2)+'\n')
         print(json.dumps({key:row[key] for key in ('queries','accuracy','storage','timings')}),flush=True)
         del b,owner,search,grid,slots;gc.collect()
@@ -104,5 +133,7 @@ def run(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--device',required=True);p.add_argument('--precision',required=True,choices=['float32','float64'])
     p.add_argument('--elements',type=int,default=4096);p.add_argument('--counts',nargs='+',type=int,required=True)
+    p.add_argument('--bodies',type=int,default=0,help='also reduce element reactions into this many body loads')
+    p.add_argument('--body-center',choices=['origin','centroid'],default='centroid',help='explicit independent body-centre fixture; origin retains long-lever cancellation stress')
     p.add_argument('--repeats',type=int,default=7);p.add_argument('--output',type=Path,required=True)
     run(p.parse_args())

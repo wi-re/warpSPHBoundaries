@@ -220,8 +220,8 @@ reduction hierarchy needs 4113 scalars at 1,048,576 queries (16,452 bytes FP32,
 32,904 bytes FP64, including the scalar result). Existing return tuples are
 unchanged. Material actions recompute this scalar on every call, including
 empty/invalid actions; warmed actions and graph replay allocate nothing.
-Body-load assembly and resident streaming still require
-F4 repair. Typed differential and local response are described below. Host wrappers remain
+Resident streaming still requires F4 repair. Typed body-load reduction,
+differential and local response are described below. Host wrappers remain
 unaccepted; their total dissipation now uses the device-reduced scalar.
 
 For a typed affine material batch, finish the physical velocity-reconstruction
@@ -256,6 +256,56 @@ status copy need no extra global scratch. The output itself temporarily holds
 the transferred load. The old host-result overload remains an unaccepted host
 branch; typed batches do not enter it. Only current fixed, nonperiodic 2D typed
 triangle lifetimes are qualified by these tests.
+
+For material reactions, `batch.prepare_body_loads(element_body, body_count,
+torque=True)` prepares a batch-bound device reduction. `element_body` is a
+contiguous int32 `(elements,)` Warp array of indices into the caller's body
+ordering. Each element belongs to exactly one row, including elements with no
+current query interactions. The output convention matches `SceneReaction`:
+force `(bodies,2)` in world components and torque `(bodies,)` about the body's
+world-space centre. Rows can follow `Scene.bodies`; `Body.bodyId` is a label,
+not an implicitly dense index. No Scene/provider adapter, host state packing or
+separate geometry evaluator is introduced.
+
+```python
+loads = batch.prepare_body_loads(element_body, body_count)
+batch.apply_device(velocity, masses, velocity_gradient)  # affine example
+body_force, body_torque = loads.apply_device(body_centers)
+# If ownership changes, rebuild it in the same retained arrays:
+loads.update_device(changed_element_body)
+loads.apply_device(changed_body_centers)
+loads.check()  # explicit synchronizing diagnostic
+```
+
+Centres are same-type/device `(bodies,2)` Warp arrays; strided read-only views
+are allowed. Changing a centre changes the torque reference point; it does not
+move geometry or update search. The current geometry and all reactions must
+already share the same fixed, nonperiodic world frame. Moving/periodic/3D
+state remains unsupported. The reduction sums element nodal reactions; it does
+not weight them by mass a second time. Force units are `M L T^-2`, torque units
+`M L^2 T^-2`. P1–P3 Lagrange tests reproduce position and supply torque. P0
+reactions contain no first moment: request `torque=False` for force only and
+call `loads.apply_device()` without centres; P0 torque raises before allocation.
+No centroid-force approximation or corrective couple is substituted.
+
+Preparation snapshots ownership and groups element rows stably using device
+integer sorting/scans. Updates rebuild these arrays without allocation or
+readback. Ordinary actions reuse ownership, read current reactions/centres and
+reduce at most 128 elements per worker chunk, then bounded partial-load chunks.
+Two reused floating buffers hold only requested force/torque components; no
+query-pair data or nodal-position array is retained. Empty body rows overwrite
+outputs with zero. The material action must have run first. Wrong metadata
+rejects before mutation; invalid ownership/centres/reactions record status 5,
+nonrepresentable reductions 6, and upstream action errors are preserved.
+Nonzero status gates all body outputs to NaN; valid updates/actions recover.
+`loads.status` is separate from material status and checked by `loads.check()`.
+
+Qualification is finite: exact-rational/independent-sum reduction checks and
+geometric-centre complete-action fixtures pass in both types. Long-lever FP32
+torque fixtures remain unqualified: nodal material errors are amplified by
+large lever arms/cancellation, reaching about 2e-5 against the unchanged 1e-5
+budget. Body reduction does not repair those material inputs or qualify moving
+body state. Keep these failures visible separately from reduction coverage.
 
 ### Device producer through the existing Core factory
 
@@ -387,7 +437,7 @@ remain `L^(degree-order-4d)` for a bulk integral; a zero-moment gradient is
 and independent validation oracles do not constitute runtime coverage.
 Support-indicator derivatives
 and extra profiles on other geometries fail explicitly. Angular wedge areas,
-Morris/alpha no-slip moment profiles, canonical contact/body-load state and
+Morris/alpha no-slip moment profiles, canonical contact/moving-body state and
 general moving searches are still missing cells.
 
 ## Fields and permeable material actions

@@ -52,6 +52,7 @@ REPAIRED = [
     ('fields.py','differential',"if getattr(field.geometry,'device_resident',False)",'Typed device differential dispatch: shared union of analytic kernel jets, retained bounded workspace, device gradient/Hessian/Laplacian/divergence/curl assembly.'),
     ('material.py','local_response','return local_response_into','Typed device local response: selected-type PSD/value guards and scaled solve into caller-owned outputs/status; strided material-integral views accepted without extraction.'),
     ('material_plan.py','pullback_gradient','return pullback_into','Typed affine batch: caller-owned force/status, supplied resident physical reconstruction transpose, selected-type guards and final force assembly. No added per-interaction storage.'),
+    ('material.py','MaterialBatch.prepare_body_loads','return BodyLoads','Typed material reactions: device integer body grouping, bounded deterministic force/torque hierarchy with two reused partial-load buffers. P0 torque explicitly unsupported; no Scene bridge or host packing.'),
 ]
 
 

@@ -57,3 +57,14 @@ exercise changed velocities/invalid-input recovery with graph replay, aliases,
 empty outputs and nonrepresentable force sums. The benchmark
 `fluxbridge_reconstruction_foundation.py` separates material action, final force
 assembly, particle search-index rebuild, search, complete action and storage.
+
+`test_device_body_loads.py` checks P0 force/P1–P3 force and torque against
+independent sums, refined complete material integrals, rigid virtual work,
+torque-origin shifts, changed ownership/centres, many empty bodies, concentrated
+cancellation, invalid input/recovery, overflow, metadata/alias rejection and
+CUDA graphs. Construction/update/action block host numerics/readback; warmed
+updates/actions additionally block allocator calls. The isolated benchmark
+`fluxbridge_body_loads.py` uses exact integer/rational fixtures and reports
+element/nodal-load rates, not integration throughput. The complete benchmark
+`fluxbridge_reconstruction_foundation.py --bodies 64` reports actual interaction
+rates; `--body-center origin` preserves the failing long-lever FP32 stress cells.
