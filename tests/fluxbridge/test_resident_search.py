@@ -31,7 +31,9 @@ class BlockNumerics:
 
 
 def block(patch,device,allocations=False):
-    for short in ('geometry','evaluate','fields','field_plan','plan','triangle_plan','domain','device_search','device_adjacency','material_plan','material','affine'):
+    from warpSPHBoundaries.validation.execution import install_blocks
+    install_blocks(patch.setattr,device,allocations)
+    for short in ('geometry','evaluate','fields','field_plan','plan','triangle_plan','device_search','device_adjacency','material_plan','material','affine'):
         module=import_module('warpSPHBoundaries.fluxbridge.'+short)
         if hasattr(module,'np'):patch.setattr(module,'np',BlockNumerics())
     patch.setattr(wp.array,'numpy',reject)

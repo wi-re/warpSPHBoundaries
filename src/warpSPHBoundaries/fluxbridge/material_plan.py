@@ -21,19 +21,67 @@ def check_psd(matrices):
 
 
 class MaterialData:
-    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1,precompute=True):
+    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1,precompute=False):
         from .geometry import require_geometry
         require_geometry(geometry)
+        discs=getattr(geometry,'is_discs',False)
+        if discs and (resistance_degree!=0 or velocity_degree not in (0,1,2,3) or precompute):
+            raise NotImplementedError('disc point materials use constant resistance and skeleton controls through degree three')
         if type(precompute) is not bool:raise ValueError('precompute must be boolean metadata')
+        if getattr(geometry,'boundary_edges',False) and (resistance_degree!=0 or velocity_degree!=0 or precompute):
+            raise NotImplementedError('polygon point materials require one constant resistance and skeleton velocity')
         self.precompute=precompute
-        if not precompute:
-            from ._device_material_direct import initialize_controls
-            initialize_controls(self,geometry,resistance_controls,skeleton_controls,resistance_degree,velocity_degree)
-            return
-        self._initialize_device(geometry,resistance_controls,skeleton_controls,resistance_degree,velocity_degree)
+        from ._device_material_direct import initialize_controls
+        initialize_controls(self,geometry,resistance_controls,skeleton_controls,resistance_degree,velocity_degree)
+        if discs:self.provenance['velocity_basis']='physical monomials about each disc centre'
+        self._field_export=None
+        if precompute and velocity_degree>0:self.provenance['material_execution']='prepared centred-reference D*us; shared query/exterior contractions'
+
+    def prepare_fields_device(self):
+        """Explicitly allocate the full polynomial product export.
+
+        Physical material actions do not require this export. Its field layout
+        can be large (55*175 scalars/element for affine P3); request it only for
+        a consumer that needs all of those separate polynomial quantities.
+        No attribute access, compilation or action calls this operation.
+        """
+        if not self.precompute:raise ValueError('polynomial product export requires precompute=True')
+        if self._field_export is None:
+            export=object.__new__(type(self));export.precompute=True
+            export._initialize_device(self.geometry,self.resistance_controls,self.controls,
+                self.provenance['resistance_degree'],self.provenance['velocity_degree'])
+            self._field_export=export
+            for name in ('field','resistance','skeleton','offsets','affine_offsets','_update_fields'):
+                if name in export.__dict__:setattr(self,name,export.__dict__[name])
+        return self.field
+
+    def prepare_forcing_device(self):
+        """Own only centred-reference D*us coefficients at their actual product degree."""
+        if getattr(self.geometry,'is_discs',False):
+            raise NotImplementedError('disc material forcing uses original physical controls')
+        import warp as wp
+        if 'forcing_coefficients' not in self.__dict__:
+            from ._device_fields import lattice
+            degree=self.provenance['resistance_degree']+self.provenance['velocity_degree']
+            self.forcing_coefficients=wp.empty((self.controls.shape[0],len(lattice(degree)),2),
+                dtype=self.geometry.elements.dtype,device=self.geometry.device)
+        self._refresh_forcing()
+        return self.forcing_coefficients
+
+    def _refresh_forcing(self):
+        import warp as wp
+        from ._device_material_direct import prepare_forcing
+        from ._device_geometry import coefficient_guard
+        g=self.geometry;rd=self.provenance['resistance_degree'];p=self.provenance['velocity_degree']
+        count=self.controls.shape[0]
+        if count:
+            wp.launch(prepare_forcing(g.precision,rd,p),count,
+                inputs=[self.resistance_controls,self.controls,self.forcing_coefficients,self.status],device=g.device)
+            wp.launch(coefficient_guard(g.precision),self.forcing_coefficients.shape,
+                inputs=[self.forcing_coefficients,self.status],device=g.device)
 
     def _initialize_device(self,geometry,resistance_controls,skeleton_controls,rd,vd):
-        from ._device_fields import basis_schedule,lattice
+        from ._device_fields import basis_schedule,lattice,Controls
         from .device_buffers import require_array
         basis_schedule(rd,'bernstein');basis_schedule(vd,'lagrange')
         d=geometry.dimension
@@ -41,14 +89,15 @@ class MaterialData:
         for value,degree,tail,name in ((resistance_controls,rd,(d,d),'resistance controls'),(skeleton_controls,vd,(d,),'skeleton controls')):
             require_array(value,(geometry.element_count,len(lattice(degree)))+tail,geometry.elements.dtype,geometry.device,name)
         self.geometry=geometry
-        self.resistance=PolynomialField.from_controls(geometry,resistance_controls,rd,'bernstein')
-        self.skeleton=PolynomialField.from_controls(geometry,skeleton_controls,vd,'lagrange')
+        self.resistance=Controls(geometry,resistance_controls,rd,'bernstein',reference=True).out
+        self.skeleton=Controls(geometry,skeleton_controls,vd,'lagrange',reference=True).out
         self.resistance._device_plan.psd=True;self.resistance._device_plan.run()
         self.resistance_controls=self.resistance._device_plan.controls
         self.controls=self.skeleton._device_plan.controls
         self.test=self.skeleton._device_plan.basis
         self.provenance=dict(contract=1,model='a=-D(u-us)',resistance_basis='Bernstein',resistance_degree=rd,
-                             velocity_degree=vd,geometry=geometry.revision,porosity='not integrated',permeability='not inverted')
+                             velocity_degree=vd,geometry=geometry.revision,porosity='not integrated',permeability='not inverted',
+                             polynomial_coordinates='homogeneous barycentric products; final Bernstein pack')
         D=self.resistance;Du=D.product(self.skeleton,'matmul');self._Du=Du
         ND=self.test.product(D,'outer');NDu=self.test.product(Du,'outer');energy=self.skeleton.product(Du,'dot')
         self._update_fields=[D,self.skeleton,Du,ND,NDu,energy]
@@ -64,20 +113,20 @@ class MaterialData:
         Errors remain device status; check an action explicitly to read status.
         Compiled evaluators own independent material snapshots.
         """
-        import warp as wp
-        if not self.precompute:
-            from ._device_material_direct import update_controls
-            return update_controls(self,resistance_controls,skeleton_controls)
-        if not getattr(self.geometry,'device_resident',False):raise ValueError('device material geometry required')
-        dplan=self.resistance._device_plan;uplan=self.skeleton._device_plan
-        dplan.validate(resistance_controls);uplan.validate(skeleton_controls)
-        wp.copy(self.resistance_controls,resistance_controls);wp.copy(self.controls,skeleton_controls)
-        for f in self._update_fields:f._device_plan.run()
+        from ._device_material_direct import update_controls
+        update_controls(self,resistance_controls,skeleton_controls)
+        if 'forcing_coefficients' in self.__dict__:self._refresh_forcing()
+        if self._field_export is not None:
+            export=self._field_export
+            import warp as wp
+            dplan=export.resistance._device_plan;uplan=export.skeleton._device_plan
+            wp.copy(dplan.controls,resistance_controls);wp.copy(uplan.controls,skeleton_controls)
+            for f in export._update_fields:f._device_plan.run()
         return self
 
 
 class AffineMaterialData(MaterialData):
-    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1,precompute=True):
+    def __init__(self,geometry,resistance_controls,skeleton_controls,*,resistance_degree=0,velocity_degree=1,precompute=False):
         if velocity_degree not in (1,2,3):
             raise ValueError('affine work requires P1–P3 skeleton/test bases reproducing position')
         super().__init__(geometry,resistance_controls,skeleton_controls,resistance_degree=resistance_degree,velocity_degree=velocity_degree,precompute=precompute)
@@ -85,7 +134,8 @@ class AffineMaterialData(MaterialData):
 
     def _pack_fields(self,fields):
         from ._device_fields import position
-        z=position(self.geometry);D=self.resistance;Du=self._Du
+        z=position(self.geometry,reference=True);D=self.resistance;Du=self._Du
+        self._update_fields.append(z)
         ZD=D.product(z,'outer');ZZD=ZD.product(z,'outer');ZDu=Du.product(z,'outer');NZD=self.test.product(ZD,'outer')
         # Pack each live product directly into the final affine layout. A second
         # full point pack has no consumer after this copy and must not be kept.
@@ -133,23 +183,8 @@ class DragResult:
 
 
 def pullback_gradient(result,transpose_action,*,out=None,status=None):
-    """Chain rule f=base_force+G^T gradient_load for a supplied linear G.
-
-    The supplied G must be the one used to obtain velocity_gradient. Particle
-    masses are already included in the generalized loads; do not weight twice.
-    For a device AffineMaterialBatch, supply caller-owned out/status and a
-    resident transpose_action(gradient_load, out, status) which overwrites out.
-    The return value is the same device output array. No reconstruction is chosen
-    here and no AD program is constructed.
-    """
-    if getattr(getattr(result,'material',None),'geometry',None) is not None and result.material.geometry.device_resident:
-        from ._device_pullback import pullback_into
-        return pullback_into(result,transpose_action,out,status)
-    if out is not None or status is not None:
-        raise ValueError('out/status require a typed device affine material batch')
-    if result.gradient_load is None:
-        raise ValueError('an affine result with a gradient load is required')
-    transferred=np.asarray(transpose_action(result.gradient_load))
-    if transferred.shape!=result.fluid_force.shape or not np.isfinite(transferred).all():
-        raise ValueError('gradient transpose must return finite particle force arrays')
-    return result.fluid_force+transferred
+    """Assemble base_force+G^T gradient_load from the same supplied device G."""
+    if getattr(getattr(result,'material',None),'geometry',None) is None or not result.material.geometry.device_resident:
+        raise ValueError('pullback_gradient requires a typed device affine material batch and caller-owned out/status')
+    from ._device_pullback import pullback_into
+    return pullback_into(result,transpose_action,out,status)

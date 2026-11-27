@@ -8,50 +8,81 @@ from .geometry import require_geometry
 from .device_buffers import require_array
 
 
+def _require_field_geometry(geometry):
+    require_geometry(geometry)
+
+
 class PolynomialField:
     """Physical monomials about geometry.origins, not absolute world powers.
 
     For typed 2D triangles that origin is the same-type element centroid.
+    For a polygon, supply one typed planar origin and one body-local constant
+    polynomial for the entire domain, including all its loops.
     from_controls/basis perform this conversion; raw coefficients must already
-    use that frame. Request moments remain query-centred.
+    use that frame. Internal expanded material fields declare coordinates=
+    'barycentric' (homogeneous monomials) or 'bernstein' (the final packed basis)
+    instead. Their evaluator shares the analytic material producer; they are
+    never interpreted as physical coefficients. Physical derivative requests
+    on those internal layouts are rejected.
     """
-    def __init__(self,geometry,coefficients,*,degree=None):
-        require_geometry(geometry)
+    def __init__(self,geometry,coefficients,*,degree=None,origin=None):
+        _require_field_geometry(geometry)
+        polygon = getattr(geometry,'boundary_edges',False)
+        discs = getattr(geometry,'is_discs',False)
+        real = geometry.radii.dtype if discs else geometry.elements.dtype
+        count = 1 if polygon else geometry.element_count
+        if polygon and origin is None:
+            raise NotImplementedError('polygon edges do not define an interior field; supply one polynomial and its planar origin')
+        if not polygon and origin is not None:
+            raise ValueError('element fields use their geometry origins')
         if not isinstance(coefficients,wp.array):
             raise ValueError('PolynomialField requires typed device coefficients; host dictionaries/conversion are removed')
         if not isinstance(degree,Integral):raise ValueError('device polynomial degree must be static integer metadata in [0,9]')
         try:degree=operator.index(degree)
         except TypeError:raise ValueError('device polynomial degree must be specified in [0,9]') from None
         if degree not in range(10):raise ValueError('device polynomial degree must be specified in [0,9]')
-        if coefficients.ndim<2 or coefficients.shape[:2]!=(geometry.element_count,len(monomials(geometry.dimension,degree))):
+        if discs and degree>3:raise NotImplementedError('disc fields support physical degrees zero through three')
+        if polygon:
+            require_array(origin,(2,),geometry.elements.dtype,geometry.device,'polygon field origin')
+        if coefficients.ndim<2 or coefficients.shape[:2]!=(count,len(monomials(geometry.dimension,degree))):
             raise ValueError('device coefficients require (elements, full_monomial_count, components...) layout')
-        require_array(coefficients,coefficients.shape,geometry.elements.dtype,geometry.device,'coefficients')
+        require_array(coefficients,coefficients.shape,real,geometry.device,'coefficients')
         from ._device_geometry import coefficient_guard
         self.geometry=geometry;self.degree=degree;self.shape=coefficients.shape[2:]
-        self.coefficients=wp.clone(coefficients,requires_grad=False).reshape((geometry.element_count,coefficients.shape[1],prod(self.shape)))
-        self.origins=geometry.origins;self.device_resident=True;self.status=wp.clone(geometry.status,requires_grad=False)
+        self.coordinates='physical'
+        self.coefficients=wp.clone(coefficients,requires_grad=False).reshape((count,coefficients.shape[1],prod(self.shape)))
+        self.origins=wp.clone(origin,requires_grad=False) if polygon else (geometry.centers if discs else geometry.origins);self.device_resident=True;self.status=wp.clone(geometry.status,requires_grad=False)
         self.geometry_generation=wp.clone(geometry.generation,requires_grad=False)
+        if polygon:
+            wp.launch(coefficient_guard(geometry.precision),(1,1,2),
+                      inputs=[self.origins.reshape((1,1,2)),self.status],device=geometry.device)
         if self.coefficients.size:
             wp.launch(coefficient_guard(geometry.precision),self.coefficients.shape,inputs=[self.coefficients,self.status],device=geometry.device)
 
     @classmethod
-    def constant(cls,geometry,values):
-        require_geometry(geometry)
+    def constant(cls,geometry,values,*,origin=None):
+        _require_field_geometry(geometry)
         if not isinstance(values,wp.array) or not values.ndim:
             raise ValueError('device constant field requires typed Warp values')
-        require_array(values,values.shape,geometry.elements.dtype,geometry.device,'constant values')
-        if values.shape[0]!=geometry.element_count:raise ValueError('one constant value per element required')
-        return cls(geometry,values.reshape((values.shape[0],1)+values.shape[1:]),degree=0)
+        real=geometry.radii.dtype if getattr(geometry,'is_discs',False) else geometry.elements.dtype
+        require_array(values,values.shape,real,geometry.device,'constant values')
+        count=1 if getattr(geometry,'boundary_edges',False) else geometry.element_count
+        if values.shape[0]!=count:raise ValueError('one constant value per material domain or simplex element required')
+        return cls(geometry,values.reshape((values.shape[0],1)+values.shape[1:]),degree=0,origin=origin)
 
     @classmethod
     def basis(cls,geometry,degree=1,kind='lagrange'):
-        require_geometry(geometry)
+        _require_field_geometry(geometry)
+        if getattr(geometry,'boundary_edges',False) or getattr(geometry,'is_discs',False):
+            raise NotImplementedError('polygon and disc geometries have no simplex interior basis')
         from ._device_fields import Basis
         return Basis(geometry,degree,kind).out
 
     @classmethod
     def from_controls(cls,geometry,controls,degree=1,kind='bernstein'):
-        require_geometry(geometry)
+        _require_field_geometry(geometry)
+        if getattr(geometry,'boundary_edges',False) or getattr(geometry,'is_discs',False):
+            raise NotImplementedError('polygon and disc geometries have no simplex interior basis')
         from ._device_fields import Controls
         return Controls(geometry,controls,degree,kind).out
 

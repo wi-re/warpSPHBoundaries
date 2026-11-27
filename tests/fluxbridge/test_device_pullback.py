@@ -110,3 +110,23 @@ def test_empty(device,precision,budget,monkeypatch):
     def forbidden(*args):raise AssertionError('empty callback')
     with monkeypatch.context() as patch:block(patch,wp.get_device(device),True);pullback_gradient(b,forbidden,out=out,status=status)
     b.action_status.fill_(4);pullback_gradient(b,forbidden,out=out,status=status);assert status.numpy()[0]==4
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+@pytest.mark.parametrize('precompute',[False,True])
+def test_reconstruction_output_cannot_overwrite_material_owner(device,precision,budget,precompute,monkeypatch):
+    from test_device_streaming import setup
+    owner,q,h,grid,_=setup(device,precision,'affine',n=6,precompute=precompute)
+    real=getattr(wp,precision);u=wp.full((6,2),.3,dtype=real,device=device);mass=wp.ones(6,dtype=real,device=device);L=wp.full((6,2,2),.1,dtype=real,device=device)
+    status=wp.zeros(1,dtype=int,device=device);out=wp.empty_like(u)
+    def zero(load,out,status):out.zero_()
+    for b in (owner.prepare_device(q,h,pair_capacity=12),owner.prepare_streamed_device(q,h,query_capacity=3,pair_capacity=6)):
+        b.apply_device(u,mass,L)
+        controls=owner.material.controls.numpy().copy()
+        bad=owner.material.controls.reshape((6,2))
+        with monkeypatch.context() as patch:
+            block(patch,wp.get_device(device),True)
+            with pytest.raises(ValueError,match='overlap'):pullback_gradient(b,zero,out=bad,status=status)
+            with pytest.raises(ValueError,match='overlap'):pullback_gradient(b,zero,out=out,status=owner.material.status)
+        np.testing.assert_array_equal(owner.material.controls.numpy(),controls)

@@ -57,3 +57,15 @@ def dense_reverse(query_count: int, element_count: int, reverse: wp.array(dtype=
     row = wp.tid()
     # Stable element-major order, with ascending query rows within each element.
     reverse[row] = (row % query_count) * element_count + row // query_count
+
+
+def reject_output_overlap(out,owners,inputs=()):
+    """Reject output aliases using addresses and layout metadata only."""
+    arrays=list(inputs)
+    for owner in owners:
+        if owner is not None:
+            names=owner._cls.vars if hasattr(owner,'_cls') else vars(owner)
+            arrays.extend(getattr(owner,name) for name in names if isinstance(getattr(owner,name),wp.array))
+    lo,hi=array_span(out)
+    if out.size and any(lo<end and begin<hi for begin,end in map(array_span,arrays)):
+        raise ValueError('output must not overlap inputs or retained field state')

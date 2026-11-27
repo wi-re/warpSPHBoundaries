@@ -1,11 +1,4 @@
-"""Diagnostic-only forced T3 predictions where local SDF assumptions can fail.
-
-These examples call the existing sampled SdfRep and _sdfTier3 validity policy;
-they do not change production thresholds or turn off production fallbacks.
-The raw prediction is intentionally displayed even when that policy rejects it.
-Discrepancies include SDF reconstruction, local-model truncation and table
-evaluation; they are NOT reported as isolated model errors or certified bounds.
-"""
+'Independent historical curvature-reference stress diagnostics; never a production backend.'
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import hashlib
@@ -85,15 +78,15 @@ def sampled_model(case, points, kernel='w4', spacing=1/64):
 def sampled_rep_model(rep, points, kernel='w4'):
     """Evaluate a CPU sampled SDF, permitting shared grids across stress kernels."""
     import torch
-    from ..scene.scene import _sdfTier3
-    from ..scene.implicitBodies import Tier3
+    from ..reference.curvature import sampled_model_values
+    from ..reference.curvature import Tier3
 
     positions = torch.as_tensor(np.asarray(points, dtype=float), dtype=torch.float64)
     supports = torch.ones(len(points), dtype=torch.float64)
     d, normal, curvature, norm = rep.signed(positions)
     table = Tier3(kernel, 'cpu')
     variation, variation_covered = rep.curvatureVariation(positions)
-    _, _, fallback = _sdfTier3(rep, positions, supports, kernel, 'cpu')
+    _, fallback = sampled_model_values(rep, positions, supports, kernel, 'cpu')
     out = table.curvature_moments(d, normal, curvature, variation).numpy()
     # Ablation: the distance/normal-only half-plane model is distinct from the
     # curvature-corrected series. In particular, an exact exterior-corner SDF

@@ -23,7 +23,16 @@ def basis_values(bary,p,kind):
 
 
 def evaluate(field,points,vertices):
-    local=points-field.origins.numpy()[:,None,:2]
+    coordinates=getattr(field,'coordinates','physical')
+    if coordinates in ('barycentric','bernstein'):
+        # Independent geometric map; never use the production inverse/basis.
+        matrix=np.swapaxes(vertices[:,1:].astype(float)-vertices[:,:1].astype(float),1,2)
+        local=np.linalg.solve(matrix[:,None],(points-vertices[:,:1].astype(float))[...,None])[...,0]
+        bary=np.concatenate((1-local.sum(-1,keepdims=True),local),axis=-1)
+        powers=np.stack([np.prod(bary**np.array(alpha),axis=-1) for alpha in lattice(field.degree)],axis=-1)
+        if coordinates=='bernstein':powers*=np.array([factorial(field.degree)/np.prod([factorial(i) for i in alpha]) for alpha in lattice(field.degree)])
+        return np.einsum('ena,eac->enc',powers,field.coefficients.numpy()).reshape(points.shape[:-1]+field.shape)
+    else:local=points-field.origins.numpy()[:,None,:2]
     powers=np.stack([local[...,0]**a*local[...,1]**b for a,b in monomials(2,field.degree)],axis=-1)
     return np.einsum('ena,eac->enc',powers,field.coefficients.numpy()).reshape(points.shape[:-1]+field.shape)
 
@@ -66,7 +75,8 @@ def test_all_material_products_to_degree_nine(device,precision,budget,degree,rd,
     if shape=='small':v=(v*np.array(.03/2,dtype=precision)).astype(precision)
     vw=wp.array(v,dtype=getattr(wp,precision),device=device)
     g=Geometry(vw,2);model=ResistanceMaterial if degree==0 else AffineResistanceMaterial
-    m=model(g,Dw,uw,resistance_degree=rd,velocity_degree=degree)
+    m=model(g,Dw,uw,resistance_degree=rd,velocity_degree=degree,precompute=True)
+    m.prepare_fields_device()
     rng=np.random.default_rng(40);bary=np.vstack((rng.dirichlet([1,1,1],80),np.array(lattice(3))/3));points=np.einsum('nj,ejd->end',bary,v)
     Dp=np.einsum('nb,ebij->enij',basis_values(bary,rd,'bernstein'),D)
     N=basis_values(bary,degree,'lagrange');us=np.einsum('nb,ebj->enj',N,u);Du=np.einsum('enij,enj->eni',Dp,us)
@@ -100,7 +110,8 @@ def area_reference(v,D,controls,degree,q,u,L,mass,order):
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
 @pytest.mark.parametrize('degree,affine',[(p,False) for p in range(4)]+[(p,True) for p in range(1,4)])
-def test_whole_material_action_update_guards_and_work(device,precision,budget,degree,affine,monkeypatch):
+@pytest.mark.parametrize('precompute',[False,True],ids=['controls','expanded'])
+def test_whole_material_action_update_guards_and_work(device,precision,budget,degree,affine,monkeypatch,precompute):
     device=wp.get_device(device);real=getattr(wp,precision);vec=wp.vec3 if precision=='float32' else wp.vec3d
     v,D,us,vw,Dw,sw=inputs(device,precision,degree,elements=1)
     q=np.array([.2,.2],dtype=precision);u=np.array([.3,-.2],dtype=precision);L=np.array([[.1,.2],[-.1,.3]],dtype=precision) if affine else np.zeros((2,2),dtype=precision)
@@ -109,7 +120,7 @@ def test_whole_material_action_update_guards_and_work(device,precision,budget,de
     model=AffineResistanceMaterial if affine else ResistanceMaterial
     def construct(grid=None):
         g=Geometry(vw,2);search,grid=search_for(g,[q],[1.],grid=grid)
-        material=model(g,Dw,sw,resistance_degree=3,velocity_degree=degree)
+        material=model(g,Dw,sw,resistance_degree=3,velocity_degree=degree,precompute=precompute)
         owner=material.compile(precision=precision,device=device,search=search)
         batch=owner.prepare_device(qw,h,pair_capacity=1)
         return material,owner,batch,grid
@@ -119,7 +130,6 @@ def test_whole_material_action_update_guards_and_work(device,precision,budget,de
     # Construct and execute with every runtime NumPy alias/readback blocked.
     with monkeypatch.context() as patch:
         block(patch,device)
-        for short in ('material','affine'):patch.setattr(import_module('warpSPHBoundaries.fluxbridge.'+short),'np',BlockNumerics())
         m,o,b,_=construct(grid);apply(b)
     expected=area_reference(v[0],D[0],us[0],degree,q,u,L,.7,360)
     refined=area_reference(v[0],D[0],us[0],degree,q,u,L,.7,512)
@@ -131,11 +141,11 @@ def test_whole_material_action_update_guards_and_work(device,precision,budget,de
     np.testing.assert_allclose(observed[0]+observed[1].sum(0),0,atol=budget)
     work=observed[0]@u+np.sum(observed[1]*us[0])+(np.sum(observed[3]*L) if affine else 0)
     np.testing.assert_allclose(work,-observed[2],atol=budget,rtol=budget)
-    pointers=[x.ptr for x in (o.material.field.coefficients,o.material.controls,o.evaluator.coefficients,b.force,b.reaction,b.power,b.dissipation,b.batch.work)]
+    pointers=[x.ptr for x in (o.material.resistance_controls,o.material.controls,b.force,b.reaction,b.power,b.dissipation,b.batch.work)]
     changed=wp.array(us*.5,dtype=real,device=device)
     def update():o.update_device(Dw,changed);apply(b)
     with monkeypatch.context() as patch:block(patch,device,True);update()
-    assert pointers==[x.ptr for x in (o.material.field.coefficients,o.material.controls,o.evaluator.coefficients,b.force,b.reaction,b.power,b.dissipation,b.batch.work)]
+    assert pointers==[x.ptr for x in (o.material.resistance_controls,o.material.controls,b.force,b.reaction,b.power,b.dissipation,b.batch.work)]
     # Updates affect the compiled snapshot, not the source material or inputs.
     np.testing.assert_array_equal(m.controls.numpy(),us);np.testing.assert_array_equal(sw.numpy(),us)
     updated=area_reference(v[0],D[0],us[0]*.5,degree,q,u,L,.7,360)
@@ -225,7 +235,8 @@ def test_core_producer_and_material_complete_path(device,precision,budget,monkey
 
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
-def test_affine_material_length_units(device,precision,budget):
+@pytest.mark.parametrize('precompute',[False,True],ids=['controls','expanded'])
+def test_affine_material_length_units(device,precision,budget,precompute):
     real=getattr(wp,precision);vec=wp.vec3 if precision=='float32' else wp.vec3d
     D=wp.array([[[[1.,.1],[.1,2.]]]],dtype=real,device=device)
     controls=wp.array([[[.1,.2],[.3,-.1],[-.2,.1]]],dtype=real,device=device)
@@ -235,7 +246,7 @@ def test_affine_material_length_units(device,precision,budget):
         v=np.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=precision)*scale
         q=np.array([[.25,.25]],dtype=precision)*scale
         g=Geometry(wp.array(v,dtype=real,device=device),2);search,_=search_for(g,q,[scale])
-        o=AffineResistanceMaterial(g,D,controls).compile(precision=precision,device=device,search=search)
+        o=AffineResistanceMaterial(g,D,controls,precompute=precompute).compile(precision=precision,device=device,search=search)
         b=o.prepare_device(wp.array(np.pad(q,((0,0),(0,1))),dtype=vec,device=device),wp.full(1,scale,dtype=real,device=device),pair_capacity=1)
         L=wp.array(np.array([[[.1,.2],[-.1,.3]]],dtype=precision)/scale,dtype=real,device=device)
         b.apply_device(u,mass,L);b.check()
@@ -251,7 +262,8 @@ def test_centred_basis_refresh_after_geometry_and_control_updates(device,precisi
     """Nodal data retain their physical meaning under a changed element map."""
     device=wp.get_device(device);real=getattr(wp,precision)
     v,D,u,vw,Dw,uw=inputs(device,precision,3)
-    geo=Geometry(vw,2);model=AffineResistanceMaterial(geo,Dw,uw,resistance_degree=3,velocity_degree=3)
+    geo=Geometry(vw,2);model=AffineResistanceMaterial(geo,Dw,uw,resistance_degree=3,velocity_degree=3,precompute=True)
+    model.prepare_fields_device()
     bary=np.vstack((np.array(lattice(3))/3,np.random.default_rng(51).dirichlet([1,1,1],80)))
     # One final pack consumes the nine live products; no retained point prefix.
     from warpSPHBoundaries.fluxbridge._device_fields import Pack
@@ -301,9 +313,10 @@ def test_field_degree_and_basis_kind_are_static_metadata(device,precision,budget
 def test_empty_p3_material_preparation(device,precision,budget,monkeypatch):
     device=wp.get_device(device);real=getattr(wp,precision)
     vertices=wp.empty((0,3,2),dtype=real,device=device);D=wp.empty((0,10,2,2),dtype=real,device=device);u=wp.empty((0,10,2),dtype=real,device=device)
-    geo=Geometry(vertices,2);material=AffineResistanceMaterial(geo,D,u,resistance_degree=3,velocity_degree=3)
+    geo=Geometry(vertices,2);material=AffineResistanceMaterial(geo,D,u,resistance_degree=3,velocity_degree=3,precompute=True)
+    material.prepare_fields_device()
     with monkeypatch.context() as patch:
-        block(patch,device);replica=AffineResistanceMaterial(geo,D,u,resistance_degree=3,velocity_degree=3)
+        block(patch,device);replica=AffineResistanceMaterial(geo,D,u,resistance_degree=3,velocity_degree=3,precompute=True);replica.prepare_fields_device()
     with monkeypatch.context() as patch:
         block(patch,device,True);material.update_device(D,u);replica.update_device(D,u)
     assert material.field.coefficients.size==replica.field.coefficients.size==0

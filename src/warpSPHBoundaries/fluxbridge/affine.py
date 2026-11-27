@@ -10,8 +10,9 @@ in u(s)=u_i+L_i(s-x_i), then pulls the returned gradient load back through the
 same reconstruction's transpose. P1–P3 skeleton tests reproduce position.
 """
 from functools import lru_cache
-import numpy as np
 import warp as wp
+from ._static_array import static_array
+from ._device_actions import validate_aliases
 from .fields import PolynomialField,FieldEvaluator
 from .material import ResistanceMaterial,MaterialBatch,MaterialEvaluator,DragResult,_pack
 from .wp_func import functions
@@ -125,15 +126,17 @@ class AffineMaterialBatch(MaterialBatch):
         self.gradient_load=wp.empty((batch.query_count,d,d),dtype=ev.api.real,device=ev.device)
         self.rhs=wp.empty(self.force.shape,dtype=ev.api.real,device=ev.device)
         self.relative=batch.field_relative
-        self.o=wp.array([int(i) for i in material.offsets],dtype=int,device=ev.device)
-        self.ao=wp.array([int(i) for i in material.affine_offsets],dtype=int,device=ev.device)
+        self.o=static_array([int(i) for i in material.offsets],dtype=int,device=ev.device)
+        self.ao=static_array([int(i) for i in material.affine_offsets],dtype=int,device=ev.device)
         self.fluid_kernel,self.reaction_kernel=affine_functions(ev.precision)
+        self.configure_outputs()
 
     def apply_device(self,velocity,masses,velocity_gradient):
         b=self.batch; ev=b.evaluator
         require_array(velocity,self.force.shape,ev.api.real,ev.device,"velocity")
         require_array(masses,(b.query_count,),ev.api.real,ev.device,"masses")
         require_array(velocity_gradient,self.gradient_load.shape,ev.api.real,ev.device,"velocity gradient")
+        validate_aliases(self,(velocity,masses,velocity_gradient))
         b.launch()
         wp.copy(self.action_status,b.status)
         if b.query_count:
@@ -145,22 +148,13 @@ class AffineMaterialBatch(MaterialBatch):
             wp.launch(self.reaction_kernel,self.reaction.shape,inputs=[b.pairs,b.pq,b.reverse,b.reverse_offsets,self.relative,b.shifts,b.owner.origins,
                 velocity,velocity_gradient,masses,self.o,self.ao,self.reaction,self.action_status],device=ev.device)
         self.energy_reduction.run(self.power,self.action_status)
+        self.output_contract.run(self.action_status)
         self.record_action()
         self.action_launched=True
         return self.force,self.gradient_load,self.reaction,self.power
 
     def apply(self,fluid_velocity,masses,velocity_gradient):
-        ev=self.batch.evaluator; d=self.material.geometry.dimension; count=len(self.batch.queries)
-        u=np.asarray(fluid_velocity,dtype=np.float64)
-        L=np.asarray(velocity_gradient,dtype=np.float64)
-        mass=np.broadcast_to(np.asarray(masses,dtype=np.float64),(count,))
-        if u.shape!=(count,d) or L.shape!=(count,d,d) or not np.isfinite(u).all() or not np.isfinite(L).all() or not np.isfinite(mass).all() or np.any(mass<0):
-            raise ValueError('finite velocities/gradients and nonnegative masses required')
-        self.apply_device(wp.array(u,dtype=ev.api.real,device=ev.device),wp.array(mass,dtype=ev.api.real,device=ev.device),
-                          wp.array(L,dtype=ev.api.real,device=ev.device))
-        values=self.batch.numpy(); o=self.material.offsets
-        return DragResult(self.force.numpy(),self.reaction.numpy(),float(self.dissipation.numpy()[0]),values[:,:d*d].reshape(-1,d,d),
-                          values[:,o[1]:o[2]],self.gradient_load.numpy(),self.rhs.numpy())
+        raise ValueError('host affine apply is removed; use apply_device with matching typed device arrays')
 
 
 from .material_plan import pullback_gradient

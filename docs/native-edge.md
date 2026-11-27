@@ -1,5 +1,10 @@
 # Native edge channels — first C++/CUDA increment
 
+> Semi-legacy historical reference. The described native boundary API is no
+> longer installed. Its old storage and derivative designs are not current
+> support or the future port target. See [native status](../NATIVE_PORT_PLAN.md)
+> for the mandatory full-2D Warp primal gate and later phase ordering.
+
 The opt-in `warpSPHBoundaries.native` API executes nine dimensionless 2D
 edge-local moment/gradient channels with native CPU and CUDA kernels. It reuses
 the exact rational channel compiler used by the Warp reference. All numerical

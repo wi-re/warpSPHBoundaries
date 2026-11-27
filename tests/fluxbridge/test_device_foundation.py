@@ -45,10 +45,12 @@ def test_all_constructor_rejections_precede_allocation_work_or_copy(device,preci
     tetra=wp.empty((1,4,3),dtype=real,device=device)
     bad_source_status=wp.zeros(1,dtype=wp.int64,device=device)
     bad_scales=wp.zeros(1,dtype=real,device=device)
+    host_vertices=np.zeros((1,3,2),dtype=precision)
+    host_resistance=[[np.eye(2)]]
     fake=SimpleNamespace(device_resident=False)
     calls=[
         lambda:fb.Geometry([[[0.,0.],[2.,0.],[0.,2.]]],2),
-        lambda:fb.Geometry(np.zeros((1,3,2),dtype=precision),2),
+        lambda:fb.Geometry(host_vertices,2),
         lambda:fb.Geometry(wrong_v,2),
         lambda:fb.Geometry(v[:,:,::2],2),
         lambda:fb.Geometry(v,3),lambda:fb.Geometry.closed_surface(v,[]),
@@ -58,7 +60,7 @@ def test_all_constructor_rejections_precede_allocation_work_or_copy(device,preci
         lambda:fb.PolynomialField.basis(fake,1),lambda:fb.PolynomialField.from_controls(g,wrong_c,1),
         lambda:field.product(field,lambda p,q:p*q),lambda:field.product(object()),
         lambda:fb.ResistanceMaterial(fake,D,c),lambda:fb.ResistanceMaterial(g,wrong_D,c),
-        lambda:fb.AffineResistanceMaterial(g,D,wrong_c),lambda:fb.ResistanceMaterial(g,[[np.eye(2)]],c),
+        lambda:fb.AffineResistanceMaterial(g,D,wrong_c),lambda:fb.ResistanceMaterial(g,host_resistance,c),
         lambda:fb.Evaluator(fake,[fb.Request((0,0))]),
         lambda:fb.Evaluator(g,[fb.Request((0,0))],precision='float64' if precision=='float32' else 'float32',device=device,search=s),
         lambda:fb.Evaluator(g,[fb.Request((0,0))],precision=precision,device=device,search='host'),
@@ -107,16 +109,17 @@ def test_each_borrowed_grid_array_rejects_wrong_layout_before_work(device,precis
             with pytest.raises(ValueError):fb.DeviceSearch(g,particle_grid=changed,cell_width=grid.width,support_bound=grid.bound,cell_capacity=16,device=device)
 
 
-def test_constructor_source_policy_is_separate_from_unaccepted_consumers(tmp_path):
+def test_constructor_source_policy_does_not_claim_whole_execution_acceptance(tmp_path):
     import json,subprocess,sys
     from pathlib import Path
     script=Path(__file__).parents[2]/'scripts/bench/fluxbridge_execution_audit.py'
     result=subprocess.run([sys.executable,str(script),'--phase','F1','--output',str(tmp_path)],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
     report=json.loads((tmp_path/'execution-audit.json').read_text())
-    assert report['f1_source_passed'] and len(report['construction'])==65
-    assert report['accepted'] is False  # Passing F1 does not accept F4 wrappers.
-    assert {f['phase'].split()[0] for f in report['findings']}=={'F4'}
+    assert report['f1_source_passed'] and len(report['construction'])==67
+    assert any(x['symbol']=='MaterialIntegrals.__init__' for x in report['construction'])
+    assert report['accepted'] is False  # A source audit alone cannot close F6.
+    assert report['findings']==[]
 
 
 @pytest.mark.parametrize('device',DEVICES)
@@ -178,8 +181,9 @@ def test_whole_construction_owns_primal_snapshots_and_rejects_new_geometry_searc
         basis=fb.PolynomialField.basis(geometry,3)
         control=fb.PolynomialField.from_controls(geometry,c,1,'lagrange')
         product=control.product(control,'dot')
-        model=fb.AffineResistanceMaterial(geometry,D,c,resistance_degree=0,velocity_degree=1)
+        model=fb.AffineResistanceMaterial(geometry,D,c,resistance_degree=0,velocity_degree=1,precompute=True)
         owner=model.compile(precision=precision,device=device,search=search)
+        model.prepare_fields_device();owner.material.prepare_fields_device()
         field_owner=fb.FieldEvaluator(field,precision=precision,device=device,search=search)
         return geometry,field,basis,control,product,model,owner,field_owner
     expected=construct()
@@ -207,7 +211,8 @@ def test_control_updates_are_explicit_snapshots_not_live_dependency_aliases(devi
     device,real,v,g,s,grid,coeff,D,c,q,h=fixture(device,precision)
     field=fb.PolynomialField.from_controls(g,c,1,'lagrange');product=field.product(field,'dot')
     compiled=fb.FieldEvaluator(field,precision=precision,device=device,search=s)
-    model=fb.AffineResistanceMaterial(g,D,c);owner=model.compile(precision=precision,device=device,search=s)
+    model=fb.AffineResistanceMaterial(g,D,c,precompute=True);owner=model.compile(precision=precision,device=device,search=s)
+    owner.material.prepare_fields_device()
     previous=[o.coefficients.numpy().copy() for o in (product,compiled,owner.material.field)]
     changed=wp.full(c.shape,.4,dtype=real,device=device)
     pointer=field.coefficients.ptr

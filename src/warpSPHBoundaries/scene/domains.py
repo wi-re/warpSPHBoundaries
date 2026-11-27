@@ -13,7 +13,7 @@ from .scene import Body, BoxRep, ImplicitRep, Scene, SdfRep, SurfaceRep, VolumeR
 F64 = torch.float64
 
 
-def domain_scene(kind: str, lo, hi, h: float, device, thickness: Optional[float] = None, volumeMode: str = "moments"):
+def domain_scene(kind: str, lo, hi, h: float, device, thickness: Optional[float] = None):
     """closed box of fluid [lo, hi] (the INNER wall faces) as one body (`volume`: omniSPH's thick triangle slabs, `surface`: one clockwise loop in an infinite solid,
     `box`: the same loop as a `BoxRep`, `sdf`: sampled box SDF with the loop as fallback near the corners, `halfplanes`: four half planes (negative control: double counts the corner regions))."""
     (x0, y0), (x1, y1) = lo, hi
@@ -34,7 +34,7 @@ def domain_scene(kind: str, lo, hi, h: float, device, thickness: Optional[float]
                     continue
                 a, b, cc, d = 4 * r + c, 4 * r + c + 1, 4 * (r + 1) + c, 4 * (r + 1) + c + 1
                 E += [[a, b, d], [a, d, cc]]
-        return Scene([Body(reps=[VolumeRep(V, np.array(E))])], device, volumeMode=volumeMode)
+        return Scene([Body(reps=[VolumeRep(V, np.array(E))])], device)
     if kind == "sdf":
         c = torch.tensor([0.5 * (x0 + x1), 0.5 * (y0 + y1)], dtype=F64)
         hw = torch.tensor([0.5 * (x1 - x0), 0.5 * (y1 - y0)], dtype=F64)

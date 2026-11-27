@@ -92,7 +92,7 @@ def test_bounded_workspace_updates_poisoning_graph_and_frontend(device,precision
     with pytest.raises(ValueError):b.check()
     for out in b.results.values():assert np.isnan(out.numpy()).all()
     owner.update_coefficients_device(changed);b.launch();b.check();assert b.neighbors.status.numpy()[0]==0
-    with pytest.raises(NotImplementedError):b.transpose_device(None,None,None)
+    with pytest.raises(ValueError,match='transpose=True'):b.transpose_device(None,None,None)
     if device.is_cuda:
         with wp.ScopedCapture(device=device) as capture:b.update_device(x,h);b.launch()
         grid.update([[9.,9.],[9.,9.]],[1.,1.]);x.fill_(owner.evaluator.api.vec(9.,9.,0.));wp.capture_launch(capture.graph);b.check()

@@ -1,9 +1,16 @@
 # FluxBridge frames and periodic walls
 
+The [current cost/stability baseline](fluxbridge-cost-stability.md) supersedes
+historical F5 status and cost findings below. F5 is closed in its published
+domain; [F6 execution/allocator acceptance](fluxbridge-execution.md) is now closed in the published domain. These source-pinned comparisons retain their actual
+measured errors and rates; old failures do not become new current blockers.
+
 This contract covers the current Warp primal path: 2D triangle-area material
 actions and world body loads, plus 2D/3D query/vector/rank-two tensor transforms.
 3D preparation/search is available; 3D integration/body loads remain later work.
-Native and AD execution are deferred. The full F3–F6 gates remain open.
+Native and AD execution are deferred. F1–F4 are now closed within their
+published domains; F5 closes in the current baseline and [F6 execution/allocator acceptance](fluxbridge-execution.md) is now closed in the published domain. The measurements below retain their
+original frame/wall milestone source.
 
 The tables below are pinned to the frame/wall milestone source recorded here.
 The subsequent [F3 qualification](fluxbridge-fields.md) changes polynomial
@@ -48,6 +55,172 @@ resistance remains unchanged in local coordinates when the body rotates. A
 world-attached resistance must be converted and passed through the compiled
 material's explicit control update when its local components change. Pose
 updates do not guess that physical choice or silently rebuild every material.
+
+## Rigid contact in world coordinates
+
+For a single body in a nonperiodic framed search, the canonical batch can
+return the closest physical point, the fluid-facing unit normal and the rigid
+velocity of the wall at that point. This applies to discs, polygon domains
+and 2D area meshes with [authored exterior sides](derivations/fluxbridge-polygon-domain.md#area-meshes-with-authored-exterior-sides).
+A rotating wall generally has a different velocity at the particle and the
+contact point. The wall impulse and mirrored-velocity closures in warpSPH use
+the latter to define relative motion.
+
+```python
+body.pose.copy_frame_device(centre, rotation, pose_status)
+search.update_frame_device(centre, rotation)
+search.local_queries_device(world_positions, out=local_queries, status=pose_status)
+batch.update_device(local_queries, supports)
+batch.rigid_contact_device(
+    distance, world_normal, feature,
+    world_point=hit, wall_velocity=velocity_at_hit,
+    linear_velocity=linear, angular_velocity=omega, body_id=body.bodyId,
+    status=action_status, body_ids=hit_body, solid_support=overlap,
+)
+```
+
+Here `linear` is the world velocity of the frame origin, shape `(2,)` and
+units L/T. `omega` has shape `(1,)` in radians/T, positive counterclockwise.
+Pass resident arrays of the geometry's precision. Existing same-type
+`Body.linearVelocity` and tensor-valued `Body.angularVelocity` can be viewed
+with `wp.from_torch(body.linearVelocity)` and
+`wp.from_torch(body.angularVelocity.reshape(1))`. Submit the Warp action
+on the Torch producer's stream when those views share device storage. The supplied
+`body_id` is the nonnegative int32 label of this search's one body.
+The feature ID identifies an authored circle row or exterior side. `body_ids` and
+`solid_support` are optional caller-owned outputs.
+
+The body-local contact calculation supplies its closest point `p`. With
+centre `c`, proper rotation `R` and local unit normal `n`, the world hit is
+`c + R p`, world normal is `R n`, and wall velocity is
+`linear + omega * (-[R p].y, [R p].x)`. Distance and position have units L.
+A rate-only change reuses the frame and adjacency. Pose changes require new
+local queries and an adjacency update. A stale pose or invalid rate sets
+the caller's status and produces NaNs, IDs of −1 and false overlap for every
+query. A valid subsequent call can reuse the same outputs and search.
+
+The action scans the authored surfaces once, writes directly to caller
+buffers and has zero per-pair or per-query intermediate allocations. The
+world point and wall velocity require two output vec3 arrays. The optional
+body ID uses a further four bytes per query. Body identity comes from the
+caller-owned Scene/Body association.
+
+To select among finite, nonperiodic solids, pass `world_positions` with
+shape `(N, 2)` and `additional_bodies=((batch_b, id_b, linear_b, omega_b), ...)`
+to the same action. Each batch has its own pose and uses the same particle
+grid, query window, precision and device. The contact kernel verifies that the
+supplied world positions transform to each body's actual local query rows and
+that the support radii agree. Refreshing just one body after particles move
+therefore invalidates the result until their snapshots agree.
+
+Each query selects the nearest **surface** by absolute distance. An exact tie
+selects the lowest body ID; the lowest authored feature row wins within that
+body. Signed distance, wall point, normal, velocity and optional support overlap
+all refer to that same surface. This rule also applies inside intersecting bodies.
+For one geometry with several authored circles, an arc can lie inside a second
+disc. It participates in contact with its own sign and support flag. The
+circular integral action separately sums the elements in overlapping regions.
+A query at a selected disc centre uses local `+x` to choose one of its infinitely
+many closest points. The circle contact applies at any query-to-wall distance.
+Disc search and contact currently use a nonperiodic grid.
+The action scans each body's authored surfaces in turn and updates the caller's
+winning record directly, with zero extra device workspace. A stale or invalid
+body invalidates every result.
+[Disc contact validation and CPU/CUDA scaling](../../warpSPHDevelopment/curvatureBoundaries/results/disc-contact-20261124/README.md)
+The current fixed-tank warpSPH consumer still uses `contact_device`; solver
+impulse, collision, pinning and wall-slip policy stay in warpSPH.
+
+On the two-body fixture, 4,194,304 particles each check four exterior sides
+on each solid. The RTX PRO 6000 Blackwell takes 1.240 ms in FP32 and 5.164 ms
+in FP64 for nearest contact, or 3.342 ms and 7.998 ms including one shared
+particle-hash update and both local-query and adjacency updates at fixed poses.
+Work grows with the total number of exterior sides, including those well
+outside the support radius. See the [CPU/CUDA size sweep and source snapshots](../../warpSPHDevelopment/curvatureBoundaries/results/nearest-rigid-contact-20261123/README.md).
+
+The eight-side hollow tank benchmark compares these two public actions on
+the same framed batch of 1,048,576 fluid particles. Preparation includes the
+Core particle hash, world-to-local queries and the shared wall adjacency.
+
+| Device | Precision | Preparation ms | Local contact ms | Rigid contact ms | M rigid queries/s | M exterior sides/s |
+|---|---|---:|---:|---:|---:|---:|
+| CPU | FP32 | 152.263 | 55.075 | 73.894 | 14.2 | 113.5 |
+| CPU | FP64 | 161.055 | 73.587 | 114.130 | 9.2 | 73.5 |
+| CUDA | FP32 | 0.835 | 0.273 | 0.498 | 2105.1 | 16840.8 |
+| CUDA | FP64 | 0.873 | 1.422 | 1.646 | 636.9 | 5095.3 |
+
+At 4,194,304 queries on the RTX PRO 6000 Blackwell, rigid contact took
+0.659 ms FP32 and 5.168 ms FP64. Hash, local-query update, adjacency and
+contact together took 2.750 and 7.797 ms. The CUDA compiler reported
+48 and 82 registers per thread and zero local bytes for both types. See the
+[scaling sweep, controls, exact source and regression receipts](../../warpSPHDevelopment/curvatureBoundaries/results/rigid-contact-state-20261123/README.md).
+
+### Compact rigid bodies across a periodic seam
+
+A framed triangle mesh with authored exterior sides or a directed polygon can use periodic contact
+on either or both planar axes. Supply the current world-position tensor even
+for one body. At the current pose, every source vertex must lie strictly
+within half a period of the frame origin on each enabled axis. Contact checks
+this condition on device. Multiple bodies must share the same periodic axes
+and bounds.
+
+The closest surface can belong to a different copy from the closest centre,
+even when the particle is beyond kernel support and its adjacency row is
+empty. Starting with Core's nearest-centre displacement, the contact kernel
+checks the neighbouring copy on the query side of each periodic axis whenever
+its distance lower bound can improve the current result. The half-period
+vertex condition bounds this to two images for one periodic axis or four for
+two. Exact image ties keep the centre image first, followed by the x, y, and
+diagonal alternatives. The point is returned in the original world image of
+the supplied particle. Angular velocity uses the material lever from the
+selected copy's centre, so crossing a seam adds no spurious wall speed.
+
+Storage for image selection is local to the query. See the
+[seam cases, explicit-image oracles and CPU/CUDA size sweep](../../warpSPHDevelopment/curvatureBoundaries/results/compact-periodic-rigid-contact-20261123/README.md).
+
+### Spanning triangle tiles across one periodic axis
+
+For a spanning tile, pass `Geometry(..., boundary_sides=sides, periodic_seams=pairs)`.
+The contiguous int32 array `pairs` has shape `(number_of_cut_pairs, 2)`.
+Each entry indexes two rows of `boundary_sides` that close the source tile
+on opposite cuts. The same row can appear in only one pair. After orienting each
+triangle, the paired sides must match exactly under translation and traverse
+the common interface in opposite directions. Preparation checks that all
+source vertices lie between the two shared cut planes and that every authored
+side lying along either cut is paired. The geometry snapshots the pair table.
+Same-layout vertex updates check it again. The side list still describes the
+entire exterior of the source tile.
+
+Use a framed search with one periodic axis of matching length and supply
+`world_positions` to `rigid_contact_device`. The frame must align the cut
+normal with that periodic axis. A valid spanning wall can translate. The
+angular velocity must be zero because rigid rotation of a spanning solid is
+incompatible with its fixed translation lattice. The periodic domain and
+velocity checks run on device. Several spanning or compact solids can share
+nearest-body selection.
+
+Contact folds the query into the cut chart, uses physical-side winding for the
+sign, and compares physical segment projections from the chart and its adjacent
+copies. The physical side scan extends beyond kernel adjacency. Feature IDs
+are rows in the original authored side list, so same-surface ties select its
+first row even at a seam. The reported point lies in the original world image
+and the velocity is the supplied translation speed. Distances, hit points and
+normals agree when the cut moves through a fixed physical channel. Subdividing
+one period can change feature rows while preserving the represented surfaces.
+The cut table, row marks and a three-scalar chart are geometry storage. A
+directed polygon can use the same convention with cut pairs indexing its edge
+rows. The action adds no per-query or per-pair intermediate.
+
+At 4,194,304 queries, the prepared CUDA triangle action reaches
+22,170/3,920 million physical side tests/s in FP32/FP64. Including the hash,
+query and adjacency updates gives 6,233/2,468 million/s. The matching
+polygon rates are 22,678/3,924 million/s prepared and 6,256/2,470 million/s
+complete. At 262,144 CPU queries the triangle rate is 38.13/37.69 million/s
+prepared and 15.29/14.72 million/s complete. The polygon rate is 41.94/43.84
+million/s prepared and 16.55/16.08 million/s complete. CUDA reports zero
+local bytes per thread for both geometries. The warmed geometry update,
+hash/search update and contact audit records zero native allocations.
+[Periodic polygon integration and sectors](derivations/fluxbridge-polygon-domain.md#periodic-polygon-tiles)
+[Seam tests, throughput and execution receipts](../../warpSPHDevelopment/curvatureBoundaries/results/contact-polygon-primal-20261123/README.md)
 
 ## Semi-periodic top/bottom walls
 
@@ -95,8 +268,11 @@ Ownership is an int32 device element-to-body array. Body count is static integer
 metadata; device tensor counts reject before scalar extraction or allocation.
 Centres are same-type/device (B,2) arrays; strided read-only views are allowed.
 Point batches omit the velocity gradient. Force-only P0 reductions use
-torque=False and omit centres. P0 torque still rejects because those reactions
-do not reproduce position; P1–P3 do.
+torque=False and omit centres. Resident and streamed Wendland C2/C4/C6 batches with
+constant resistance and constant skeleton velocity integrate P0 torque with
+`loads.apply_device(world_body_centres, velocity=local_velocity, masses=masses)`.
+This evaluates the first moment of the physical force and refreshes the
+material results from those same inputs.
 
 If local nodal positions/reactions are y_a/r_a and the search pose is c,R, the
 loads about the supplied world centre C are:

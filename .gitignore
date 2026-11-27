@@ -209,8 +209,21 @@ tempCodeRunnerFile.py
 # Scratch / intermediate files
 .tmp/
 
-# Generated notebook figures (the Maple exports are committed as package data: src/warpSPHBoundaries/data/symbolic/)
-results/figures/
+# Generated results belong in the external development archive (docs/validation.md).
+# Keep fixtures and shipped symbolic/kernel data tracked; do not ignore JSON globally.
+/results/
+/docs/evidence/
+/profiles/
+/reports/
+/logs/
+
+# Generated profiler captures
+*.ncu-rep
+*.nsys-rep
+*.qdrep
+*.qdstrm
+*.prof
+*.pstats
 
 # PyPI configuration file
 .pypirc

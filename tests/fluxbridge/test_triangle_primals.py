@@ -104,17 +104,29 @@ def test_cover_and_support_against_independent_high_precision(device,precision,b
         np.testing.assert_allclose(observed[1]*np.array([.7**(-r.scale) for r in requests]),observed[0],atol=budget,rtol=budget)
 
 
-def material_oracle(v,D,controls,query,u,L,mass,kernel,order,rd=3,vd=3):
-    """Direct barycentric Bernstein/Lagrange values; no runtime products reused."""
-    from warpSPHBoundaries.curvbound.kernels import KERNELS
+@lru_cache(None)
+def material_area_nodes(order):
+    """Independent oracle nodes, reused across physical inputs."""
     nodes,weights=np.polynomial.legendre.leggauss(order)
     a,b=np.meshgrid((nodes+1)/2,(nodes+1)/2,indexing='ij');wa,wb=np.meshgrid(weights/2,weights/2,indexing='ij')
     bary=np.stack(((1-a)*(1-b),a,(1-a)*b),axis=-1).reshape(-1,3)
+    return bary,(wa*wb*(1-a)).ravel()
+
+
+@lru_cache(None)
+def material_area_basis(order,degree,kind):
+    return basis_values(material_area_nodes(order)[0],degree,kind)
+
+
+def material_oracle(v,D,controls,query,u,L,mass,kernel,order,rd=3,vd=3):
+    """Direct barycentric Bernstein/Lagrange values; no runtime products reused."""
+    from warpSPHBoundaries.curvbound.kernels import KERNELS
+    bary,area_weights=material_area_nodes(order)
     x=bary@v;r=x-query;radius=np.linalg.norm(r,axis=1);shape=KERNELS[kernel];t=np.maximum(1-radius,0)
     W=(float(shape.c2_pi)/np.pi*(t**3-4*np.maximum(.5-radius,0)**3) if shape.kind=='cubic' else
        float(shape.c2_pi)/np.pi*t**shape.n*sum(float(c)*radius**p for p,c in shape.poly))
-    w=(wa*wb*(1-a)*abs(np.linalg.det((v[1:]-v[0]).T))).ravel()*W
-    N=basis_values(bary,vd,'lagrange');Dp=np.einsum('nb,bij->nij',basis_values(bary,rd,'bernstein'),D)
+    w=area_weights*abs(np.linalg.det((v[1:]-v[0]).T))*W
+    N=material_area_basis(order,vd,'lagrange');Dp=np.einsum('nb,bij->nij',material_area_basis(order,rd,'bernstein'),D)
     relative=u+r@L.T-N@controls;force=np.einsum('nij,nj->ni',Dp,relative)
     return (-mass*np.einsum('n,ni->i',w,force),-mass*np.einsum('n,ni,nj->ij',w,force,r),
             mass*np.einsum('n,na,ni->ai',w,N,force),mass*np.einsum('n,ni,ni->',w,relative,force))
@@ -159,13 +171,12 @@ def test_real_p3_material_accuracy_work_and_torque(device,precision,budget,affin
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('kernel',['w2','w4','w6','cubic'])
 @pytest.mark.parametrize('precision',['float32','float64'])
-def test_powered_profile_withdrawal_before_compilation_or_device_allocation(device,kernel,precision,monkeypatch):
-    requests=[Request(a,ds,profile='kernel_power5') for a in ((0,0),(1,0),(2,1),(9,0)) for ds in ((),(0,),(1,),(0,0),(0,1),(1,1))]
+def test_powered_dimensions_reject_before_compilation_or_device_allocation(device,kernel,precision,monkeypatch):
     g=geometry([[[.12,.10],[.30,.10],[.12,.28]]],precision,device)
-    def forbidden(*args,**kwargs):raise AssertionError('withdrawn W^5 reached device setup')
+    def forbidden(*args,**kwargs):raise AssertionError('invalid powered dimension reached device setup')
     monkeypatch.setattr(wp,'get_device',forbidden)
-    for r in requests:
-        with pytest.raises(NotImplementedError,match='runtime withdrawn'):Evaluator(g,[Request((0,0)),r],kernel=kernel,precision=precision,device=device)
+    with pytest.raises(ValueError,match='two polynomial powers'):
+        Evaluator(g,[Request((0,0,0),profile='kernel_power5')],kernel=kernel,precision=precision,device=device)
 
 
 @pytest.mark.parametrize('device',DEVICES)

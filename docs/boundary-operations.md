@@ -1,6 +1,6 @@
 # Boundary operations with the warpSPH call shape (2D, tiers 1/2 on the GPU)
 
-**Status:** [V] — `src/warpSPHBoundaries/scene/boundaryOps.py` (interface), `warpbc.py` (Warp pair engine), `implicitBodies.py` (tiers 3/4), tests `tests/edge/test_boundary_ops.py`, `test_warpbc.py`, `test_implicit_bodies.py`, `test_kernels_extra.py`
+**Status:** [V] — `legacy/retired-runtime/scene/boundaryOps.py` (interface), `warpbc.py` (Warp pair engine), `implicitBodies.py` (tiers 3/4), tests `tests/edge/test_boundary_ops.py`, `test_warpbc.py`, `test_implicit_bodies.py`, `test_kernels_extra.py`
 
 ## 1. Call shape
 

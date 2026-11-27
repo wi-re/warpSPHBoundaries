@@ -1,154 +1,375 @@
-# Control-only Warp material actions
+# Triangle material execution and storage
 
-The canonical material constructors expose `precompute=False`: original typed resistance/skeleton controls enter analytic Warp actions without prepared element material/basis/product coefficients. Point P0–P3 and affine P1–P3 cover resistance degrees P0–P3. This remains opt-in: the expanded default, reusable A/b response exports and F4–F6 acceptance remain open.
+The [current F5 operator baseline](fluxbridge-cost-stability.md) supersedes
+historical cost/qualification status below. These source-pinned comparisons
+remain evidence of their measured revisions; they do not expand current gaps.
+
+`ResistanceMaterial` and `AffineResistanceMaterial` use the canonical analytic
+Warp material pipeline. P0/P0 triangle point actions for cubic spline and Wendland C2/C4/C6
+select [local constant contractions](fluxbridge-direct-triangles.md#constant-triangle-consumer-chain)
+without retained moments, pair results or analytic workspace, including compact
+A/b, body force and streams, on fixed and moving frames. Higher degrees and affine actions
+retain their qualified bounded producer below. The default `precompute=False` consumes original controls and
+recomputes their short products locally. `precompute=True` retains only the
+centred-reference polynomial **D·us**, at its actual degree, in the compiled
+material snapshot when required by the polynomial path. A constant skeleton uses
+its original velocity to form slip before multiplying by D in both modes. Both modes use shared physical
+contractions and deterministic reductions. No full polynomial product pack is
+constructed by material compilation or action.
+
+F5 is closed; [F6 execution/allocator acceptance](fluxbridge-execution.md) is now closed in the published domain. The comparison below is the earlier FP32
+source checkpoint; current FP64 qualification/cost is in the baseline above. Prior FP64 receipts qualify their
+pinned sources only. Native and AD work remain deferred.
+
+## Inputs, physical model and outputs
+
+For current 2D triangle areas, resistance D is a P0–P3 Bernstein tensor field;
+skeleton velocity us and test functions are P0–P3 Lagrange fields. Controls are
+owned selected-type Warp arrays matching the geometry/device. D must be finite,
+symmetric and positive semidefinite. Point actions allow P0–P3 skeleton/test
+bases. Affine actions require P1–P3 to reproduce position. Resident and streamed
+point materials with a constant skeleton integrate body torque from P0–P3
+Bernstein resistance for cubic spline and Wendland C2/C4/C6. Each call consumes
+the current particle velocity and masses. [Body load inputs](fluxbridge-frontend.md)
+
+At particle q, point fluid velocity is u; affine velocity is u+G(x−q). With
+s=u_fluid−us, the model is a=−D s. The action returns fluid force, every nodal
+reaction and dissipated power. Affine actions additionally return the supplied
+gradient's physical load and RHS. These are primal quantities. Their work
+identity is preserved by contracting all outputs against the same analytic
+moments, not by independently assembling approximate products.
+
+D has units T⁻¹, velocities L T⁻¹, forces M L T⁻², power M L² T⁻³ and the affine
+gradient load M L² T⁻². The latter is conjugate to G (T⁻¹). Compact exports are
+A=∫D W dx (T⁻¹) and b=∫D us W dx (L T⁻²); b excludes the affine-gradient
+correction in the physical RHS. Kernel normalization and physical displacements
+retain their existing units; bulk laws are not surface laws.
+
+## Varying resistance with a constant skeleton velocity
+
+For resistance degree p, let B_αᵖ be the Bernstein test of multi-index α and
+let d_α = m D_α (u−us) be the solid traction control before multiplying by W.
+For each vertex v_j the lever uses the product identity
+
+\[
+ B_α^p \lambda_j = \frac{α_j+1}{p+1}B_{α+e_j}^{p+1}.
+\]
+
+The pair torque about c is the sum of (v_j−c) × d_α times the corresponding
+integral of B_αᵖ λ_j W. Linear, quadratic and cubic resistance use six, ten and
+fifteen degree-raised moments respectively. The body reduction consumes these
+locally from the original resistance controls. The existing force action
+retains its bounded integration tile and five scalar results per pair.
+Requesting torque adds the per-body result and lifetime metadata together
+with a small immutable compiler table shared across identical plans. The same
+calculation handles moving frames and the periodic image chosen by the search.
+
+For ordinary clips the oriented edge and circle arc primitives share radial
+endpoints across Bernstein moments. The cubic spline also splits at its knot.
+Long-wall intersections use their normal height and clipped tangent coordinate.
+An exterior intersection with nearest distance at least ¾ times the support
+radius uses a support-anchored flux. In unit-support coordinates and with
+v = 1−r², its j-th radial coefficient is
+
+\[
+ H_j(v)=r^{-2}\int_r^1 (s/r-1)^j\,s\,\widehat W(s)\,ds.
+\]
+
+Here Ŵ includes the 2D normalization without the common factor 1/π.
+The edge's affine barycentrics and their changes along the query ray multiply
+these coefficients. The differential relations are
+2(1−v) H′₀ = 2 H₀ + Ŵ and
+2(1−v) H′ⱼ = (j+2) Hⱼ + j Hⱼ₋₁ for j>0, with zero boundary values.
+Exact compiler rational arithmetic forms their support-deficit series. The
+successive-coefficient envelope used to select its truncation is
+A·binomial(n+p+1,p+1) for moment degree p, where A bounds each radial source
+coefficient in absolute value after the kernel's support order.
+
+The chord scale is B = 1−d² for normal distance d and the half-chord coordinate
+t is signed tangential distance divided by √B. The line integrals use moments
+of tᵐ[B(1−t²)]ⁿ. Complete chords annihilate odd powers and fold the even beta
+moments into the compiled coefficients. A partial chord near the foot uses
+ascending powers with a rationalized endpoint difference. Near a support
+crossing a descending power recurrence uses the vanishing upper endpoint and
+a normalized deficit, so small positive corner loads do not depend on
+subtracting large primitives. Each chart shares this one sequence of
+geometric moments across all traction and lever terms. The radial and
+complete-chord coefficients use typed device staging once per kernel,
+degree and precision. They contain no geometry or control data.
+
+The 65,536-interaction CPU survey keeps positive power for all twelve
+varying-resistance cells. The largest relative power errors are 7.35e−6
+FP32 and 2.33e−14 FP64. The C2 P1 corner action reaches 1.56/1.04 M pairs/s.
+At P3, the separate edge/arc torque projection yields ordinary rates of
+0.23–0.33 M pairs/s, and partial corners reach 0.45–0.58 M pairs/s. The
+complete chord bypasses the partial-chord recurrence and reaches 0.68–0.87 M
+pairs/s. The torque tables occupy 1,656–5,280 bytes FP32 and 4,968–14,080
+bytes FP64 per compiled plan, independent of the number of pairs.
+For the varying-resistance torque kernel, the CUDA default uses O2 and a
+device-specific binary where Warp supports it. The measured CUDA 12.9 cold
+load for C2 P1 FP32 drops from 224 seconds at O3 to 0.73 seconds. Explicit Warp
+optimization and output-format settings take precedence.
+
+At 1,048,576 C2 P1 interactions, the complete CUDA force and torque action
+reaches 515/99.0 M pairs/s on ordinary walls, 744/292 on full shallow chords,
+and 211/9.38 on shallow corners in FP32/FP64. The previous partial-chord
+recurrence reached 136/3.05 M pairs/s. The matched ordinary action is
+11%/13% slower than the previous result. The CUDA compiler reports
+167/255 registers and 216/496 bytes of thread-local memory. At the ordinary
+batch size the existing force action holds 20/40 MiB of pair results plus
+its bounded integration tiles. Torque adds 16,400/32,784 bytes of body result
+and lifetime state and 1,692/4,968 bytes of immutable coefficients. The warmed
+action records zero allocation calls, readbacks and explicit synchronization.
+At the same batch size the twelve varying-resistance cells span 81.3–761 M
+pairs/s FP32 and 3.72–318 M pairs/s FP64 across the three workloads. P3's
+compiled thread-local memory reaches 1,264/3,632 bytes per CUDA thread.
+The hardware counters for executed spill traffic and occupancy were
+unavailable. The GPU's scalar FP64 peak is 1/64 of its FP32 peak.
+[Exact source receipts and per-operator rates](../../warpSPHDevelopment/curvatureBoundaries/results/triangle-point-material-torque-20261123/varying-resistance/README.md)
+
+### Supplied-affine work
+
+The affine material action continues to require a P1–P3 test basis.
+Those basis nodes receive the reaction force and reproduce position for
+the moment. The gradient load is conjugate to the supplied particle
+gradient and goes through the caller's reconstruction transpose. The
+warpSPH consumer-chain fixtures supply constant skeleton velocity to a
+point action and have no position-reproducing reaction degrees of freedom
+for an affine action with a P0 basis. The P0 affine combination is an
+intentional contract exclusion, covered by a constructor rejection test.
+
+## Integrated torque for constant point materials
+
+Given a centre `c`, the solid force density of one interaction is
+`d W(x−q)`, with `d = m D (u−us)`. Let `I = ∫ W dx` and
+`J = ∫ (x−q) W dx` over the triangle. The pair contributes force `I d`
+and torque `[J + (q−c) I] × d` in units M L² T⁻². Equal and opposite
+resultants from two particles can generate a nonzero couple on one element.
+The Wendland scalar integral uses a consistent edge chart under reflections.
+The mirrored queries in the cancelling-stream fixture use the same rounded
+integral and retain the cancellation in the summed body force.
+
+For the cubic spline, let `E(r) = ∫₀ʳ s Ŵ(s) ds` in unit-support coordinates.
+The mass uses the outward flux of `u E(r)/r²` and the first moment uses the
+outward flux of `E(r)−E(1)` times the edge normal. Each intersecting edge
+splits at radii ½ and 1. The finite polynomial edge primitives share endpoint
+radii and a single logarithmic endpoint difference per piece. For an
+exterior triangle entirely in the outer spline interval, both fluxes use
+`E(r)−E(1)` in a support-anchored primitive. This keeps positive dissipation
+when only a thin circular cap intersects the element. An edge grazed close
+to a triangle vertex uses a short radial-interval recurrence with an explicit
+remainder bound in the selected precision. The torque action returns all three moments
+from that traversal. The force and compact A/b actions request mass alone.
+
+Request body torque on the prepared material batch and pass `velocity`
+and `masses` explicitly to `loads.apply_device(centers, velocity=u, masses=m)`.
+This refreshes fluid forces, element reactions, power, dissipation and body
+loads from the same physical inputs. The first moment is integrated directly
+from the current vertices and support. The torque output costs one scalar per
+body plus two int64 generation counters per prepared load. On CUDA, bodies with
+long reverse-adjacency rows share the first level of the existing dissipation
+reduction after its final result has been published. The power and dissipation
+outputs remain available. Additional workspace per interaction is zero.
+
+On a moving body the velocity and resistance components are material-local.
+The supplied torque centre is in world coordinates. The body reducer
+transforms it into local coordinates and rotates the final force into world
+coordinates. Proper 2D rotations preserve scalar torque. For a periodic
+interaction the integration query is the stored local query minus its stored
+image shift. The returned torque refers to the supplied source tile about its
+centre. This also applies to top and bottom walls spanning a semi-periodic
+channel. [Frames and image conventions](fluxbridge-frames.md)
+
+For a material stream, call the same body-load action with full-length velocity
+and mass arrays. Each window updates its adjacency once, applies the material,
+then integrates torque before reusing the window. The two body-force output
+slots temporarily hold the running torque sum and its roundoff residual.
+After the last window, the body reduction writes the final force to those
+slots. A bad final-window material input invalidates the complete outputs.
+A body-ownership update marks the last load stale on device even when the
+caller reuses the same ID array. Replaying a captured action refreshes this
+status and consumes the current ownership, centres and material controls.
+`loads.check()` reports invalid centres after replay as well.
+
+At 262,144 channel particles, eight windows of 32,768 reduced the material
+batch from 49.70 to 9.97 MB FP32 and from 66.74 to 15.73 MB FP64. Including
+pose refresh, hash, search, material force and torque, the CUDA rates were
+175.50 M/s resident and 35.52 M/s streamed for FP32, and 16.74 M/s resident
+and 2.35 M/s streamed for FP64. These decimal MB figures include the material
+batch and its adjacency. [Complete streamed and resident comparison](../../warpSPHDevelopment/curvatureBoundaries/results/triangle-point-material-torque-20261123/streamed/README.md)
+
+On the grouped resident cubic spline benchmark, 1,048,576 clipped interactions
+with prepared adjacency returned particle and body forces at 2,491 M/s in
+FP32 and 83.8 M/s in FP64. Including integrated torque gave 1,659 and 47.5 M/s
+on the RTX PRO 6000 Blackwell. For 65,536 particles on one wall triangle,
+the complete torque rates were 132 and 15.1 M/s. [CPU and CUDA measurements and shallow-cap controls](../../warpSPHDevelopment/curvatureBoundaries/results/triangle-point-material-torque-20261123/cubic/README.md)
+
+For 65,536 interactions against one triangle, the complete C2 force-and-torque
+action measured 119.3 M/s FP32 and 16.77 M/s FP64 on CUDA. The matched
+force-only actions measured 193.7 and 137.9 M/s. For 1,048,576 interactions
+distributed over 4,096 bodies, the combined action measured 1,008.4 and
+80.18 M/s. These timings begin with prepared adjacency. The benchmark compares
+both loads against an independent circular-cap integral. [Matched CPU/CUDA results](../../warpSPHDevelopment/curvatureBoundaries/results/triangle-point-material-torque-20261123/)
+
+In the semi-periodic channel, 262,144 particles emitted 720,896 triangle pairs
+across two bodies. With prepared adjacency the moving-frame C2 action measured
+278.7 M/s FP32 and 17.32 M/s FP64 on CUDA, including world/local conversion and
+world body loads. Including pose refresh, the Core particle hash and triangle
+search gave 176.2 and 16.80 M/s. The body reduction distributes owned elements
+across workers, then divides a long element row between the remaining workers.
+At 45,056 pairs this improved the FP32 moving-frame action from 1.17 to
+22.68 M/s. [Periodic channel measurements](../../warpSPHDevelopment/curvatureBoundaries/results/triangle-point-material-torque-20261123/framed-periodic/README.md)
+
+## What is prepared and why
+
+Write ζ=(λ1−1/3, λ2−1/3). The optional Du cache has degree r+p≤6 and shape
+`(elements, (r+p+1)*(r+p+2)//2, 2)`. P3/P3 therefore retains **28×2=56 scalars per
+element**, not per interaction. At 131,072 elements that is 28 MiB FP32. The
+source material initially owns controls only; compilation snapshots them and
+prepares one Du cache. The evaluator aliases that cache rather than copying it.
+The default mode retains no Du cache.
+
+The query-chart action forms D*u_fluid−Du and consumes test functions, position
+factors and slip locally. It does not retain ND, NDu, energy, ZD, ZZD, ZDu or NZD
+product fields. See the [factored contraction derivation](derivations/fluxbridge-factored-material.md).
+There is no per-query packed polynomial intermediate.
+
+Geometry uses the existing chart selection: query-relative homogeneous moments
+when every query barycentric coordinate lies in [−2/3,4/3], and the original
+Bernstein material contraction outside that domain. The exterior contraction
+uses original controls in both modes; the optional centred cache is consumed by
+the query chart. This retains the existing domain/conditioning guard. It does
+not force distant exterior interactions through a poorly conditioned translation.
+
+Both charts use finite edges and actual clipped circle arcs, shared endpoint
+primitives and finite polynomial contractions for cubic spline and Wendland
+W2/W4/W6. W6 uses the collected whole-profile primitives in the existing endpoint
+charts. See [moments and charts](derivations/fluxbridge-bernstein-material.md),
+[profile conditioning](derivations/fluxbridge-material-profile.md) and
+[edge residual bound](derivations/fluxbridge-edge-residual.md). No quadrature,
+fitted profile, numerical fallback, precision conversion or paired arithmetic is
+used. Exact integer schedules and shared analytic plans remain compiled; this
+is not a claim of no precomputation anywhere.
+
+## Explicit full polynomial export
+
+A caller needing every separate polynomial product can explicitly request:
 
 ```python
 material = AffineResistanceMaterial(
     geometry, resistance_controls, skeleton_controls,
-    resistance_degree=3, velocity_degree=3, precompute=False,
+    resistance_degree=3, velocity_degree=3, precompute=True,
 )
-owner = material.compile(precision=geometry.precision, device=geometry.device, search=search)
-batch = owner.prepare_device(queries, supports, pair_capacity=capacity)
-batch.apply_device(velocity, masses, velocity_gradient)
+field = material.prepare_fields_device()
 ```
 
-## What is stored, and where
+Only this operation constructs the full product graph and packed `PolynomialField`.
+It also exposes `field`, `resistance`, `skeleton`, `offsets` and `affine_offsets`.
+These attributes are absent beforehand; inspection never triggers allocation.
+The affine P3 export still has **55×175 scalars/element** and can be large. It is
+an explicit output representation, not material execution scratch or a default.
+Its pointwise export tests do not qualify every downstream integration use.
 
-**The coefficient count is general static data per compiled analytic plan, not per interaction or element.** It depends on kernel and requested moments/profiles. Every evaluator currently uploads its own copy; there is no device-wide shared table cache. Reusing that evaluator adds no copies when queries/elements grow. w2 moments through degrees 3/5/7/9 use 1,145/2,868/5,768/10,218 coefficient values respectively.
+`update_device` refreshes owned controls, any existing Du cache and any explicitly
+requested full export in place. Compiled evaluators own independent snapshots;
+source-material updates do not change them. Update the compiled evaluator
+explicitly, then submit a new action. Invalid controls gate outputs; recovery
+requires fresh valid preparation/action. Source writes, shape rebinding and
+stale query moments do not become valid through pointer reuse.
 
-The previous reduced w2 degree-nine table had 22,243 values. The adopted layout has 10,218: 54.1% fewer. First remove unreachable coordinate forms, then share equal rows and omit zero padding. Since c²≤r², `(r,1-c²)` is unreachable for r<1/2. Even primitives use the existing conditioned H form when c²≥1/2, so their corresponding Q variant is unconsumed. No conditioned formula is replaced by an unshifted unstable expansion.
+## Retained storage
 
-Each radial row has one exact integer descriptor: coefficient offset, lowest power and live span. Real coefficients retain their old rounded values. Horner/FMA evaluation retains live-coefficient order; omitted low powers still perform their original multiplications. Exact reconstruction checks cover all retained blocks for four kernels, including the 330-channel moment/gradient/Hessian unions. Sixteen independent CPU/CUDA corner-cap tests exercise the high-offset branch with nonzero odd moments. No quadrature, fit, new special-function series or runtime precision conversion replaces storage.
+Matched FP32 P3/P3, 4,194,304 interactions, 131,072 elements, one pair/query:
 
-Degree-nine direct plan sizes include compact slots/row descriptors, excluding unchanged per-request scales. Before means the immediately preceding 22,243-entry w2 source, not the much older 449,192-entry source:
-
-| Kernel | Coefficients before → adopted | Row descriptors | Plan KiB FP32 before → adopted | Plan KiB FP64 before → adopted |
-|---|---:|---:|---:|---:|
-| w2 | 22,243 → 10,218 | 2,735 | 103.30 → 65.46 | 191.79 → 106.97 |
-| w4 | 35,154 → 15,402 | 3,452 | 153.74 → 88.51 | 292.66 → 150.27 |
-| w6 | 48,205 → 22,654 | 4,169 | 204.72 → 119.64 | 394.62 → 209.73 |
-| cubic | 16,004 → 7,093 | 2,272 | 84.96 → 57.45 | 150.18 → 87.86 |
-
-Each edge/radius prepares expensive endpoint geometry once. Each active radial family computes endpoint differences into at most 12 local selected-type scalars, then its Cartesian consumers contract them before that vector dies. w2 degree nine retains 84 primitive records, 22 families and 157 Cartesian groups. These are general plan records, not per-interaction copies.
-
-The action still uses bounded primitive/moment workspace: w2 P3 has 128/55 scalars per tile worker, at most 128 MiB combined, not a full-batch array. Translation overwrites raw moments, which the next action recomputes. Two descending axis passes generate exact integer binomials locally: 440 contributions instead of 715 at degree nine, with zero device translation-schedule storage. The existing endpoint logarithm remainder is unchanged. Material P3 private shared lanes remain 20/40 KiB per 128-thread block plus 512 bytes bookkeeping; cheap reaction bases are recomputed after their earlier consumers die.
-
-## Shared-memory experiment
-
-Device attributes read through the CUDA driver on this RTX PRO 6000: 100 KiB shared/SM, 99 KiB opt-in per block, 48 KiB default per block, 65,536 registers/SM and 1,536 threads/SM. w2 coefficient payloads are 86.9/173.8 KiB before and **39.9/79.8 KiB adopted**, FP32/FP64. Both reduced payloads fit the opt-in limit; the complete FP64 plan (107.0 KiB) does not. Metadata can remain in cached global storage. Coefficients belong to the moments kernel, separate from the material kernel's shared allocation.
-
-A shared copy is per block, reused by its 256 interaction threads, recreated for later blocks. Moving the original 86.9 KiB FP32 table wholesale would permit only one block/SM. The reduced FP32 payload permits two blocks by shared capacity. FP64 permits one, as its register demand already does. Capacity alone does not establish a speedup.
-
-Serial seven-sample complete-action trials, same P3 affine controls within this table, 65,536 / 262,144 / 1,048,576 interactions; M actual query-element interactions/s:
-
-| Candidate | FP32 scaling M/s | FP64 scaling M/s |
-|---|---:|---:|
-| Previous dense layout | 39.000 / 48.147 / 46.632 | 5.299 / 6.700 / 7.015 |
-| Prune unreachable forms only | 41.966 / 51.519 / 53.954 | 5.534 / 7.088 / 7.285 |
-| Compact rows — adopted | 41.777 / 48.778 / 52.444 | 5.410 / 7.096 / 7.381 |
-| Compact rows + explicit shared copy — prototype | 44.728 / 53.321 / 57.015 | not implemented |
-| Compact rows + Warp shared tile — prototype | 28.042 / 34.825 / 36.632 | 5.851 / 7.338 / 7.708 |
-
-All candidate rows pass sampled independent force/gradient-load/power budgets. These do not qualify shared staging generally. The explicit shared copy was tested only with whole blocks; its unpadded partial-block path is not accepted. The Warp tile trial pads launches and guards excess lanes but has not passed the broader consumer/lifetime suite. An initial tile code-generation failure required an explicit source offset; failed logs remain in the evidence and are not counted as passes. **Neither shared prototype is adopted.**
-
-Nsight at 65,536 live interactions; moments stage only. Dynamic tile bytes also come from emitted Warp metadata (16-byte alignment); local traffic is measured load+store sectors, not configured stack size:
-
-| Layout/type | Registers/thread | Shared bytes/block static + dynamic | Achieved occupancy | Local B/interaction | Profiled moments ms |
-|---|---:|---:|---:|---:|---:|
-| Compact FP32 | 96 | 1,024 + 0 | 22.78% | 0 | 1.561 |
-| Explicit shared FP32 | 128 | 41,896 + 0 | 22.91% | 0 | 1.370 |
-| Warp tile FP32 | 144 | 1,024 + 40,880 | 16.67% | 0 | 2.380 |
-| Compact FP64 | 194 | 1,024 + 0 | 16.67% | 0 | 9.988 |
-| Warp tile FP64 | 171 | 1,024 + 81,744 | 16.67% | 0 | 9.509 |
-
-Compared with the previous moments kernel's 108/189 registers (FP32/FP64), compact evaluation uses 96/194, with zero measured local traffic. The Warp FP32 tile uses 144 registers/thread: two 256-thread blocks require 73,728 registers, exceeding 65,536/SM. It loses occupancy versus the 128-register explicit copy. The FP64 tile gains 4.4% complete throughput over compact global reads without an occupancy change. Shared placement is promising but is not a blanket policy. Profile durations exclude complete-action reductions and launch cost.
-
-## Complete operator baseline
-
-RTX PRO 6000 Blackwell / 188 SMs, driver 610.43.02, Warp 1.17.0; non-exclusive desktop GPU. Intel Core Ultra 9 285K. P3 Bernstein resistance, P0–P3 Lagrange skeleton/test controls vary by element; triangles have legs 2, support 1, spacing 4 and 32 distinct particles/element. Elements/domain grow with N. Search uses the explicit validation particle-grid producer, current before timing; its host oracle construction is not part of the resident execution claim.
-
-Complete resident actions include analytic moments, translation, contractions, physical query/reaction/energy reductions. Search/control updates are measured separately. Frozen previous/adopted sources run serially; expanded/direct actions alternate. Seven wall samples, largest GPU workload 1,048,576 interactions / 32,768 elements. This seven-operator matrix uses a different matched control sequence from the P3-only table above.
-
-| Operator | FP32 direct before → adopted M/s | FP32 expanded adopted M/s | FP64 direct before → adopted M/s | FP64 expanded adopted M/s | Direct independent error FP32 / FP64 |
-|---|---:|---:|---:|---:|---:|
-| Point P0 | 355.642 → 400.835 | 292.505 | 39.035 → 40.741 | 40.187 | 2.08e-08 / 2.42e-13 |
-| Point P1 | 193.237 → 202.835 | 118.461 | 23.978 → 25.007 | 19.498 | 1.17e-08 / 1.56e-13 |
-| Affine P1 | 178.830 → 193.449 | 94.760 | 23.507 → 24.687 | 16.130 | 2.84e-08 / 2.35e-13 |
-| Point P2 | 96.061 → 104.688 | 49.498 | 13.019 → 13.969 | 8.686 | 1.88e-08 / 2.33e-13 |
-| Affine P2 | 88.725 → 92.847 | 43.662 | 12.976 → 13.867 | 7.266 | 1.22e-08 / 1.79e-13 |
-| Point P3 | 52.251 → 57.382 | 24.242 | 6.986 → 7.402 | 4.416 | 3.25e-08 / 2.18e-13 |
-| Affine P3 | 48.553 → 52.826 | 21.157 | 6.950 → 7.365 | 3.633 | 2.34e-08 / 2.65e-13 |
-
-Scaled errors are abs(actual−reference)/(1+abs(reference)); budgets stay 1e-5/1e-10. Sampled oracles cover force, affine gradient load and power; expanded/direct comparison checks every physical output, and independent tests additionally check reactions/work/torque. No plateau/peak rate is claimed. All-operator curves are in the receipts; P3 affine curves for each kernel are:
-
-| Kernel | Adopted FP32 scaling M/s | Adopted FP64 scaling M/s |
-|---|---:|---:|
-| w2 | 37.998 / 50.658 / 52.826 | 5.502 / 6.972 / 7.365 |
-| w4 | 35.816 / 44.961 / 46.673 | 5.302 / 6.515 / 6.814 |
-| w6 | 31.507 / 39.416 / 40.058 | 4.570 / 5.931 / 6.179 |
-| cubic | 25.068 / 29.495 / 31.287 | 2.305 / 2.948 / 2.795 |
-
-CPU uses the same typed Warp path, 1,024/4,096 interaction scaling and five samples. Largest-case complete rates and independent errors:
-
-| Operator | FP32 M/s | FP64 M/s | Independent error FP32 / FP64 |
+| Prepared operator | Previous retained GiB | Current retained GiB | Current including active caller inputs GiB |
 |---|---:|---:|---:|
-| Point P0 | 0.3294 | 0.3052 | 1.42e-08 / 3.09e-13 |
-| Point P1 | 0.1622 | 0.1641 | 9.17e-09 / 1.44e-13 |
-| Affine P1 | 0.1650 | 0.1627 | 1.10e-08 / 2.34e-13 |
-| Point P2 | 0.0892 | 0.0876 | 1.40e-08 / 1.80e-13 |
-| Affine P2 | 0.0891 | 0.0875 | 2.03e-08 / 2.20e-13 |
-| Point P3 | 0.0506 | 0.0502 | 2.94e-08 / 1.42e-13 |
-| Affine P3 | 0.0502 | 0.0492 | 1.67e-08 / 2.68e-13 |
+| Point | 13.838 | 1.621 | 1.759 |
+| Affine | 29.411 | 1.808 | 2.009 |
+| Compact A/b | — | 1.269 | 1.408 |
 
-Every CPU rate remains suspiciously below one million/s. Serial analytic moments/contractions dominate; the user defers CPU tuning to later native multicore work. No native implementation is started.
+Before/after totals use identical owner roots and deduplicate aliases. The last
+column additionally includes active caller inputs; it is not comparable to an
+old total that excluded them. These are live-array inventories, not allocator
+peak measurements. Remaining totals include geometry, controls, search/CSR,
+query snapshots, physical outputs and their deterministic reductions.
 
-## Full costs, storage and execution
+P3 point/affine analytic workspace is bounded at **40.391 MiB scratch + 20.563 MiB
+moments** (96,256 workers), replacing 1,760+896 MiB. Physical pair results contain
+23 point / 29 affine scalars (368 / 464 MiB at 4M); the former 67/175-component
+pair tables and duplicate query tables are gone. Query polynomial intermediates
+are zero bytes. A/b uses 20.563+10.648 MiB workspace and 96 MiB pair outputs.
+The prepared mode adds only the 28 MiB Du cache over the control mode in this
+workload. No full field export is retained in these measurements.
 
-P3 affine w2 at 1,048,576 interactions; ms. Medians are separate measurements, not additive; translation is fused with material contraction, without a standalone translation timer:
+## Current matched accuracy and performance
 
-| Cost | FP32 before → adopted ms | FP64 before → adopted ms |
-|---|---:|---:|
-| Control update | 0.066 → 0.067 | 0.065 → 0.071 |
-| Query/search update | 0.919 → 1.000 | 1.804 → 1.804 |
-| Complete warmed action | 21.596 → 19.850 | 150.872 → 142.377 |
-| Update + search + action | 21.963 → 21.343 | 152.461 → 143.816 |
+Rates below are **million actual query–element interactions/s**, complete warmed
+actions including physical assembly/reductions. Values are **controls / prepared**.
+CUDA: RTX PRO 6000 Blackwell, Warp 1.17, five alternating samples, scaling at
+65,536 / 262,144 / 1,048,576 / 4,194,304 interactions; table shows the largest.
+CPU: Warp CPU, 4,096 interactions, three samples. The workload has 32 distinct
+particles per regular clipped triangle, h=1, seed-22 varying controls, P3/P3.
+Shared GPU access and unlocked clocks limit small percentage conclusions.
 
-Instrumented float32 moments / translation+material / other: 16.30/2.78/0.44 ms; captured complete action 20.41 ms. Profiling overhead is separate from complete timing.
+| Profile | Operator | CUDA FP32 M/s | CPU FP32 M/s | Maximum CUDA sampled independent scaled error |
+|---|---|---:|---:|---:|
+| cubic | point | 65.902 / 65.899 | 0.04628 / 0.04694 | 3.49e-08 |
+| cubic | affine | 60.589 / 61.472 | 0.04797 / 0.04843 | 1.25e-07 |
+| cubic | A/b | 147.333 / 145.532 | 0.13533 / 0.15735 | 4.13e-08 |
+| w2 | point | 89.828 / 90.418 | 0.07479 / 0.07655 | 6.66e-08 |
+| w2 | affine | 81.447 / 83.173 | 0.07491 / 0.07711 | 1.07e-07 |
+| w2 | A/b | 203.986 / 199.184 | 0.19607 / 0.24526 | 1.09e-07 |
+| w4 | point | 78.655 / 79.366 | 0.07951 / 0.08170 | 6.07e-07 |
+| w4 | affine | 71.708 / 72.824 | 0.07902 / 0.08063 | 9.98e-07 |
+| w4 | A/b | 187.164 / 183.265 | 0.18778 / 0.23137 | 1.95e-06 |
+| w6 | point | 50.421 / 50.459 | 0.06378 / 0.06505 | 2.52e-08 |
+| w6 | affine | 47.062 / 47.946 | 0.06367 / 0.06458 | 4.72e-08 |
+| w6 | A/b | 196.581 / 192.355 | 0.16336 / 0.19716 | 7.02e-08 |
 
-Instrumented float64 moments / translation+material / other: 115.65/26.86/0.88 ms; captured complete action 142.55 ms. Profiling overhead is separate from complete timing.
+All **48 CUDA scaling cells and 12 CPU cells** pass sampled independent physical
+oracles and whole-batch control/prepared comparisons. Error is
+max(abs(actual−oracle)/(1+abs(oracle))); the unchanged FP32 budget is 1e-5.
+Refined oracles execute outside runtime. The original thin/clipped/exterior
+conditioning matrix and retained regular W6 single/32-query witness also pass
+both modes on CPU/CUDA. This is fixture/domain qualification, not all meshes.
+The approximately 33:1 thin fixture remains a diagnostic, not an invented mesh
+quality threshold. FP64 was not measured at that earlier checkpoint; the consolidated current results are in the baseline above.
 
-| P3 action/type | Previous direct MiB | Adopted direct MiB | Adopted expanded MiB |
-|---|---:|---:|---:|
-| Point P3 float32 | 367.88 | 367.84 | 5117.34 |
-| Affine P3 float32 | 415.88 | 415.84 | 9104.35 |
-| Point P3 float64 | 595.66 | 595.58 | 10100.91 |
-| Affine P3 float64 | 691.66 | 691.58 | 18074.92 |
+The prior accurate prepared point/affine CUDA rates were 4.306/4.184 M/s cubic
+and 7.557/7.225 M/s W6. The current reduction removes those cost outliers without
+new moment formulas. W6 prepared control updates fall from 811.565/2200.491 ms
+to 0.164/0.165 ms. Default recomputation remains appropriate: the optional cache
+buys little warmed CUDA throughput and A/b is slightly slower. CPU rates below
+one million/s remain slow; the analytic moment stage dominates. CPU optimization
+is deferred to native multicore work, not hidden as accepted fast execution.
 
-These are unique reachable Warp buffer spans, including struct/Plan arrays and aliases, not allocator/driver peak memory. The coefficient reduction saves a constant 38,756/86,856 bytes per degree-nine evaluator, FP32/FP64, irrespective of interaction count. It does not remove the physical pair outputs or bounded tiles. At one million P3 affine interactions, direct pair outputs use 29 scalars/pair (116/232 MiB); tiles use 47.00+20.20 MiB FP32 and 89.53+38.47 MiB FP64. Complete actions retain 31/33 launches. All measured warmed actions have zero allocation/allocator calls, host readbacks or explicit synchronizations, and retain their buffers across changed inputs.
+At 4M, point/affine use 275 action launches; A/b uses 225. Prepared complete
+update/producer/search/action cycles use 378 / 304 launches, two more than
+controls for Du preparation and validation. Both warmed action and complete
+cycles report zero allocations, allocator calls, material readbacks or explicit
+host/device synchronizations. Same-device copies remain. Independent graph,
+stream, changed-input, failure/recovery and buffer-address checks pass.
 
-The material kernels are unchanged. Previous full resource receipts retain the FP64 P0 exception of 16 B/interaction local traffic; other 13 material cells measured zero. Current P3 compact and shared trials also measure zero local traffic in moments/material. The faster old fully unrolled translation alternative remains rejected for storage: 640 B/interaction FP64 traffic versus bounded translation's zero P3 traffic, for a 4–6% speed advantage. Its pinned evidence remains linked below.
+Static FP32 compiler resources: query/exterior moment producers use 123/124
+registers per thread, 256/14,336 shared bytes per block and 376 stack bytes;
+prepared affine contraction uses 168 registers, 20,992 shared bytes, zero stack.
+Reported spill stores/loads are zero. These are compiler reports, not executed
+traffic or achieved occupancy. Hardware counter access is denied. The selected
+precision audit covers 73 FP32 modules with zero opposite-precision instructions;
+the enumerated whole-path source audit reports zero findings. Neither proves
+all-library enforcement or allocator peak, and [F6 execution/allocator acceptance](fluxbridge-execution.md) is now closed in the published domain.
 
-## Qualification and remaining limits
+## Reproduction and remaining work
 
-**360 adopted-source CPU/CUDA checks pass (180/device)**: independent moments/gradients/Hessians, point/affine physical force/reaction/work/torque, resistance/velocity degrees, all four kernels, units, PSD/finite/overflow guards, zero masses, changed geometry/control/query inputs, stale-result rejection, snapshots, blocked host numerical work/allocations, partial blocks/reused tiles, periodic/framed loads and graph replay. Both emitted-instruction audits cover 254 modules/precision, including Core production, with zero opposite-precision arithmetic instructions.
+[Exact measured sources, raw tables, rejected prototypes, tests and audits](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-f5-material-storage-20261118/README.md)
+are archived externally. Raw benchmark keys `direct` / `expanded` mean controls /
+compact prepared mode; `expanded` no longer means a full product pack.
 
-All 88 regular workload rows pass independent budgets (42 CUDA w2 expanded/direct rows, 28 CPU w2 rows, 18 other-kernel CUDA rows). All 14 previous-source matrix rows and 27 candidate scaling rows also pass sampled budgets. Shared candidates have only the screening scope above. Production imports no validation quadrature.
+Use `scripts/bench/fluxbridge_direct_material.py` with `--variants direct expanded
+--degrees 3 --families point affine integrals --precision float32 --device cuda:0
+--counts 65536 262144 1048576 4194304 --repeats 5 --oracle --stages --kernel w6`
+and an external `--output` path; repeat the four profiles, CPU separately.
+The archive includes exact environment and source identities.
 
-Thin FP32 P3 remains a failed diagnostic at the unchanged 1e-5 budget:
-
-| Device/operator | Expanded error | Direct error |
-|---|---:|---:|
-| cpu point | 1.603812e-03 | 1.603874e-03 |
-| cpu affine | 1.600996e-03 | 1.601058e-03 |
-| cuda-0 point | 1.603874e-03 | 1.071804e-03 |
-| cuda-0 affine | 1.601017e-03 | 1.070261e-03 |
-
-Each conditioning command exits nonzero with four failed cells; no xfail or tolerance change accepts them. Small/rotated FP32 and all FP64 diagnostic cells pass. This 33:1 mesh-quality diagnostic does not create an unconditional anisotropic FVM requirement.
-
-Current coverage is 2D triangle bulk materials. P0 affine/torque, 3D materials/integration, later geometries, W^5, native and AD remain unsupported/deferred. Direct outputs are force, nodal reactions, power/device dissipation and affine gradient loads/forcing; reusable A/b tensors and packed PolynomialField exports remain missing. Host apply rejects. Expanded-default adoption, original F4 consumers/streaming/wrappers, remaining F5 cost/stability and F6 whole-path/allocator-peak acceptance remain open.
-
-## Reproduction and source provenance
-
-The [manifest](/tmp/fluxbridge-rowtables/manifest.json) records exact source snapshots, scripts, commands, receipts, failed experiment logs, emitted shared allocation metadata and hashes. [Inventory](/tmp/fluxbridge-rowtables/inventory.json), [union reconstruction](/tmp/fluxbridge-rowtables/union-equivalence.json), [CUDA FP32](/tmp/fluxbridge-rowtables/final-cuda-float32.json), [CUDA FP64](/tmp/fluxbridge-rowtables/final-cuda-float64.json), [CPU FP32](/tmp/fluxbridge-rowtables/final-cpu-float32.json), [CPU FP64](/tmp/fluxbridge-rowtables/final-cpu-float64.json). Evidence is temporary /tmp storage, not an external archive.
-
-Previous runtime `58bd99646a75e7cb456cb14f45add5fa2b35ce9c3242936b39966afddd24c445`; adopted `547a9d9096cf5b7790089222204cd327a0fd7a48660b71f1f87c226978acad88`; Core `f9f9021d972286665c05a8c58da8d969201ae67cf70cf5180595d86fd16bf8f7`. This iteration changes only triangle_plan.py and triangle_func.py at runtime. Exact commands are in [qualification/measurement driver](/tmp/fluxbridge-rowtables/qualify_measure.py) and [candidate runner](/tmp/fluxbridge-rowtables/run.py). The older large-table/translation baseline remains in its [manifest](/tmp/fluxbridge-tables/manifest.json); the earlier register/shared-material investigation remains [source-pinned](/tmp/fluxbridge-shared/manifest.json). No frontend/native/AD/geometry continuation is introduced.
+F5's operator/cost survey and consolidated FP64 pass are complete; see the
+current baseline above. [F6 whole-path enforcement and allocator peaks](fluxbridge-execution.md) are now separately accepted. No geometry continuation, native port or AD is implied.

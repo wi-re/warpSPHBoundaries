@@ -1,9 +1,4 @@
-"""Implementation layering and legacy provider compatibility.
-
-FluxBridge is the consumer frontend; it has no dependency on the legacy Scene provider. Operator/data code remains Scene-independent.
-The retained boundary engine layers are `edge` <- `scene`. `edge` and `scene` may import `warpSPHCore` (particle state, operation vocabulary, precision) but never
-`warpSPH` and never a higher layer, so that the scene layer installs and runs without the scheme library; the public scene surface exists and the analytic provider satisfies the `BoundaryProvider` protocol.
-"""
+"""Canonical execution and retained geometry/reference code have distinct layers."""
 import ast
 from pathlib import Path
 
@@ -42,15 +37,20 @@ def test_no_upward_imports(layer, forbidden):
     assert not bad, bad
 
 
-def test_public_scene_surface_and_provider_protocol():
+def test_public_scene_geometry_has_no_provider_or_integral_backend():
     for name in scene_pkg.__all__:
         assert getattr(scene_pkg, name) is not None, name
-    from warpSPHBoundaries.scene import AnalyticBoundary, BoundaryProvider, Body, DiskBody, ImplicitRep, Scene
-    assert {"Scene", "Body", "AnalyticBoundary", "BoundaryProvider", "WallAggregate", "SdfRep", "ImplicitRep"} <= set(scene_pkg.__all__)
+    from warpSPHBoundaries.scene import Body, DiskBody, ImplicitRep, Scene
+    assert {"Scene", "Body", "SdfRep", "ImplicitRep"} <= set(scene_pkg.__all__)
     dev = "cuda:0" if torch.cuda.is_available() else "cpu"
     sc = Scene([Body(bodyId=0, reps=[ImplicitRep(DiskBody(center=(0.0, 0.0), radius=0.3))])], dev)
-    prov = AnalyticBoundary(sc)
-    assert isinstance(prov, BoundaryProvider) and prov.bodies is sc.bodies and prov.supported()
+    assert len(sc.bodies) == 1
+    for name in ('AnalyticBoundary', 'BoundaryProvider', 'FusedWall', 'WallAggregate', 'WallOutput', 'sceneOperation'):
+        assert name not in scene_pkg.__all__
+        with pytest.raises(AttributeError):
+            getattr(scene_pkg, name)
+    for name in ('moments', 'precompute', 'pairMoments', 'adjacency'):
+        assert not hasattr(sc, name)
     with pytest.raises(AttributeError):
         scene_pkg.NoSuchThing
 

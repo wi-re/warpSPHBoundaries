@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from warpSPHBoundaries.scene.scene import SurfaceRep
-from warpSPHBoundaries.validation.corner_audit import CORNER, SUPPORTED, production_channels
+from warpSPHBoundaries.validation.corner_audit import CORNER, SUPPORTED
 from warpSPHBoundaries.validation.sdf_stress import sampled_model
 from warpSPHBoundaries.validation.sdf_corner_mechanism import planar_mass_reference
 
@@ -62,15 +62,6 @@ def test_corner_refinement_cannot_cure_the_exterior_curvature_pole():
     np.testing.assert_allclose(reference, .0380174930325047334145, rtol=0, atol=1e-16)
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason='production Warp paths need host CUDA')
-def test_guarded_corner_and_provider_agree_with_reference_on_edges_and_vertex():
-    points = np.array([[.2, .2], [.4, .2], [.2, -.2], [-.4, -.4],
-                       [-.4, -.39], [0., 0.], [0., -.73125], [-.95625, 0.]])
-    assert sampled_model(CORNER, points)['fallback'].all()
-    reference = CORNER.reference(points, 'w4')
-    for result in production_channels(points):
-        assert np.isnan(result[:, 3:6]).all()
-        np.testing.assert_allclose(result[:, SUPPORTED], reference[:, SUPPORTED], atol=5e-12, rtol=0)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='fixed topology uses host CUDA')

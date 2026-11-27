@@ -151,7 +151,7 @@ export async function computeBrowserWall(payload,progress=()=>{},dependencies={}
   }
   if(difference<=1e-5)break;nodes+=8;low=high;
  }
- if(difference>1e-5)throw Error(`Browser quadrature did not converge at order 64 (${difference.toExponential(2)}); change geometry or use the native reference`);
+ if(difference>1e-5)throw Error(`Browser quadrature did not converge at order 64 (${difference.toExponential(2)}); change geometry or use an independent offline reference`);
  if(!c.porous_enabled)for(const row of low.regional.porous)row.fill(0);
  const terms=assembleWall(c,queries,requests,low.regional,geo.rotation,profiles);
  if(Object.values(terms).some(fields=>Object.values(fields).some(a=>a.flat(3).some(v=>!Number.isFinite(v)))))throw Error('Nonfinite browser material contraction');
@@ -178,5 +178,5 @@ export async function compareBrowserWall(payload,progress=()=>{},dependencies={}
   }
   rows.push({label,status:'measured',elapsed_ms:other.elapsed_ms,terms:metrics});
  }
- base.comparisons={rows,convention:'Mixed difference = |a-b|/(1+|b|).',scope:'Same displayed probes and supplied fields, WebGPU fp32 only. Order comparison is recorded separately in the execution contract; fp64 is available only through the explicit native provider.'};return base;
+ base.comparisons={rows,convention:'Mixed difference = |a-b|/(1+|b|).',scope:'Same displayed probes and supplied fields, WebGPU fp32 only. Order comparison is recorded separately in the execution contract; the retired local native provider is unavailable.'};return base;
 }

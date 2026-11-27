@@ -197,19 +197,16 @@ $('cancel').addEventListener('click',()=>cancelWall());
 async function compute(event, comparison=false) {
   event?.preventDefault(); $('compute').disabled=true; $('compare').disabled=true; $('status').className='';
   const browser=$('provider').value==='webgpu';$('cancel').disabled=!browser;
-  $('status').textContent=browser?'Preparing browser WebGPU fp32 terms…':'Preparing native Warp terms…';
+  $('status').textContent=browser?'Preparing browser WebGPU fp32 terms…':'Unsupported provider';
   try {
     let result;
     if(browser) result=await computeWallInBrowser(comparison?{...data.config,precision:'float32',backend:'numerical',preparation:'host',search:'host'}:config(),detail=>{$('status').textContent=detail;},comparison);
-    else {
-      const res=await fetch(comparison?'./api/wall/compare':'./api/wall',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(comparison?data.config:config())});
-      result=await res.json();if(!res.ok)throw Error(result.error||`HTTP ${res.status}`);
-    }
+    else throw Error('The local legacy boundary provider was removed; use the browser reference viewer.');
     setData(result,'live');
     $('status').textContent=`Evaluated ${result.queries.length} queries and ${result.elements.length} elements. Total ${result.elapsed_ms.toFixed(0)} ms; static setup ${result.static_prepare_ms.toFixed(0)} ms; preparation ${result.timing.reduce((s,t)=>s+t.prepare_ms,0).toFixed(0)} ms; action/readback ${result.timing.reduce((s,t)=>s+t.action_readback_ms,0).toFixed(0)} ms. ${browser?'Browser fp32; accepted/comparison orders '+result.contract.quadrature.nodes+'/'+result.contract.quadrature.comparison_nodes+'.':''}`;
   } catch (error) {
     $('status').className=error.name==='AbortError'?'':'error';
-    $('status').textContent=error.message+(browser?'':' · Start the local boundary-lab service for native evaluation.');
+    $('status').textContent=error.message;
   } finally {$('compute').disabled=false; $('compare').disabled=!data;$('cancel').disabled=true;}
 }
 
@@ -241,7 +238,7 @@ $('save').addEventListener('click',()=>{
 $('file').addEventListener('change',async e=>{
   try {
     setData(JSON.parse(await e.target.files[0].text()));
-    $('status').textContent='Snapshot loaded. Select Browser · WebGPU fp32 to recompute without the native service.';
+    $('status').textContent='Historical snapshot loaded. Browser recomputation uses an independent WebGPU reference.';
   } catch(error){$('status').textContent=error.message;$('status').className='error';}
 });
 fetch('./wall-example.json').then(r=>r.ok?r.json():null).then(result=>{

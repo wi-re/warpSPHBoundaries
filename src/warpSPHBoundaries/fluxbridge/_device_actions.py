@@ -87,3 +87,20 @@ class DeviceSum:
         for out in self.levels:
             wp.launch(self.kernel, out.shape, inputs=[source, out, status], device=self.device)
             source = out
+
+
+def validate_aliases(batch,inputs):
+    """Physical inputs cannot alias storage overwritten by this action."""
+    from .device_buffers import array_span
+    windows=getattr(batch,'batches',(batch,))
+    owners=[batch]
+    for window in windows:
+        inner=window.batch
+        owners.extend((window,inner,inner.neighbors))
+    retained=[a for owner in owners for name,a in vars(owner).items()
+              if isinstance(a,wp.array) and name not in ('source_queries','source_supports')]
+    spans=[array_span(a) for a in retained if a.size]
+    for array in inputs:
+        lo,hi=array_span(array)
+        if array.size and any(lo<end and begin<hi for begin,end in spans):
+            raise ValueError('physical inputs must not overlap retained action outputs or workspace')

@@ -25,14 +25,18 @@ class Request:
             raise ValueError("polynomial degree exceeds nine")
         if len(self.derivative) > 2 or any(not isinstance(j, Integral) or j not in range(d) for j in self.derivative):
             raise ValueError("kernel derivatives must have order 0..2 and valid axes")
-        if self.profile not in ("kernel", "cone", "kernel_power5", "support"):
+        if self.profile not in ("kernel", "cone", "kernel_power5", "support", "viscosity_alpha", "viscosity_morris"):
             raise ValueError("unsupported analytic profile")
+        if self.profile == "viscosity_alpha" and (d != 2 or self.derivative or not 2 <= sum(self.alpha) <= 4):
+            raise ValueError("alpha viscosity requires 2D moments of degree 2..4 without kernel derivatives")
+        if self.profile == "viscosity_morris" and (d != 2 or self.derivative or sum(self.alpha)>2):
+            raise ValueError("Morris viscosity requires 2D moments of degree 0..2 without kernel derivatives")
         if self.profile == "cone" and d != 2:
             raise ValueError("normalized cover cone is a 2D profile")
 
     @property
     def scale(self):
-        extra = len(self.alpha) if self.profile == "support" else -4*len(self.alpha) if self.profile == "kernel_power5" else 0
+        extra = len(self.alpha) if self.profile == "support" else -4*len(self.alpha) if self.profile == "kernel_power5" else -4 if self.profile == "viscosity_alpha" else -2 if self.profile == "viscosity_morris" else 0
         return sum(self.alpha)-len(self.derivative)+extra
 
 

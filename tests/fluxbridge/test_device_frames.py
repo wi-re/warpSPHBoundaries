@@ -129,7 +129,8 @@ def test_independent_frame_and_query_graphs(precision,budget,d):
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
 @pytest.mark.parametrize('periodic',[False,True])
-def test_frame_density_fields_material_work_and_lifetimes(device,precision,budget,periodic,monkeypatch):
+@pytest.mark.parametrize('precompute',[False,True],ids=['controls','expanded'])
+def test_frame_density_fields_material_work_and_lifetimes(device,precision,budget,periodic,monkeypatch,precompute):
     c=setup(device,precision,2,periodic,n=1,e=1)
     c.v[:]=[[[0.,0.],[.25,0.],[0.,.25]]]
     c.geo.update_device(wp.array(c.v,dtype=c.real,device=device));c.search.rebuild_device()
@@ -145,12 +146,12 @@ def test_frame_density_fields_material_work_and_lifetimes(device,precision,budge
     density=Evaluator(c.geo,[Request((0,0)),Request((0,0),(0,)),Request((0,0),(1,))],**options).prepare_device(c.queries,c.hw,pair_capacity=1)
     uworld=wp.array([[.3,-.2]],dtype=c.real,device=device);u=wp.empty_like(uworld);fw=wp.empty_like(u)
     L=np.asarray([[.1,.2],[-.1,.3]],dtype=precision);Lw=wp.array(L[None],dtype=c.real,device=device);mass=wp.full(1,.7,dtype=c.real,device=device)
-    owners=[model(c.geo,Dw,us).compile(**options) for model in (ResistanceMaterial,AffineResistanceMaterial)]
+    owners=[model(c.geo,Dw,us,precompute=precompute).compile(**options) for model in (ResistanceMaterial,AffineResistanceMaterial)]
     batches=[m.prepare_device(c.queries,c.hw,pair_capacity=1) for m in owners]
     ownership=wp.zeros(1,dtype=int,device=device)
     body_loads=[mb.prepare_body_loads(ownership,1) for mb in batches]
     centers=wp.array(c.C[None],dtype=c.real,device=device)
-    coefficients=[m.evaluator.coefficients.numpy().copy() for m in owners]
+    saved_controls=[m.material.controls.numpy().copy() for m in owners]
     basis_generation=c.geo.generation.numpy().copy()
 
     def reference(order,affine):
@@ -213,7 +214,7 @@ def test_frame_density_fields_material_work_and_lifetimes(device,precision,budge
             np.testing.assert_allclose(loads.force.numpy()[0],expected_force,atol=budget,rtol=budget)
             np.testing.assert_allclose(loads.torque.numpy()[0],expected_torque,atol=budget,rtol=budget)
         np.testing.assert_array_equal(c.geo.generation.numpy(),basis_generation)
-        for m,values in zip(owners,coefficients):np.testing.assert_array_equal(m.evaluator.coefficients.numpy(),values)
+        for m,values in zip(owners,saved_controls):np.testing.assert_array_equal(m.material.controls.numpy(),values)
 
 
 @pytest.mark.parametrize('device',DEVICES)

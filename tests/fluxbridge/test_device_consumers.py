@@ -8,7 +8,7 @@ from warpSPHBoundaries.fluxbridge._device_actions import DeviceSum,SUM_BLOCK
 from test_resident_search import DEVICES,TYPES,search_for,block
 
 
-def material_batch(device,precision,affine,empty=False):
+def material_batch(device,precision,affine,empty=False,precompute=False):
     real=getattr(wp,precision);vec=wp.vec3 if precision=='float32' else wp.vec3d
     vertices=wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=real,device=device)
     g=Geometry(vertices,2)
@@ -17,7 +17,7 @@ def material_batch(device,precision,affine,empty=False):
     D=wp.array([[[[1.,0.],[0.,2.]]]],dtype=real,device=device)
     us=wp.array([[[.1,-.2]]*(3 if affine else 1)],dtype=real,device=device)
     model=AffineResistanceMaterial if affine else ResistanceMaterial
-    m=model(g,D,us,resistance_degree=0,velocity_degree=1 if affine else 0)
+    m=model(g,D,us,resistance_degree=0,velocity_degree=1 if affine else 0,precompute=precompute)
     owner=m.compile(precision=precision,device=device,search=search)
     x=wp.empty(0,dtype=vec,device=device) if empty else wp.array([[.2,.2,0.],[9.,9.,0.]],dtype=vec,device=device)
     n=len(q);b=owner.prepare_device(x,wp.ones(n,dtype=real,device=device),pair_capacity=n)
@@ -90,8 +90,15 @@ def test_physical_input_guards_recovery_and_retained_energy(device,precision,bud
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
 def test_transpose_physical_guards_do_not_poison_integration(device,precision,budget,monkeypatch):
-    device=wp.get_device(device);material,u,mass,L=material_batch(device,precision,False)
-    b=material.batch;b.launch();real=getattr(wp,precision)
+    device=wp.get_device(device);material,u,mass,L=material_batch(device,precision,False,precompute=True)
+    from warpSPHBoundaries.fluxbridge import FieldEvaluator
+    # A general polynomial coefficient transpose is an explicit field consumer,
+    # not an implicit full product pack in the physical material workspace.
+    field=material.material.prepare_fields_device()
+    source=material.batch
+    owner=FieldEvaluator(field,precision=precision,device=device,search=source.evaluator.device_search)
+    b=owner.prepare_device(source.queries,source.h,pair_capacity=source.count)
+    b.launch();real=getattr(wp,precision)
     loads=wp.full((b.query_count,b.owner.components),.4,dtype=real,device=device)
     volumes=wp.ones(b.query_count,dtype=real,device=device);out=wp.empty_like(b.owner.coefficients)
     b.transpose_device(loads,volumes,out);b.check();expected=out.numpy().copy()
@@ -147,3 +154,43 @@ def test_empty_energy_and_invalid_material_status(device,precision,budget,affine
     assert np.isnan(b.dissipation.numpy()).all()
     b.batch.evaluator.status_source.zero_();apply(b,u,mass,L,affine);b.check()
     np.testing.assert_array_equal(b.dissipation.numpy(),0.)
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+@pytest.mark.parametrize('affine',[False,True])
+def test_material_input_aliases_reject_before_action(device,precision,budget,affine,monkeypatch):
+    from test_device_streaming import setup
+    for precompute in (False,True):
+        owner,q,h,grid,_=setup(device,precision,'affine' if affine else 'point',precompute=precompute)
+        for b in (owner.prepare_device(q,h,pair_capacity=14),owner.prepare_streamed_device(q,h,query_capacity=3,pair_capacity=6)):
+            u=wp.full((7,2),.3,dtype=getattr(wp,precision),device=device);m=wp.ones(7,dtype=u.dtype,device=device)
+            L=wp.full((7,2,2),.1,dtype=u.dtype,device=device)
+            apply(b,u,m,L,affine);before=b.force.numpy().copy()
+            with monkeypatch.context() as patch:
+                block(patch,wp.get_device(device),True)
+                with pytest.raises(ValueError,match='overlap'):apply(b,b.force,m,L,affine)
+                if affine:
+                    with pytest.raises(ValueError,match='overlap'):apply(b,u,m,b.gradient_load,affine)
+            np.testing.assert_array_equal(b.force.numpy(),before)
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
+@pytest.mark.parametrize('affine',[False,True])
+@pytest.mark.parametrize('precompute',[False,True])
+def test_nonrepresentable_material_outputs_fail_transactionally(device,precision,budget,affine,precompute,monkeypatch):
+    # Deliberate output overflow checks failure handling only; it establishes no
+    # extreme physical support domain and adds no alternative solve/integration.
+    from test_device_streaming import setup
+    owner,q,h,grid,_=setup(device,precision,'affine' if affine else 'point',precompute=precompute)
+    real=getattr(wp,precision);u=wp.full((7,2),.3,dtype=real,device=device);mass=wp.full(7,.7,dtype=real,device=device);L=wp.full((7,2,2),.1,dtype=real,device=device)
+    for b in (owner.prepare_device(q,h,pair_capacity=14),owner.prepare_streamed_device(q,h,query_capacity=3,pair_capacity=6)):
+        apply(b,u,mass,L,affine);expected=[a.numpy().copy() for a in outputs(b,affine)]
+        u.fill_(10);mass.fill_(float(np.finfo(precision).max*.5))
+        with monkeypatch.context() as patch:block(patch,wp.get_device(device),True);apply(b,u,mass,L,affine)
+        assert b.action_status.numpy()[0]==6
+        with pytest.raises(ValueError):b.check()
+        for array in outputs(b,affine):assert np.isnan(array.numpy()).all()
+        u.fill_(.3);mass.fill_(.7);apply(b,u,mass,L,affine);b.check()
+        for a,z in zip(outputs(b,affine),expected):np.testing.assert_array_equal(a.numpy(),z)

@@ -117,8 +117,8 @@ def test_clean_process_evaluates_without_legacy_dependencies():
 import importlib.abc, sys
 class BlockLegacy(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        roots=('torch','scipy','warpSPHCore','warpSPHCore_config',
-               'warpSPHBoundaries.scene','warpSPHBoundaries.native')
+        roots=('scipy','warpSPHBoundaries.scene','warpSPHBoundaries.native',
+               'warpSPHBoundaries.reference')
         names=('warpsph','tet_quadrature','conditioned2d','paired','disk',
                'weighted_disk','disks','sphere_shell','round','solid','polygon',
                '_paired_code','_solid_pair','conditioned_plan','tet_plan')

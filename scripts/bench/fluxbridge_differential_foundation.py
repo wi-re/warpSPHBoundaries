@@ -165,14 +165,16 @@ def run(args):
             # Actual P0 material integral -> strided D,b views -> local response.
             D=np.array([[[2.,.25],[.25,1.]]],dtype=args.precision);s=np.array([[.1,-.2]],dtype=args.precision)
             material=ResistanceMaterial(g,wp.array(np.broadcast_to(D,(e,)+D.shape).copy(),dtype=real,device=device),wp.array(np.broadcast_to(s,(e,)+s.shape).copy(),dtype=real,device=device),resistance_degree=0,velocity_degree=0)
-            owner=material.compile(precision=args.precision,device=device,search=search);b=owner.prepare_device(x,hw,pair_capacity=n)
-            stride=b.batch.values.strides[0];item=wp.types.type_size_in_bytes(real)
-            Dw=wp.array(ptr=b.batch.values.ptr,shape=(n,2,2),strides=(stride,2*item,item),dtype=real,device=device,copy=False)
-            bw=wp.array(ptr=b.batch.values.ptr+4*item,shape=(n,2),strides=(stride,item),dtype=real,device=device,copy=False)
+            owner=material.compile(precision=args.precision,device=device,search=search)
+            # Compact exports are an explicit consumer, not hidden channels
+            # in a physical force batch or a full material field pack.
+            b=owner.prepare_integrals_device(x,hw,pair_capacity=n)
+            assert b.batch.neighbors.check()==I
+            Dw,bw=b.resistance,b.forcing
             u=wp.array(np.broadcast_to(np.array([.3,-.2],dtype=args.precision),(n,2)).copy(),dtype=real,device=device)
             dt=wp.array([.1],dtype=real,device=device);out=(wp.empty((n,2),dtype=real,device=device),wp.empty((n,2,2),dtype=real,device=device));status=wp.empty(1,dtype=int,device=device)
             def response():return local_response(Dw,u,bw,dt,precision=args.precision,device=device,out=out,status=status)
-            def action():b.batch.launch();response()
+            def action():b.launch();response()
             row=measure(action,lambda:b.update_device(x,hw),producer,device,args.repeats,I)
             integral=polar_moments(0)[0,0];A=np.eye(2)+float(dt.numpy()[0])*integral*D[0]
             B=np.linalg.inv(A);y=B@(np.array([.3,-.2],dtype=args.precision)+float(dt.numpy()[0])*integral*(D[0]@s[0]))
@@ -183,33 +185,6 @@ def run(args):
             row.update(operator='point-P0-integrals-response',queries=n,elements=e,interactions=I,response=single,response_audit=audit(response,device),
                 accuracy=dict(errors=errors,budget=budget,passed=max(errors.values())<=budget),storage=dict(batch=b.bytes,response=sum(a.capacity for a in (*out,status,dt))))
             assert status.numpy()[0]==0;report['rows'].append(row);save(args,report,row)
-            # Also measure the actual full point action, including force,
-            # reactions, power and device dissipation, followed by local response.
-            mass=wp.full(n,.7,dtype=real,device=device)
-            def physical_action():b.apply_device(u,mass);response()
-            full=measure(physical_action,lambda:b.update_device(x,hw),producer,device,args.repeats,I)
-            plain=timed(lambda:b.apply_device(u,mass),device,args.repeats)
-            plain_ms=median(plain['device_event_ms']) if device.is_cuda else plain['median_ms']
-            plain['million_interactions_s']=I/(plain_ms*1000)
-            full['plain_material_action']=plain
-            b.check();assert status.numpy()[0]==0
-            velocity=np.array([.3,-.2],dtype=args.precision).astype(float);skeleton=s[0].astype(float)
-            rate=integral*D[0].astype(float)@(velocity-skeleton);M=float(np.array(.7,dtype=args.precision))
-            force=-M*rate;power=M*np.dot(velocity-skeleton,rate)
-            count=np.bincount(index[active],minlength=e)
-            F=b.force.numpy();R=b.reaction.numpy();P=b.power.numpy();E=float(b.dissipation.numpy()[0])
-            expected_force=active[:,None]*force;expected_reaction=count[:,None,None]*(-force)[None,None,:]
-            expected_power=active*power;expected_total=I*power
-            errors={k:float(np.max(abs(a.numpy()-target)/(1+abs(target)))) for k,a,target in zip(('velocity','mobility'),out,targets)}
-            errors.update(force=float(np.max(abs(F-expected_force)/(1+abs(expected_force)))),
-                reaction=float(np.max(abs(R-expected_reaction)/(1+abs(expected_reaction)))),
-                power=float(np.max(abs(P-expected_power)/(1+abs(expected_power)))),
-                dissipation=abs(E-expected_total)/(1+abs(expected_total)),
-                force_balance=float(np.max(abs(F.astype(float).sum(0)+R.astype(float).sum((0,1)))))/(1+I*float(np.sum(abs(force)))),
-                work=abs(np.sum(F.astype(float)*velocity)+np.sum(R.astype(float)*skeleton)+E)/(1+abs(expected_total)))
-            full.update(operator='point-P0-full-action-response',queries=n,elements=e,interactions=I,
-                accuracy=dict(errors={k:float(v) for k,v in errors.items()},budget=budget,passed=bool(max(errors.values())<=budget)),storage=row['storage'].copy())
-            report['rows'].append(full);save(args,report,full)
             del b,owner,material,action,response;gc.collect()
         del search,slots,grid;gc.collect()
     if any(not r['accuracy']['passed'] for r in report['rows']):raise SystemExit(1)

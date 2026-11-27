@@ -4,6 +4,23 @@ Start new work at [FluxBridge](../docs/fluxbridge-frontend.md) and
 [HANDOFF.md](../HANDOFF.md). Warp analytic evaluation is the active contract;
 native porting is deferred. This directory is outside the installed package.
 
+Retained native boundary primals and VJP/JVP are **semi-legacy references**;
+their storage/preparation design is not the future port contract. See the
+[native inventory](retired-runtime/native/README.md) and
+[current phase gate](../NATIVE_PORT_PLAN.md). Required Warp primals for all 2D
+geometries must be complete and qualified before native or AD work. Earlier
+[native plan](pre-analytic-native-port-plan.md),
+[native APIs](pre-analytic-native-primal.md) and
+[roadmap](pre-analytic-roadmap.md) are historical snapshots only.
+
+- [Retired runtime engines](retired-runtime/README.md): the historical native
+  backend, paired arithmetic, specialized Warp evaluators, edge device engines,
+  Scene providers and fused evaluation. Their original source is preserved for
+  mathematical provenance; their former installed module names do not resolve.
+- `retired-backend-tests/`: historical tests of those removed execution APIs.
+  Canonical FluxBridge tests, reusable geometry tests, regression fixtures and
+  independent numerical-reference checks remain active.
+
 - [Removed quadrature implementations](removed-quadrature-implementations/README.md):
   numerical disk/cylinder/shell, conditioned-boundary and tetrahedral routes.
   No installed shims or method selectors forward here.

@@ -252,87 +252,8 @@ def make_sdf(case, points, spacing):
                                lo, hi, spacing, fallback=SurfaceRep.polygon(case.vertices))
 
 
-def scene_channels(rep, points, kernel='w4', device='cuda:0', *, fused=False, stable=False, second=False, return_diagnostics=False):
-    """Execute Scene or the fused provider; never substitute a reference result."""
-    import torch
-    from warpSPHCore import (GradientScheme, OperationDirection, OperationProperties, ParticleState, WarpOperation)
-    from ..scene.scene import Scene, Body
-    from ..scene.fused import FusedWall, WallOutput
-    from ..scene.fixedadj import fixed_adjacency
-    from ..edge.warpfused import FusedGroup
-    scene = Scene([Body(bodyId=0, reps=[rep])], device)
-    x = torch.as_tensor(np.asarray(points, dtype=float), dtype=torch.float64, device=device)
-    one = torch.ones(len(x), dtype=torch.float64, device=device)
-    ps = ParticleState(positions=x, supports=one, masses=one, densities=one,
-                       kinds=torch.zeros(len(x), dtype=torch.int32, device=device))
-    props = OperationProperties(kernel=kernel, operation=WarpOperation.Density,
-                                gradientMode=GradientScheme.Naive, operationMode=OperationDirection.BoundaryToFluid)
-    estimates = torch.zeros((len(x),12),dtype=torch.float64,device=device)
-    statuses = torch.zeros(len(x),dtype=torch.int32,device=device)
-    if fused:
-        nodes,panels = stable if isinstance(stable,tuple) else (8,6)
-        group = FusedGroup(kernel, route='cheb' if stable else 'mono', nodes=nodes, panels=panels)
-        wall = FusedWall(scene, fixed_adjacency(scene, ps, props, 1.), (group,))
-        outputs = (WallOutput('lam', 0, 'lam'), WallOutput('m1', 0, 'm1'),
-                   WallOutput('G', 0, 'g0'), WallOutput('Cov', 0, 'cov'))
-        a = wall.evaluate(outputs+((WallOutput('m2',0,'m2'),) if second else ()))
-        columns = [a['lam'][0, :, None], a['m1'][0], a['G'][0], a['Cov'][0].reshape(-1, 4)]
-        if second:
-            columns.append(a['m2'][0].reshape(-1,4)[:,[0,1,3]])
-        values = torch.cat(columns, dim=1)
-        for item in wall.items:
-            if 0 in item['estimates']:
-                estimates.index_add_(0,item['ba'].cand,item['estimates'][0])
-                statuses[item['ba'].cand] = item['qstatus'][:,0]
-
-    else:
-        values = torch.zeros((len(x), 12 if second else 9), dtype=torch.float64, device=device)
-        missing = torch.zeros_like(values,dtype=torch.bool)
-        for entry in scene.pairMoments(ps, props).entries:
-            for m in entry['surface']+entry['implicit']:
-                first = torch.zeros_like(m.g0) if m.m1 is None else m.m1
-                cov = torch.zeros((len(m.q), 4), dtype=torch.float64, device=device) if m.g1 is None else m.g1.reshape(-1, 4)
-                columns = [m.lam[:,None],first,m.g0,cov]
-                if second:
-                    columns.append(torch.zeros((len(m.q),3),dtype=torch.float64,device=device) if m.m2 is None else m.m2.reshape(-1,4)[:,[0,1,3]])
-                    if m.m2 is None:
-                        missing[m.q.long(),9:] = True
-                values.index_add_(0, m.q.long(), torch.cat(columns, dim=1))
-                if m.quadrature_estimate is not None:
-                    estimates.index_add_(0,m.q.long(),m.quadrature_estimate)
-                    statuses[m.q.long()] = m.quadrature_status
-                if m.m1 is None:
-                    missing[m.q.long(), 1:3] = True
-                if m.g1 is None:
-                    missing[m.q.long(), 5:9] = True
-        values[missing] = torch.nan
-    out = np.full((len(x), 12), np.nan)
-    order = (*SUPPORTED,3,4,5) if second else SUPPORTED
-    out[:, order] = values.detach().cpu().numpy()
-    if return_diagnostics:
-        est = estimates.detach().cpu().numpy()[:,[0,1,2,9,10,11,3,4,5,6,7,8]]
-        status = statuses.detach().cpu().numpy()
-        est[status==0] = np.nan
-        return out,est,status
-    return out
 
 
-def particle_channels(scene, points, kernel, spacing):
-    """Actual ParticleBoundary aggregate; m1 and scalar second moments unsupported."""
-    import torch
-    from warpSPHCore import ParticleState, KernelFunctions
-    from ..scene.particles import ParticleBoundary
-    x = torch.as_tensor(np.asarray(points, dtype=float), dtype=torch.float64, device=scene.device)
-    one = torch.ones(len(x), dtype=torch.float64, device=scene.device)
-    ps = ParticleState(positions=x, supports=one, masses=one, densities=one,
-                       kinds=torch.zeros(len(x), dtype=torch.int32, device=scene.device))
-    family = {'w2': KernelFunctions.Wendland2, 'w4': KernelFunctions.Wendland4}[kernel]
-    a = ParticleBoundary(scene, spacing).aggregate(ps, 1., kernel=family).out
-    out = np.full((len(x), 12), np.nan)
-    out[:, 0] = a['lam'][0].cpu().numpy()
-    out[:, 6:8] = a['G'][0].cpu().numpy()
-    out[:, 8:] = a['Cov'][0].reshape(-1, 4).cpu().numpy()
-    return out
 
 
 def contour_reference(rep, points, kernel):

@@ -22,7 +22,7 @@ def run(args):
     device=wp.get_device(args.device);real=getattr(wp,args.precision);vec=wp.vec3 if real==wp.float32 else wp.vec3d
     report=dict(source=provenance(),device=str(device),device_name=device.name,precision=args.precision,warp=wp.__version__,rows=[],
         scope='C2, fixed nonperiodic 2D typed triangles, constant PSD resistance/P1 skeleton; supplied three-particle linear G/G^T. Actual query-element interactions counted once. Shared GPU, no peak claim. Old host pullback is unsupported, not a performance control.')
-    e=args.elements;corners=np.column_stack((np.arange(e)%64,np.arange(e)//64))*4
+    e=args.elements;side=int(np.ceil(np.sqrt(e)));corners=np.column_stack((np.arange(e)%side,np.arange(e)//side))*4
     vertices=(corners[:,None,:]+[[[0.,0.],[2.,0.],[0.,2.]]]).astype(args.precision)
     qlocal=np.array([[.25,.25],[.5,.25],[.25,.5]],dtype=args.precision)
     ulocal=np.array([[.3,-.2],[.4,.1],[-.2,.5]],dtype=args.precision)
@@ -31,7 +31,7 @@ def run(args):
     g,geometry_ms=milliseconds(lambda:Geometry(wp.array(vertices,dtype=real,device=device),2),device)
     material,material_ms=milliseconds(lambda:AffineResistanceMaterial(g,
         wp.array(np.broadcast_to(D,(e,1,2,2)).copy(),dtype=real,device=device),
-        wp.array(np.broadcast_to(c,(e,3,2)).copy(),dtype=real,device=device),resistance_degree=0,velocity_degree=1),device)
+        wp.array(np.broadcast_to(c,(e,3,2)).copy(),dtype=real,device=device),resistance_degree=0,velocity_degree=1,precompute=args.precompute),device)
     # Independent quadrature oracle, refined before timing; all physical values
     # represented in the selected dtype are taken as the actual input values.
     grad=np.array([[-4.,-4.],[4.,0.],[0.,4.]])
@@ -46,7 +46,12 @@ def run(args):
         if n%3:raise ValueError('counts must be divisible by three')
         groups=n//3;index=np.repeat(np.arange(groups)%e,3)
         q=(corners[index]+np.tile(qlocal,(groups,1))).astype(args.precision);h=np.ones(n,dtype=args.precision)
-        (grid,width,bound,producer,slots),producer_ms=milliseconds(lambda:typed_core_grid(q,h,device,args.precision),device)
+        # This validation lattice grows with the element count. A fixed 258-cell
+        # domain would clamp its outer particles into boundary cells, measuring
+        # an invalid fixture's hash congestion instead of this consumer.
+        domain_max=(4*side+1,4*side+1)
+        assert np.all(q>=-1) and np.all(q<domain_max)
+        (grid,width,bound,producer,slots),producer_ms=milliseconds(lambda:typed_core_grid(q,h,device,args.precision,domain_max=domain_max),device)
         search,search_ms=milliseconds(lambda:DeviceSearch(g,particle_grid=grid,cell_width=width,support_bound=bound,cell_capacity=e*36,device=device),device)
         owner,compile_ms=milliseconds(lambda:material.compile(precision=args.precision,device=device,search=search),device)
         x=wp.array(np.pad(q,((0,0),(0,1))),dtype=vec,device=device);hw=wp.array(h,dtype=real,device=device)
@@ -78,22 +83,24 @@ def run(args):
         def query_action():update();action()
         def complete():producer();query_action()
         for _ in range(3):complete()
-        timings={key:timed(fn,device,args.repeats) for key,fn in (
-            ('material_with_gradient',plain),('transpose_and_assembly',finishing),('action',action),
-            ('search',update),('particle_index_rebuild',producer),('search_action',query_action),('complete',complete))}
-        if bodies is not None:
-            timings.update(body_reduction=timed(lambda:bodies.apply_device(centers),device,args.repeats),
-                body_ownership_update=timed(lambda:bodies.update_device(ids),device,args.repeats),
-                action_without_body=timed(action_without_body,device,args.repeats))
-        if device.is_cuda:
-            with wp.ScopedCapture(device=device) as capture:complete()
-            timings['captured_complete']=timed(lambda:wp.capture_launch(capture.graph),device,args.repeats)
-        for value in timings.values():
-            ms=median(value['device_event_ms']) if device.is_cuda else value['median_ms']
-            value['million_interactions_s']=n/(ms*1000)
-        audits={key:audit(fn,device) for key,fn in (('action',action),('finishing',finishing),('complete',complete))}
-        if bodies is not None:audits['body_ownership_update']=audit(lambda:bodies.update_device(ids),device)
-        stages=kernel_stages(action,device,3)
+        timings={};audits={};stages=[]
+        if not args.accuracy_only:
+            timings={key:timed(fn,device,args.repeats) for key,fn in (
+                ('material_with_gradient',plain),('transpose_and_assembly',finishing),('action',action),
+                ('search',update),('particle_index_rebuild',producer),('search_action',query_action),('complete',complete))}
+            if bodies is not None:
+                timings.update(body_reduction=timed(lambda:bodies.apply_device(centers),device,args.repeats),
+                    body_ownership_update=timed(lambda:bodies.update_device(ids),device,args.repeats),
+                    action_without_body=timed(action_without_body,device,args.repeats))
+            if device.is_cuda:
+                with wp.ScopedCapture(device=device) as capture:complete()
+                timings['captured_complete']=timed(lambda:wp.capture_launch(capture.graph),device,args.repeats)
+            for value in timings.values():
+                ms=median(value['device_event_ms']) if device.is_cuda else value['median_ms']
+                value['million_interactions_s']=n/(ms*1000)
+            audits={key:audit(fn,device) for key,fn in (('action',action),('finishing',finishing),('complete',complete))}
+            if bodies is not None:audits['body_ownership_update']=audit(lambda:bodies.update_device(ids),device)
+            stages=kernel_stages(action,device,3)
         complete();b.check();assert b.batch.neighbors.check()==n;assert status.numpy()[0]==0
         F,M,R,P,Y=(a.numpy().astype(float) for a in (b.force,b.gradient_load,b.reaction,b.power,out));E=float(b.dissipation.numpy()[0])
         groupcounts=np.bincount(np.arange(groups)%e,minlength=e)
@@ -114,7 +121,8 @@ def run(args):
             element_R=groupcounts[:,None,None]*expected_R
             np.add.at(BF,body_rows,element_R.sum(1));np.add.at(BT,body_rows,cross(vertices-C[body_rows,None,:],element_R).sum(1))
             errors['body_force']=error(bodies.force.numpy(),BF);errors['body_torque']=error(bodies.torque.numpy(),BT)
-        row=dict(operator='affine-P0-resistance-P1-skeleton-physical-pullback',queries=n,elements=e,interactions=n,
+        row=dict(operator='affine-P0-resistance-P1-skeleton-physical-pullback',accuracy_only=args.accuracy_only,precompute=args.precompute,queries=n,elements=e,interactions=n,
+            fixture_domain=dict(min=[-1,-1],max=list(domain_max),all_particles_inside=True),
             accuracy=dict(errors=errors,oracle_refinement=uncertainty,budget=budget,passed=bool(max(errors.values())<=budget and uncertainty<=budget/10)),
             preparation_ms=dict(geometry=geometry_ms,material=material_ms,particle_index=producer_ms,search=search_ms,compile=compile_ms,batch=batch_ms),
             storage=dict(batch=b.bytes,final_force=out.capacity,status=status.capacity,additional_global_scratch=0,gradient=L.capacity,
@@ -135,5 +143,7 @@ if __name__=='__main__':
     p.add_argument('--elements',type=int,default=4096);p.add_argument('--counts',nargs='+',type=int,required=True)
     p.add_argument('--bodies',type=int,default=0,help='also reduce element reactions into this many body loads')
     p.add_argument('--body-center',choices=['origin','centroid'],default='centroid',help='explicit independent body-centre fixture; origin retains long-lever cancellation stress')
+    p.add_argument('--accuracy-only',action='store_true',help='Independent full-consumer checks without timing/profiling actions')
+    p.add_argument('--precompute',action='store_true',help='Exercise the compact prepared D*us material variant')
     p.add_argument('--repeats',type=int,default=7);p.add_argument('--output',type=Path,required=True)
     run(p.parse_args())

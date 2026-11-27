@@ -100,7 +100,14 @@ def coefficient_guard(precision):
     return guard
 
 
-def initialize(geometry, elements, dimension, measure):
+@wp.kernel(enable_backward=False)
+def guard_boundary_sides(sides: wp.array(dtype=int), limit: int, status: wp.array(dtype=int)):
+    key = sides[wp.tid()]
+    if key < 0 or key >= limit:
+        wp.atomic_max(status, 0, 4)
+
+
+def initialize(geometry, elements, dimension, measure, boundary_sides=None, periodic_seams=None):
     if not isinstance(dimension,Integral) or not isinstance(measure,str):raise ValueError('dimension and measure must be static integer/string metadata')
     if (dimension,measure) not in ((2,'volume'),(3,'volume'),(3,'surface')):
         raise NotImplementedError('typed preparation supports 2D triangles, 3D tetrahedra and 3D surface triangles')
@@ -111,8 +118,20 @@ def initialize(geometry, elements, dimension, measure):
     require_array(elements,elements.shape,elements.dtype,elements.device,'elements')
     n=elements.shape[0]
     if n> (2**31-1)//3:raise OverflowError('triangle topology exceeds int32 indexing')
+    if boundary_sides is not None:
+        if dimension != 2:
+            raise NotImplementedError('explicit boundary sides require a 2D area triangle mesh')
+        if not isinstance(boundary_sides, wp.array) or boundary_sides.ndim != 1 or not 3 <= boundary_sides.size <= 3*n:
+            raise ValueError('boundary_sides must contain between 3 and 3*element_count exterior side IDs')
+        require_array(boundary_sides,boundary_sides.shape,wp.int32,elements.device,'boundary_sides')
+    if periodic_seams is not None:
+        if boundary_sides is None:
+            raise ValueError('periodic_seams requires authored boundary_sides')
     api=functions(precision);kw=dict(device=elements.device)
     geometry.device_resident=True;geometry.device=elements.device;geometry.precision=precision
+    from ._device_periodic_contact import own_seams
+    seam_bytes = own_seams(geometry, periodic_seams, 0 if boundary_sides is None else boundary_sides.size)
+    geometry.boundary_sides = None if boundary_sides is None else wp.clone(boundary_sides,requires_grad=False)
     geometry.dimension=dimension;geometry.measure=measure;geometry.element_count=n
     geometry.revision=object()  # Layout identity; numerical updates use device generations.
     geometry.elements=wp.empty(elements.shape,dtype=api.real,**kw)
@@ -128,6 +147,9 @@ def initialize(geometry, elements, dimension, measure):
     update(geometry,elements)
     geometry.array_bytes=sum(getattr(geometry,name).capacity for name in (
         'elements','facets','starts','origins','guard_pivots','lower','upper','status','spans','minimum_span','generation'))
+    if geometry.boundary_sides is not None:
+        geometry.array_bytes += geometry.boundary_sides.capacity
+    geometry.array_bytes += seam_bytes
 
 
 def update(geometry,elements):
@@ -141,6 +163,12 @@ def update(geometry,elements):
     if geometry.dimension==2:
         wp.launch(api.prepare,n,inputs=[elements,geometry.elements,geometry.facets,geometry.starts,
                   geometry.origins,geometry.guard_pivots,geometry.lower,geometry.upper,geometry.status],**kw)
+        if geometry.boundary_sides is not None:
+            wp.launch(guard_boundary_sides,geometry.boundary_sides.size,
+                      inputs=[geometry.boundary_sides,3*n,geometry.status],**kw)
+        if geometry.periodic_seams is not None:
+            from ._device_periodic_contact import prepare_seams
+            prepare_seams(geometry)
         from .evaluate import geometry_guard_function
         wp.launch(geometry_guard_function(geometry.precision),n,inputs=[geometry.facets,geometry.starts,geometry.guard_pivots,
                   geometry.spans,geometry.minimum_span,geometry.status],**kw)

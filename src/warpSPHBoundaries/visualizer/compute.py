@@ -155,7 +155,7 @@ def polygon_value(vertices, points, c, *, gradient_vector=False):
 
 @lru_cache(maxsize=4)
 def tier3(kernel):
-    from ..scene.implicitBodies import Tier3
+    from ..reference.curvature import Tier3
     return Tier3(kernel, "cpu")
 
 

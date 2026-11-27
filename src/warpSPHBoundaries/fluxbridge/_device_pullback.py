@@ -53,8 +53,16 @@ def pullback_into(batch,transpose_action,out,status):
     if not batch.action_launched:raise RuntimeError('apply the affine material batch before its reconstruction transpose')
     # Preserve every retained batch result and workspace. Span checks use only
     # pointer/shape/stride metadata, including views; never inspect physical data.
-    protected=[value for owner in (batch,batch.batch) for value in vars(owner).values() if isinstance(value,wp.array)]
-    protected.extend(batch.energy_reduction.levels)
+    owners=(batch,batch.batch,batch.material,getattr(batch.material,'field',None),
+            getattr(batch.batch,'owner',None),ev,ev.plan,ev.geometry,ev.device_search,
+            getattr(batch.batch,'neighbors',None))
+    protected=[]
+    for owner in owners:
+        if owner is not None:
+            names=owner._cls.vars if hasattr(owner,'_cls') else vars(owner)
+            protected.extend(getattr(owner,name) for name in names if isinstance(getattr(owner,name),wp.array))
+    if hasattr(batch,'retained_arrays'):protected.extend(batch.retained_arrays())
+    else:protected.extend(batch.energy_reduction.levels)
     def overlap(a,b):return a[0]<b[1] and b[0]<a[1]
     outputs=(array_span(out),array_span(status))
     if overlap(*outputs) or any(overlap(o,array_span(a)) for o in outputs for a in protected):

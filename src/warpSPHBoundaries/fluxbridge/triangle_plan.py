@@ -14,8 +14,8 @@ from ..edge.kernels import KERNELS as BLOCKS
 
 
 @lru_cache(maxsize=32)
-def compile_plan(requests, kernel, compact):
-    plan = TrianglePlan(requests, kernel, compact)
+def compile_plan(requests, kernel, compact, boundary_edges=False, local_ordinary=False):
+    plan = TrianglePlan(requests, kernel, compact, boundary_edges, local_ordinary)
     arrays = plan.arrays()
     return plan, arrays
 
@@ -64,11 +64,17 @@ def shift(poly, axis):
 
 
 class TrianglePlan:
-    def __init__(self, requests, kernel, compact=False):
+    def __init__(self, requests, kernel, compact=False,boundary_edges=False,local_ordinary=False):
         requests=tuple(requests)
-        if any(r.profile=="kernel_power5" for r in requests):
-            raise NotImplementedError("kernel_power5 runtime withdrawn; no acceptable analytic evaluator implemented")
-        control = AnalyticPlan(2, requests, kernel, compact=False)
+        all_requests=requests
+        ordinary=tuple(r for r in requests if r.profile!='kernel_power5')
+        self.local_only=bool(requests) and (not ordinary or local_ordinary)
+        if self.local_only:
+            self.requests=requests;self.kernel=kernel;self.dimension=2
+            self.measure='volume';self.compact=bool(compact);self.width=0
+            return
+        control = AnalyticPlan(2, ordinary, kernel, compact=False)
+        self.ordinary_count=len(ordinary)
         self.requests = control.requests
         self.kernel = kernel
         self.dimension = 2
@@ -111,6 +117,7 @@ class TrianglePlan:
                     add(profiles.setdefault((axis, alpha, R), {}), n, value)
             terms = []
             for (axis, alpha, R), profile in profiles.items():
+                if boundary_edges and R<0:continue
                 if not profile:
                     continue
                 # Separate the elementary angular contribution from radial ones.
@@ -132,20 +139,54 @@ class TrianglePlan:
         self.width = len(self.groups)
         self.interior_start=len(self.groups)
         self.interior_limit=0.
-        if all(not r.derivative and r.profile=="kernel" for r in self.requests):
+        if not boundary_edges and (all(not r.derivative and r.profile=='kernel' for r in self.requests)
+                                   or any(r.profile=='viscosity_alpha' for r in self.requests)):
             _,limit,coefficients=BLOCKS[kernel].pieces[0]
             self.interior_limit=float(limit)
-            for request in self.requests:
-                profile={n:c/F(n+2+sum(request.alpha)) for n,c in enumerate(coefficients) if c}
-                factor=profile[min(profile)]
-                normalized=tuple(sorted((n,v/factor) for n,v in profile.items()))
-                key=(request.alpha,F(-1),normalized)
-                if key not in ids:
-                    ids[key]=len(self.groups);self.groups.append(key)
-                self.outputs.append([(ids[key],2,float(factor)/pi)])
+            for col,request in enumerate(self.requests):
+                if request.profile not in ('kernel','viscosity_alpha'):
+                    self.outputs.append(self.outputs[col])
+                    continue
+                profiles={}
+                def term(alpha,n,c):
+                    if c:add(profiles.setdefault(alpha,{}),n,c/F(n+2+sum(alpha)))
+                for n,c in enumerate(coefficients):
+                    if not c:continue
+                    if request.profile=='viscosity_alpha':
+                        if n:term(request.alpha,n-4,n*c)
+                    elif not request.derivative:term(request.alpha,n,c)
+                    elif len(request.derivative)==1:
+                        a=list(request.alpha);a[request.derivative[0]]+=1
+                        term(tuple(a),n-2,-n*c)
+                    else:
+                        i,j=request.derivative
+                        if i==j:term(request.alpha,n-2,n*c)
+                        a=list(request.alpha);a[i]+=1;a[j]+=1
+                        term(tuple(a),n-4,n*(n-2)*c)
+                terms=[]
+                # Homogeneous Euler flux has no subtraction of support tails.
+                # Separate r^-2 from the ordinary finite endpoint family.
+                for alpha,profile in profiles.items():
+                    for negative in (False,True):
+                        part={n:c for n,c in profile.items() if (n==-2)==negative}
+                        if not part:continue
+                        factor=part[min(part)]
+                        normalized=tuple(sorted((n,v/factor) for n,v in part.items()))
+                        key=(alpha,F(-1),normalized)
+                        if key not in ids:
+                            ids[key]=len(self.groups);self.groups.append(key)
+                        terms.append((ids[key],2,float(factor)/pi))
+                self.outputs.append(terms)
         self.width=len(self.groups)
+        self.requests=all_requests
 
     def arrays(self):
+        if self.local_only:
+            # Same Plan layout, with no profile/moment/translation tables.
+            return dict(meta=(),data=(),rows=(),groups=(),radii=(),families=(),
+                        family_groups=(),family_offsets=(),unique_radii=(),radius_groups=(),
+                        radius_offsets=(),radius_modes=(),interior_start=(),interior_limit=(),
+                        primitives=(),terms=(),factors=(),offsets=())
         # Retain conditioned coordinate forms only where endpoints consume them.
         # Share equal coefficient rows and omit leading/trailing zero padding;
         # the selected-type Horner/FMA sequence over live coefficients is unchanged.
@@ -222,7 +263,7 @@ class TrianglePlan:
                                       polynomial(h,((False,False),)) if not j%2 else 0,K))
                     profile_logs[items]=needs_log
                 first=primitive_bases[items];needs_log=profile_logs[items]
-            group_meta.append((*alpha, first, int(min(profile) < -1)))
+            group_meta.append((*alpha, first, (2 if any(alpha) else 1) if min(profile)<-1 else 0))
             radii.append(float(R))
             group_logs.append(needs_log)
         terms = []; offsets = [0]
@@ -238,13 +279,17 @@ class TrianglePlan:
         # order, not on the Cartesian monomial consuming them. A family keeps
         # only a degree-bounded local vector, consumed before the next family.
         family_ids={};families=[];members=[]
+        normal_groups={g for row in self.outputs[:self.ordinary_count] for g,axis,value in row}
+        interior_groups={g for row in self.outputs[self.ordinary_count:] for g,axis,value in row}
+        phases=tuple(2 if g in normal_groups and g in interior_groups else 1 if g in interior_groups else 0 for g in range(len(self.groups)))
         for group,(alpha,R,items) in enumerate(self.groups):
-            key=(R,items,group>=self.interior_start)
+            key=(R,items,phases[group])
             if key not in family_ids:
                 family_ids[key]=len(families)
                 families.append([group_meta[group][2],sum(alpha),group_meta[group][3],int(key[2])])
                 members.append([])
-            f=family_ids[key];families[f][1]=max(families[f][1],sum(alpha));members[f].append(group)
+            f=family_ids[key];families[f][1]=max(families[f][1],sum(alpha))
+            families[f][2]=max(families[f][2],group_meta[group][3]);members[f].append(group)
         family_groups=[];family_offsets=[0]
         for indices in members:
             family_groups.extend(indices);family_offsets.append(len(family_groups))
@@ -254,7 +299,7 @@ class TrianglePlan:
             radius_groups.extend(i for key,i in family_ids.items() if float(key[0])==radius)
             radius_offsets.append(len(radius_groups))
             radius_modes.append([max((2 if group_logs[i] else 1 for i in indices
-                                      if (i>=self.interior_start)==bool(phase) and group_meta[i][3]==0),default=0)
+                                      if phases[i] in (phase,2) and group_meta[i][3]!=1),default=0)
                                  for phase in range(2)])
         return dict(meta=tuple(meta), data=tuple(data), rows=tuple(rows), groups=tuple(group_meta), radii=tuple(radii),
                     families=tuple(tuple(f) for f in families),family_groups=tuple(family_groups),family_offsets=tuple(family_offsets),

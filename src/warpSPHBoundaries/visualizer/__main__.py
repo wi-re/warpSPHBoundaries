@@ -39,7 +39,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         route = urlsplit(self.path).path
-        if route not in ("/api/compute", "/api/wall", "/api/wall/compare"):
+        if route != "/api/compute":
             return self.json(404, {"error": "Unknown API route"})
         # Same-origin only: static Pages can consume exported results without exposing
         # local compute to arbitrary websites. A future remote provider is explicit.
@@ -52,11 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("Request must contain at most 32 KiB of JSON")
             payload = json.loads(self.rfile.read(length))
             with COMPUTE_LOCK:
-                if route in ("/api/wall", "/api/wall/compare"):
-                    from .wall import compute_wall, compare_wall
-                    result = (compare_wall if route.endswith('/compare') else compute_wall)(payload)
-                else:
-                    result = compute(payload)
+                result = compute(payload)
             self.json(200, result)
         except (ValueError, TypeError) as exc:
             self.json(400, {"error": str(exc)})
@@ -74,11 +70,7 @@ def main():
     parser.add_argument("--export", type=Path, metavar="DIRECTORY", help="Export static viewer and computed example.json; no server")
     parser.add_argument("--config", type=Path, help="JSON configuration or an exported result whose config should be used")
     parser.add_argument("--dimension", type=int, choices=(2, 3), help="Dimension of the exported example (with --export)")
-    parser.add_argument("--wall", action="store_true", help="Export the native mixed-wall diagnostic (with --export)")
-    parser.add_argument("--compare", action="store_true", help="Include exhaustive/refinement/precision comparisons with --wall --export")
     args = parser.parse_args()
-    if args.compare and not (args.wall and args.export):
-        parser.error('--compare requires --wall --export')
     if args.export:
         config = json.loads(args.config.read_text()) if args.config else {}
         view = config.get('view') if isinstance(config, dict) else None
@@ -86,11 +78,7 @@ def main():
             config = config["config"]
         if args.dimension is not None:
             config = {**config, 'dimension': args.dimension}
-        if args.wall:
-            from .wall import compute_wall, compare_wall
-            result = (compare_wall if args.compare else compute_wall)(config)
-        else:
-            result = compute(config)
+        result = compute(config)
         if result['dimension'] == 3 and isinstance(view, dict):
             result['view'] = view
         destination = args.export.resolve()
@@ -100,15 +88,10 @@ def main():
         for source in STATIC.iterdir():
             if source.is_file():
                 shutil.copy2(source, destination/source.name)
-        # Keep the original viewers' example contract independent of the wall
-        # diagnostic's 2D slice payload, including for a 3D wall export.
-        example = compute({"resolution":17, "kernel":config.get("kernel","w2")}) if args.wall else result
-        (destination/"example.json").write_text(json.dumps(example, allow_nan=False, separators=(",", ":")))
-        if args.wall:
-            (destination/"wall-example.json").write_text(json.dumps(result, allow_nan=False, separators=(",", ":")))
+        (destination/"example.json").write_text(json.dumps(result, allow_nan=False, separators=(",", ":")))
         print(f"Static viewer exported to {destination}; serve it with python -m http.server or GitHub Pages")
         return
-    if args.config or args.dimension or args.wall:
+    if args.config or args.dimension:
         parser.error("--config and --dimension are used with --export; choose the live dimension in the viewer")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Boundary laboratory: http://127.0.0.1:{server.server_port}", flush=True)

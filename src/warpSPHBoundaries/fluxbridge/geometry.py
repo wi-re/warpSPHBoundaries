@@ -8,14 +8,16 @@ class Geometry:
     Construct/upload the array explicitly before this call. Source writes do not
     change this snapshot. Explicit same-layout updates advance device generations;
     topology/layout changes require new dependent objects. Preparation supports
-    2D area triangles, 3D tetrahedra and 3D surface triangles. Missing geometry
+    2D area triangles (optional boundary_sides int32 array of exterior input
+    sides encoded as 3*triangle + local side, AB=0, BC=1, CA=2), polygon domains via ``polygon()``, discs via ``discs()``, 3D tetrahedra and 3D surface triangles. Missing geometry
     construction rejects before allocation; no host fallback exists.
     """
-    def __init__(self,elements,dimension,measure='volume'):
+    def __init__(self,elements,dimension,measure='volume',*,boundary_sides=None,periodic_seams=None):
+        """An optional int32 (pair_count, 2) table pairs boundary_sides rows at the tile cut."""
         if not isinstance(elements,wp.array):
             raise ValueError('Geometry requires a typed Warp array; explicitly upload same-type vertices before construction')
         from ._device_geometry import initialize
-        initialize(self,elements,dimension,measure)
+        initialize(self,elements,dimension,measure,boundary_sides,periodic_seams)
 
     def check(self):
         """Explicit synchronizing diagnostic, excluded from resident execution."""
@@ -23,15 +25,54 @@ class Geometry:
             raise ValueError('nonfinite, degenerate or ill-conditioned device geometry')
         return self
 
-    def update_device(self,elements):
+    def update_device(self,elements,radii=None):
         """Rebuild same-layout geometry in place; dependent search/fields go stale.
 
         Coordinates are supplied in their current physical frame. Rebuild search
         explicitly, and refresh geometry-dependent coefficients before consumers.
+        For discs, supply the new centers and radii.
         """
+        if getattr(self,'is_discs',False):
+            from ._device_disc_geometry import update
+            update(self,elements,radii)
+            return self
+        if radii is not None:
+            raise ValueError('radii apply only to disc geometry')
+        if getattr(self,'boundary_edges',False):
+            from ._device_polygon import update
+            update(self,elements)
+            return self
         from ._device_geometry import update
         update(self,elements)
         return self
+
+    @classmethod
+    def polygon(cls,edges,*,solid='inside',periodic_seams=None):
+        """Snapshot directed closed boundary edges, shape (E,2,2).
+
+        Outer loops are counterclockwise, holes clockwise. Loops must be
+        simple, disjoint and consistently nested; topology is a caller contract.
+        ``outside`` takes the complement of that bounded domain. No host
+        orientation repair, triangulation or dtype conversion is performed.
+        On a spanning tile, ``periodic_seams`` pairs the directed edge rows
+        forming the two translated cut faces.
+        """
+        from ._device_polygon import initialize
+        result=cls.__new__(cls)
+        initialize(result,edges,solid,periodic_seams)
+        return result
+
+    @classmethod
+    def discs(cls,centers,radii):
+        """Snapshot discs from contiguous Warp centers (E,2) and radii (E,).
+
+        Both arrays use the same scalar FP32 or FP64 dtype and device. Each disc
+        retains its input row as its element identity, including overlapping discs.
+        """
+        from ._device_disc_geometry import initialize
+        result=cls.__new__(cls)
+        initialize(result,centers,radii)
+        return result
 
     @classmethod
     def closed_surface(cls,vertices,faces):

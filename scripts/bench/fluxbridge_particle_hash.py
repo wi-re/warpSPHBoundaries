@@ -41,11 +41,11 @@ def core_grid(q,h,device,precision):
     return grid,width,bound,lambda:buildFixed(slots,backend='warp')
 
 
-def typed_core_grid(q,h,device,precision):
+def typed_core_grid(q,h,device,precision,*,domain_min=(-1.,-1.),domain_max=(257.,257.)):
     from warpSPHCore.radiusSearch.compactHash.slots import makeHashMapSlots,buildFixed
     real=wp.float32 if precision=='float32' else wp.float64
-    domain=SimpleNamespace(dim=2,min=wp.array([-1.,-1.],dtype=real,device=device),
-                           max=wp.array([257.,257.],dtype=real,device=device),periodic=wp.zeros(2,dtype=bool,device=device))
+    domain=SimpleNamespace(dim=2,min=wp.array(domain_min,dtype=real,device=device),
+                           max=wp.array(domain_max,dtype=real,device=device),periodic=wp.zeros(2,dtype=bool,device=device))
     slots=makeHashMapSlots(len(q),domain,wp.ones(1,dtype=real,device=device),device=device)
     grid=slots.update_device(wp.array(q,dtype=real,device=device),wp.array(h,dtype=real,device=device))
     return grid,slots.hCell,slots.radius,lambda:buildFixed(slots,backend='warp'),slots

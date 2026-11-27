@@ -1,4 +1,10 @@
 > Historical implementation/qualification inventory. The active contract is
+
+> Historical implementation reference. Its boundary execution backend is retired
+> under `legacy/retired-runtime/` and is not installed. Use the
+> [current FluxBridge contract](fluxbridge-frontend.md) for supported execution.
+> Geometry/data abstractions and mathematical identities remain useful; old
+> selectors, fallback rules and qualification claims are not current support.
 > [Warp analytic FluxBridge](fluxbridge-frontend.md). Quadrature, paired,
 > native-dispatch and Scene-bridge examples below are superseded and may no
 > longer execute. Do not restore their selectors or imports for compatibility.

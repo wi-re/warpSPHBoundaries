@@ -13,6 +13,11 @@ native dispatch or AD implementation. Data and arithmetic remain in the supplied
 ordinary FP32/FP64 type on Warp CPU or CUDA. Numerical status stays on device;
 `check()` is an explicit synchronizing diagnostic.
 
+For current cost interpretation, read the [particle-occupancy and cell-width
+comparison](fluxbridge-search-cost.md). It separates Core hashing from boundary
+adjacency, corrects the repeated-position consumer fixture's search interpretation,
+and measures realistic box/inclined-solid workloads without changing F2 support.
+
 ## Supported preparation
 
 | Geometry input | Preparation/search | Analytic evaluation |

@@ -41,6 +41,7 @@ class AnalyticPlan:
         for req in self.requests:
             profile=self.profile
             norm=1
+            extras=[]
             if req.profile=="cone":
                 profile=tuple((n,b.R,c) for b in BLOCKS["cone"].blocks for n,c in enumerate(b.coeffs) if c)
             elif req.profile=="support":
@@ -48,6 +49,16 @@ class AnalyticPlan:
                     raise ValueError("support indicator derivatives require distributional boundary terms")
                 profile=((0,F(1),F(1)),)
                 norm=pi
+            elif req.profile=="viscosity_alpha":
+                # y^alpha W'(r)/r^3. The tensor itself requests alpha=(2,0),
+                # (1,1), (0,2); supplied wall-distance powers need degree <=4.
+                profile=tuple((n-4,b.R,n*c) for b in BLOCKS[kernel].blocks
+                              for n,c in enumerate(b.coeffs) if n and c)
+            elif req.profile=="viscosity_morris":
+                from ._triangle_morris import decomposition
+                profile=tuple((n,R,c) for R,poly,a,b in decomposition(kernel) for n,c in poly)
+                if req.alpha in ((2,0),(0,2)):
+                    extras=[(n,R,c/F(2)) for R,poly,a,b in decomposition(kernel) for n,c in ((0,a),(1,b)) if c]
             elif req.profile=="kernel_power5":
                 # Exact polynomial powers on each piece, then exact truncation
                 # differences. pi^-4 is applied only at final scalar storage.
@@ -63,6 +74,8 @@ class AnalyticPlan:
             for n,R,c in profile:
                 for key,value in self.operator(req.alpha,req.derivative,n,R).items():
                     terms[key]=terms.get(key,F(0))+c*value
+            for n,R,c in extras:
+                self.add(terms,self.moment(self.zero,n,R),c)
             self.outputs.append({k:v for k,v in terms.items() if v})
             self.normalizers.append(norm)
 
@@ -117,6 +130,18 @@ class AnalyticPlan:
         return self.volume_ids[key]
 
     def moment(self,a,n,R):
+        if self.dimension==2 and self.measure=='volume' and n==-2 and any(a):
+            # Angular integration avoids the singular radial n+2 recurrence.
+            # div(A*(-y,x)/r^2)=(y^a-mean*r^degree)/r^2.
+            # Its flux on the support circle is identically zero.
+            from ._triangle_power5_terms import angular
+            mean,polynomial=angular(a)
+            result={}
+            if mean:self.add(result,self.moment(self.zero,sum(a)-2,R),mean)
+            for x,y,c in polynomial:
+                self.add(result,{(2,self.boundary((x,y+1),-2,R,0)):F(1)},-c)
+                self.add(result,{(2,self.boundary((x+1,y),-2,R,1)):F(1)},c)
+            return result
         return {(0 if self.measure=="surface" else 1,
                  self.face(a,n,R) if self.measure=="surface" else self.volume(a,n,R)): F(1)}
 

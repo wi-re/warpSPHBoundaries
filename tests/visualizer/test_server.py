@@ -47,6 +47,14 @@ def test_http_validation_and_origin_check():
     assert h.status == 404
 
 
+@pytest.mark.parametrize('path', ['/api/wall', '/api/wall/compare'])
+def test_retired_local_boundary_provider_has_no_http_entry_point(path):
+    h = request(path, b'{}')
+    h.do_POST()
+    assert h.status == 404
+    assert json.loads(h.wfile.getvalue())['error'] == 'Unknown API route'
+
+
 def test_3d_http_response_is_a_bounded_encoded_volume():
     h = request('/api/compute', json.dumps({'dimension': 3, 'resolution': 17}).encode())
     h.do_POST()

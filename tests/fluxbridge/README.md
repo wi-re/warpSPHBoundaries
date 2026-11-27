@@ -22,8 +22,11 @@ fixed triangle snapshots; other geometry construction rejects explicitly.
 Historical host-construction tests are preserved under
 `legacy/removed-host-frontend-tests/`. They are not current 3D/periodic/native
 support. Active `test_triangle_primals.py` retains frozen 2D moments/profiles,
-P3/small-element independent accuracy/work/torque checks and W^5 rejection with
-unchanged budgets. `test_affine.py` retains typed 2D physical/covariance/work
+P3/small-element independent accuracy/work/torque checks and unsupported W^5
+request rejection. `test_power5_scalar.py` checks the narrow CPU/CUDA W2^5 scalar and
+x-gradient against refined independent area oracles, with units, storage,
+changed-input reuse and resident execution guards at unchanged budgets.
+`test_affine.py` retains typed 2D physical/covariance/work
 checks. No implementation was restored for retired input contracts.
 
 `test_resident_search.py` exercises the typed triangle branch and the Core

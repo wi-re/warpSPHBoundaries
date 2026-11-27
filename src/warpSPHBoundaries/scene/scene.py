@@ -1,45 +1,36 @@
-"""Scene layer (2D): bodies with a pose and an OBB, per-representation adjacency, per-type boundary operations.
+"""Reusable body geometry, poses and kinematics.
 
-    scene = Scene([Body(center=(0, 0), angle=0.3, reps=[SurfaceRep.polygon(P)], bodyId=0), Body(..., reps=[ImplicitRep(DiskBody(...))])])
-    adj = scene.adjacency(queryParticles, operationProperties)                          # who interacts with whom: broadphase + pair topology (integers, kernel-free)
-    pm = scene.precompute(adj, operationProperties)                                     # the per-pair integrals of one kernel (floats; opt-in, shared by operations at one position set)
-    out = sceneOperation(queryParticles, operationProperties, scene, pm, queryValues, bodyFields)       # the evaluation (scene.pairMoments = adjacency + precompute)
-
-Structure (docs/scene-architecture.md):
-
-* a `Body` is a rigid frame (`center`, `angle`, velocities -- the quantities warpSPH's `RigidBody` tracks) with an oriented bounding box in its LOCAL frame and any
-  number of REPRESENTATIONS, all expressed in local coordinates:
-      SurfaceRep   closed polylines (counter-clockwise around the solid): exact, edge-local pair terms + a body-level indicator   [no triangulation needed]
-      VolumeRep    triangle elements with P1 nodal fields                                                                        [`boundaryOps` pair engine]
-      ImplicitRep  analytic primitive (`DiskBody`, `HalfPlaneBody`): hard tier 3 / tier 4 / polygon-surface switch per particle
-      SdfRep       sampled signed distance (generic): tier 3 where the SDF is smooth at the scale of h, fallback surface elsewhere
-* broadphase: the particle's support sphere against the body OBB in the body frame (a rigid transform keeps the sphere a sphere); narrow phase: each
-  representation's own static acceleration structure (built once in the local frame -- rigid bodies never rebuild anything);
-* adjacency (topology) / precompute (`PairMoments`) / evaluation (`sceneOperation`), see docs/plan-wall-evaluation.md §1; one operation kernel per type (no branch divergence on the type); all boundary terms are linear in the boundary data, so the types
-  just accumulate into the same output.  Vectors are rotated back to the world frame after the local-frame evaluation.
-* boundary data of a body: `BodyField(a0, a1, rho)`, the field A(x') = a0 + a1 (x' - center) in world components (a constant wall, a rigidly moving wall
-  `BodyField.rigid(body)`, any field linear in position); a1 needs first moments. SDF and half-plane models expose these; some other implicit primitives remain constant-only.
+This module has no boundary-integral engine, numerical model selector or
+fallback evaluator. Use fluxbridge.Geometry and its typed device preparation
+for simulation integration. Host geometry/reference helpers here are explicit.
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional
-
 import numpy as np
 import torch
-
-from warpSPHCore import GradientScheme, OperationProperties, WarpOperation
-
-from .boundaryOps import (BoundaryMesh, queryAllowed, tier3Table, tier4Table, boundaryOperation,
-                          buildBoundaryAdjacency, buildElementGrid, kernelName)
-from .implicitBodies import DiskBody, HalfPlaneBody, TierPolicy, evaluateBody
+from .implicitBodies import DiskBody, HalfPlaneBody, TierPolicy
 from .periodic import Periodic, min_image
-
 F64 = torch.float64
-
-
-# ----------------------------------------------------------------------------------------------------------------------- frames
 _KIN_SCALARS = {}
-_R_CACHE = {}                                                      # (angle, device) -> rotation matrix
+_R_CACHE = {}
+
+
+
+@dataclass
+class BoundaryMesh:
+    vertices: torch.Tensor                  # [V, 2]
+    elements: torch.Tensor                  # [E, 3] int
+    bodyIds: Optional[torch.Tensor] = None  # [E] int (rigid body / object id), default all 0
+
+    def __post_init__(self):
+        self.elements = self.elements.to(torch.int32)
+        if self.bodyIds is None:
+            self.bodyIds = torch.zeros(self.elements.shape[0], dtype=torch.int32, device=self.elements.device)
+
+    @property
+    def device(self):
+        return self.vertices.device
 
 
 @dataclass
@@ -101,7 +92,6 @@ class Pose:
         return torch.stack([v[:, 0] * c - v[:, 1] * s, v[:, 0] * s + v[:, 1] * c], 1)
 
 
-# ----------------------------------------------------------------------------------------------------------------------- cell lists
 @dataclass
 class CellList:
     lo: torch.Tensor
@@ -152,7 +142,6 @@ def _segment_distance(p, a, b):
     return (p - (a + t[:, None] * d)).norm(dim=1)
 
 
-# ----------------------------------------------------------------------------------------------------------------------- pair sets
 @dataclass
 class SurfaceTopology:
     """the topology of one SurfaceRep against a set of queries: the (query row, edge) pairs inside one support (rows index the body's candidate list) and, on
@@ -191,48 +180,17 @@ class SurfaceTopology:
         return out
 
 
-@dataclass
-class RepMoments:
-    """Per-query/representation moments, LOCAL -> world via toWorld, physical units:
-        lam = int W,  m1 = int y W,  g0 = int grad_x W,  g1[d, j] = int y_d d_j W   (y = x' - x_i);  m2[d,e] = int y_d y_e W. Missing model moments are None."""
-    q: torch.Tensor                  # [P] global query index
-    lam: torch.Tensor                # [P]
-    g0: torch.Tensor                 # [P,2]
-    m1: Optional[torch.Tensor] = None   # [P,2]
-    g1: Optional[torch.Tensor] = None   # [P,2,2]
-
-    m2: Optional[torch.Tensor] = None   # [P,2,2], integral y_d y_e W
-    quadrature_estimate: Optional[torch.Tensor] = None  # [P,12], legacy nine + m20,m11,m02, physical units in the current frame
-    quadrature_status: Optional[torch.Tensor] = None    # 0 analytic/unassessed, 1 refined area, -1 failed
-
-    def toWorld(self, pose: Pose):
-        R = pose.R
-        estimate = self.quadrature_estimate
-        if estimate is not None:
-            A = R.abs()
-            estimate = estimate.clone()
-            estimate[:,1:3] = estimate[:,1:3] @ A.T
-            estimate[:,3:5] = estimate[:,3:5] @ A.T
-            E = A @ estimate[:,5:9].reshape(-1,2,2) @ A.T
-            estimate[:,5:9] = E.flatten(1)
-            E = torch.stack([estimate[:,9],estimate[:,10],estimate[:,10],estimate[:,11]],1).reshape(-1,2,2)
-            E = A @ E @ A.T
-            estimate[:,9],estimate[:,10],estimate[:,11] = E[:,0,0],E[:,0,1],E[:,1,1]
-        return RepMoments(self.q, self.lam, self.g0 @ R.T, None if self.m1 is None else self.m1 @ R.T,
-                           None if self.g1 is None else R @ self.g1 @ R.T,
-                           None if self.m2 is None else R @ self.m2 @ R.T, estimate, self.quadrature_status)
-
-
-# ----------------------------------------------------------------------------------------------------------------------- representations
 class SurfaceRep:
     """closed polylines in the body frame, counter-clockwise around the SOLID (solid on the left of every edge); `background = 1` when the solid is the
     unbounded outside (a tank wall / cavity: clockwise loop around the fluid).  lambda(x) = indicator(x) + sum_edges (edge-local terms): exact, local, and
     needs no triangulation.  The indicator is the winding number (+ background), computed with the same orientation predicate as the edge terms."""
     kind = "surface"
 
-    def __init__(self, vertices, edges, background: int = 0, conditioned: bool = True, *, dtype=F64):
-        if dtype not in (torch.float32, F64) or (dtype == torch.float32 and conditioned):
-            raise NotImplementedError('FP32 surfaces require explicit unconditioned geometry')
+    def __init__(self, vertices, edges, background: int = 0, conditioned: bool = False, *, dtype=F64):
+        if conditioned:
+            raise ValueError('Legacy conditioned surface preparation is removed; use typed FluxBridge geometry')
+        if dtype not in (torch.float32, F64):
+            raise ValueError('Surface geometry requires ordinary FP32/FP64')
         self.vertices = torch.as_tensor(vertices, dtype=dtype)
         self.edges = torch.as_tensor(edges, dtype=torch.int32)
         self.background = int(background)
@@ -240,11 +198,9 @@ class SurfaceRep:
         self._clSupport = -1.0
         self._cellInd = None
         self._bins = None
-        from ..edge.triangle_plan import prepare
-        self._triangle = prepare(self.vertices, self.edges) if conditioned else None
 
     @staticmethod
-    def polygon(points, solid: str = "inside", conditioned: bool = True):
+    def polygon(points, solid: str = "inside", conditioned: bool = False):
         """one closed loop through `points` ([n,2]); `solid='inside'`: the polygon is the body (reordered counter-clockwise), 'outside': the polygon is a hole
         in an infinite solid (clockwise orientation, background 1)."""
         P = np.asarray(points, dtype=float)
@@ -303,9 +259,6 @@ class SurfaceRep:
             self._cl, self._cellInd, self._bins = None, None, None
             self._clSupport = -1.0
             self.__dict__.pop('_fixedStatic', None)
-            if self._triangle is not None:
-                from ..edge.triangle_plan import prepare
-                self._triangle = prepare(self.vertices, self.edges)
         self._accelGeometry = key
 
     def _celllist(self, supportMax):
@@ -422,105 +375,11 @@ class SurfaceRep:
         keep = _segment_distance(lpos[qi], a, b) < lsup[qi]
         return SurfaceTopology(qi[keep].to(torch.int32), e[keep].to(torch.int32), float(lsup.max()), _supports=lsup)
 
-    def moments(self, topo, lpos, lsup, qglobal, kernel, device, channels=None):
-        """Complete polygon moments, with conditioned triangle device fallback.
 
-        Legacy channels 0..8 are unchanged; 9,10,11 select m20,m11,m02.
-        None requests all twelve. Explicit subsets zero unrequested values.
-        Estimates are empirical; status 0 has no quadrature accuracy claim.
-        """
-        from ..edge import warpbc
-        from ..edge import warptriangle
-        qi, e = topo.qi, topo.e
-        requested = set(range(12)) if channels is None else set(int(k) for k in channels)
-        if not requested <= set(range(12)):
-            raise ValueError('Surface moment channels must be in 0..11')
-        c = warpbc.edge_channels(qi,e,lpos,lsup,self.vertices,self.edges,kernel,device=str(device),
-                                 channels=tuple(requested & set(range(9))))
-        out = torch.zeros((len(lpos),12),dtype=F64,device=device)
-        out[:,:9].index_add_(0,qi.long(),c)
-        want_second = bool(requested & {9,10,11})
-        if want_second:
-            second = warpbc.second_channels(qi,e,lpos,lsup,self.vertices,self.edges,kernel,device=str(device))
-            out[:,9:].index_add_(0,qi.long(),second)
-        ind = topo.indicator(self,lpos,lsup)
-        plane = torch.as_tensor(warptriangle.plane_channels(kernel),dtype=F64,device=device)
-        out += ind[:,None]*plane
-        values,estimate,status = warptriangle.channels(self.vertices,lpos,lsup,self._triangle,kernel,self.background)
-        out = torch.where((status != 0)[:,None],values,out)
-        mask = torch.as_tensor([float(k in requested) for k in range(12)],dtype=F64,device=device)
-        physical = torch.stack([torch.ones_like(lsup),lsup,lsup,1/lsup,1/lsup,
-                                torch.ones_like(lsup),torch.ones_like(lsup),torch.ones_like(lsup),torch.ones_like(lsup),
-                                lsup*lsup,lsup*lsup,lsup*lsup],1)
-        out = out*mask*physical
-        estimate = estimate*mask*physical
-        m2 = torch.stack([out[:,9],out[:,10],out[:,10],out[:,11]],1).reshape(-1,2,2) if want_second else None
-        return RepMoments(qglobal,out[:,0],out[:,3:5],out[:,1:3],out[:,5:9].reshape(-1,2,2),m2,estimate,status)
-
-    def pairs(self, lpos, lsup, qglobal, kernel, device, channels=None):
-        """topology + moments in one call (the fallback surfaces of implicit representations, which have no shared adjacency)."""
-        topo = self.topology(lpos, lsup)
-        return None if topo is None else self.moments(topo, lpos, lsup, qglobal, kernel, device, channels)
-
-
-_BOX_COEFFS = {}                                                              # (kernel, N, breaks) -> {'Phi': [np, np, N+1, N+1], 'Phi1': ...}: device independent
-_BOX_TABLES = {}                                                              # (kernel, N, breaks, device) -> BoxTables
-BOX_BREAKS = (-1.0, -0.5, -0.25, -0.0625, 0.0, 0.0625, 0.25, 0.5, 1.0)      # graded toward the origin (cusps of lw2 / odd powers of r), 8 panels per axis
-BOX_DEGREE = 20
-BOX_EXACT_KERNELS = frozenset({"cone"})                                      # profiles with a kink at the support edge (the table converges algebraically, 1e-3 on the gradient): exact polygon path
-
-
-def boxTables(kernel: str, device, N: int = BOX_DEGREE, breaks=BOX_BREAKS) -> BoxTables:
-    """the corner tables (`box.py`) of the registered kernel `kernel`, built once from the exact edge machinery: Phi(a, b) / Phi1(a, b) are the lam / m1_x channels of the quadrant
-    [-3, 0]^2 for a particle at (-a, -b) (support 1), with a, b on the Chebyshev nodes of every panel of the graded grid `breaks`."""
-    from .box import BoxTables, chebyshev_nodes, fit_panels
-    from ..edge import warpbc
-    from ..native.backend import is_native
-    if is_native():
-        from ..native.box import box_tables, BoxTables as NativeBoxTables
-        if warpbc.torch_real != torch.float64:
-            raise NotImplementedError('Native box-table construction is qualified in float64 only; FP32 interpolation amplifies construction rounding')
-        ck = (kernel, N, tuple(breaks))
-        nk = (*ck, str(device), 'native')
-        if ck not in _BOX_COEFFS:
-            native = box_tables(kernel, device, N, breaks, precision='float64', stable=warpbc.STABLE_KERNELS.get(kernel))
-            _BOX_COEFFS[ck] = {name: values.cpu().numpy() for name, values in native.coef.items()}
-        if nk not in _BOX_TABLES:
-            # Coefficients define one backend-independent approximation model.
-            # Switching execution must not rebuild a slightly different table.
-            _BOX_TABLES[nk] = NativeBoxTables(_BOX_COEFFS[ck], breaks, N, device)
-        return _BOX_TABLES[nk]
-    key = (kernel, N, tuple(breaks), str(device))
-    if key not in _BOX_TABLES:
-        ck = (kernel, N, tuple(breaks))
-        if ck not in _BOX_COEFFS:
-            nodes = chebyshev_nodes(N)
-            npan = len(breaks) - 1
-            rep = SurfaceRep.box((-3.0, -3.0), (0.0, 0.0)).to(device)
-            xs = np.concatenate([0.5 * (breaks[i] + breaks[i + 1]) + 0.5 * (breaks[i + 1] - breaks[i]) * nodes for i in range(npan)])       # [np (N+1)] all panel nodes of one axis
-            A, Bq = np.meshgrid(xs, xs, indexing="ij")
-            lpos = torch.as_tensor(np.stack([-A.ravel(), -Bq.ravel()], 1), dtype=F64, device=device)
-            n = len(lpos)
-            mp = rep.pairs(lpos, torch.ones(n, dtype=F64, device=device), torch.arange(n, device=device), kernel, device)
-            q = mp.q.long()
-            phi = torch.zeros(n, dtype=F64, device=device).index_add_(0, q, mp.lam).cpu().numpy().reshape(npan, N + 1, npan, N + 1)
-            phi1 = torch.zeros(n, dtype=F64, device=device).index_add_(0, q, mp.m1[:, 0]).cpu().numpy().reshape(npan, N + 1, npan, N + 1)
-            coeffs = {"Phi": np.zeros((npan, npan, N + 1, N + 1)), "Phi1": np.zeros((npan, npan, N + 1, N + 1))}
-            for i in range(npan):
-                for j in range(npan):
-                    coeffs["Phi"][i, j] = fit_panels(phi[i, :, j, :], N)
-                    coeffs["Phi1"][i, j] = fit_panels(phi1[i, :, j, :], N)
-            _BOX_COEFFS[ck] = coeffs
-        _BOX_TABLES[key] = BoxTables(_BOX_COEFFS[ck], breaks, N, device)
-    return _BOX_TABLES[key]
 
 
 class BoxRep:
-    """an axis-aligned rectangle in the body frame, [lo, hi]: the solid (`solid='inside'`, an obstacle / a baffle / a floor slab) or the fluid domain (`solid='outside'`: a tank,
-    channel, flume).  No edges, no pairs: every moment channel of every kernel is four corner lookups of two 2D tables (`box.py`, docs/box-domain-primitive.md), one `RepMoments` row per query
-    that sees the box; exact up to the table error (kernel-dependent: w2 1e-10 on lam, 1e-7 on the gradient channels; w4 1e-9; lw2 1e-6; w2p5 1e-10 at the default grid), no cancellation, no
-    indicator pseudo-pair.  Kernels in `BOX_EXACT_KERNELS` (a kink at the support edge: `cone`) use the exact polygon path of `surface()` instead.
-    `surface()` is the polygon of the same body (the reference, the cone-area detector, the SDF fallback)."""
+    'Axis-aligned rectangle geometry in the body frame; no table evaluation.'
     kind = "box"
 
     def __init__(self, lo, hi, solid: str = "inside", *, dtype=F64):
@@ -597,36 +456,10 @@ class BoxRep:
             return sd, outward
         return -sd, -face                                                          # fluid inside the box: the wall normal into the fluid is the inward normal of the nearest face
 
-    def moments(self, lpos, lsup, qglobal, kernel, device, channels=None):
-        """RepMoments (body frame) of the queries `lpos` (supports `lsup`) against the box, one row per query with a non-zero channel; `channels` as for `SurfaceRep.moments`."""
-        if len(lpos) == 0:
-            return None
-        if kernel in BOX_EXACT_KERNELS:
-            return self.surface().pairs(lpos, lsup, qglobal, kernel, device, channels)
-        t = boxTables(kernel, device)
-        h = lsup
-        a0, a1 = (self.lo[0] - lpos[:, 0]) / h, (self.hi[0] - lpos[:, 0]) / h
-        b0, b1 = (self.lo[1] - lpos[:, 1]) / h, (self.hi[1] - lpos[:, 1]) / h
-        lam, m, g0, g1 = t.channels(a0, a1, b0, b1)
-        if self.solid == "outside":                                               # the solid is the whole plane minus the box: the constants of the plane minus the box channels
-            big = torch.full_like(a0, 1e3)
-            L, M, G0, G1 = t.channels(-big, big, -big, big)
-            lam, m, g0, g1 = L - lam, M - m, G0 - g0, G1 - g1
-        m1 = h[:, None] * m
-        g0 = g0 / h[:, None]
-        if channels is not None:
-            ch = set(int(k) for k in channels)
-            lam = lam if 0 in ch else torch.zeros_like(lam)
-            m1 = m1 if ch & {1, 2} else torch.zeros_like(m1)
-            g0 = g0 if ch & {3, 4} else torch.zeros_like(g0)
-            g1 = g1 if ch & {5, 6, 7, 8} else torch.zeros_like(g1)
-        keep = torch.nonzero((lam != 0) | (m1 != 0).any(1) | (g0 != 0).any(1) | (g1 != 0).flatten(1).any(1)).flatten()
-        return RepMoments(qglobal[keep], lam[keep], g0[keep], m1[keep], g1[keep])
 
 
 class VolumeRep:
-    """triangle elements in the body frame with P1 nodal fields (`boundaryOps` pair engine): needed when the field is NOT linear in position (deformable /
-    measured boundary data); pair counts scale with the number of elements inside the support."""
+    'Triangle-mesh geometry and topology; no boundary-operation engine.'
     kind = "volume"
 
     def __init__(self, vertices, elements):
@@ -641,10 +474,6 @@ class VolumeRep:
     def bounds(self):
         return self.mesh.vertices.amin(0), self.mesh.vertices.amax(0)
 
-    def grid(self, supportMax):
-        if self._grid is None or supportMax > self._gridSupport:
-            self._grid, self._gridSupport = buildElementGrid(self.mesh, supportMax), supportMax
-        return self._grid
 
 
 class ImplicitRep:
@@ -671,42 +500,15 @@ class ImplicitRep:
             self._disks = DiskArrayRep([self.shape.center], [self.shape.radius])
         return self._disks
 
-    def lowered(self, hmin, device):
-        """the exact-integral form of this body for the fused wall evaluation (scene/fused.py): a solid disk is a `DiskArrayRep` (table lookup, any radius), a cavity the tier-2 polygon (area preserving,
-        edges <= h/16), None for primitives without one (half plane)."""
-        if not isinstance(self.shape, DiskBody):
-            return None
-        return self.disks().to(device) if self.shape.solid == "inside" else self.fallbackSurface(hmin, device)
 
-    def fallbackSurface(self, hmin, device):
-        s = self.shape
-        if not isinstance(s, DiskBody):
-            raise NotImplementedError("tier-2 fallback exists for disks only")
-        n = max(24, int(np.ceil(2 * np.pi * s.radius / (self.policy.maxPolygonEdgeOverH * hmin))))
-        if n not in self._fallback:
-            self._fallback[n] = SurfaceRep.regularPolygon(s.center, s.radius, n, solid=s.solid).to(device)
-        return self._fallback[n]
 
 
 class SdfRep:
-    """sampled signed distance in the body frame (positive in the fluid), bilinear d with node-blended gradient and Laplacian; surface curvature
-    kappa = lap d / (1 - d lap d). Tier 3 requires interval bounds on every cell
-    covered by the support bounding square: finite jets, positive conditioned
-    curvature denominator, unit gradient, |kappa h| <= `maxKappaH`,
-    a bound on |kappa_s|h² and complete two-node derivative stencils. Otherwise
-    use the `fallback` SurfaceRep. All twelve moments share geometric order two.
-    `backend='warp'` fuses guarded evaluation and requested moments in one
-    float64 kernel; `backend='torch'` retains the diagnostic implementation.
-    This is a sampled-field domain guard, not a
-    model-error bound. signed() retains raw extrapolated jets for diagnostics;
-    the production local model rejects incomplete grid coverage."""
+    'Explicit sampled signed-distance geometry and conditioning diagnostics. No integration fallback.'
     kind = "sdf"
 
     def __init__(self, values, origin, spacing, fallback: Optional[SurfaceRep] = None, maxKappaH: float = 0.5, gradTol: float = 0.1,
-                 minCurvatureDenominator: float = 0.25, maxCurvatureVariationH2: float = 0.5, backend: str = 'warp'):
-        if backend not in ('warp', 'torch'):
-            raise ValueError('SDF backend must be warp or torch')
-        self.backend = backend
+                 minCurvatureDenominator: float = 0.25, maxCurvatureVariationH2: float = 0.5):
         self.d = torch.as_tensor(values, dtype=F64)
         self.origin = torch.as_tensor(origin, dtype=F64)
         self.spacing = float(spacing)
@@ -752,10 +554,6 @@ class SdfRep:
             self._contour = _marching_squares(self.d.cpu().numpy(), self.origin.cpu().numpy(), self.spacing).to(self.d.device)
         return self._contour
 
-    def lowered(self, hmin, device):
-        """the exact-integral form of this body for the fused wall evaluation: the given `fallback` surface, else the extracted contour."""
-        fb = self.fallback if self.fallback is not None else self.contour()
-        return fb.to(device)
 
     def bounds(self):
         ext = torch.as_tensor(self.d.shape, dtype=F64, device=self.d.device) - 1
@@ -898,10 +696,7 @@ def _marching_squares(d, origin, spacing):
 
 
 class DiskArrayRep:
-    """a set of solid DISKS (fibres) in the body frame: centres [M, 2], radii [M] (a bundle is one body that moves rigidly; the disks must not overlap: the solid of the body is their union and the
-    integrals add).  Every kernel integral of a disk of ANY radius is one table lookup (`edge/disktables.py`, `edge/warpdisk.py`: no polygon, no mesh; the cost does not depend on the radius), the disks near a
-    query come from a cell list over the centres with a fixed capacity (`fixedadj.fixed_disk_topology`), so a whole bundle is ONE launch family, not one per body.  `signed` is the distance to the nearest
-    circle (cell-free, chunked: for bundles of a few hundred fibres)."""
+    'Explicit disk geometry, signed distances and periodic source images.'
     kind = "disks"
 
     def __init__(self, centres, radii):
@@ -981,7 +776,6 @@ class DiskArrayRep:
         return self._cl[key]
 
 
-# ----------------------------------------------------------------------------------------------------------------------- bodies, scene
 @dataclass
 class BodyField:
     """boundary data of one body (world components): A(x') = a0 + a1 (x' - center); scalar fields: a0 [], a1 [2]; vectors: a0 [2], a1 [2,2]; `rho` the density
@@ -1065,33 +859,6 @@ class Body:
         self.linearVelocity = self.linearVelocity + dt * self.linearAcceleration.to(self.linearVelocity.device)
         self.angularVelocity = float(self.angularVelocity) + dt * float(self.angularAcceleration)
 
-    def fusedReps(self, hmin, device):
-        """the representations of this body in the form the fused wall evaluation integrates exactly: `SurfaceRep` and `BoxRep` as they are, `ImplicitRep` (disks) and `SdfRep` as their tier-2 polygon
-        (`lowered`: edges <= h/16 resp. the contour of the sampled distance); None when some representation has no such form (the sceneOperation path serves the body).  Cached per `hmin`."""
-        cache = self.__dict__.setdefault("_fusedCache", {})
-        key = (float(hmin), str(device), tuple(r._geometry_key() if isinstance(r, SurfaceRep) else id(r) for r in self.reps))
-        if key not in cache:
-            out = []
-            for r in self.reps:
-                if isinstance(r, DiskArrayRep):
-                    out.append(self._tile(r, hmin))
-                elif isinstance(r, (SurfaceRep, BoxRep)):
-                    if self.periodic is not None:
-                        self._checkCompact(r, max(float(hmin), self.periodicSupport))
-                    out.append(r)
-                elif isinstance(r, ImplicitRep) and isinstance(r.shape, DiskBody) and r.shape.solid == "inside":
-                    out.append(r.disks().to(device))                                      # a solid disk: one table lookup per query (any radius), no polygon
-                elif isinstance(r, (ImplicitRep, SdfRep)):
-                    low = r.lowered(hmin, device)
-                    if low is None:
-                        out = None
-                        break
-                    out.append(low)
-                else:
-                    out = None
-                    break
-            cache[key] = out
-        return cache[key]
 
     def tiledRep(self, rep):
         """`rep` with its periodic images for the reach `periodicSupport` of the scene (cached); `rep` itself without a periodic box."""
@@ -1127,9 +894,6 @@ class Body:
         if bool(((L > 0) & ~(compact | spanning)).any()):
             raise ValueError("a periodic body must fit its cell (extent + support below half the box length) or span it (cover the box plus a support) on every periodic axis")
 
-    def fusable(self):
-        """True when `fusedReps` exists (whatever the support: the tier-2 polygon of a disk needs a size only for its resolution)."""
-        return all(isinstance(r, (SurfaceRep, BoxRep, SdfRep, DiskArrayRep)) or (isinstance(r, ImplicitRep) and isinstance(r.shape, DiskBody)) for r in self.reps)
 
     def unbounded(self):
         """Static exterior-solid/half-plane broadphase convention."""
@@ -1183,102 +947,8 @@ class Body:
         return self.linearVelocity + w * torch.stack([-r[:, 1], r[:, 0]], 1)
 
 
-@dataclass
-class BodyAdjacency:
-    """one body against the queries: the candidate queries (global rows of the query set, sorted), their local-frame positions and supports, and the topology
-    of each surface representation (`SurfaceTopology`, aligned with `body.reps`; None for the other types, whose pair structure is made by `Scene.precompute`)."""
-    body: object
-    cand: torch.Tensor              # [C] global query index
-    lpos: torch.Tensor              # [C,2] body frame
-    lsup: torch.Tensor              # [C]
-    reps: list
-    valid: Optional[torch.Tensor] = None     # [C] bool, fixed-capacity adjacency only (`fixedadj`): rows are all queries, `valid` marks the candidates
-    repList: Optional[list] = None           # fixed-capacity adjacency only: the representations `reps` is aligned with (`Body.fusedReps`: implicit / SDF bodies as their polygon); None = `body.reps`
-
-
-@dataclass
-class SceneAdjacency:
-    """ADJACENCY = who interacts with whom: what `Scene.adjacency` returns.  Integers (pair topology, candidate lists) and kernel-independent geometry only;
-    it depends on positions and supports and on nothing else, so one adjacency serves every kernel, channel set and operation at those positions.  The
-    per-pair integrals are the PRECOMPUTE (`Scene.precompute` -> `PairMoments`); `sceneOperation` is the evaluation."""
-    numQueries: int
-    bodies: list                    # [BodyAdjacency] per body
-    stats: dict                     # candidates per body
-    queryParticles: object = None   # the query state the adjacency was built from (the volume representations read masses / densities from it)
-
-    def restrict(self, index):
-        """the adjacency of the queries `index` (long tensor of distinct global rows, ascending) alone: rows renumbered 0 .. len(index) - 1, pair lists
-        filtered.  No search: `index` must be a subset of this adjacency's queries at the same positions and supports (the near-wall subset of the
-        full query set)."""
-        dev = index.device
-        newid = torch.full((self.numQueries,), -1, dtype=torch.long, device=dev)
-        newid[index] = torch.arange(len(index), device=dev)
-        out = []
-        for ba in self.bodies:
-            rows = torch.nonzero(newid[ba.cand] >= 0).flatten()
-            rowmap = torch.full((len(ba.cand),), -1, dtype=torch.long, device=dev)
-            rowmap[rows] = torch.arange(len(rows), device=dev)
-            out.append(BodyAdjacency(ba.body, newid[ba.cand[rows]], ba.lpos[rows], ba.lsup[rows],
-                                     [None if t is None else t.restrict(rowmap, rows) for t in ba.reps]))
-        qp = None if self.queryParticles is None else _vsub(self.queryParticles, index, dev)
-        return SceneAdjacency(len(index), out, {"candidates": [len(b.cand) for b in out]}, qp)
-
-
-@dataclass
-class PairMoments:
-    """PRECOMPUTE = the per-pair integral values of ONE kernel (and channel set) over an adjacency: what `Scene.precompute` returns and `sceneOperation`
-    evaluates.  Floats (up to twelve surface moment components, plus optional diagnostics): explicit, opt-in; the default consumers build one, use it once or a few times and drop it."""
-    numQueries: int
-    kernel: str
-    entries: list                   # per body: dict(body, cand, surface=[RepMoments world], implicit=[RepMoments], volume=[(rep, BoundaryAdjacency, cand)])
-    stats: dict
-    channels: Optional[frozenset] = None   # None: all twelve surface moment channels; else the SurfaceRep channels that were evaluated (the others are 0): see sceneOperation
-
-
-@dataclass
-class ParticleCells:
-    """the fluid particles sorted into a uniform grid (cell = largest support), built once per step and shared by all bodies: a body only gathers the
-    particles of the cells under its inflated world bounding box (cell id = cx * ny + cy, so every x-column of a cell rectangle is one contiguous slice)."""
-    lo: torch.Tensor
-    cell: float
-    dims: tuple
-    start: torch.Tensor
-    order: torch.Tensor
-
-    @staticmethod
-    def build(pos, cell):
-        lo = pos.amin(0)
-        dims = torch.clamp(torch.floor((pos.amax(0) - lo) / cell).long() + 1, min=1)
-        nx, ny = int(dims[0]), int(dims[1])
-        c = torch.floor((pos - lo) / cell).long()
-        cid = c[:, 0] * ny + c[:, 1]
-        order = torch.argsort(cid, stable=True)
-        counts = torch.bincount(cid, minlength=nx * ny)
-        return ParticleCells(lo, float(cell), (nx, ny), torch.cat([torch.zeros(1, dtype=torch.long, device=pos.device), torch.cumsum(counts, 0)]), order)
-
-    def gather(self, wlo, whi):
-        """indices of the particles in the cells overlapped by the world box [wlo, whi]."""
-        nx, ny = self.dims
-        i0 = int(torch.floor((wlo[0] - self.lo[0]) / self.cell).clamp(0, nx - 1)); i1 = int(torch.floor((whi[0] - self.lo[0]) / self.cell).clamp(0, nx - 1))
-        j0 = int(torch.floor((wlo[1] - self.lo[1]) / self.cell).clamp(0, ny - 1)); j1 = int(torch.floor((whi[1] - self.lo[1]) / self.cell).clamp(0, ny - 1))
-        rows = torch.arange(i0, i1 + 1, device=self.start.device)
-        s, e = self.start[rows * ny + j0], self.start[rows * ny + j1 + 1]
-        cnt = e - s
-        tot = int(cnt.sum())
-        off = torch.arange(tot, device=self.start.device) - torch.repeat_interleave(torch.cumsum(cnt, 0) - cnt, cnt)
-        return self.order[torch.repeat_interleave(s, cnt) + off]
-
-
 class BodyKinematics:
-    """The rigid-body fields of ALL bodies at the positions `x`, evaluated for the whole set at once ([B, N, 2], a handful of launches instead of one family per body).
-
-    `rel[b]` = `Body.relative(x)` (nearest image of the body centre), `velocity[b]` = `Body.velocityAt(x)`, `acceleration[b]` = `Body.accelerationAt(x)`.  The arithmetic is the per-body arithmetic
-    element by element in the same order (the products `w w s` and `a + alpha J s - w w s` included). The default FP64 contract is bit-for-bit the per-body one; explicit dtype selects the qualified typed frame.
-
-    Native nonperiodic CUDA FP32/FP64 frames materialize a snapshot of all four
-    fields in one kernel after typed parameter packing. Default, CPU and periodic
-    owner paths retain the lazy Torch fields. Native products are first-order.
-    """
+    'Existing batched rigid-body kinematics in Torch; canonical frame copies use Pose.copy_frame_device.'
 
     def __init__(self, bodies, x, dtype=None):
         dev = x.device
@@ -1289,33 +959,8 @@ class BodyKinematics:
         self.periodic = bodies[0].periodic
         self._bodies = bodies
         self._vel = self._acc = self._loc = None
-        from ..native.backend import is_native
-        if dtype in (torch.float32, torch.float64) and x.is_cuda and self.periodic is None and is_native():
-            # A snapshot of this exact typed query/body evaluation. All fields
-            # share one native launch; Scene.kinematics owns input/version reuse.
-            self.rel, self._loc, self._vel, self._acc = self._native_fields()
-        else:
-            self.rel = min_image(x[None] - self.C[:, None, :], self.periodic)
+        self.rel = min_image(x[None] - self.C[:, None, :], self.periodic)
 
-    def _native_fields(self):
-        from ..native.frame import rigid_frame
-        bs, dev, dtype = self._bodies, self.x.device, self.dtype
-        cs = []
-        for b in bs:
-            if dtype == torch.float32:
-                pair = getattr(b, '_cs', None)
-                if pair is None:
-                    angle = self._scalars([b.angle], dev, dtype)[0]
-                    pair = (angle.cos(), angle.sin())
-            else:
-                pair = b.pose._cs()
-            cs.extend(pair)
-        rotation = self._scalars(cs, dev, dtype).reshape(len(bs), 2)
-        velocity = torch.stack([b.linearVelocity.to(dev, dtype) for b in bs])
-        omega = self._scalars([b.angularVelocity for b in bs], dev, dtype)
-        acceleration = torch.stack([b.linearAcceleration.to(dev, dtype) for b in bs])
-        alpha = self._scalars([b.angularAcceleration for b in bs], dev, dtype)
-        return rigid_frame(self.x.to(dtype), self.C, rotation, velocity, omega, acceleration, alpha)
 
     @staticmethod
     def _scalars(vals, dev, dtype=F64):
@@ -1386,12 +1031,10 @@ class BodyKinematics:
 
 
 class Scene:
-    def __init__(self, bodies: List[Body], device="cpu", volumeMode: str = "moments"):
-        """`volumeMode`: 'moments' (volume representations as pair sets of exact moments, fields linear in position) or 'nodal' (P1 nodal data through
-        `boundaryOps.boundaryOperation`, as for deformable / measured boundary fields)."""
+    def __init__(self, bodies: List[Body], device="cpu"):
+        """Own a body collection without selecting an integration engine."""
         self.bodies = bodies
         self.device = device
-        self.volumeMode = volumeMode
         self.periodic = None
         for b in bodies:
             b.center = b.center.to(device)
@@ -1507,11 +1150,7 @@ class Scene:
                     k = dist.argmin(1)
                     dmin = dist.gather(1, k[:, None])[:, 0]
                     cp = c[torch.arange(M, device=pts.device), k]
-                    if supportMax is None:
-                        ins = rep.indicator(lp) > 0.5
-                    else:                                                                              # sync-free winding number (scene/fixedadj.py)
-                        from .fixedadj import indicator_device
-                        ins = indicator_device(rep, lp, supportMax) > 0.5
+                    ins = rep.indicator(lp) > 0.5
                     d = torch.where(ins, -dmin, dmin)
                     # the wall normal into the fluid: the left normal of the edge points INTO the solid (solid on the left), so the fluid normal is the right normal
                     ek = e[k] / e[k].norm(dim=1, keepdim=True)
@@ -1543,461 +1182,3 @@ class Scene:
         if want_body:
             return best, normal, hit, bidx
         return best, normal, hit
-
-    def candidates(self, body: Body, pos, sup, allowed, cells: Optional[ParticleCells] = None):
-        """broadphase: support sphere vs the body OBB in the body frame (exact); with `cells` only the particles under the inflated world box of the OBB are tested."""
-        lo, hi = body.obb()
-        pose = body.pose
-        if body.unbounded():
-            # An exterior solid is unbounded; its finite loop box cannot reject
-            # a query whose whole support lies in the background solid.
-            idx = torch.nonzero(allowed).flatten()
-            return idx,body.toLocal(pos[idx])
-        if cells is not None:
-            corners = torch.stack([lo, torch.stack([hi[0], lo[1]]), hi, torch.stack([lo[0], hi[1]])])
-            wc = pose.toWorld(corners)
-            pad = float(sup.max())
-            pre = cells.gather(wc.amin(0) - pad, wc.amax(0) + pad)
-            sub = pos[pre]
-            lpos = body.toLocal(sub)
-            d = (lo - lpos).clamp(min=0) + (lpos - hi).clamp(min=0)
-            hit = (d.norm(dim=1) < sup[pre]) & allowed[pre]
-            idx = torch.sort(pre[hit]).values
-            return idx, body.toLocal(pos[idx])
-        lpos = body.toLocal(pos)
-        d = (lo - lpos).clamp(min=0) + (lpos - hi).clamp(min=0)
-        hit = (d.norm(dim=1) < sup) & allowed
-        idx = torch.nonzero(hit).flatten()
-        return idx, lpos[idx]
-
-    def adjacency(self, queryParticles, operationProperties: OperationProperties) -> SceneAdjacency:
-        """broadphase + the pair topology of every surface representation (`SceneAdjacency`).  Only `operationProperties.operationMode` is read (which query
-        kinds are served); the kernel plays no role: precompute one `PairMoments` per kernel / channel set over the same adjacency."""
-        dev = self.device
-        pos, sup = queryParticles.positions.to(dev, F64), queryParticles.supports.to(dev, F64)
-        if pos.shape[1] != 2:
-            raise NotImplementedError("2D only")
-        allowed = queryAllowed(queryParticles, operationProperties.operationMode, dev)
-        bodies, stats = [], {"candidates": []}
-        cells = ParticleCells.build(pos, float(sup.max())) if len(self.bodies) > 1 and self.periodic is None else None        # (the world-box prefilter does not know the images)
-        for body in self.bodies:
-            cand, lpos = self.candidates(body, pos, sup, allowed, cells)
-            lsup = sup[cand]
-            stats["candidates"].append(int(len(cand)))
-            reps = [(rep.topology(lpos, lsup) if isinstance(rep, SurfaceRep) and len(cand) else None) for rep in body.reps]
-            bodies.append(BodyAdjacency(body, cand, lpos, lsup, reps))
-        return SceneAdjacency(len(pos), bodies, stats, queryParticles)
-
-    def precompute(self, adjacency: SceneAdjacency, operationProperties: OperationProperties, channels=None) -> PairMoments:
-        """Per-representation integrals; surface channels 0..8 retain the legacy
-        layout, 9..11 are m20,m11,m02. None requests all twelve surface moments.
-        Other representations retain their existing coverage (m2 may be None).
-        """
-        name = kernelName(operationProperties.kernel)
-        entries, stats = [], {"candidates": list(adjacency.stats["candidates"]), "pairs": 0, "tier": {}}
-        for ba in adjacency.bodies:
-            ent = {"body": ba.body, "cand": ba.cand, "surface": [], "implicit": [], "volume": []}
-            if len(ba.cand):
-                for rep, topo in zip(ba.body.reps, ba.reps):
-                    self._repMoments(rep, topo, ba, ent, name, adjacency.queryParticles, operationProperties, channels)
-            for key in ("surface", "implicit"):
-                stats["pairs"] += sum(len(s.q) for s in ent[key])
-            entries.append(ent)
-        return PairMoments(adjacency.numQueries, name, entries, stats, None if channels is None else frozenset(int(c) for c in channels))
-
-    def pairMoments(self, queryParticles, operationProperties: OperationProperties, channels=None) -> PairMoments:
-        """adjacency + precompute in one call, for a consumer that needs the moments of one kernel at one position set only."""
-        return self.precompute(self.adjacency(queryParticles, operationProperties), operationProperties, channels)
-
-    def moments(self, source, queryParticles, operationProperties: OperationProperties, channels=None) -> PairMoments:
-        """`source` as PairMoments: None builds adjacency + precompute, a `SceneAdjacency` is precomputed (`channels`), a `PairMoments` is returned as it is."""
-        if source is None:
-            return self.pairMoments(queryParticles, operationProperties, channels)
-        if isinstance(source, SceneAdjacency):
-            return self.precompute(source, operationProperties, channels)
-        return source
-
-    def _repMoments(self, rep, topo, ba, ent, name, queryParticles, operationProperties, channels=None):
-        dev = self.device
-        body, cand, lpos, lsup = ba.body, ba.cand, ba.lpos, ba.lsup
-        pose = body.pose
-        if isinstance(rep, SurfaceRep):
-            ent["surface"].append(rep.moments(topo, lpos, lsup, cand, name, dev, channels).toWorld(pose))
-        elif isinstance(rep, BoxRep):
-            mom = rep.moments(lpos, lsup, cand, name, dev, channels)
-            if mom is not None and len(mom.q):
-                ent["implicit"].append(mom.toWorld(pose))
-        elif isinstance(rep, VolumeRep):
-            sub = _subState(queryParticles, cand, lpos, lsup, dev)
-            adj = buildBoundaryAdjacency(sub, operationProperties, rep.mesh, grid=rep.grid(float(lsup.max())), supportMax=float(lsup.max()))
-            adj.gradWeights = adj.gradWeights @ pose.R.T                                 # gradient vectors back to the world frame
-            if self.volumeMode == "nodal":
-                ent["volume"].append((rep, adj, cand))
-            else:                                                                        # fields linear in position: moments of the P1 weights (y_k are P1 functions)
-                qw = queryParticles.positions.to(dev, F64)[cand][adj.pairQuery.long()]
-                Xk = pose.toWorld(rep.mesh.vertices)[rep.mesh.elements[adj.pairElement.long()].long()]            # [P,3,2]
-                y = Xk - qw[:, None, :]
-                w, G = adj.weights, adj.gradWeights
-                ent["surface"].append(RepMoments(cand[adj.pairQuery.long()], w.sum(1), G.sum(1), torch.einsum("pk,pkd->pd", w, y),
-                                                 torch.einsum("pkd,pkj->pdj", y, G)))
-        elif isinstance(rep, (ImplicitRep, SdfRep)):
-            if isinstance(rep, ImplicitRep):
-                lam, g, tier, _ = evaluateBody(rep.shape, lpos, lsup, name, dev, rep.policy, {"t3": tier3Table(name, str(dev)), "t4": tier4Table(name, str(dev))})
-                low = tier == 2
-                fb = rep.fallbackSurface(float(lsup[low].min()), dev) if bool(low.any()) else None
-            else:
-                sdf_values, low = _sdfCurvature(rep, lpos, lsup, name, dev, channels=channels)
-                lam, g = sdf_values[:, 0], sdf_values[:, 6:8]
-                fb = rep.fallback
-                if bool(low.any()) and fb is None:
-                    raise ValueError("SdfRep: the local model is not validated over some supports (curvature, gradient or sampled-grid coverage); no fallback SurfaceRep was given")
-            sel = (~low) & (lam != 0)
-            if isinstance(rep, SdfRep):
-                # A first/gradient-only request can have a zero masked mass.
-                sel = (~low) & (sdf_values != 0).any(1)
-            idx = torch.nonzero(sel).flatten()
-            pairs = None
-            if len(idx):
-                if isinstance(rep, SdfRep):
-                    values, h = sdf_values[idx], lsup[idx]
-                    second = None
-                    if channels is None or set(channels) & {9, 10, 11}:
-                        second = torch.stack([values[:, 3], values[:, 4], values[:, 4], values[:, 5]], 1).reshape(-1, 2, 2)*h[:, None, None]**2
-                    pairs = RepMoments(cand[idx], lam[idx], g[idx], values[:, 1:3]*h[:, None],
-                                       values[:, 8:].reshape(-1, 2, 2), second).toWorld(pose)
-                elif isinstance(rep.shape, HalfPlaneBody):
-                    d, normal, _ = rep.shape.signed(lpos[idx])
-                    h = lsup[idx]
-                    values = tier3Table(name, str(dev)).curvature_moments(d/h, normal, torch.zeros_like(d))
-                    second = torch.stack([values[:, 3], values[:, 4], values[:, 4], values[:, 5]], 1).reshape(-1, 2, 2)*h[:, None, None]**2
-                    pairs = RepMoments(cand[idx], lam[idx], g[idx], values[:, 1:3]*h[:, None],
-                                       values[:, 8:].reshape(-1, 2, 2), second).toWorld(pose)
-                else:
-                    pairs = RepMoments(cand[idx], lam[idx], g[idx]).toWorld(pose)
-            if pairs is not None:
-                ent["implicit"].append(pairs)
-            if bool(low.any()):
-                li = torch.nonzero(low).flatten()
-                ent["surface"].append(fb.pairs(lpos[li], lsup[li], cand[li], name, dev, channels).toWorld(pose))
-        else:                                                                                    # e.g. DiskArrayRep (the disk element exists on the fused path only): never silently zero
-            raise NotImplementedError("the scene-operation (oracle) path does not evaluate %s; use the boundary provider (AnalyticBoundary / FusedWall)" % type(rep).__name__)
-
-
-def _planar_moments(rep, lpos, lsup, name, dev):
-    """Legacy planar diagnostic for archived mixed-model evidence.
-
-    Current Scene SDF rows use the shared curvature_moments family instead.
-    Returns None for non-planar implicit primitives.
-    """
-    if isinstance(rep, ImplicitRep):
-        if not isinstance(rep.shape, HalfPlaneBody):
-            return None
-        d, n, _ = rep.shape.signed(lpos)
-    else:
-        d, n, _, _ = rep.signed(lpos)
-    t3 = tier3Table(name, str(dev))
-    q = d / lsup
-    lam, dlam, m1n, g1nn, g1tt = t3.planar_moments(q)
-    m1 = -(m1n * lsup)[:, None] * n
-    tt = torch.stack([-n[:, 1], n[:, 0]], 1)
-    g1 = g1nn[:, None, None] * n[:, :, None] * n[:, None, :] + g1tt[:, None, None] * tt[:, :, None] * tt[:, None, :]
-    # Fully empty/solid support does not need a normal. In particular, the
-    # gradient vanishes at a disk centre or medial axis; n=0 must not turn
-    # the whole-plane identity tensor into zero after the distance bypass.
-    outside_band = q.abs() >= 1
-    m1 = torch.where(outside_band[:, None], torch.zeros_like(m1), m1)
-    whole = (q <= -1)[:, None, None]*torch.eye(2, dtype=F64, device=dev)
-    g1 = torch.where(outside_band[:, None, None], whole, g1)
-    return m1, g1
-
-
-_SDF_CHANNEL_MASKS = {}
-
-
-def _sdfCurvature(rep: SdfRep, lpos, lsup, name, dev, channels=None, *, backend=None):
-    """Guarded canonical SDF family; channel selection uses Scene IDs 0..11.
-
-    The default executes one specialized Warp kernel, on CPU or CUDA. Torch is
-    retained explicitly for independent parity/guard diagnostics.
-    """
-    backend = rep.backend if backend is None else backend
-    if backend == 'warp':
-        from .sdf_warp import evaluate
-        return evaluate(rep, lpos, lsup, tier3Table(name, str(dev)), channels)
-    if backend != 'torch':
-        raise ValueError('SDF backend must be warp or torch')
-    values, low = _sdfCurvatureTorch(rep, lpos, lsup, name, dev)
-    if channels is not None:
-        from .sdf_warp import channel_mask
-        mask = channel_mask(channels)
-        key = (mask, str(values.device))
-        tensor = _SDF_CHANNEL_MASKS.get(key)
-        if tensor is None:
-            tensor = torch.tensor([float(bool(mask & (1 << i))) for i in range(12)], dtype=F64, device=values.device)
-            _SDF_CHANNEL_MASKS[key] = tensor
-        values = values*tensor
-    return values, low
-
-
-def _sdfCurvatureTorch(rep: SdfRep, lpos, lsup, name, dev):
-    """Guarded canonical SDF family: m1/m2 in support units, g0 physical."""
-    finite_pos = torch.isfinite(lpos).all(1)
-    safe_pos = torch.where(finite_pos[:, None], lpos, rep.origin+2*rep.spacing)
-    d, n, kappa, gn, denominator, covered = rep._signed(safe_pos)
-    variation, variation_covered = rep.curvatureVariation(safe_pos)
-    t3 = tier3Table(name, str(dev))
-    q = d / lsup
-    finite = (finite_pos & torch.isfinite(d) & torch.isfinite(n).all(1) & torch.isfinite(kappa) &
-              torch.isfinite(gn) & torch.isfinite(variation) & torch.isfinite(lsup) & (lsup > 0))
-    valid = (finite & covered & variation_covered & (denominator >= rep.minCurvatureDenominator) &
-             ((kappa*lsup).abs() <= rep.maxKappaH) & ((gn-1).abs() <= rep.gradTol) &
-             ((variation*lsup*lsup).abs() <= rep.maxCurvatureVariationH2) &
-             rep.supportValidity(lpos, lsup))
-    safe_q = torch.where(valid, q, torch.zeros_like(q))
-    safe_kappa = torch.where(valid, kappa*lsup, torch.zeros_like(q))
-    safe_variation = torch.where(valid, variation*lsup*lsup, torch.zeros_like(q))
-    safe_normal = torch.where(valid[:, None], n, torch.zeros_like(n))
-    values = t3.curvature_moments(safe_q, safe_normal, safe_kappa, safe_variation)
-    eps = 64*torch.finfo(values.dtype).eps
-    valid &= torch.isfinite(values).all(1) & (values[:, 0] >= -eps) & (values[:, 0] <= 1+eps)
-    # The prior normal-free empty/full support bypass remains independent of
-    # differential reconstruction (including at centres/medial axes).
-    known_distance = finite_pos & covered & torch.isfinite(d) & torch.isfinite(lsup) & (lsup > 0)
-    margin = np.sqrt(2.)*rep.spacing
-    empty = known_distance & (d >= lsup+margin)
-    full = known_distance & (d <= -lsup-margin)
-    low = (~valid) & (~empty) & (~full)
-    values = torch.where((valid & ~empty & ~full)[:, None], values, torch.zeros_like(values))
-    whole = torch.zeros_like(values)
-    whole[:, 0] = 1
-    whole[:, 3] = whole[:, 5] = t3.variance
-    whole[:, 8] = whole[:, 11] = 1
-    values = torch.where(full[:, None], whole, values)
-    safe_support = torch.where(torch.isfinite(lsup) & (lsup > 0), lsup, torch.ones_like(lsup))
-    values = values.clone()
-    values[:, 6:8] /= safe_support[:, None]
-    return values, low
-
-
-def _sdfTier3(rep: SdfRep, lpos, lsup, name, dev, *, backend=None):
-    """Compatibility view of the guarded all-moment SDF family."""
-    values, low = _sdfCurvature(rep, lpos, lsup, name, dev, backend=backend)
-    return values[:, 0], values[:, 6:8], low
-
-
-def _subState(ps, cand, lpos, lsup, dev):
-    from warpSPHCore import ParticleState
-    take = lambda a: None if a is None else a.to(dev)[cand]
-    return ParticleState(positions=lpos, supports=lsup, masses=take(ps.masses), kinds=take(getattr(ps, "kinds", None)),
-                         densities=take(getattr(ps, "densities", None)))
-
-
-# ----------------------------------------------------------------------------------------------------------------------- operations
-def _canon(field_a0, field_a1):
-    """-> (a0 [C], a1 [C,2], scalar flag)."""
-    a0 = torch.as_tensor(field_a0, dtype=F64)
-    scalar = a0.ndim == 0
-    a0 = a0.reshape(1) if scalar else a0
-    if field_a1 is None:
-        return a0, None, scalar
-    a1 = torch.as_tensor(field_a1, dtype=F64, device=a0.device)
-    return a0, (a1.reshape(1, 2) if scalar else a1), scalar
-
-
-def _apply(op, mode, pairs: RepMoments, body: Body, fld: BodyField, ps, queryValues, rhoI, dev):
-    """contribution [P, ...] of one pair set to its queries (world frame) plus (force [2], torque or None) of the reaction on the body (Gradient of a scalar)."""
-    q = pairs.q
-    c = body.center
-    if op == WarpOperation.Density:
-        return fld.rho * pairs.lam, None, None
-    if op == WarpOperation.Covariance:                                    # int y (x) grad_x W: the renormalisation (covariance) matrix of the wall
-        if pairs.g1 is None:
-            raise NotImplementedError("Covariance needs first moments (surface / volume / half-plane representations)")
-        return fld.rho * pairs.g1, None, None
-    if fld.a0 is None:
-        raise ValueError("BodyField with a0 is required for this operation")
-    if fld.perQuery:
-        a0 = torch.as_tensor(fld.a0, dtype=F64, device=dev)
-        scalar = a0.ndim == 1
-        a0 = a0.reshape(-1, 1) if scalar else a0
-        a1 = None if fld.a1 is None else torch.as_tensor(fld.a1, dtype=F64, device=dev)          # [N,2] (scalar) or [N,C,2]: gradient at each query
-        if a1 is not None:                                              # a constant gradient (leading axis added) or one gradient per query
-            a1 = a1.reshape(1, 1, 2) if (scalar and a1.ndim == 1) else (a1.reshape(-1, 1, 2) if scalar else (a1[None] if a1.ndim == 2 else a1))
-    else:
-        a0, a1, scalar = _canon(fld.a0, fld.a1)
-        a0, a1 = a0.to(dev), (None if a1 is None else a1.to(dev))
-    if a1 is not None and pairs.g1 is None:
-        raise NotImplementedError("a position-dependent boundary field needs a surface or volume representation (implicit / SDF models are constant-only)")
-    x = ps.positions.to(dev, F64)[q]
-    if fld.perQuery:
-        Ai = a0[q]                                                       # value at the query position  [P,C]
-        a1p = None if a1 is None else (a1.expand(len(q), -1, -1) if a1.shape[0] == 1 else a1[q])       # [P,C,2]
-    else:
-        Ai = a0[None].expand(len(q), -1)
-        if a1 is not None:
-            Ai = Ai + (x - c) @ a1.T                                    # A at the query position  [P,C]
-        a1p = None if a1 is None else a1[None].expand(len(q), -1, -1)
-    if op == WarpOperation.Interpolate:
-        out = Ai * pairs.lam[:, None]
-        if a1p is not None:
-            out = out + torch.einsum("pcd,pd->pc", a1p, pairs.m1)
-        return (out[:, 0] if scalar else out), None, None
-    # gradient family: effective field  s * A + cvec
-    f = None
-    if mode != GradientScheme.Naive:
-        if queryValues is None:
-            raise ValueError("queryValues required for this gradient mode")
-        f = queryValues.to(dev, F64)[q]
-        f = f.reshape(len(q), -1)
-    if mode == GradientScheme.Symmetric:
-        s = rhoI[q] / fld.rho
-        cv = (fld.rho / rhoI[q])[:, None] * f
-    elif mode == GradientScheme.Difference:
-        s, cv = torch.ones(len(q), dtype=F64, device=dev), -f
-    elif mode == GradientScheme.Summation:
-        s, cv = torch.ones(len(q), dtype=F64, device=dev), f
-    else:
-        s, cv = torch.ones(len(q), dtype=F64, device=dev), torch.zeros_like(Ai)
-    A0 = s[:, None] * Ai + cv                                           # [P,C]
-    out = A0[:, :, None] * pairs.g0[:, None, :]                         # [P,C,2]
-    if a1p is not None:
-        out = out + s[:, None, None] * torch.einsum("pcd,pdj->pcj", a1p, pairs.g1)
-    force = torque = None
-    if scalar:
-        m = ps.masses.to(dev, F64)[q]
-        fi = -(m[:, None] * out[:, 0, :])
-        force = fi.sum(0)
-        if a1 is None and pairs.g1 is not None:
-            r = x - c
-            lever = (pairs.g1[:, 0, 1] - pairs.g1[:, 1, 0]) + (r[:, 0] * pairs.g0[:, 1] - r[:, 1] * pairs.g0[:, 0])
-            torque = -(m * A0[:, 0] * lever).sum()
-    if op == WarpOperation.Gradient:
-        return (out[:, 0, :] if scalar else out), force, torque
-    if op == WarpOperation.Divergence:
-        return out[:, 0, 0] + out[:, 1, 1], force, torque
-    if op == WarpOperation.Curl:
-        return out[:, 1, 0] - out[:, 0, 1], force, torque
-    raise NotImplementedError(f"{op}: not implemented for scene boundaries")
-
-
-@dataclass
-class SceneReaction:
-    force: torch.Tensor                     # [B,2] force of the fluid on each body (Gradient of a scalar; = - sum m_i contribution_i)
-    torque: torch.Tensor                    # [B] about the body centre, NaN where unavailable
-    torqueExact: list                       # per body: True if every contribution had first moments and the field was constant
-
-
-def sceneOperation(queryParticles, operationProperties: OperationProperties, scene: Scene, moments=None,
-                   queryValues: Optional[torch.Tensor] = None, bodyFields: Optional[List[BodyField]] = None, returnReaction: bool = False,
-                   perBody: bool = False):
-    """Boundary contribution of the requested operation (Density, Interpolate, Gradient, Divergence, Curl) for every query particle, summed over all
-    bodies and representations (`perBody=True`: a tensor [B, N, ...] with the contribution of each body separately).  `bodyFields[b]` is the `BodyField` of
-    `scene.bodies[b]` (default: a unit density wall without field).  `moments`: the `PairMoments` to evaluate (several operations at one position set share
-    one); a `SceneAdjacency` is precomputed for this call only (use it for a single operation); None builds both."""
-    dev = scene.device
-    adj = scene.moments(moments, queryParticles, operationProperties)
-    if adj.kernel != kernelName(operationProperties.kernel):
-        raise ValueError("sceneOperation: the pair moments are those of kernel %r, the operation asks for %r (a PairMoments holds the integrals of its own kernel)" % (adj.kernel, kernelName(operationProperties.kernel)))
-    op, mode = operationProperties.operation, operationProperties.gradientMode
-    if adj.channels is not None:                    # pruned moments (gradient channels only) serve the Naive gradient of a constant scalar field and nothing else
-        if (op != WarpOperation.Gradient or mode != GradientScheme.Naive or returnReaction or not {3, 4} <= adj.channels
-                or any(f.perQuery or f.a1 is not None for f in (bodyFields or []))):
-            raise ValueError("sceneOperation: the pair moments were built with the channels %s only; they serve the Naive Gradient of a constant scalar field (no reaction)" % sorted(adj.channels))
-    N = adj.numQueries
-    nb = len(scene.bodies)
-    bodyFields = bodyFields or [BodyField() for _ in range(nb)]
-    rhoI = queryParticles.densities.to(dev, F64) if getattr(queryParticles, "densities", None) is not None else torch.ones(N, dtype=F64, device=dev)
-    qv = None if queryValues is None else queryValues.to(dev, F64)
-    out = None
-    force = torch.zeros((nb, 2), dtype=F64, device=dev)
-    torque = torch.zeros(nb, dtype=F64, device=dev)
-    exact = [True] * nb
-
-    outs = [None] * nb
-
-    def accumulate(idx, contrib, bi=0):
-        nonlocal out
-        if perBody:
-            if outs[bi] is None:
-                outs[bi] = torch.zeros((N, *contrib.shape[1:]), dtype=F64, device=dev)
-            outs[bi].index_add_(0, idx, contrib)
-            return
-        if out is None:
-            out = torch.zeros((N, *contrib.shape[1:]), dtype=F64, device=dev)
-        out.index_add_(0, idx, contrib)
-
-    for bi, ent in enumerate(adj.entries):
-        body, fld = ent["body"], bodyFields[bi]
-        for s in [s for s in ent["surface"] + ent["implicit"] if s is not None and len(s.q)]:
-            contrib, f, t = _apply(op, mode, s, body, fld, queryParticles, qv, rhoI, dev)
-            accumulate(s.q, contrib, bi)
-            if f is not None:
-                force[bi] += f
-                if t is None:
-                    exact[bi] = False
-                else:
-                    torque[bi] += t
-        for rep, vadj, cand in ent["volume"]:
-            if fld.perQuery:
-                raise NotImplementedError("per-query boundary fields are not available for volume representations")
-            a0, a1, scalar = _canon(fld.a0, fld.a1) if fld.a0 is not None else (None, None, None)
-            X = body.pose.toWorld(rep.mesh.vertices)
-            nodal = None
-            if a0 is not None:
-                a0 = a0.to(dev)
-                nodal = a0[None].expand(len(X), -1)
-                if a1 is not None:
-                    nodal = nodal + (X - body.center) @ a1.to(dev).T
-                nodal = nodal[:, 0] if scalar else nodal
-            res = boundaryOperation(_vsub(queryParticles, cand, dev), operationProperties, rep.mesh, _vq(qv, cand, nodal, dev), nodal, float(fld.rho),
-                                    adjacency=vadj, returnReaction=bool(returnReaction and op == WarpOperation.Gradient and scalar))
-            if isinstance(res, tuple):
-                res, rv = res
-                f = rv.sum(0)
-                force[bi] += f
-                torque[bi] += ((X - body.center)[:, 0] * rv[:, 1] - (X - body.center)[:, 1] * rv[:, 0]).sum()
-                exact[bi] = False                      # nodal reactions: approximate torque (needs p = 2 weights for the exact one)
-            accumulate(cand, res, bi)
-    if perBody:
-        ref = next((o for o in outs if o is not None), None)
-        if ref is None:
-            ref = _empty(op, bodyFields, qv, N, dev)
-        return torch.stack([o if o is not None else torch.zeros_like(ref) for o in outs])
-    if out is None:
-        out = _empty(op, bodyFields, qv, N, dev)
-    if returnReaction:
-        tq = torque.clone()
-        for bi in range(nb):
-            if not exact[bi] and not adj.entries[bi]["volume"]:
-                tq[bi] = float("nan")
-        return out, SceneReaction(force, tq, exact)
-    return out
-
-
-def _vq(qv, cand, nodal, dev):
-    """query values of the candidates for `boundaryOperation` (which wants an array even for the Naive mode that ignores it)."""
-    if qv is not None:
-        return qv[cand]
-    return None if nodal is None else torch.zeros((len(cand),) + tuple(nodal.shape[1:]), dtype=F64, device=dev)
-
-
-def _vsub(ps, cand, dev):
-    """the query state of the candidates (world frame) that `boundaryOperation` reads masses / densities from when an adjacency is passed."""
-    from warpSPHCore import ParticleState
-    take = lambda a: None if a is None else a.to(dev)[cand]
-    return ParticleState(positions=ps.positions.to(dev)[cand], supports=ps.supports.to(dev)[cand], masses=take(ps.masses),
-                         kinds=take(getattr(ps, "kinds", None)), densities=take(getattr(ps, "densities", None)))
-
-
-def _empty(op, bodyFields, qv, N, dev):
-    scalar = True
-    for f in bodyFields:
-        if f.a0 is not None:
-            scalar = torch.as_tensor(f.a0).ndim == (1 if f.perQuery else 0)
-    if op == WarpOperation.Covariance:
-        return torch.zeros((N, 2, 2), dtype=F64, device=dev)
-    if op in (WarpOperation.Density, WarpOperation.Divergence, WarpOperation.Curl):
-        return torch.zeros(N, dtype=F64, device=dev)
-    if op == WarpOperation.Gradient:
-        return torch.zeros((N, 2) if scalar else (N, 2, 2), dtype=F64, device=dev)
-    return torch.zeros(N if scalar else (N, 2), dtype=F64, device=dev) if scalar else torch.zeros((N, 2), dtype=F64, device=dev)

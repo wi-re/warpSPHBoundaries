@@ -70,10 +70,9 @@ def test_device_response_accuracy_guards_recovery_and_graph(device,precision,bud
 def test_material_integral_view_to_local_response(device,precision,budget,monkeypatch):
     device=wp.get_device(device);real=getattr(wp,precision)
     material,u,mass,L=material_batch(device,precision,False);apply(material,u,mass,L,False)
-    values=material.batch.values;n=values.shape[0];item=wp.types.type_size_in_bytes(real)
-    # Zero-copy shape/stride metadata over actual packed device material outputs.
-    D=wp.array(ptr=values.ptr,shape=(n,2,2),strides=(values.strides[0],2*item,item),dtype=real,device=device)
-    b=wp.array(ptr=values.ptr+4*item,shape=(n,2),strides=(values.strides[0],item),dtype=real,device=device)
+    integrals=material.prepare_integrals_device()
+    integrals.launch();integrals.check()
+    D,b=integrals.resistance,integrals.forcing;n=D.shape[0]
     forcing=b  # Both packed inputs remain device views; no extraction/copy.
     dt=wp.full(1,.1,dtype=real,device=device);out=wp.empty_like(u);B=wp.empty((n,2,2),dtype=real,device=device);status=wp.zeros(1,dtype=int,device=device)
     expected=reference(D.numpy(),u.numpy(),forcing.numpy(),float(np.array(.1,dtype=precision)))

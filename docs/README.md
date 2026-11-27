@@ -4,7 +4,7 @@
 evaluation and material models for the Warp analytic target. Scene bridging,
 numerical-method selection and native dispatch are removed.
 [Current work](../HANDOFF.md) · [Migration policy](../legacy/README.md) ·
-[Native qualification](../NATIVE_PORT_PLAN.md) · [Validation](validation.md).
+[Semi-legacy native status](../NATIVE_PORT_PLAN.md) · [Validation](validation.md).
 
 The documents below include retained implementation references and historical
 interfaces. Their API examples do not supersede the canonical frontend.
@@ -16,10 +16,11 @@ Status tags: **[V]** verified numerically · **[D]** derived, not verified · **
 | file | content | status |
 |---|---|---|
 | [fluxbridge-frontend.md](fluxbridge-frontend.md) | current Warp analytic contract, six target geometries, consumer actions and implementation gaps | active target and breaking cutover |
+| [fluxbridge-direct-triangles.md](fluxbridge-direct-triangles.md) | query-local low-order analytic terms and triangle sectors; scope, provenance and current CPU/CUDA operator baseline | adopted internally; zero retained pair/work storage; FP64 regressions explicit |
 | [plan-fluxbridge-analytic.md](plan-fluxbridge-analytic.md) | geometry order, permeable fast-path design, Warp/native primal then VJP/JVP phases and performance gates | current implementation plan; Warp primals only now |
 | [consumer-interfaces.md](consumer-interfaces.md) | historical public API/native-default audit | superseded |
-| [native-primal.md](native-primal.md) | native triangle/tet primal stages, provider subset, units, guards and matched benchmark protocol | qualified subsets; full coverage and performance pending |
-| [native-edge.md](native-edge.md) | opt-in native C++/CUDA edge API, precision contracts, focused gates and next dependencies | [V] CPU/CUDA FP32/64 subset; Scene and no-Warp installation pending |
+| [native-primal.md](native-primal.md) | native boundary retirement, full-2D primal prerequisite and historical API archive | semi-legacy reference only; no installed native boundary backend |
+| [native-edge.md](native-edge.md) | historical C++/CUDA edge API and precision/qualification evidence | semi-legacy reference only; not current support |
 | [validation.md](validation.md) | accuracy scope, limitations, external evidence storage and reproduction commands | development progress and generated artifacts are outside the repo |
 | [plan-porous-coupling.md](plan-porous-coupling.md) | flux boundary Warp operators, solid disk/cylinder cases, resolved fibre to effective permeability comparisons and later porous coupling; includes Böttcher et al. 2025 | [P] main warpSPH integration deferred until incompressible interfaces settle |
 | [handoffs/solid-simplex-wcsph.md](handoffs/solid-simplex-wcsph.md) | dedicated C2/C4 triangle/tet solid bundles, adjacency/CSR bridge, physical viscosity conversion and first fluid-trial prerequisites | CPU/CUDA library gates passed; solver adapter pending |

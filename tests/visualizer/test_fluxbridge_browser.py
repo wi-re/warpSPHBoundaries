@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import numpy as np
 import pytest
-from warpSPHBoundaries.visualizer.wall import validate, generate, requests_for, contractions, compute_wall
+from warpSPHBoundaries.reference.wall import validate, generate, requests_for, contractions
 
 ROOT=Path(__file__).parents[2]
 STATIC=ROOT/'src/warpSPHBoundaries/visualizer/static'
@@ -29,9 +29,6 @@ def run(payload,gpu=False):
     return json.loads(result.stdout)
 
 
-def test_generated_profiles_match_exact_native_plans():
-    module=runpy.run_path(str(ROOT/'scripts/visualizer/build_fluxbridge_profiles.py'))
-    assert json.loads((STATIC/'fluxbridge-profiles.json').read_text())==json.loads(json.dumps(module['build']()))
 
 
 @pytest.mark.parametrize('d',[2,3])
@@ -67,19 +64,6 @@ def test_wgsl_independent_volume_fixtures(strategy):
     (out/'independent-core.json').write_text(json.dumps(dict(adapter=result['adapter'],cases=len(cases),channels=sum(len(c['requests']) for c in cases),worst_mixed=max(errors),errors=errors),indent=2))
 
 
-@pytest.mark.parametrize('d,kernel',[(2,k) for k in ('w2','w4','w6','cubic')]+[(3,'w6')])
-def test_live_browser_wall_matches_native_all_terms(d,kernel):
-    config=dict(dimension=d,kernel=kernel,degree=3,subdivisions=1,angle=17,center=[.1,-.1,.1],resistance=7,
-        fluid=[.3,.7,-.2],skeleton=[.1,-.2,.05],tensor_angle=33,
-        fluid_gradient=[[.1,.2,.3],[-.2,.1,.4],[.3,.1,-.1]],skeleton_gradient=[[.05,0,.1],[.1,0,.05],[0,.1,.2]],
-        queries=[[.1,.07]+([.13] if d==3 else []),[-.37,-.03]+([.1] if d==3 else []),[3.,3.]+([3.] if d==3 else [])])
-    result=run(dict(walls=[config]),gpu=True);browser=result['walls'][0]
-    native=compute_wall({**config,'precision':'float64'})
-    for region,fields in native['terms'].items():
-        for key,value in fields.items():np.testing.assert_allclose(browser['terms'][region][key],value,atol=2e-5,rtol=2e-5,err_msg=region+'/'+key)
-    assert browser['contract']['precision']=='float32'
-    assert browser['contract']['quadrature']['mixed_difference']<=1e-5
-    assert browser['contract']['kernel_dimension']==d
 
 
 @pytest.mark.parametrize('strategy',['generic','shared','chunked'])

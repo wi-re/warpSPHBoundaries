@@ -51,8 +51,8 @@ def test_saved_weights_and_shared_adjacency_are_invalidated(device,precision,bud
     device,real,g,s,grid,x,h=setup(device,precision)
     f=PolynomialField.constant(g,wp.ones((1,1),dtype=real,device=device))
     owner=FieldEvaluator(f,precision=precision,device=device,search=s)
-    a=owner.prepare_device(x,h,pair_capacity=2)
-    b=FieldBatch(owner,a.neighbors)
+    a=owner.prepare_device(x,h,pair_capacity=2,transpose=True)
+    b=FieldBatch(owner,a.neighbors,transpose=True)
     loads=wp.ones((2,1),dtype=real,device=device);volumes=wp.ones(2,dtype=real,device=device);out=wp.empty_like(owner.coefficients)
     b.launch();b.transpose_device(loads,volumes,out);expected=out.numpy().copy()
     pointers=[v.ptr for v in (b.work,b.field_weights,b.values,b.weights_generation,out)]

@@ -195,7 +195,7 @@ def disk_reference(points, radius, kernel="w4", nodes=64, *, radial_evaluator=No
 
 
 def _disk_lookup(points, radius, kernel):
-    from ..edge.disktables import CH, load_disk_tables, PanelTable, DiskTables
+    from ..reference.disk_tables import CH, load_disk_tables, PanelTable, DiskTables
     small, large, config = load_disk_tables(kernel)
     table = DiskTables.__new__(DiskTables)
     pu, pr, nu, nr, lpu, lps, lnu, lns = config
@@ -224,7 +224,7 @@ def _tier3(points, radius, kernel, exact=False):
     if radius < 2:
         return np.full((len(points), len(CHANNELS)), np.nan)
     import torch
-    from ..scene.implicitBodies import Tier3
+    from ..reference.curvature import Tier3
     from .curvature import model_reference
     distance = np.linalg.norm(points, axis=1)
     q = distance-radius

@@ -1,5 +1,11 @@
 # Scene architecture: bodies, representations, per-type adjacency (2D)
 
+> Historical implementation reference. Its boundary execution backend is retired
+> under `legacy/retired-runtime/` and is not installed. Use the
+> [current FluxBridge contract](fluxbridge-frontend.md) for supported execution.
+> Geometry/data abstractions and mathematical identities remain useful; old
+> selectors, fallback rules and qualification claims are not current support.
+
 **Status:** [V] — `src/warpSPHBoundaries/scene/scene.py`, `warpbc.edge_channels`, tests `tests/scene/test_scene.py` (44), benchmark `python scripts/bench/scene_bench.py`; used by the DFSPH solver of `dfsph-validation.md`.
 Supersedes the "one global element grid" structure of `boundaryOps.py` for scenes (`boundaryOps` stays the volume-element engine).
 

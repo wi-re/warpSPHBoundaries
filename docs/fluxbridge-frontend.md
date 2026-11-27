@@ -6,17 +6,46 @@ later work.** This is a breaking cleanup: the Scene provider bridge, numerical
 quadrature routes and competing shape-specific evaluator exports are removed
 from the frontend, without compatibility aliases or fallback dispatch.
 
+Retained native boundary primals and their VJP/JVP are
+[semi-legacy references](../NATIVE_PORT_PLAN.md), outside installed discovery.
+Their old temporary-storage/preparation choices are not the future port target.
+Required Warp primals must first work and be qualified for all 2D geometries:
+triangles, polygons and discs. Native and AD work remain deferred under the
+analytic plan's later phase gates.
+
+## Repository ownership
+
+**curvatureBoundaries computes analytic boundary terms; warpSPH selects and
+assembles them for a fluid scheme.** Specialized terms follow the same split.
+
+| curvatureBoundaries | warpSPH |
+|---|---|
+| Kernel/profile definitions, analytic primitives, moments and kernel derivatives, including Morris/projected viscosity and W^5 | Required request bundle, scheme coefficients and physical viscosity/pressure/shifting closures |
+| Cone/support/sector integrals and geometric distance/normal/feature results | Fluid-neighbor contributions, surface masks/thresholds, normal-source selection and contact policy |
+| Shared geometry/search, units/domain guards, polynomial/material contractions and physical transposes | Time integration, pressure iteration, convergence decisions and solver state |
+
+A term used by only one scheme still belongs here if it computes an analytic
+solid-domain quantity. Add it through the canonical geometry/request pipeline,
+with independent numerical checks and explicit units; do not duplicate its
+integration formula in the solver. Scheme-specific assembly belongs in warpSPH
+even when it consumes several such terms together. Generic field/material
+actions remain library operations; they do not choose a fluid solver's policy.
+
+## Current foundation and execution
+
 The root [foundation repair plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) is the current
 priority: repair supporting code before further geometry operations.
-The [control-only material action](fluxbridge-direct-material.md), selected with
-`precompute=False` on the existing material constructors, now evaluates directly
-from device controls with finite local recurrences and bounded analytic workspace.
-The shared triangle evaluator shares radial endpoint evaluations and stores compact
-analytic rows (w2 degree nine: 10,218 coefficients per evaluator, not per interaction).
-Shared-memory table staging remains experimental; direct material translation
-no longer retains device schedules.
-Its measured comparison, limits and remaining thin FP32 failures are explicit;
-it has not replaced the expanded default or completed the foundation gates.
+The [material action](fluxbridge-direct-material.md) defaults to original device
+controls. Optional `precompute=True` retains only centred D*us coefficients (56
+scalars/element at P3/P3), using the same bounded analytic moment producer and
+physical contractions. Full product fields require explicit
+`prepare_fields_device()`; compilation/actions never build those packs.
+Cubic/W2/W4/W6 point/affine terms and compact A/b use finite edges and clipped
+circle arcs, with the existing bounded query/exterior coordinate selection.
+Both modes pass the original FP32 conditioning matrix and retained ordinary W6
+witness on CPU/CUDA. Current four-profile P3 scaling passes accuracy; the former
+29.41 GiB affine prepared batch is reduced to 1.81 GiB on identical owner roots.
+The [current operator baseline](fluxbridge-cost-stability.md) closes F5 for the published current triangle consumer domain, with CPU/CUDA FP32/FP64 accuracy, throughput and storage tables.
 Read [HANDOFF.md](../HANDOFF.md) for implementation gaps. Historical qualification
 of another implementation does not qualify the current consumer contract.
 Follow the [ordered implementation plan](plan-fluxbridge-analytic.md): Warp
@@ -26,13 +55,43 @@ current work. Build all analytic primal terms first, compare required schemes,
 then target individual gaps. Measure performance throughout and distinguish
 implementation coverage from numerical/lifetime/performance qualification.
 
-**The complete canonical execution path currently fails acceptance.** F1
+The [constant-triangle consumer comparison](fluxbridge-consumer-baseline.md)
+connects local field/material evaluation through explicit warpSPH fluid actions,
+including producer/search costs. It reports passing concentrated cells and
+unqualified distributed body-couple cells separately; it does not accept every
+triangle term or automatically register new solver closures.
+
+**F1–F6 are closed in their published current domains.** See [whole-path execution and allocator peaks](fluxbridge-execution.md). F1
 construction/ownership is accepted under the [typed ownership contract](fluxbridge-ownership.md).
-Five older consumer wrappers still convert/assemble/read back on the host;
-the `device`/`precision` arguments do not qualify the whole call path. Prepared
-kernel throughput is a narrower measurement. The explicit failing
-`scripts/bench/fluxbridge_execution_audit.py` records these violations; the
-[handoff](../HANDOFF.md) links its source-located report and operator tables.
+The five former host-processing consumer wrappers now reject or require typed
+resident inputs. Differential physical transposes and bounded device streaming
+use the same canonical evaluators. See [device consumers](fluxbridge-device-consumers.md)
+for the exact contract, checks, performance and limits. The source execution audit
+has no remaining recorded host-wrapper violation. Source inspection alone is narrower than the completed F6 execution qualification. Prepared-kernel throughput alone is still narrower
+than complete-path performance.
+
+P0–P9 vector CUDA joint differential actions now reduce loads locally by
+triangle before atomic assembly. P9 uses measured 32-thread blocks; other degrees
+use 256. The public batch/stream API is unchanged. CPU, other field layouts and
+standalone transposes retain their existing Warp execution strategies. See the
+[grouped scope, accuracy, work and measured tradeoff](fluxbridge-grouped-coo.md).
+CUDA vector/all-six-jet batches now [reuse two polynomial channels](fluxbridge-channel-storage.md)
+across forward, joint and standalone physical transpose calls. P9 global analytic
+storage falls 688→468 scalars/worker, with no private polynomial vector; the
+original bounded pool ceiling is retained. CPU and other field layouts keep
+their existing strategies.
+
+
+The current [W^5 term extension](derivations/fluxbridge-power5-terms.md) provides
+P0 scalars, gradients and Hessians for the four triangle kernels in both
+precisions. All four also accept the two [linear scalar weights](derivations/fluxbridge-power5-first-moments.md)
+and [raw weighted derivatives and higher scalar weights](derivations/fluxbridge-power5-terms.md#raw-linear-weighted-gradients).
+Raw scalars and kernel derivatives reach degree nine for all four
+triangle kernels in both precisions.
+Under the default CUDA PTX compiler, the C6 FP64 constant and linear
+scalar bundles use zero compiler-local bytes on the qualified raw, field
+and physical-load paths. Larger mixed bundles have separate resource
+measurements. [Costs and source-pinned scope](fluxbridge-cost-stability.md#fifth-power-term-extension)
 
 ## Target geometries
 
@@ -40,7 +99,7 @@ kernel throughput is a narrower measurement. The explicit failing
 |---|---|---|
 | 2D | Triangle area meshes | Area integrals and element-local fields/materials |
 | 2D | Polygon boundary meshes | Integrals over the enclosed solid, with holes/complements where supported |
-| 2D | Discs | Implicit solid geometry; verify implicit integration against mesh controls |
+| 2D | Discs | Additive C2, C4, C6 and cubic occupancy, gradients and Hessians in the stated arc domains, cone gradient, full support area and directional sector area |
 | 3D | Tetrahedral volume meshes | Volume integrals and element-local fields/materials |
 | 3D | Triangle boundary meshes | Enclosed-solid integrals for closed skins; explicit surface integrals have distinct units |
 | 3D | Cylinders | Implicit solid geometry; verify implicit integration against mesh controls |
@@ -50,6 +109,13 @@ Geometry specialization belongs inside the evaluation implementation. There is
 no separate supported plane/sphere/shell or weighted-disc-quadrature family.
 Capped versus infinite cylinders and any open-surface constitutive law must be
 specified as geometry/physical contracts, not inferred by an evaluator.
+
+The current fixed C2 tank consumer connects generic delta+, the named
+[Sun-2017 preset](fluxbridge-delta-simulation.md#sun-2017-preset), IISPH and all
+three DFSPH variants. [ACSPH](fluxbridge-acsph.md) now connects pressure evolution, signed momentum,
+AC-2L wall smoothing and the complete unshifted pseudo-time step. Requested contact
+geometry and Michel shifting are connected; wider pressure/contact combinations
+retain the explicit qualification limits in the ACSPH contract.
 
 ## Numerical contract
 
@@ -86,33 +152,214 @@ specified as geometry/physical contracts, not inferred by an evaluator.
 
 ## Current implementation
 
-Triangle area meshes now specialize the shared frontend with exact collected
-Green profiles, reusable moments and translated weights. The generic Warp
-recurrence remains for polygon areas, tetrahedra, closed triangle skins and embedded surface triangles.
-It is not yet the completed fast, uniformly precise implementation for all six
-families. In particular:
+Low-order raw C2/C4/C6 triangle requests now use the
+[direct query-local analytic path](fluxbridge-direct-triangles.md), without
+an integration plan, retained pair results or analytic workspace. Selection is
+internal to the existing Evaluator; no precompute/method switch was added.
+Triangle support-sector areas use the existing caller-owned sector API.
+Higher moments, other profiles, cubic spline and polynomial/material consumers
+retain their qualified analytic paths; this does not port the worktree's
+scheme-specific closure assembly into the library.
+
+Triangle area meshes specialize the shared frontend with exact collected Green
+profiles, reusable moments and translated weights. Typed polygon domains now
+share those finite edge primitives, with compact edge search and device winding.
+Historical generic implementations for other geometries do not qualify their
+canonical execution: 3D typed preparation/search still has no accepted analytic
+integration path. All six target families are not complete. In particular:
 
 - FP64 analytic moments and existing polynomial field/material actions remain.
-- W^5 has no runtime implementation. The rejected iterative/expanded evaluators
-  have been removed; requests fail before compilation or device allocation.
+- W^5 has the four-kernel P0 request matrix, raw scalars through degree nine
+  and raw derivatives through degree nine in both precisions,
+  with zero explicit analytic workspace
+  for powered-only requests. Complete FP32 scalar degree families reach nine
+  for all four kernels. See the [FP32 scalar request limits](derivations/fluxbridge-power5-terms.md#fp32-scalar-request-limits).
+  See the [current numbers](fluxbridge-cost-stability.md#fifth-power-term-extension).
 - The independent frozen triangle jets pass the unchanged FP32/FP64 budgets for
-  C2/C4/C6/cubic, including degree nine. This does **not** qualify the full
-  triangle milestone: thin FP32 P3 material actions still fail the application budget. The current
-  typed small/rotated fixtures pass; see the control-only comparison. See the [consumer matrix](fluxbridge-primal-matrix.md)
-  and [collected derivation](derivations/fluxbridge-triangle-collection.md).
+  C2/C4/C6/cubic, including degree nine. Both material modes pass the fixed
+  conditioning matrix and ordinary W6/body-couple regressions on CPU/CUDA, with
+  consolidated FP64 checks. See the [current costs/errors](fluxbridge-cost-stability.md),
+  [consumer matrix](fluxbridge-primal-matrix.md) and
+  [collected derivation](derivations/fluxbridge-triangle-collection.md).
+  This does not complete the missing analytic triangle terms. F6 execution
+  acceptance is documented separately in [the execution contract](fluxbridge-execution.md).
 - The four remaining expected failures in the older fixture suite concern 3D
   cells. They are deferred failures, not accepted support.
 - Host-input geometry/query/field/material construction, the wider host-prepared
   BVH and promoting adjacency are removed. Only matching typed Warp construction
   is accepted; unsupported geometry rejects without a numerical fallback.
-- Analytic implicit disc/cylinder implementations are missing. The old numerical
-  circle/cylinder evaluators are removed from discovery, not substituted.
+- For discs, use `Geometry.discs(centers, radii)` with scalar Warp arrays of
+  shape `(E,2)` and `(E,)` in the same precision on the same device. Pass
+  that snapshot to `DeviceSearch` with the Core particle grid, then to
+  `Evaluator(geometry, [Request((0,0))], kernel="w2", precision=precision, device=device, search=search)`.
+  Use `prepare_device` and `launch` as for triangle mass. The output is the
+  dimensionless sum of the occupied C2 mass for each intersecting disc.
+  Overlapping elements contribute separately and can sum above one. A single
+  disc enclosing the whole support contributes exactly one; external tangency
+  contributes zero. `Request((0,0),(j,))` returns the component along query
+  axis `j` of the C2 occupancy gradient (L⁻¹). `Request((0,0),(i,j))`
+  returns a symmetric C2 query Hessian entry (L⁻²). Its trace gives
+  the mirror-viscosity Laplacian. Noncentric C2 gradients and Hessians use
+  `0.125 ≤ radius/support ≤ 16`. Enclosing and disjoint contributions have zero
+  derivatives. Centred contributions have zero gradient and an isotropic
+  Hessian, including centred discs with `0.125 ≤ radius/support < 1`.
+  `Request((0,0), profile="support")` returns unweighted physical overlap
+  area (L²). `Request((0,0),(j,), profile="cone")` returns one component of
+  the normalized linear-cone gradient (L⁻¹). Both profiles are independent
+  of kernel selection. Mass, derivatives and support area share the query
+  and pair traversal. For directional area (L²), use
+  `batch.sector_area_device(axes,half_angles,out)` with a caller-owned scalar
+  output and typed planar axes. Half-angles range from zero to π. The zero and
+  full sectors also accept a zero axis. The action uses the current disc
+  adjacency, including overlapping contributions separately. Partial overlaps
+  require `0.125 ≤ radius/support ≤ 16`.
+  For any of the four kernels, requests with `alpha=(1,0)` or `(0,1)`
+  return the first moment (L) or its kernel-gradient moment (dimensionless)
+  when one derivative axis is supplied. Two derivative axes return a first
+  Hessian moment (L⁻¹). The position factor is measured from the query.
+  Positive noncentric first Hessian moments use
+  `0.125 ≤ radius/support ≤ 16` for C2 and
+  `1 ≤ radius/support ≤ 16` for C4, C6 and cubic.
+  Degree-zero disc fields take one constant coefficient per authored disc.
+  They use the same ordinary C2 requests for resident, streamed or
+  caller-owned contraction and physical coefficient loads.
+  Degree-one fields use the monomials `1, x-c_x, y-c_y` about each disc
+  centre. All four kernels support values, first derivatives and the
+  underlying first spatial moments over `0.125 ≤ radius/support ≤ 16`
+  for noncentric partial and wholly contained small discs. Physical
+  coefficient transpose uses the same resident and streamed contractions.
+  Linear fields also support symmetric Hessians, Laplacians and
+  physical coefficient loads over each kernel's first Hessian domain.
+  Degree-two C2, C4, C6 and cubic fields support values, first derivatives,
+  symmetric Hessians, Laplacians and their physical coefficient transpose.
+  Positive noncentric quadratic interactions require `1 ≤ radius/support ≤ 16`.
+  The second query derivative acts on the kernel with the authored
+  polynomial held fixed.
+  Degree-three physical fields use all four kernels' third spatial
+  moments for values, gradients, Hessians, Laplacians and physical
+  coefficient loads in the same resolved domain.
+  Point materials take one constant PSD resistance tensor per disc.
+  Constant skeleton controls use any of the four kernels, including the
+  kernel-specific first moments for world torque. These kernels also
+  support affine skeleton controls in the same disc-centred monomials.
+  For an affine skeleton, the reaction holds its net force
+  and two first traction moments. Body loads use those moments for
+  world torque. Compact resistance and forcing need moments through
+  degree one, while affine-skeleton power and traction moments inherit
+  the resolved second-moment domain.
+  The nonperiodic `AffineResistanceMaterial` also consumes the supplied
+  local fluid velocity gradient for all four kernels. It returns the base force and its physical gradient
+  load along with the same reaction and power fields. Use the caller's
+  reconstruction transpose to complete particle force assembly.
+  Nonperiodic quadratic and cubic skeleton controls use one constant
+  PSD tensor per disc and six or ten physical monomials about its
+  centre. All four kernels support point or affine fluid reconstruction,
+  work, reaction coefficient loads, body force and torque, and compact
+  resistance/forcing. Positive noncentric pairs use
+  `1 ≤ radius/support ≤ 16`. Compact resistance/forcing uses the
+  skeleton's degree. Work and coefficient loads use twice that degree.
+  All four kernels support the unweighted fifth-power occupancy with
+  units `L^-8` on noncentric `1 ≤ radius/support ≤ 16`, with exact
+  centred and enclosure limits. Occupancy and the fifth-power gradient
+  can share a request bundle. First Cartesian fifth-power moments and
+  their kernel gradients use the same noncentric domain and exact limits.
+  They have units `L^-7` and `L^-8`, respectively. The Cartesian cross
+  moment `Request((1,1), profile="kernel_power5")` has units `L^-6`
+  and uses the same noncentric domain. First weighted fifth-power
+  Hessians return symmetric kernel derivatives in `L^-9` for all four
+  kernels in both precisions. The unweighted C2
+  fifth-power query gradient supports clipped arcs,
+  wholly contained discs and exact zero limits. The C4, C6 and cubic fifth-power
+  query gradients use resolved noncentric discs and may be bundled with
+  occupancy and the ordinary pressure gradient. The unweighted fifth-power
+  Hessians for all four kernels use noncentric `1 ≤ radius/support ≤ 16`
+  and units `L^-10`. They include exact centred and support-enclosure
+  limits. Wendland reuses the fifth-power gradient, and cubic integrates
+  the radial and tangential flux across the spline knot. C4, C6 and cubic ordinary
+  occupancy, gradients and Hessians may be requested alone or bundled
+  over `0.125 ≤ radius/support ≤ 16`. The clipped and wholly contained
+  small-disc arcs use the same output units and signs as resolved discs.
+  The cubic evaluation includes its internal half-support knot.
+  Centred occupancy and the isotropic Hessian use their exact limits.
+  The Hessian trace gives the mirror Laplacian. An enclosing disc
+  contributes unit mass exactly.
+  `Request(alpha, profile="viscosity_alpha")` gives the degree-two
+  projected-viscosity tensor for C2, C4, C6 and cubic, with units `L^-2`.
+  All four kernels also give the first and second Cartesian moments.
+  Their total degrees three and four have units L⁻¹ and L⁰. Noncentric
+  supports use 0.125 ≤ radius/support ≤ 16 on either side of the circle,
+  including small discs wholly inside support. Centred and enclosure
+  limits are exact. The requests can share a batch with occupancy and
+  pressure gradient. A wall velocity law with a normal that varies
+  over the circular solid requires different weightings.
+  `Request(alpha, profile="viscosity_morris")` gives the regularized
+  Morris Cartesian moments through degree two for all four kernels.
+  The physical denominator uses h²/400, with units L^(degree−2).
+  Noncentric supports use 0.125 ≤ radius/support ≤ 16 on both sides,
+  at the authored surface, and for small discs wholly inside support.
+  The cubic kernel splits at its half-support knot. Exact centred and
+  enclosure limits apply to all four.
+  [Disc viscosity checks](../../warpSPHDevelopment/curvatureBoundaries/results/disc-weighted-viscosity-parity-20261125/README.md)
+  To move or resize discs, call `geometry.update_device(centers, radii)`, then
+  `search.rebuild_device()` and refresh the batch. A compact disc may also use
+  a framed periodic search, with the authored circle strictly inside a half
+  period of the frame origin along every periodic axis. The existing search
+  image capacity and support-bound rules apply. Integral and sector queries
+  sum their intersecting images. Compact periodic physical fields through
+  degree three use the authored image coordinates for values, gradients,
+  Hessians and coefficient loads in the respective spatial moment domains.
+  Wendland C2, C4, C6 and cubic constant point materials provide force,
+  reaction, work, compact A/b and source-tile torque about the supplied world
+  centre. The periodic material contract requires a constant resistance and
+  skeleton velocity, with point fluid velocity in the local frame. It uses
+  the same radius/support domains as the corresponding ordinary moments.
+  `contact_device` returns signed distance, outward normal and the selected
+  disc row independently of integral adjacency on nonperiodic search.
+  `rigid_contact_device` takes a framed search and also returns the physical
+  hit point and wall velocity at the hit. On periodic search it takes the
+  original typed world positions and returns hits in each particle's
+  original image. Signed distance and support overlap refer to the selected
+  circle, including in intersecting geometry. The batch check retains the
+  latest integral, local contact and sector diagnostics on the current
+  adjacency. Rigid contact reports through its caller-owned status.
+  [Rigid contact and feature ownership](fluxbridge-frames.md#rigid-contact-in-world-coordinates)
+  · [Compact periodic disc checks](../../warpSPHDevelopment/curvatureBoundaries/results/disc-periodic-compact-parity-20261125/README.md)
+  · [Periodic point material checks and scaling](../../warpSPHDevelopment/curvatureBoundaries/results/disc-periodic-constant-material-parity-20261126/README.md)
+  [Disc mass, derivatives, sector area and measured costs](derivations/fluxbridge-disc-scalar.md)
 - Full wall-profile, contact/load, motion/periodicity and first-order-product
   parity for downstream solvers still needs the shared consumer matrix.
 - Previously qualified native compact polygon work is retained implementation
   evidence for a later port. It is not a canonical backend or an alternate route.
 
 ## Construct and prepare
+
+For a polygon domain use `Geometry.polygon(edges, solid="inside"|"outside")`
+with typed directed edges of shape `(E,2,2)`: outer loops CCW, holes CW.
+Use the same `DeviceSearch` and `Evaluator` as for triangle areas. No polygon
+facade, host orientation repair or triangulation is involved. Raw requests
+support the ordinary four kernels. The C2/C4 P0 W^5 extension supplies the
+current tensile terms. Nonperiodic polygons support cubic and C6 P0 W⁵
+values, gradients and Hessians, including the documented mixed ordinary
+requests. Compact and spanning periodic polygons pass the corresponding
+unweighted value, gradient and symmetric Hessian checks. Prepared batches write caller-owned sector areas
+with `sector_area_device(axes, half_angles, out)` and signed contact data with
+`contact_device(distance, normal, feature)`. See the
+[mathematics, winding/closure contract, storage and explicit exclusions](derivations/fluxbridge-polygon-domain.md).
+Fixed polygon fields supply one physical polynomial about a typed planar
+origin. `FieldEvaluator` supports P0–P3 values, gradients, Hessians and
+prepared coefficient loads for values, as well as value products through
+degree nine. Nonperiodic fields support resident windows and changes to
+the geometry frame. Field components and derivative axes are local.
+On a nonperiodic polygon, `ResistanceMaterial` with
+`velocity_degree=0` accepts one constant resistance tensor and skeleton
+velocity to compute point force, reaction, dissipated power, compact A/b and
+distributed body torque. The point action and body loads also support
+rigid frames and resident windows. Periodic polygon fields and wider
+polygon material actions remain open.
+[Field and periodic polygon contracts](derivations/fluxbridge-polygon-domain.md)
+The [first complete C2 delta+ simulation](fluxbridge-delta-simulation.md) now
+runs through one-second impact on CUDA in both types, with previous-wall
+aggregate agreement and the remaining individual-particle differences reported.
 
 Geometry, fields, materials and queries require contiguous Warp buffers in the
 selected scalar type/device. Lists, NumPy vertices, dictionary fields and host
@@ -251,9 +498,13 @@ reduction hierarchy needs 4113 scalars at 1,048,576 queries (16,452 bytes FP32,
 32,904 bytes FP64, including the scalar result). Existing return tuples are
 unchanged. Material actions recompute this scalar on every call, including
 empty/invalid actions; warmed actions and graph replay allocate nothing.
-Resident streaming still requires F4 repair. Typed body-load reduction,
-differential and local response are described below. Host wrappers remain
-unaccepted; their total dissipation now uses the device-reduced scalar.
+Resident streaming uses `prepare_streamed_device(queries, supports,
+query_capacity=..., pair_capacity=...)` on the existing evaluators. It retains
+bounded query-window batches and assembles reactions/dissipation on the device;
+full query outputs remain device arrays. It recomputes the current borrowed
+queries/supports on each action. The old host `apply`, `transpose` and chunk
+iterator reject before numerical work. See [device consumers](fluxbridge-device-consumers.md)
+for capacity, lifetime and cost details.
 
 For a typed affine material batch, finish the physical velocity-reconstruction
 loads with the existing `pullback_gradient` frontend:
@@ -284,15 +535,17 @@ Each call refreshes status, so valid subsequent inputs recover. Empty batches
 copy status without invoking the callback. Four launches for the measured
 single-kernel transpose (three guards/assembly plus the callback) and one device
 status copy need no extra global scratch. The output itself temporarily holds
-the transferred load. The old host-result overload remains an unaccepted host
-branch; typed batches do not enter it. Only current fixed, nonperiodic 2D typed
-triangle lifetimes are qualified by these tests.
+the transferred load. The old host-result overload rejects. Both ordinary
+material batches and prepared streams supply device gradient loads to this
+helper; periodic/frame/body-load composition is covered by regression checks.
 
 For material reactions, `batch.prepare_body_loads(element_body, body_count,
 torque=True)` prepares a batch-bound device reduction. `element_body` is a
 contiguous int32 `(elements,)` Warp array of indices into the caller's body
 ordering. Each element belongs to exactly one row, including elements with no
-current query interactions. The output convention matches `SceneReaction`:
+current query interactions. Polygon point materials supply one ownership row
+for the whole domain, including its holes, with shape `(1,)`. The output
+convention matches `SceneReaction`:
 force `(bodies,2)` in world components and torque `(bodies,)` about the body's
 world-space centre. Rows can follow `Scene.bodies`; `Body.bodyId` is a label,
 not an implicitly dense index. No Scene/provider adapter, host state packing or
@@ -317,10 +570,23 @@ centres. Ordinary periodic and spanning source-tile conventions are supported in
 2D; see [frames and periodic walls](fluxbridge-frames.md). 3D body loads remain
 unsupported. The reduction sums element nodal reactions; it does
 not weight them by mass a second time. Force units are `M L T^-2`, torque units
-`M L^2 T^-2`. P1–P3 Lagrange tests reproduce position and supply torque. P0
-reactions contain no first moment: request `torque=False` for force only and
-call `loads.apply_device()` without centres; P0 torque raises before allocation.
-No centroid-force approximation or corrective couple is substituted.
+`M L^2 T^-2`. P1–P3 Lagrange tests reproduce position and supply torque.
+For P0 force only, request `torque=False` and call `loads.apply_device()`
+after the material action. For a resident or streamed point material with a
+constant skeleton and P0–P3 resistance, request torque and call
+`loads.apply_device(body_centers, velocity=velocity, masses=masses)`.
+Wendland C2/C4/C6 and cubic spline support this path. The call refreshes
+the force from those inputs and integrates the first
+spatial moment of the same distributed force about each supplied centre.
+For framed batches, supply material-local velocity components and world-space
+body centres. A periodic batch integrates the torque on the chosen source tile
+using the image shift saved by the search. Streamed loads consume each
+window before its adjacency is overwritten. Supplied-affine work requires a
+P1–P3 test basis to reproduce position.
+
+Ownership updates invalidate prior body loads even if the ID array keeps
+the same address. An eager call or replay of a captured load action refreshes
+the device status. `loads.check()` then reads the status from that execution.
 
 Preparation snapshots ownership and groups element rows stably using device
 integer sorting/scans. Updates rebuild these arrays without allocation or
@@ -328,7 +594,8 @@ readback. Ordinary actions reuse ownership, read current reactions/centres and
 reduce at most 128 elements per worker chunk, then bounded partial-load chunks.
 Two reused floating buffers hold only requested force/torque components; no
 query-pair data or nodal-position array is retained. Empty body rows overwrite
-outputs with zero. The material action must have run first. Wrong metadata
+outputs with zero. Reductions taking only reactions require the material
+action to have run first. Wrong metadata
 rejects before mutation; invalid ownership/centres/reactions record status 5,
 nonrepresentable reductions 6, and upstream action errors are preserved.
 Nonzero status gates all body outputs to NaN; valid updates/actions recover.
@@ -397,6 +664,23 @@ Same-layout coefficient/material updates reuse retained storage; type/device/
 shape/layout changes require reconstruction. These are physical primal actions,
 not AD. See the [ownership contract](fluxbridge-ownership.md) for failures,
 shared adjacency, graph replay, explicit stream ordering and source lifetimes.
+Pure triangle W⁵ P0 scalar/Hessian requests reduce over forward adjacency by
+default and retain zero pair results. `transpose=True` enables the collected
+pair results for these resident requests.
+
+For triangle W⁵, `Evaluator.bind_device(adjacency)` accepts fifth-power
+scalars, gradients and Hessians through degree nine for C2/cubic, eight
+for C4 FP32, seven for C4 FP64 and six for C6. These limits include
+the pure powers and their coefficient loads. Raw fifth-power bundles
+may include
+ordinary kernel jets through cubic weights, the first cone derivatives
+and the unweighted support value.
+`interpolate_device` contracts
+constant element coefficients of shape `[E,C]` into `[N,R,C]` results.
+`transpose_device` applies the physical volume-weighted coefficient load to
+`[E,C]` using explicitly prepared reverse adjacency. Both actions recompute
+the same local weights as the raw path. Higher admitted weights use the
+raw action.
 
 ### Device differential and local response
 
@@ -413,9 +697,12 @@ reusable primitive/moment workspace. CUDA uses a coalesced column layout and
 at most two blocks per SM; low degrees allocate less than the ceiling. Only
 requested field jets survive per interaction for deterministic
 query reduction. No global translated-weight or relative-coordinate array is
-retained. Differential batches omit reverse CSR and its sort; this action only
-reduces through forward query rows. Ordinary field/material batches retain the
-reverse indices used by their physical transposes/reactions. Output arrays
+retained. Differential forward batches omit reverse CSR and its sort by default.
+Prepare with `transpose=True` only when physical coefficient loads are needed;
+that enables reverse CSR. The default physical sum uses no global correction
+pack; the measured compensated alternative remains a private experiment.
+Ordinary field/material batches retain the reverse indices used by their
+physical transposes/reactions. Output arrays
 preserve field shape. `hessian` uses selected-type Warp
 `mat22` elements with shape `(N,) + field.shape`, avoiding Warp's four-dimensional
 array limit; each element carries its final two derivative axes. Other outputs
@@ -424,8 +711,16 @@ use scalar elements, with gradient's final axis of length two.
 The existing `differential(field, queries, supports, pair_capacity=..., ...)`
 function also dispatches typed inputs to this device action. This one-shot call
 allocates preparation; retain a `FieldEvaluator` batch for warmed reuse. Returned
-arrays keep that preparation alive. Differential-bundle coefficient transpose,
-3D geometry and moving/periodic lifetimes are explicitly unsupported.
+arrays keep that preparation alive. A differential batch prepared with
+`transpose=True` accepts `transpose_device(loads, volumes, out)`, where `loads`
+is a dictionary containing any subset of its result names and typed result
+layouts. Missing loads are zero. This computes physical polynomial coefficient
+loads, including both Hessian off-diagonal entries, not geometry AD. Moments and
+translated weights are shared across components; the reduction has one writer
+per element and no floating atomics or per-pair coefficient-load pack. See
+[device consumers](fluxbridge-device-consumers.md) for work/units and measurements.
+Three-dimensional integration/consumers remain unsupported. Existing periodic
+and moving-frame paths remain regression coverage.
 
 `local_response(D, velocity, forcing, dt, out=(y, B), status=status, ...)` accepts
 same-type device `D: (N,2,2)`, velocity/forcing `(N,2)` and `dt: (1,)`. Caller-owned
@@ -441,43 +736,84 @@ inputs and outputs must not overlap. Shapes/dtypes reject before mutation;
 device status 5 reports invalid physical inputs, 6 nonrepresentable results.
 Either gates all outputs to NaN; valid subsequent inputs recover. Device 3D
 response remains unsupported. Explicit status readback is the caller's diagnostic.
-Older host-input differential/response branches remain unaccepted, never a
-fallback for typed device inputs. Small-batch launch tuning is deferred.
+Host-input differential/response branches reject before numerical work. They
+are not fallbacks for typed device inputs. Small-batch launch tuning is deferred.
 
 ### Extra triangle profiles
 
 `Request(..., profile="cone")` uses the normalized 2D cover cone;
 `profile="support"` without derivatives gives unweighted support-clipped area.
-`profile="kernel_power5"` expresses a required quantity but **has no runtime
-implementation**. Its attempted evaluators were rejected and removed: nested
-beta-series work was computationally unacceptable, and the expanded endpoint
-route produced catastrophic numerical errors. `Evaluator` rejects every W^5
-request with `NotImplementedError` before compilation or device allocation.
-There is no precision/geometry escape or alternate evaluator. Required units
-remain `L^(degree-order-4d)` for a bulk integral; a zero-moment gradient is
-`int grad_x(W^5)`, one fifth of which is the tensile vector. Exact static powers
-and independent validation oracles do not constitute runtime coverage.
-Support-indicator derivatives
-and extra profiles on other geometries fail explicitly. Angular wedge areas,
-Morris/alpha no-slip moment profiles, canonical contact/moving-body state and
-general moving searches are still missing cells.
+`profile="kernel_power5"` uses the [analytic term extension](derivations/fluxbridge-power5-terms.md)
+for 2D triangles. Scalars, gradients and Hessians cover all four kernels in FP32
+and FP64. All four kernels accept `alpha=(1,0)` and `(0,1)` without
+derivatives in mixed powered and ordinary batches. A raw fifth-power bundle
+can combine scalar weights through degree nine and fixed-weight kernel
+derivatives through degree nine for all four kernels in both precisions.
+Both precisions admit every scalar weight through degree nine.
+The action reduces resident adjacency by default,
+with zero retained pair weights. Explicit `transpose=True` retains the
+legacy raw pair cache for unweighted jets and linear scalars. An advanced
+powered raw bundle can include ordinary P0/P2 jets, P1 scalars and gradients,
+cone gradients or unweighted support area for all four kernels.
+The local ordinary plan shares edge intermediates and contracts each
+distinct requested output. Other ordinary weighted jets raise
+`NotImplementedError` during construction. Repeated or reordered requests
+retain their declared output order.
+Required units remain `L^(degree-order-4d)` for bulk integrals; a P0 gradient is
+`int grad_x(W^5)`, one fifth of which is the tensile vector. The prior rejected
+nested beta-series/expanded-endpoint evaluators remain removed. There is no
+alternate facade, numerical fallback, precision promotion or AD implementation.
+`profile="viscosity_alpha"` supplies the projected-viscosity tensor and its
+degree-2..4 Cartesian moment union on 2D triangles and polygons, without kernel
+derivatives; its units are `L^(degree-4)`. It contracts shared finite edge
+primitives directly into requested results with zero analytic workspace.
+See the [derivation](derivations/fluxbridge-alpha-viscosity.md) and
+[fixed-wall incompressible integration](fluxbridge-incompressible.md).
+`profile="viscosity_morris"` supplies the six regularized scalar/first/second
+moments in 2D, with `eta²=0.0025*h²`, no query derivatives and units
+`L^(degree-2)`. It shares two finite scalar endpoint primitives and elementary
+angular recurrences, with zero analytic workspace. See the
+[Morris derivation and planar no-slip balance](derivations/fluxbridge-morris-viscosity.md).
+The fixed-tank consumer now assembles both laws' geometric quadratic no-slip
+balance and Morris's CSR-local discrete-complement correction, with explicit
+coverage/passivity rules. Circular turning frames and moving-body kinematics
+are outside that consumer's contract.
+Support-indicator derivatives and extra profiles on other geometries fail
+explicitly. Triangle support-sector area is available through `sector_area_device`.
+A nonperiodic triangle mesh with explicitly authored exterior sides supports
+`contact_device` for distance, geometry-frame normal, boundary feature and
+optional solid overlap. A [nonperiodic framed body](fluxbridge-frames.md#rigid-contact-in-world-coordinates)
+also supports world contact point, normal, wall velocity and supplied body ID
+through `rigid_contact_device`. Several finite bodies can share that action:
+it returns the nearest surface across their frames, breaking exact ties by
+body ID. Framed compact triangle bodies also select periodic surface images on
+one or two axes when supplied the current world positions. Each rotated source
+vertex must lie within half a period of its frame origin on each enabled axis. See the
+[boundary-side contract](derivations/fluxbridge-polygon-domain.md#area-meshes-with-authored-exterior-sides).
+Spanning triangle tiles can supply `periodic_seams` to identify paired cut
+sides for nearest physical contact on one periodic axis. The solver receives
+the world hit, fluid-facing normal, translation velocity and authored feature
+row. [Spanning tile contract](fluxbridge-frames.md#spanning-triangle-tiles-across-one-periodic-axis)
 
 ## Fields and permeable material actions
 
 Use `PolynomialField` / `FieldEvaluator` for polynomial contraction and transpose.
 `ResistanceMaterial` / `AffineResistanceMaterial` describe resistance and supplied
-skeleton motion, then compile to the same analytic field mechanism:
+skeleton motion, then compile to the shared analytic material contractions:
 
 ```python
-import numpy as np
 from warpSPHBoundaries.fluxbridge import ResistanceMaterial
 
+# geometry, controls, queries and physical inputs are matching typed Warp arrays.
 material = ResistanceMaterial(
-    geometry, [[np.diag([2., 5.])]], np.zeros((1, 3, 2)),
+    geometry, resistance_controls, skeleton_controls,
+    resistance_degree=3, velocity_degree=3,
 )
-compiled = material.compile(precision="float64", device="cpu")
-batch = compiled.prepare([[0.2, 0.2]], 1.)
-loads = batch.apply([[1., 0.]], [1.])
+compiled = material.compile(precision=geometry.precision, device=geometry.device, search=search)
+batch = compiled.prepare_device(queries, supports, pair_capacity=capacity)
+batch.apply_device(velocity, masses)
+integrals = batch.prepare_integrals_device()  # borrows the prepared adjacency
+A, b = integrals.launch()                    # A=integral(D W), b=integral(D us W)
 ```
 
 Maintain Cartesian moments, kernel gradients/Hessians, field interpolation and
@@ -495,6 +831,22 @@ scheme closures belong to the consuming solver.
 and periodic geometry remain reusable geometry abstractions, but evaluation
 has no dependency on their old provider machinery. Downstream provider imports
 must break and be ported explicitly; no forwarding provider is supplied.
+
+The historical execution sources themselves are now outside `src`, under
+`legacy/retired-runtime/`: the old native backend, paired implementation,
+shape-specific Warp evaluators, Scene providers/fused evaluation and old edge
+device backends are not installed or discoverable. Retired backend tests are
+archived alongside their implementations; current numerical and device tests
+stay active. Scene retains geometry, poses and kinematics, without integral
+evaluation or implicit fallback methods. Shared exact kernel definitions and
+independent reference mathematics remain available.
+
+`warpSPHCore` is an explicit runtime dependency for the shared typed producer
+and distance functions. The removed `native`/`legacy` extras cannot install an
+alternate boundary backend. Downstream old provider objects and the old
+`wallRepresentation='analytic'` case selector reject explicitly. The supported
+case selector is `fluxbridge`; particle boundaries keep their separate physical
+model. Unsupported geometry or physics does not choose either model implicitly.
 
 Shape-specific `SolidEvaluator`, `PolygonEvaluator`, `BoxEvaluator`,
 `RadialEvaluator`, `PlanarEvaluator`, `CircleEvaluator`, `CylinderEvaluator`,

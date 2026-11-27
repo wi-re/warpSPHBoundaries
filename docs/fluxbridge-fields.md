@@ -2,7 +2,95 @@
 
 F3’s original field/material preparation gate passes for the current 2D triangle-area path. It covers P0–P3 Lagrange/Bernstein controls, discontinuous element fields, algebraic products through degree nine, PSD/finite guards, packing and owned/compiled control updates in ordinary FP32/FP64 on CPU/CUDA. F4–F6 and subsequent geometry work are not accepted by this result.
 
-The subsequent user-requested [control-only material comparison](fluxbridge-direct-material.md) avoids preparing these material coefficients/products entirely. Its operator tables compare actual actions and storage; the expanded preparation below remains the pinned F3 reference, not a justification for retaining that representation.
+The [material default](fluxbridge-direct-material.md) avoids product packs.
+Optional `precompute=True` prepares only centred D*us in the compiled snapshot;
+P3/P3 retains 56 scalars/element. Both modes share bounded material execution.
+The full homogeneous/degree-elevated Bernstein product export now requires an
+explicit `prepare_fields_device()` call. The ordinary `PolynomialField`
+physical-coordinate contract remains unchanged. The old F3 preparation/storage
+tables below are source-pinned history, not current material execution costs.
+
+## Fixed polygon fields
+
+`PolynomialField` takes one constant or affine polynomial for the entire polygon.
+The planar origin and coefficients are typed device arrays. Fixed domains support
+scalar or component-valued integrals and either individual first kernel derivative
+with the four ordinary kernels. Holes use
+the same field as the rest of the polygon, and exterior domains integrate the
+polynomial on the support outside its loops. [Polynomial definition and execution](derivations/fluxbridge-polygon-domain.md#interior-polynomial-fields)
+
+## Ordinary field execution and optional weight retention
+
+Live constant C2/C4/C6 triangle fields also have a caller-owned route through
+the canonical `Evaluator.bind_device(adjacency)`; see the
+[constant consumer chain](fluxbridge-direct-triangles.md#constant-triangle-consumer-chain).
+It recomputes requested local integrals for field actions and physical loads,
+without retained pair weights. This supplements the polynomial snapshot/cache
+API below; it introduces no backend or precompute selector.
+
+`FieldEvaluator(...).prepare_device(q, h, pair_capacity=...)` defaults to
+bounded recomputation for physical polynomial values. `launch()` evaluates each
+interaction's analytic moments, translates its requested weights, contracts the
+field components and writes the requested results. It retains no complete-pair
+moment/weight table or physical relative-position array. Raw moment evaluation
+uses the same 8 MiB CPU / 128 MiB CUDA analytic-workspace ceiling. Raw evaluation
+also caps workers at 1,024 CPU or 512 per CUDA SM; physical fields cap CUDA
+workers at 512 per SM. Requested outputs,
+adjacency and field coefficients are separate from this analytic workspace.
+
+For unframed physical P0 triangle snapshots, each C2/C4/C6 value or single
+requested kernel derivative uses the same local analytic weight as the live
+field binding. The default retains zero integration workspace, moments and
+pair results. An explicit transpose cache stores one weight per pair slot and
+uses the existing pair contraction and reverse reduction. Translating a constant
+weight leaves it unchanged. [Independent field comparison](fluxbridge-consumer-baseline.md#accuracy-and-explicit-qualification-limits)
+
+For a large reverse row the CUDA cache reduction assigns one block to each
+element/component output. It uses the stored weight and selected-type compensated
+thread sums, then a fixed block reduction. It writes directly into the caller's
+output. It needs no atomics, global partial sums or extra kernel launches.
+
+For repeated coefficient contractions/transposes, explicitly select
+`prepare_device(..., transpose=True)`. This retains translated weights for every
+pair. The moment and weight arrays share storage: the two-axis finite binomial
+recurrence translates that array in place once per query generation. A repeated
+`translate()` is idempotent; a fresh `integrate()` invalidates those weights.
+Coefficient-only updates preserve current weights. Query/support/geometry
+updates invalidate them. The staged `integrate()/translate()/contract()` API
+requires this explicit retention; default batches use `launch()` instead.
+`transpose_device()` works in both modes, recomputing moments in the default
+mode. Streaming retains only its current window's weights.
+
+The optional cache is substantial: vector-independent P9 scalar weights occupy
+55 scalars/pair, or 880 MiB FP32 at 4,194,304 pairs. Its purpose is repeated
+contraction/transpose work; it is not a prerequisite for ordinary values.
+Explicit material-reference field exports retain their requested wide tables;
+physical material actions do not construct or consume those exports. See
+[current cost/storage qualification](fluxbridge-cost-stability.md).
+
+A differential batch prepared with `transpose=True` can evaluate supplied physical
+loads together with its forward outputs:
+
+```python
+results = batch.launch(loads=loads, volumes=volumes, coefficient_loads=out)
+```
+
+P0–P9 vector CUDA joint actions with all six jets now select local equal-triangle
+COO reductions (32-thread P9, 256 for other degrees). CPU retains its existing
+Warp execution strategy; see the
+[scope, accuracy and measured tradeoff](fluxbridge-grouped-coo.md).
+[Two-channel reuse](fluxbridge-channel-storage.md) now reduces their analytic
+storage across forward, joint and standalone physical transpose methods.
+
+All three keyword arguments are required. `out` is caller-owned, selected-type
+coefficient-load storage. This joint action evaluates analytic endpoint primitives once per
+interaction, reconstructs short moment sums for their live consumers, refreshes
+both output families and shares their failure status;
+there is no preliminary `launch()`. Loads must be supplied independently of the
+outputs being refreshed and may not overlap them. The standalone
+`transpose_device` remains available when loads are formed after a forward
+operation. Differential streams use the joint action internally. See
+[the measured comparison](fluxbridge-differential-transpose.md).
 
 ## Coordinate and packing changes
 
@@ -21,7 +109,7 @@ Affine material preparation now packs the nine live product fields directly into
 
 All resistance/velocity degree combinations P0–P3 are checked on axis-aligned, rotated and small shape-regular triangles, both windings, random interior points and P3 nodal points. References evaluate barycentric basis functions directly, without runtime coefficient transforms/products. Tests also cover changed controls and geometry, independent compiled snapshots, empties, stale/failure recovery, CUDA graph replay and allocation/readback/host-numerics blocks. Current selected regression: **812 CPU/CUDA tests pass**, plus **12 distinct P3 physical action/small-element tests** (824 in total across the two runs). Both emitted-code audits cover **204 modules with zero opposite-precision instructions**. Source audits inspect 65 constructor/update, 38 preparation/frame-consumer and 25 field/material definitions.
 
-A separately run frontend isolation test still fails because it forbids importing Core, while F2 intentionally reuses Core periodic primals. That test is outside those passing tests; it is not xfailed or counted as support. The historical Scene/provider test likewise remains incompatible with the intentionally removed bridge. Five F4 host wrappers remain unaccepted.
+A separately run frontend isolation test still fails because it forbids importing Core, while F2 intentionally reuses Core periodic primals. That test is outside those passing tests; it is not xfailed or counted as support. The historical Scene/provider test likewise remains incompatible with the intentionally removed bridge. The five F4 host wrappers are now rejected or typed; see [device consumers](fluxbridge-device-consumers.md).
 
 ## Preparation cost
 
@@ -62,7 +150,12 @@ All 84 final preparation/scaling cells pass their 1e-5 FP32 / 1e-10 FP64 budgets
 
 Each ordinary control update reports zero allocations, readbacks and synchronization calls. Point updates retain 55 launches; affine updates fall from 95 to 91. Raw records include first-object construction times, all stage samples, launch/copy counts and retained buffer spans. Construction times include allocation and cached-code setup; they are not cold-JIT measurements. Geometry-dependent basis kernels rerun only after geometry changes; control-only updates reuse that basis. CPU cost is recorded for later native multicore work as directed; it is not tuned here.
 
-## Retained storage remains an F5 issue
+## Historical expanded preparation storage
+
+The measurements below describe the former expanded default. Constructors now
+select control-only execution; only explicit `prepare_fields_device()` requests
+this full exported representation. Ordinary force/reaction/work and A/b exports do not need it.
+See the [current default/storage comparison](fluxbridge-direct-material.md).
 
 Unique reachable Warp-buffer spans, including the source model, preparation plans, geometry and caller inputs; aliases counted once. These are retained bytes, not allocator-reserved or peak-memory measurements. One model is counted here, without a compiled copy or interaction batch.
 
@@ -73,7 +166,7 @@ Unique reachable Warp-buffer spans, including the source model, preparation plan
 | cuda0 float32 | 16384 | 403.45 → 403.72 | 1222.89 → 992.85 |
 | cuda0 float64 | 16384 | 806.77 → 807.28 | 2445.64 → 1985.54 |
 
-Removing the duplicate affine point pack saves E × monomial_count × point_component_count × scalar_bytes, plus its status/generation. At CUDA E=16384/P3/FP64 this removes **460.625 MiB** before the small centred-basis metadata increase. Existing dense degree/channel padding and retained product plans are still too large; the remaining approximately 1.94 GiB P3 FP64 preparation is not accepted storage efficiency. At this case the final affine pack alone has 55 × 175 scalars/element, or 1203.125 MiB; the remaining 782.41 MiB includes retained product/basis/control plans, geometry and caller inputs. F5 must reduce dense padding and these lifetimes/layouts along with interaction workspace. No new per-interaction scratch or launch is introduced by centring; two extra scalars per element per prepared basis hold its affine constants.
+Removing the duplicate affine point pack saves E × monomial_count × point_component_count × scalar_bytes, plus its status/generation. At CUDA E=16384/P3/FP64 this removes **460.625 MiB** before the small centred-basis metadata increase. The explicit expanded representation retains dense degree/channel padding and product plans; its approximately 1.94 GiB P3 FP64 preparation is not the current default or accepted storage efficiency. At this case the final affine pack alone has 55 × 175 scalars/element, or 1203.125 MiB; the remaining 782.41 MiB includes retained product/basis/control plans, geometry and caller inputs. The adopted control-only path removes these products rather than optimizing their dense padding. No new per-interaction scratch or launch is introduced by centring; two extra scalars per element per prepared basis hold its affine constants.
 
 ## Complete physical action regression
 
@@ -109,4 +202,4 @@ Zero local traffic applies to these preparation kernels only. It does not qualif
 
 Before runtime SHA256: `1ba017fdbcf84a3c78aa76bbfeb2071f9b202f11a7b2cf916243d338afc1da2b`. Final runtime SHA256: `317349398a61549b3a5b39adf826ad29d9081ce6314ec98ea2c7df49c3dc59eb`. Exact file inventories, frozen source trees, commands, before/after samples, errors, counters and profiles: [F3 manifest](/tmp/fluxbridge-f3/manifest.json), [machine-readable tables](/tmp/fluxbridge-f3/summary.json). `centred-only/` retains the intermediate duplicate-pack measurements; the tables above use the final direct pack.
 
-Native and AD remain deferred. Three-dimensional field/material preparation and later geometry representations remain unsupported. F4 consumer/streaming/host-wrapper work, F5 storage/integration stability and F6 complete-path/peak-memory acceptance remain open. Historical thin/concentrated/long-lever diagnostics keep their source/workload qualifications; no extreme-case requirement or tolerance exception is introduced.
+Native and AD remain deferred. Three-dimensional field/material preparation and later geometry representations remain unsupported. F4 consumer/streaming/host-wrapper execution is now closed separately. F5 storage/integration stability is closed for the current consumer domain; [F6 complete-path/peak-memory acceptance](fluxbridge-execution.md) is now closed separately. Historical thin/concentrated/long-lever diagnostics keep their source/workload qualifications; no extreme-case requirement or tolerance exception is introduced.

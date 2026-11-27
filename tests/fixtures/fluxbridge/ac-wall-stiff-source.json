@@ -1,0 +1,28 @@
+{
+  "provenance": "Dam release nx=24, dt=0.0005, first failed explicit pressure-active solve at step21; particle72. See external pressure-active-coupling archive.",
+  "lo": [
+    -1.9583333730697632,
+    -0.9583333134651184
+  ],
+  "hi": [
+    1.9583333730697632,
+    0.9583333134651184
+  ],
+  "query": [
+    -1.9166288375854492,
+    -0.166988804936409
+  ],
+  "support": 0.3333333134651184,
+  "pressure": 1.0601097345352173,
+  "velocity": [
+    0.007201762869954109,
+    -0.06102766469120979
+  ],
+  "gradient": [
+    0.0,
+    -9.81
+  ],
+  "k1": 348957.73130903393,
+  "rho": 1.0,
+  "packing": 1.0
+}

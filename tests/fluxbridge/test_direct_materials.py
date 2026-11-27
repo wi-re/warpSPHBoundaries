@@ -215,7 +215,9 @@ def test_direct_partial_blocks_and_reused_tiles(device,precision,budget,affine,m
     # Bound the existing tile to exercise reuse without a huge particle fixture.
     # 131 is intentionally not divisible by the CUDA action block size.
     with monkeypatch.context() as patch:
-        patch.setattr(direct,'WORKSPACE_BYTES',131*(owner.evaluator.evaluator.width+len(owner.evaluator.alphas))*wp.types.type_size_in_bytes(real))
+        width=owner.evaluator.api.workspace_columns
+        if width is None:width=owner.evaluator.evaluator.width
+        patch.setattr(direct,'WORKSPACE_BYTES',131*(width+len(owner.evaluator.alphas)+1)*wp.types.type_size_in_bytes(real))
         b=owner.prepare_device(q,h,pair_capacity=300)
     assert b.batch.work.shape[0]==131
     host_u=np.array([[.3,-.2],[.1,.25],[-.2,.15]],dtype=precision)
