@@ -5,10 +5,8 @@ All recurrences are algebraic. No quadrature nodes enter a native plan.
 from fractions import Fraction as F
 from math import pi
 import numpy as np
-from ..edge.kernels import KERNELS as BLOCKS
-from ..curvbound.kernels import KERNELS as SHAPES
+from ..kernels import KERNELS as TABLE, blocks_from_pieces, pmul
 from .contract import Request, KERNELS
-from ..edge.kernels import pmul
 
 
 def lower(a, i):
@@ -36,14 +34,14 @@ class AnalyticPlan:
         self.volumes=[]; self.volume_ids={}
         self.outputs=[]
         self.normalizers=[]
-        ratio=F(1) if dimension==2 else SHAPES[kernel].c3_pi/SHAPES[kernel].c2_pi
-        self.profile=tuple((n,b.R,c*ratio) for b in BLOCKS[kernel].blocks for n,c in enumerate(b.coeffs) if c)
+        ratio=F(1) if dimension==2 else TABLE[kernel].c3_pi/TABLE[kernel].c2_pi
+        self.profile=tuple((n,b.R,c*ratio) for b in TABLE[kernel].blocks for n,c in enumerate(b.coeffs) if c)
         for req in self.requests:
             profile=self.profile
             norm=1
             extras=[]
             if req.profile=="cone":
-                profile=tuple((n,b.R,c) for b in BLOCKS["cone"].blocks for n,c in enumerate(b.coeffs) if c)
+                profile=tuple((n,b.R,c) for b in TABLE["cone"].blocks for n,c in enumerate(b.coeffs) if c)
             elif req.profile=="support":
                 if req.derivative:
                     raise ValueError("support indicator derivatives require distributional boundary terms")
@@ -52,7 +50,7 @@ class AnalyticPlan:
             elif req.profile=="viscosity_alpha":
                 # y^alpha W'(r)/r^3. The tensor itself requests alpha=(2,0),
                 # (1,1), (0,2); supplied wall-distance powers need degree <=4.
-                profile=tuple((n-4,b.R,n*c) for b in BLOCKS[kernel].blocks
+                profile=tuple((n-4,b.R,n*c) for b in TABLE[kernel].blocks
                               for n,c in enumerate(b.coeffs) if n and c)
             elif req.profile=="viscosity_morris":
                 from ._triangle_morris import decomposition
@@ -63,12 +61,11 @@ class AnalyticPlan:
                 # Exact polynomial powers on each piece, then exact truncation
                 # differences. pi^-4 is applied only at final scalar storage.
                 pieces=[]
-                for lo,hi,c in BLOCKS[kernel].pieces:
+                for lo,hi,c in TABLE[kernel].pieces:
                     powered=[F(1)]
                     for _ in range(5):powered=pmul(powered,c)
                     pieces.append((lo,hi,powered))
-                from ..edge.kernels import _blocks_from_pieces
-                profile=tuple((n,b.R,c*ratio**5) for b in _blocks_from_pieces(pieces) for n,c in enumerate(b.coeffs) if c)
+                profile=tuple((n,b.R,c*ratio**5) for b in blocks_from_pieces(pieces) for n,c in enumerate(b.coeffs) if c)
                 norm=pi**-4
             terms={}
             for n,R,c in profile:

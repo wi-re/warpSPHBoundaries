@@ -11,7 +11,7 @@ from math import comb,factorial
 from types import SimpleNamespace
 import warp as wp
 from .contract import monomials
-from ..edge.kernels import KERNELS
+from ..kernels import KERNELS
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
 

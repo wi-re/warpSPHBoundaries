@@ -10,7 +10,7 @@ from fractions import Fraction as F
 from math import comb, pi
 from functools import lru_cache
 from .plan import AnalyticPlan
-from ..edge.kernels import KERNELS as BLOCKS
+from ..kernels import KERNELS as TABLE
 
 
 @lru_cache(maxsize=32)
@@ -141,7 +141,7 @@ class TrianglePlan:
         self.interior_limit=0.
         if not boundary_edges and (all(not r.derivative and r.profile=='kernel' for r in self.requests)
                                    or any(r.profile=='viscosity_alpha' for r in self.requests)):
-            _,limit,coefficients=BLOCKS[kernel].pieces[0]
+            _,limit,coefficients=TABLE[kernel].pieces[0]
             self.interior_limit=float(limit)
             for col,request in enumerate(self.requests):
                 if request.profile not in ('kernel','viscosity_alpha'):

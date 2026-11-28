@@ -44,7 +44,7 @@ including faces outside support; its exterior flux is nonzero.
   Edge incidence and positive total signed volume are checked; geometric
   self intersections, intersections between components, and overlaps are not.
 - Kernels are the cubic spline and Wendland C2/C4/C6, with the **3D**
-  normalizations from `curvbound.kernels`. Profiles are sums of truncated
+  normalizations from `warpSPHBoundaries.kernels`. Profiles are sums of truncated
   monomials with exact rational coefficients before numerical evaluation.
 - `mpmath` precision is caller controlled. Construct and evaluate an element
   inside the same `mp.workdps` context. Recreate it when increasing precision;

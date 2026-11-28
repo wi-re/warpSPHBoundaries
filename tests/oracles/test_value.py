@@ -94,7 +94,7 @@ def test_unsplit_form_for_polygons_inside_the_innermost_piece(name):
     """Remedy for tiny elements (edge-value-identity.md s.6): if the whole polygon lies inside
     r <= R_1 (innermost kernel piece), value = sum_e z int M_in(r)/r^2 ds with M_in/r^2 a POLYNOMIAL:
     no indicator, no atan.  (Float64 cancellation of the split form is avoided; this checks the identity.)"""
-    from warpSPHBoundaries.edge.kernels import kernel as get_kernel
+    from warpSPHBoundaries.kernels import kernel as get_kernel
     from . import primitives as pr
     kern = get_kernel(name)
     lo, hi, c = kern.pieces[0]                       # innermost piece, (pi*W) coefficients, r in [0, hi]

@@ -515,7 +515,7 @@ def full_moment(request,kernel):
     Integration by parts applies only to the kernel; the request's polynomial
     remains fixed. No physical inputs or numerical profile preparation enter.
     """
-    from ..edge.kernels import KERNELS,pmul
+    from ..kernels import KERNELS,pmul
     powers=list(request.alpha);factor=F(1)
     for axis in request.derivative:
         factor*=powers[axis];powers[axis]-=1

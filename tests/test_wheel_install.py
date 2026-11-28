@@ -52,8 +52,7 @@ PROBE = CASE + textwrap.dedent('''
     import importlib.abc, json, sys
     class BlockLegacy(importlib.abc.MetaPathFinder):
         def find_spec(self, fullname, path=None, target=None):
-            forbidden=('scipy','warpSPHBoundaries.scene','warpSPHBoundaries.native',
-                       'warpSPHBoundaries.curvbound.oracle')
+            forbidden=('scipy','warpSPHBoundaries.scene','warpSPHBoundaries.native')
             if any(fullname==x or fullname.startswith(x+'.') for x in forbidden):
                 raise ImportError('removed dependency: '+fullname)
     sys.meta_path.insert(0,BlockLegacy())

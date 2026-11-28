@@ -9,7 +9,7 @@ from functools import lru_cache
 from math import comb,pi,sqrt
 from types import SimpleNamespace
 import warp as wp
-from ..curvbound.kernels import KERNELS
+from ..kernels import KERNELS
 from ._triangle_power5 import _seed_source
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})

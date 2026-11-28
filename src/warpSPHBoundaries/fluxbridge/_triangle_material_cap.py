@@ -10,7 +10,7 @@ from fractions import Fraction as F
 from functools import lru_cache
 from math import comb
 
-from ..edge.kernels import KERNELS
+from ..kernels import KERNELS
 from ._device_fields import lattice
 
 

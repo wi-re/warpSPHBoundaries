@@ -23,7 +23,7 @@ import mpmath as mp
 
 from . import geometry as G
 from . import primitives as pr
-from warpSPHBoundaries.edge.kernels import kernel as get_kernel
+from warpSPHBoundaries.kernels import kernel as get_kernel
 from .mpq import mpq
 
 GUARD = 20          # extra decimal digits carried internally (short chords, cancellation)

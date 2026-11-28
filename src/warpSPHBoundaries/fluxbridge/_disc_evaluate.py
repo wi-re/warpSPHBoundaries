@@ -488,7 +488,7 @@ def terms(precision, requested, kernel_name="w2", periodic=False, *, outside=Fal
             mass = mass_function(precision)
             tail = tail_function(precision)
         if outside:
-            from ..edge.kernels import KERNELS
+            from ..kernels import KERNELS
             from ._disc_wide_arc import wide_function
             missing_wide=wide_function(precision,kernel_name,occupancy=True,gradient=False,hessian=False)
             outer = KERNELS[kernel_name].pieces[-1][2]

@@ -1,10 +1,10 @@
 # Edge reduction of the gradient (2D)
 
-**Status:** [V] Maple (half-plane symbolic, per block and per kernel) + mpmath (polar quadrature, finite differences)
+**Status:** [V] Maple (half-plane symbolic, per block and per kernel) ; mpmath `h`-scaling; Warp frontend vs the mpmath edge reference
 **Tier(s):** 1, 2 · **Dimension:** 2D
 **Depends on:** `edge-value-identity.md`
-**Implemented in:** `src/warpSPHBoundaries/edge/core.py::gradient`, `::moment_gradient` (stage 1); `scripts/derivation_checks/edge_identity_check.py` [V, quadrature edges]
-**Verified by:** `maple/11_truncated_monomials.mpl`, `maple/13_halfplane.mpl`, `tests/edge/test_gradient.py`, `tests/edge/test_moments.py`
+**Implemented in:** `tests/oracles/core.py::gradient`, `::moment_gradient` (stage 1)
+**Verified by:** `maple/11_truncated_monomials.mpl`, `maple/13_halfplane.mpl`, `tests/oracles/test_moments.py`, `tests/test_fluxbridge_frontend.py`
 
 ## 1. Statement
 
@@ -39,13 +39,12 @@ Half-plane (solid `{y > d}`, `n = (0,−1)`): `∇λ = (0, ∫_{−L}^{L} W ds)`
 
 | check | how | tolerance | status |
 |---|---|---|---|
-| vs area quadrature (C4, 20 random triangles) | `scripts/derivation_checks/edge_identity_check.py` | 1e-12 | [V] |
-| vs independent polar quadrature of `∫ (−W'/r) y dA` (all 4 kernels, random) | `test_gradient.py` | 1e-30 asserted | [V] |
-| vs 4th-order finite differences of the value identity, 80 digits | `test_gradient.py` | 1e-25 | [V] |
 | per block, half-plane symbolic: `−dV/dd = 2 I_n(L)`, `n = 0…12` | Maple | exact | [V] |
 | per kernel, half-plane vs `−dλ_2/dd` (`diff` of the exported closed forms; w2/w4/w6, cubic A/B) | Maple symbolic (`simplify = 0`) + 50 digits | exact / 7e-46 | [V] |
-| same, mpmath (`d = 0.01 … 0.95`; tangential component 0) | `test_half_plane_gradient_is_minus_dlambda_dd` | 1e-30 | [V] |
-| edge tangent to the knot circle `R = ½` (cubic) / chord ~1e-13 | `test_gradient_across_knot_radius_cubic`, `test_degenerate.py` | 1e-30 | [V] |
+| `h`-scaling of moment gradients, `∂m_α ∝ h^{k−1}` | `test_moments.py::test_h_scaling_of_moments` | 1e-35 | [V] |
+| Warp occupancy gradient vs the mpmath edge reference on the same representable inputs, FP32/FP64 | `tests/test_fluxbridge_frontend.py` | per precision | [V] |
+
+Retired quadrature, polar-oracle and finite-difference comparisons are at tag `pre-cleanup-20261128`; they are not oracles.
 | `x` on an edge / at a vertex vs polar | `test_degenerate.py` | 1e-30 | [V] |
 | first moment (`k = 1`) | `maple/12`, `maple/13`, `test_moments.py` | see `moments-recursion.md` | [V] |
 

@@ -1,10 +1,10 @@
 # Truncated-monomial representation of kernels
 
-**Status:** [V] Maple (decomposition, normalisation, per-block value/gradient: `maple/11_truncated_monomials.mpl`) + mpmath vs polar oracle
+**Status:** [V] Maple (decomposition, normalisation, per-block value/gradient: `maple/11_truncated_monomials.mpl`) + exact rational and mpmath identities
 **Tier(s):** all · **Dimension:** 2D, 3D
 **Depends on:** `../notation.md`, `docs/derivation.md` §1 (kernel table), `edge-primitives.md`
-**Implemented in:** `src/warpSPHBoundaries/edge/kernels.py` (exact blocks, built from `curvbound.kernels`), `src/warpSPHBoundaries/edge/core.py::block_value/block_grad`
-**Verified by:** `maple/11_truncated_monomials.mpl`, `tests/edge/test_kernels.py`, `tests/edge/test_value.py`
+**Implemented in:** `src/warpSPHBoundaries/kernels.py` (exact blocks and pieces, derived from each kernel's shape), `tests/oracles/core.py::block_value/block_grad`
+**Verified by:** `maple/11_truncated_monomials.mpl`, `tests/oracles/test_kernels.py`, `tests/oracles/test_value.py`
 
 ## 1. Statement
 
@@ -59,13 +59,15 @@ sector `θ R^{n+2}/(n+2)` when the opposite edge lies outside `R`.
 | check | how | tolerance | status |
 |---|---|---|---|
 | decomposition reproduces `W(r)` pointwise (cubic, w2, w4, w6; also `½ − 3q² + 3q³`) | Maple `expand` | exact | [V] |
-| decomposition at rational `r` incl. the knot | `tests/edge/test_kernels.py` (exact `Fraction`) | exact | [V] |
+| decomposition at rational `r` incl. the knot, all table kernels; derived C₂, C₃ vs warpSPHCore | `tests/oracles/test_kernels.py` (exact `Fraction`) | exact | [V] |
 | normalisation `∫ W = 1` from blocks, all kernels | Maple + exact `Fraction` | exact | [V] |
 | `div(y M/r²) = r^n` inside, `div(y/r²) = 0` outside, `n = 0…12` | Maple symbolic | exact | [V] |
 | half-plane, `x` outside and inside, symbolic in `d, R` (derivative in `R` matches the polar integrand; `E(R=d)=0`), `n = 0…12` | Maple symbolic | exact | [V] |
 | per-block value vs polar reference, wedge with `x` at a vertex, all clip cases (648 configs, `n ≤ 11`, `R = 1, ½`) | Maple 40 digits | worst 3.4e-40 | [V] |
 | per-block gradient, half-plane: `−dV/dd = 2 I_n(L)`, `n = 0…12`, `R > d` symbolic | Maple symbolic | exact | [V] |
-| kernel value vs independent polar oracle, random triangles / points, all 4 kernels | `tests/edge/test_value.py` | 1e-30 asserted (≈1e-42 observed) | [V] |
+| tiled mesh, fan and subdivision sums of the value, all 4 kernels | `tests/oracles/test_value.py` | 1e-35 | [V] |
+
+Retired quadrature, polar-oracle and finite-difference comparisons are at tag `pre-cleanup-20261128`; they are not oracles.
 
 ## 6. Known failure modes
 
@@ -73,11 +75,11 @@ sector `θ R^{n+2}/(n+2)` when the opposite edge lies outside `R`.
   evaluating the polynomial parts in float64 costs ≈ 1e-14 absolute (measured, see
   `../backends-and-verification.md`). Use exact combined weights (indicator/atan coefficients are
   exact rationals) and, if needed, a Bernstein/`(1−q)`-form for the polynomial edge terms in float32.
-- **`scripts/derivation_checks/monomial_edge_forms.py` has a bug:** its cubic-spline term list uses `−4σ(½−q)³` for the
+- **The retired `scripts/derivation_checks/monomial_edge_forms.py` had a bug:** its cubic-spline term list used `−4σ(½−q)³` for the
   `R = ½` block, but `W = σ[2(1−q)³ − 8(½−q)³]`, so the coefficient must be `−8σ` (equivalently
   `−4 C2`). With `−4σ` the kernel at `q = 0` is `1.5σ` instead of `σ`. The script was never
   run to completion (its reference timed out), so this went unnoticed. The new
-  `src/warpSPHBoundaries/edge/kernels.py` builds the blocks programmatically from the exact pieces.
+  `src/warpSPHBoundaries/kernels.py` builds the blocks and pieces programmatically from the exact shape.
 
 ## 7. Open questions
 

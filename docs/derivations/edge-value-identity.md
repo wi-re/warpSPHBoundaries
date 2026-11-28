@@ -1,10 +1,10 @@
 # Edge reduction of the value integral (2D)
 
-**Status:** [V] Maple (divergence step, half-plane equality with `λ_2(d)` symbolic) + mpmath vs polar quadrature, tiling, subdivision, continuity
+**Status:** [V] Maple (divergence step, half-plane equality with `λ_2(d)` symbolic) + mpmath tiling, subdivision, continuity
 **Tier(s):** 1, 2 · **Dimension:** 2D (3D version: `tet-face-edge-chain.md`)
 **Depends on:** `../notation.md`, `edge-primitives.md`, `truncated-monomials.md`
-**Implemented in:** `src/warpSPHBoundaries/edge/core.py::value` (stage 1, mpmath); `scripts/derivation_checks/edge_identity_check.py` (original quadrature-edge check, [V])
-**Verified by:** `maple/11_truncated_monomials.mpl`, `maple/13_halfplane.mpl`, `tests/edge/test_value.py`, `tests/edge/test_degenerate.py`, `tests/edge/test_fixtures.py`
+**Implemented in:** `tests/oracles/core.py::value` (stage 1, mpmath)
+**Verified by:** `maple/11_truncated_monomials.mpl`, `maple/13_halfplane.mpl`, `tests/oracles/test_value.py`, `tests/oracles/test_degenerate.py`
 
 ## 1. Statement
 
@@ -18,7 +18,7 @@ $$\int_T W(|x-x'|)\,dA' \;=\; \mathbb 1[x\in T] \;+\; \sum_e z_e \int_{\text{cho
 - `W` radial, compactly supported on `r <= 1`, `M` continuous.
 - Polygon edges are straight; `T` simple (non-convex allowed: the indicator is then the exact
   winding/crossing test, `geometry.locate`; for convex polygons it equals the `z_e`-sign test —
-  checked in `tests/edge/test_value.py`).
+  checked in `tests/oracles/test_value.py`).
 - Degenerate placements are *defined*, not excluded (§4): `x` on an edge, at a vertex, on an edge line.
 
 ## 3. Derivation  (steps 1–3 re-derived and checked)
@@ -57,17 +57,16 @@ both signs of `z`; wedge at a vertex vs polar reference (all chord-clipping case
 
 | check | how | tolerance | status |
 |---|---|---|---|
-| random triangles vs area quadrature (C4) | `scripts/derivation_checks/edge_identity_check.py` | 1e-12 | [V] |
-| random triangles/points vs polar oracle, 4 kernels | `tests/edge/test_value.py` | 1e-30 asserted (≈1e-42) | [V] |
 | divergence step, symbolic | Maple (`maple/11`) | exact | [V] |
 | half-plane equals `λ_2(d)` (symbolic, 4 kernels, cubic branches A/B) | Maple `simplify = 0` + 50-digit spot values | exact / 5e-47 | [V] |
-| half-plane equals `λ_2(d)` incl. `d = 1e-12, 1−1e-12, 0, ≥1, <0` | mpmath, `test_half_plane_equals_planar2d` | 1e-35 | [V] |
+| half-plane, `x` on the edge, equals ½ | mpmath, `test_half_plane_x_on_edge_is_one_half` | 1e-38 | [V] |
 | tiled mesh covering support sums to 1 (x generic, on edge, at vertex, fan) | mpmath | 1e-35 | [V] |
-| `x` crossing an edge: total continuous (`eps = 1e-6…1e-30`) | `test_crossing_an_edge_total_is_continuous`, `test_degenerate.py` | `O(eps)` | [V] |
+| `x` crossing an edge: total continuous (`eps = 1e-6…1e-30`); on-edge value equals the limit from both sides, `z → 1e-40` | `test_crossing_an_edge_total_is_continuous`, `test_degenerate.py` | `O(eps)` | [V] |
 | sub-triangle splitting invariance (2 and 4 pieces) | mpmath | 1e-35 | [V] |
-| `x` on edge / at vertex / on edge line / `z → 1e-30` / tiny chords / `L_T/h = 1e-6` vs polar | `tests/edge/test_degenerate.py` | 1e-28…1e-30 | [V] |
 | non-convex L-shape = sum over triangulation; clockwise input | mpmath | 1e-33 | [V] |
 | sign-test indicator = exact winding indicator (random + degenerate) | mpmath | exact | [V] |
+
+Retired quadrature, polar-oracle and finite-difference comparisons are at tag `pre-cleanup-20261128`; they are not oracles.
 
 ## 6. Known failure modes
 

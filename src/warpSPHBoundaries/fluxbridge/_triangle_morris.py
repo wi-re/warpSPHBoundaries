@@ -16,7 +16,7 @@ ETA2=F(1,400)
 
 @lru_cache(None)
 def decomposition(kernel):
-    from ..edge.kernels import KERNELS
+    from ..kernels import KERNELS
     rows=[]
     for block in KERNELS[kernel].blocks:
         poly={};rem=[F(0),F(0)]

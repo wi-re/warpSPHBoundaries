@@ -11,7 +11,7 @@ from math import comb,factorial
 from types import SimpleNamespace
 import warp as wp
 from ._triangle_interval_collection import radial_source,_t_legendre,_literal,_specialize
-from ..edge.kernels import KERNELS
+from ..kernels import KERNELS
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
 

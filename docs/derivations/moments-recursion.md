@@ -1,10 +1,10 @@
 # Higher moments `m_α = ∫_T y^α f(r) dA`
 
-**Status:** (a) [V] for `k ≤ 4` (Maple symbolic half-plane + wedge, mpmath vs polar quadrature); (b) [V] but **only for `z ≠ 0`** on every edge with a non-empty chord
+**Status:** (a) [V] for `k ≤ 4` (Maple symbolic half-plane + wedge, exact rational full-support moments); (b) [V] but **only for `z ≠ 0`** on every edge with a non-empty chord
 **Tier(s):** 1, 2, 3, 4 · **Dimension:** any (2D written out)
 **Depends on:** `edge-value-identity.md`, `edge-primitives.md`, `truncated-monomials.md`
-**Implemented in:** (a) `src/warpSPHBoundaries/edge/core.py::block_moment`; (b) `core.py::block_moment_b` (cross-check only)
-**Verified by:** `maple/12_moments_recursion.mpl`, `maple/13_halfplane.mpl`, `tests/edge/test_moments.py`, `tests/edge/test_degenerate.py`, `tests/edge/test_fixtures.py`
+**Implemented in:** (a) `tests/oracles/core.py::block_moment`; (b) `core.py::block_moment_b` (cross-check only)
+**Verified by:** `maple/12_moments_recursion.mpl`, `maple/13_halfplane.mpl`, `tests/oracles/test_moments.py`, `tests/oracles/test_degenerate.py`
 
 ## 1. Statement
 
@@ -55,7 +55,7 @@ disk moment `disk_moment(kernel, α)` (the no-quadrature test; includes `x` at a
 integral `∫ ω^α dθ` over the half circle), so the averaged convention "indicator ½, edge contributes 0"
 used for `k = 0` is **wrong for (b) with `k ≥ 1`** (`∫_{half circle} sin θ ≠ ½ ∮ sin θ`). Form (a) has no such
 problem: only the base (value) term needs the indicator/atan convention, which is exact. `core.block_moment_b`
-raises at `z = 0`; `tests/edge/test_moments.py::test_b_is_undefined_on_an_edge_line` documents it.
+raises at `z = 0`.
 
 ## 5. Checks
 
@@ -66,13 +66,13 @@ raises at `z = 0`; `tests/edge/test_moments.py::test_b_is_undefined_on_an_edge_l
 | `∮ω^α` formula, `a, b ≤ 6` | Maple `int` | exact | [V] |
 | half-plane, `x` outside **and** inside, `n ∈ {0,1,2,4}`, all `k ≤ 4`: `d/dR` of (a) and of (b) equals the polar integrand `R^{n+k+1} A_{ab}(d/R)`; `V(R=d)` start value; (a) = (b) as functions of `R` (360 cases, symbolic in `d,R`) | Maple, 40 digits (floor 1e-40) | exact / 1e-40 | [V] |
 | wedge, `x` at a vertex (3 edges, two through `x` with `z = 0`, asymmetric chords), (a) vs polar, `k = 0…4`, `n ∈ {0,1,3}` | Maple 40 digits | worst 1.9e-37 | [V] |
-| (a) vs polar quadrature, random triangles, `k ≤ 4` (cubic, w6) | `tests/edge/test_moments.py` | 1e-30 asserted (≈1e-43 observed) | [V] |
-| (a) vs (b), `k = 2, 3` (and 1, 4), random triangles, all kernels | same | 1e-33 | [V] |
-| (a) at `x` on an edge line, `x` on an edge, at vertices vs polar | `tests/edge/test_degenerate.py` | 1e-30 | [V] |
+| (a) vs (b), `k = 2, 3` (and 1, 4), random triangles, all kernels | `tests/oracles/test_moments.py` | 1e-33 | [V] |
+| (a) on-edge limit, non-convex L-shape = sum over triangulation | `tests/oracles/test_degenerate.py` | 1e-33 | [V] |
 | full-support mesh vs exact disk moment, `|α| ≤ 4`, `x` generic / mesh vertex / on mesh edge | exact rational vs mpmath | 1e-33 | [V] |
-| half-plane `m_(0,1)` vs direct radial integral `2∫_d^1 W r √(r²−d²) dr` (**replaces** the planned "vs derivative of λ_2": that is not an identity, `−λ_2' = 2∫W r/√(r²−d²)`) | Maple symbolic (w2/w4/w6, cubic A/B) + mpmath | exact / 1e-28 | [V] |
-| gradient of moments vs 4th-order finite differences | mpmath 60 digits | 1e-25 | [V] |
+| half-plane `m_(0,1)` vs direct radial integral `2∫_d^1 W r √(r²−d²) dr` (**replaces** the planned "vs derivative of λ_2": that is not an identity, `−λ_2' = 2∫W r/√(r²−d²)`) | Maple symbolic (w2/w4/w6, cubic A/B) | exact | [V] |
 | `h`-scaling: `m_α ∝ h^k`, `∂m_α ∝ h^{k−1}` | mpmath | 1e-35 | [V] |
+
+Retired quadrature, polar-oracle and finite-difference comparisons are at tag `pre-cleanup-20261128`; they are not oracles.
 
 ## 6. Known failure modes
 

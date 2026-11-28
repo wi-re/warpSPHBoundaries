@@ -44,11 +44,15 @@ Current work covers Warp primals. Native and AD remain deferred.
   can move a particle beyond wall support while the next wall update returns
   its old occupancy with clear status. The shifting flag varies by case, and
   the direct CLI can replace an explicit precision.
-- Step 1 is ready for review. Retired runtime and validation code is at
+- Step 1 is done. Retired runtime and validation code is at
   `pre-cleanup-20261128` in both repositories. Exact edge references and
   physical wall checks run in the test suites. The registered-case smoke runner
   checks particle tensors and requested diagnostics. ACSPH stability failures
   are documented in the survey and deferred.
+- Step 2 merged the two boundary tables. The exact shapes, pieces and
+  normalizations passed review on matching checkouts. The installed warpSPH
+  extra still pins an older revision. Retire the private kernel implementations
+  with their owning paths. [Deletion inventory](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/local-kernel-deletions.md).
 
 ## Decisions
 
@@ -143,6 +147,11 @@ Each step ends with tests green and a review stop.
      with `RunResult.diverged == False`, the requested state precision, and
      finite physical state and requested outputs.
 2. **One kernel table.** Merge `edge.kernels` and `curvbound.kernels`.
+   Use warpSPHCore for point evaluations and the merged boundary table for
+   analytic integrals. Delete the local shapes, derivatives, normalizations
+   and hard-coded selections listed in the inventory during steps 3, 5 and 6.
+   Retire the stale Git pin with the public wall integration. The inventory
+   also flags fluid, native and diagnostic copies for their respective owners.
 3. **Layering.** The core evaluator must not import fields or materials.
    Move the analytic parts that warpSPH rebuilds from private modules
    (`_fluxbridge_triangle`, `_fluxbridge_morris`, `_fluxbridge_tensile`,

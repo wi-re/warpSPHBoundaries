@@ -6,7 +6,7 @@ import pytest
 
 from . import core as eb
 from . import fem
-from warpSPHBoundaries.edge.kernels import disk_moment, kernel as get_kernel
+from warpSPHBoundaries.kernels import disk_moment, kernel as get_kernel
 from .mpq import mpq
 
 from .conftest import KERNELS, rand_point, rand_triangle

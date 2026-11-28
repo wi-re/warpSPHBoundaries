@@ -2,7 +2,7 @@
 
 **Status:** [V] (the flat-wall absolute, distance floor, Galilean, Couette/Poiseuille, off-switch and five-step checks below; the gate / sloshing / stability numbers in `../deltasph-validation.md`, WORK-007 section)
 **Tier(s):** n/a (solver wall term, not an obstacle tier) · **Dimension:** 2D
-**Depends on:** the kernel table (`curvbound.kernels`), the scene operations of `src/warpSPHBoundaries/scene/scene.py` (`signed_distance`, `Body.velocityAt`, the wall gradient `G` of `_wall_data`); `laplacian-wall.md` §3.5 (ν_eff) and §8 (Chiron et al. 2019 Eq. 91–92)
+**Depends on:** the kernel table (`warpSPHBoundaries.kernels`), the scene operations of `src/warpSPHBoundaries/scene/scene.py` (`signed_distance`, `Body.velocityAt`, the wall gradient `G` of `_wall_data`); `laplacian-wall.md` §3.5 (ν_eff) and §8 (Chiron et al. 2019 Eq. 91–92)
 **Implemented in:** `DeltaSPH2D` (the `"noslip"` branch of the wall-viscosity block of `rhs`; retired 2026-10-11, git tag oracle-solvers-2026-10-11; the wall term now lives in warpSPH `modules/analyticBoundary/wallViscosity.py`)
 **Verified by:** `tests/sim/test_deltasph_noslip.py` (T7.1, retired with `sim/`; at the tag)
 

@@ -4,7 +4,7 @@ from fractions import Fraction as F
 from math import comb,pi
 import warp as wp
 from ._triangle_power5_terms import line_source,prepare_source,multiply_radius,polynomial,specialize
-from ..curvbound.kernels import KERNELS
+from ..kernels import KERNELS
 
 def polynomial_product(a,b):
     result=[F(0)]*(len(a)+len(b)-1)
