@@ -11,7 +11,8 @@ from ._disc_circle import circle_functions
 from ._disc_evaluate import terms
 from .contract import Request,monomials
 from .device_buffers import require_array
-from .evaluate import Batch,Evaluator
+from .evaluate import Batch
+from ._scratch import ScratchEvaluator
 from .material import MaterialBatch
 from .material_plan import AffineMaterialData
 from .wp_func import functions
@@ -379,7 +380,7 @@ class DiscMaterialEvaluator:
         self.affine=isinstance(material,AffineMaterialData)
         if search.periodic_images and (self.degree or self.affine):
             raise NotImplementedError('compact periodic disc materials require constant point controls')
-        self.evaluator=Evaluator(material.geometry,(Request((0,0)),),kernel=kernel,precision=precision,
+        self.evaluator=ScratchEvaluator(material.geometry,(Request((0,0)),),kernel=kernel,precision=precision,
                                  device=device,compact=compact,search=search)
         ev=self.evaluator
         ev.status_source=material.status

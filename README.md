@@ -21,7 +21,7 @@ pip install -e '.[test]'
 from types import SimpleNamespace
 import warp as wp
 from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
-from warpSPHBoundaries.fluxbridge import Geometry, DeviceSearch, Evaluator, baseline
+from warpSPHBoundaries.fluxbridge import Geometry, DeviceSearch, Evaluator, Request
 
 device, real = "cpu", wp.float32
 geometry = Geometry(wp.array([[[0., 0.], [2., 0.], [0., 2.]]],
@@ -36,7 +36,8 @@ slots = makeHashMapSlots(1, domain, supports, device=device)
 grid = slots.update_device(positions, supports)
 search = DeviceSearch(geometry, particle_grid=grid, cell_width=slots.hCell,
                       support_bound=slots.radius, cell_capacity=64, device=device)
-evaluator = Evaluator(geometry, baseline(2), precision="float32", device=device, search=search)
+requests = [Request((0, 0)), Request((0, 0), (0,)), Request((0, 0), (1,))]  # occupancy and its gradient
+evaluator = Evaluator(geometry, requests, precision="float32", device=device, search=search)
 queries = wp.array([[0.2, 0.2, 0.]], dtype=wp.vec3, device=device)
 batch = evaluator.prepare_device(queries, supports, pair_capacity=1)
 batch.launch()

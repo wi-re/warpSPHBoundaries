@@ -3,7 +3,7 @@ from functools import lru_cache
 from types import SimpleNamespace
 import warp as wp
 from .contract import Request,monomials
-from .evaluate import Evaluator
+from ._scratch import ScratchEvaluator
 from ._device_material_direct import basis_function,DirectIntegrationBatch,translate_moments
 from ._device_differential import compact_plan
 from ._device_results import DeviceResults
@@ -116,7 +116,7 @@ class MaterialIntegrals:
         rd=material.provenance['resistance_degree'];p=material.provenance['velocity_degree']
         self.material=material
         degree=rd+p;alphas=monomials(2,degree)
-        ev=Evaluator(material.geometry,[Request(a) for a in alphas],kernel=evaluator.host_plan.kernel,precision=evaluator.precision,
+        ev=ScratchEvaluator(material.geometry,[Request(a) for a in alphas],kernel=evaluator.host_plan.kernel,precision=evaluator.precision,
                      device=evaluator.device,compact=True,search=evaluator.device_search)
         ev._require_staged()
         compact_plan(ev);ev.scales.zero_()

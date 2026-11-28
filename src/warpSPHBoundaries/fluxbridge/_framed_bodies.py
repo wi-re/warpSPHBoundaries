@@ -152,7 +152,7 @@ class FramedBodyBatch:
                 adjacency.search = search
                 adjacency.scales = evaluator.scales
                 adjacency.status_source = evaluator.geometry_status
-            batch = Batch(evaluator,adjacency,workspace_count=0,retain_pairs=False,_shared_values=self._bulk)
+            batch = Batch(evaluator,adjacency,retain_pairs=False,_shared_values=self._bulk)
             if not (batch.direct or batch.local_powered_raw):
                 raise NotImplementedError('framed body requests must reduce without retaining pair values')
             self._batches.append(batch)
@@ -208,7 +208,7 @@ class FramedBodyBatch:
     @property
     def retained_pair_value_bytes(self):
         """Bytes in raw per-pair value storage across the body reducers."""
-        return sum(batch.pairs.capacity+batch.work_storage.capacity for batch in self._batches)
+        return sum(batch.pairs.capacity for batch in self._batches)
 
     def check(self):
         """Read the aggregate device status explicitly for diagnostics."""

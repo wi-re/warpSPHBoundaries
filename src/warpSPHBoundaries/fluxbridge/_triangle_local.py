@@ -7,7 +7,7 @@ from ._triangle_direct_jets import functions
 @lru_cache(None)
 def kernels(precision,power):
     if power == 3:
-        from ._triangle_cubic_material import functions as cubic_functions
+        from ._triangle_cubic import functions as cubic_functions
         api = cubic_functions(precision)
     else:
         api = functions(precision, power)

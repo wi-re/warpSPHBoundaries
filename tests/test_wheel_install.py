@@ -33,7 +33,8 @@ CASE = textwrap.dedent('''
         search = fb.DeviceSearch(geometry, particle_grid=grid, cell_width=slots.hCell,
                                  support_bound=slots.radius, cell_capacity=64)
         queries = wp.array([[0.2, 0.2, 0.]], dtype=wp.vec3d, device=device)
-        values = fb.Evaluator(geometry, fb.baseline(2), precision='float64', search=search
+        requests = [fb.Request((0, 0)), fb.Request((0, 0), (0,)), fb.Request((0, 0), (1,))]
+        values = fb.Evaluator(geometry, requests, precision='float64', search=search
                               ).prepare_device(queries, supports, pair_capacity=1).launch().numpy()
         field = fb.PolynomialField.constant(geometry, wp.ones(1, dtype=real, device=device))
         field_values = fb.FieldEvaluator(field, search=search).prepare_device(

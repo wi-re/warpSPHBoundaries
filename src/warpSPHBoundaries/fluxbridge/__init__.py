@@ -12,7 +12,6 @@ _EXPORTS = {
     "Geometry": ("geometry", "Geometry"),
     "PolynomialField": ("field_plan", "PolynomialField"),
     "pullback_gradient": ("material_plan", "pullback_gradient"),
-    "EvaluationChunk": ("streaming", "EvaluationChunk"),
     "Evaluator": ("evaluate", "Evaluator"), "FieldEvaluator": ("fields", "FieldEvaluator"),
     "differential": ("fields", "differential"),
     "ResistanceMaterial": ("material", "ResistanceMaterial"),

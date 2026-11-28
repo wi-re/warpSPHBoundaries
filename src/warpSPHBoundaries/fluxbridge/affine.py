@@ -3,6 +3,11 @@
 No velocity reconstruction or solver is installed here. The caller supplies L
 in u(s)=u_i+L_i(s-x_i), then pulls the returned gradient load back through the
 same reconstruction's transpose. P1–P3 skeleton tests reproduce position.
+
+Deprecated: the field/material chain keeps its math for a later port onto
+interaction-local terms. It stages results in the global scratch workspace of
+_scratch.py, which the core evaluator no longer has, and has never run in a
+simulation.
 """
 from functools import lru_cache
 import warp as wp

@@ -250,7 +250,7 @@ def launch(batch, distance, world_normal, feature, world_point, wall_velocity, l
             geometry = owner.geometry
             if not search.framed:
                 raise NotImplementedError('rigid contact requires a framed search or a live body_frame')
-            if source.query_count != n or source.neighbors.query_first != batch.neighbors.query_first:
+            if source.query_count != n:
                 raise ValueError('rigid contact bodies must share the query window')
             if search.periodic_images != common.periodic_images or search.particle_grid is not common.particle_grid:
                 raise ValueError('rigid contact batches must share the particle grid and periodic configuration')

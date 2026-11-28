@@ -31,6 +31,11 @@ def fixture(precision='float64', support=1.0, device='cpu', point=(.2, .2)):
     return g,search,q,h
 
 
+# Occupancy, its gradient and the first moments: served without a scratch workspace.
+DIRECT = (fb.Request((0, 0)), fb.Request((0, 0), (0,)), fb.Request((0, 0), (1,)),
+          fb.Request((1, 0)), fb.Request((0, 1)))
+
+
 def material(g,affine=False):
     real=g.elements.dtype
     return (fb.AffineResistanceMaterial if affine else fb.ResistanceMaterial)(
@@ -40,7 +45,7 @@ def material(g,affine=False):
 @pytest.mark.parametrize('precision',['float32','float64'])
 def test_analytic_moments_fields_and_transpose(precision):
     g,search,q,h=fixture(precision);real=getattr(wp,precision)
-    evaluator=fb.Evaluator(g,fb.baseline(2),precision=precision,search=search)
+    evaluator=fb.Evaluator(g,DIRECT,precision=precision,search=search)
     assert evaluator.method=='analytic'
     moments=evaluator.prepare_device(q,h,pair_capacity=2);values=moments.launch().numpy()
     assert values.dtype==np.dtype(precision)
@@ -55,9 +60,44 @@ def test_analytic_moments_fields_and_transpose(precision):
     result=batch.values;batch.launch();assert batch.values is result
 
 
+@pytest.mark.parametrize('kernel,requests', [('w2', fb.baseline(2)),
+                                             ('cubic', tuple(fb.Request((0, 0), a) for a in ((), (0,), (1,))))])
+def test_requests_needing_a_scratch_workspace_are_rejected(kernel, requests):
+    g,search,q,h=fixture()
+    with pytest.raises(NotImplementedError, match='scratch workspace'):
+        fb.Evaluator(g, requests, kernel=kernel, search=search)
+
+
+@pytest.mark.parametrize('precision',['float32','float64'])
+def test_retained_pair_values_are_written_before_their_reduction(precision):
+    """Polygon Morris pairs are integrated, not read from stale storage."""
+    from types import SimpleNamespace
+    from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
+    real=getattr(wp,precision);vec3=wp.vec3 if precision=='float32' else wp.vec3d
+    edges=wp.array([[[0.,0.],[1.,0.]],[[1.,0.],[1.,1.]],[[1.,1.],[0.,1.]],[[0.,1.],[0.,0.]]],dtype=real,device='cpu')
+    g=fb.Geometry.polygon(edges)
+    points=[(.05,.5),(.5,.03),(.97,.96),(.5,.5)]
+    h=wp.full(len(points),.1,dtype=real,device='cpu')
+    domain=SimpleNamespace(dim=2,min=wp.array([-1.,-1.],dtype=real,device='cpu'),max=wp.array([2.,2.],dtype=real,device='cpu'),
+                           periodic=wp.zeros(2,dtype=bool,device='cpu'))
+    slots=makeHashMapSlots(len(points),domain,wp.full(1,.1,dtype=real,device='cpu'),device='cpu')
+    grid=slots.update_device(wp.array(points,dtype=real,device='cpu'),h)
+    search=fb.DeviceSearch(g,particle_grid=grid,cell_width=slots.hCell,support_bound=slots.radius,cell_capacity=4096,device='cpu')
+    q=wp.array([(x,y,0.) for x,y in points],dtype=vec3,device='cpu')
+    evaluator=fb.Evaluator(g,[fb.Request((0,0)),fb.Request((0,0),profile='viscosity_morris')],precision=precision,search=search)
+    batch=evaluator.prepare_device(q,h,pair_capacity=32)
+    assert batch.pairs.size>0
+    results=[]
+    for marker in (123.,456.):
+        batch.pairs.fill_(marker)
+        results.append(batch.launch().numpy().copy());batch.check()
+    assert np.isfinite(results[0]).all()
+    np.testing.assert_array_equal(results[0],results[1])
+
+
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
     not wp.is_cuda_available(), reason="CUDA unavailable"))])
-@pytest.mark.parametrize("kernel", ["cubic", "w2", "w4", "w6"])
+@pytest.mark.parametrize("kernel", ["w2", "w4", "w6"])
 @pytest.mark.parametrize("precision,tolerance", [("float32", 1e-5), ("float64", 1e-10)])
 def test_triangle_occupancy_and_gradient_against_edge_integrals(device, kernel, precision, tolerance):
     """Occupancy and its two derivatives (1/m) for a triangle with 0.5 m support."""
@@ -128,7 +168,7 @@ g=fb.Geometry(wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=wp.float64,device='cpu'
 grid=SimpleNamespace(D=2,sortedPositions=wp.array([[.2,.2]],dtype=wp.float64,device='cpu'),sortedSupports=wp.ones(1,dtype=wp.float64,device='cpu'),sortIndex=wp.zeros(1,dtype=int,device='cpu'),hashTable=wp.array([[0,1],[-1,0]],dtype=int,device='cpu'),sortedCellTable=wp.array([[5,0,1]],dtype=wp.int64,device='cpu'),qMin=wp.array([-1.,-1.],dtype=wp.float64,device='cpu'),numCells=wp.array([4,4],dtype=int,device='cpu'))
 s=fb.DeviceSearch(g,particle_grid=grid,cell_width=wp.ones(1,dtype=wp.float64,device='cpu'),support_bound=wp.ones(1,dtype=wp.float64,device='cpu'),cell_capacity=16)
 q=wp.array([[.2,.2,0.]],dtype=wp.vec3d,device='cpu');h=wp.ones(1,dtype=wp.float64,device='cpu')
-e=fb.Evaluator(g,fb.baseline(2),search=s)
+e=fb.Evaluator(g,[fb.Request((0,0)),fb.Request((0,0),(0,)),fb.Request((1,0))],search=s)
 assert np.isfinite(e.prepare_device(q,h,pair_capacity=1).launch().numpy()).all()
 f=fb.PolynomialField.constant(g,wp.ones(1,dtype=wp.float64,device='cpu'))
 assert np.isfinite(fb.FieldEvaluator(f,search=s).prepare_device(q,h,pair_capacity=1).launch().numpy()).all()

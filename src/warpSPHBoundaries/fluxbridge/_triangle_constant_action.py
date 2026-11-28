@@ -2,14 +2,14 @@
 from functools import lru_cache
 from types import SimpleNamespace
 import warp as wp
-from .evaluate import Batch
+from ._scratch import ScratchBatch
 from .material import MaterialBatch
 from .device_buffers import require_array
 from ._device_actions import validate_aliases
 from ._triangle_constant_loads import schedule,schedules,kernels
 
 
-class ConstantIntegrationBatch(Batch):
+class ConstantIntegrationBatch(ScratchBatch):
     def __init__(self,owner,neighbors):
         super().__init__(owner.evaluator,neighbors,value_columns=0)
         self.owner=owner
@@ -89,8 +89,8 @@ class ConstantIntegrals:
         ev=controller.evaluator;self.material=material;self.owner=controller
         if neighbors is None:
             _,_,neighbors=ev._device_inputs(queries,supports,pair_capacity,build_reverse=False)
-            self.batch=Batch(ev,neighbors,value_columns=6).update_device(queries,supports)
-        else:self.batch=Batch(ev,neighbors,value_columns=6)
+            self.batch=ScratchBatch(ev,neighbors,value_columns=6).update_device(queries,supports)
+        else:self.batch=ScratchBatch(ev,neighbors,value_columns=6)
         self.batch.owner=controller
         self.values=self.batch.values;self.status=self.batch.status
         n=self.batch.query_count;item=wp.types.type_size_in_bytes(ev.api.real)

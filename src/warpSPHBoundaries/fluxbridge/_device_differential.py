@@ -6,15 +6,6 @@ from ._static_array import static_array
 from .triangle_func import functions as triangle_functions
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
-WORKSPACE_BYTES=8*1024*1024
-CUDA_WORKSPACE_BYTES=128*1024*1024
-
-
-def workspace_budget(device):
-    # Bounded CUDA allowance, budgeted from the live layout at construction.
-    # Low degrees stop at the worker cap; reduced rows improve high-degree
-    # concurrency without increasing this ceiling. CPU retains its smaller pool.
-    return CUDA_WORKSPACE_BYTES if device.is_cuda else WORKSPACE_BYTES
 
 
 def uses_channels(owner):

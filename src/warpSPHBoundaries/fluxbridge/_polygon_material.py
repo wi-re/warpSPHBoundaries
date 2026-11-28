@@ -11,11 +11,12 @@ from ._device_lifetime import advance, result_status, validate
 from ._device_body_loads import join_status
 from ._device_results import DeviceResults
 from .device_buffers import reject_output_overlap, require_array
-from .evaluate import Batch, Evaluator
+from .evaluate import Batch
+from ._scratch import ScratchEvaluator
 from .material import MaterialBatch
 
 
-class PolygonMaterialEvaluator(Evaluator):
+class PolygonMaterialEvaluator(ScratchEvaluator):
     def __init__(self, material, kernel, precision, device, compact, search):
         super().__init__(material.geometry,[Request((0,0))],kernel=kernel,precision=precision,
                          device=device,compact=compact,search=search,_polygon_field=True)
@@ -27,7 +28,7 @@ class PolygonMaterialEvaluator(Evaluator):
     def make_batch(self, local_queries=None, supports=None, pair_capacity=0, value_columns=0, *, neighbors=None):
         if neighbors is None:
             _, _, neighbors = self._device_inputs(local_queries,supports,pair_capacity,build_reverse=False)
-        batch = Batch(self,neighbors,retain_pairs=False,workspace_count=0,value_columns=value_columns)
+        batch = Batch(self,neighbors,retain_pairs=False,value_columns=value_columns)
         batch.owner = self
         if local_queries is not None:
             batch.update_device(local_queries,supports)
@@ -460,7 +461,6 @@ class PolygonBodyLoads:
             raise NotImplementedError('periodic polygon body torque requires an authored image lever-arm convention')
         require_array(element_body,(1,),wp.int32,ev.device,'domain body row')
         self.batch,self.evaluator = batch,ev
-        self.streamed = getattr(batch,'polygon_material',False)
         self.body_count,self.want_torque = int(body_count),torque
         self.element_body = wp.clone(element_body,requires_grad=False)
         self.force = wp.empty((self.body_count,2),dtype=ev.api.real,device=ev.device)
@@ -473,18 +473,12 @@ class PolygonBodyLoads:
         self.moment_evaluator = ev
         if torque:
             requests = [Request((0,0)),Request((1,0)),Request((0,1))]
-            self.moment_evaluator = Evaluator(ev.geometry,requests,kernel=ev.kernel,precision=ev.precision,
+            self.moment_evaluator = ScratchEvaluator(ev.geometry,requests,kernel=ev.kernel,precision=ev.precision,
                                               device=ev.device,search=ev.device_search,_polygon_field=True)
             width = 128 if ev.device.is_cuda else 1024
             self.lanes = width if ev.device.is_cuda else 1
             limit = 4*ev.device.sm_count if ev.device.is_cuda else 64
             count = batch.batch.query_count
-            if self.streamed:
-                from .streaming import kernels as sums
-                count = min(count,batch.query_capacity)
-                self.accumulate = sums(ev.precision,compensated=True)
-                self.total = wp.empty(1,dtype=ev.api.real,device=ev.device)
-                self.residual = wp.empty_like(self.total)
             blocks = min((count+width-1)//width,limit)
             self.partials = wp.empty(blocks,dtype=ev.api.real,device=ev.device)
             self.sum = DeviceSum(blocks,ev.precision,ev.device)
@@ -493,8 +487,7 @@ class PolygonBodyLoads:
     @property
     def workspace_bytes(self):
         if not self.want_torque:return 0
-        accumulation = self.total.capacity+self.residual.capacity if self.streamed else 0
-        return self.partials.capacity+self.sum.array_bytes+accumulation
+        return self.partials.capacity+self.sum.array_bytes
 
     @property
     def array_bytes(self):
@@ -533,9 +526,6 @@ class PolygonBodyLoads:
         window.finish_action()
         wp.launch(join_status,1,inputs=[window.action_status,self.status],device=ev.device)
         self.sum.run(self.partials,self.status)
-        if self.streamed:
-            wp.launch(self.accumulate.add,1,inputs=[self.sum.output,self.total,self.residual,self.status],
-                      device=ev.device)
         return self.sum.output
 
     def apply_device(self,centers=None,*,velocity=None,masses=None):
@@ -547,7 +537,6 @@ class PolygonBodyLoads:
                 raise ValueError('point body torque requires current velocity and masses')
             require_array(centers,(self.body_count,2),ev.api.real,ev.device,'body centers',contiguous=False)
             protected = [self.force,self.torque,self.status,self.partials,self.saved_action,*self.sum.levels]
-            if self.streamed:protected.extend((self.total,self.residual))
             require_array(velocity,batch.force.shape,ev.api.real,ev.device,'velocity')
             require_array(masses,(batch.batch.query_count,),ev.api.real,ev.device,'masses')
             validate_aliases(batch,(centers,velocity,masses))
@@ -555,15 +544,7 @@ class PolygonBodyLoads:
                 reject_output_overlap(out,(),(centers,velocity,masses))
             self.status.zero_()
             wp.launch(self.kernels.guard,1,inputs=[self.element_body,self.body_count,centers,self.status],device=ev.device)
-            if self.streamed:
-                self.total.zero_()
-                self.residual.zero_()
-                batch._apply_material_device(velocity,masses,point_loads=self,centers=centers)
-                wp.launch(join_status,1,inputs=[batch.status,self.status],device=ev.device)
-                wp.launch(self.accumulate.finish,1,inputs=[self.total,self.residual,self.status],device=ev.device)
-                moment = self.total
-            else:
-                moment = self._point_window(batch,centers,velocity,masses)
+            moment = self._point_window(batch,centers,velocity,masses)
         else:
             if centers is not None or velocity is not None or masses is not None:
                 raise ValueError('force-only body loads consume the last point action')

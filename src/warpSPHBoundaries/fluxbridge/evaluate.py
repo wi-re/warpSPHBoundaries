@@ -94,6 +94,10 @@ def _local_raw_ordinary_plan(requests, *, morris_scalar=False):
 
 
 class Evaluator:
+    # Request sets that need a global per-interaction workspace are rejected;
+    # only the deprecated field/material chain (_scratch.ScratchEvaluator) builds them.
+    _scratch=False
+
     def __init__(self,geometry,requests,*,kernel="w2",precision="float64",device="cpu",compact=False,search=None,_polygon_field=False):
         if not isinstance(requests,(list,tuple)):raise ValueError('requests must be a static Python list or tuple of Request objects')
         if type(compact) is not bool:raise ValueError('compact must be boolean metadata')
@@ -170,7 +174,6 @@ class Evaluator:
         viscosity_shift = (polygon and bool(powers)
                            and all(not any(r.alpha) and len(r.derivative)==1 for r in powers))
         polygon_powered=(polygon and scalar_power5
-                         and (kernel in ('cubic','w6') or weighted_polygon or periodic_polygon)
                          and (not weighted_polygon or polygon_weights_supported)
                          and all(
             (r.profile=='kernel' and (not any(r.alpha) or sum(r.alpha)==1 and len(r.derivative)<=1))
@@ -386,6 +389,11 @@ class Evaluator:
         self.width=0 if direct_local or planned_ordinary or local_ordinary or (requests and all(r.profile=="kernel_power5" for r in requests)) else 3*self.host_plan.width+1
         if api.output_cache:
             self.width+=getattr(api,"cache_columns",1)*len(self.host_plan.requests)
+        if self.width and not self._scratch:
+            shape='polygon' if self.boundary_edges else 'triangle'
+            listed=', '.join(f'{r.profile}{r.alpha}{"d"+str(r.derivative) if r.derivative else ""}' for r in requests)
+            raise NotImplementedError(f'{shape} {kernel} requests [{listed}] need the retired per-interaction scratch '
+                                      'workspace; they return with the generic term set (PLAN.md step 5)')
         self.static_bytes=sum(getattr(self.plan,name).capacity for name in arrays)+self.facets.capacity+self.starts.capacity+self.scales.capacity
         if self.triangles:
             self.static_bytes+=self.spans.capacity+self.minimum_span.capacity+self.geometry_status.capacity+self.guard_pivots.capacity
@@ -415,13 +423,10 @@ class Evaluator:
                 for r in self.requests)
             or getattr(self.api,'raw_local_plan',None) is not None
             and any(r.profile=='viscosity_morris' for r in self.requests))
-        return Batch(self,neighbors,cache_raw_pairs=cache_raw_pairs).update_device(local_queries,supports)
+        return self._batch(neighbors,cache_raw_pairs=cache_raw_pairs).update_device(local_queries,supports)
 
-    def prepare_streamed_device(self,queries,supports,*,query_capacity,pair_capacity,transpose=False):
-        """Prepare bounded reusable windows; all numerical work stays on device."""
-        if self.is_discs and transpose is True:raise NotImplementedError('disc coefficient transpose uses the field or bound action')
-        from .streaming import ResidentStream
-        return ResidentStream(self,queries,supports,query_capacity=query_capacity,pair_capacity=pair_capacity,transpose=transpose)
+    def _batch(self,neighbors,**options):
+        return Batch(self,neighbors,**options)
 
     def bind_device(self,neighbors):
         """Borrow current shared adjacency; all final outputs are caller-owned."""
@@ -442,10 +447,6 @@ class Evaluator:
         from ._framed_bodies import FramedBodyBatch
         return FramedBodyBatch(bodies,requests,**options)
 
-    def evaluate_streamed(self,queries,supports,**options):
-        from .streaming import evaluate_streamed
-        return evaluate_streamed(self,queries,supports,**options)
-
 
 class Batch:
     """Owns allocations. launch() reuses buffers and is graph-capture compatible.
@@ -454,8 +455,9 @@ class Batch:
     invalidate retained results, including during graph replay. Kernels have no
     per-query host dispatch and no float atomics.
     """
-    def __init__(self,evaluator,neighbors,columns=None,*,workspace_count=None,value_columns=None,
-                 transpose_workspace=False,retain_pairs=True,cache_raw_pairs=False,_shared_values=None):
+    _scratch=False
+    def __init__(self,evaluator,neighbors,columns=None,*,value_columns=None,
+                 retain_pairs=True,cache_raw_pairs=False,_shared_values=None):
         from ._resident_search import ResidentAdjacency
         if not isinstance(neighbors,ResidentAdjacency) or neighbors.search is not evaluator.device_search:
             raise ValueError('batch requires adjacency from its evaluator device search')
@@ -472,16 +474,13 @@ class Batch:
         self.offsets=neighbors.offsets;self.complete_candidates=False
         self.evaluation_queries=self.q
         polygon_powered=bool(getattr(evaluator,'polygon_powered_actions',()))
-        if self.direct or polygon_powered:workspace_count=0
-        if workspace_count is None:
-            from ._device_differential import workspace_budget
-            per_worker=max(1,evaluator.width*wp.types.type_size_in_bytes(api.work_dtype))
-            workspace_count=min(self.count,max(1,workspace_budget(evaluator.device)//per_worker))
-            workspace_count=min(workspace_count,evaluator.device.sm_count*512 if evaluator.device.is_cuda else 1024)
-            transpose_workspace=evaluator.device.is_cuda
-        work_shape=(workspace_count,evaluator.width)
-        self.work_storage=wp.empty(work_shape[::-1] if transpose_workspace else work_shape,dtype=api.work_dtype,device=evaluator.device)
-        self.work=self.work_storage.transpose() if transpose_workspace else self.work_storage
+        # Collected pair stages stride over pairs by the worker count, the first
+        # extent of this zero-width layout. Nothing is stored per interaction.
+        workers=0 if self.direct or polygon_powered else min(
+            self.count,evaluator.device.sm_count*512 if evaluator.device.is_cuda else 1024)
+        if evaluator.width and not self._scratch:
+            raise RuntimeError('a collected plan with per-interaction storage needs the deprecated ScratchBatch')
+        self.work=wp.empty((workers,0),dtype=api.work_dtype,device=evaluator.device)
         self.local_powered_raw = not self.is_field_batch and not cache_raw_pairs and (
             bool(getattr(api,'raw_stages',())) or polygon_powered
             or getattr(evaluator,'polygon_ordinary_action',None) is not None)
@@ -534,7 +533,7 @@ class Batch:
     def bytes(self):
         disc_bytes=(self._disc_action_status.capacity+self._disc_status_generation.capacity
                     if self.evaluator.is_discs else 0)
-        return self.neighbors.array_bytes+sum(a.capacity for a in (self.work_storage,self.pairs,self.values))+(self.status.capacity if self.status is not self.neighbors.status else 0)+disc_bytes
+        return self.neighbors.array_bytes+sum(a.capacity for a in (self.pairs,self.values))+(self.status.capacity if self.status is not self.neighbors.status else 0)+disc_bytes
 
     def integrate_into(self,out):
         ev=self.evaluator
@@ -611,9 +610,9 @@ class Batch:
             self._record_disc_value_status()
         return self.values
 
-    def update_device(self,local_queries,supports,*,query_first=0):
+    def update_device(self,local_queries,supports):
         """Snapshot same-type queries/supports and rebuild the retained adjacency."""
-        self.neighbors.update(local_queries,supports,query_first=query_first)
+        self.neighbors.update(local_queries,supports)
         if self.evaluator.is_discs:
             self.status.zero_()
             self._disc_has_auxiliary=False

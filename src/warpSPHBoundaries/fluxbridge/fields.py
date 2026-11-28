@@ -4,6 +4,11 @@ Straight simplices support exact rational P0–P3 basis construction. Products
 are algebraic through total degree nine. Coefficients are physical monomials
 in position - geometry.origins (the 2D triangle centroid); device consumers
 translate weights once relative to that origin for each query.
+
+Deprecated: the field/material chain keeps its math for a later port onto
+interaction-local terms. It stages results in the global scratch workspace of
+_scratch.py, which the core evaluator no longer has, and has never run in a
+simulation.
 """
 from functools import lru_cache
 from itertools import product
@@ -11,7 +16,7 @@ from math import comb, factorial, prod
 import warp as wp
 from ._static_array import static_array
 from .contract import Request,monomials
-from .evaluate import Evaluator,Batch
+from ._scratch import ScratchBatch,ScratchEvaluator,workspace_budget
 from .wp_func import functions
 from .field_plan import PolynomialField
 from .device_buffers import require_array,reject_output_overlap
@@ -166,6 +171,8 @@ def inplace_weights(precision,degree):
 
 class FieldEvaluator:
     def __init__(self,field,*,derivative=(),kernel="w2",precision="float64",device="cpu",compact=True,search=None,differential=False,hessian=False):
+        import warnings
+        warnings.warn('the field/material chain is deprecated pending its port onto interaction-local terms (PLAN.md)',DeprecationWarning,stacklevel=2)
         if not isinstance(derivative,(tuple,list)):raise ValueError('derivative axes must be static Python tuples or lists')
         if type(differential) is not bool or type(hessian) is not bool:raise ValueError('differential/hessian flags must be boolean metadata')
         if hessian and not differential:raise ValueError('hessian requires differential=True')
@@ -195,7 +202,7 @@ class FieldEvaluator:
         require_array(field.coefficients,(1 if self.polygon else field.geometry.element_count,len(self.alphas),prod(field.shape)),
                       (field.geometry.radii.dtype if self.disc_field else field.geometry.elements.dtype),field.geometry.device,'field snapshot coefficients')
         require_array(field.status,(1,),wp.int32,field.geometry.device,'field snapshot status')
-        self.evaluator=Evaluator(field.geometry,[Request(a,ds) for ds in self.derivatives for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search,_polygon_field=self.polygon)
+        self.evaluator=ScratchEvaluator(field.geometry,[Request(a,ds) for ds in self.derivatives for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search,_polygon_field=self.polygon)
         ev=self.evaluator
         self.local_constant = (ev.direct and field.degree == 0 and not self.reference
                                and not differential and not search.framed)
@@ -283,18 +290,8 @@ class FieldEvaluator:
         q,h,neighbors=self.evaluator._device_inputs(local_queries,supports,pair_capacity,build_reverse=not self.differential or transpose)
         return FieldBatch(self,neighbors,transpose=transpose).update_device(local_queries,supports)
 
-    def prepare_streamed_device(self,queries,supports,*,query_capacity,pair_capacity,transpose=False):
-        """Prepare bounded reusable windows; all numerical work stays on device."""
-        if type(transpose) is not bool:raise ValueError('transpose must be boolean metadata')
-        from .streaming import ResidentStream
-        return ResidentStream(self,queries,supports,query_capacity=query_capacity,pair_capacity=pair_capacity,transpose=transpose)
 
-    def evaluate_streamed(self,queries,supports,**options):
-        from .streaming import evaluate_streamed
-        return evaluate_streamed(self,queries,supports,**options)
-
-
-class FieldBatch(Batch):
+class FieldBatch(ScratchBatch):
     def __init__(self,owner,neighbors,*,transpose=False):
         if (not owner.differential or transpose) and not getattr(neighbors,'build_reverse',True):
             raise ValueError('transpose-capable field batches require reverse CSR')
@@ -305,7 +302,7 @@ class FieldBatch(Batch):
         if owner.local_constant:
             workspace_count = 0
         elif owner.differential or self.local_values:
-            from ._device_differential import workspace_budget,uses_channels
+            from ._device_differential import uses_channels
             ev=owner.evaluator
             channels=owner.differential and uses_channels(owner)
             if channels:moment_columns=2*len(owner.alphas)
@@ -341,7 +338,7 @@ class FieldBatch(Batch):
         self.field_relative=wp.empty(self.count if owner.reference else 0,dtype=self.evaluator.api.vec,device=self.evaluator.device)
         if owner.local_constant:
             from ._triangle_direct import groups, kernels
-            from ._triangle_bound import field_kernel
+            from ._triangle_constant_field import field_kernel
 
             ev = self.evaluator
             ((kind, entries),) = groups(ev.requests)

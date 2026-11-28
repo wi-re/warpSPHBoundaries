@@ -74,9 +74,10 @@ def source_center(precision, framed):
 @lru_cache(None)
 def point_torque_kernel(precision, power, lanes, framed, resistance_degree=0, discs=False,
                         disc_periodic=False, disc_exterior=False):
-    from ._triangle_constant_loads import helpers
-    h = helpers(precision, power, lanes)
-    k = h.k
+    from ._reductions import helpers
+    from ._triangle_local import kernels as consumer_kernels
+    h = helpers(precision, lanes)
+    k = consumer_kernels(precision, power)
     real, vec, vec3 = k.real, k.vec, k.vec3
     radial, norm = k.coefficients, k.normalization
     if discs:
@@ -356,12 +357,9 @@ class BodyLoads:
         self.discs = getattr(geo,'is_discs',False)
         disc_affine = self.discs and degree>0
         self.point_torque = torque and degree == 0
-        self.stream_torque = False
         if self.point_torque:
             from ._triangle_constant_action import ConstantMaterialBatch
-            from .streaming import ResidentStream
-            self.stream_torque = isinstance(batch, ResidentStream)
-            windows = batch.batches if self.stream_torque else (batch,)
+            windows = (batch,)
             from ._device_material_direct import DirectMaterialBatch
             if self.discs:
                 kernel=windows[0].batch.evaluator.kernel
@@ -482,24 +480,15 @@ class BodyLoads:
                 lo,hi=array_span(source)
                 if source.size and any(lo<array_span(a)[1] and array_span(a)[0]<hi for a in protected):
                     raise ValueError('material inputs must not overlap body outputs, status or workspace')
-            if self.stream_torque:
-                self.force.zero_()
-                wp.copy(self.status,self.ownership_status)
-                if self.body_count:
-                    wp.launch(self.first.centers,self.body_count,inputs=[centers,self.status],device=self.device)
-                self.batch._apply_material_device(velocity,masses,point_loads=self,centers=centers)
-            else:self.batch.apply_device(velocity,masses)
-        if self.stream_torque:
-            wp.launch(join_status,1,inputs=[self.batch.status,self.status],device=self.device)
-        else:
-            self.batch.refresh_action_status(self.status)
-            wp.launch(join_status,1,inputs=[self.ownership_status,self.status],device=self.device)
+            self.batch.apply_device(velocity,masses)
+        self.batch.refresh_action_status(self.status)
+        wp.launch(join_status,1,inputs=[self.ownership_status,self.status],device=self.device)
         if self.point_torque:
             self._point_lifetime(True)
         if self.framed:wp.copy(self.frame_generation,self.search.generation)
         if self.batch.reaction.size:
             wp.launch(self.first.reactions,self.batch.reaction.shape[:2],inputs=[self.batch.reaction,self.status],device=self.device)
-        if self.want_torque and self.body_count and not self.stream_torque:
+        if self.want_torque and self.body_count:
             wp.launch(self.first.centers,self.body_count,inputs=[centers,self.status],device=self.device)
         args=[self.sort.sorted_values,self.batch.reaction,None if self.discs else self.geo.elements,
               self.geo.centers if self.discs else None,centers,self.bary,self.frame_center,self.frame_rotation]
@@ -509,15 +498,13 @@ class BodyLoads:
             offsets=scan.output;values=out;api=self.partial
         if self.body_count:
             wp.launch(api.finish,(self.body_count,self.channels),inputs=[*args,values,offsets,self.force,self._moment,self.status],device=self.device)
-            if self.point_torque and not self.stream_torque:
+            if self.point_torque:
                 self._integrate_point(self.batch,centers,velocity,masses)
             wp.launch(self.gate,self.body_count,inputs=[self.force,self._moment,self.status],device=self.device)
         self.launched=True
         return self.force,self.torque
 
     def _integrate_point(self,window,centers,velocity,masses):
-        if self.stream_torque:
-            wp.launch(join_status,1,inputs=[window.action_status,self.status],device=self.device)
         if not self.body_count:return
         b=window.batch
         workers,partials=self.torque_schedules[window]
@@ -527,10 +514,10 @@ class BodyLoads:
             self.geo.centers if self.discs else None,self.geo.radii if self.discs else None,
             b.q,b.h,b.shifts,b.pq,b.neighbors.reverse,b.neighbors.reverse_offsets,
             window.material.resistance_controls,window.material.controls,velocity,masses,workers,
-            partials,self.force,self.stream_torque and workers==1,self.cap_series,self.status],device=self.device)
+            partials,self.force,False,self.cap_series,self.status],device=self.device)
         if workers>1:
             wp.launch(self.finish_torque,self.body_count*self.lanes,inputs=[
-                partials,workers,self.torque,self.force,self.stream_torque,self.status],device=self.device)
+                partials,workers,self.torque,self.force,False,self.status],device=self.device)
 
     def _point_lifetime(self,record):
         b=self.batch.batch

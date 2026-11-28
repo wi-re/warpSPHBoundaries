@@ -407,12 +407,12 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                q: wp.array(dtype=vec),h: wp.array(dtype=real),bound: wp.array(dtype=real),seen: wp.array(dtype=int),status: wp.array(dtype=int),
                qmin: wp.array(dtype=real),cells: wp.array(dtype=int),width: wp.array(dtype=real),
                hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
-               center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),qmax:wp.array(dtype=real),periodic:wp.array(dtype=bool),query_first:int):
+               center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),qmax:wp.array(dtype=real),periodic:wp.array(dtype=bool)):
         if status[0]!=0:return
         slot=wp.tid();global_i=wp.int64(order[slot])
         if global_i<wp.int64(0) or global_i>=wp.int64(order.shape[0]):
             wp.atomic_max(status,0,5);return
-        i=global_i-wp.int64(query_first)
+        i=global_i
         if i<wp.int64(0) or i>=wp.int64(q.shape[0]):return
         valid=True
         if valid:
@@ -481,7 +481,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
     def count_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec3i),live: wp.array(dtype=wp.int64),
                sorted_positions: wp.array2d(dtype=real),order: wp.array(dtype=index_type),hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
                cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),
-               q: wp.array(dtype=vec),h: wp.array(dtype=real),center: wp.array(dtype=real),rotation: wp.array2d(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,query_first:int,counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
+               q: wp.array(dtype=vec),h: wp.array(dtype=real),center: wp.array(dtype=real),rotation: wp.array2d(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
         task,lane=wp.tid()
         if status[0]==0 and wp.int64(task)<live[0]:
             e=work_elements[task];cell=work_cells[task];shift=vec(real(0.0))
@@ -499,7 +499,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                         else:
                             slot=first+wp.int64(lane)
                             while slot<end:
-                                qi=int(order[int(slot)])-query_first
+                                qi=int(order[int(slot)])
                                 if qi<0 or qi>=q.shape[0]:
                                     slot=slot+wp.int64(lanes);continue
                                 local_shift=shift
@@ -514,7 +514,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
     def fill_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec3i),live: wp.array(dtype=wp.int64),
                sorted_positions: wp.array2d(dtype=real),order: wp.array(dtype=index_type),hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
                cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),
-               q: wp.array(dtype=vec),h: wp.array(dtype=real),center: wp.array(dtype=real),rotation: wp.array2d(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,query_first:int,offsets: wp.array(dtype=int),cursors: wp.array(dtype=int),pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
+               q: wp.array(dtype=vec),h: wp.array(dtype=real),center: wp.array(dtype=real),rotation: wp.array2d(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,offsets: wp.array(dtype=int),cursors: wp.array(dtype=int),pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
         task,lane=wp.tid()
         if status[0]==0 and wp.int64(task)<live[0]:
             e=work_elements[task];cell=work_cells[task];shift=vec(real(0.0))
@@ -532,7 +532,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                         else:
                             slot=first+wp.int64(lane)
                             while slot<end:
-                                qi=int(order[int(slot)])-query_first
+                                qi=int(order[int(slot)])
                                 if qi<0 or qi>=q.shape[0]:
                                     slot=slot+wp.int64(lanes);continue
                                 local_shift=shift
@@ -860,23 +860,21 @@ class PreparedSearch:
         if code:raise ValueError('invalid device geometry or particle-grid parameters')
         return int(self.cell_live.numpy()[0])
 
-    def workspace(self,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True,query_window=False):
+    def workspace(self,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
         self.validate_bindings()
         query_count=_size(query_count,'query_count')
-        if not query_window and query_count!=self.particle_count:raise ValueError('query count must match the borrowed particle grid')
-        return ResidentAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision,scales=scales,status_source=status_source,build_reverse=build_reverse,query_window=query_window)
+        if query_count!=self.particle_count:raise ValueError('query count must match the borrowed particle grid')
+        return ResidentAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision,scales=scales,status_source=status_source,build_reverse=build_reverse)
 
 
 
 class ResidentAdjacency:
-    def __init__(self,search,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True,query_window=False):
+    def __init__(self,search,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
         if periods is not None:raise NotImplementedError('periodic arguments are unsupported; omit periods for fixed nonperiodic device search')
         if precision not in (None,search.precision):raise ValueError('adjacency precision must match device geometry')
         self.search=search;self.device=search.device;self.precision=search.precision;self.resident=True
         self.query_count=_size(query_count,'query_count');self.pair_capacity=_size(pair_capacity,'pair_capacity')
-        if type(query_window) is not bool:raise ValueError('query_window must be boolean metadata')
-        if self.query_count>search.particle_count or (not query_window and self.query_count!=search.particle_count):raise ValueError('query count must match the borrowed particle grid or a bounded explicit query window')
-        self.query_window=query_window;self.query_first=0
+        if self.query_count!=search.particle_count:raise ValueError('query count must match the borrowed particle grid')
         self.api=search.api;n=self.query_count;k=self.pair_capacity;kw=dict(device=self.device)
         if scales is not None:
             if not isinstance(scales,wp.array) or scales.ndim!=1:raise ValueError('scales must be a one-dimensional Warp int32 array')
@@ -905,10 +903,7 @@ class ResidentAdjacency:
         self.generation=wp.zeros(1,dtype=wp.int64,**kw)
         self.array_bytes=sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen','generation','search_generation','geometry_generation'))+self.scan.array_bytes+(self.sort.array_bytes if self.build_reverse else 0)
 
-    def update(self,positions,supports,*,query_first=0):
-        if type(query_first) is not int or query_first<0 or query_first+self.query_count>self.search.particle_count or (query_first and not self.query_window):
-            raise ValueError('query_first must select an in-range prepared query window')
-        self.query_first=query_first
+    def update(self,positions,supports):
         s=self.search;n=self.query_count;kw=dict(device=self.device)
         require_array(positions,(n,),self.api.vec,self.device,'positions')
         require_array(supports,(n,),self.api.real,self.device,'supports')
@@ -929,7 +924,7 @@ class ResidentAdjacency:
         if n:
             wp.launch(s.kernels.snapshot,n,inputs=[positions,supports,self.scales,self.positions,self.supports,s.qmin,s.qmax,s.periodic,self.status],**kw)
             wp.launch(s.kernels.verify,s.particle_count,inputs=[s.sorted_positions,s.sorted_supports,s.sort_index,self.positions,self.supports,
-                      s.support_bound,self.seen,self.status,s.qmin,s.cells,s.width,s.hash_table,s.cell_table,s.frame_center,s.frame_rotation,s.qmax,s.periodic,self.query_first],**kw)
+                      s.support_bound,self.seen,self.status,s.qmin,s.cells,s.width,s.hash_table,s.cell_table,s.frame_center,s.frame_rotation,s.qmax,s.periodic],**kw)
             wp.launch(s.kernels.verify_seen,n,inputs=[self.seen,self.status],**kw)
         wp.launch(s.kernels.verify_parameters,1,inputs=[s.source_min,s.source_cells,s.source_width,s.source_bound,
                   s.qmax if s.source_max is None else s.source_max,s.periodic if s.source_periodic is None else s.source_periodic,
@@ -956,7 +951,7 @@ class ResidentAdjacency:
         first=g.centers if s.discs else g.lower
         extent=g.radii if s.discs else g.spans
         return [s.work_elements,s.work_cells,s.cell_live,s.sorted_positions,s.sort_index,s.hash_table,s.cell_table,
-                s.cells,first,g.upper,extent,s.image_elements,s.image_shifts,self.positions,self.supports,s.frame_center,s.frame_rotation,s.qmin,s.qmax,s.periodic,s.lanes,self.query_first]
+                s.cells,first,g.upper,extent,s.image_elements,s.image_shifts,self.positions,self.supports,s.frame_center,s.frame_rotation,s.qmin,s.qmax,s.periodic,s.lanes]
 
     def check(self):
         if not self._built:raise RuntimeError('adjacency has not been updated')

@@ -39,7 +39,7 @@ def functions(precision, resistance_degree=0, velocity_degree=0, support_power=8
     polynomial = wp.types.vector(length=4, dtype=real)
     result = vec
     if support_power == 3:
-        from ._triangle_cubic_material import functions as cubic_functions
+        from ._triangle_cubic import functions as cubic_functions
         kernel_integral = cubic_functions(precision).integral
     else:
         kernel_integral = integral_functions(precision, support_power).integral

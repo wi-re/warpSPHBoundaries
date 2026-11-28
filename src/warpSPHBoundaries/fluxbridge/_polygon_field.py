@@ -10,7 +10,8 @@ from ._device_differential import initialize_results, transpose_inputs, transpos
 from ._device_lifetime import result_status
 from ._device_polygon import full_moment, kernels
 from .device_buffers import reject_output_overlap, require_array
-from .evaluate import Batch, Evaluator, _join_status
+from .evaluate import Batch, _join_status
+from ._scratch import ScratchEvaluator
 
 
 def reduction(owner, transpose=False, transpose_api=None, load_slots=None, accumulate=False):
@@ -502,7 +503,7 @@ def split_field_reductions(owner, transpose, transpose_api, slot_groups=((0, 1, 
         local_owner = copy(owner)
         local_owner.derivatives = tuple(owner.derivatives[j] for j in slots)
         local_owner.hessian = len(local_owner.derivatives[0]) == 2
-        local_owner.evaluator = Evaluator(
+        local_owner.evaluator = ScratchEvaluator(
             ev.geometry, tuple(Request(a, ds) for ds in local_owner.derivatives for a in owner.alphas),
             kernel=ev.kernel, precision=ev.precision, device=ev.device, compact=ev.compact,
             search=ev.device_search, _polygon_field=True)
@@ -532,7 +533,7 @@ def save_result(query: wp.array(dtype=wp.int64), coefficients: wp.array(dtype=wp
 class PolygonFieldBatch(Batch):
     def __init__(self, owner, neighbors, *, transpose=False):
         super().__init__(owner.evaluator, neighbors, value_columns=owner.components,
-                         retain_pairs=False, workspace_count=0)
+                         retain_pairs=False)
         self.contracted = False
         self.owner = owner
         ev = self.evaluator

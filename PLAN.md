@@ -53,6 +53,21 @@ Current work covers Warp primals. Native and AD remain deferred.
   normalizations passed review on matching checkouts. The installed warpSPH
   extra still pins an older revision. Retire the private kernel implementations
   with their owning paths. [Deletion inventory](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/local-kernel-deletions.md).
+- Step 3 is ready for review. The core evaluator imports no field or material
+  module and allocates no per-interaction scratch workspace; request sets that
+  needed it (second moments, `baseline(2)`, cubic triangle occupancy and
+  gradient) are rejected until step 5. Streaming is deleted. The field/material
+  chain is deprecated: it keeps its math and its own workspace
+  (`fluxbridge/_scratch.py`) for a later port and has never run in a
+  simulation. Collected pair stages keep a zero-width worker layout. Polygon
+  W⁵ bundles use the local polygon actions for every kernel, which matches the
+  former collected plan to roundoff, so C2/C4 polygon walls still run.
+  `warpSPHBoundaries.terms` is the public term set; warpSPH's triangle, Morris
+  and load adapters use it and no longer carry kernel coefficients. At Core's
+  precision the wall's lattice mass, shifting reference, projection setup and
+  solver Morris pairs evaluate Core's kernel; in another precision they and the
+  standalone triangle actions use `terms.point` from the same table. The unused
+  tensile shift is deleted.
 
 ## Decisions
 
@@ -148,14 +163,19 @@ Each step ends with tests green and a review stop.
      finite physical state and requested outputs.
 2. **One kernel table.** Merge `edge.kernels` and `curvbound.kernels`.
    Use warpSPHCore for point evaluations and the merged boundary table for
-   analytic integrals. Delete the local shapes, derivatives, normalizations
-   and hard-coded selections listed in the inventory during steps 3, 5 and 6.
+   analytic integrals. Core compiles one process-wide precision, so wall code
+   running in another precision (an FP64 wall in an FP32 process, and the
+   standalone triangle actions) takes point values from `terms.point`, built
+   from the same table. Delete
+   the local shapes, derivatives, normalizations and hard-coded selections listed in the inventory during steps 3, 5 and 6.
    Retire the stale Git pin with the public wall integration. The inventory
    also flags fluid, native and diagnostic copies for their respective owners.
 3. **Layering.** The core evaluator must not import fields or materials.
    Move the analytic parts that warpSPH rebuilds from private modules
    (`_fluxbridge_triangle`, `_fluxbridge_morris`, `_fluxbridge_tensile`,
-   `_fluxbridge_loads`) into the library's public term set.
+   `_fluxbridge_loads`) into the library's public term set. Delete the
+   per-interaction scratch workspace and streaming from the core; deprecate the
+   field/material chain, which keeps its math for a later port.
 4. **BodySet as the only entry point.** Generalise the framed-body group to
    fixed bodies and periodic domains; derive capacities internally; remove the
    rectangle-tuple, periodic-wall and compact-periodic paths. Prepare only
@@ -166,7 +186,9 @@ Each step ends with tests green and a review stop.
    never turns into silent NaN. The consumer updates on an explicit call, not
    on tensor identity or Torch `_version`.
    Physical controls are ordinary launch arguments; the static uploader takes
-   only symbolic tables.
+   only symbolic tables. Drop the rigid wall's 4096-query moment tiles
+   (`query_first` windows); without scratch there is no reason to chunk.
+   `fluxbridgeDevice` still imports `_positive_affine` and `_static_array`.
 5. **Generic integrals.** Replace per-regime modules and C++ strings with one
    generated `wp.func` per geometry kind. Before deleting each old module,
    measure FP32/FP64 accuracy against the oracles and the cost on CPU/CUDA.
@@ -182,6 +204,9 @@ Each step ends with tests green and a review stop.
    The half-period support limit stays: it is an intentional search rule
    that keeps a particle from interacting with its own periodic images. The
    one-plate-per-support limit belongs to the contact law, not the integrals.
+   Bring back the requests rejected in step 3 (second and higher moments,
+   cubic triangle occupancy and gradient) as interaction-local terms, then port
+   the deprecated field/material chain onto them and delete `_scratch.py`.
 6. **One wall module in warpSPH.** Remove case whitelists and capacity
    formulas; add one Body→Geometry builder; move bounce-back, ACSPH remap and
    characteristic, and the no-penetration shift onto the shared contact

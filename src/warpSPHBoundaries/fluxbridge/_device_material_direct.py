@@ -14,7 +14,7 @@ from .contract import Request,monomials
 from .device_buffers import require_array
 from ._device_fields import lattice,basis_schedule,kernels as field_kernels
 from ._device_lifetime import advance
-from .evaluate import Evaluator,Batch
+from ._scratch import ScratchBatch,ScratchEvaluator
 from .material import MaterialBatch
 
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
@@ -447,14 +447,14 @@ class DirectEvaluator:
         self.local_constant=(self.rd==0 and self.p==0 and not self.affine
                              and kernel in ('cubic','w2','w4','w6'))
         if self.local_constant:
-            self.evaluator=Evaluator(material.geometry,(),kernel=kernel,precision=precision,device=device,compact=compact,search=search)
+            self.evaluator=ScratchEvaluator(material.geometry,(),kernel=kernel,precision=precision,device=device,compact=compact,search=search)
             self.evaluator.support_power={'cubic':3,'w2':4,'w4':6,'w6':8}[kernel]
             self.evaluator.status_source=material.status
             self.coefficient_generation=material.generation
             self.coefficient_geometry_generation=material.geometry.generation
             self.static_bytes=self.evaluator.static_bytes+material.resistance_controls.capacity+material.controls.capacity
             return
-        self.evaluator=Evaluator(material.geometry,[Request(a) for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search)
+        self.evaluator=ScratchEvaluator(material.geometry,[Request(a) for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search)
         self.evaluator._require_staged()
         ev=self.evaluator;compact_plan(ev)
         # Dimensionless moments: physical units are applied at the consumers.
@@ -481,7 +481,7 @@ class DirectEvaluator:
         return DirectIntegrationBatch(self,neighbors).update_device(queries,supports)
 
 
-class DirectIntegrationBatch(Batch):
+class DirectIntegrationBatch(ScratchBatch):
     def __init__(self,owner,neighbors):
         ev=owner.evaluator
         # The complete finite/reference producer uses only a compensated

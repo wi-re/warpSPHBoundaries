@@ -170,6 +170,17 @@ KERNELS = {k.name: k for k in (
 )}
 
 
+# pi to 40 digits: Fraction division by it rounds C_d to the nearest double.
+_PI = F("3.141592653589793238462643383279502884197")
+
+
+def normalization(kern: Kernel, dimension: int = 2) -> float:
+    """C_d = c_d_pi / pi, correctly rounded to a double."""
+    if dimension not in (2, 3):
+        raise ValueError("dimension must be 2 or 3")
+    return float((kern.c2_pi if dimension == 2 else kern.c3_pi) / _PI)
+
+
 def kernel(name: str) -> Kernel:
     try:
         return KERNELS[name]

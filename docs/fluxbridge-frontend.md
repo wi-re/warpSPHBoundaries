@@ -30,6 +30,22 @@ with independent numerical checks and explicit units; do not duplicate its
 integration formula in the solver. Scheme-specific assembly belongs in warpSPH
 even when it consumes several such terms together. Generic field/material
 actions remain library operations; they do not choose a fluid solver's policy.
+A consumer that fuses wall terms into its own kernels uses the public term set
+`warpSPHBoundaries.terms`. It holds Warp functions of one (query, element)
+pair whose kernel coefficients come from `warpSPHBoundaries.kernels`; the
+caller passes geometry, the shifted query and the support only:
+
+- `terms.triangle(precision, kernel)`: occupancy, gradient, Laplacian,
+  covariance, hydrostatic actions, cone gradient, sector area, directional
+  extent and Morris contractions for one triangle (w2, w4, w6);
+- `terms.point(precision, kernel)`: the kernel shape, its slope and C₂ for
+  every table kernel, in either precision. Solvers use warpSPHCore's kernel
+  for point values; this serves wall actions that run in a precision Core was
+  not compiled for;
+- `terms.sums(precision, lanes, device=...)`: compensated adjacency reductions
+  for element and body loads. Groups of 4, 8 or 32 lanes reduce across a CUDA
+  warp and require a CUDA device; CPU launches use one lane.
+
 For compact moving bodies, `Evaluator.prepare_framed_bodies_device` binds
 mixed triangle, polygon and disc frames to one particle producer and exposes
 the shared contact, integration and physical projection actions. See the
@@ -71,8 +87,8 @@ triangle term or automatically register new solver closures.
 **The F1–F6 results cover the domains published at that checkpoint.** See [whole-path execution and allocator peaks](fluxbridge-execution.md). F1
 construction/ownership is accepted under the [typed ownership contract](fluxbridge-ownership.md).
 The five former host-processing consumer wrappers now reject or require typed
-resident inputs. Differential physical transposes and bounded device streaming
-use the same canonical evaluators. See [device consumers](fluxbridge-device-consumers.md)
+resident inputs. Differential physical transposes use the deprecated field
+chain (see below). See [device consumers](fluxbridge-device-consumers.md)
 for the exact contract, checks, performance and limits. The source audit permits the compiler-table uploader to copy from host to
 device. The downstream rigid wall passes particle spacing, viscosity and packing
 through that helper. This construction path violates the resident-input contract.
@@ -506,13 +522,10 @@ reduction hierarchy needs 4113 scalars at 1,048,576 queries (16,452 bytes FP32,
 32,904 bytes FP64, including the scalar result). Existing return tuples are
 unchanged. Material actions recompute this scalar on every call, including
 empty/invalid actions; warmed actions and graph replay allocate nothing.
-Resident streaming uses `prepare_streamed_device(queries, supports,
-query_capacity=..., pair_capacity=...)` on the existing evaluators. It retains
-bounded query-window batches and assembles reactions/dissipation on the device;
-full query outputs remain device arrays. It recomputes the current borrowed
-queries/supports on each action. The old host `apply`, `transpose` and chunk
-iterator reject before numerical work. See [device consumers](fluxbridge-device-consumers.md)
-for capacity, lifetime and cost details.
+Bounded query-window streaming is removed. The core evaluator allocates no
+per-interaction scratch workspace, so there is nothing to chunk; requests that
+needed one are rejected at construction (PLAN.md step 3). Fields and materials
+are deprecated and keep their own workspace until they are ported.
 
 For a typed affine material batch, finish the physical velocity-reconstruction
 loads with the existing `pullback_gradient` frontend:

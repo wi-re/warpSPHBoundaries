@@ -3,6 +3,11 @@
 D has units 1/time; K has units length² and is deliberately a separate input
 model. Polynomial K is not inverted coefficientwise. No pressure or porosity
 solver is defined here.
+
+Deprecated: the field/material chain keeps its math for a later port onto
+interaction-local terms. It stages results in the global scratch workspace of
+_scratch.py, which the core evaluator no longer has, and has never run in a
+simulation.
 """
 from functools import lru_cache
 from dataclasses import dataclass
@@ -37,6 +42,8 @@ class ResistanceMaterial(MaterialData):
 class MaterialEvaluator:
     """Explicit compiled material snapshot, independent of any fluid solver."""
     def __init__(self,material,batch_type,*,kernel='w2',precision='float64',device='cpu',compact=True,search=None):
+        import warnings
+        warnings.warn('the field/material chain is deprecated pending its port onto interaction-local terms (PLAN.md)',DeprecationWarning,stacklevel=3)
         from .evaluate import validate_construction
         from .contract import KERNELS
         if not isinstance(kernel,str) or kernel not in KERNELS:raise ValueError('unsupported kernel')
@@ -88,15 +95,6 @@ class MaterialEvaluator:
             return PolygonIntegrals(self.evaluator,queries,supports,pair_capacity)
         from ._device_material_integrals import MaterialIntegrals
         return MaterialIntegrals(self.material,self.evaluator,queries,supports,pair_capacity)
-
-    def prepare_streamed_device(self,queries,supports,*,query_capacity,pair_capacity,transpose=False):
-        """Prepare bounded reusable windows; all numerical work stays on device."""
-        from .streaming import ResidentStream
-        return ResidentStream(self,queries,supports,query_capacity=query_capacity,pair_capacity=pair_capacity,transpose=transpose)
-
-    def apply_streamed(self,queries,supports,fluid_velocity,masses,velocity_gradient=None,**options):
-        from .streaming import apply_material_streamed
-        return apply_material_streamed(self,queries,supports,fluid_velocity,masses,velocity_gradient,**options)
 
 
 @lru_cache(None)
@@ -250,7 +248,6 @@ class MaterialBatch:
                     if message:raise ValueError(message)
                 raise ValueError('invalid physical material inputs: finite velocity/gradient and nonnegative finite masses required')
         return self
-
 
 
 @lru_cache(None)
