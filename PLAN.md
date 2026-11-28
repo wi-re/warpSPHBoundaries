@@ -1,8 +1,8 @@
 # Plan — slim FluxBridge and run the warpSPH boundary cases
 
 This is the only active plan. Everything under [parked/](parked/) is historical:
-read it for derivations and context, never as instructions. Survey evidence,
-the case × solver smoke matrix and its runner live in the external archive:
+read it for derivations and context, never as instructions. Survey evidence
+and historical case × solver results live in the external archive
 [repo-survey-20261128](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md).
 
 ## Goal
@@ -44,17 +44,11 @@ Current work covers Warp primals. Native and AD remain deferred.
   can move a particle beyond wall support while the next wall update returns
   its old occupancy with clear status. The shifting flag varies by case, and
   the direct CLI can replace an explicit precision.
-- Step 1 cleanup (28 Nov): `.tmp`, both `legacy/` trees, `validation/`,
-  `visualizer/`, `reference/`, `mesh3d/`, `data/`, `scripts/`, the NumPy/Torch
-  integral copies and mpmath/quadrature references, the backend factory and the
-  removed host-API stubs are deleted (tag `pre-cleanup-20261128` in both
-  repositories; `.tmp` work archived externally). The package is `fluxbridge/`,
-  `scene/` and the two kernel tables. The library has no accuracy tests left:
-  every previous reference was quadrature, a self-generated fixture or the
-  compliance harness. Accuracy tests return with Maple-derived references in
-  step 5. The remaining 31 library tests (consistency, option rejection, scene,
-  installed wheel) pass. warpSPH tests no longer use the harness or quadrature;
-  grids come from Core's search. Maple exports live in `maple/exports/`.
+- Step 1 is ready for review. Retired runtime and validation code is at
+  `pre-cleanup-20261128` in both repositories. Exact edge references and
+  physical wall checks run in the test suites. The registered-case smoke runner
+  checks particle tensors and requested diagnostics. ACSPH stability failures
+  are documented in the survey and deferred.
 
 ## Decisions
 
@@ -109,8 +103,8 @@ objects only.
 ## Verification tools
 
 - Run `bash maple/run_edge.sh` with Maple 2026.1 (default
-  `~/maple2026/bin/maple`, override with `MAPLE`). It runs scripts 10–14.
-  Inspect the individual check lines for failures. `bash maple/run_all.sh`
+  `~/maple2026/bin/maple`, override with `MAPLE`). It runs scripts 10–14 and 24 and exits nonzero
+  on a failed check or Maple error. `bash maple/run_all.sh`
   regenerates the planar and sphere exports using scripts 00, 01 and 03.
 - Derive and check every new closed form in Maple before implementing it,
   including the elliptic-integral disc arcs of step 5. Put the script in

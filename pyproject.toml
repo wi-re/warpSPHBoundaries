@@ -24,7 +24,7 @@ dependencies = ["numpy", "warp-lang", "warpSPHCore>=0.7.1"]
 
 [project.optional-dependencies]
 # scene/ and its tests use torch until the Body->Geometry builder replaces it.
-test = ["pytest", "torch"]
+test = ["pytest", "torch", "mpmath"]
 
 [project.urls]
 Repository = "https://github.com/wi-re/warpSPHBoundaries"

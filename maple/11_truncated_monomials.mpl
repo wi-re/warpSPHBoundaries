@@ -148,6 +148,14 @@ Eval_block := proc(n, R, z, s0, s1)   # edge formula for the far edge only (+ ve
   end if;
   ang/(2*Pi)*2*Pi*R^(n+2)/(n+2) + edge
 end proc:
+# u = tan(phi) changes sec(phi)^(n+2) dphi to (1+u^2)^(n/2) du.
+polarPrimitive := proc(n)
+  option remember;
+  local primitive;
+  primitive := int((1+u^2)^(n/2), u);
+  if has(primitive, Int) then error "unevaluated wedge primitive" end if;
+  primitive
+end proc:
 Polar_block := proc(n, R, z, s0, s1)
   local p0, p1, pL, pieces, a, b, tot, f, cuts;
   p0 := arctan(s0/z); p1 := arctan(s1/z);
@@ -159,7 +167,8 @@ Polar_block := proc(n, R, z, s0, s1)
   for a from 1 to nops(cuts)-1 do
     b := (cuts[a] + cuts[a+1])/2;
     if evalb(abs(evalf(b)) < evalf(pL)) then   # inside the R-disk: rho = z sec(phi) < R
-      tot := tot + Int((z/cos(phi))^(n+2)/(n+2), phi=cuts[a]..cuts[a+1]);
+      f := polarPrimitive(n);
+      tot := tot + z^(n+2)/(n+2)*(eval(f, u=tan(cuts[a+1])) - eval(f, u=tan(cuts[a])));
     else
       tot := tot + (cuts[a+1] - cuts[a])*R^(n+2)/(n+2);
     end if;

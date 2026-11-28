@@ -138,19 +138,21 @@ for j from 0 to 7 do
 end do:
 chk(sprintf("d/ds S_{j,m} = s^j r^m, j=0..7, m=-8..10 (%d cases)", cnt), ok);
 
-# definite integrals vs Maple's own numerical Int (40 digits); chords above,
+# Compare with Maple's symbolic antiderivative at endpoints on chords above,
 # spanning and below s = 0
 ok := true:
 for jm in [[0,3],[1,3],[2,2],[2,5],[3,4],[4,-3],[5,-4],[3,-2],[2,-1],[0,-2],[1,-2],[6,8]] do
   j := jm[1]: m := jm[2]:
   F := Sp(j,m):
+  exactF := int(s^j*(s^2+9/4)^(m/2), s):
+  if has(exactF, Int) then error "unevaluated primitive" end if:
   for ab in [[1/3, 5/4], [-7/5, 9/10], [-2, -1/2]] do
     got := evalf(eval(F, [s=ab[2], z=3/2]) - eval(F, [s=ab[1], z=3/2]), 40):
-    ref := evalf(Int(s^j*(s^2+9/4)^(m/2), s=ab[1]..ab[2]), 40):
+    ref := evalf(eval(exactF, s=ab[2]) - eval(exactF, s=ab[1]), 40):
     if abs(got - ref) > 1e-30 then ok := false; print("FAIL spot", j, m, ab, got, ref); end if:
   end do:
 end do:
-chk("S_{j,m} definite integrals vs evalf Int (40 digits)", ok);
+chk("S_{j,m} definite integrals vs symbolic antiderivative (40 digits)", ok);
 
 # --- 7. z -> 0 --------------------------------------------------------------------
 # z^2 I_{-1} -> 0 ; z I_{-2} = arctan(s/z) -> +-Pi/2 (z -> 0+-) ; odd-m I_m regular

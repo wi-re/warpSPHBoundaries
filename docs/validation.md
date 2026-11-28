@@ -1,56 +1,84 @@
 # Validation and external evidence
 
-Canonical execution is `warpSPHBoundaries.fluxbridge` on Warp. The retired native,
-paired, Scene-provider and specialized evaluator backends are outside installed
-discovery. Missing features reject; historical implementations are not substitutes.
-
 ## Current checks
 
-- [Execution acceptance](fluxbridge-execution.md): preparation, query updates,
-  integration, contractions and physical assembly with host numerical operations,
-  transfers, casts and synchronization blocked; warmed reuse and allocator peaks.
-- [Operator accuracy and cost](fluxbridge-cost-stability.md): finite CPU/CUDA
-  FP32/FP64 acceptance inventory, unchanged 1e-5/1e-10 operator budgets, measured
-  rates and explicit unsupported cells. Failures are not accepted support.
-- [Frontend](fluxbridge-frontend.md): typed inputs, changed-input ownership and
-  lifetime guards, units and current geometry/consumer boundaries.
-- [Solver integration](fluxbridge-incompressible.md) and [ACSPH](fluxbridge-acsph.md):
-  physical-model-specific simulation qualification, crossings, convergence and
-  remaining restrictions. A passing wall operator does not qualify a whole solver.
-
-Run from the repository root with the matching Core source installed:
+From the library root, use a Python environment with the matching warpSPHCore
+installed. The test extra supplies pytest, Torch and mpmath. The suite includes
+an isolated wheel install and exercises typed search, occupancy, fields and
+material forces. The frontend tests compare Warp occupancy and both gradient
+components with the exact edge reference on the same representable inputs.
 
 ```bash
-python -m pytest tests/test_fluxbridge_frontend.py tests/test_backend_retirement.py
-python -m pytest tests/fluxbridge
+python -m pip install -e '.[test]'
+python -m pytest tests
+bash maple/run_edge.sh
 ```
 
-Tests parameterize available CPU/CUDA targets and ordinary precisions. CUDA must
-be visible to the process to qualify GPU execution; a skipped target is not a
-pass. The old native/Scene tests live under `legacy/retired-backend-tests/`, outside
-active collection. Numerical regression fixtures and shipped package data remain.
+The Maple driver uses `~/maple2026/bin/maple` by default. Set `MAPLE` to
+another executable if needed. It verifies the straight-edge primitives,
+half-plane export, moment recurrences and the circular boundary trace used by
+the downstream pressure tests. The independent rational and mpmath edge
+references live in [tests/oracles](../tests/oracles). The wheel
+layout retains its symbolic exports and fitted tables as data. Current
+acceptance values come from closed forms.
 
-## Independent references
+With the sibling warpSPH checkout and its development dependencies installed,
+run the physical wall tests from the library root. They cover pressure and
+viscosity loads, angular response, contact geometry, periodic images, shifting
+and mixed-body continuity. CUDA tests report skips when CUDA is unavailable.
+Set `FLUXBRIDGE_TEST_DEVICE=cuda:0` to run the square load test on the GPU.
+For a registered solver or mixed-body pytest case that takes its precision
+from Core at import time, prefix the pytest command with
+`warpSPHCore_PRECISION=float64` to exercise FP64.
 
-`warpSPHBoundaries.reference` and validation oracles are separate from production
-integration. They may use quadrature, host numerical libraries or wider arithmetic;
-canonical geometry, preparation and execution may not. Historical curvature and
-fitted-table references are explicitly reference tools, not selectable backends.
-The browser laboratory is an independent reference viewer. Its retired local
-native/numerical wall provider and API routes have been removed.
+```bash
+python -m pytest ../warpSPH/tests/fluxbridge/test_square_coupling.py \
+  ../warpSPH/tests/fluxbridge/test_fixed_periodic_channel.py \
+  ../warpSPH/tests/fluxbridge/test_fixed_obstacle_michel.py \
+  ../warpSPH/tests/fluxbridge/test_rotating_rigid_wall.py
+```
 
-The historical validation guide (`legacy/pre-backend-retirement-validation.md` at tag `pre-cleanup-20261128`)
-describes retired investigations. Its old execution commands are not current
-reproduction instructions and must not be repaired by restoring old loaders.
+## Registered-case smoke
 
-## Evidence location
+The runner lives in warpSPH (`scripts/validation/smoke_cell.py`, tested by
+`tests/test_smoke_cell.py`) beside the case registry and `RunResult` it checks.
+Run a single cell from the warpSPH checkout. The case registry name, particle precision and step count precede the usual case options.
+Supply each required diagnostic with `--require-output`. The verdict checks
+the accepted step count, divergence, all four particle tensors (positions,
+velocities, densities and pressures), and each requested diagnostic on every
+accepted step. It prints JSON on the last line and exits nonzero on failure.
+A finite result alone does not measure solver accuracy.
 
-Keep generated measurements, JSON receipts, logs, images, videos and source
-snapshots outside this checkout. The default is
-`../warpSPHDevelopment/curvatureBoundaries/`; use `WARPSPH_DEVELOPMENT_ROOT` or a
-study driver's explicit output option. See the external
-[development archive](../../warpSPHDevelopment/curvatureBoundaries/README.md).
-Keep current status in the [root plan](../PLAN.md) and detailed results in the archive.
-Exact source hashes and commands distinguish current measurements from historical
-results. Native allocator peaks, retained intermediates and total driver memory
-are distinct measurements. Denied hardware counters must be reported explicitly.
+```bash
+cd ../warpSPH
+python scripts/validation/smoke_cell.py cylinderWake float32 3 \
+  --scheme deltaSPH --kernel Wendland2 --nx 150 --device cpu \
+  --no-cudaGraph --no-plot --no-store --no-show --no-video --no-progress \
+  --require-output dragCoefficient --require-output liftCoefficient
+```
+
+The survey launchers in the external archive (`results/repo-survey-20261128/matrix/`)
+select each case's setup and required diagnostics and call the warpSPH runner.
+Use a fresh external output directory for each run. The defaults are three
+eager CUDA steps in FP32. Set `DEVICE`, `PRECISION`, `STEPS` or `PYTHON` to
+override them. Each launcher exits nonzero if any of its cells fails.
+
+```bash
+survey=../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/matrix
+out=../warpSPHDevelopment/curvatureBoundaries/results/my-smoke
+DEVICE=cpu bash "$survey/one.sh" dambreak deltaSPH Wendland2 "$out"
+bash "$survey/run_matrix.sh" "$out/matrix"
+bash "$survey/extra.sh" "$out/follow-up"
+```
+
+## Evidence and historical commands
+
+Store generated measurements, JSON receipts, logs and snapshots in
+`../warpSPHDevelopment/curvatureBoundaries/` or `WARPSPH_DEVELOPMENT_ROOT`.
+The [survey](../../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md)
+records the tested configurations and physical failures. The [root plan](../PLAN.md)
+tracks current work. Older operator, cost, residency and solver reports describe
+the revisions they measured. Their retired `scripts/bench/`, `legacy/` and
+`tests/fluxbridge/` paths are available in the library at tag
+`pre-cleanup-20261128`. ACSPH failures remain documented there and in the
+[pressure investigation](fluxbridge-acsph-pressure.md).

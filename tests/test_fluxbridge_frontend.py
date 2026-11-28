@@ -12,20 +12,22 @@ import warp as wp
 from warpSPHBoundaries import fluxbridge as fb
 
 
-def fixture(precision='float64'):
+def fixture(precision='float64', support=1.0, device='cpu', point=(.2, .2)):
     """One triangle and two queries, one inside support and one outside, on Core's hash grid."""
     from types import SimpleNamespace
     from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
     real=getattr(wp,precision)
-    g=fb.Geometry(wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=real,device='cpu'),2)
-    positions=wp.array([[.2,.2],[3.,3.]],dtype=real,device='cpu')
-    h=wp.ones(2,dtype=real,device='cpu')
-    domain=SimpleNamespace(dim=2,min=wp.array([-2.,-2.],dtype=real,device='cpu'),
-                           max=wp.array([5.,5.],dtype=real,device='cpu'),periodic=wp.zeros(2,dtype=bool,device='cpu'))
-    slots=makeHashMapSlots(2,domain,wp.ones(1,dtype=real,device='cpu'),device='cpu')
+    g=fb.Geometry(wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=real,device=device),2)
+    points = [point, (3., 3.)]
+    positions=wp.array(points,dtype=real,device=device)
+    h=wp.full(2,support,dtype=real,device=device)
+    domain=SimpleNamespace(dim=2,min=wp.array([-2.,-2.],dtype=real,device=device),
+                           max=wp.array([5.,5.],dtype=real,device=device),periodic=wp.zeros(2,dtype=bool,device=device))
+    slots=makeHashMapSlots(2,domain,wp.full(1,support,dtype=real,device=device),device=device)
     grid=slots.update_device(positions,h)
-    search=fb.DeviceSearch(g,particle_grid=grid,cell_width=slots.hCell,support_bound=slots.radius,cell_capacity=64)
-    q=wp.array([[.2,.2,0.],[3.,3.,0.]],dtype=wp.vec3 if precision=='float32' else wp.vec3d,device='cpu')
+    search=fb.DeviceSearch(g,particle_grid=grid,cell_width=slots.hCell,support_bound=slots.radius,
+                           cell_capacity=64,device=device)
+    q=wp.array([(x, y, 0.) for x, y in points],dtype=wp.vec3 if precision=='float32' else wp.vec3d,device=device)
     return g,search,q,h
 
 
@@ -51,6 +53,29 @@ def test_analytic_moments_fields_and_transpose(precision):
     batch.transpose_device(wp.array([[2.],[3.]],dtype=real,device='cpu'),wp.ones(2,dtype=real,device='cpu'),out)
     np.testing.assert_allclose(out.numpy().sum(),2*values[0,0],rtol=1e-5,atol=1e-6)
     result=batch.values;batch.launch();assert batch.values is result
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
+    not wp.is_cuda_available(), reason="CUDA unavailable"))])
+@pytest.mark.parametrize("kernel", ["cubic", "w2", "w4", "w6"])
+@pytest.mark.parametrize("precision,tolerance", [("float32", 1e-5), ("float64", 1e-10)])
+def test_triangle_occupancy_and_gradient_against_edge_integrals(device, kernel, precision, tolerance):
+    """Occupancy and its two derivatives (1/m) for a triangle with 0.5 m support."""
+    from oracles import core
+
+    geometry, search, q, h = fixture(precision, support=0.5, device=device, point=(.125, .185))
+    requests = tuple(fb.Request((0, 0), axes) for axes in ((), (0,), (1,)))
+    evaluator = fb.Evaluator(geometry, requests, kernel=kernel, precision=precision,
+                             device=device, search=search)
+    batch = evaluator.prepare_device(q, h, pair_capacity=2)
+    values = batch.launch().numpy()
+    batch.check()
+    triangle = geometry.elements.numpy()[0].tolist()
+    for i, (point, radius) in enumerate(zip(q.numpy()[:, :2].tolist(), h.numpy().tolist())):
+        expected = [core.value(triangle, point, kernel, radius),
+                    *core.gradient(triangle, point, kernel, radius)]
+        np.testing.assert_allclose(values[i], np.asarray(expected, dtype=float),
+                                   rtol=tolerance, atol=0)
 
 
 @pytest.mark.parametrize('affine',[False,True])

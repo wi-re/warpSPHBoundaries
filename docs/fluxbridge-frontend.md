@@ -840,13 +840,11 @@ and periodic geometry remain reusable geometry abstractions, but evaluation
 has no dependency on their old provider machinery. Downstream provider imports
 must break and be ported explicitly; no forwarding provider is supplied.
 
-The historical execution sources themselves are now outside `src`, under
-`legacy/retired-runtime/`: the old native backend, paired implementation,
+The tag `pre-cleanup-20261128` retains the historical execution sources under
+`legacy/retired-runtime/`, including the old native backend, paired implementation,
 shape-specific Warp evaluators, Scene providers/fused evaluation and old edge
-device backends are not installed or discoverable. Retired backend tests are
-archived alongside their implementations; current numerical and device tests
-stay active. Scene retains geometry, poses and kinematics, without integral
-evaluation or implicit fallback methods. Shared exact kernel definitions and
+device backends. The same tag retains their tests. Scene retains geometry,
+poses and kinematics. Shared exact kernel definitions and
 independent reference mathematics remain available.
 
 `warpSPHCore` is an explicit runtime dependency for the shared typed producer
@@ -863,9 +861,6 @@ Warp-function aliases are no longer exported by FluxBridge or its explicit
 Warp implementation namespace. New work must extend the shared analytic path,
 not restore these as aliases or add another facade.
 
-Numerical implementation modules and retired evaluator tests are archived under
-`legacy/`, outside the installed package and active suite. Deferred native tests
-also live there. Root integral aliases no longer forward to reference evaluation.
-Historical sources may refer to removed selectors; they are not the active contract. See
-legacy inventory (`legacy/README.md` at tag `pre-cleanup-20261128`) for retained implementation/reference
-material and the [archived Warp handoff](../parked/handoffs/fluxbridge-warpsph-port.md).
+The legacy inventory (`legacy/README.md` at tag `pre-cleanup-20261128`) and
+the [archived Warp handoff](../parked/handoffs/fluxbridge-warpsph-port.md)
+document the retired numerical and native evaluators.

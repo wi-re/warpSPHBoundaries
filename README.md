@@ -10,7 +10,8 @@ and paired arithmetic are not selectable consumer alternatives.
 
 The active plan and current status are in [PLAN.md](PLAN.md); the interface
 contract is in [docs/fluxbridge-frontend.md](docs/fluxbridge-frontend.md).
-Earlier plans and handoffs are kept in [parked/](parked/) for reference.
+The [validation guide](docs/validation.md) gives the test and registered-case
+smoke commands. Earlier plans and handoffs are kept in [parked/](parked/).
 
 ```bash
 pip install -e '.[test]'
@@ -34,8 +35,8 @@ domain = SimpleNamespace(dim=2,
 slots = makeHashMapSlots(1, domain, supports, device=device)
 grid = slots.update_device(positions, supports)
 search = DeviceSearch(geometry, particle_grid=grid, cell_width=slots.hCell,
-                      support_bound=slots.radius, cell_capacity=64)
-evaluator = Evaluator(geometry, baseline(2), precision="float32", search=search)
+                      support_bound=slots.radius, cell_capacity=64, device=device)
+evaluator = Evaluator(geometry, baseline(2), precision="float32", device=device, search=search)
 queries = wp.array([[0.2, 0.2, 0.]], dtype=wp.vec3, device=device)
 batch = evaluator.prepare_device(queries, supports, pair_capacity=1)
 batch.launch()

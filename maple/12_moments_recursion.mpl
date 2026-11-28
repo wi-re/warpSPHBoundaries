@@ -257,6 +257,23 @@ chk("half-plane x outside/inside, k<=4: d/dR of (b) = polar integrand (40 digits
 chk("half-plane: (a) = (b) as functions of R (and V(R=d) matches the start value)", evalb(worstAB < 1e-30 and worst0 < 1e-30));
 
 # =================== 3. wedge at a vertex: (a) vs polar ======================
+# For a wedge cut by its far edge, substitute u=tan(ph). The rotated
+# angular monomial supplies a polynomial in u, times (1+u^2)^(n/2).
+# On the circular part, only the angular monomial needs integration.
+rayPrimitive := proc(j, n)
+  option remember;
+  local primitive;
+  primitive := int(u^j*(1+u^2)^(n/2), u);
+  if has(primitive, Int) then error "unevaluated ray primitive" end if;
+  primitive
+end proc:
+angularPrimitive := proc(a, b)
+  option remember;
+  local primitive;
+  primitive := int(cos(th)^a*sin(th)^b, th);
+  if has(primitive, Int) then error "unevaluated angular primitive" end if;
+  primitive
+end proc:
 mkedges := proc(V, x) local Es, i, p, q, t, ln, nn, tt, Ed;
   Es := []:
   for i from 1 to nops(V) do
@@ -295,9 +312,12 @@ for AB in [ [[1/5, 0], [0, 1/4]], [[4/5, -1/10], [1/10, 3/5]], [[3/2, 1/2], [-1/
         for m1 from 1 to nops(cuts)-1 do
           lo := cuts[m1]: hi := cuts[m1+1]: mid := evalf((lo+hi)/2):
           if z < Rv and abs(mid) < evalf(pL) then
-            ref := ref + Int(cos(thn+ph)^a*sin(thn+ph)^b*(z/cos(ph))^e/e, ph = lo .. hi);
+            poly := expand((Efar[1]-Efar[2]*u)^a * (Efar[2]+Efar[1]*u)^b);
+            primitive := add(coeff(poly,u,j)*rayPrimitive(j,n), j=0..k);
+            ref := ref + z^e/e*(eval(primitive, u=tan(hi)) - eval(primitive, u=tan(lo)));
           else
-            ref := ref + Int(cos(thn+ph)^a*sin(thn+ph)^b*Rv^e/e, ph = lo .. hi);
+            primitive := angularPrimitive(a,b);
+            ref := ref + Rv^e/e*(eval(primitive, th=thn+hi) - eval(primitive, th=thn+lo));
           end if:
         end do:
         ref := evalf(ref):

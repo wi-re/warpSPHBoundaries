@@ -1,9 +1,11 @@
 # ACSPH pressure selectors and contact policies
 
-Package 3 of the [continuation](../parked/plan-fluxbridge-acsph.md) is **open**. The
-operator implementation and complete-solver qualification are distinct below.
-Packages 4–12 have not advanced. The accepted package-2 configuration and
-measurements remain in the [shifting contract](fluxbridge-acsph-shifting.md).
+This document records the package-3 pressure investigation. ACSPH solver
+stability remains open and is deferred in the [root plan](../PLAN.md).
+The captured failures and source revisions are in the
+[pressure-policy archive](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-ac-pressure-policies-20261120/README.md).
+The replay and diagnostic drivers cited below are available at Git tag
+`pre-cleanup-20261128`.
 
 ## Actual pair weights
 
@@ -203,9 +205,9 @@ vmax 5.0374: a slow-convergence control, not accepted support at cap 400.
 Signed pressure converges on the same input in 55 iterations. Halving dtau
 with beta/diffusion held fixed still caps; the historical query-gradient wall
 closure and fully inactive-wall smoothing probes also fail. None was adopted.
-Production cap and tolerances stay unchanged. The new
-`fluxbridge_ac_replay.py` replays a complete captured step without its trajectory;
-its cap override is explicitly labelled diagnostic and never qualifies cap 400.
+Production cap and tolerances stay unchanged. The archived
+`scripts/bench/fluxbridge_ac_replay.py` replayed a complete captured step without its trajectory;
+its diagnostic cap override did not qualify cap 400.
 Full current-source FP64 trajectories and the remaining contact matrix remain
 open. The existing ordinary wall-only guard remains in place.
 
@@ -220,7 +222,7 @@ force, precision, buffers, launches or budgets. This correction alone still
 caps on the saved step 1829 at -5.266597; it addresses the false root rather
 than accelerating the weak mode.
 
-`scripts/bench/fluxbridge_ac_frozen_mode.py` independently assembles the actual
+The archived `scripts/bench/fluxbridge_ac_frozen_mode.py` independently assembled the actual
 state's frozen pressure/velocity tangent, including its smoothing taper.
 It predicts a slow-mode multiplier 0.987975 versus the replay's 0.987737,
 concentrated on rows 31/39/47. Position feedback and viscosity are explicitly
@@ -406,7 +408,7 @@ of edge results and 7,680/8,192 bytes of query integrals. This excludes the flui
 CSR and solver state. Zero analytic workspace is not a claim of zero intermediate
 storage; large-batch retained/peak cost qualification remains open.
 
-## Remaining package-3 gates
+## Deferred package-3 work
 
 - Repair the wall-only nonlinear solve and conservative complete-solver failure
   without changing their physical laws or numerical budgets. Their accurate
