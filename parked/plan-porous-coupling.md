@@ -1,4 +1,4 @@
-> Current implementation direction is [Warp analytic FluxBridge](fluxbridge-frontend.md): six target geometries, ordinary FP32/FP64 and no runtime quadrature or paired-mode selectors. Native porting is deferred; older method/backend checkpoints below do not override that contract.
+> Current implementation direction is [Warp analytic FluxBridge](../docs/fluxbridge-frontend.md): six target geometries, ordinary FP32/FP64 and no runtime quadrature or paired-mode selectors. Native porting is deferred; older method/backend checkpoints below do not override that contract.
 
 The [ordered analytic implementation plan](plan-fluxbridge-analytic.md) controls
 library delivery: triangles -> polygons -> discs -> tetrahedra -> triangle
@@ -8,7 +8,7 @@ VJP and JVP sweeps. The physical coupling/solver scope below remains separate.
 # Flux boundaries and porous material coupling
 
 Current integration priorities are owned by [the roadmap](../PLAN.md) and
-[the native port plan](../NATIVE_PORT_PLAN.md). This document retains the
+[the native port plan](NATIVE_PORT_PLAN.md). This document retains the
 material model, ownership boundaries and application acceptance requirements.
 
 The library provides analytic and explicitly conditioned geometric integrals,
@@ -259,7 +259,7 @@ material contract.
 
 ## Development evidence
 
-The former chronological checkpoints are retained in Git `eedafb96f01ba4728b71952a5e4bf11f97b2d90c:docs/plan-porous-coupling.md`.
+The former chronological checkpoints are retained in Git `eedafb96f01ba4728b71952a5e4bf11f97b2d90c:parked/plan-porous-coupling.md`.
 Work packages, raw receipts and shared-J/K campaign prototypes are archived
 outside this source checkout under `warpSPHDevelopment/curvatureBoundaries/`.
 Normal tests and documentation require no external campaign data.

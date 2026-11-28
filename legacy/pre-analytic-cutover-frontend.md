@@ -118,7 +118,7 @@ exceptions are listed below. In particular:
 Precision, method, search and device defaults have not been widened or silently
 changed. Only canonical frontend **backend selection** now defaults to native.
 See [native implementation contracts](native-primal.md) and
-[qualification scope](../NATIVE_PORT_PLAN.md).
+[qualification scope](../parked/NATIVE_PORT_PLAN.md).
 
 ## Integration methods and porting
 

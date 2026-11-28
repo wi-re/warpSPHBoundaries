@@ -1,9 +1,9 @@
 # FluxBridge analytic implementation plan
 
 **Foundation gate:** F1–F6 are closed within their published current domains.
-Whole-path enforcement and allocator peaks are in [execution acceptance](fluxbridge-execution.md).
-See the [root gates](../FLUXBRIDGE_FOUNDATION_PLAN.md),
-[current operator baseline](fluxbridge-cost-stability.md) and HANDOFF. Current
+Whole-path enforcement and allocator peaks are in [execution acceptance](../docs/fluxbridge-execution.md).
+See the [root gates](FLUXBRIDGE_FOUNDATION_PLAN.md),
+[current operator baseline](../docs/fluxbridge-cost-stability.md) and HANDOFF. Current
 work remains Warp primals only; native and AD are deferred. F5 includes bounded
 raw/value storage, optional material Du only, grouped/two-channel differential
 loads, finite-edge/collected profiles, wall/body accuracy repairs and the
@@ -11,7 +11,7 @@ consolidated FP64 CPU/CUDA pass. This foundation acceptance does not complete
 the missing triangle analytic terms below. CPU/native multicore and small-batch
 launch tuning remain deferred by user direction.
 
-This is the implementation order for the [current consumer contract](fluxbridge-frontend.md).
+This is the implementation order for the [current consumer contract](../docs/fluxbridge-frontend.md).
 It supersedes native-first, Scene-bridge and numerical-quadrature continuations.
 **The immediate scope is Warp primal evaluation only.** This document is a plan,
 not evidence that a geometry, precision or consumer is already qualified.
@@ -24,7 +24,7 @@ discs, including their required consumers, FP32/FP64 correctness and measured
 storage/performance. Foundation closure and fixed-rectangle runs do not close
 this gate. The existing all-Warp prerequisite below remains in force; this is
 not authorization to begin native work immediately after the 2D milestone.
-Retained native primal/AD code is [semi-legacy reference material](../NATIVE_PORT_PLAN.md),
+Retained native primal/AD code is [semi-legacy reference material](NATIVE_PORT_PLAN.md),
 not a port-ready implementation or an accepted temporary-storage design.
 
 Complete one sweep in the following geometry order before starting the next
@@ -78,7 +78,7 @@ Typed triangle geometry/packed fields and resident CSR consume the existing
 Core particle compact hash. Typed Core production, moving/periodic frames and
 current 2D field/material preparation pass their foundation gates. F3 uses
 centred polynomial coordinates and direct affine packing; its original FP32
-product failures are repaired at unchanged budgets. See [F3 tables](fluxbridge-fields.md).
+product failures are repaired at unchanged budgets. See [F3 tables](../docs/fluxbridge-fields.md).
 F6 is closed for that published domain; extend its enforcement to each new term.
 F4 includes bounded shared triangle differential jets, caller-owned 2D device
 local response, supplied reconstruction transpose, bounded body loads and device
@@ -89,7 +89,7 @@ streaming; the five host wrappers now reject or require typed resident inputs. S
 Use the **shared prepared polynomial-contraction design** from the most recent
 permeable/material operator work, rather than a new facade per geometry. Its
 recorded lineage is checkpoint `b2f4cf4`, the historical
-[shared-contraction description](fluxbridge-operators.md#shared-prepared-polynomial-contractions),
+[shared-contraction description](../docs/fluxbridge-operators.md#shared-prepared-polynomial-contractions),
 and the archived [prepared-field tests](../legacy/removed-evaluator-tests/test_prepared_fields.py).
 Later forward-action work (`7c798f3`) and matched material baselines (`639cf92`)
 are additional provenance: inspect the retained
@@ -156,8 +156,8 @@ Concrete requirements:
 Resume the active streams from the [2D closeout queue](plan-fluxbridge-2d-closeout.md).
 It specifies the next public operation, dependencies, evidence for closure and
 what to do when a cell fails. This document owns the milestone and sweep order.
-The [A0 operator matrix](fluxbridge-primal-matrix.md) owns units and consumer contracts.
-The [matched consumer baseline](fluxbridge-consumer-baseline.md) records the field
+The [A0 operator matrix](../docs/fluxbridge-primal-matrix.md) owns units and consumer contracts.
+The [matched consumer baseline](../docs/fluxbridge-consumer-baseline.md) records the field
 repairs and the compact-body versus distributed torque qualification.
 
 ## A0. Freeze the primal consumer matrix and baseline
@@ -231,7 +231,7 @@ and physical coefficient loads. The fixed C2 delta+ comparison reached one
 second on CUDA in both precisions, with the aggregate physical gates met.
 Periodic fields, viscosity, contact and material actions each have their own
 domain and release status. [Current 2D checkpoint](plan-fluxbridge-2d-closeout.md)
-· [Fixed-wall simulation](fluxbridge-delta-simulation.md)
+· [Fixed-wall simulation](../docs/fluxbridge-delta-simulation.md)
 
 - Specialize the same analytic engine for oriented closed boundary loops,
   concavity, holes, disconnected components and explicitly defined complements.
@@ -254,7 +254,7 @@ polynomial skeleton velocities through degree three. The same frontend supplies
 rigid contact, sectors and the fixed C2 delta-SPH mirror wall. The applicable
 radius/support range varies by operation, particularly for small noncentric
 discs. [Public domains and remaining work](plan-fluxbridge-2d-closeout.md)
-· [Derivation and measurements](derivations/fluxbridge-disc-scalar.md)
+· [Derivation and measurements](../docs/derivations/fluxbridge-disc-scalar.md)
 
 - Derive analytic implicit-circle integrals for the frozen profile/request set,
   including weighted moments. Derive origin, tangent, full-support and exterior
@@ -385,7 +385,7 @@ for a faster timing.
    bottleneck. Seconds per interaction are rejected work, not routine tuning.
 
 Keep raw measurements and machine-generated receipts outside the checkout, per
-[the evidence policy](validation.md). Each milestone records the exact source
+[the evidence policy](../docs/validation.md). Each milestone records the exact source
 revision plus dirty-source hash if relevant, command/environment, fixtures,
 supported matrix, maximum errors, instruction audit, time distributions, memory,
 unresolved cells and next action. Do not reuse historical native/quadrature
@@ -437,7 +437,7 @@ outside this plan unless separately requested.
 
 **Current user-directed sequencing exception:** implement canonical polygon
 domains now and compare delta+ wall quantities/then complete simulations with
-the previous analytic-wall results. The [directed-edge specialization](derivations/fluxbridge-polygon-domain.md)
+the previous analytic-wall results. The [directed-edge specialization](../docs/derivations/fluxbridge-polygon-domain.md)
 reuses the triangle Green primitives, typed Core search and bounded buffers.
 This explicitly supersedes the earlier requirement to wait for all A1 cells
 before any polygon work; unfinished triangle terms remain open. The previous
@@ -453,7 +453,7 @@ The C6 gradient reuses the analytic tensile boundary integral with the
 raw request's normalization. The four linear scalar pairs use support-anchored
 radial tails, with an explicit cubic knot split. Both components pass the relative
 exterior gate in both precisions.
-[First-moment derivation and measured cost](derivations/fluxbridge-power5-first-moments.md)
+[First-moment derivation and measured cost](../docs/derivations/fluxbridge-power5-first-moments.md)
 Raw derivatives through degree nine use bounded query reduction for all four kernels in both precisions. Raw scalars reach degree nine for all four triangle kernels in both precisions. Higher raw weights reject before device setup. The bound physical field and load actions
 also cover mixed scalar and derivative bundles through degree nine for
 C2/cubic, eight for C4 FP32, seven for C4 FP64 and six for C6.
@@ -464,8 +464,8 @@ reach 149.33%, and all four dense candidate bundles spill in their cached
 production PTX. These failed cells do not count as acceptable implementation;
 they are withdrawn from canonical calls. The old C6 FP32 P0 y-gradient failed
 at h=0.7 with scaled error 1.297e-5. See the revised public result in the
-[numerical/resource inventory](fluxbridge-cost-stability.md#fifth-power-term-extension)
-and [derivation and exact scope](derivations/fluxbridge-power5-terms.md).
+[numerical/resource inventory](../docs/fluxbridge-cost-stability.md#fifth-power-term-extension)
+and [derivation and exact scope](../docs/derivations/fluxbridge-power5-terms.md).
 
 Explicit analytic workspace and profile tables remain zero bytes. Requested
 results, compiler local storage, complete throughput and allocator peaks are
@@ -477,24 +477,24 @@ four kernels. Compact and single-axis spanning triangles and polygons support
 periodic contact. The [2D closeout queue](plan-fluxbridge-2d-closeout.md)
 records the separate rotating-body work question and the public disc occupancy and support-area rows.
 Triangle support-sector assembly is implemented
-through the existing caller-owned API; see [direct terms](fluxbridge-direct-triangles.md).
+through the existing caller-owned API; see [direct terms](../docs/fluxbridge-direct-triangles.md).
 The constant-triangle direct continuation now connects live field actions and
 physical coefficient loads, P0 material force/work/A/b/local response/body-force
 and stream consumers. Solver-specific pressure, mirror/Morris viscosity,
 detection, shifting and supplied-fluid delta RHS assembly live in warpSPH;
 their analytic functions remain here. The full consumer comparison is kept
-separate from primitive timings in the [direct-chain contract](fluxbridge-direct-triangles.md#constant-triangle-consumer-chain)
-and [full consumer baseline](fluxbridge-consumer-baseline.md). All 552 concentrated
+separate from primitive timings in the [direct-chain contract](../docs/fluxbridge-direct-triangles.md#constant-triangle-consumer-chain)
+and [full consumer baseline](../docs/fluxbridge-consumer-baseline.md). All 552 concentrated
 direct cells pass independent checks. The 12 distributed pressure torque
-exceedances remain conditioning diagnostics. Use the [connected square](fluxbridge-consumer-baseline.md#compact-square-rigid-coupling)
+exceedances remain conditioning diagnostics. Use the [connected square](../docs/fluxbridge-consumer-baseline.md#compact-square-rigid-coupling)
 to qualify compact-body pressure, viscosity and rigid response at the published
 budgets.
 The torque and contact qualifications apply to the individual material and geometry domains above.
 Alpha's degree-2..4 raw moments and
 fixed free-slip C2 action now use direct local contractions with zero analytic
 workspace. [IISPH and all three DFSPH variants, including matched impact results and
-explicit qualification limits](fluxbridge-incompressible.md) remain distinct from completing every term package. The named Sun-2017 preset
-is connected and checked; [ACSPH](fluxbridge-acsph.md) now connects default AC-2L wall smoothing and the
+explicit qualification limits](../docs/fluxbridge-incompressible.md) remain distinct from completing every term package. The named Sun-2017 preset
+is connected and checked; [ACSPH](../docs/fluxbridge-acsph.md) now connects default AC-2L wall smoothing and the
 complete unshifted pseudo-time simulation, alongside pressure evolution and
 signed momentum. The [2D ACSPH continuation](plan-fluxbridge-acsph.md) assigns
 the rejected configurations to finite implementation and qualification gates;
@@ -532,7 +532,7 @@ different boundary shapes under geometric refinement.
 ### Ordered work packages
 
 Before each package, map its actual consumers to the
-[pinned consumer matrix](fluxbridge-primal-matrix.md): output components, kernel,
+[pinned consumer matrix](../docs/fluxbridge-primal-matrix.md): output components, kernel,
 polynomial degree, sign, units, regularization and lifetime. Record existing
 buffer reuse and local recurrence state before coding. This is a small contract
 check, not another foundation redesign or dense all-combinations coefficient pack.
@@ -550,8 +550,8 @@ Packages 2 and 3 now provide the six regularized Morris and twelve alpha
 moments, fixed C2 free/no-slip reflection and the geometric quadratic no-slip
 balance, with zero analytic workspace. The published thin alpha case passes
 relative budgets after homogeneous interior flux removes support-tail
-cancellation. [Morris reduction](derivations/fluxbridge-morris-viscosity.md)
-and [incompressible integration](fluxbridge-incompressible.md) document the
+cancellation. [Morris reduction](../docs/derivations/fluxbridge-morris-viscosity.md)
+and [incompressible integration](../docs/fluxbridge-incompressible.md) document the
 exact law, inherited close-wall guard and physical assembly. Morris's optional
 discrete-complement model now recomputes fluid moments from the existing CSR,
 with coverage/passivity guards and no retained moment pack. Circular turning
@@ -559,9 +559,9 @@ frames require the later disc geometry; moving-body assembly is not claimed
 by this fixed-tank implementation.
 Triangle angular-wedge area now has local analytic assembly through
 `sector_area_device`, sharing the canonical search/update/result contracts;
-the [direct adoption](fluxbridge-direct-triangles.md) records independent sector
+the [direct adoption](../docs/fluxbridge-direct-triangles.md) records independent sector
 checks and current execution scope. Moving contact and integrated torque have
-separate [frame](fluxbridge-frames.md) and [material](fluxbridge-direct-material.md) contracts.
+separate [frame](../docs/fluxbridge-frames.md) and [material](../docs/fluxbridge-direct-material.md) contracts.
 These remaining consumer scopes do not become accepted through raw-moment
 coverage or the executed trajectories. W^5, torque and contact packages
 retain their existing separate acceptance gates.
@@ -619,5 +619,5 @@ these semantics using existing representations before selecting a search path.
 Each package leaves a derivation/API contract, independent regression tests and
 an extension of existing benchmark drivers, not another facade. Keep exact
 source manifests, commands and detailed receipts in the external archive under
-[the validation policy](validation.md). Replace current status in HANDOFF and
+[the validation policy](../docs/validation.md). Replace current status in HANDOFF and
 the operator baseline; do not append a work-log tree or benchmark history here.

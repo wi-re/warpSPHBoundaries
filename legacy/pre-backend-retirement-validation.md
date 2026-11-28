@@ -21,7 +21,7 @@ manual. No cloud synchronization is configured by this project.
 Do not add generated receipts, profiler captures, test logs, source snapshots or
 experiment reports under `docs/`. The checkout ignores `docs/evidence/`,
 `docs/work/`, `results/`, `profiles/`, `reports/` and `logs/` as a backstop; write
-new output directly to the external archive. Keep `HANDOFF.md` as a short current
+new output directly to the external archive. Keep `parked/HANDOFF.md` as a short current
 handoff, replacing superseded status instead of accumulating work history.
 Regression fixtures and shipped package data remain tracked.
 

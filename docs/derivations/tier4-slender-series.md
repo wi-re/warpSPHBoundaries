@@ -33,14 +33,14 @@ exponentially; split at kinks where the support sphere crosses).
 
 ## 3. Derivation
 
-See `HANDOFF.md §11`. Curved centreline: expansion in `κ_c` (Weyl tube volume is
+See `parked/HANDOFF.md §11`. Curved centreline: expansion in `κ_c` (Weyl tube volume is
 independent of `κ_c` for `a < 1/κ_c`, but the kernel weighting is not symmetric in
 `φ`, giving a first-order correction `∝ κ_c a²`).
 
 ## 4. Special cases and limits
 
 `a → 0`: line with weight `π a²`. `a → h`: must match tier 1 prism (continuity at
-tier switches, `HANDOFF.md §10`).
+tier switches, `parked/HANDOFF.md §10`).
 
 ## 5. Checks (2D rows are done; 3D rows stay open)
 
@@ -82,4 +82,4 @@ series diverging at high order.
 ## 7. Open questions
 
 Joint and end-cap treatment; sub-resolution force model (physical caveat in
-`HANDOFF.md §11`).
+`parked/HANDOFF.md §11`).

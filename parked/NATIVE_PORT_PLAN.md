@@ -2,7 +2,7 @@
 
 The retained native boundary implementation is **semi-legacy reference code**.
 It is outside installed discovery under
-[legacy/retired-runtime/native](legacy/retired-runtime/native/README.md).
+[legacy/retired-runtime/native](../legacy/retired-runtime/native/README.md).
 It is not a current backend, fallback, maintained implementation target or source
 of current qualification. Historical native VJP/JVP have the same status.
 
@@ -16,7 +16,7 @@ performance/storage evidence. Preparation/search scaffolding, a fixed-tank slice
 or the old native tests do not close that gate. Discs and the remaining triangle,
 polygon and consumer cells are still open; no native/VJP/JVP work starts now.
 
-The [analytic plan](docs/plan-fluxbridge-analytic.md) remains authoritative for
+The [analytic plan](plan-fluxbridge-analytic.md) remains authoritative for
 later phase ordering: Warp primals first, then native primals, then separate
 VJP and JVP sweeps. Its existing all-Warp-geometry prerequisite is not relaxed
 by making the full-2D gate explicit. Current work remains Warp primals.
@@ -36,7 +36,7 @@ outside this boundary-backend retirement.
 
 ## Historical material
 
-- [Native storage/reference inventory](legacy/retired-runtime/native/README.md)
-- [Earlier native port plan](legacy/pre-analytic-native-port-plan.md)
-- [Earlier native APIs and receipts](legacy/pre-analytic-native-primal.md)
-- [Deferred source tests](legacy/deferred-native-tests/README.md)
+- [Native storage/reference inventory](../legacy/retired-runtime/native/README.md)
+- [Earlier native port plan](../legacy/pre-analytic-native-port-plan.md)
+- [Earlier native APIs and receipts](../legacy/pre-analytic-native-primal.md)
+- [Deferred source tests](../legacy/deferred-native-tests/README.md)

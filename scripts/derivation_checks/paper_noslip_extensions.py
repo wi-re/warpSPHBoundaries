@@ -1,4 +1,4 @@
-# EXPLORATORY (docs/plan-exact-wall-laplacian.md): bias of wall-Laplacian estimators near a NO-SLIP flat wall, noise-free, 1D reduction.
+# EXPLORATORY (parked/plan-exact-wall-laplacian.md): bias of wall-Laplacian estimators near a NO-SLIP flat wall, noise-free, 1D reduction.
 # Fields v(s) depend on the wall distance s only (v_w = 0), so the 2D kernel reduces to its marginal w(u) = int W(sqrt(y1^2+u^2)) dy1 and
 #   estimator E = int (v_ext(s') - v(d)) w''(s' - d) ds'   over the support (fluid s' > 0 exactly, extension for s' < 0),   target v''(d).
 # ANALYTIC = the field continued analytically into the solid: the smoothing bias that no extension can beat.

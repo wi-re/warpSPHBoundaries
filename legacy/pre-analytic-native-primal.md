@@ -15,7 +15,7 @@ Consumers use [the FluxBridge frontend](../docs/fluxbridge-frontend.md), with na
 execution by default or explicit Warp execution. Direct `native.*` imports in
 this document identify maintained implementations and legacy compatibility APIs;
 they are not the recommended new consumer path. See
-[NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md) for qualification gates.
+[parked/NATIVE_PORT_PLAN.md](../parked/NATIVE_PORT_PLAN.md) for qualification gates.
 Independent fixtures and existing standalone reference tests are reused; raw
 measurements and failure diagnostics live outside the checkout.
 
@@ -516,7 +516,7 @@ accuracy gaps, solve/meshless AD and deferred ACSPH/dynGPUSPH wrappers stay sepa
 > reductions, activity and products. FP32 uses ordinary scalar factored analytic
 > expressions, with no high/low words or quadrature. See the
 > [current contract](../docs/fluxbridge-operators.md#compact-polygon-precision-contract)
-> and [handoff](../HANDOFF.md) for fresh CPU/compiled/installed evidence and the
+> and [handoff](../parked/HANDOFF.md) for fresh CPU/compiled/installed evidence and the
 > outstanding CUDA/downstream qualification. Consumers import from FluxBridge.
 
 `native.PolygonEvaluator`, `PolygonAdjacency` and `PolygonStep` now execute the
@@ -605,7 +605,7 @@ uses the existing4096-particle/12-cell slab and immutable common CSR. `--family
 field` uses a cubic vector field; `--prepare-only` checks parity without timing.
 All timings reserve the shared GPU coordination lock and reject active workers.
 Actual samples, calibration, scopes and paused-context progress receipts are saved.
-The qualified baseline matrix and its limitations are in NATIVE_PORT_PLAN.md.
+The qualified baseline matrix and its limitations are in parked/NATIVE_PORT_PLAN.md.
 FP64 CPU and2D CUDA favor native; broader3D/paired CUDA optimization is still
 pending. These frozen-batch measurements are distinct from solid full stages,
 installation without Warp and local derivative qualification.
@@ -616,7 +616,7 @@ Analytic FP64 work has physical shape `[pairs, DAG width]`; paired FP32 remains
 `[pairs, DAG width, 2]`. Scalar term coefficients follow the same precision policy.
 Primitive, polynomial-field and planar consumers share this ABI. The qualified
 CPU/CUDA and installed consumer gates and matched performance matrix are recorded
-in NATIVE_PORT_PLAN.md. General 3D CUDA still trails Warp slightly; the retained
+in parked/NATIVE_PORT_PLAN.md. General 3D CUDA still trails Warp slightly; the retained
 solid full-stage gains are a separate scope. Public execution defaults and
 numerical budgets are unchanged.
 
@@ -635,7 +635,7 @@ before CUDA capture, use `stage.check()` for adjacency failures and retain norma
 stream ordering. Failed stages produce zero cotangents. Inputs requiring further
 Torch derivatives and inputs aliasing these output buffers reject explicitly.
 Primal methods/defaults and their retained performance scopes are unchanged.
-Source, installed and independent mathematical evidence is in NATIVE_PORT_PLAN.md.
+Source, installed and independent mathematical evidence is in parked/NATIVE_PORT_PLAN.md.
 
 ## Retained general CUDA formulation
 
@@ -644,7 +644,7 @@ dimension dispatch retains the original paired3D CUDA recurrence, where prefix
 reuse regressed performance, and outlines its protected log/atan2 routines instead.
 The Taylor terms, FMA/precision policies and numerical budgets remain unchanged.
 The24-case matched matrix,64-case per-device bitwise audits, independent fixtures
-and separate installed no-Warp gates are recorded in NATIVE_PORT_PLAN.md. Paired3D
+and separate installed no-Warp gates are recorded in parked/NATIVE_PORT_PLAN.md. Paired3D
 CUDA now favors native; remaining near-parity/slower scopes stay explicit.
 
 ## Analytic field coefficient transpose
@@ -665,7 +665,7 @@ calls allocate/read back nothing. Normal stream ordering and a valid primal cach
 are required. Input/output aliases reject. Ordinary conditioned2D and host/device-prepared tetrahedral3D transposes now
 use the same host/device API. Tetrahedral transposes consume their existing
 selected-dtype weight/error buffers and preserve stale-query/support NaNs,
-even for zero loads/volumes. Separate qualification is in NATIVE_PORT_PLAN.md.
+even for zero loads/volumes. Separate qualification is in parked/NATIVE_PORT_PLAN.md.
 
 ## Ordinary quadrature benchmark scopes
 
@@ -673,14 +673,14 @@ The matched harness accepts `--method conditioned_boundary` (2D) or
 `--method tet_quadrature` (3D), ordinary FP32/FP64 and explicit tetrahedral
 `--preparation host|device`. Defaults and requested nodes16 are unchanged.
 The qualified2D4096-particle and3D16-particle matrices are distinct workloads;
-NATIVE_PORT_PLAN.md records memory/setup limits, timing scopes and remaining gaps.
+parked/NATIVE_PORT_PLAN.md records memory/setup limits, timing scopes and remaining gaps.
 All timings reserve the shared ACSPH lock, even on CPU, and reject active workers.
 
 Tetrahedral CPU preparation retains its profile/tile/row sequence in three separate
 functions, with unchanged math, grains and256-node tiles. The matched eight-case
 CPU matrix improves normalized ratios about4–7%; remaining gaps to Warp remain
 explicit. CUDA generated code is unchanged. Qualification and separate installed
-CPU evidence are in NATIVE_PORT_PLAN.md.
+CPU evidence are in parked/NATIVE_PORT_PLAN.md.
 
 ## Supplied-input material VJP
 

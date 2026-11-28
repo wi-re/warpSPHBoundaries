@@ -8,12 +8,9 @@ discs; 3D tetrahedral volume meshes, triangle boundary meshes and cylinders.
 Implementations must use analytic integration and ordinary FP32/FP64. Quadrature
 and paired arithmetic are not selectable consumer alternatives.
 
-Read [the contract and current gaps](docs/fluxbridge-frontend.md) and
-[HANDOFF.md](HANDOFF.md). Public 2D discs provide Wendland C2 occupancy and
-physical support-overlap area on CPU and CUDA. Disc derivatives, fields,
-materials and curved-wall actions remain open, along with the 3D primal sweep.
-The [implementation plan](docs/plan-fluxbridge-analytic.md) starts with 2D
-triangle Warp primals and gates every geometry on accuracy and performance.
+The active plan and current status are in [PLAN.md](PLAN.md); the interface
+contract is in [docs/fluxbridge-frontend.md](docs/fluxbridge-frontend.md).
+Earlier plans and handoffs are kept in [parked/](parked/) for reference.
 
 ```bash
 pip install -e '.[test]'

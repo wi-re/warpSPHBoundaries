@@ -1,6 +1,6 @@
 # Warp analytic implementation and consumer port kickoff
 
-Read [HANDOFF.md](../../HANDOFF.md), [the current consumer contract](../fluxbridge-frontend.md)
+Read [parked/HANDOFF.md](../HANDOFF.md), [the current consumer contract](../../docs/fluxbridge-frontend.md)
 and applicable repository instructions. Record actual revisions/dirty state.
 Follow the [ordered plan](../plan-fluxbridge-analytic.md). The immediate work
 package is A0 (consumer/performance baseline), then A1 (2D triangle Warp primals).

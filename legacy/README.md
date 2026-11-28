@@ -1,13 +1,13 @@
 # Historical sources and removed consumer routes
 
 Start new work at [FluxBridge](../docs/fluxbridge-frontend.md) and
-[HANDOFF.md](../HANDOFF.md). Warp analytic evaluation is the active contract;
+[parked/HANDOFF.md](../parked/HANDOFF.md). Warp analytic evaluation is the active contract;
 native porting is deferred. This directory is outside the installed package.
 
 Retained native boundary primals and VJP/JVP are **semi-legacy references**;
 their storage/preparation design is not the future port contract. See the
 [native inventory](retired-runtime/native/README.md) and
-[current phase gate](../NATIVE_PORT_PLAN.md). Required Warp primals for all 2D
+[current phase gate](../parked/NATIVE_PORT_PLAN.md). Required Warp primals for all 2D
 geometries must be complete and qualified before native or AD work. Earlier
 [native plan](pre-analytic-native-port-plan.md),
 [native APIs](pre-analytic-native-primal.md) and

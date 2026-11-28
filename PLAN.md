@@ -1,27 +1,181 @@
-# Boundary library — current roadmap
+# Plan — slim FluxBridge and run the warpSPH boundary cases
 
-Start with [HANDOFF.md](HANDOFF.md), the
-[FluxBridge frontend](docs/fluxbridge-frontend.md) and the
-[analytic implementation plan](docs/plan-fluxbridge-analytic.md). Resume current
-2D implementation from the [five-stream closeout queue](docs/plan-fluxbridge-2d-closeout.md).
+This is the only active plan. Everything under [parked/](parked/) is historical:
+read it for derivations and context, never as instructions. Survey evidence,
+the case × solver smoke matrix and its runner live in the external archive:
+[repo-survey-20261128](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md).
 
-The active boundary implementation is Warp. Complete and qualify the required
-2D triangle, polygon and disc primals before native or AD work. The remaining
-triangle terms, general polygon consumer integration and disc implementation
-are not accepted through foundation closure or a fixed rectangular simulation.
-The analytic plan retains the full geometry order and separate later native,
-VJP and JVP sweeps. Requested kernel gradients/Hessians and physical transposes
-are primal outputs.
+## Goal
 
-Native boundary operations and their derivatives are
-[semi-legacy reference code](NATIVE_PORT_PLAN.md), outside installed discovery.
-Their older storage/preparation design is not the target for the future port.
-There is no SceneBoundary migration phase, old provider bridge or fallback.
-Scene/Body geometry, poses and kinematics remain reusable data abstractions.
+One small Warp library that evaluates analytic boundary terms for any body
+set, used the same way by every warpSPH solver. Multiple bodies, moving bodies
+and periodic domains are properties of the input, not solver-specific code
+paths. Permeable materials (fields and resistance materials) are part of the
+library and build on the same core. The geometry order is 2D triangles,
+polygons and discs, then 3D tetrahedra, triangle boundary meshes and cylinders.
+Current work covers Warp primals. Native and AD remain deferred.
 
-Current solver scope and unfinished ACSPH work are in the
-[frontend](docs/fluxbridge-frontend.md),
-[incompressible contract](docs/fluxbridge-incompressible.md) and
-[ACSPH continuation](docs/plan-fluxbridge-acsph.md).
-Detailed evidence stays outside this checkout; see [validation](docs/validation.md).
-The [earlier roadmap](legacy/pre-analytic-roadmap.md) is historical only.
+## Where we are (28 Nov 2026)
+
+- `fluxbridge/` holds 124 flat modules (33k lines) split by geometry, kernel,
+  output, regime and precision, with 136 `wp.func_native` C++ snippets and
+  runtime series of up to 160 iterations.
+- No solver reads the evaluator status. Capacity overflow and domain errors
+  poison the outputs with NaN and surface without a message.
+- Fixed and moving walls still enter warpSPH through four routes. Cases select
+  geometry, capacities and solver options themselves. The framed path prepares
+  unrequested gradient/Morris actions, rebuilds search when switching bodies
+  and fails when contact outputs are supplied by keyword. The residency audit
+  permits the rigid wall to stage physical controls through the compiler-table
+  uploader.
+- In the registered three-step smoke, delta-SPH completes all wired C2 cases.
+  The C4 and cubic cylinder wakes accept an unsupported W⁵ gradient at setup
+  and diverge on step one. DFSPH reaches the step count for dam break and the
+  shifting-off channel, ACSPH for the C2 rectangular dam break. IISPH also
+  fails with particle walls. Moving analytic bodies and Taylor–Couette still
+  lack a working registered case.
+- Completion conceals physical failures. The matched projected-channel startup
+  fails its initial density check for DFSPH, Predictor and IISPH. The Stokes
+  array has a measured momentum residual. The survey records both against
+  their physical scales and distinguishes operator checks from solver behaviour.
+- The evaluator and consumers depend on request bundles, column offsets, tuned
+  constants and geometry-specific paths. Fixed delta walls and fixed C2 ACSPH
+  Michel shifting use W⁵. Moving bodies reject external shifting. A Warp write
+  can move a particle beyond wall support while the next wall update returns
+  its old occupancy with clear status. The shifting flag varies by case, and
+  the direct CLI can replace an explicit precision.
+- Tests still call retired APIs. The wheel test rejects the required Core
+  search dependency. The survey records the affected suites and the independent
+  installed-wheel check.
+
+## Decisions
+
+- Establish physical correctness through the public case setup first.
+  The shared-interface and device-residency rules apply from construction
+  onward. Interpret performance results only for a physically verified workload.
+- Keep fields and materials: permeable materials are the purpose of the
+  analytic boundaries. Decouple them from the core evaluator.
+- Keep ACSPH bounce-back and the no-penetration shift. Move both to warpSPH as
+  solver models built on the shared contact output, for any geometry.
+- Work stays on `codex/fluxbridge-frontend`.
+- No new per-case, per-solver or per-fixture guard or code path. A missing
+  combination is rejected in one table, for one documented reason.
+
+## Target shape
+
+```
+warpSPHBoundaries/
+  kernels.py      one piecewise-polynomial kernel table (exact rationals)
+  geometry.py     Geometry kinds: directed edges, triangle areas, discs
+  bodies.py       BodySet: bodies, poses, velocities, periodic domain;
+                  a fixed wall is a body with zero velocity
+  search.py       one search over the BodySet; periodic images from the
+                  domain; capacities derived from geometry and support
+  integrals/      one generated wp.func primitive per geometry kind (edge
+                  line integral, circular arc), parameterised by kernel
+                  polynomial and monomial degree; no C++ strings
+  terms.py        the named moments solvers request (occupancy, gradient,
+                  Hessian/Laplacian, cone, support area, Morris, W⁵, contact),
+                  available for every geometry and kernel
+  evaluator.py    Evaluator(BodySet, terms): per-query, per-body values and
+                  reaction transposes
+  materials/      fields and resistance materials on top of the evaluator
+tests/oracles/    exact references (former edge/, mesh3d/, reference/,
+                  validation/ and oracle-only tables); not installed
+```
+
+warpSPH side: one analytic-wall module that consumes the term set, one
+physical wall law per term shared by every solver, thin per-solver adapters
+for how a term enters that scheme's equations, and cases that declare `Body`
+objects only.
+
+## Verification tools
+
+- Run `bash maple/run_edge.sh` with Maple 2026.1 (default
+  `~/maple2026/bin/maple`, override with `MAPLE`). It runs scripts 10–14.
+  Inspect the individual check lines for failures. `bash maple/run_all.sh`
+  regenerates the planar and sphere exports using scripts 00, 01 and 03.
+- Derive and check every new closed form in Maple before implementing it,
+  including the elliptic-integral disc arcs of step 5. Put the script in
+  `maple/` and an independent mpmath oracle in `tests/oracles/`.
+
+## Order of work
+
+Each step ends with tests green and a review stop.
+
+1. **Cleanup that changes no physics.**
+   - Delete `.tmp/`, both `legacy/` trees, empty `sim/` and `tests/warpsph/`
+     directories. Tag the affected source in each repository. Inventory the ignored
+     clone, linked worktrees and loose files under `.tmp/` before deletion,
+     and preserve any unique work outside the checkout.
+   - Move independent references into `tests/oracles/`. Relocate validation
+     and visualizer code outside the installed package and update the
+     `boundary-lab` entry point together with its target.
+     Preserve fixtures and shipped tables/Maple exports. Trace imports before
+     moving files. Triangle material integration and torque use
+     `_triangle_material_reference`, and both kernel tables stay live until step 2.
+   - Remove retired entry points with their forwarding methods and exports,
+     the backend factory layers and `DEFAULT_BACKEND`/`BACKENDS`. Account
+     for the material and polygon subclasses whose rejection overrides block
+     inherited raw actions. Preserve explicit rejection for unsupported inputs.
+   - Migrate tests of retained numerical identities to the independent oracles.
+     Remove checks whose sole subject was a retired API. Exercise the installed
+     wheel from outside the checkout with Core search and typed inputs, including
+     field and material actions. Document test dependencies needed for collection.
+   - Smoke runner: a cell passes only if it reaches the requested step count
+     with `RunResult.diverged == False`, the requested state precision, and
+     finite physical state and requested outputs.
+2. **One kernel table.** Merge `edge.kernels` and `curvbound.kernels`.
+3. **Layering.** The core evaluator must not import fields or materials.
+   Move the analytic parts that warpSPH rebuilds from private modules
+   (`_fluxbridge_triangle`, `_fluxbridge_morris`, `_fluxbridge_tensile`,
+   `_fluxbridge_loads`) into the library's public term set.
+4. **BodySet as the only entry point.** Generalise the framed-body group to
+   fixed bodies and periodic domains; derive capacities internally; remove the
+   rectangle-tuple, periodic-wall and compact-periodic paths. Prepare only
+   requested terms; share one search across all bodies. Outputs are returned
+   by term name, never by column offset. Check each term's geometry/support
+   domain at setup and reject before launch. Solvers read the evaluator status
+   at one defined point per step and raise the decoded message; a status
+   never turns into silent NaN. The consumer updates on an explicit call, not
+   on tensor identity or Torch `_version`.
+   Physical controls enter as resident inputs; the static uploader takes only
+   symbolic tables, and the execution audit stops allowlisting by filename.
+5. **Generic integrals.** Replace per-regime modules and C++ strings with one
+   generated `wp.func` per geometry kind. Before deleting each old module,
+   measure FP32/FP64 accuracy against the oracles and the cost on CPU/CUDA.
+   Every remaining threshold must follow from a documented error bound for
+   all kernels and precisions; tuned per-precision or per-kernel constants go.
+   Target all positive representable radii, supports and edge lengths within
+   the operator’s mathematical domain. The current partial-disc guard enforces
+   0.125 ≤ R/h ≤ 16. Several noncentric higher moments and W⁵ terms require
+   R/h ≥ 1. Qualify their replacements in both ordinary precisions.
+   Disc arcs use standard elliptic integrals evaluated once per interaction
+   and shared by all terms. Replace the disc tail series and the separate
+   96- and 160-iteration triangle W⁵ loops in their respective primitives.
+   The half-period support limit stays: it is an intentional search rule
+   that keeps a particle from interacting with its own periodic images. The
+   one-plate-per-support limit belongs to the contact law, not the integrals.
+6. **One wall module in warpSPH.** Remove case whitelists and capacity
+   formulas; add one Body→Geometry builder; move bounce-back, ACSPH remap and
+   characteristic, and the no-penetration shift onto the shared contact
+   output instead of the rectangle's edges. Drop IISPH's provider branch.
+   Declare every wall setting in the configuration classes. Remove `getattr`
+   side channels and load hand-off through private scheme attributes. One CLI spelling per
+   setting; reject an explicit precision that cannot be honoured.
+   **Viscosity calibration goes:** `morrisCalibration`, `morrisLatticeFactor`,
+   the device `morris_lattice_calibration()` behind the `-1` sentinel, the
+   `calibration` argument of the wall viscosity kernels and the cases'
+   `nu / cal`; `alphaCalibration` too. Fluid and wall use the nominal
+   viscosity; rerun the affected cases and report the shift. Lattice
+   initial-condition calibrations, the no-slip blend, the Morris epsilon and
+   kernel scales stay: they are fluid or model choices, not BC cleanup.
+7. **Fix IISPH** independently of the walls.
+8. **Smoke matrix as a gate.** Run case × solver × kernel × precision in CI.
+   Port cases one at a time, starting with Taylor–Couette (moving disc, two
+   bodies, curved walls). Gate physical acceptance separately using existing
+   case checks for startup density and velocity, signed wall clearance, and
+   applied load versus fluid momentum change on matched inputs. Turn each test
+   that asserts a removed restriction into a test of the supported behaviour.
+9. **Docs.** Cut AGENTS.md to standing rules; collapse `docs/` to the API
+   contract and derivations; keep status in the "Where we are" section above.

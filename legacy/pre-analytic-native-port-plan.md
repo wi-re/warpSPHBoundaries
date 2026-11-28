@@ -35,7 +35,7 @@ Selective Scene requests and stable W^5 evaluation remain separate maintained
 capabilities. Shared geometry, motion/periodicity and solver closures retain
 their existing qualified scopes.
 
-[Starting guide](../HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
+[Starting guide](../parked/HANDOFF.md). Implementation baseline on local main: `b87cd8e`.
 
 The [shared rigid-frame bundle](../../warpSPHDevelopment/core/experiments/native-rigid-frame-fusion/2026-11-13-r1/REPORT.md)
 now follows the measured Warp primal → native → first-order VJP/JVP workflow.
@@ -208,7 +208,7 @@ The adapter must not apply the viscosity scaling twice. Cover may need a separat
 support snapshot. Mesh volumes must be disjoint; the integral sum is not a union
 operation. Body IDs/reactions, complement/exterior domains and periodic images
 need explicit adapter semantics. Read the
-[solid consumer handoff](../docs/handoffs/solid-simplex-wcsph.md) before coupling.
+[solid consumer handoff](../parked/handoffs/solid-simplex-wcsph.md) before coupling.
 Existing selected scalar/material caches assume fixed nominal parameters;
 changing controls may require a new structural plan/cache, not detached reuse.
 

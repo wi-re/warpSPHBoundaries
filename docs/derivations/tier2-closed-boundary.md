@@ -19,7 +19,7 @@ and interior edges of any triangulation cancel pairwise (checked: `L = square + 
 
 ## 2. Assumptions and validity
 
-- `S` simple (non-self-intersecting), watertight, non-overlapping with other solids (overlaps double count: see `HANDOFF.md §10`).
+- `S` simple (non-self-intersecting), watertight, non-overlapping with other solids (overlaps double count: see `parked/HANDOFF.md §10`).
 - Indicator = crossing number of the ray `y = 0, x > 0` computed from the same x-relative coordinates / the same computed `z_e` as the edge terms
   (so a rounding error moves `x` consistently: continuity is kept); `x` on an edge → ½, at a vertex → interior angle `/2π` (reflex angles allowed).
 

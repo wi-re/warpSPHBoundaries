@@ -1,10 +1,10 @@
 # ACSPH: remove the remaining 2D restrictions
 
 Status: packages 1–2 are closed in the current fixed-rectangle CPU/CUDA FP32/FP64
-domain. The [shifting contract](fluxbridge-acsph-shifting.md) records the finite
+domain. The [shifting contract](../docs/fluxbridge-acsph-shifting.md) records the finite
 cap maximum, typed Core neighbor-list execution, independent checks, complete
 simulations and directly readable cost/storage tables. Package 3 is in progress:
-[pressure selectors and wall/contact policies](fluxbridge-acsph-pressure.md).
+[pressure selectors and wall/contact policies](../docs/fluxbridge-acsph-pressure.md).
 All six operator contractions exist. The `i` component is not a standalone
 pressure-gradient model; conservative has failed complete-solve qualification
 and remains rejected at step entry. Wall-only cavitation also remains rejected:
@@ -23,9 +23,9 @@ assessment remain package 3 work; ordinary wall-only entry remains guarded.
 [Impact receipt](../../warpSPHDevelopment/curvatureBoundaries/results/ac-contact-timestep-20261127/README.md)
 The pressure contract separates these results. Packages 3–12
 are not closed. The
-[contact contract and evidence](fluxbridge-acsph-contacts.md)
+[contact contract and evidence](../docs/fluxbridge-acsph-contacts.md)
 record actual gates and limits. The starting
-point is the [qualified unshifted C2 tank](fluxbridge-acsph.md). This continuation
+point is the [qualified unshifted C2 tank](../docs/fluxbridge-acsph.md). This continuation
 covers its rejected 2D configurations, including moving and periodic walls.
 3D is excluded. Warp primals remain first; native and AD keep their later
 sweeps in the [main plan](plan-fluxbridge-analytic.md). These packages do not
@@ -245,7 +245,7 @@ static compiler data and flag unavailable hardware counters. Explain submillion
 rates; defer Warp CPU tuning to native multicore. Compare compute-bound FP64
 against the device's 1/64 peak ratio without imposing it on mixed pipelines.
 
-Keep current status in this plan and the [ACSPH contract](fluxbridge-acsph.md),
+Keep current status in this plan and the [ACSPH contract](../docs/fluxbridge-acsph.md),
 with a short HANDOFF link. Exact sources, commands, receipts, failed candidates
 and detailed experiments stay in the external development archive. Remove each
 rejection only after its named gate passes. Do not grow an unlisted remainder:
@@ -264,6 +264,6 @@ Paths below are in the sibling `warpSPH` repository unless linked otherwise:
   and `referenceExecution/` define the distinct comparison model.
 - `docs/acsph/PAPER_EQUATIONS.md` records the equation inventory and existing
   model cautions; verify the referenced source before deriving new terms.
-- Canonical [polygon](derivations/fluxbridge-polygon-domain.md),
-  [frames/periodic walls](fluxbridge-frames.md), [search](fluxbridge-search.md)
-  and [storage/execution](fluxbridge-execution.md) contracts supply shared foundations.
+- Canonical [polygon](../docs/derivations/fluxbridge-polygon-domain.md),
+  [frames/periodic walls](../docs/fluxbridge-frames.md), [search](../docs/fluxbridge-search.md)
+  and [storage/execution](../docs/fluxbridge-execution.md) contracts supply shared foundations.

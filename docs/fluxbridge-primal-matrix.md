@@ -24,7 +24,7 @@ The contraction design lineage is `b2f4cf4`, `7c798f3`, and `639cf92`:
 [historical description](fluxbridge-operators.md#shared-prepared-polynomial-contractions),
 [archived tests](../legacy/removed-evaluator-tests/test_prepared_fields.py),
 [prepared assembly](../legacy/retired-runtime/native/tet_preparation.py), and
-[matched benchmark](../scripts/bench/native_material_bench.py). Their quadrature,
+[matched benchmark](../legacy/retired-drivers/scripts/bench/native_material_bench.py). Their quadrature,
 correction buffers, wider preparation, and native dispatch are not reused.
 
 ## Mathematical requests
@@ -36,7 +36,7 @@ single-axis spanning periodic polygons support winding, sectors, physical
 contact, first-weight W⁵ jets and constant fields on all four kernels.
 All four kernels support periodic constant-resistance point work, compact A/b and
 body torque in its authored source tile. [C6 and cubic qualification](../../warpSPHDevelopment/curvatureBoundaries/results/polygon-periodic-c6-cubic-material-20261126/README.md) Compact occupied polygons have additional
-field degrees by kernel. The [2D closeout matrix](plan-fluxbridge-2d-closeout.md)
+field degrees by kernel. The [2D closeout matrix](../parked/plan-fluxbridge-2d-closeout.md)
 records the public geometry, field and material domains and outstanding rows.
 
 Write `y=s-x`, support `h`, dimension `d`, and measure dimension `m`.
@@ -151,7 +151,7 @@ Morris has its own regularized profile. Public discs supply additive C2 mass,
 query gradient and Hessian, normalized cone gradient, and unweighted support
 and sector areas through typed geometry, Core search and the shared evaluator.
 The C2 trace supplies the mirror Laplacian. The exterior, containment and
-update controls cover CPU and CUDA. The [2D closeout matrix](plan-fluxbridge-2d-closeout.md)
+update controls cover CPU and CUDA. The [2D closeout matrix](../parked/plan-fluxbridge-2d-closeout.md)
 gives the current disc field, contact and viscosity domains, including the six C2
 Morris moments and their remaining cost checks.
 [Disc accuracy and throughput](derivations/fluxbridge-disc-scalar.md)

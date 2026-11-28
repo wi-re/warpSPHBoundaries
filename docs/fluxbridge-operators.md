@@ -23,7 +23,7 @@ precision are family-specific qualifications, not properties of the package name
 
 Implemented in `src/warpSPHBoundaries/fluxbridge`. This is an independent
 library checkpoint, **not completion of all Stages 0–4**. See
-[coverage](fluxbridge-coverage.md) and the [implementation plan](plan-porous-coupling.md).
+[coverage](fluxbridge-coverage.md) and the [implementation plan](../parked/plan-porous-coupling.md).
 
 ## Evaluate and compose
 

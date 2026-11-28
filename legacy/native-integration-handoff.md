@@ -1,11 +1,11 @@
 # Historical native integration handoff
 
-> Historical reference. New consumers and new work start at [FluxBridge](../docs/fluxbridge-frontend.md) and [the current handoff](../HANDOFF.md). The defaults and recommendations below describe the pre-unification source.
+> Historical reference. New consumers and new work start at [FluxBridge](../docs/fluxbridge-frontend.md) and [the current handoff](../parked/HANDOFF.md). The defaults and recommendations below describe the pre-unification source.
 
 # Native analytic boundaries — start here
 
 Updated 12 November 2026. Roadmap: [PLAN.md](../PLAN.md).
-Scope and acceptance: [NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md).
+Scope and acceptance: [parked/NATIVE_PORT_PLAN.md](../parked/NATIVE_PORT_PLAN.md).
 
 ## Start and first action
 
@@ -150,7 +150,7 @@ Earlier [preparation](../../warpSPHDevelopment/core/archives/documentation-clean
 ## Read for implementation
 
 - [Native API](../docs/native-primal.md) and owning `tests/native/` fixtures.
-- [Solid consumer contract](../docs/handoffs/solid-simplex-wcsph.md): compact support,
+- [Solid consumer contract](../parked/handoffs/solid-simplex-wcsph.md): compact support,
   physical-versus-auxiliary Laplacian scaling, cover support and disjoint volumes.
 - [Scene runtime qualification](../docs/native_scene_runtime_2026_11_09.md).
 - [Edge/moment theory](../docs/derivations/edge-reduction-reference.md) only when

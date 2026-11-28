@@ -122,7 +122,7 @@ a handful of bodies.
 Not in the interface yet: Laplacian / Covariance, periodic domains, the p = 2 weights for the exact torque of position-dependent fields, batching of many small bodies,
 autograd through the weights.
 
-## 6b. Adjacency, precompute, evaluation (REVIEW-005 investigation 2026-10-04; split done 2026-10-05, `docs/plan-wall-evaluation.md` step 2b)
+## 6b. Adjacency, precompute, evaluation (REVIEW-005 investigation 2026-10-04; split done 2026-10-05, `parked/plan-wall-evaluation.md` step 2b)
 
 Until 2026-10-05 `Scene.buildAdjacency` returned an object whose entries held the per-pair integrals of **one kernel** (REVIEW-005 found that out the hard way: `Density` of `lw2` with a `cone` adjacency returned the `cone` moments, bit for bit). The terminology decision of the plan now matches the code:
 

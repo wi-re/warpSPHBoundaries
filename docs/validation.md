@@ -50,7 +50,7 @@ snapshots outside this checkout. The default is
 `../warpSPHDevelopment/curvatureBoundaries/`; use `WARPSPH_DEVELOPMENT_ROOT` or a
 study driver's explicit output option. See the external
 [development archive](../../warpSPHDevelopment/curvatureBoundaries/README.md).
-Keep HANDOFF short and current; do not create another evidence/work-log tree.
+Keep current status in the [root plan](../PLAN.md) and detailed results in the archive.
 Exact source hashes and commands distinguish current measurements from historical
 results. Native allocator peaks, retained intermediates and total driver memory
 are distinct measurements. Denied hardware counters must be reported explicitly.

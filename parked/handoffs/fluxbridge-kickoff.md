@@ -7,7 +7,7 @@ Copy the prompt below into a new session opened in
 Start work on FluxBridge: analytic flux boundaries and porous coupling for SPH.
 
 Repository: /home/lu26029/dev/curvatureBoundaries
-Implementation plan: docs/plan-porous-coupling.md
+Implementation plan: parked/plan-porous-coupling.md
 
 Read that plan, applicable AGENTS.md instructions, README.md, docs/README.md,
 docs/warp-boundary-functions.md, and the 3D tetrahedral/surface derivations.

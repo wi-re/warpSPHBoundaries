@@ -8,7 +8,7 @@ This snapshot describes removed entry points and must not guide new consumers.
 FluxBridge is the canonical frontend. Read
 [the consumer guide](docs/fluxbridge-frontend.md) before changing APIs.
 Old consumer entry points are [deprecated compatibility](legacy/README.md).
-The [native plan](NATIVE_PORT_PLAN.md) describes implementation qualification,
+The [native plan](parked/NATIVE_PORT_PLAN.md) describes implementation qualification,
 not an alternative consumer API.
 
 ## Current implementation
@@ -61,7 +61,7 @@ representative application error and measured physical/AD accuracy and cost.
 
 ## Next migration work
 
-The [frontend kickoff](docs/handoffs/fluxbridge-warpsph-port.md) starts with the
+The [frontend kickoff](parked/handoffs/fluxbridge-warpsph-port.md) starts with the
 current uniform-precision continuation. Construction/type-guard migration and
 bounded FP64 convex surfaces already exist in the sibling frontend. Read its
 current handoff/plan and actual revision before continuing.

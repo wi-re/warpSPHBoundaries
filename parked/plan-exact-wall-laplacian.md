@@ -12,7 +12,7 @@ Everything is exact except two things: the particle sum, and the choice of `v_ex
 
     ∫_S y^α ∇²W = Σ_e ∫_chord [ y^α W′ z_e / r − W n_e·∇(y^α) ] ds + ∫_S W ∇²(y^α)        (Green's second identity)
 
-The edge integrals are of the kinds in `paper/` §3 (`I_m`, `∫ s^j r^m`); `∫_S W ∇²(y^α)` is a lower-order value/moment integral (`thm:value`, `thm:recursion`). The moments depend on geometry only, so with a fixed order p the wall term is a **fixed linear functional of the reconstruction coefficients**; the per-particle field enters only through the fit. This fits the "evaluation, not precompute" decision of `docs/plan-wall-evaluation.md` §1.
+The edge integrals are of the kinds in `paper/` §3 (`I_m`, `∫ s^j r^m`); `∫_S W ∇²(y^α)` is a lower-order value/moment integral (`thm:value`, `thm:recursion`). The moments depend on geometry only, so with a fixed order p the wall term is a **fixed linear functional of the reconstruction coefficients**; the per-particle field enters only through the fit. This fits the "evaluation, not precompute" decision of `parked/plan-wall-evaluation.md` §1.
 
 The model is the same at every level; the levels differ in the order p of the field reconstruction, i.e. where the Taylor series of the ghost field is cut:
 

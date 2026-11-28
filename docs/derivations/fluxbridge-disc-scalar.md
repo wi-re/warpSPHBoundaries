@@ -169,7 +169,7 @@ coefficients live in body-local Cartesian coordinates. Per-disc sums preserve
 separate material identities where discs overlap. The generic weighted moments,
 higher kernel derivatives, cubic-knot splits and specialized viscosity/tensile terms
 still need analytic feasibility and cost checks, including the circular frames
-consumed by no-slip models. The public scalar and search are described in the [frontend contract](../fluxbridge-frontend.md). [A3 requirements](../plan-fluxbridge-analytic.md#a3-2d-discs).
+consumed by no-slip models. The public scalar and search are described in the [frontend contract](../fluxbridge-frontend.md). [A3 requirements](../../parked/plan-fluxbridge-analytic.md#a3-2d-discs).
 
 ## Support-anchored flux for grazing discs
 

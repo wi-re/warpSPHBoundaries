@@ -1,4 +1,4 @@
-# E4 of docs/plan-exact-wall-laplacian.md: closed-form wall moments of the PAIRWISE viscosity operator.
+# E4 of parked/plan-exact-wall-laplacian.md: closed-form wall moments of the PAIRWISE viscosity operator.
 #
 # The solver's pairwise term for a continuum of solid, a_k = int_S (g(r)/r^2) y_k y_l dv_l dx', g = -W'/r (a polynomial for the Wendland kernels),
 # y = x' - x_i, dv = v_ext(x') - v_i = sum_alpha c_alpha y^alpha, needs the tensor moments

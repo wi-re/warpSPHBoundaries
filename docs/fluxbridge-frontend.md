@@ -7,11 +7,11 @@ quadrature routes and competing shape-specific evaluator exports are removed
 from the frontend, without compatibility aliases or fallback dispatch.
 
 Retained native boundary primals and their VJP/JVP are
-[semi-legacy references](../NATIVE_PORT_PLAN.md), outside installed discovery.
+[semi-legacy references](../parked/NATIVE_PORT_PLAN.md), outside installed discovery.
 Their old temporary-storage/preparation choices are not the future port target.
 Required Warp primals must first work and be qualified for all 2D geometries:
 triangles, polygons and discs. Native and AD work remain deferred under the
-analytic plan's later phase gates.
+[root plan](../PLAN.md).
 
 ## Repository ownership
 
@@ -45,8 +45,9 @@ The input is a single physical enclosure in a nonperiodic domain.
 
 ## Current foundation and execution
 
-The root [foundation repair plan](../FLUXBRIDGE_FOUNDATION_PLAN.md) is the current
-priority: repair supporting code before further geometry operations.
+The [root plan](../PLAN.md) sets the order of work and review stops. The
+[foundation record](../parked/FLUXBRIDGE_FOUNDATION_PLAN.md) describes the
+earlier checks behind the material and execution results below.
 The [material action](fluxbridge-direct-material.md) defaults to original device
 controls. Optional `precompute=True` retains only centred D*us coefficients (56
 scalars/element at P3/P3), using the same bounded analytic moment producer and
@@ -58,14 +59,8 @@ Both modes pass the original FP32 conditioning matrix and retained ordinary W6
 witness on CPU/CUDA. Current four-profile P3 scaling passes accuracy; the former
 29.41 GiB affine prepared batch is reduced to 1.81 GiB on identical owner roots.
 The [current operator baseline](fluxbridge-cost-stability.md) closes F5 for the published current triangle consumer domain, with CPU/CUDA FP32/FP64 accuracy, throughput and storage tables.
-Read [HANDOFF.md](../HANDOFF.md) for implementation gaps. Historical qualification
-of another implementation does not qualify the current consumer contract.
-Follow the [ordered implementation plan](plan-fluxbridge-analytic.md): Warp
-primals for triangles -> polygons -> discs -> tetrahedra -> triangle meshes ->
-cylinders, then native primals, then VJP, then JVP. Only the first sweep is
-current work. Build all analytic primal terms first, compare required schemes,
-then target individual gaps. Measure performance throughout and distinguish
-implementation coverage from numerical/lifetime/performance qualification.
+The [archived handoff](../parked/HANDOFF.md) records the implementation and
+qualification scope at that checkpoint.
 
 The [constant-triangle consumer comparison](fluxbridge-consumer-baseline.md)
 connects local field/material evaluation through explicit warpSPH fluid actions,
@@ -73,14 +68,15 @@ including producer/search costs. It reports passing concentrated cells and
 unqualified distributed body-couple cells separately; it does not accept every
 triangle term or automatically register new solver closures.
 
-**F1–F6 are closed in their published current domains.** See [whole-path execution and allocator peaks](fluxbridge-execution.md). F1
+**The F1–F6 results cover the domains published at that checkpoint.** See [whole-path execution and allocator peaks](fluxbridge-execution.md). F1
 construction/ownership is accepted under the [typed ownership contract](fluxbridge-ownership.md).
 The five former host-processing consumer wrappers now reject or require typed
 resident inputs. Differential physical transposes and bounded device streaming
 use the same canonical evaluators. See [device consumers](fluxbridge-device-consumers.md)
-for the exact contract, checks, performance and limits. The source execution audit
-has no remaining recorded host-wrapper violation. Source inspection alone is narrower than the completed F6 execution qualification. Prepared-kernel throughput alone is still narrower
-than complete-path performance.
+for the exact contract, checks, performance and limits. The source audit permits the compiler-table uploader to copy from host to
+device. The downstream rigid wall passes particle spacing, viscosity and packing
+through that helper. This construction path violates the resident-input contract.
+[Survey evidence](../../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md#27-how-the-multi-body-checkpoint-passed).
 
 P0–P9 vector CUDA joint differential actions now reduce loads locally by
 triangle before atomic assembly. P9 uses measured 32-thread blocks; other degrees
@@ -872,4 +868,4 @@ Numerical implementation modules and retired evaluator tests are archived under
 also live there. Root integral aliases no longer forward to reference evaluation.
 Historical sources may refer to removed selectors; they are not the active contract. See
 [legacy inventory](../legacy/README.md) for retained implementation/reference
-material and the [Warp continuation](handoffs/fluxbridge-warpsph-port.md).
+material and the [archived Warp handoff](../parked/handoffs/fluxbridge-warpsph-port.md).

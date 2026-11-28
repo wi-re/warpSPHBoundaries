@@ -652,7 +652,7 @@ successful requests; **Cancel evaluation** terminates the worker and cancels CPU
 preparation, and a later request creates a fresh context.
 
 Independent fixtures, host/native material parity, actual adapter execution and
-remaining browser compatibility gates are recorded in `docs/plan-porous-coupling.md`.
+remaining browser compatibility gates are recorded in `parked/plan-porous-coupling.md`.
 This prescribed-state tool does not solve pressure, porosity or longitudinal
 fibre flow. Böttcher et al. (2025), arXiv:2504.07739v2 remains its porous reference.
 

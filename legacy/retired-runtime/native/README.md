@@ -30,6 +30,6 @@ it must pass fresh same-precision correctness, ownership and cost gates.
 Required Warp primals must work and be qualified across **2D triangles,
 polygons and discs** before native or VJP/JVP development. Current missing
 terms and consumer combinations keep that gate open. See the
-[current phase plan](../../../docs/plan-fluxbridge-analytic.md) and
-[deferred native policy](../../../NATIVE_PORT_PLAN.md); existing later all-Warp
+[current phase plan](../../../parked/plan-fluxbridge-analytic.md) and
+[deferred native policy](../../../parked/NATIVE_PORT_PLAN.md); existing later all-Warp
 phase prerequisites are retained. Old native receipts do not accept this gate.

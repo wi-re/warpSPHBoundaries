@@ -1,6 +1,6 @@
 # ACSPH external Michel shifting
 
-Package 2 is closed in the domain below. The [continuation plan](plan-fluxbridge-acsph.md) retains packages
+Package 2 is closed in the domain below. The [continuation plan](../parked/plan-fluxbridge-acsph.md) retains packages
 3–12. This contract covers fixed, nonperiodic C2 rectangles, ordinary FP32/FP64,
 the existing nearest-feature free/no-slip reflection, and external shifting.
 Moving-wall inputs, general polygons and other kernels retain their named later

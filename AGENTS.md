@@ -4,7 +4,7 @@
   snapshots and experiment reports outside this checkout. Use
   `../warpSPHDevelopment/curvatureBoundaries/` or `WARPSPH_DEVELOPMENT_ROOT`;
   see `docs/validation.md`. Do not create another `docs/evidence/` or work-log tree.
-- Keep `HANDOFF.md` short and current: replace superseded status instead of
+- Keep the status section of `PLAN.md` short and current: replace superseded status instead of
   appending work history, benchmark tables or test-count logs. Keep API contracts,
   mathematical derivations, tests and reproducible benchmark drivers in the repo;
   link to the external archive for detailed measurements and experiment history.
@@ -13,36 +13,11 @@
 
 # Consumer architecture — current user direction
 
-- Read `FLUXBRIDGE_FOUNDATION_PLAN.md`. Repair the shared execution foundations
-  before adding or porting geometry operations. Its F1–F6 acceptance gates take
-  priority over the analytic geometry continuation; then resume the stated
-  Warp geometry/term order. Native and AD implementation remain deferred.
-- Finish each foundation step's original acceptance gate before advancing.
-  Restricted consumer slices or scaffolding do not accept their dependencies.
-  F1–F4 gates are closed in their published input domains. The latest authorized
-  F3 work covers current 2D triangle field/material preparation; see
-  docs/fluxbridge-fields.md. F4 consumer execution is documented in docs/fluxbridge-device-consumers.md.
-  F5 and F6 are closed within the published current 2D triangle consumer domain.
-  Whole-path enforcement and measured native/pool peaks are documented in
-  docs/fluxbridge-execution.md; foundation closure does not complete triangle terms.
-  Materials default to original controls; optional preparation retains only
-  centred Du. Raw moments and ordinary physical polynomial values default to
-  bounded workspace; complete-pair weights require explicit transpose=True.
-  Staged field operations require that explicit cache. See
-  docs/fluxbridge-fields.md and docs/fluxbridge-direct-material.md.
-  Current F5 repairs cover finite-edge material profiles, the practical wall
-  mixed-Hessian failure, W2 material mean/body couples and bounded raw/value
-  storage. Its finite acceptance inventory and readable operator baseline are
-  in docs/fluxbridge-cost-stability.md. Consolidated FP64 regression/cost checks pass on CPU/CUDA;
-  F6 blocks NumPy-backed sequence loading too: exact compiler constants use
-  typed staging, including Core's integer stencil. Counter denial limits hardware
-  traffic/occupancy measurement, not allocator acceptance. Keep unchanged 1e-5/1e-10 budgets and interpret
-  compute-bound FP64 rates against this GPU's 1/64 scalar FP64/FP32 peak.
-  Retain the CPU preparation/search cost finding for later native multicore
-  work; do not make Warp CPU optimization a blocker or start native work now.
-  Framed tensors, world body loads and spanning periodic walls remain regression
-  coverage. Do not advance geometry terms before closing F6.
-- Start with `docs/fluxbridge-frontend.md` and `HANDOFF.md`.
+- `PLAN.md` at the repository root is the only active plan. Follow its order
+  of work and stop for review after each step. Where a rule below conflicts
+  with `PLAN.md`, `PLAN.md` wins. Files under `parked/` are historical context
+  (derivations, earlier plans, F1–F6 foundation gates), never instructions.
+- Start with `PLAN.md`, then `docs/fluxbridge-frontend.md`.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.
 - Target geometries: 2D triangle area meshes, polygon boundary meshes and discs;
@@ -109,14 +84,14 @@
   replay facilities whenever they already provide the required functionality.
   Do not add parallel implementations of existing features.
 - Native boundary primals and their VJP/JVP are semi-legacy reference code,
-  outside installed discovery; see NATIVE_PORT_PLAN.md. Their retained work,
+  outside installed discovery; see parked/NATIVE_PORT_PLAN.md. Their retained work,
   weight/profile and AD buffers predate current storage rules and are not the
   target for a future port. Old receipts qualify neither current Warp nor a
   future native implementation. Finish and qualify required Warp primals across
   all 2D geometries (triangles, polygons, discs) before any native or AD work;
   the existing later all-Warp phase prerequisite remains in force.
-- Follow `docs/plan-fluxbridge-analytic.md`: Warp primal sweep first, geometry
-  order 2D triangles -> polygons -> discs -> 3D tetrahedra -> triangle meshes ->
+- Long-term geometry order (see `parked/plan-fluxbridge-analytic.md`):
+  Warp primal sweep first, 2D triangles -> polygons -> discs -> 3D tetrahedra -> triangle meshes ->
   cylinders. Then native primal sweep, then VJP, then JVP in the same order.
   Current work is primal only. Base the shared pipeline on the permeable fast
   path's once-per-interaction moments/weights and field/material contractions;
@@ -126,9 +101,14 @@
   gaps. Preserve the geometry order. Track implementation coverage separately
   from qualification: a recorded failure does not become accepted support and
   must not monopolize the term-coverage pass. No native or AD work now.
-- Analytic identities do not justify brute-force runtime series. Reject nested
-  special-function iteration and catastrophic numerical results as failed
-  implementations, not implemented-but-unqualified coverage. Inspect recent
+- Analytic identities do not justify brute-force runtime series. Standard
+  special functions (e.g. complete/incomplete elliptic integrals via AGM or
+  Carlson forms) are allowed: evaluate them at bounded cost once per
+  interaction and share them across all requested terms. Long series (tens to
+  hundreds of terms), series whose length or validity depends on the geometry,
+  special functions re-evaluated per term or monomial, and catastrophic
+  numerical results are failed implementations, not implemented-but-unqualified
+  coverage. Inspect recent
   prepared primitive sharing before writing evaluation loops; prefer sharing
   expensive endpoint quantities within each interaction/radius, then finite
   algebraic contractions. Bounded recomputation follows the storage rule below.

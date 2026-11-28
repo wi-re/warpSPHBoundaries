@@ -5,8 +5,8 @@
 
 # Boundary library — current roadmap
 
-Updated 13 November 2026. Start with [HANDOFF.md](../HANDOFF.md).
-Native implementation scope: [NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md).
+Updated 13 November 2026. Start with [parked/HANDOFF.md](../parked/HANDOFF.md).
+Native implementation scope: [parked/NATIVE_PORT_PLAN.md](../parked/NATIVE_PORT_PLAN.md).
 
 ## Current priority
 
@@ -31,7 +31,7 @@ for complete downstream migration.
 | Native operators and simulation consumers | Compact W/Laplacian/first-moment/cover products, selective profiles and native frame fusion qualified | Typed nonperiodic CUDA frames retain Torch parity and default/CPU/periodic rules. FP32 step 797→719 launches; local products and short replay/rebuild/restart pass. Contact/channel/preparation costs remain; see native plan. |
 | 2D accuracy | Conditioned explicit surfaces and selected circular/SDF/plane contracts | Tier-wide moment coverage, curved-model/lookup accuracy and universal few-epsilon claims remain open. The [external acceptance matrix](../../warpSPHDevelopment/curvatureBoundaries/progress/plan-2d-accuracy.md) is the detailed tracker. |
 | Curvature and exact/series references | Validated planar/spherical Wendland forms and 2D planar kernels | General quadratic/deforming geometry, higher-order bias and broader 3D device conditioning require their own evidence. See [derivation](../docs/derivation.md), [curvature moments](../docs/derivations/curvature-moments-2d.md) and [exactness limits](../docs/exactness-and-approximations.md). |
-| Solid/fibre and porous applications | Ordinary impermeable solids, resolved fibres and material-field operators are distinct consumers | Effective porous coupling is separate from ordinary wall integration; follow [porous plan](../docs/plan-porous-coupling.md). |
+| Solid/fibre and porous applications | Ordinary impermeable solids, resolved fibres and material-field operators are distinct consumers | Effective porous coupling is separate from ordinary wall integration; follow [porous plan](../parked/plan-porous-coupling.md). |
 
 ## Reference material
 
@@ -39,7 +39,7 @@ for complete downstream migration.
   [backend verification](../docs/backends-and-verification.md).
 - [Edge/moment/tier reference](../docs/derivations/edge-reduction-reference.md),
   extracted from the former long handoff. Its [V]/[D]/[P] tags are preserved.
-- [Solid triangle/tetrahedron consumer contract](../docs/handoffs/solid-simplex-wcsph.md)
+- [Solid triangle/tetrahedron consumer contract](../parked/handoffs/solid-simplex-wcsph.md)
   and [native API](../docs/native-primal.md).
 - Historical standalone solvers were retired at tag `oracle-solvers-2026-10-11`;
   do not restore them as the simulation integration target.

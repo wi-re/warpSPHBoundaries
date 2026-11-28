@@ -1,6 +1,6 @@
 # ACSPH contact geometry and support classification
 
-Package 1 of the [2D continuation](plan-fluxbridge-acsph.md) is accepted for the
+Package 1 of the [2D continuation](../parked/plan-fluxbridge-acsph.md) is accepted for the
 current fixed rectangular consumer. Prepare explicitly with
 `resolveFluxBridgeWall(state, config, scheme, acsph_contacts=True)`, then call
 `wall.contact_geometry(state)`. Preparation adds only the requested distance,

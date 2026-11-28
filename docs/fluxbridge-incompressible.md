@@ -7,7 +7,7 @@ the same body state in IISPH,
 DFSPH, DFSPH-Predictor and DFSPH-Shift. Their pressure projections couple the
 fluid density rate to body translation and rotation, and apply the resulting
 pressure and viscous impulses.
-[Moving-body contract and verification](plan-fluxbridge-2d-closeout.md#moving-wall-model-in-warpsph)
+[Moving-body contract and verification](../parked/plan-fluxbridge-2d-closeout.md#moving-wall-model-in-warpsph)
 
 The [ACSPH integration](fluxbridge-acsph.md) currently qualifies its pressure-rate
 operator only; it does not yet enable a full artificial-compressibility simulation.

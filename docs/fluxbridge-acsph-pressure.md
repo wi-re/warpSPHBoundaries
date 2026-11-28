@@ -1,6 +1,6 @@
 # ACSPH pressure selectors and contact policies
 
-Package 3 of the [continuation](plan-fluxbridge-acsph.md) is **open**. The
+Package 3 of the [continuation](../parked/plan-fluxbridge-acsph.md) is **open**. The
 operator implementation and complete-solver qualification are distinct below.
 Packages 4–12 have not advanced. The accepted package-2 configuration and
 measurements remain in the [shifting contract](fluxbridge-acsph-shifting.md).

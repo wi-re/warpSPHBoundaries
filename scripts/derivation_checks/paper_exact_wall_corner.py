@@ -1,4 +1,4 @@
-# E5 of docs/plan-exact-wall-laplacian.md: where the free-slip mirror ghost fails at geometry beyond a flat wall -- a right-angle corner and a curved (circular) wall.
+# E5 of parked/plan-exact-wall-laplacian.md: where the free-slip mirror ghost fails at geometry beyond a flat wall -- a right-angle corner and a curved (circular) wall.
 #  Solid part of the wall Laplacian  int_S (v_ghost - v_i) lap W dA'  with  v_ghost(x_i + y) = R v(x_i + y_m)  Taylor-truncated at order p in the MIRROR displacement
 #  y_m = M(x_i + y) - x_i  (as paper_exact_wall_mirror.py), moments of lap W over polygon regions by Green's second identity (closed form).
 #  A: fluid quadrant x, y > 0 (corner at the origin), free-slip symmetric cubic field v_x = x f(x^2, y^2), v_y = y g(x^2, y^2).  Estimators for the solid part:

@@ -1,6 +1,6 @@
 # Historical README and mathematical background
 
-> Historical reference. New consumers and new work start at [FluxBridge](../docs/fluxbridge-frontend.md) and [the current handoff](../HANDOFF.md). The defaults and recommendations below describe the pre-unification source.
+> Historical reference. New consumers and new work start at [FluxBridge](../docs/fluxbridge-frontend.md) and [the current handoff](../parked/HANDOFF.md). The defaults and recommendations below describe the pre-unification source.
 
 # curvatureBoundaries
 
@@ -63,7 +63,7 @@ DAGs, polynomial fields and material forward actions. Surface/contact and FP64
 disk provider subsets also pass; FP32 disk/box tables retain explicit accuracy gaps.
 See the [native primal APIs](../docs/native-primal.md),
 [native edge validation](../docs/native-edge.md) and
-[port sequence](../NATIVE_PORT_PLAN.md). Scene dispatch is selected separately and
+[port sequence](../parked/NATIVE_PORT_PLAN.md). Scene dispatch is selected separately and
 includes qualified native polygon consumers; standalone installed execution
 without Warp/Core is qualified on CPU/CUDA. Remaining operator and representation
 coverage is tracked separately. Warp/Core dependencies are explicit in the `warp` extra; numerical
@@ -217,7 +217,7 @@ computed grids. See the [new 3D derivations](../docs/derivations/radial-terms-3d
 `density`, `pressure`, `lean`, `wcsph` and `wcsph_extended` device/batch kernels
 in native fp64 or protected all-fp32. `SolidEvaluator` adds conservative
 whole-element search, periodic images and deterministic CSR assembly.
-See [the solid WCSPH trial handoff](../docs/handoffs/solid-simplex-wcsph.md) for
+See [the solid WCSPH trial handoff](../parked/handoffs/solid-simplex-wcsph.md) for
 physical units, the viscosity conversion and the remaining solver adapter.
 These standalone kernels do not require porous coupling; no fluid-solver
 dispatch changes automatically when they are imported.
@@ -226,14 +226,14 @@ For simulation loops, `SolidEvaluator.simulation()` adds persistent device CSR
 and a lambda/G/Cov cache, with explicit updates after motion/support changes
 and inexpensive contractions during pressure iterations. Search and evaluation
 stay on device; capacity overflow is explicit. See the
-[simulation-stage handoff](../docs/handoffs/solid-simplex-simulation.md) for the
+[simulation-stage handoff](../parked/handoffs/solid-simplex-simulation.md) for the
 API, cache lifetime, CPU timings and remaining warpSPH integration work.
 
 `PolygonEvaluator` supplies the analogous 2D path for general polygons and
 rectangular domain bounds: particle–edge CSR plus a cached solid indicator,
 with holes and exterior walls. Only segments within support are integrated;
 callers can also supply their own indicator. See the
-[polygon simulation handoff](../docs/handoffs/polygon-simulation.md).
+[polygon simulation handoff](../parked/handoffs/polygon-simulation.md).
 
 ### Circle and infinite-cylinder fluid baselines
 

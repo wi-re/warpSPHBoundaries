@@ -1,10 +1,10 @@
 # Edge reduction, moments and tier reference
 
-Extracted unchanged from the theoretical Part B of `HANDOFF.md` at boundary Git
+Extracted unchanged from the theoretical Part B of `parked/HANDOFF.md` at boundary Git
 `b87cd8e` on 11 November 2026. Status tags retain their original meaning: [V]
 verified in the stated scope, [D] derived but not verified, [P] proposed. This is
 reference material, not a current implementation checklist or new qualification.
-See [the current roadmap](../../PLAN.md), [native scope](../../NATIVE_PORT_PLAN.md)
+See [the current roadmap](../../PLAN.md), [native scope](../../parked/NATIVE_PORT_PLAN.md)
 and individual derivation check tables for current work.
 
 # Part B — original theory handoff (edge reductions, tiers, fibres)

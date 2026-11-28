@@ -6,10 +6,10 @@ consumers. Warp primals only: no native port, AD, old bridge,
 competing facade or geometry continuation is authorized by these repairs.
 
 This file contains rules, acceptance gates and current scope. The readable
-[current operator baseline](docs/fluxbridge-cost-stability.md) contains costs,
+[current operator baseline](../docs/fluxbridge-cost-stability.md) contains costs,
 errors and storage choices. Exact sources, rejected experiments and detailed
 measurements belong in the
-[external F5 archive](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-f5-acceptance-20261118/README.md).
+[external F5 archive](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-f5-acceptance-20261118/README.md).
 Earlier plan/history is preserved there and in Git, rather than appended here.
 
 ## Binding execution rules
@@ -143,24 +143,24 @@ No native port or AD work was performed.
 | Rigid-frame primal | Native C++/CUDA or explicitly selected device Torch tensor operations. | This narrow resident action does not qualify search, physical assembly or the wider backend. Existing AD is deferred evidence, not authorization to extend it. |
 
 Concrete sources:
-[native search buffers/update](legacy/retired-runtime/native/search.py:58),
-[compiled search](legacy/retired-runtime/native/csrc/search.cu:7),
-[native material action](legacy/retired-runtime/native/material.py:66),
-[compiled material](legacy/retired-runtime/native/csrc/material.cu:6),
-[material host return](legacy/retired-runtime/native/material.py:179),
-[polygon preparation](legacy/retired-runtime/native/polygon.py:19),
-[wider polygon construction](legacy/retired-runtime/fluxbridge/polygon_plan.py:4),
-[paired default](legacy/retired-runtime/native/solid.py:17),
-[paired transformation](legacy/retired-runtime/fluxbridge/solid_plan.py:24),
-[historical quadrature preparation](legacy/retired-runtime/native/tet_preparation.py:57).
+[native search buffers/update](../legacy/retired-runtime/native/search.py:58),
+[compiled search](../legacy/retired-runtime/native/csrc/search.cu:7),
+[native material action](../legacy/retired-runtime/native/material.py:66),
+[compiled material](../legacy/retired-runtime/native/csrc/material.cu:6),
+[material host return](../legacy/retired-runtime/native/material.py:179),
+[polygon preparation](../legacy/retired-runtime/native/polygon.py:19),
+[wider polygon construction](../legacy/retired-runtime/fluxbridge/polygon_plan.py:4),
+[paired default](../legacy/retired-runtime/native/solid.py:17),
+[paired transformation](../legacy/retired-runtime/fluxbridge/solid_plan.py:24),
+[historical quadrature preparation](../legacy/retired-runtime/native/tet_preparation.py:57).
 Do not repair/import missing historical routes, copy numerical policies, or switch
 canonical dispatch to native to bypass these failures.
 
 ## F6 acceptance evidence — closed in the published domain
 
-The [execution contract and peak tables](docs/fluxbridge-execution.md) summarize
+The [execution contract and peak tables](../docs/fluxbridge-execution.md) summarize
 the passing finite gate. Exact commands, source snapshots, all memory cells and
-reconciled test receipts are in the [external F6 archive](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-f6-acceptance-20261119/README.md).
+reconciled test receipts are in the [external F6 archive](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-f6-acceptance-20261119/README.md).
 
 - Block host numerical packages, GPU extraction, casts and implicit sync across
   complete call paths; inspect generated FP32/FP64 geometry/search/assembly code.
@@ -179,14 +179,14 @@ reconciled test receipts are in the [external F6 archive](../warpSPHDevelopment/
 
 ## Deferred coverage, explicitly still missing
 
-The [ordered triangle completion plan](docs/plan-fluxbridge-analytic.md#triangle-term-completion-no-additional-intermediate-storage)
+The [ordered triangle completion plan](plan-fluxbridge-analytic.md#triangle-term-completion-no-additional-intermediate-storage)
 covers W^5 tensile, Morris/alpha no-slip moments, angular-wedge area, P0 torque
 and contact/hit/state integration, with no additional intermediate storage.
 The triangle W^5 P0 extension provides scalars, gradients and Hessians for four
 kernels in both precisions. C2, C4 and C6 also support the x and y linear scalar weights.
 Higher weights, weighted derivatives and full-family cost/allocator qualification
-remain open. The [published first moments](docs/derivations/fluxbridge-power5-first-moments.md)
-and [operator matrix](docs/fluxbridge-cost-stability.md#fifth-power-term-extension) specify the tested domains.
+remain open. The [published first moments](../docs/derivations/fluxbridge-power5-first-moments.md)
+and [operator matrix](../docs/fluxbridge-cost-stability.md#fifth-power-term-extension) specify the tested domains.
 These A1 limits do not reopen the previous published F1–F6 domain.
 See docs/derivations/fluxbridge-power5-terms.md and the current operator inventory.
 Constant P0/P0 point materials integrate force and world torque for all four
@@ -201,7 +201,7 @@ directed polygons select world contact across compact periodic images and
 paired one-axis spanning tiles. Moving solver assembly and wider polygon
 material modes remain open.
 Disc C2 mass is public in the nonperiodic additive occupancy domain. Its geometry, Core search and typed batch follow the same update lifecycle. Other disc consumers and 3D geometry qualification remain open.
-[Polygon contract](docs/derivations/fluxbridge-polygon-domain.md) · [Contact](docs/fluxbridge-frames.md#rigid-contact-in-world-coordinates) · [Disc bounds](docs/derivations/fluxbridge-disc-scalar.md)
+[Polygon contract](../docs/derivations/fluxbridge-polygon-domain.md) · [Contact](../docs/fluxbridge-frames.md#rigid-contact-in-world-coordinates) · [Disc bounds](../docs/derivations/fluxbridge-disc-scalar.md)
 
 After F6, resume the Warp primal coverage sweep and compare required complete
 scheme bundles before isolated term tuning. Geometry order remains triangle
@@ -212,4 +212,4 @@ The later native primal sweep, then VJP, then JVP remain separate and deferred.
 Required Warp primals must first be complete and qualified across every 2D
 geometry: triangles, polygons and discs. Retained native primals/VJP/JVP are
 semi-legacy reference code; their former temporary storage and preparation are
-not the future port design. See NATIVE_PORT_PLAN.md; later phase gates remain.
+not the future port design. See parked/NATIVE_PORT_PLAN.md; later phase gates remain.

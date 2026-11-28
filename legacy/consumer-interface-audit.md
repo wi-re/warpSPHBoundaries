@@ -1,6 +1,6 @@
 # Pre-unification consumer audit
 
-> Historical reference. New consumers and new work start at [FluxBridge](../docs/fluxbridge-frontend.md) and [the current handoff](../HANDOFF.md). The defaults and recommendations below describe the pre-unification source.
+> Historical reference. New consumers and new work start at [FluxBridge](../docs/fluxbridge-frontend.md) and [the current handoff](../parked/HANDOFF.md). The defaults and recommendations below describe the pre-unification source.
 
 # Consumer interfaces and usage
 
@@ -27,7 +27,7 @@ route to them.
 
 Native is an explicit implementation choice, not a universal performance claim.
 Use the family-specific contracts in [native-primal.md](../docs/native-primal.md) and
-the current scope in [NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md). The measured
+the current scope in [parked/NATIVE_PORT_PLAN.md](../parked/NATIVE_PORT_PLAN.md). The measured
 Scene polygon improvements do not establish a speedup for every material,
 dimension, precision or method.
 

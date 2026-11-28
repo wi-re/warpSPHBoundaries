@@ -3,7 +3,7 @@
 Shared by every derivation in `docs/derivations/` and by all code. If a
 derivation needs a different convention it must say so in its *Assumptions*
 section. Status tags: **[V]** verified numerically · **[D]** derived, not yet
-verified · **[P]** plan / open (same legend as `HANDOFF.md`).
+verified · **[P]** plan / open (same legend as `parked/HANDOFF.md`).
 
 ## Kernel
 

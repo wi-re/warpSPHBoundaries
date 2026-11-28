@@ -217,7 +217,7 @@ geometry/search rates, memory and paired live-step qualification.
 
 ## Explicit optional extensions
 
-The [ordered 2D completion plan](plan-fluxbridge-acsph.md) assigns every restriction
+The [ordered 2D completion plan](../parked/plan-fluxbridge-acsph.md) assigns every restriction
 below to an implementation package and acceptance gate; 3D is excluded from that
 continuation, and native/AD retain their later sweeps.
 

@@ -2,7 +2,7 @@
 
 > Semi-legacy historical reference. The described native boundary API is no
 > longer installed. Its old storage and derivative designs are not current
-> support or the future port target. See [native status](../NATIVE_PORT_PLAN.md)
+> support or the future port target. See [native status](../parked/NATIVE_PORT_PLAN.md)
 > for the mandatory full-2D Warp primal gate and later phase ordering.
 
 The opt-in `warpSPHBoundaries.native` API executes nine dimensionless 2D
@@ -114,6 +114,6 @@ Actual logs/JUnit, per-channel observations, source and binary hashes, build
 inputs, failed-run diagnostics and commands are archived outside the checkout:
 `/home/lu26029/dev/warpSPHDevelopment/core/experiments/boundaries-native-edge-20261108-r1`.
 The existing standalone simulation/round snapshot and the full unrelated suite
-were not requalified by this increment. Follow [NATIVE_PORT_PLAN.md](../NATIVE_PORT_PLAN.md)
+were not requalified by this increment. Follow [parked/NATIVE_PORT_PLAN.md](../parked/NATIVE_PORT_PLAN.md)
 for production provider/table assembly next; frontend integration follows its
 standalone qualification.

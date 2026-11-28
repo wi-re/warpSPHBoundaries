@@ -3,8 +3,8 @@
 **Start here: [FluxBridge frontend](fluxbridge-frontend.md)** — canonical data,
 evaluation and material models for the Warp analytic target. Scene bridging,
 numerical-method selection and native dispatch are removed.
-[Current work](../HANDOFF.md) · [Migration policy](../legacy/README.md) ·
-[Semi-legacy native status](../NATIVE_PORT_PLAN.md) · [Validation](validation.md).
+[Current plan](../PLAN.md) · [Migration policy](../legacy/README.md) ·
+[Semi-legacy native status](../parked/NATIVE_PORT_PLAN.md) · [Validation](validation.md).
 
 The documents below include retained implementation references and historical
 interfaces. Their API examples do not supersede the canonical frontend.
@@ -17,20 +17,20 @@ Status tags: **[V]** verified numerically · **[D]** derived, not verified · **
 |---|---|---|
 | [fluxbridge-frontend.md](fluxbridge-frontend.md) | current Warp analytic contract, six target geometries, consumer actions and implementation gaps | active target and breaking cutover |
 | [fluxbridge-direct-triangles.md](fluxbridge-direct-triangles.md) | query-local low-order analytic terms and triangle sectors; scope, provenance and current CPU/CUDA operator baseline | adopted internally; zero retained pair/work storage; FP64 regressions explicit |
-| [plan-fluxbridge-analytic.md](plan-fluxbridge-analytic.md) | geometry order, permeable fast-path design, Warp/native primal then VJP/JVP phases and performance gates | current implementation plan; Warp primals only now |
+| [plan-fluxbridge-analytic.md](../parked/plan-fluxbridge-analytic.md) | geometry order, permeable fast-path design, Warp/native primal then VJP/JVP phases and performance gates | historical design reference |
 | [consumer-interfaces.md](consumer-interfaces.md) | historical public API/native-default audit | superseded |
 | [native-primal.md](native-primal.md) | native boundary retirement, full-2D primal prerequisite and historical API archive | semi-legacy reference only; no installed native boundary backend |
 | [native-edge.md](native-edge.md) | historical C++/CUDA edge API and precision/qualification evidence | semi-legacy reference only; not current support |
 | [validation.md](validation.md) | accuracy scope, limitations, external evidence storage and reproduction commands | development progress and generated artifacts are outside the repo |
-| [plan-porous-coupling.md](plan-porous-coupling.md) | flux boundary Warp operators, solid disk/cylinder cases, resolved fibre to effective permeability comparisons and later porous coupling; includes Böttcher et al. 2025 | [P] main warpSPH integration deferred until incompressible interfaces settle |
-| [handoffs/solid-simplex-wcsph.md](handoffs/solid-simplex-wcsph.md) | dedicated C2/C4 triangle/tet solid bundles, adjacency/CSR bridge, physical viscosity conversion and first fluid-trial prerequisites | CPU/CUDA library gates passed; solver adapter pending |
+| [plan-porous-coupling.md](../parked/plan-porous-coupling.md) | flux boundary Warp operators, solid disk/cylinder cases, resolved fibre to effective permeability comparisons and later porous coupling; includes Böttcher et al. 2025 | [P] main warpSPH integration deferred until incompressible interfaces settle |
+| [handoffs/solid-simplex-wcsph.md](../parked/handoffs/solid-simplex-wcsph.md) | dedicated C2/C4 triangle/tet solid bundles, adjacency/CSR bridge, physical viscosity conversion and first fluid-trial prerequisites | CPU/CUDA library gates passed; solver adapter pending |
 | [surface-moments.md](surface-moments.md) | twelve-moment SurfaceRep contract, device conditioning, diagnostics and validation | CPU/CUDA finite ε32 gate passed; other representations remain partial |
 | [sdf-guard.md](sdf-guard.md) | sampled-cell interval guard, curvature-pole rejection, explicit fallback and accuracy limits | conservative domain guard; local-model integral tolerance remains open |
 | [sdf-distance-only.md](sdf-distance-only.md) | curvature-free semi-analytic half-plane reference, twelve moments and separated error budgets | reference complete; geometric bias explicitly measured |
 | [derivations/curvature-moments-2d.md](derivations/curvature-moments-2d.md) | consistent order-two curvature/variation corrections, twelve moments, sampled-jet guard and differential identities | implemented in Scene; higher-order accuracy limits remain |
 | [sdf-accepted-accuracy.md](sdf-accepted-accuracy.md) | baseline accepted smooth-SDF audit and reference construction | historical mixed model; superseded by the shared curvature-moment family |
 | `notation.md` | conventions shared by all derivations and code | draft |
-| `derivation.md` | exact closed forms: 2D/3D planar, 3D sphere (the `PLAN.md` track; Maple + mpmath validated) | [V] |
+| `derivation.md` | exact closed forms: 2D/3D planar, 3D sphere (the original planar/sphere track; Maple + mpmath validated) | [V] |
 | `boundary-operations.md` | warpSPH-style boundary operations (Interpolate/Gradient/Divergence/Curl/Density), Warp P1 pair engine, kernels, throughput, tier 3/4 implicit bodies (disk, half-plane) with hard tier switches | [V] tiers 1–4 |
 | `scene-architecture.md` | scene layer: bodies with pose + OBB, surface / volume / implicit / SDF representations, per-type adjacency and operations, reactions, DFSPH mapping | [V] 2D |
 | `q2-conditioning.md` | Q2 (WORK-002 T2.4): the shifting tensile term T = (1/5)∇∫W⁵ as the W⁵ g(0,0) gradient channel — Warp plan vs np2d (plain/stable) vs mpmath reference, classification at k = 5, flat-floor sign, stable-route vertex finding | [V] |
@@ -53,12 +53,12 @@ Status tags: **[V]** verified numerically · **[D]** derived, not verified · **
 | [derivations/radial-terms-3d.md](derivations/radial-terms-3d.md) | 3D sphere/plane moments, Hessian/Laplacian, curvature graph terms and small-ball series; browser equations and compute | [V] finite reference and browser/WGSL cases; model limits explicit |
 | `derivations/laplacian-wall.md` | wall Laplacian Δλ = ∫_solid ∇²W dA′ = 2λ[L] − tr Cov[L] (the viscosity wall term, Q1): scene route through the registered L = W′/r, ν_eff = α c0 H/(8ξ) | [V] tests |
 | `derivations/noslip-wall.md` | no-slip wall viscosity (WORK-007, Q1): the Chiron et al. 2019 Eq. 91–92 one-sided finite-difference wall flux `-2 ν_eff (v − v_w)|G|/(ρ d)`, `ν_eff = α c0 H/(8ξ)`, `d_min = 0.25 dx`, all-components relative velocity (the third `wallViscosityForm`) | [V] tests |
-| `plan-wall-evaluation.md` | **the working plan for the speed work**: adjacency / precompute / evaluation terminology, steps 0–6 with their results (idle-GPU measurements, float32 kernels, term-parallel and fused wall evaluation, `BoxRep`), the "Resume here" block, open decisions | plan, steps 0–3 done |
+| [plan-wall-evaluation.md](../parked/plan-wall-evaluation.md) | earlier adjacency, precomputation and wall evaluation studies | historical measurements |
 | `box-domain-primitive.md` | direct treatment of axis-aligned boxes (tanks, channels, baffles): all nine moment channels from four corner lookups of two 2D tables per kernel, no edge loop / pair list; accuracy table, 3D, scene-path and fused-evaluation fit | [V] 2D table accuracy, [P] BoxRep |
 | `plan-exact-wall-laplacian.md` | exact wall Laplacian from a reconstructed ghost field: closed-form moments of ∇²W (Green's identity), free-slip mirror hierarchy [V], no-slip as BC-constrained polynomial continuation [V noise-free], experiments E1–E7 (E4 pairwise-operator moments and E5 corner / circular wall done [V]; noise vs order, constrained MLS still to run) | [V] identity, E4, E5, [P] experiments |
 
-Current work starts at [the short handoff](../HANDOFF.md),
-[roadmap](../PLAN.md) and [native integration plan](../NATIVE_PORT_PLAN.md).
+Current work starts at [the plan](../PLAN.md); earlier plans, including the
+[native integration plan](../parked/NATIVE_PORT_PLAN.md), are in [parked/](../parked/).
 The former handoff's edge reductions, tier and FEM theory is retained in
 [the reference document](derivations/edge-reduction-reference.md).
 
@@ -74,7 +74,7 @@ adjoints, including the remaining sampled-SDF/Scene derivative gaps.
 
 | what | where |
 |---|---|
-| Maple proofs/checks | `maple/10_edge_primitives.mpl`, `11_truncated_monomials.mpl`, `12_moments_recursion.mpl`, `13_halfplane.mpl` (`maple/run_edge.sh` runs all four) |
+| Maple proofs/checks | `maple/10_edge_primitives.mpl`, `11_truncated_monomials.mpl`, `12_moments_recursion.mpl`, `13_halfplane.mpl`, `14_tier3_2d.mpl` (`bash maple/run_edge.sh` runs all five) |
 | stage-1 reference implementation (mpmath) + polar oracle | `src/warpSPHBoundaries/` (`core`, `geometry`, `primitives`, `kernels`, `oracle`) |
 | tests | `tests/edge/` (`pytest tests/edge`, ≈2.5 min) |
 | golden fixtures | `tests/fixtures/edge2d_golden.json` (92 cases; `python scripts/make_fixtures.py edge` regenerates; schema in `src/warpSPHBoundaries/edge/fixtures.py`) |
