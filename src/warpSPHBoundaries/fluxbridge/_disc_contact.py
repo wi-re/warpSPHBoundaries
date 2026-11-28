@@ -10,13 +10,14 @@ from .wp_func import functions
 
 
 @lru_cache(None)
-def kernels(precision, check_world=False, periodic_images=False):
+def kernels(precision, check_world=False, periodic_images=False, outside=False):
     from warpSPHCore.math.wp_distance import _modulo_distance_value,project_mod
 
     api = functions(precision)
     real, vec = api.real,api.vec
     circle = circle_functions(precision)
     hypot,signed_distance,overlap = circle.distance,circle.signed_distance,circle.overlap
+    contains = circle.contains_support
     frame = frame_kernels(precision,2,periodic_images)
 
     @wp.func
@@ -49,11 +50,14 @@ def kernels(precision, check_world=False, periodic_images=False):
         if owner < 0 or not wp.isfinite(d):
             wp.atomic_max(status,0,4)
             return
-        distance[i] = d
-        normal[i] = n
+        distance[i] = -d if wp.static(outside) else d
+        normal[i] = -n if wp.static(outside) else n
         feature[i] = owner
         if solid.shape[0]:
-            solid[i] = overlap(q[i],centers[owner],h[i],radii[owner])
+            if wp.static(outside):
+                solid[i] = not contains(q[i],centers[owner],radii[owner],h[i])
+            else:
+                solid[i] = overlap(q[i],centers[owner],h[i],radii[owner])
 
     @wp.kernel(module='unique',enable_backward=False)
     def gate_local(status:wp.array(dtype=int),distance:wp.array(dtype=real),normal:wp.array(dtype=vec),
@@ -74,7 +78,7 @@ def kernels(precision, check_world=False, periodic_images=False):
               common_h:wp.array(dtype=real),linear:wp.array(dtype=real),angular:wp.array(dtype=real),label:int,
               first:bool,source_status:wp.array(dtype=int),status:wp.array(dtype=int),distance:wp.array(dtype=real),
               normal:wp.array(dtype=vec),feature:wp.array(dtype=int),point:wp.array(dtype=vec),
-              velocity:wp.array(dtype=vec),ids:wp.array(dtype=int),solid:wp.array(dtype=bool)):
+              velocity:wp.array(dtype=vec),ids:wp.array(dtype=int),solid:wp.array(dtype=bool),translation:wp.array(dtype=vec)):
         i = wp.tid()
         valid = wp.isfinite(linear[0]) and wp.isfinite(linear[1]) and wp.isfinite(angular[0])
         if not valid or source_status[0] != 0:
@@ -82,7 +86,7 @@ def kernels(precision, check_world=False, periodic_images=False):
                 if not valid:
                     wp.atomic_max(status,0,4)
                 wp.atomic_max(status,0,source_status[0])
-            if first and i < q.shape[0]:
+            if first and i < h.shape[0]:
                 distance[i] = real(wp.inf)
             return
         if wp.static(periodic_images):
@@ -91,18 +95,23 @@ def kernels(precision, check_world=False, periodic_images=False):
                     if periodic[axis]!=domain_periodic[axis] or (periodic[axis] and (
                             low[axis]!=domain_low[axis] or high[axis]!=domain_high[axis])):
                         wp.atomic_max(status,0,5)
-        if i >= q.shape[0]:
+        if i >= h.shape[0]:
             return
+        query=vec(real(0.))
+        if q.shape[0]:
+            query=q[i]
         if wp.static(check_world):
             x = vec(world[i,0],world[i,1],real(0.))
             expected = frame.local(x,frame_center,rotation,low,high,periodic)
-            if q[i][0] != expected[0] or q[i][1] != expected[1] or h[i] != common_h[i]:
+            if not wp.isfinite(expected) or h[i] != common_h[i] or (q.shape[0] and (
+                    query[0] != expected[0] or query[1] != expected[1])):
                 wp.atomic_max(status,0,5)
                 if first:
                     distance[i] = real(wp.inf)
                 return
-        query=q[i]
+            query=expected
         d,n,owner = closest(query,centers,radii)
+        base=query
         image,delta=vec(real(0.)),vec(real(0.))
         if wp.static(periodic_images):
             offset=vec(real(0.))
@@ -124,7 +133,7 @@ def kernels(precision, check_world=False, periodic_images=False):
                         possible=possible and periodic[axis] and bound[axis]<wp.abs(d)
                         shift[axis]=offset[axis]
                 if possible:
-                    shifted=q[i]
+                    shifted=base
                     for axis in range(2):
                         shifted[axis]-=rotation[0,axis]*shift[0]+rotation[1,axis]*shift[1]
                     nd,nn,nowner=closest(shifted,centers,radii)
@@ -150,8 +159,8 @@ def kernels(precision, check_world=False, periodic_images=False):
             wp.atomic_max(status,0,4)
         if not first and wp.abs(d) >= wp.abs(distance[i]):
             return
-        distance[i] = d
-        normal[i] = ray
+        distance[i] = -d if wp.static(outside) else d
+        normal[i] = -ray if wp.static(outside) else ray
         feature[i] = owner
         if point.shape[0]:
             point[i] = at
@@ -160,7 +169,16 @@ def kernels(precision, check_world=False, periodic_images=False):
         if ids.shape[0]:
             ids[i] = label
         if solid.shape[0]:
-            solid[i] = overlap(query,centers[owner],h[i],radii[owner])
+            if wp.static(outside):
+                solid[i] = not contains(query,centers[owner],radii[owner],h[i])
+            else:
+                solid[i] = overlap(query,centers[owner],h[i],radii[owner])
+        if translation.shape[0]:
+            source_image=vec(real(0.))
+            if wp.static(periodic_images):
+                source_image=frame.source_translation(vec(world[i,0],world[i,1],real(0.)),delta,image,
+                                                      frame_center,low,high,periodic)
+            translation[i]=source_image
 
     wp.set_module_options({'fuse_fp':False},module=local.module)
     return SimpleNamespace(local=local,gate_local=gate_local,rigid=rigid)

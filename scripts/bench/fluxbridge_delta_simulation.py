@@ -234,7 +234,7 @@ if a.frame_every:
    frames.append(dict(step=i,x=state.positions.detach().cpu().clone(),v=state.velocities.detach().cpu().clone(),rho=state.densities.detach().cpu().clone(),m=state.masses.detach().cpu().clone()))
   return row
  case=replace(case,diagnostics=diagnostics)
-spec=CaseSpec(caseName=case.name,scheme=a.scheme,params={**case.params,'wallRepresentation':a.representation,'wallBC':a.wall_bc,'shifting':is_delta or a.ac_shift,**({'fluidWidth':1.} if a.hydrostatic else {}),'calibratedLattice':not is_delta and not is_ac,**({'acBounceBack':False,'acLowCostAlign':False,'acAuthors':False,'acAuthorsOff':'d5'} if is_ac else {}),**({'inviscid':False,'nu':a.nu} if a.nu is not None else {})})
+spec=CaseSpec(caseName=case.name,scheme=a.scheme,params={**case.params,'wallRepresentation':a.representation,'wallBC':a.wall_bc,'shifting':is_delta or a.ac_shift,**({'fluidWidth':1.} if a.hydrostatic else {}),**({'acBounceBack':False,'acLowCostAlign':False,'acAuthors':False,'acAuthorsOff':'d5'} if is_ac else {}),**({'inviscid':False,'nu':a.nu} if a.nu is not None else {})})
 spec=spec.merged(**case.defaults).merged(nx=a.nx,nSteps=a.steps,dt=a.dt,adaptiveDt=False,precision=a.precision,device=a.device,integrationScheme='rungeKutta4' if is_delta else 'forwardEuler' if is_ac else 'semiImplicitEuler',cudaGraph=False,execution='eager',plot=False,store=False,progress=False,video=False,show=False,quiet=True)
 t=time.perf_counter();result=run(case,spec);elapsed=time.perf_counter()-t
 st=result.state.state;mask=st.kinds==0

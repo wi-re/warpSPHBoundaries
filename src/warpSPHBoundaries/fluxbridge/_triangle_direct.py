@@ -254,4 +254,28 @@ def sector_kernels(precision):
     @wp.kernel(module='unique',enable_backward=False)
     def gate(out:wp.array(dtype=real),status:wp.array(dtype=int)):
         if status[0]!=0:out[wp.tid()]=real(wp.nan)
-    return SimpleNamespace(sector=sector,gate=gate)
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def directional(vertices: wp.array3d(dtype=real), q: wp.array(dtype=vec3), h: wp.array(dtype=real),
+                    offsets: wp.array(dtype=int), elements: wp.array(dtype=int), shifts: wp.array(dtype=vec3),
+                    axes: wp.array(dtype=vec3), status: wp.array(dtype=int), out: wp.array(dtype=real)):
+        i = wp.tid()
+        if status[0] != 0:
+            out[i] = real(wp.nan)
+            return
+        axis = vec(axes[i][0], axes[i][1])
+        speed = wp.length(axis)
+        if speed == real(0):
+            return
+        factor = real(0)
+        for p in range(offsets[i], offsets[i+1]):
+            e = elements[p]
+            x = q[i]-shifts[p]
+            factor = wp.max(factor, api.direction_extreme(
+                vec(vertices[e,0,0], vertices[e,0,1]), vec(vertices[e,1,0], vertices[e,1,1]),
+                vec(vertices[e,2,0], vertices[e,2,1]), vec(x[0], x[1]), h[i], axis))
+            if factor == real(1):
+                break
+        out[i] = wp.max(out[i], speed*factor)
+
+    return SimpleNamespace(sector=sector,gate=gate,directional=directional)

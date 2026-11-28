@@ -310,14 +310,13 @@ extra half-spacing clearance used in the archived disc comparison.
 The wake measurements below use frozen source snapshots with earlier
 velocity-driven setups. They quantify those setups.
 
-For Michel shifting the ghost velocity uses the integrated wall-gradient
-direction. Near a square corner this direction depends on both faces. The
-directional speed uses the occupied shape within the particle support. A
-single fixed disc uses its tangent cone or clipped circular lens. The square
-uses the maximum over two triangles that exactly partition the square.
-This calculation consumes existing moments and writes directly into the
-fluid characteristic speed. It adds zero numerical pair or query workspace.
-A support may touch one periodic image of the compact obstacle.
+For Michel shifting, warpSPH forms the relative ghost velocity from the
+integrated wall gradient, using the closest physical normal if the gradient
+vanishes. FluxBridge takes its maximum absolute directional projection over
+the occupied support. It uses clipped polygon edges, the existing triangle
+directional extrema or the disc tangent/lens formula. The same action uses the
+live search adjacency, including periodic images. The solver reuses its
+surface-detection axes and merges the result into the fluid speed in place.
 
 The archived Re=100 wake at 32 spacings per diameter used C2, Michel shifting,
 alpha mirror viscosity, RK2 and a pinned stream. The CUDA FP32 comparison
@@ -377,6 +376,8 @@ The complete rates below 1 M/s warrant attention. Updating geometry, search,
 contact and moments takes 1.11 ms of the disc's FP32 total. The moment launch
 alone takes .092 ms. In FP64 it takes 1.45 ms. The local CUDA characteristic
 uses zero compiler-local bytes per thread for both shapes and precisions.
+The replay of the shared Michel action uses the same sparse wake along with
+a separate dense batch sweep. [Current timings and source](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-shared-walls-20261127/README.md)
 
 The default Stokes pressure law leaves a 20.2% fluid momentum residual in
 the disc transient at t=.5. The fluid-only pressure acceleration accounts
@@ -392,17 +393,12 @@ moments. The experimental implementation has an FP32 damping-sign
 mismatch on one near-cutoff query in the t=10 snapshot.
 [Steady histories and same-state wall-law checks](../../warpSPHDevelopment/curvatureBoundaries/results/matched-stokes-disc-20261126/README.md)
 
-Both fixed-obstacle cases also accept the historical `--pressureConsistent`
-option. It removes the uniform-pressure residual from interior fluid rows and
-measures obstacle pressure relative to the fluid mean. At t=.5 the matched
-FP32 CPU Morris mirror disc gives K=23.25 with ordinary pressure and 38.13
-with pressure consistency. The respective force/acceleration residuals are
-17.73% and 6.28%. CUDA gives K=38.13 and 6.28% for the latter case.
-The earlier steady reference is K=26.49. Its no-slip moment law uses how the
-wall normal turns across the occupied part of the kernel support. In the
-registered disc, 84 of 184 near-wall particles require this contribution under
-the historical coverage rule. Implementing that analytic term is the next
-physical requirement for a matched steady drag run. [Pressure correction, load definition and coverage](../../warpSPHDevelopment/curvatureBoundaries/results/stokes-obstacle-pressure-consistency-20261126/README.md)
+Fixed delta-SPH reductions report the opposite of the applied pressure and
+viscous wall forces, separately. When an integrator freezes diffusion across
+stages, the reduction also uses the frozen wall contribution. The former
+`--pressureConsistent` experiment and its mean-pressure load are historical.
+Its published drag and momentum values refer to that earlier model.
+[Archived pressure-consistency comparison](../../warpSPHDevelopment/curvatureBoundaries/results/stokes-obstacle-pressure-consistency-20261126/README.md)
 
 ## Rolling tank and pressure probe
 

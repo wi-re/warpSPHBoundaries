@@ -42,6 +42,43 @@ def rectangle_oracle(world, center, rotation, vertices, flags, linear, omega):
 
 @pytest.mark.parametrize('device',DEVICES)
 @pytest.mark.parametrize('precision,budget',TYPES)
+def test_live_body_frame_keeps_original_image_across_two_periods(device,precision,budget):
+    dev = wp.get_device(device)
+    real = getattr(wp,precision)
+    vec = wp.vec3 if precision == 'float32' else wp.vec3d
+    array = lambda data,dtype=real: wp.array(data,dtype=dtype,device=dev)
+    numeric = np.dtype(precision).type
+    period = numeric(.7)
+    world = np.array([[.66,.39],[.66+2*float(period),.39]],dtype=precision)
+    wrapped = world.copy()
+    wrapped[1,0] -= numeric(2.)*period
+    h = np.full(2,.1,dtype=precision)
+    grid = ParticleHashFixture(wrapped,h,precision=precision,device=dev,qmin=(0.,0.),cells=(7,7),width=.1,bound=.1)
+    corners = np.array([[-.08,-.06],[.08,-.06],[.08,.06],[-.08,.06]])
+    geometry = Geometry(array(corners[[[0,1,2],[0,2,3]]]),2,boundary_sides=array([0,1,4,5],wp.int32))
+    search = DeviceSearch(geometry,particle_grid=grid,cell_width=grid.width,support_bound=grid.bound,
+                          periodic=array([True,False],wp.bool),domain_max=array([period,.7]),
+                          cell_capacity=64,image_capacity=18,device=dev)
+    q = array(np.column_stack((world,np.zeros(2,dtype=precision))),vec)
+    batch = Evaluator(geometry,(),precision=precision,device=dev,search=search).prepare_device(q,array(h),pair_capacity=8)
+    distance = wp.empty(2,dtype=real,device=dev)
+    normal, point, speed, translation = (wp.empty_like(q) for _ in range(4))
+    feature = wp.empty(2,dtype=wp.int32,device=dev)
+    status = wp.empty(1,dtype=wp.int32,device=dev)
+    centre, rotation = array([.025,.3]), array(np.eye(2))
+    batch.rigid_contact_device(distance,normal,feature,body_frame=(geometry,centre,rotation),
+        world_positions=array(world),world_point=point,wall_velocity=speed,source_translation=translation,
+        linear_velocity=array([.1,.2]),angular_velocity=array([2.]),body_id=7,status=status)
+    assert status.numpy()[0] == 0
+    np.testing.assert_array_equal(translation.numpy()[:,0],period*np.array([1,3],dtype=precision))
+    np.testing.assert_array_equal(translation.numpy()[:,1:],0.)
+    np.testing.assert_allclose(distance.numpy(),.03,atol=budget)
+    np.testing.assert_allclose(point.numpy()[:,:2],np.column_stack((world[:,0],[.36,.36])),atol=budget)
+    np.testing.assert_allclose(speed.numpy()[:,:2],[[-.02,.07],[-.02,.07]],atol=budget)
+
+
+@pytest.mark.parametrize('device',DEVICES)
+@pytest.mark.parametrize('precision,budget',TYPES)
 @pytest.mark.parametrize('flags',[(True,False), (True,True)])
 @pytest.mark.parametrize('polygon',[False, True])
 def test_compact_periodic_physical_hit(device,precision,budget,flags,polygon,monkeypatch):
@@ -76,10 +113,12 @@ def test_compact_periodic_physical_hit(device,precision,budget,flags,polygon,mon
     batch=ev.prepare_device(q,radius,pair_capacity=64)
     d=wp.empty_like(radius)
     normal,point,velocity=[wp.empty_like(q) for _ in range(3)]
+    translation=wp.empty_like(q)
     feature,body=[wp.empty(len(world),dtype=int,device=dev) for _ in range(2)]
     overlap=wp.empty(len(world),dtype=bool,device=dev)
     kwargs=dict(world_point=point,wall_velocity=velocity,linear_velocity=ar(linear),angular_velocity=ar([omega]),
-                body_id=19,body_ids=body,solid_support=overlap,status=status,world_positions=x)
+                body_id=19,body_ids=body,solid_support=overlap,status=status,world_positions=x,
+                source_translation=translation)
     def action():
         return batch.rigid_contact_device(d,normal,feature,**kwargs)
 
@@ -94,6 +133,8 @@ def test_compact_periodic_physical_hit(device,precision,budget,flags,polygon,mon
         np.testing.assert_equal(feature.numpy(),[r[2] for r in refs])
         np.testing.assert_equal(overlap.numpy(),expected<h)
         np.testing.assert_equal(body.numpy(),19)
+        np.testing.assert_array_equal(translation.numpy()[:,:2],4*np.asarray([r[-1] for r in refs]))
+        np.testing.assert_array_equal(translation.numpy()[:,2],0)
         return refs
 
     action()
@@ -126,6 +167,23 @@ def test_compact_periodic_physical_hit(device,precision,budget,flags,polygon,mon
     np.testing.assert_equal(body.numpy(),expected_id)
     np.testing.assert_allclose(point.numpy()[:,:2],[r[3] for r in chosen],atol=budget)
     np.testing.assert_allclose(velocity.numpy()[:,:2],[r[4] for r in chosen],atol=budget)
+    def direct_action():
+        batch.rigid_contact_device(d,normal,feature,**(more_kwargs | dict(
+            body_frame=(mesh,search.frame_center,search.frame_rotation),
+            additional_bodies=(((mesh,other_search.frame_center,other_search.frame_rotation),2,other_u,other_omega),))))
+    direct_action()
+    with monkeypatch.context() as patch:
+        block(patch,dev,True)
+        direct_action()
+    assert status.numpy()[0]==0
+    np.testing.assert_equal(body.numpy(),expected_id)
+    np.testing.assert_allclose(point.numpy()[:,:2],[r[3] for r in chosen],atol=budget)
+    np.testing.assert_allclose(velocity.numpy()[:,:2],[r[4] for r in chosen],atol=budget)
+    np.testing.assert_array_equal(translation.numpy()[:,:2],4*np.asarray([r[-1] for r in chosen]))
+    mismatch=ar(world+np.array([0.,.125]))
+    batch.rigid_contact_device(d,normal,feature,**(kwargs | dict(
+        body_frame=(mesh,search.frame_center,search.frame_rotation),world_positions=mismatch)))
+    assert status.numpy()[0]!=0 and np.isnan(translation.numpy()).all()
     with monkeypatch.context() as patch:
         block(patch,dev,True)
         action()
@@ -147,6 +205,7 @@ def test_compact_periodic_physical_hit(device,precision,budget,flags,polygon,mon
     search.update_frame_device(ar(center),ar(rotation))
     replay()
     assert status.numpy()[0]!=0 and np.isnan(point.numpy()).all()
+    assert np.isnan(translation.numpy()).all()
     search.local_queries_device(x,out=q,status=status)
     batch.update_device(q,radius)
     replay()

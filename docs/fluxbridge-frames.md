@@ -120,9 +120,26 @@ all refer to that same surface. This rule also applies inside intersecting bodie
 For one geometry with several authored circles, an arc can lie inside a second
 disc. It participates in contact with its own sign and support flag. The
 circular integral action separately sums the elements in overlapping regions.
+When only contact is needed for a body, pass `body_frame=(geometry, centre,
+rotation)` in the same call. Additional bodies can use this tuple in place of
+their integral batch. The action uses the common batch's domain and support
+window and checks that `world_positions` matches the prepared queries. Each
+body supplies its typed frame and authored contact geometry without a separate
+search, adjacency or pair workspace. The caller updates the frame arrays in the
+same stream before launch.
+
+For a compact periodic body, the optional `source_translation` vec3 output
+identifies the selected source image in the original query coordinates. Its
+components are integer multiples of the corresponding periods. The same
+selection writes the body ID, distance, normal and wall velocity. A consumer
+with a wrapped query snapshot must express the translation in that wrapped
+chart before pairing it with its own source images. Spanning tiles use their
+authored cut chart and do not provide a compact body translation.
+
 A query at a selected disc centre uses local `+x` to choose one of its infinitely
 many closest points. The circle contact applies at any query-to-wall distance.
-Disc search and contact currently use a nonperiodic grid.
+The standalone disc benchmark below uses a nonperiodic grid. Compact disc
+frames also support the periodic source-image contract.
 The action scans each body's authored surfaces in turn and updates the caller's
 winning record directly, with zero extra device workspace. A stale or invalid
 body invalidates every result.
@@ -176,6 +193,58 @@ selected copy's centre, so crossing a seam adds no spurious wall speed.
 
 Storage for image selection is local to the query. See the
 [seam cases, explicit-image oracles and CPU/CUDA size sweep](../../warpSPHDevelopment/curvatureBoundaries/results/compact-periodic-rigid-contact-20261123/README.md).
+
+### Compact framed body groups
+
+`Evaluator.prepare_framed_bodies_device` takes one sequence of
+`(geometry, world_centre, local_to_world_rotation)` triples, the bulk request
+bundle and one Core particle producer. It supports compact 2D triangle areas
+with authored exterior sides, directed positive-inside polygon borders and
+discs for Wendland C2 in FP32 or FP64. Geometry coordinates are relative to
+the rotation origin. For a reaction about the centre of mass, author the
+geometry with that origin. Periodic bodies must fit in the existing compact
+frame bounds. The rotated body and maximum support both fit strictly within
+each half-period. Partial disc integration retains the existing
+`0.125 <= radius/support <= 16` domain and stricter profile-specific limits.
+One exterior circle may form a nonperiodic cavity enclosing compact solid
+bodies. Each pose update checks all compact vertices and circular extents
+against that cavity on the device. The enclosed interiors retain the caller's
+disjoint-solid contract. Moving spanning cuts are outside the group's domain.
+
+Call `update_device(world_positions, supports)` and then `launch()` after
+updating the producer, geometry or poses. Launch copies the body poses and
+publishes the world bulk values. Keep the borrowed particle inputs, grid and
+geometry stable until the next group update. A changed geometry generation
+invalidates pending group actions. `check()` explicitly reads aggregate device
+status. Other actions preserve device execution. The one resident query,
+adjacency and cell-task allocation is reused across body frames. `pair_capacity`
+bounds one active body's element-query pairs.
+
+The group offers `rigid_contact_device`, `sector_area_device`,
+`rigid_body_gradient_moments_device` and `rigid_morris_moments_device`. The
+contact selects a registered body and source image in the original world
+query chart. Sector input errors are reported through `sector_status` and
+allow retry on the same prepared snapshot. The gradient moments write
+per-row `(Gx, Gy, T, Ax, Ay, T_A)`
+for a requested body, with `G` the kernel gradient and `A` the gradient
+weighted by a supplied affine direction. Both torques use the corresponding
+source image's centre before summation. The Morris action writes aggregate
+occupancy and the selected body's world first profile moment and normal
+contraction of its second moment. The optional selected-image occupancy
+appears after aggregate occupancy. `include_selected_occupancy=False`
+omits its evaluation and output column. Pressure and viscosity laws stay
+in warpSPH.
+
+With `project_gradient=True`, one compact sparse row per candidate
+body/query retains `(query_id, Gx, Gy, T)` for the pose and query snapshot.
+The rates, transpose reaction and inverse-mass quadratic use these same
+rows through the solve. The cavity contributes a projection row only when
+the support intersects its boundary. The pool's total capacity is
+`min(pair_capacity, body_count * query_count)` across all bodies. The
+body endpoints use `4 * (body_count + 1)` bytes and each reserved row uses
+16 bytes in FP32 or 28 bytes in FP64. One-body RHS actions can reactivate the
+shared adjacency when changing bodies. Repeated projection actions reuse the
+published sparse rows. Overflow invalidates the aggregate and its actions.
 
 ### Spanning triangle tiles across one periodic axis
 

@@ -20,6 +20,118 @@ owns ACSPH.
 
 ## Active closeout · 27 November 2026
 
+### warpSPH cleanup and missing integration
+
+Complete the following in order for the existing 2D Warp primal consumers.
+ACSPH remains in its own development plan. Keep `cylinderWake`, `stokesArray`
+and the other existing cases. Keep the wake's standard Dirichlet freestream
+buffer. Preserve separate physical pressure and viscous loads.
+
+1. **Use FluxBridge for straight-wall startup calibration.** Keep the
+   discrete-to-continuous rest-row correction. The projected dam-break and
+   periodic channel now use one initialization routine and the public
+   `Geometry`, `DeviceSearch` and `Evaluator` occupancy request. Preserve the
+   authored sampling geometry and record the effective analytic coordinates.
+   The private half-plane call in warpSPH, manual `analyticWallOffset` knobs
+   and channel's 32 zero-jitter pre-relaxation passes are removed. The
+   public circular-exterior operation and its independent initialization
+   results are covered in item 2.
+
+   The channel startup gate is deferred while the common interface is migrated.
+   At Nx16 and dt=0.0001, calibration brings
+   the first channel row to rest density. The second row still has 0.487%
+   compression. IISPH, DFSPH and DFSPH-Predictor reach 12.53–12.84 m/s transverse
+   speed on the first step. DFSPH-Shift corrects positions and has negligible
+   transverse speed. The matched CUDA FP32 dam-break reached one second in all
+   four projections. Its effective-wall penetration was below 0.1 particle
+   spacings in the two runs with crossings.
+   [Calibration and startup checks](fluxbridge-incompressible.md#straight-wall-lattice-calibration)
+   [Dam-break replay](../../warpSPHDevelopment/curvatureBoundaries/results/public-wall-dam-replay-20261127/README.md)
+2. **Use shared FluxBridge actions for moving bodies and fixed reactions.**
+   Moving walls use `Evaluator.prepare_framed_bodies_device` for authored
+   triangle areas, directed polygon borders and discs. One Core grid and one
+   reusable adjacency serve all body frames. Occupancy, gradient, covariance,
+   and sector outputs combine in world coordinates. Contact supplies the owner
+   and source image. The pressure rate, transpose and diagonal reuse sparse
+   gradient and torque coefficients through each solve. Delta-SPH applies
+   its own pressure and continuity equations to FluxBridge's source-resolved
+   affine and constant terms. Moving Morris applies the nearest-owner law to
+   aggregate occupancy and three selected profile terms. The support test
+   uses signed contact distance, and the solver applies the reaction of the
+   same fluid acceleration. The reusable window holds at most 4,096 rows with
+   six scalars for delta-SPH or four for projection. Pressure equations,
+   inverse mass and inertia, viscosity policy, integration and load application
+   remain in warpSPH.
+
+   The moving path no longer stitches triangle meshes in world space. The
+   remaining fixed projected reaction work replaces the channel's load-only
+   reconstruction with the contributions used by its pressure update.
+   Standalone older tests and benchmarks still use `BoundaryActions`.
+   [Framed batch contract](fluxbridge-frames.md#compact-framed-body-groups)
+   [Mixed-body solver checks](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-mixed-moving-bodies-20261127/README.md)
+   [Independent term accuracy](../../warpSPHDevelopment/curvatureBoundaries/results/framed-polygon-disc-terms-20261127/README.md)
+
+   `Geometry.discs(..., solid='outside')` now supplies the exterior of one
+   nonperiodic circular cavity through the same ordinary, profile, contact,
+   field and material actions. The C2 group allows compact solids contained
+   within that cavity and checks containment on pose updates. Fixed and
+   contained-body delta-SPH and DFSPH-Shift pass the short general cavity
+   startup. On the same sampled cavity, IISPH, DFSPH and DFSPH-Predictor
+   exhibit a large startup pressure correction. The original Cartesian SDF
+   clip is a diagnostic and does not qualify curved-wall startup. The fixed
+   IISPH replay also raised the same alarm with the existing circular sampler,
+   using either matched constant support or the sampler's native supports.
+   The latter reaches the first pressure iteration cap. The input contract
+   covers one nonperiodic enclosure.
+   [Circular exterior checks](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-circular-exterior-20261128/README.md)
+   [Startup and sampling checks](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-circular-startup-20261128/README.md)
+3. **Consolidate the Morris calculation and account for the blend.** Replace
+   the periodic `n_h=4` table and older C2 NumPy/CPU Torch path with a shared
+   discrete lattice calculation in the selected kernel, spacing and precision.
+   The fixed and moving no-slip paths both blend geometric and discrete moments
+   using hard-coded coverage thresholds. Identify where that blend changes the
+   force, state the validity rule, and check straight walls, corners and
+   multiple contacts. The moving path currently credits the nearest body with
+   the viscous reaction. Establish how the model attributes each contribution
+   when several bodies are in support. Changes to the physical model require
+   explicit agreement.
+
+| Area | Present implementation | Missing implementation |
+|---|---|---|
+| Moving 2D bodies | Compact C2 triangle areas with authored exterior sides, directed polygons and discs with Morris no-slip. The checks cover mixed compact periodic bodies and nonperiodic bodies contained in a circular enclosure. | Rotating mirror walls, moving bodies spanning periodic cuts, noncircular exterior body groups, and moving-wall actions with C4, C6 and cubic spline. |
+| Moving pressure and integration | Self pressure through eager IISPH and three DFSPH variants on those geometries, plus the explicit delta-SPH integration stages. | Moving contact-Shepard and band pressure, imposed projection body-force pressure continuation, and external shifting. The coupled RHS rejects integrators outside the explicit Runge–Kutta and supported Euler paths. Moving whole-step CUDA graph execution is disabled. |
+| Fixed walls | Delta-SPH uses fixed disc obstacles, nonperiodic circular cavities and compact periodic obstacles. DFSPH-Shift has a short circular cavity check. Projected periodic support covers spanning plates under the documented closure and geometry limits. | Projected startup for a filled circular cavity outside the qualified DFSPH-Shift runs; projection for fixed solid disc obstacles and compact periodic obstacles; implicit shifting and viscous wall-pressure continuation. |
+
+Close this work through existing warpSPH simulations. Change kernel, solver
+or geometry in applicable cases through the same frontend and keep the physical
+wall law and authored geometry. Check equal domains directly, such as a
+triangulated square and its directed outline. Check discs against their own
+geometry reference. Compare reported load components to the contributions
+actually applied at each physical stage. Record each missing combination or
+explicitly agreed deferral in the support inventory before calling the
+closeout complete.
+
+### Shared fixed-wall solver path
+
+The shared wall evaluates the configured C2, C4, C6 or cubic spline kernel.
+The short delta-SPH checks cover dam-break, disc impact, periodic plates and
+resolved wakes. The historical matched nonperiodic dam-break startup covered
+IISPH and all three DFSPH variants with contact Shepard pressure and geometric
+viscosity. Projected startup still has an open gate with the public wall calibration.
+With shifting disabled the wall leaves fifth-power gradients out of the
+request. Higher-kernel disc shifting still requires radius at least the
+support radius. Periodic Morris mirror viscosity uses the selected kernel's
+`n_h=4` square-lattice factor. Automatic no-slip moment calibration and
+moving-body pressure coupling retain their narrower C2 scope.
+[Matched runs and verification](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-shared-solver-kernels-20261127/README.md)
+
+Fixed-wall Michel shifting uses the shared support search for triangles,
+directed polygons and discs. The registered channel, wake and tank use this
+path directly. The fixed delta-SPH reactions use the applied wall accelerations,
+including reused viscous rates when diffusion is frozen across stages.
+[Michel and applied wall loads](fluxbridge-delta-simulation.md#fixed-periodic-obstacles)
+[Regression and performance evidence](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-shared-walls-20261127/README.md)
+
 | Stream | Closed in the published domain | Next check for the same operation |
 |---|---|---|
 | A1 triangles | Raw W⁵ through degree nine for all four kernels in both precisions. Bound fields and loads reach C2/cubic degree nine, C4 eight in FP32 and seven in FP64, and C6 six. Fixed C2 delta-SPH accepts a triangle mesh with labelled exterior sides for Laplacian and physical Morris mirror viscosity. Both encodings of the same square pass the solver checks. [Powered terms](../../warpSPHDevelopment/curvatureBoundaries/results/triangle-w5-positive-radial-20261125/README.md) · [Solver scope](fluxbridge-delta-simulation.md#fixed-triangle-mesh-in-delta-sph) | Closed for the fixed mirror wall, including the 15-column Morris and shifting request in FP32/FP64 on CPU/CUDA. |
@@ -30,9 +142,9 @@ owns ACSPH.
 |---|---|---|
 | `impact` | Fixed C2 delta-SPH disc with artificial or physical Morris mirror viscosity. | Moving-body coupling has a separate work/torque contract. |
 | `cylinderWake` | Fixed disc and square with separate reactions and a standard streamwise Dirichlet buffer. At 5% blockage both CUDA FP32 wakes reached $tU/D=160$ with mean upstream speed near $0.999U$ and no crossings at the 100-step sampling interval. Accepted for current fixed-wake use. | The periodic return and the open-outlet literature use different flow conditions. Keep the measured drag difference visible as validation evidence without reopening the wake for this closeout. [Wake setup and evidence](fluxbridge-delta-simulation.md#fixed-periodic-obstacles) |
-| `stokesArray` | The registered pressure-consistent Morris disc ran to t=40 at n=48 with the explicit historical half-spacing cut. Mirror gives K=26.970 against 26.490 and a 0.198% momentum residual. | The fixed-frame complement comparison is archived as a separate warpSPH wall-model experiment. [Matched steady comparison](../../warpSPHDevelopment/curvatureBoundaries/results/matched-stokes-disc-20261126/README.md) |
+| `stokesArray` | The fixed mirror wall reports the separate applied pressure and viscous reactions. | The earlier steady K=26.970 run used the retired pressure-consistency option. [Archived comparison](../../warpSPHDevelopment/curvatureBoundaries/results/matched-stokes-disc-20261126/README.md) |
 | `sloshingTank` | Fixed C2 delta-SPH, rolling directional gravity and Sensor 1 pressure in Pa. CUDA FP32 passed the first gravity reversal. | Agreement of experimental pressure peaks over a complete roll record remains a physical validation question. [Sloshing and sensor](../../warpSPHDevelopment/curvatureBoundaries/results/registered-sloshing-c2-rolling-20261126/RECEIPT.md) |
-| `periodicChannel` | Default delta-SPH with physical plate loads and Michel shifting. DFSPH, DFSPH-Predictor, DFSPH-Shift and IISPH run the calibrated C2 no-slip plates with the published transient profile checks. | All four projection schemes report separate pressure and viscous plate reactions. [Delta channel](fluxbridge-delta-simulation.md#fixed-streamwise-periodic-channel) · [Pressure-solver startup and transient results](fluxbridge-incompressible.md#streamwise-periodic-channel) |
+| `periodicChannel` | Default delta-SPH with physical plate loads and Michel shifting. | The published projected profiles used the former plate calibration. The shared FluxBridge correction returns the same rest-row distance and the startup gate remains open. [Delta channel](fluxbridge-delta-simulation.md#fixed-streamwise-periodic-channel) · [Pressure-solver startup and transient results](fluxbridge-incompressible.md#streamwise-periodic-channel) |
 
 The wider 2D sweep also lists extensions to these domains. Periodic discs with a
 varying skeleton velocity or an affine fluid reconstruction use additional material
@@ -66,40 +178,43 @@ The wider mathematical matrices retain their operation-specific domains.
 
 ## Moving-wall model in warpSPH
 
-**Shared solver coupling is open.** Delta-SPH generates rigid rates and
-accumulates accepted loads in its weakly compressible stage code. DFSPH,
-DFSPH-Predictor, DFSPH-Shift and IISPH have a separate fixed-plate load
-diagnostic. Their projections lack moving-wall velocity and feedback to
-rigid motion. The analytic force and torque operations are reusable.
+The compact moving C2 wall is shared by delta-SPH, IISPH, DFSPH,
+DFSPH-Predictor and DFSPH-Shift. Supply stationary, prescribed or free
+`schemeConfig.rigidBodies` with COM-centred meshes, directed polygon borders
+or discs. Triangle meshes need authored exterior sides. Set
+`schemeConfig.fluxbridgeDomain` to a member geometry. The bodies share one
+Core grid. The existing Morris no-slip complement sends its local reaction
+to the nearest wall's owner.
 
-The C2 delta-SPH RHS takes stationary, prescribed or freely moving
-`schemeConfig.rigidBodies` with COM-centred triangle meshes and authored
-exterior sides. Set `schemeConfig.fluxbridgeDomain` to a member's geometry
-to enable the wall consumer. All body meshes enter one Core search. Each
-explicit Runge–Kutta stage uses its own body poses and fluid state. Pressure
-and moving continuity include each overlapping solid. The existing Morris
-no-slip complement uses the nearest wall and fluid neighbor list, and its
-reaction goes to that wall's owner. Each torque uses the same source-image
-lever as its force, including when a compact body crosses a periodic seam.
-The accepted step reports separate pressure and viscous wrenches with the
-integrator's weights. The existing fluid no-penetration correction uses
-velocity relative to the selected moving wall. It is a fluid stabilization
-step and supplies no separate body contact impulse.
+For each particle and body, the projection uses a planar gradient integral
+and its moment about that body's centre of mass in the source image. Their
+contraction with the body's velocity and spin subtracts the wall motion from
+the density rate. The pressure transpose yields the force and torque.
+Applying inverse mass and inertia and evaluating the same density-rate
+operator includes the body's pressure response in each iteration and in the
+Jacobi diagonal. Prescribed motion has zero inverse mass in the solve and
+still receives a reported reaction.
 
-Forward Euler, midpoint RK2 and RK4 pass CPU and CUDA checks in FP32 and FP64, with
-overlapping supports, distinct meshes and two independently moving bodies.
-The CUDA midpoint trajectories cover 160 steps, including a seam crossing.
-Execution is eager and shifting is disabled. The implementation explicitly
-requires an explicit Runge–Kutta integrator, which excludes symplectic Euler.
-Moving discs, directed polygons and triangle bodies with spanning periodic
-cuts are outside this solver path. Body–body collisions are unimplemented.
-[Stage, work and trajectory checks](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-rigid-body-set-20261127/README.md)
+IISPH applies the pressure and viscous loads through the standard integrator
+update. The DFSPH compositions kick bodies alongside the fluid and use the
+new body velocity in the next physical projection. They drift the same pose
+used by the subsequent geometry evaluation. DFSPH-Shift uses the advanced
+geometry for its auxiliary position correction, which supplies no physical
+rigid impulse. The accepted step publishes separate pressure and viscous
+loads. Stage evaluation leaves the previously accepted loads intact.
 
-Shared coupling requires the same stage pose, per-body reaction accumulator
-and accepted body update in delta-SPH, the DFSPH variants and IISPH. Check
-explicit Runge–Kutta and symplectic Euler with independently moving bodies
-and a periodic seam crossing. Check force, torque and work on both sides
-of the coupling, including feedback to the body in the pressure projections.
+The verified moving projection uses self pressure, Morris complement
+viscosity, and eager execution with external particle shifting disabled.
+The checks use the standard relaxation factor override of 0.25. The mixed
+polygon/disc fixture uses the standard projection density initialization.
+IISPH uses semi-implicit Euler and the
+DFSPH variants use their projected steps. Moving contact-Shepard and band
+pressure, the imposed body-force pressure continuation into the solid,
+other kernels, spanning bodies, noncircular exterior body groups and body
+collisions are outside this contract. A circular enclosure has its own
+startup results under item 2.
+[Moving projection checks](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-moving-projections-20261127/README.md)
+[Delta-SPH stage and load checks](../../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-rigid-lifecycle-20261127/README.md)
 
 The earlier mirror-wall replay uses the velocity at the surface hit and the
 particle lever for torque. At spin ω, hit p, particle q and reaction F the

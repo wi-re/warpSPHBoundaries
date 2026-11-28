@@ -11,7 +11,7 @@ from .wp_func import functions
 
 
 @lru_cache(None)
-def kernels(precision,periodic=False):
+def kernels(precision,periodic=False,outside=False):
     api = functions(precision)
     real,vec = api.real,api.vec
     pair = wp.vec2 if precision == 'float32' else wp.vec2d
@@ -169,6 +169,8 @@ def kernels(precision,periodic=False):
             direction = vec(real(0.))
             if magnitude > real(0.):
                 direction = vec(axis[0]/magnitude,axis[1]/magnitude,real(0.))
+            if wp.static(outside):
+                total = angle
             for pair_index in range(offsets[i],offsets[i+1]):
                 e = elements[pair_index]
                 center=centers[e]
@@ -193,10 +195,16 @@ def kernels(precision,periodic=False):
                         orientation = wp.abs(wp.atan2(fma(dx,direction[1],-dy*direction[0]),
                                                       fma(dx,direction[0],dy*direction[1])))
                     value = lens_sector(orientation,angle,d,r)
-                term = value-residual
-                updated = total+term
-                residual = (updated-total)-term
-                total = updated
+                if wp.static(outside):
+                    if d == real(0.) and radius < h[i]:
+                        total = angle*((h[i]-radius)/h[i])*(real(1.)+r)
+                    else:
+                        total = angle-value
+                else:
+                    term = value-residual
+                    updated = total+term
+                    residual = (updated-total)-term
+                    total = updated
         out[i] = h[i]*(h[i]*total)
         if not wp.isfinite(out[i]):
             wp.atomic_max(status,0,6)
@@ -206,5 +214,26 @@ def kernels(precision,periodic=False):
         if status[0] != 0:
             out[wp.tid()] = real(wp.nan)
 
+    @wp.kernel(module='unique',enable_backward=False)
+    def directional(q: wp.array(dtype=vec), h: wp.array(dtype=real), centers: wp.array(dtype=vec),
+                    radii: wp.array(dtype=real), offsets: wp.array(dtype=int), elements: wp.array(dtype=int),
+                    shifts: wp.array(dtype=vec), axes: wp.array(dtype=vec), status: wp.array(dtype=int),
+                    out: wp.array(dtype=real)):
+        i = wp.tid()
+        if status[0] != 0:
+            out[i] = real(wp.nan)
+            return
+        axis = axes[i]
+        if axis == vec(real(0)):
+            return
+        speed = out[i]
+        if wp.static(outside):
+            speed = wp.max(speed,circle.exterior_directional_speed(q[i],centers[0],radii[0],h[i],axis))
+        else:
+            for p in range(offsets[i], offsets[i+1]):
+                e = elements[p]
+                speed = wp.max(speed, circle.directional_speed(q[i], centers[e]+shifts[p], radii[e], h[i], axis))
+        out[i] = speed
+
     wp.set_module_options({'fuse_fp':False},module=sector.module)
-    return SimpleNamespace(sector=sector,gate=gate)
+    return SimpleNamespace(sector=sector,gate=gate,directional=directional)

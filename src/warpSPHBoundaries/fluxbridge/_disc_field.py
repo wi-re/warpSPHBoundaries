@@ -17,14 +17,14 @@ from .wp_func import functions
 
 
 @lru_cache(None)
-def kernels(precision,derivatives,components,vector_field=False,bound_channels=None,kernel_name='w2',degree=0,periodic=False):
+def kernels(precision,derivatives,components,vector_field=False,bound_channels=None,kernel_name='w2',degree=0,periodic=False,outside=False):
     api=functions(precision)
     real,vec=api.real,api.vec
     bound=bound_channels is not None
     alphas=monomials(2,degree)
     coefficients=len(alphas)
     channels=bound_channels if bound else tuple(('kernel',a,d) for d in derivatives for a in alphas)
-    pair=terms(precision,channels,kernel_name)
+    pair=terms(precision,channels,kernel_name,outside=outside)
     weight,columns=pair.contribution,pair.columns
     jets=len(columns) if bound else len(derivatives)
     moments=len(set(columns)) if bound else jets
@@ -94,8 +94,13 @@ def kernels(precision,derivatives,components,vector_field=False,bound_channels=N
         first=block*wp.static(width)
         total,residual=packed(real(0.)),packed(real(0.))
         if status[0]==0:
-            for k in range(offsets[i],offsets[i+1]):
-                e=elements[k]
+            lo,hi = int(0),int(1)
+            if wp.static(not outside):
+                lo,hi = int(offsets[i]),int(offsets[i+1])
+            for k in range(lo,hi):
+                e = int(0)
+                if wp.static(not outside):
+                    e = int(elements[k])
                 center=centers[e]
                 if wp.static(periodic):
                     center+=images[k]
@@ -144,9 +149,14 @@ def kernels(precision,derivatives,components,vector_field=False,bound_channels=N
         first=block*wp.static(width)
         total,residual=transpose_state(real(0.)),transpose_state(real(0.))
         if status[0]==0:
-            for k in range(offsets[e],offsets[e+1]):
-                row=reverse[k]
-                i=queries[row]
+            lo,hi = int(0),q.shape[0]
+            if wp.static(not outside):
+                lo,hi = int(offsets[e]),int(offsets[e+1])
+            for k in range(lo,hi):
+                row,i = int(0),k
+                if wp.static(not outside):
+                    row = int(reverse[k])
+                    i = int(queries[row])
                 center=centers[e]
                 if wp.static(periodic):
                     center+=images[row]
@@ -196,7 +206,8 @@ class DiscFieldBatch(Batch):
         self.transpose_prepared=transpose
         derivatives=tuple(tuple(sorted(d)) for d in owner.derivatives)
         self.field_api=kernels(ev.precision,derivatives,owner.components,owner.differential and owner.field.shape==(2,),
-                               kernel_name=ev.kernel,degree=owner.field.degree,periodic=ev.device_search.periodic_images)
+                               kernel_name=ev.kernel,degree=owner.field.degree,periodic=ev.device_search.periodic_images,
+                               outside=ev.disc_exterior)
         self.differential_transpose=owner.differential and transpose
         if owner.differential:
             initialize_results(self)

@@ -296,10 +296,25 @@ def action(precision,kernel,requests,columns,outside,optimization_level,spanning
     return integrate
 
 
+@lru_cache(None)
+def ordinary_edge_coordinates(real, vec, fma):
+    @wp.func
+    def coordinates(query:vec,h:real,a:vec,b:vec):
+        p,r = (a-query)/h,(b-query)/h
+        tangent = wp.normalize(b-a)
+        foot = p
+        if wp.dot(r,r)<wp.dot(p,p):
+            foot = r
+        return p,r,tangent,fma(tangent[1],foot[0],-tangent[0]*foot[1])
+
+    return coordinates
+
+
 def ordinary_action(precision,kernel,requests,columns,solid,api,planned_slots,trace_slots,mass_slot,spanning,indexed=False):
     """Contract only the ordinary columns into the joint query result."""
     real,vec,power = api.real,api.vec,api.power
     Plan,integrate,Values,fma = api.Plan,api.direct_edge,api.direct_values,api.multiply_add
+    coordinates = ordinary_edge_coordinates(real,vec,fma)
     polygon = kernels(precision)
     winding, periodic_winding = polygon.winding, polygon.periodic_winding
     count = len(columns)
@@ -362,12 +377,7 @@ def ordinary_action(precision,kernel,requests,columns,solid,api,planned_slots,tr
             element = elements[pair]
             query = q[i]-shifts[pair]
             for side in range(starts[element],starts[element+1]):
-                p,r = (facets[side,0]-query)/h[i],(facets[side,1]-query)/h[i]
-                tangent = wp.normalize(facets[side,1]-facets[side,0])
-                foot = p
-                if wp.dot(r,r)<wp.dot(p,p):
-                    foot = r
-                height = fma(tangent[1],foot[0],-tangent[0]*foot[1])
+                p,r,tangent,height = coordinates(query,h[i],facets[side,0],facets[side,1])
                 if wp.static(bool(planned_slots)):
                     total,residual = integrate(p,r,tangent,plan,real(0),total,residual,wp.static(contract_count),height)
                 if wp.static(bool(first_moments)):

@@ -56,7 +56,7 @@ def upper_arc_moments(precision, degree):
 
 
 @lru_cache(None)
-def tail_function(precision, *, exterior_degree=None, cubic_basis=False):
+def tail_function(precision, *, exterior_degree=None, cubic_basis=False, complement=False):
     real = functions(precision).real
     degree = exterior_degree if exterior_degree is not None else 56 if precision == 'float32' else 40
     coefficients = tuple(map(float, _flux_coefficients(degree,cubic_basis)))
@@ -132,6 +132,10 @@ def tail_function(precision, *, exterior_degree=None, cubic_basis=False):
                         anchor*current + extent*(current-upper))
                 lower = current
                 current = upper
+        if wp.static(complement):
+            # The contour is anchored at support. For an interior query its
+            # correction is the exterior cap measured from zero.
+            return real(wp.static(normalization))*total
         mass = -real(wp.static(normalization))*total
         if inside:
             mass += real(1)

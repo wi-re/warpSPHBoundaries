@@ -18,7 +18,7 @@ from .wp_func import functions
 
 
 @lru_cache(None)
-def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False):
+def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False,outside=False):
     linear=degree==1
     polynomial=degree>1
     api=functions(precision)
@@ -27,12 +27,12 @@ def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False):
     pair=wp.vec2 if precision=='float32' else wp.vec2d
     six=wp.types.vector(length=6,dtype=real)
     force_state=wp.types.vector(length=9,dtype=real) if affine else vec
-    weight=terms(precision,(('kernel',(0,0),()),),kernel).contribution
+    weight=terms(precision,(('kernel',(0,0),()),),kernel,outside=outside).contribution
     if linear or polynomial:
         first=tuple(('kernel',a,()) for a in ((0,0),(1,0),(0,1)))
         second=first+tuple(('kernel',a,()) for a in ((2,0),(1,1),(0,2)))
-        linear_weights=terms(precision,first,kernel).contribution
-        affine_weights=terms(precision,second,kernel).contribution
+        linear_weights=terms(precision,first,kernel,outside=outside).contribution
+        affine_weights=terms(precision,second,kernel,outside=outside).contribution
     basis=monomials(2,max(degree,2))
     products=monomials(2,2*max(degree,2))
     size=len(basis)
@@ -40,9 +40,9 @@ def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False):
     polynomial_type=wp.types.vector(length=2*size,dtype=real)
     if polynomial:
         channels=tuple(('kernel',a,()) for a in products)
-        polynomial_rule=terms(precision,channels,kernel).contribution
+        polynomial_rule=terms(precision,channels,kernel,outside=outside).contribution
         compact_channels=tuple(('kernel',a,()) for a in basis)
-        compact_rule=terms(precision,compact_channels,kernel).contribution
+        compact_rule=terms(precision,compact_channels,kernel,outside=outside).contribution
         pairs=tuple(tuple(products.index((i+k,j+l)) for k,l in basis) for i,j in basis)
     if degree==3:
         powers_type=wp.vec4 if precision=='float32' else wp.vec4d
@@ -178,8 +178,13 @@ def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False):
         i=wp.tid()
         total,residual=force_state(real(0.)),force_state(real(0.))
         if status[0]==0:
-            for k in range(offsets[i],offsets[i+1]):
-                e=elements[k]
+            lo,hi = int(0),int(1)
+            if wp.static(not outside):
+                lo,hi = int(offsets[i]),int(offsets[i+1])
+            for k in range(lo,hi):
+                e = int(0)
+                if wp.static(not outside):
+                    e = int(elements[k])
                 center=centers[e]
                 if wp.static(periodic):
                     center+=images[k]
@@ -260,9 +265,14 @@ def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False):
         e=wp.tid()
         total,residual=load_state(real(0.)),load_state(real(0.))
         if status[0]==0:
-            for k in range(offsets[e],offsets[e+1]):
-                row=reverse[k]
-                i=queries[row]
+            lo,hi = int(0),q.shape[0]
+            if wp.static(not outside):
+                lo,hi = int(offsets[e]),int(offsets[e+1])
+            for k in range(lo,hi):
+                row,i = int(0),k
+                if wp.static(not outside):
+                    row = int(reverse[k])
+                    i = int(queries[row])
                 center=centers[e]
                 if wp.static(periodic):
                     center+=images[row]
@@ -314,8 +324,13 @@ def kernels(precision,degree=0,kernel='w2',affine=False,periodic=False):
         i=wp.tid()
         total,residual=six(real(0.)),six(real(0.))
         if status[0]==0:
-            for k in range(offsets[i],offsets[i+1]):
-                e=elements[k]
+            lo,hi = int(0),int(1)
+            if wp.static(not outside):
+                lo,hi = int(offsets[i]),int(offsets[i+1])
+            for k in range(lo,hi):
+                e = int(0)
+                if wp.static(not outside):
+                    e = int(elements[k])
                 center=centers[e]
                 if wp.static(periodic):
                     center+=images[k]
@@ -376,7 +391,7 @@ class DiscMaterialEvaluator:
         ev=self.evaluator
         build=neighbors is None
         if build:
-            _,_,neighbors=ev._device_inputs(queries,supports,pair_capacity,build_reverse=not integrals)
+            _,_,neighbors=ev._device_inputs(queries,supports,pair_capacity,build_reverse=not integrals and not ev.disc_exterior)
         batch=Batch(ev,neighbors,value_columns=6 if integrals else 0)
         batch.owner=self
         if build:
@@ -396,7 +411,8 @@ class DiscMaterialBatch(MaterialBatch):
             self.gradient_load=wp.empty((batch.query_count,2,2),dtype=ev.api.real,device=ev.device)
             self.rhs=wp.empty((batch.query_count,2),dtype=ev.api.real,device=ev.device)
             self.configure_outputs()
-        self.kernels=kernels(ev.precision,batch.owner.degree,ev.kernel,self.affine,ev.device_search.periodic_images)
+        self.kernels=kernels(ev.precision,batch.owner.degree,ev.kernel,self.affine,ev.device_search.periodic_images,
+                             outside=ev.disc_exterior)
 
     def apply_device(self,velocity,masses,velocity_gradient=None):
         if not self.affine and velocity_gradient is not None:
@@ -463,7 +479,9 @@ class DiscIntegrals:
         m=self.material
         b.refresh_status()
         if b.query_count:
-            wp.launch(kernels(ev.precision,b.owner.degree,ev.kernel,periodic=ev.device_search.periodic_images).integrals,b.query_count,inputs=[
+            action = kernels(ev.precision,b.owner.degree,ev.kernel,periodic=ev.device_search.periodic_images,
+                             outside=ev.disc_exterior).integrals
+            wp.launch(action,b.query_count,inputs=[
                 b.q,b.h,g.centers,g.radii,b.offsets,b.pe,b.shifts,m.resistance_controls,m.controls,self.values,self.status],
                 device=ev.device)
         b.output_contract.run(self.status)

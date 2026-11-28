@@ -55,7 +55,6 @@ def main():
     from warpSPH.runner.caseSpec import CaseSpec
     from warpSPH.cases.freeSurface.impact import impactCase
     from warpSPHBoundaries.fluxbridge import Geometry
-    from warpSPH.configurations.moduleConfigurations.shifting import ShiftingScheme
 
     torch.set_num_threads(1)
     radius, length = .25, 2.
@@ -80,11 +79,6 @@ def main():
         scheme.gravityConfig.magnitude = 0.
         scheme.fluxbridgeWallBC = "freeSlip"
         scheme.wallViscosityClosure = "mirror"
-        if args.morris_nu is not None:
-            from warpSPH.enumTypes import ViscosityTerm
-            scheme.diffusionParams.viscousTerm = ViscosityTerm.morris1997
-        scheme.shiftProperties.scheme = ShiftingScheme.deltaSPH
-        scheme.shiftProperties.active = True
         ctx.config._hasBoundaryParticles = False
         device = str(ctx.device)
         stream = wp.ScopedStream(wp.stream_from_torch(torch.cuda.current_stream(ctx.device))) if ctx.device.type == "cuda" else nullcontext()
@@ -145,9 +139,12 @@ def main():
                                             velocity=[1., 0.])], touching=False, separation=0.,
                   targetDt=.0005, soundSpeed=10., freeSurface=True,
                   fixedDiscRadius=0. if args.sides else radius)
+    solver_overrides = {}
     if args.morris_nu is not None:
         params.update(inviscid=False, nu=args.morris_nu)
-    spec = CaseSpec(caseName=case.name, scheme="deltaSPH", params=params).merged(**case.defaults).merged(
+        solver_overrides = {"diffusionParams": {"viscousTerm": "morris1997"}}
+    spec = CaseSpec(caseName=case.name, scheme="deltaSPH", params=params,
+                    schemeOverrides=solver_overrides).merged(**case.defaults).merged(
         device=args.device, precision=args.precision, kernel="Wendland2", nx=args.nx, L=length,
         nSteps=args.steps, dt=.0005, adaptiveDt=False, periodic=False, cudaGraph=False,
         execution="eager", plot=False, store=False, progress=False, video=False, show=False, quiet=True)

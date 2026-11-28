@@ -22,7 +22,7 @@ def oracle(monkeypatch):
     return oracle
 
 
-def inputs(centers, radii, queries, supports, precision, device, *, capacity=32768):
+def inputs(centers, radii, queries, supports, precision, device, *, capacity=32768, solid='inside'):
     real = getattr(wp, precision)
     vec = wp.vec3 if precision == "float32" else wp.vec3d
     centers = np.asarray(centers, dtype=precision).reshape(-1, 2)
@@ -38,7 +38,7 @@ def inputs(centers, radii, queries, supports, precision, device, *, capacity=327
     r = wp.array(radii, dtype=real, device=device)
     q = wp.array(np.pad(queries, ((0, 0), (0, 1))), dtype=vec, device=device)
     h = wp.array(supports, dtype=real, device=device)
-    geometry = Geometry.discs(c, r)
+    geometry = Geometry.discs(c, r, solid=solid)
     search = DeviceSearch(geometry, particle_grid=grid, cell_width=grid.width,
                           support_bound=grid.bound, cell_capacity=capacity, device=device)
     return geometry, search, grid, c, r, q, h

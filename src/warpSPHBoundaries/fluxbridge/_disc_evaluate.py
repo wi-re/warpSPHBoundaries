@@ -1,6 +1,6 @@
 """Additive disc occupancy, query derivatives and area on canonical adjacency."""
 from functools import lru_cache
-from math import factorial, pi
+from math import comb, factorial, pi
 from types import SimpleNamespace
 
 import warp as wp
@@ -78,10 +78,19 @@ CHANNELS = (BASE_CHANNELS + SECOND_GRADIENT_CHANNELS + THIRD_MOMENT_CHANNELS + T
 
 
 @lru_cache(None)
-def terms(precision, requested, kernel_name="w2", periodic=False):
+def terms(precision, requested, kernel_name="w2", periodic=False, *, outside=False):
     api = functions(precision)
     real, vec = api.real, api.vec
     live = tuple(channel for channel in CHANNELS if channel in requested)
+    if outside:
+        from ._device_polygon import full_moment
+        from .contract import Request
+        full_requests = tuple(Request(alpha, derivative, profile) for profile,alpha,derivative in live)
+        full_values = tuple(full_moment(req,kernel_name) for req in full_requests)
+        full_scales = tuple(req.scale for req in full_requests)
+        unset_basis = tuple((profile=='kernel' and (not any(alpha) and not derivative or
+                            sum(alpha)==1 and len(derivative)==1))
+                            for profile,alpha,derivative in live)
     def slots(channels):
         return tuple(live.index(channel) if channel in live else -1 for channel in channels)
 
@@ -178,6 +187,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         mass5=powered_mass(precision,'cubic_outer' if cubic else kernel_name)
         if cubic:
             inner_mass5=powered_mass(precision,'cubic_inner')
+        if outside:
+            outside_mass5=powered_mass(precision,'cubic_outer' if cubic else kernel_name,complement=True)
 
         @wp.func
         def powered_unit_mass(r:real,d:real,gap:real,depth:real):
@@ -476,6 +487,24 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         else:
             mass = mass_function(precision)
             tail = tail_function(precision)
+        if outside:
+            from ..edge.kernels import KERNELS
+            from ._disc_wide_arc import wide_function
+            missing_wide=wide_function(precision,kernel_name,occupancy=True,gradient=False,hessian=False)
+            outer = KERNELS[kernel_name].pieces[-1][2]
+            # The centred remainder is the integral of the last kernel piece
+            # in depth z = 1-r, multiplied by the radial Jacobian 2(1-z).
+            depth_coeff = tuple(sum(outer[n]*comb(n,j)*(-1)**j for n in range(j,len(outer)))
+                                for j in range(len(outer)))
+            annulus = tuple(float(2*(coeff-previous)/(j+1)) for j,(coeff,previous) in enumerate(
+                zip(depth_coeff+(0,),(0,)+depth_coeff)))
+            low_order = next(i+1 for i,x in enumerate(annulus) if x != 0.)
+            annulus = annulus[low_order-1:]
+            if kernel_name in ('w4','w6'):
+                from ._disc_wendland_mass import mass_functions
+                _,missing_tail=mass_functions(precision,kernel_name,support_deficit=True)
+            else:
+                missing_tail=tail_function(precision,cubic_basis=cubic,complement=True)
     columns = tuple(live.index(channel) for channel in requested)
     result = wp.types.vector(length=len(live), dtype=real)
     degree = 4 if precision == 'float32' else 8
@@ -520,6 +549,24 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         disc_segment = segment(wp.sqrt(exterior_depth*support_chord),wp.sqrt(span*disc_chord))
         support_segment = segment(wp.sqrt(exterior_depth*disc_chord),wp.sqrt(span*support_chord))
         return h*(h*(rr*rr*disc_segment+support_segment))
+
+    @wp.func
+    def exterior_area(r:real, h:real, d:real):
+        rr = r/h
+        annulus = real(pi)*((h-r)/h)*(real(1.)+rr)
+        inner = ((d-wp.max(r,h))+wp.min(r,h))/h
+        if inner<=real(0.):
+            return h*(h*wp.max(real(0.),annulus))
+        overlap = ((wp.max(r,h)-d)+wp.min(r,h))/h
+        span = rr+real(1.)+d/h
+        outer = d/h+wp.abs((r-h)/h)
+        u,v = wp.sqrt(overlap*inner),wp.sqrt(span*outer)
+        w,z = wp.sqrt(overlap*outer),wp.sqrt(span*inner)
+        if r>=h:
+            # The cavity and support arcs share their chord. Evaluate the
+            # missing support segment directly instead of subtracting two balls.
+            return h*(h*fma(-rr*rr,segment(u,v),segment(z,w)))
+        return h*(h*fma(rr*rr,segment(z,w),annulus-segment(u,v)))
 
     @wp.func
     def derivatives(values: result, q: vec, center: vec, d: real, radius: real,
@@ -683,7 +730,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         return values
 
     @wp.func
-    def first_weights(values:result,q:vec,center:vec,d:real,r:real,h:real,gap:real,depth:real,occupancy:real):
+    def first_weights(values:result,q:vec,center:vec,d:real,r:real,h:real,gap:real,depth:real,occupancy:real,
+                      mass_baseline:real):
         axis = vec(real(0.))
         terms = vec(real(0.))
         magnitude=real(0.)
@@ -741,7 +789,7 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
                     e = real(1.)-r
                     isotropic -= real(7.)*r*r*(e*e)*(e*e)*(real(1.)+real(4.)*r)
         if wp.static(quadratic_hessian):
-            values=second_hessians(values,axis,d/h,r,gap,depth,isotropic,anisotropic)
+            values=second_hessians(values,axis,d/h,r,gap,depth,isotropic+mass_baseline,anisotropic)
         return pack_first(values,axis,h*magnitude,isotropic,anisotropic)
 
     @wp.func
@@ -1168,7 +1216,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         return values
 
     @wp.func
-    def wide_values(values:result,q:vec,center:vec,r:real,h:real,d:real):
+    def wide_values(values:result,q:vec,center:vec,r:real,h:real,d:real,
+                    mass_deficit:bool,cap_gap:real,cap_depth:real):
         radius,scaled_distance=r/h,d/h
         gap=(d-r)/h
         depth=((h-wp.max(r,d))+wp.min(r,d))/h
@@ -1179,7 +1228,9 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         if gap>=real(.5):
             depth=exterior(q,center,r,h,d)
             gap=real(1.)-depth
-        arc=wide_circle(radius,scaled_distance,gap,depth)
+        if mass_deficit:
+            gap,depth=cap_gap,cap_depth
+        arc=wide_circle(radius,scaled_distance,gap,depth,mass_deficit)
         if wp.static(weighted):
             values[wp.static(mass_slot)]=arc[0]
         e=(center-q)/d
@@ -1199,7 +1250,7 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
             strength=cone_magnitude(radius,scaled_distance,wp.abs(gap),depth)/h
             if wp.static(cx_slot>=0):values[wp.static(cx_slot)]=strength*e[0]
             if wp.static(cy_slot>=0):values[wp.static(cy_slot)]=strength*e[1]
-        if wp.static(area):
+        if wp.static(area and not outside):
             overlap=((wp.max(h,r)-d)+wp.min(h,r))/h
             values[wp.static(area_slot)]=lens_area(r,h,d,overlap)
         if wp.static(morris):
@@ -1211,7 +1262,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         return values
 
     @wp.func
-    def powered_values(values:result,q:vec,center:vec,d:real,r:real,h:real,gap:real,depth:real):
+    def powered_values(values:result,q:vec,center:vec,d:real,r:real,h:real,gap:real,depth:real,
+                       powered_deficit:bool=False):
         h2=h*h
         if wp.static(powered_cross>=0):
             if d>real(0.) and depth>real(0.):
@@ -1241,7 +1293,14 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
                         values[wp.static(powered_linear_slots[i])]=value/h2/h2/h2/h2/h
         M=real(0.)
         if wp.static(needs_powered_mass):
-            M=powered_unit_mass(r,d/h,gap,depth)/h2/h2/h2/h2
+            if wp.static(outside):
+                if powered_deficit:
+                    M=-outside_mass5(r,d/h,gap,depth)
+                else:
+                    M=powered_unit_mass(r,d/h,gap,depth)
+            else:
+                M=powered_unit_mass(r,d/h,gap,depth)
+            M=M/h2/h2/h2/h2
         if wp.static(powered_slot>=0):
             values[wp.static(powered_slot)]=M
         if wp.static(power_spatial):
@@ -1298,7 +1357,9 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         return values
 
     @wp.func
-    def contribution(q: vec, center: vec, r: real, h: real, status: wp.array(dtype=int)):
+    def inside_contribution(q: vec, center: vec, r: real, h: real, status: wp.array(dtype=int),
+                            mass_deficit:bool, powered_deficit:bool,
+                            d:real, cap_gap:real, cap_depth:real):
         values = result(real(0))
         rr = r/h
         if wp.static(gradient or hessian or cone or weights or tensile):
@@ -1347,7 +1408,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
             wp.atomic_max(status,0,wp.static(RATIO_STATUS))
             return values
 
-        d = distance(center,q)
+        if wp.static(not outside):
+            d = distance(center,q)
         if wp.static(powered_slot>=0):
             if rr<real(1.) and d>real(0.):
                 wp.atomic_max(status,0,wp.static(POWER5_MASS_STATUS))
@@ -1393,11 +1455,11 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
                 scaled_distance=d/h
                 if fma(scaled_distance,scaled_distance,rr*rr)<real(1.):
                     if wp.static(cubic or wendland_mass or hessian or higher_first):
-                        return wide_values(values,q,center,r,h,d)
+                        return wide_values(values,q,center,r,h,d,mass_deficit,cap_gap,cap_depth)
                     else:
                         clipped=(wp.max(r,d)-h)+wp.min(r,d)
                         if clipped>real(0.) and (h-wp.abs(d-r))>real(wp.static(limit))*wp.min(r,d):
-                            return wide_values(values,q,center,r,h,d)
+                            return wide_values(values,q,center,r,h,d,mass_deficit,cap_gap,cap_depth)
         grazing = d >= r and d-r >= real(wp.static(grazing_start))*h
         if wp.static(exterior_chart):
             if grazing:
@@ -1409,7 +1471,7 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
                     if wp.static(weighted):
                         values[wp.static(mass_slot)] = occupancy
                     if wp.static(weights):
-                        values = first_weights(values,q,center,d,rr,h,real(1.)-depth,depth,occupancy)
+                        values = first_weights(values,q,center,d,rr,h,real(1.)-depth,depth,occupancy,real(0.))
                     if wp.static(needs_quadratic_values):
                         values = second_weights(values,q,center,d,rr,h,real(1.)-depth,depth)
                     if wp.static(quadratic_gradient):
@@ -1432,7 +1494,7 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
                         values = tensile_values(values,q,center,d,rr,h,real(1.)-depth,depth)
                     if wp.static(power_integrals):
                         values=powered_values(values,q,center,d,rr,h,real(1.)-depth,depth)
-                    if wp.static(area):
+                    if wp.static(area and not outside):
                         values[wp.static(area_slot)] = lens_area(r,h,d,depth)
                     if wp.static(gradient or hessian or cone):
                         values = derivatives(values,q,center,d,rr,h,real(1)-depth,depth)
@@ -1444,9 +1506,29 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
             depth = (h-far)+near
         occupancy = real(0.)
         if wp.static(needs_mass):
-            if depth <= real(0):
+            if wp.static(outside):
+                if mass_deficit:
+                    # Relative to full support, the mass and first-gradient
+                    # diagonal retain their small cap and boundary fluxes.
+                    if d==real(0.):
+                        occupancy=real(wp.static(annulus[-1]))
+                        for j in range(wp.static(len(annulus)-1)):
+                            occupancy=fma(cap_depth,occupancy,real(wp.static(annulus[len(annulus)-2-j])))
+                        occupancy=-occupancy*api.power(cap_depth,wp.static(low_order))
+                    else:
+                        scale=real(4.)*rr*(d/h)
+                        extent=cap_depth*(real(1.)-cap_gap)
+                        if scale<real(2.)*extent:
+                            occupancy=missing_wide(rr,d/h,cap_gap,cap_depth,True)[0]
+                        elif wp.static(cubic):
+                            occupancy=real(wp.static(-8./7.))*missing_tail(rr,d/h,-cap_gap,cap_depth)
+                        elif wp.static(kernel_name=='w2'):
+                            occupancy=-missing_tail(rr,d/h,-cap_gap,cap_depth)
+                        else:
+                            occupancy=-missing_tail(rr,d/h,cap_gap,cap_depth)
+            if not mass_deficit and depth <= real(0):
                 occupancy = real(1) if r > d else real(0)
-            else:
+            elif not mass_deficit:
                 if wp.static(wendland_mass):
                     gap=(d-r)/h
                     mass_depth=depth/h
@@ -1467,7 +1549,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         if wp.static(weighted):
             values[wp.static(mass_slot)] = occupancy
         if wp.static(weights):
-            values = first_weights(values,q,center,d,rr,h,(d-r)/h,depth/h,occupancy)
+            baseline=real(1.) if mass_deficit else real(0.)
+            values = first_weights(values,q,center,d,rr,h,(d-r)/h,depth/h,occupancy,baseline)
         if wp.static(high_order_weights):
             gap,second_depth=(d-r)/h,depth/h
             if wp.static(precision=='float32'):
@@ -1519,7 +1602,9 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
             if wp.static(tensile):
                 values = tensile_values(values,q,center,d,rr,h,gap,tensile_depth)
             if wp.static(power_integrals):
-                values=powered_values(values,q,center,d,rr,h,gap,tensile_depth)
+                if powered_deficit:
+                    gap,tensile_depth=cap_gap,cap_depth
+                values=powered_values(values,q,center,d,rr,h,gap,tensile_depth,powered_deficit)
         if wp.static(gradient or hessian or cone):
             gap_u, depth_u = (d-r)/h,depth/h
             if wp.static(hessian and not higher_gradient and precision == 'float32'):
@@ -1531,13 +1616,66 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
                     gap_u = circle_signed_distance(q,center,r,d)/h
                     depth_u = real(1.)-wp.abs(gap_u)
             values = derivatives(values,q,center,d,rr,h,gap_u,depth_u)
-        if wp.static(area):
+        if wp.static(area and not outside):
             # External penetration is h+r-d, including on the interior side
             # of the disc. Subtract the two similar lengths first.
             overlap = (wp.max(h,r)-d)+wp.min(h,r)
             if overlap > real(0):
                 values[wp.static(area_slot)] = lens_area(r,h,d,overlap/h)
         return values
+
+    if outside:
+        powered_basis = tuple(profile=='kernel_power5' and
+                              (not any(alpha) and not derivative or sum(alpha)==1 and len(derivative)==1)
+                              for profile,alpha,derivative in live)
+
+        @wp.func
+        def full_support(h:real):
+            values=result(real(0.))
+            for j in range(wp.static(len(live))):
+                if wp.static(full_values[j]!=0.):
+                    values[wp.static(j)]=real(wp.static(full_values[j]))*api.power(h,wp.static(full_scales[j]))
+            return values
+
+        @wp.func
+        def contribution(q:vec, center:vec, r:real, h:real, status:wp.array(dtype=int)):
+            if contains_support(q,center,r,h):
+                return result(real(0.))
+            if not circle.overlap(q,center,h,r):
+                return full_support(h)
+            mass_deficit,powered_deficit=False,False
+            d=distance(q,center)
+            gap,cap_depth=real(0.),real(0.)
+            if wp.static(needs_mass or needs_powered_mass):
+                physical_gap=circle_signed_distance(q,center,r,d)
+                gap,cap_depth=physical_gap/h,(h+physical_gap)/h
+                extent=cap_depth*(real(1.)-gap)
+                # The short cap chart has eta=extent/(4 R D) <= 1/2.
+                # Centred annuli use the last polynomial piece directly.
+                short_cap=gap<=real(-.625) and real(4.)*(r/h)*(d/h)>=real(2.)*extent
+                if wp.static(needs_mass):
+                    mass_deficit=gap<=real(-.625)
+                if wp.static(needs_powered_mass):
+                    powered_deficit=short_cap or (d==real(0.) and r>=real(.625)*h)
+            inside=inside_contribution(q,center,r,h,status,mass_deficit,powered_deficit,d,gap,cap_depth)
+            if status[0]!=0:
+                return result(real(0.))
+            whole=full_support(h)
+            for j in range(wp.static(len(live))):
+                if wp.static(unset_basis[j]):
+                    if mass_deficit:
+                        whole[wp.static(j)]=real(0.)
+                if wp.static(powered_basis[j]):
+                    if powered_deficit:
+                        whole[wp.static(j)]=real(0.)
+            values=whole-inside
+            if wp.static(area):
+                values[wp.static(area_slot)]=exterior_area(r,h,d)
+            return values
+    else:
+        @wp.func
+        def contribution(q:vec, center:vec, r:real, h:real, status:wp.array(dtype=int)):
+            return inside_contribution(q,center,r,h,status,False,False,real(0.),real(0.),real(0.))
 
     @wp.kernel(module='unique',enable_backward=False)
     def integrate(queries: wp.array(dtype=vec), supports: wp.array(dtype=real),
@@ -1548,15 +1686,20 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
         total, correction = result(real(0)), result(real(0))
         if status[0] == 0:
             q, h = queries[i], supports[i]
-            for index in range(offsets[i],offsets[i+1]):
-                disc = discs[index]
-                center=centers[disc]
-                if wp.static(periodic):
-                    center+=shifts[index]
-                term = contribution(q,center,radii[disc],h,status)-correction
-                updated = total+term
-                correction = (updated-total)-term
-                total = updated
+            if wp.static(outside):
+                total=full_support(h)
+                if offsets[i]<offsets[i+1]:
+                    total=contribution(q,centers[0],radii[0],h,status)
+            else:
+                for index in range(offsets[i],offsets[i+1]):
+                    disc = discs[index]
+                    center=centers[disc]
+                    if wp.static(periodic):
+                        center+=shifts[index]
+                    term = contribution(q,center,radii[disc],h,status)-correction
+                    updated = total+term
+                    correction = (updated-total)-term
+                    total = updated
         for column in range(wp.static(len(columns))):
             out[i,column] = total[wp.static(columns[column])]
 
@@ -1564,8 +1707,8 @@ def terms(precision, requested, kernel_name="w2", periodic=False):
     return SimpleNamespace(integrate=integrate,contribution=contribution,columns=columns)
 
 
-def kernel(precision, requested, kernel_name='w2', periodic=False):
-    return terms(precision,requested,kernel_name,periodic).integrate
+def kernel(precision, requested, kernel_name='w2', periodic=False, *, outside=False):
+    return terms(precision,requested,kernel_name,periodic,outside=outside).integrate
 
 
 def launch(batch, out, status):

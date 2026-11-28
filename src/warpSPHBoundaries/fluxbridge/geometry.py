@@ -63,15 +63,16 @@ class Geometry:
         return result
 
     @classmethod
-    def discs(cls,centers,radii):
+    def discs(cls,centers,radii,*,solid='inside'):
         """Snapshot discs from contiguous Warp centers (E,2) and radii (E,).
 
         Both arrays use the same scalar FP32 or FP64 dtype and device. Each disc
-        retains its input row as its element identity, including overlapping discs.
+        retains its input row as its element identity for ``solid='inside'``.
+        ``solid='outside'`` occupies the complement of one circular cavity.
         """
         from ._device_disc_geometry import initialize
         result=cls.__new__(cls)
-        initialize(result,centers,radii)
+        initialize(result,centers,radii,solid)
         return result
 
     @classmethod

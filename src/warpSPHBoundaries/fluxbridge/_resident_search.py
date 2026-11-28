@@ -67,6 +67,31 @@ def frame_kernels(precision,dimension,periodic):
             for k in range(dimension):result[j]=result[j]+rotation[k,j]*relative[k]
         return result
 
+    @wp.func
+    def source_translation(world:vec,delta:vec,image:vec,center:wp.array(dtype=real),
+                           low:wp.array(dtype=real),high:wp.array(dtype=real),flags:wp.array(dtype=bool)):
+        # delta is the displacement from the closest frame-origin image.
+        # image is the extra translation from that image to the chosen body.
+        translation=vec(real(0.))
+        for axis in range(dimension):
+            if flags[axis]:
+                length=high[axis]-low[axis]
+                winding=wp.round(((world[axis]-center[axis])-delta[axis])/length)
+                translation[axis]=(winding+image[axis]/length)*length
+        return translation
+
+    @wp.func
+    def wrapped_translation(original:vec,snapshot:vec,translation:vec,low:wp.array(dtype=real),
+                            high:wp.array(dtype=real),flags:wp.array(dtype=bool)):
+        image=translation
+        for axis in range(dimension):
+            if flags[axis]:
+                length=high[axis]-low[axis]
+                query_winding=wp.round((original[axis]-snapshot[axis])/length)
+                source_winding=wp.round(translation[axis]/length)
+                image[axis]=(source_winding-query_winding)*length
+        return image
+
     @wp.kernel(module='unique',enable_backward=False)
     def guard(center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),status:wp.array(dtype=int)):
         valid=bool(True)
@@ -272,9 +297,10 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                     wp.atomic_max(status,0,9)
 
     @wp.kernel(module='unique',enable_backward=False)
-    def domain_guard(qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),bound: wp.array(dtype=real),status: wp.array(dtype=int)):
+    def domain_guard(qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),bound: wp.array(dtype=real),
+                     disc_exterior:bool,status: wp.array(dtype=int)):
         for j in range(dimension):
-            if periodic[j] and not wp.static(images):wp.atomic_max(status,0,4)
+            if periodic[j] and not wp.static(images):wp.atomic_max(status,0,10 if disc_exterior else 4)
             if wp.static(images):
                 length=qmax[j]-qmin[j]
                 if not wp.isfinite(qmin[j]) or not wp.isfinite(qmax[j]) or not wp.isfinite(length) or length<=real(0.0):wp.atomic_max(status,0,4)
@@ -423,13 +449,14 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
 
     @wp.kernel(module='unique',enable_backward=False)
     def verify_parameters(source_min: wp.array(dtype=real),source_cells: wp.array(dtype=int),source_width: wp.array(dtype=real),source_bound: wp.array(dtype=real),
-                          source_max: wp.array(dtype=real),source_periodic: wp.array(dtype=bool),
+                          source_max: wp.array(dtype=real),source_periodic: wp.array(dtype=bool),grid_periodic:wp.array(dtype=bool),
                           qmin: wp.array(dtype=real),cells: wp.array(dtype=int),width: wp.array(dtype=real),bound: wp.array(dtype=real),
-                          qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),status: wp.array(dtype=int)):
+                          qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),disc_exterior:bool,status: wp.array(dtype=int)):
         valid=source_width[0]==width[0] and source_bound[0]==bound[0]
         for j in range(dimension):
             valid=valid and source_min[j]==qmin[j] and source_cells[j]==cells[j] and source_periodic[j]==periodic[j]
             if wp.static(images):valid=valid and source_max[j]==qmax[j]
+            if disc_exterior and (source_periodic[j] or grid_periodic[j]):wp.atomic_max(status,0,10)
         if not valid:wp.atomic_max(status,0,5)
 
     @wp.func
@@ -582,9 +609,10 @@ def _layout(array):
 
 
 class PreparedSearch:
-    def __init__(self,geometry,*,particle_grid,cell_width,support_bound,cell_capacity,device='cpu',precision=None,periodic=None,domain_max=None,image_capacity=None,frame=None):
+    def __init__(self,geometry,*,particle_grid,cell_width,support_bound,cell_capacity,device='cpu',precision=None,periodic=None,domain_max=None,image_capacity=None,frame=None,_shared_tasks=None):
         self.discs = getattr(geometry,'is_discs',False)
-        if self.discs and periodic is not None and frame is None:
+        self.disc_exterior = self.discs and geometry.solid == 'outside'
+        if self.discs and not self.disc_exterior and periodic is not None and frame is None:
             raise NotImplementedError('periodic disc search requires a framed search')
         polygon = getattr(geometry,'boundary_edges',False)
         spanning = polygon and geometry.periodic_seams is not None
@@ -628,8 +656,13 @@ class PreparedSearch:
             if array.ndim!=2 or array.shape[1]!=columns:raise ValueError(name+' has an incompatible compact-hash layout')
             require_array(array,array.shape,dtype,self.device,name)
         if not self.hash_table.shape[0]:raise ValueError('compact hash needs at least one bucket')
-        self.periodic_images=periodic is not None
-        self.source_periodic=_view(periodic) if periodic is not None else getattr(particle_grid,'periodicT',None)
+        self.periodic_images=periodic is not None and not self.disc_exterior
+        producer_periodic=getattr(particle_grid,'periodicT',None)
+        self.source_periodic=_view(periodic) if periodic is not None else producer_periodic
+        self._exterior_grid_periodic=(_view(producer_periodic) if self.disc_exterior and producer_periodic is not None
+                                     and periodic is not None else None)
+        if self._exterior_grid_periodic is not None:
+            require_array(self._exterior_grid_periodic,(self.dimension,),wp.bool,self.device,'particle-grid periodic flags')
         if self.source_periodic is not None:require_array(self.source_periodic,(self.dimension,),wp.bool,self.device,'periodic flags')
         self.source_max=_view(domain_max) if domain_max is not None else getattr(particle_grid,'qMax',None)
         if self.periodic_images and self.source_max is None:raise ValueError('periodic search requires typed domain_max')
@@ -661,7 +694,13 @@ class PreparedSearch:
         self.geometry_generation=wp.clone(geometry.generation,requires_grad=False)
         self.generation=wp.zeros(1,dtype=wp.int64,**kw)
         self.cell_live=wp.zeros(1,dtype=wp.int64,**kw)
-        self.work_elements=wp.empty(self.cell_capacity,dtype=int,**kw);self.work_cells=wp.empty(self.cell_capacity,dtype=wp.vec3i,**kw)
+        if _shared_tasks is None:
+            self.work_elements=wp.empty(self.cell_capacity,dtype=int,**kw)
+            self.work_cells=wp.empty(self.cell_capacity,dtype=wp.vec3i,**kw)
+        else:
+            self.work_elements, self.work_cells = _shared_tasks
+            require_array(self.work_elements,(self.cell_capacity,),wp.int32,self.device,'shared task elements')
+            require_array(self.work_cells,(self.cell_capacity,),wp.vec3i,self.device,'shared task cells')
         if self.periodic_images:
             self.image_starts=wp.empty(self.count,dtype=wp.vec3i,**kw);self.image_sizes=wp.empty_like(self.image_starts)
             self.image_counts=wp.zeros(self.count+1,dtype=wp.int64,**kw);self.image_scan=Scan64(self.count+1,self.device)
@@ -763,7 +802,10 @@ class PreparedSearch:
         wp.copy(self.status,g.status)
         if self.source_periodic is not None:wp.copy(self.periodic,self.source_periodic)
         if self.source_max is not None:wp.copy(self.qmax,self.source_max)
-        wp.launch(self.kernels.domain_guard,1,inputs=[self.qmin,self.qmax,self.periodic,self.support_bound,self.status],**kw)
+        wp.launch(self.kernels.domain_guard,1,inputs=[self.qmin,self.qmax,self.periodic,self.support_bound,self.disc_exterior,self.status],**kw)
+        if self._exterior_grid_periodic is not None:
+            wp.launch(self.kernels.domain_guard,1,inputs=[self.qmin,self.qmax,self._exterior_grid_periodic,
+                      self.support_bound,True,self.status],**kw)
         wp.launch(self.kernels.parameters,1,inputs=[self.qmin,self.cells,self.width,self.support_bound,self.status],**kw)
         if self.framed:
             wp.launch(self.frame_api.guard,1,inputs=[self.frame_center,self.frame_rotation,self.status],**kw)
@@ -813,6 +855,7 @@ class PreparedSearch:
         if code==3:raise OverflowError('element-cell task capacity exceeded; recreate search with a larger cell_capacity')
         if code==8:raise OverflowError('periodic image capacity exceeded; recreate search with a larger image_capacity')
         if code==9:raise ValueError('periodic discs must lie strictly within a half-period of the frame origin')
+        if code==10:raise NotImplementedError('circular exterior geometry requires a nonperiodic domain')
         if code==7:raise ValueError('geometry changed: call search.rebuild_device before updating adjacency')
         if code:raise ValueError('invalid device geometry or particle-grid parameters')
         return int(self.cell_live.numpy()[0])
@@ -892,7 +935,8 @@ class ResidentAdjacency:
             wp.launch(s.kernels.verify_seen,n,inputs=[self.seen,self.status],**kw)
         wp.launch(s.kernels.verify_parameters,1,inputs=[s.source_min,s.source_cells,s.source_width,s.source_bound,
                   s.qmax if s.source_max is None else s.source_max,s.periodic if s.source_periodic is None else s.source_periodic,
-                  s.qmin,s.cells,s.width,s.support_bound,s.qmax,s.periodic,self.status],**kw)
+                  s.periodic if s._exterior_grid_periodic is None else s._exterior_grid_periodic,
+                  s.qmin,s.cells,s.width,s.support_bound,s.qmax,s.periodic,s.disc_exterior,self.status],**kw)
         if s.cell_capacity:
             wp.launch(s.kernels.count_cells,(s.cell_capacity,s.lanes),inputs=self._common()+[self.counts,self.status],**kw)
         self.scan.run(self.counts)
@@ -926,5 +970,6 @@ class ResidentAdjacency:
             required=int(self.scan.output.numpy()[-1])
             raise OverflowError(f'adjacency needs {required} pairs; capacity is {self.pair_capacity}')
         if code==7:raise ValueError('search changed: update adjacency with current geometry-frame queries')
+        if code==10:raise NotImplementedError('circular exterior geometry requires a nonperiodic domain')
         if code:raise ValueError('stale/invalid particle grid' if code==5 else 'invalid device geometry/query/support or conditioning/scaling domain')
         return int(self.live_count.numpy()[0])

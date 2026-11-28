@@ -7,6 +7,23 @@ from .wp_func import functions as common_functions
 wp.set_module_options({'enable_backward': False, 'fuse_fp': False})
 
 
+def bind_plan(api, arrays, device):
+    """Bind the exact compiler tables to selected-type Warp arrays."""
+    from ._static_array import static_array
+
+    plan = api.Plan()
+    real_names = ('data','radii','unique_radii','factors','interior_limit')
+    widths = {'meta':3,'groups':4,'families':4,'radius_modes':2,'primitives':4,'terms':2}
+    for name,value in arrays.items():
+        array = static_array(value,dtype=api.real if name in real_names else int,device=device)
+        if name in widths:
+            array = array.reshape((len(value),widths[name]))
+        setattr(plan,name,array)
+    plan.compact = 0
+    plan.slots = wp.empty((0,3),dtype=int,device=device)
+    return plan
+
+
 def power5_optimization_level(precision,kernel,request):
     # CUDA O3 schedules this large analytic specialization past the
     # register limit. O2 keeps all four consumer kernels register-local.

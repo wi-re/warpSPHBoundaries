@@ -8,6 +8,7 @@ from ._disc_alpha_moments import alpha_harmonics
 from ._disc_circle import circle_functions
 from ._disc_scalar import elliptic_arc_powers
 from ._disc_wendland_mass import mass_functions
+from ._disc_wide_arc import wide_function
 from .wp_func import functions
 
 
@@ -19,6 +20,7 @@ def cubic_projection(precision):
     powers=elliptic_arc_powers(precision,4)
     harmonics=alpha_harmonics(precision,False,False,'cubic')
     _,tail=mass_functions(precision,'cubic_alpha_trace')
+    wide_tail=wide_function(precision,'cubic_alpha_trace',occupancy=True,gradient=False,hessian=False)
     normal=240./(7*pi)
     tail_start=.37 if precision=='float32' else .5
 
@@ -44,6 +46,10 @@ def cubic_projection(precision):
             extent=depth*(real(1.)+absolute)
             if overflow>real(0.) and absolute>=real(tail_start) and (radius>=real(1.) or extent<=real(.5)*scale):
                 mass=-tail(radius,distance,gap,depth)
+            elif gap<=real(-.5):
+                # Keep the support-depth factor when the circular arc is
+                # wide or closed and its exterior contribution is small.
+                mass=-wide_tail(radius,distance,gap,depth)[0]
             else:
                 if overflow>real(0.):
                     far=overflow*(L+real(1.))

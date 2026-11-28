@@ -30,6 +30,18 @@ with independent numerical checks and explicit units; do not duplicate its
 integration formula in the solver. Scheme-specific assembly belongs in warpSPH
 even when it consumes several such terms together. Generic field/material
 actions remain library operations; they do not choose a fluid solver's policy.
+For compact moving bodies, `Evaluator.prepare_framed_bodies_device` binds
+mixed triangle, polygon and disc frames to one particle producer and exposes
+the shared contact, integration and physical projection actions. See the
+[framed group contract](fluxbridge-frames.md#compact-framed-body-groups).
+
+`Geometry.discs(centres, radii, solid='outside')` represents the occupied
+exterior of one circular cavity. Use the same `DeviceSearch` and evaluator,
+field or material actions as for occupied interiors. The search uses the
+circle boundary's finite geometry. A support wholly outside the cavity
+receives the complete solid-support moments, including when the interior
+adjacency row is empty. The cavity's contact normal points toward the fluid.
+The input is a single physical enclosure in a nonperiodic domain.
 
 ## Current foundation and execution
 

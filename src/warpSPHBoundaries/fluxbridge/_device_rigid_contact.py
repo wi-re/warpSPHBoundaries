@@ -32,7 +32,7 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                 source_status: wp.array(dtype=int), status: wp.array(dtype=int),
                 distance: wp.array(dtype=real), normal: wp.array(dtype=vec), feature: wp.array(dtype=int),
                 point: wp.array(dtype=vec), velocity: wp.array(dtype=vec),
-                bodies: wp.array(dtype=int), overlap: wp.array(dtype=bool)):
+                bodies: wp.array(dtype=int), overlap: wp.array(dtype=bool), translation: wp.array(dtype=vec)):
         i = wp.tid()
         valid = wp.isfinite(linear[0]) and wp.isfinite(linear[1]) and wp.isfinite(angular[0])
         if not valid or source_status[0] != 0:
@@ -40,7 +40,7 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                 if not valid:
                     wp.atomic_max(status, 0, 4)
                 wp.atomic_max(status, 0, source_status[0])
-            if first and i < q.shape[0]:
+            if first and i < h.shape[0]:
                 distance[i] = real(wp.inf)
             return
         if wp.static(image_contact):
@@ -63,19 +63,24 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                                 arm = rotation[j,0]*vertices[i,k,0] + rotation[j,1]*vertices[i,k,1]
                                 if not wp.isfinite(arm) or wp.abs(arm) >= half:
                                     wp.atomic_max(status, 0, 4)
-        if i < q.shape[0]:
+        if i < h.shape[0]:
+            query = vec(real(0))
+            if q.shape[0]:
+                query = q[i]
             if wp.static(check_world):
                 x = vec(world[i,0], world[i,1], real(0))
                 expected = frame.local(x, centre, rotation, low, high, periodic)
-                if q[i][0] != expected[0] or q[i][1] != expected[1] or h[i] != common_h[i]:
+                if not wp.isfinite(expected) or h[i] != common_h[i] or (q.shape[0] and (
+                        query[0] != expected[0] or query[1] != expected[1])):
                     wp.atomic_max(status, 0, 5)
                     if first:
                         distance[i] = real(wp.inf)
                     return
+                query = expected
             d, n, edge, hit = real(wp.inf), vec(real(0)), int(-1), vec(real(0))
             world_hit = vec(real(0))
             if wp.static(spanning):
-                d, n, edge, folded, relative = closest_spanning(q[i], facets, sides, pivots, cut, marks, outside)
+                d, n, edge, folded, relative = closest_spanning(query, facets, sides, pivots, cut, marks, outside)
                 hit = folded+relative
                 for axis in range(wp.static(2)):
                     if periodic[wp.static(axis)]:
@@ -83,7 +88,7 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                     else:
                         world_hit[wp.static(axis)] = centre[wp.static(axis)] + rotation[wp.static(axis),0]*hit[0] + rotation[wp.static(axis),1]*hit[1]
             else:
-                d, n, edge, hit = closest(q[i], facets, sides, pivots, outside, True, 0, 0)
+                d, n, edge, hit = closest(query, facets, sides, pivots, outside, True, 0, 0)
             delta = vec(real(0))
             image = vec(real(0))
             if wp.static(image_contact and not spanning):
@@ -109,7 +114,7 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                                 possible = False
                             shift[j] = offset[j]
                     if possible:
-                        translated = q[i]
+                        translated = query
                         for j in range(2):
                             translated[j] -= rotation[0,j]*shift[0]+rotation[1,j]*shift[1]
                         nd, nn, ne, nh = closest(translated,facets,sides,pivots,outside,True,0,0)
@@ -150,11 +155,17 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                 bodies[i] = body_id
             if overlap.shape[0]:
                 overlap[i] = d < h[i]
+            if translation.shape[0]:
+                source_image = vec(real(0))
+                if wp.static(image_contact and not spanning):
+                    source_image = frame.source_translation(vec(world[i,0],world[i,1],real(0)),
+                                                            delta,image,centre,low,high,periodic)
+                translation[i] = source_image
 
     @wp.kernel(module='unique', enable_backward=False)
     def gate(status: wp.array(dtype=int), distance: wp.array(dtype=real), normal: wp.array(dtype=vec),
              feature: wp.array(dtype=int), point: wp.array(dtype=vec), velocity: wp.array(dtype=vec),
-             bodies: wp.array(dtype=int), overlap: wp.array(dtype=bool)):
+             bodies: wp.array(dtype=int), overlap: wp.array(dtype=bool), translation: wp.array(dtype=vec)):
         i = wp.tid()
         if status[0] != 0:
             distance[i] = real(wp.nan)
@@ -168,96 +179,158 @@ def kernels(precision, indexed, check_world=False, image_contact=False, spanning
                 bodies[i] = -1
             if overlap.shape[0]:
                 overlap[i] = False
+            if translation.shape[0]:
+                translation[i] = vec(real(wp.nan))
     return contact, gate
 
 
+@lru_cache(None)
+def world_binding(precision, framed, periodic):
+    from warpSPHCore.math.wp_distance import project_mod
+    api = functions(precision)
+    real, vec = api.real, api.vec
+    frame = frame_kernels(precision, 2, periodic)
+
+    @wp.kernel(module='unique', enable_backward=False)
+    def guard(world: wp.array2d(dtype=real), queries: wp.array(dtype=vec),
+              centre: wp.array(dtype=real), rotation: wp.array2d(dtype=real),
+              lo: wp.array(dtype=real), hi: wp.array(dtype=real), axes: wp.array(dtype=bool),
+              status: wp.array(dtype=int)):
+        i = wp.tid()
+        expected = vec(world[i,0],world[i,1],real(0))
+        if wp.static(framed):
+            expected = frame.local(expected,centre,rotation,lo,hi,axes)
+        elif wp.static(periodic):
+            for axis in range(2):
+                if axes[axis]:
+                    expected[axis] = project_mod(expected[axis],lo[axis],hi[axis])
+        if expected[0] != queries[i][0] or expected[1] != queries[i][1]:
+            wp.atomic_max(status,0,5)
+
+    return guard
+
+
 def launch(batch, distance, world_normal, feature, world_point, wall_velocity, linear_velocity,
-           angular_velocity, body_id, status, body_ids, solid_support, additional_bodies, world_positions):
+           angular_velocity, body_id, status, body_ids, solid_support, additional_bodies, world_positions,
+           source_translation, body_frame):
+    from ._resident_search import _join_status
+    from .geometry import require_geometry
+
     ev = batch.evaluator
+    common = ev.device_search
     n = batch.query_count
-    real, vec = ev.api.real, ev.api.vec
-    bodies = [(batch, body_id, linear_velocity, angular_velocity), *additional_bodies]
+    real, vec, device = ev.api.real, ev.api.vec, ev.device
+    first = batch if body_frame is None else body_frame
+    bodies = [(first, body_id, linear_velocity, angular_velocity), *additional_bodies]
     ids = set()
     launches = []
-    owners = []
+    owners = [batch, ev, batch.neighbors, ev.geometry, common]
     controls = []
-    if len(bodies) > 1 or world_positions is not None or ev.device_search.periodic_images:
-        require_array(world_positions, (n,2), real, ev.device, 'common world positions', contiguous=False)
+    live_frames = any(isinstance(source, tuple) for source, *_ in bodies)
+    if live_frames or len(bodies) > 1 or world_positions is not None or common.periodic_images:
+        require_array(world_positions,(n,2),real,device,'common world positions',contiguous=False)
         controls.append(world_positions)
     for source, label, linear, angular in bodies:
         if type(label) is not int or not 0 <= label < 2**31 or label in ids:
             raise ValueError('body_id must be a distinct nonnegative static int32 body label')
         ids.add(label)
-        owner = source.evaluator
-        search = owner.device_search
-        if not search.framed:
-            raise NotImplementedError('rigid contact requires a framed search')
-        if search.periodic_images != ev.device_search.periodic_images:
-            raise ValueError('rigid contact bodies must share periodic search configuration')
-        spanning = getattr(owner.geometry, 'periodic_seams', None) is not None
-        if spanning and not search.periodic_images:
-            raise NotImplementedError('spanning tile contact requires a periodic framed search')
-        if owner.is_discs:
-            sides = None
-        elif search.periodic_images:
-            sides = getattr(owner.geometry, 'boundary_sides', None)
-            if sides is None and not owner.boundary_edges:
-                raise NotImplementedError('periodic rigid contact requires directed edges or authored exterior sides')
+        if isinstance(source, tuple):
+            if len(source) != 3:
+                raise ValueError('body_frame requires (geometry, centre, rotation)')
+            geometry, centre, rotation = source
+            require_geometry(geometry)
+            require_array(centre,(2,),real,device,'contact frame centre')
+            require_array(rotation,(2,2),real,device,'contact frame rotation')
+            search = common
+            owners.append(geometry)
+            controls.extend((centre,rotation))
         else:
-            sides = source._contact_sides()
-        if len(bodies) > 1 and getattr(owner.geometry, 'solid', 'inside') == 'outside':
-            raise NotImplementedError('nearest-body contact requires finite solid interiors')
-        if (owner.device != ev.device or owner.precision != ev.precision or source.query_count != n
-                or search.particle_grid is not ev.device_search.particle_grid
-                or source.neighbors.query_first != batch.neighbors.query_first):
-            raise ValueError('rigid contact bodies must share precision, device, particle grid and query window')
-        require_array(linear, (2,), real, ev.device, 'world centre velocity')
-        require_array(angular, (1,), real, ev.device, 'angular velocity')
-        controls.extend((linear, angular))
-        owners.extend((source, owner, source.neighbors, owner.geometry, search))
-        launches.append((label, source, sides, linear, angular))
-    items = [(distance,(n,),real,'distance'), (world_normal,(n,),vec,'world normal'),
-             (feature,(n,),wp.int32,'feature'), (status,(1,),wp.int32,'status')]
-    if world_point is not None:
-        items.append((world_point,(n,),vec,'world point'))
-    if wall_velocity is not None:
-        items.append((wall_velocity,(n,),vec,'wall velocity'))
-    if body_ids is not None:
-        items.append((body_ids,(n,),wp.int32,'body IDs'))
-    if solid_support is not None:
-        items.append((solid_support,(n,),wp.bool,'solid support'))
+            owner = source.evaluator
+            search = owner.device_search
+            geometry = owner.geometry
+            if not search.framed:
+                raise NotImplementedError('rigid contact requires a framed search or a live body_frame')
+            if source.query_count != n or source.neighbors.query_first != batch.neighbors.query_first:
+                raise ValueError('rigid contact bodies must share the query window')
+            if search.periodic_images != common.periodic_images or search.particle_grid is not common.particle_grid:
+                raise ValueError('rigid contact batches must share the particle grid and periodic configuration')
+            centre, rotation = search.frame_center, search.frame_rotation
+            owners.extend((source, owner, source.neighbors, geometry, search))
+        if geometry.dimension != 2:
+            raise NotImplementedError('rigid contact requires 2D geometry')
+        if geometry.device != device or geometry.precision != ev.precision:
+            raise ValueError('rigid contact bodies must share precision and device')
+        spanning = getattr(geometry,'periodic_seams',None) is not None
+        if spanning and not search.periodic_images:
+            raise NotImplementedError('spanning tile contact requires a periodic frame')
+        if spanning and source_translation is not None:
+            raise NotImplementedError('a spanning tile has no compact body image translation')
+        disc = getattr(geometry,'is_discs',False)
+        sides = getattr(geometry,'boundary_sides',None)
+        if sides is None and not (disc or getattr(geometry,'boundary_edges',False)):
+            raise NotImplementedError('triangle rigid contact requires authored exterior sides')
+        require_array(linear,(2,),real,device,'world centre velocity')
+        require_array(angular,(1,),real,device,'angular velocity')
+        controls.extend((linear,angular))
+        launches.append((label,source,geometry,search,centre,rotation,sides,linear,angular,disc,spanning))
+    from ._device_disc_geometry import cavity_index, validate_cavity_frames
+    frames = tuple((item[2],item[4],item[5]) for item in launches)
+    cavity = cavity_index(frames) if len(frames)>1 else None
+    items = [(distance,(n,),real,'distance'),(world_normal,(n,),vec,'world normal'),
+             (feature,(n,),wp.int32,'feature'),(status,(1,),wp.int32,'status')]
+    for value,dtype,name in ((world_point,vec,'world point'),(wall_velocity,vec,'wall velocity'),
+                            (body_ids,wp.int32,'body IDs'),(solid_support,wp.bool,'solid support'),
+                            (source_translation,vec,'source image translation')):
+        if value is not None:
+            items.append((value,(n,),dtype,name))
     for out,shape,dtype,name in items:
-        require_array(out,shape,dtype,ev.device,name)
+        require_array(out,shape,dtype,device,name)
     outputs = tuple(item[0] for item in items)
     for i,out in enumerate(outputs):
-        reject_output_overlap(out, owners, (*controls, *outputs[:i]))
-    results = [distance,world_normal,feature,world_point,wall_velocity,body_ids,solid_support]
+        reject_output_overlap(out,owners,(*controls,*outputs[:i]))
+    results = [distance,world_normal,feature,world_point,wall_velocity,body_ids,solid_support,source_translation]
     status.zero_()
-    for i, (label, source, sides, linear, angular) in enumerate(sorted(launches, key=lambda item: item[0])):
-        owner = source.evaluator
-        search = owner.device_search
+    if cavity is not None:
+        validate_cavity_frames(frames,cavity,status,periodic=common.periodic)
+    if live_frames:
+        common.validate_bindings()
+        batch.refresh_status()
+        wp.launch(_join_status,1,[batch.status,status],device=device)
+        if n:
+            wp.launch(world_binding(ev.precision,common.framed,common.periodic_images),n,[
+                world_positions,batch.q,common.frame_center,common.frame_rotation,
+                common.qmin,common.qmax,common.periodic,status],device=device)
+    for i, (label,source,geometry,search,centre,rotation,sides,linear,angular,disc,spanning) in enumerate(
+            sorted(launches,key=lambda item: item[0])):
         periodic = search.periodic_images
-        geometry = owner.geometry
-        if owner.is_discs:
+        if isinstance(source,tuple):
+            frame = frame_kernels(ev.precision,2,periodic)
+            wp.launch(frame.guard,1,[centre,rotation,status],device=device)
+            if disc and periodic and geometry.element_count:
+                wp.launch(common.kernels.compact_disc_guard,geometry.element_count,[
+                    geometry.centers,geometry.radii,rotation,common.qmin,common.qmax,common.periodic,status],device=device)
+            q, h, source_status = None,batch.h,geometry.status
+        else:
+            q, h = source.q,source.h
+            source_status = source._disc_rigid_status if disc else source.status
+            source.refresh_status(source_status)
+        if disc:
             from ._disc_contact import kernels as disc_kernels
-            source.refresh_status(source._disc_rigid_status)
-            disc = disc_kernels(ev.precision,world_positions is not None,periodic)
-            _,gate = kernels(ev.precision,False)
-            wp.launch(disc.rigid,max(1,n),inputs=[source.q,source.h,geometry.centers,geometry.radii,
-                      search.frame_center,search.frame_rotation,world_positions,search.qmin,search.qmax,
-                      search.periodic,ev.device_search.qmin,ev.device_search.qmax,ev.device_search.periodic,
-                      batch.h,linear,angular,label,i == 0,source._disc_rigid_status,status,*results],device=ev.device)
-            continue
-        source.refresh_status()
-        spanning = getattr(geometry, 'periodic_seams', None) is not None
-        contact, gate = kernels(ev.precision, sides is not None, world_positions is not None, periodic, spanning)
-        count = max(1, n, geometry.element_count if periodic and not spanning else 0)
-        wp.launch(contact,count,inputs=[source.q,source.h,owner.facets,owner.geometry.elements,sides,owner.geometry.guard_pivots,
-                  getattr(owner.geometry,'solid','inside')=='outside',search.frame_center,search.frame_rotation,
-                  world_positions,batch.h,search.qmin,search.qmax,search.periodic,
-                  ev.device_search.qmin,ev.device_search.qmax,ev.device_search.periodic,
-                  getattr(geometry, 'cut_chart', None),getattr(geometry, 'seam_marks', None),
-                  linear,angular,label,i == 0,source.status,status,*results],device=ev.device)
+            action = disc_kernels(ev.precision,world_positions is not None,periodic,outside=geometry.solid=='outside')
+            wp.launch(action.rigid,max(1,n),inputs=[q,h,geometry.centers,geometry.radii,
+                      centre,rotation,world_positions,search.qmin,search.qmax,search.periodic,
+                      common.qmin,common.qmax,common.periodic,
+                      batch.h,linear,angular,label,i == 0,source_status,status,*results],device=device)
+        else:
+            action, _ = kernels(ev.precision,sides is not None,world_positions is not None,periodic,spanning)
+            count = max(1,n,geometry.element_count if periodic and not spanning else 0)
+            wp.launch(action,count,inputs=[q,h,geometry.facets,geometry.elements,sides,geometry.guard_pivots,
+                      getattr(geometry,'solid','inside')=='outside',centre,rotation,
+                      world_positions,batch.h,search.qmin,search.qmax,search.periodic,
+                      common.qmin,common.qmax,common.periodic,
+                      getattr(geometry,'cut_chart',None),getattr(geometry,'seam_marks',None),
+                      linear,angular,label,i == 0,source_status,status,*results],device=device)
     if n:
-        wp.launch(gate,n,inputs=[status,*results],device=ev.device)
+        _,gate = kernels(ev.precision,False)
+        wp.launch(gate,n,inputs=[status,*results],device=device)
     return distance,world_normal,feature,world_point,wall_velocity

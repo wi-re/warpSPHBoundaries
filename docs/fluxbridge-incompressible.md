@@ -1,12 +1,13 @@
-# Fixed-wall incompressible integration
+# Incompressible boundary integration
 
-Canonical directed polygon edges now supply analytic wall quantities to the
-existing Warp IISPH/DFSPH solvers: density, gradients, closest contacts,
-contact-Shepard pressure interpolation, hydrostatic first moments and viscosity.
-No Scene/provider adapter, native boundary dispatch or numerical wall table is
-used. Current simulations are fixed nonperiodic C2 rectangular tanks, `n_h=4`,
-with free/no-slip walls and fixed numeric controls. Circular turning frames,
-moving bodies and imposed body-force closure are outside this consumer.
+Fixed directed polygons supply density, gradients, contacts, hydrostatic moments
+and viscosity to the Warp IISPH and DFSPH solvers. The fixed tank comparisons
+below use C2 with `n_h=4`. Moving compact C2 triangles, polygons and discs use
+the same body state in IISPH,
+DFSPH, DFSPH-Predictor and DFSPH-Shift. Their pressure projections couple the
+fluid density rate to body translation and rotation, and apply the resulting
+pressure and viscous impulses.
+[Moving-body contract and verification](plan-fluxbridge-2d-closeout.md#moving-wall-model-in-warpsph)
 
 The [ACSPH integration](fluxbridge-acsph.md) currently qualifies its pressure-rate
 operator only; it does not yet enable a full artificial-compressibility simulation.
@@ -59,15 +60,64 @@ at step 243 had coverage 0.99826 but negative balance, giving acceleration
 20,257. The validity rule reduces it to 3.42, without fitting, changed precision,
 new storage or altered error budgets. That measured state is regression input.
 
-The first-row C2 calibration uses a closed half-plane integral, with 24 FP32 /
-53 FP64 bisection steps once at construction. The discrete lattice normalization
-also runs on device. No historical quadrature calibration enters this path.
+The shared projection initializer applies its selected-kernel discrete lattice
+normalization on the device.
 The published 33:1 thin alpha case now meets relative `1e-5 / 1e-10` budgets,
 including mixed consumers; the formerly 21.4% FP32 mixed-moment error is about
 `6.54e-6` relative. This does not assert a universal relative bound for all tiny
 moments. Current finite raw scaled errors are in the operator baseline.
 
-## Executed IISPH results
+## Straight-wall lattice calibration
+
+Projected dam-break and periodic-channel startup use the same straight-wall
+correction. It matches the analytic kernel integral at the first fluid row
+to the finite sum of the missing square-lattice sites. The authored bounds
+still set particle sampling and the simulation domain. The effective bounds
+set the analytic wall domain and are recorded separately. Periodic cuts keep
+their authored coordinates. The setup assumes a rectangular wall and a
+regular lattice with uniform support. It retains the prior rule of applying
+the correction only where the first sampled row is within 1.5 particle
+spacings of the corresponding authored plane. This selects which planes to
+calibrate. The cap value follows from the exact geometry below. There is no
+channel particle pre-relaxation.
+
+The cap is an ordinary P0 kernel request on a closed rectangle. The support
+disk reaches only one straight edge over the entire bisection bracket, so the
+polygon integral equals the half-plane integral. The query, Core grid and
+FluxBridge batch buffers are reused for the fixed 24 FP32 or 53 FP64 bisection
+steps. The setup uses typed device arithmetic and leaves the root on device.
+The result is a physical first-row clearance. A scalar signed distance to a
+curved surface would give only its local planar model.
+
+For C2 at h/dx=4, the calibrated clearance is 0.129960 h (0.519840 dx).
+It differs from the authored channel clearance of 0.5 dx by 0.019840 dx.
+At Nx16 and dt=0.0001, the first channel row starts at rest density within
+FP32 rounding. The peak remains 1.004870 at the second row. IISPH reaches
+12.53 m/s transverse speed on the first step and DFSPH and DFSPH-Predictor
+reach 12.84 m/s. All three fail the unchanged startup gates. DFSPH-Shift
+applies the correction to position and shows negligible transverse speed.
+At Nx24 and dt=0.001, the calibrated dam-break starts with 0.883% peak
+compression. The first-step peak transverse speed is 0.82–0.83 m/s in
+IISPH and 1.29 m/s in DFSPH and DFSPH-Predictor.
+[Public calibration results and exact source](../../warpSPHDevelopment/curvatureBoundaries/results/public-wall-calibration-20261127/README.md)
+
+## Startup at authored walls
+
+The uncalibrated, regular-lattice control keeps the analytic walls at the
+authored bounds. At Nx16 and dt=0.0001, the channel's first four density
+ratios from each plate inward are 1.006550, 1.007694, 1.002414 and 1.000022.
+The first-step peak transverse speed is 47.05–47.72 m/s in the velocity
+projection schemes. DFSPH-Shift shows negligible transverse speed.
+[Uncalibrated channel results](../../warpSPHDevelopment/curvatureBoundaries/results/regular-channel-startup-20261127/README.md)
+The uncalibrated dam-break starts with 1.405% peak compression and
+3.626–3.637 m/s first-step peak speed in the three velocity projections.
+[Uncalibrated dam-break results](../../warpSPHDevelopment/curvatureBoundaries/results/authored-wall-startup-20261127/README.md)
+
+## Historical IISPH results
+
+The longer projected dam-break comparisons below used the former relocated
+wall startup. The current public calibration has only been replayed through
+the initial five steps.
 
 All listed no-slip models complete 1,000 steps of 0.001 s on CPU/CUDA in both
 types, with 512 particles, C2, viscosity 0.01 and no external shifting. Pressure
@@ -98,7 +148,7 @@ those trajectories are rejected. The guarded CPU/CUDA runs finish with maximum
 speeds 3.98–6.15. Low isolated-particle density at a free surface is retained in
 the receipts, rather than interpreting maximum density alone as acceptance.
 
-## Executed DFSPH comparison
+## Historical DFSPH comparison
 
 The same fixed-tank input now runs all three existing registered variants:
 
@@ -177,15 +227,21 @@ disc geometry and remaining triangle terms retain their explicit scopes.
 
 ## Streamwise periodic channel
 
-The registered `periodicChannel` supports DFSPH, DFSPH-Predictor, DFSPH-Shift
-and IISPH on fixed C2 plates with `n_h=4`, self pressure and the Morris
+The registered `periodicChannel` connects DFSPH, DFSPH-Predictor, DFSPH-Shift
+and IISPH to C2 plates with `n_h=4`, self pressure and the Morris
 no-slip moment closure. Select `dfsph`, `dfsphPredictor`, `dfsphShift` or
 `iisph` with `--integrationScheme semiImplicitEuler --no-shifting
 --wallViscosityClosure noslipMoment`. DFSPH-Shift still
 applies its own density-position correction. The disabled shifting option
 controls the additional particle shift.
 
-At 500 steps and t=.5, mean velocity was .017534 against .017788 from the
+The Morris mirror closure also accepts Wendland C4, C6 and cubic spline
+with `n_h=4`. Both fluid and wall use the supplied viscosity divided by
+the selected kernel's exact dimensionless square-lattice factor. The
+no-slip moment and discrete complement checks below use C2.
+
+The following longer runs used the former relocated plate startup. At 500 steps
+and t=.5, mean velocity was .017534 against .017788 from the
 transient Poiseuille solution at the sampled heights. Relative profile L2
 error was 1.35%, minimum clearance .01488 and crossings zero. The pressure
 actions retain zero pair/work bytes. In the original Nx16, dt=.0001 rest
@@ -194,14 +250,14 @@ of 12.8434 in both velocity-projection DFSPH variants. An equivalent long
 planar domain reproduced the kick to within 5.1e−13 in FP64.
 [DFSPH-Shift and same-state planar control](../../warpSPHDevelopment/curvatureBoundaries/results/periodic-channel-dfsph-shift-20261126/README.md)
 
-The velocity-projection presets use the existing warpSPH lattice relaxation
-before the clock starts. It applies pressure corrections as particle position
-adjustments, with zero jitter and zero initial velocity. IISPH uses the C2
-DFSPH density solver's existing 0.3 Jacobi relaxation default on the same
-pressure operator. At the original 0.5 factor, the first Nx32 solve exhausted
+The historical velocity-projection presets ran 32 zero-jitter position
+relaxations before the clock started. The current channel setup omits those
+passes. The historical IISPH case selected a 0.3 Jacobi factor through the standard solver override
+`schemeOverrides={"iisph": {"relaxationFactor": 0.3}}`. The case preserves the
+IISPH solver's configured factor. At 0.5, the first Nx32 solve exhausted
 100 iterations and its computed acceleration caused the timestep check to
-fail. The repaired Nx16 startup stays below 0.001 peak speed in the first
-five steps. At Nx32, t=.5, the three velocity-projection variants have
+fail. The relocated, pre-relaxed Nx16 startup stayed below 0.001 peak speed
+in the first five steps. At Nx32, t=.5, the three velocity-projection variants had
 1.3520–1.3523% relative profile L2 error across CPU/CUDA and FP32/FP64,
 with no sampled crossings and zero analytic pair/work storage. At Nx48,
 t=1, CPU FP32 profile errors are 0.400–0.402%.

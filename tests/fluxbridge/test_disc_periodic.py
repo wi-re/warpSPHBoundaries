@@ -61,10 +61,11 @@ def test_periodic_compact_circle_public_actions(device,precision,budget,flags,or
     sector_angle=arr(np.full(len(x),np.pi))
     axes=wp.zeros(len(x),dtype=vec,device=device)
     contact,args=rigid_outputs(len(x),real,vec,device)
+    translation=wp.empty_like(q)
     linear=np.array([.31,-.19],dtype=precision)
     omega=np.dtype(precision).type(1.375)
     rigid=dict(linear_velocity=arr(linear),angular_velocity=arr([omega]),
-               body_id=11,world_positions=world,**args)
+               body_id=11,world_positions=world,source_translation=translation,**args)
 
     def replay(pose,rotated,offset):
         with monkeypatch.context() as patch:
@@ -72,7 +73,7 @@ def test_periodic_compact_circle_public_actions(device,precision,budget,flags,or
             batch.launch()
             bound.launch(out=out,status=status)
             stream.launch()
-            batch.rigid_contact_device(*contact,**rigid)
+            batch.rigid_contact_device(*contact,**rigid,body_frame=(geometry,origin,rot))
             batch.sector_area_device(axes,sector_angle,area)
         batch.check()
         bound.check()
@@ -101,6 +102,8 @@ def test_periodic_compact_circle_public_actions(device,precision,budget,flags,or
         np.testing.assert_array_equal(args['solid_support'].numpy(),signed[rows,near]<h)
         np.testing.assert_allclose((args['world_point'].numpy()[:,:2]-point)/h[:,None],0.,atol=budget)
         np.testing.assert_allclose(args['wall_velocity'].numpy()[:,:2],velocity,rtol=budget,atol=budget)
+        np.testing.assert_array_equal(translation.numpy()[:,:2],shifts[near])
+        np.testing.assert_array_equal(translation.numpy()[:,2],0)
         expected=np.zeros((len(x),6))
         for i,e in zip(*np.nonzero(distance < h[:,None]+float(radius))):
             # Gradients and Hessians are returned in the authored body frame.
@@ -121,11 +124,14 @@ def test_periodic_compact_circle_public_actions(device,precision,budget,flags,or
     bound.launch(out=out,status=status)
     stream.launch()
     batch.rigid_contact_device(*contact,**rigid)
+    batch.rigid_contact_device(*contact,**rigid,body_frame=(geometry,origin,rot))
     batch.sector_area_device(axes,sector_angle,area)
     replay(np.array([.5,.5]),np.eye(2),np.zeros(2))
     pose=np.array([.9375,.90625],dtype=precision)
     geometry.update_device(arr([local]),radii)
-    search.update_frame_device(arr(pose),arr(rotation))
+    wp.copy(origin,arr(pose))
+    wp.copy(rot,arr(rotation))
+    search.update_frame_device(origin,rot)
     search.local_queries_device(world,out=q,status=status)
     batch.neighbors.update(q,supports)
     replay(pose.astype(float),rotation.astype(float),local.astype(float))

@@ -51,6 +51,7 @@ def wide_function(precision,kernel, *, occupancy, gradient, hessian, first=False
     fp32=precision=='float32'
     cubic=kernel=='cubic'
     cubic_basis=kernel=='cubic_basis'
+    support_trace=kernel=='cubic_alpha_trace'
     if cubic or cubic_basis:
         degree=58 if fp32 else 94
         cut=.5
@@ -81,12 +82,13 @@ def wide_function(precision,kernel, *, occupancy, gradient, hessian, first=False
             'w4_alpha_radial2':(5,(0,0,1,5),0.),'w6_alpha_radial2':(7,(0,0,1,7,16),0.),
             'w4_alpha':(5,(1,5),168./pi),'w6_alpha':(7,(1,7,16),1716./(7*pi)),
             'w2_morris_trace':(3,(0,0,1),0.),'cubic_alpha_radial2':(2,(0,1),0.),
+            'cubic_alpha_trace':(2,(1,),0.),
             'w4':(5,(1,5),168./pi),
             'w6':(7,(1,7,16),1716./(7*pi)),
         }[kernel]
         slopes=_expanded_power(order,polynomial)
         slope_series=_radial_series(slopes,tuple(Fraction(i,2) for i in range(len(slopes))),degree)
-        profile_poly={'cubic_alpha_radial2':(0,1),'w4_alpha_radial2':(0,0,1,5),'w6_alpha_radial2':(0,0,1,7,16),'w4_alpha':(1,5),'w6_alpha':(1,7,16),'w2':(1,4),'w2_morris_trace':(0,0,1),'w4':(1,6,Fraction(35,3)),
+        profile_poly={'cubic_alpha_trace':(1,), 'cubic_alpha_radial2':(0,1),'w4_alpha_radial2':(0,0,1,5),'w6_alpha_radial2':(0,0,1,7,16),'w4_alpha':(1,5),'w6_alpha':(1,7,16),'w2':(1,4),'w2_morris_trace':(0,0,1),'w4':(1,6,Fraction(35,3)),
                       'w6':(1,8,25,32)}[kernel]
         profiles=_expanded_power(radial_order,profile_poly)
         outer_profiles=profiles
@@ -335,7 +337,7 @@ def wide_function(precision,kernel, *, occupancy, gradient, hessian, first=False
         return fma(-real(1.)/(span*span),weighted,powers[n])
 
     @wp.func
-    def arc(radius:real,distance:real,signed_gap:real,depth:real):
+    def arc(radius:real,distance:real,signed_gap:real,depth:real,omit_full:bool=False):
         gap=wp.abs(signed_gap)
         span=real(2.)*radius*distance
         scale=real(2.)*span
@@ -344,7 +346,7 @@ def wide_function(precision,kernel, *, occupancy, gradient, hessian, first=False
         far=(wp.max(radius,distance)-real(1.))+wp.min(radius,distance)
         closed=far<=real(0.)
         radial_mean=fma(radius,radius,distance*distance)
-        if closed and span<=real(centred_limit)*radial_mean and (wp.static(not cubic) or outer<=real(cut)):
+        if wp.static(not support_trace) and not omit_full and closed and span<=real(centred_limit)*radial_mean and (wp.static(not cubic) or outer<=real(cut)):
             if wp.static(not occupancy):
                 return nearly_constant(radius,radial_mean,span)
             elif signed_gap<real(cut):
@@ -353,7 +355,7 @@ def wide_function(precision,kernel, *, occupancy, gradient, hessian, first=False
         if not closed:
             hi=real(1.)
         s1,c1=real(1.),real(0.)
-        tail_only=gap>=real(cut)
+        tail_only=wp.static(support_trace) or gap>=real(cut)
         extent=depth*(real(1.)+gap)
         if not closed:
             s1=wp.sqrt(extent/scale)
@@ -417,7 +419,7 @@ def wide_function(precision,kernel, *, occupancy, gradient, hessian, first=False
         if wp.static(occupancy):
             angle=real(0.)
             if tail_only:
-                if signed_gap<real(0.):
+                if signed_gap<real(0.) and not omit_full:
                     angle=real(pi)
             elif not closed:
                 angle=wp.atan2(wp.sqrt(extent*far*(outer+real(1.))),real(1.)-kappa)

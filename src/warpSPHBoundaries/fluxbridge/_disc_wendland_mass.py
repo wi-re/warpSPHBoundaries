@@ -47,7 +47,7 @@ def _coefficients(kernel,degree):
 
 
 @lru_cache(None)
-def mass_functions(precision,kernel):
+def mass_functions(precision,kernel, *, support_deficit=False):
     api = functions(precision)
     real = api.real
     power = api.power
@@ -124,6 +124,8 @@ def mass_functions(precision,kernel):
             previous=fma(eta*(n+real(1)),b,align*(n+real(.5))*a)/(n*complement)
             b,a=real(1)*a,previous
         correction=(-real(wp.static(normal/pi))*total)*power(extent,wp.static(order+1))*wp.sqrt(eta)
+        if wp.static(support_deficit):
+            return -correction
         if signed_gap<real(0):
             correction+=real(full)
         return correction

@@ -282,7 +282,8 @@ class FieldEvaluator:
         if type(transpose) is not bool:raise ValueError('transpose must be boolean preparation metadata')
         if self.disc_field:
             from ._disc_field import DiscFieldBatch
-            q,h,neighbors=self.evaluator._device_inputs(local_queries,supports,pair_capacity,build_reverse=transpose)
+            q,h,neighbors=self.evaluator._device_inputs(local_queries,supports,pair_capacity,
+                                                        build_reverse=transpose and not self.evaluator.disc_exterior)
             return DiscFieldBatch(self,neighbors,transpose=transpose).update_device(q,h)
         if self.polygon:
             from ._polygon_field import PolygonFieldBatch

@@ -44,7 +44,7 @@ def _radial_profile(kernel):
 
 
 @lru_cache(None)
-def powered_mass(precision,kernel="w2"):
+def powered_mass(precision,kernel="w2", *, complement=False):
     api=functions(precision)
     real=api.real
     fma=circle_functions(precision).fma
@@ -264,10 +264,15 @@ def powered_mass(precision,kernel="w2"):
                 current=fma(r,current,real(wp.static(primitive[primitive_order-1-j])))
             for j in range(wp.static(tail)):
                 current=fma(r,current,real(wp.static(primitive[tail-1-j])))
-            return real(normal)*fma(real(wp.static(-2*pi))*api.power(depth,wp.static(deficit_order)),current,base)
+            deficit=real(wp.static(2*pi))*api.power(depth,wp.static(deficit_order))
+            if wp.static(complement):
+                return real(normal)*deficit*current
+            return real(normal)*fma(-deficit,current,base)
         g=wp.abs(gap)
         L=r+d
         if g>=real(cap_start):
+            if wp.static(complement):
+                return -real(normal)*cap(r,d,gap,L,g,depth)
             return real(normal)*(base+cap(r,d,gap,L,g,depth))
         x=real(near_cut)
         if g<real(wp.static(.75*near_cut)):

@@ -106,7 +106,8 @@ class ResidentStream:
             size=min(self.query_capacity,n-first)
             if size not in by_size:
                 adjacency=ev.device_search.workspace(size,pair_capacity,scales=ev.scales,status_source=ev.geometry_status,
-                    build_reverse=not ev.boundary_edges and (self.is_material or (not disc_field and not getattr(owner,'differential',False)) or transpose)
+                    build_reverse=not ev.boundary_edges and not getattr(ev,'disc_exterior',False)
+                                  and (self.is_material or (not disc_field and not getattr(owner,'differential',False)) or transpose)
                                   and (self.owner is not None or (not getattr(ev,'direct',False)
                                        and not getattr(ev.api,'raw_stages',()))),query_window=True)
                 if polygon_field:

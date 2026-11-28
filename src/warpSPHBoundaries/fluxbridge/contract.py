@@ -40,6 +40,12 @@ class Request:
         return sum(self.alpha)-len(self.derivative)+extra
 
 
+RIGID_GRADIENT_REQUESTS = tuple(Request((0,0),(axis,)) for axis in range(2)) + tuple(
+    Request(power,(axis,)) for power in ((1,0),(0,1)) for axis in range(2))
+RIGID_MORRIS_REQUESTS = (Request((0,0)),) + tuple(
+    Request(power,profile='viscosity_morris') for power in ((1,0),(0,1),(2,0),(1,1),(0,2)))
+
+
 def monomials(dimension, degree):
     if not isinstance(dimension,Integral) or dimension not in (2, 3) or not isinstance(degree, Integral) or degree not in range(10):
         raise ValueError("dimension must be 2 or 3 and degree 0..9")

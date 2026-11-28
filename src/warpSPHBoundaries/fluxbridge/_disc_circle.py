@@ -132,6 +132,33 @@ def circle_functions(precision):
             return speed
         return wp.min(speed, fma(parallel, cosine, tangent*sine))
 
+    @wp.func
+    def exterior_directional_speed(q: vec, center: vec, radius: real, h: real, velocity: vec):
+        if contains_support(q,center,radius,h):
+            return real(0.)
+        speed = distance(velocity,vec(real(0.)))
+        d = distance(q,center)
+        if radius <= h or d == real(0.) or d >= radius:
+            return speed
+        # Within a convex cavity a ray reaches solid by h exactly when its
+        # endpoint lies on or beyond the circle. The cone is about q-centre.
+        cosine = real(0.)
+        if h > real(.5)*radius:
+            cosine = real(.5)*fma((radius-h)/d,radius/h+real(1.),-d/h)
+        else:
+            gap = signed_distance(q,center,radius,d)
+            cosine = real(.5)*fma(-gap/h,radius/d+real(1.),-h/d)
+        if cosine <= real(0.):
+            return speed
+        cosine = wp.min(real(1.),cosine)
+        sine = wp.sqrt((real(1.)-cosine)*(real(1.)+cosine))
+        axis = (q-center)/d
+        parallel = wp.abs(wp.dot(velocity,axis))
+        tangent = wp.abs(fma(velocity[0],axis[1],-velocity[1]*axis[0]))
+        if parallel*sine >= tangent*cosine:
+            return speed
+        return wp.min(speed,fma(parallel,cosine,tangent*sine))
+
     return SimpleNamespace(fma=fma, contains_support=contains_support, distance=distance,
                            signed_distance=signed_distance,overlap=disc_overlap,
-                           directional_speed=directional_speed)
+                           directional_speed=directional_speed,exterior_directional_speed=exterior_directional_speed)

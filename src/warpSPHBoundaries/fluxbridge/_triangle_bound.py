@@ -153,7 +153,8 @@ class BoundBatch(Batch):
         self._begin((values,),(out,),status)
         if ev.is_discs:
             from ._disc_field import kernels as disc_fields
-            api=disc_fields(ev.precision,(),c,bound_channels=ev.disc_channels,kernel_name=ev.kernel,periodic=ev.device_search.periodic_images)
+            api=disc_fields(ev.precision,(),c,bound_channels=ev.disc_channels,kernel_name=ev.kernel,
+                            periodic=ev.device_search.periodic_images,outside=ev.disc_exterior)
             if self.query_count and c:
                 g=ev.geometry
                 wp.launch(api.forward,(self.query_count,api.blocks),inputs=[
@@ -168,7 +169,8 @@ class BoundBatch(Batch):
         self._finish((out,),status);return out
     def transpose_device(self,loads,volumes,out,*,status):
         ev=self.evaluator;e=ev.geometry.element_count
-        if not self.neighbors.build_reverse:raise ValueError('coefficient loads require reverse adjacency prepared explicitly')
+        if not self.neighbors.build_reverse and not getattr(ev,'disc_exterior',False):
+            raise ValueError('coefficient loads require reverse adjacency prepared explicitly')
         if not isinstance(out,wp.array) or out.ndim!=2:raise ValueError('constant coefficient loads require [E,C]')
         c=out.shape[1];require_array(out,(e,c),ev.api.real,ev.device,'coefficient loads')
         require_array(loads,(self.query_count,len(ev.requests),c),ev.api.real,ev.device,'field loads')
@@ -177,7 +179,8 @@ class BoundBatch(Batch):
         if volumes.size:wp.launch(self.local.finite,volumes.size,inputs=[volumes,status,False,True],device=ev.device)
         if ev.is_discs:
             from ._disc_field import kernels as disc_fields
-            api=disc_fields(ev.precision,(),c,bound_channels=ev.disc_channels,kernel_name=ev.kernel,periodic=ev.device_search.periodic_images)
+            api=disc_fields(ev.precision,(),c,bound_channels=ev.disc_channels,kernel_name=ev.kernel,
+                            periodic=ev.device_search.periodic_images,outside=ev.disc_exterior)
             if e and c:
                 g=ev.geometry
                 wp.launch(api.transpose,(e,api.blocks),inputs=[

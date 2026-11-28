@@ -40,6 +40,22 @@ def _factory(name):
 for _name in _IMPLEMENTATIONS:
     globals()[_name] = _factory(_name)
 
+
+def _prepare_framed_bodies_device(bodies,requests,*,backend=DEFAULT_BACKEND,**options):
+    """Prepare compact typed body frames over one shared particle producer.
+
+    Each body supplies (Geometry, world centre, local-to-world rotation).
+    Cell tasks, query snapshots, adjacency and bulk scratch are shared. The
+    returned prepared batch uses update_device(world_positions, supports) and
+    launch() after explicit geometry, pose or particle updates.
+    """
+    backend_name(backend)
+    from ._framed_bodies import FramedBodyBatch
+    return FramedBodyBatch(bodies,requests,**options)
+
+
+Evaluator.prepare_framed_bodies_device = staticmethod(_prepare_framed_bodies_device)
+
 _COMPILE_OPTIONS = {"kernel", "precision", "device", "compact", "search"}
 
 

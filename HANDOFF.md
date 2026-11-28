@@ -3,7 +3,16 @@
 Use `warpSPHBoundaries.fluxbridge` for Warp primals. This repo supplies analytic
 terms, geometry and physical material actions. warpSPH owns scheme assembly and
 rigid-body integration. F1–F6 are closed in their published 2D triangle domains.
-Fixed C2 delta-SPH now runs mirror and physical Morris viscosity on an authored triangle mesh. Periodic polygon and disc constant point materials cover Wendland C2, C4, C6 and cubic spline. Native is semi-legacy. The remaining geometry, native, VJP and JVP order is in the plan.
+Fixed delta-SPH walls use the selected Wendland C2, C4, C6 or cubic spline
+kernel. Projected dam-break and periodic-channel startup obtains its effective
+straight-wall distance through the public FluxBridge occupancy request.
+All four channel solvers start from the same sampled positions. The second
+row remains compressed and the velocity projection startup gate is deferred.
+[Solver scope and startup checks](docs/fluxbridge-incompressible.md#straight-wall-lattice-calibration)
+Fixed delta-SPH uses one Michel action for all three 2D geometries and
+reports reactions from the wall accelerations applied at each stage.
+Native remains semi-legacy. The remaining geometry, native, VJP and JVP
+order is in the plan.
 [Frontend](docs/fluxbridge-frontend.md) · [Foundation](FLUXBRIDGE_FOUNDATION_PLAN.md) · [2D closeout queue and restart points](docs/plan-fluxbridge-2d-closeout.md) · [Current CPU/CUDA operator replay](../warpSPHDevelopment/curvatureBoundaries/results/fluxbridge-2d-closeout-replay-20261127/README.md)
 
 ## Current triangle operations
@@ -60,17 +69,20 @@ Fixed C2 delta-SPH now runs mirror and physical Morris viscosity on an authored 
   [Disc fields](../warpSPHDevelopment/curvatureBoundaries/results/disc-compact-periodic-cubic-fields-20261125/README.md) · [Viscosity](../warpSPHDevelopment/curvatureBoundaries/results/disc-weighted-viscosity-parity-20261125/README.md) · [Registered fixed-circle impact](../warpSPHDevelopment/curvatureBoundaries/results/disc-registered-impact-20261126/README.md)
 - The registered C2 delta-SPH `periodicChannel` runs with canonical plates,
   Michel shifting and separate pressure/viscous plate loads by default. Its
-  2,500-step momentum balance closes to 0.0133% on CPU and CUDA. All three
-  DFSPH variants and IISPH reach about 1.35% transient profile L2 error with
-  calibrated plates and report separate physical pressure and viscous reactions.
+  2,500-step momentum balance closes to 0.0133% on CPU and CUDA. The published
+  projected profiles used the former plate calibration. The current public wall
+  calibration still leaves the velocity projection startup gates open.
   [Delta channel](docs/fluxbridge-delta-simulation.md#fixed-streamwise-periodic-channel) · [Projection and startup controls](docs/fluxbridge-incompressible.md#streamwise-periodic-channel)
-- **Shared rigid-body solver coupling is open.** The moving-body implementation
-  is specific to C2 delta-SPH with authored triangle meshes, the Morris
-  no-slip complement, eager explicit Runge–Kutta stepping and shifting off.
-  CPU and CUDA checks cover two freely moving bodies and motion across a
-  periodic seam beside a fixed body. DFSPH and IISPH still report fixed-wall
-  loads through a separate path.
-  [Coverage and closeout criteria](docs/plan-fluxbridge-2d-closeout.md#moving-wall-model-in-warpsph)
+- **Compact moving C2 triangle, polygon and disc bodies share the same
+  FluxBridge preparation in delta-SPH, IISPH and all three DFSPH variants.**
+  The projection reuses sparse body/query gradient and torque coefficients.
+  Accepted steps publish separate pressure and viscous reactions. The moving
+  path uses each body's authored geometry and a shared adjacency. For one
+  nonperiodic circular cavity the same interface supports occupied exterior
+  terms and contained compact bodies. Short circular starts are steady for
+  delta-SPH and DFSPH-Shift. IISPH and the other two DFSPH variants show a
+  large density-correction transient. Fixed projected reaction remains open.
+  [Scope and checks](docs/plan-fluxbridge-2d-closeout.md#moving-wall-model-in-warpsph)
 - The registered fixed-disc and square wakes use a standard streamwise
   Dirichlet buffer and ordinary transverse periodicity. At 5% blockage both
   CUDA FP32 runs reached $tU/D=160$ with upstream speed near $0.999U$
@@ -79,14 +91,14 @@ Fixed C2 delta-SPH now runs mirror and physical Morris viscosity on an authored 
   [Wake setup and historical comparisons](docs/fluxbridge-delta-simulation.md#fixed-periodic-obstacles)
   The rolling C2 tank
   passes the first gravity reversal with zero crossings and a 423 Pa probe peak.
-  The registered Morris mirror Stokes disc gives steady K=26.970 against
-  26.490, with a 0.20% momentum residual. The optional fixed-frame wall-law
-  experiment is archived outside the FluxBridge closeout.
+  The archived Morris Stokes disc result of K=26.970 used the retired
+  pressure-consistency option and a separate load calculation.
   [Matched Stokes study](../warpSPHDevelopment/curvatureBoundaries/results/matched-stokes-disc-20261126/README.md)
   [Cases, physical limits and evidence](docs/plan-fluxbridge-2d-closeout.md#active-closeout--27-november-2026)
-- Fixed C2 polygon walls run delta+, Sun-2017, IISPH and three DFSPH variants
-  on the published cases. Morris and projected viscosity, both no-slip laws
-  and the guarded Morris complement have separate coverage. Compare dam-break
+- Fixed C2 polygon walls run delta+ and Sun-2017. The historical IISPH and
+  DFSPH dam-break results used relocated tank walls. Morris and projected
+  viscosity, both no-slip laws and the guarded Morris complement have separate
+  coverage. Compare dam-break
   aggregates; particlewise drift is diagnostic. Remaining wall crossings,
   periodic predictor transport and whole-solver execution limits are in the
   solver contracts. [Delta+/Sun](docs/fluxbridge-delta-simulation.md) · [IISPH/DFSPH](docs/fluxbridge-incompressible.md)

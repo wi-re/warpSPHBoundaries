@@ -73,7 +73,7 @@ def source_center(precision, framed):
 
 @lru_cache(None)
 def point_torque_kernel(precision, power, lanes, framed, resistance_degree=0, discs=False,
-                        disc_periodic=False):
+                        disc_periodic=False, disc_exterior=False):
     from ._triangle_constant_loads import helpers
     h = helpers(precision, power, lanes)
     k = h.k
@@ -82,7 +82,8 @@ def point_torque_kernel(precision, power, lanes, framed, resistance_degree=0, di
     if discs:
         from ._disc_evaluate import terms
         kernel={3:'cubic',4:'w2',6:'w4',8:'w6'}[power]
-        disc_moments = terms(precision,(('kernel',(0,0),()),('kernel',(1,0),()),('kernel',(0,1),())),kernel).contribution
+        disc_moments = terms(precision,(('kernel',(0,0),()),('kernel',(1,0),()),('kernel',(0,1),())),
+                             kernel,outside=disc_exterior).contribution
     elif resistance_degree:
         from ._triangle_material_reference import functions as projection
         kernel={3:'cubic',4:'w2',6:'w4',8:'w6'}[power]
@@ -147,9 +148,14 @@ def point_torque_kernel(precision, power, lanes, framed, resistance_degree=0, di
             peers = (workers - 1 - row_group) // row_groups + 1
             for row in range(begin + row_group, end, row_groups):
                 e = rows[row]
-                for slot in range(offsets[e] + peer*wp.static(lanes) + lane, offsets[e + 1], peers*wp.static(lanes)):
-                    pair = reverse[slot]
-                    qi = queries[pair]
+                lo,hi = int(0),positions.shape[0]
+                if wp.static(not disc_exterior):
+                    lo,hi = int(offsets[e]),int(offsets[e+1])
+                for slot in range(lo + peer*wp.static(lanes) + lane,hi,peers*wp.static(lanes)):
+                    pair,qi = int(0),slot
+                    if wp.static(not disc_exterior):
+                        pair = int(reverse[slot])
+                        qi = int(queries[pair])
                     if wp.static(discs):
                         position = positions[qi]
                         if wp.static(disc_periodic):
@@ -408,8 +414,9 @@ class BodyLoads:
             self.cap_series=device_series(geo.precision,{3:'cubic',4:'w2',6:'w4',8:'w6'}[power],
                                           resistance_degree+1,self.device,resistance_degree>0 and geo.element_count>0)
             periodic_disc=self.discs and self.search.periodic_images
+            exterior_disc=self.discs and geo.solid=='outside'
             self.integrate_torque,self.finish_torque = point_torque_kernel(
-                geo.precision,power,self.lanes,self.framed,resistance_degree,self.discs,periodic_disc)
+                geo.precision,power,self.lanes,self.framed,resistance_degree,self.discs,periodic_disc,exterior_disc)
             self.torque_schedules = {}
             self.energy_buffers = []
             for window in windows:

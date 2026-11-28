@@ -108,6 +108,7 @@ class Evaluator:
         self.is_discs=getattr(geometry,'is_discs',False)
         if self.is_discs:
             from ._disc_evaluate import CHANNELS, kernel as disc_kernel
+            self.disc_exterior=geometry.solid=='outside'
             channels=tuple((r.profile,r.alpha,tuple(sorted(r.derivative))) for r in requests)
             permitted_channels=CHANNELS
             if kernel!='w2':
@@ -128,7 +129,7 @@ class Evaluator:
             self.precision=precision;self.requests=requests;self.kernel=kernel;self.compact=compact
             self.method='analytic';self.direct=True;self.plan=None;self.width=0
             self.disc_channels=channels
-            self.disc_action=disc_kernel(precision,channels,kernel,search.periodic_images)
+            self.disc_action=disc_kernel(precision,channels,kernel,search.periodic_images,outside=self.disc_exterior)
             self.accuracy_status='published finite disc request domains with profile-specific arc guards'
             self.coordinate_origin=(0.,0.,0.)
             self.api=functions(precision)
@@ -169,8 +170,8 @@ class Evaluator:
         polygon_first_bundle=all(not any(r.alpha) or sum(r.alpha)==1 and len(r.derivative)<=2 for r in powers)
         polygon_weights_supported=(periodic_first_bundle or polygon_xy or not periodic_polygon and (
             polygon_linear_hessian or polygon_first_bundle))
-        periodic_viscosity_shift = (periodic_polygon and kernel=='w2' and bool(powers)
-                                    and all(not any(r.alpha) and len(r.derivative)==1 for r in powers))
+        viscosity_shift = (polygon and bool(powers)
+                           and all(not any(r.alpha) and len(r.derivative)==1 for r in powers))
         polygon_powered=(polygon and scalar_power5
                          and (kernel in ('cubic','w6') or weighted_polygon or periodic_polygon)
                          and (not weighted_polygon or polygon_weights_supported)
@@ -178,7 +179,7 @@ class Evaluator:
             (r.profile=='kernel' and (not any(r.alpha) or sum(r.alpha)==1 and len(r.derivative)<=1))
             or (r.profile=='cone' and not any(r.alpha) and len(r.derivative)==1)
             or (r.profile=='support' and not any(r.alpha) and not r.derivative)
-            or (periodic_viscosity_shift and r.profile in ('viscosity_alpha','viscosity_morris'))
+            or (viscosity_shift and r.profile in ('viscosity_alpha','viscosity_morris'))
             for r in ordinary))
         if weighted_polygon and not polygon_powered:
             raise NotImplementedError('weighted W^5 polygon requests support first-moment values, gradients and Hessians '
@@ -256,7 +257,7 @@ class Evaluator:
         requests=self.requests;compact=self.compact
         scalar_power5=any(r.profile=='kernel_power5' for r in requests)
         from .triangle_plan import compile_plan
-        from .triangle_func import functions as triangle_functions, power5_optimization_level
+        from .triangle_func import bind_plan, functions as triangle_functions, power5_optimization_level
         from ._triangle_direct import groups, kernels, supported
         ordinary_columns=tuple(i for i,r in enumerate(requests) if r.profile!='kernel_power5')
         ordinary=tuple(requests[i] for i in ordinary_columns)
@@ -269,14 +270,13 @@ class Evaluator:
                 for kind,entries in groups(ordinary,not self.device.is_cuda))
             self._ordinary_pair_kernels=tuple(producer.pairs for producer in producers)
             self._ordinary_query_kernels=tuple(producer.query for producer in producers)
-        # The fixed C2 delta wall appends a Morris scalar to its ordinary
-        # columns and W^5 shifting gradients. Accumulate it in the existing
-        # per-query contraction, including its analytic rational remainder.
-        morris_shift = kernel == 'w2' and all(
+        # Accumulate the Morris scalar and its analytic rational remainder
+        # with the ordinary columns of an unweighted shifting request.
+        local_morris = any(r.profile == 'viscosity_morris' for r in ordinary) and all(
             not any(r.alpha) and len(r.derivative) == 1
             for r in requests if r.profile == 'kernel_power5')
-        planned_ordinary=(scalar_power5 and not self.boundary_edges and not local_ordinary
-                          and _local_raw_ordinary_plan(ordinary, morris_scalar=morris_shift))
+        planned_ordinary=((scalar_power5 or local_morris) and not self.boundary_edges and not local_ordinary
+                          and _local_raw_ordinary_plan(ordinary, morris_scalar=local_morris))
         self.polygon_hessian_trace = (self._polygon_field and precision=='float32' and kernel in ('w6','cubic')
             and all(sum(r.alpha)<=1 for r in requests) and any(len(r.derivative)==2 for r in requests))
         self.polygon_polynomial_trace = (self._polygon_field and precision=='float32' and kernel=='w6'
@@ -308,10 +308,16 @@ class Evaluator:
                     local_profile_requests+= (mass,)
                 mass_slot=local_profile_requests.index(mass)
             plan_requests=tuple(local_profile_requests[i] for i in ordinary_slots)
-        periodic_viscosity = (self.boundary_edges and self.device_search.periodic_images and kernel=='w2'
+        periodic_viscosity = (self.boundary_edges and self.device_search.periodic_images
                               and not self._polygon_field and not scalar_power5
                               and any(r.profile in ('viscosity_alpha','viscosity_morris') for r in requests))
-        if periodic_viscosity:
+        polygon_ordinary = (self.boundary_edges and kernel=='w2' and not self._polygon_field
+                            and not scalar_power5 and bool(ordinary) and all(
+            (r.profile=='kernel' and (not any(r.alpha) or sum(r.alpha)==1 and len(r.derivative)<=1))
+            or (r.profile=='cone' and not any(r.alpha) and len(r.derivative)==1)
+            or (r.profile=='support' and not any(r.alpha) and not r.derivative)
+            for r in ordinary))
+        if periodic_viscosity or polygon_ordinary:
             ordinary_slots=tuple(range(len(ordinary)))
         if self.polygon_hessian_trace and all(len(r.derivative)==2 for r in requests):
             plan_requests = ()
@@ -324,9 +330,8 @@ class Evaluator:
         # C2 P0 polygon gradients use the same local contractions as
         # viscosity bundles. A two-component ACSPH divergence request needs no
         # staged moment workspace merely because no viscosity was requested.
-        direct_local=(polygon_mixed or self._polygon_field or any(r.profile in ('viscosity_alpha','viscosity_morris') for r in requests)
-            or (self.boundary_edges and kernel=='w2' and bool(requests) and all(
-                r.profile=='kernel' and not sum(r.alpha) and len(r.derivative)==1 for r in requests)))
+        direct_local=(polygon_mixed or polygon_ordinary or self._polygon_field or
+                      any(r.profile in ('viscosity_alpha','viscosity_morris') for r in requests))
         routes=()
         if direct_local:
             columns=tuple(i for i,r in enumerate(plan_requests) if r.profile!='kernel_power5')
@@ -361,7 +366,7 @@ class Evaluator:
                                    local_routes=routes,local_requests=local_profile_requests,
                                    local_plan_columns=local_plan_columns)
         api=self.api
-        if polygon_mixed or periodic_viscosity:
+        if polygon_mixed or periodic_viscosity or polygon_ordinary:
             from ._polygon_power5 import ordinary_action
             self.polygon_ordinary_action=ordinary_action(precision,kernel,requests,ordinary_columns,geometry.solid,api,ordinary_slots,trace_slots,mass_slot,
                                                          self.device_search.spanning_polygon)
@@ -371,15 +376,7 @@ class Evaluator:
             self.indexed_viscosity_actions = ordinary_action(
                 precision,kernel,requests,ordinary_columns,geometry.solid,api,ordinary_slots,trace_slots,
                 mass_slot,self.device_search.spanning_polygon,indexed=True)
-        self.plan=api.Plan()
-        for name,value in arrays.items():
-            real_names=('data','radii','unique_radii','factors','interior_limit')
-            array=static_array(value,dtype=api.real if name in real_names else int,device=self.device)
-            columns={'meta':3,'groups':4,'families':4,'radius_modes':2,'primitives':4,'terms':2}.get(name)
-            if columns is not None:array=array.reshape((len(value),columns))
-            setattr(self.plan,name,array)
-        self.plan.compact=0
-        self.plan.slots=wp.empty((0,3),dtype=int,device=self.device)
+        self.plan=bind_plan(api,arrays,self.device)
         self.element_origins=geometry.origins
         self.facets=geometry.facets;self.starts=geometry.starts
         self.spans=geometry.spans;self.minimum_span=geometry.minimum_span
@@ -462,7 +459,7 @@ class Batch:
     per-query host dispatch and no float atomics.
     """
     def __init__(self,evaluator,neighbors,columns=None,*,workspace_count=None,value_columns=None,
-                 transpose_workspace=False,retain_pairs=True,cache_raw_pairs=False):
+                 transpose_workspace=False,retain_pairs=True,cache_raw_pairs=False,_shared_values=None):
         from ._resident_search import ResidentAdjacency
         if not isinstance(neighbors,ResidentAdjacency) or neighbors.search is not evaluator.device_search:
             raise ValueError('batch requires adjacency from its evaluator device search')
@@ -498,7 +495,12 @@ class Batch:
                                           if self.query_count >= 8*self.count else None)
         self.retains_pair_results = retain_pairs and not self.direct and not self.local_powered_raw
         self.pairs=wp.empty((self.count if self.retains_pair_results else 0,self.columns),dtype=api.real,device=evaluator.device)
-        self.values=wp.zeros((n,self.columns if value_columns is None else value_columns),dtype=api.real,device=evaluator.device)
+        shape=(n,self.columns if value_columns is None else value_columns)
+        if _shared_values is None:
+            self.values=wp.zeros(shape,dtype=api.real,device=evaluator.device)
+        else:
+            require_array(_shared_values,shape,api.real,evaluator.device,'shared query values')
+            self.values=_shared_values
         # A material failure must not poison reusable search state. A subsequent
         # valid coefficient update can recover without rebuilding adjacency.
         self.status=(wp.empty(1,dtype=int,device=evaluator.device) if evaluator.status_source is not evaluator.geometry_status else neighbors.status)
@@ -668,7 +670,7 @@ class Batch:
             from ._disc_contact import kernels
             status=self._disc_contact_status
             new_value=self._prepare_disc_auxiliary(status)
-            contact = kernels(ev.precision)
+            contact = kernels(ev.precision,outside=ev.disc_exterior)
             if n:
                 wp.launch(contact.local,n,inputs=[self.q,self.h,ev.geometry.centers,ev.geometry.radii,
                           status,distance,normal,feature,solid_support],device=ev.device)
@@ -692,7 +694,7 @@ class Batch:
 
     def rigid_contact_device(self,distance,world_normal,feature,*,world_point=None,wall_velocity=None,
                              linear_velocity,angular_velocity,body_id,status,body_ids=None,solid_support=None,
-                             additional_bodies=(),world_positions=None):
+                             additional_bodies=(),world_positions=None,source_translation=None,body_frame=None):
         """World hit, unit normal and physical velocity at the nearest rigid surface.
 
         linear_velocity is the world velocity of the search frame's origin (2,).
@@ -710,12 +712,71 @@ class Batch:
         world particle grid and query window with its own frame. Smallest absolute
         distance wins, then lowest body_id, then the original feature tie rule.
         Signed distance and solid_support refer to the selected body.
+
+        For contact without a separate body search, supply a body_frame tuple
+        (Geometry, centre, rotation) for the first body, or use such tuples in
+        place of batches in additional_bodies. The common batch supplies the
+        world grid, query window, domain and supports. The world positions must
+        match that window. Frame arrays are typed (2,) and (2,2) device inputs.
+        Optional source_translation (N, vec3/vec3d)
+        returns the chosen compact image's world translation relative to its
+        frame origin, in the original query coordinates. It is zero without
+        periodicity. Spanning tiles do not have this compact image output.
         """
         from ._device_rigid_contact import launch
         return launch(self,distance,world_normal,feature,world_point,wall_velocity,linear_velocity,
-                      angular_velocity,body_id,status,body_ids,solid_support,additional_bodies,world_positions)
+                      angular_velocity,body_id,status,body_ids,solid_support,additional_bodies,world_positions,
+                      source_translation,body_frame)
 
-    def sector_area_device(self,axes,half_angles,out):
+    def rigid_body_gradient_device(self,values,out,*,element_body_ids,centres,packing,status,mode='forward'):
+        """Contract integrated kernel gradients with planar rigid controls.
+
+        Each body's row contains (Gx, Gy, T), where G is the integrated query
+        gradient (L^-1) and T is its moment about the source-image body centre
+        (dimensionless). Pair contributions are reduced into this row before
+        contraction. ``forward`` takes (B,3) controls, ``transpose`` takes
+        (N,) query weights, and ``quadratic`` takes a (B,3) diagonal metric.
+        Outputs are (N,), (B,3), and (N,), respectively. Packing is a typed
+        device scalar multiplying each row. Element body IDs are nondecreasing.
+        Currently implemented for Wendland triangle areas in world coordinates,
+        including compact periodic images.
+        """
+        from ._device_rigid_gradient import launch
+        return launch(self,values,out,element_body_ids,centres,packing,status,mode)
+
+    def rigid_body_gradient_moments_device(self,direction,out,*,element_body_ids,centres,packing,status,
+                                           body,query_first=0):
+        """Write one body's gradient and affine gradient in a query window.
+
+        Each caller-owned row is (Gx, Gy, T_G, Ax, Ay, T_A). A integrates
+        (direction · (solid_point - query)) times the kernel gradient.
+        Both moments use the source-image centre and are summed over the
+        body's images. G has units L^-1 and A has the units of direction.
+        The corresponding moments gain one power of L. Inputs are typed
+        device arrays as for rigid_body_gradient_device. The body ID and
+        first query row are static integers. The output shape (count,6)
+        selects the window size. No moments are retained by the batch.
+        """
+        from ._device_rigid_gradient import launch_moments
+        return launch_moments(self,direction,out,element_body_ids,centres,packing,status,body,query_first)
+
+    def rigid_morris_moments_device(self,out,*,element_body_ids,body_ids,normals,original_positions,
+                                    source_translation,packing,contact_status,status,query_first=0):
+        """Write a window of Morris moments for selected rigid contacts.
+
+        Each row holds packed total occupancy, selected image occupancy,
+        the two first moments of the Morris profile, and its second moment
+        along the supplied normal. Occupancies are dimensionless. The first
+        moments have units L^-1 and the second moment is dimensionless.
+        Contact body IDs, normals and source translations follow the world
+        contact action. The window holds only caller-owned (count,5) results.
+        Currently implemented for Wendland triangle areas in world coordinates.
+        """
+        from ._device_rigid_morris import launch
+        return launch(self,out,element_body_ids,body_ids,normals,original_positions,source_translation,
+                      packing,contact_status,status,query_first)
+
+    def sector_area_device(self,axes,half_angles,out,*,_action_status=None):
         """Solid area in each support sector, units L^2.
 
         The sector is centred on a supplied planar axis, with half-angle in
@@ -730,32 +791,82 @@ class Batch:
         require_array(out,(n,),ev.api.real,ev.device,'sector area')
         reject_output_overlap(out,(self,ev,self.neighbors,ev.geometry),(axes,half_angles))
         status=self.status
-        if ev.is_discs:
+        if _action_status is not None:
+            status=_action_status
+            require_array(status,(1,),wp.int32,ev.device,'sector status')
+            reject_output_overlap(status,(self,ev,self.neighbors,ev.geometry),(axes,half_angles,out))
+            wp.copy(status,self.neighbors.status)
+            self.refresh_status(status)
+        elif ev.is_discs:
             status=self._disc_sector_status
             new_value=self._prepare_disc_auxiliary(status)
         else:
             self.refresh_status()
         if ev.is_discs:
             from ._disc_sector import kernels
-            api=kernels(ev.precision,ev.device_search.periodic_images)
+            api=kernels(ev.precision,ev.device_search.periodic_images,outside=ev.disc_exterior)
             if n:wp.launch(api.sector,n,inputs=[self.q,self.h,ev.geometry.centers,ev.geometry.radii,
                             self.offsets,self.pe,self.shifts,axes,half_angles,status,out],device=ev.device)
             if n:wp.launch(api.gate,n,inputs=[out,status],device=ev.device)
-            self._compose_disc_status(2,new_value)
+            if _action_status is None:self._compose_disc_status(2,new_value)
         elif ev.boundary_edges:
             from ._device_polygon import kernels
             search=ev.device_search
             mode='spanning' if search.spanning_polygon else ('compact' if search.periodic_polygon else 'none')
             if n:wp.launch(kernels(ev.precision,mode).sector,n,inputs=[self.q,self.h,ev.facets,
                             getattr(ev.geometry,'cut_chart',None),search.frame_rotation,search.periodic,search.qmin,search.qmax,axes,half_angles,
-                            ev.geometry.solid=='outside',self.status,out],device=ev.device)
-            if n:wp.launch(kernels(ev.precision).gate_sector,n,inputs=[out,self.status],device=ev.device)
+                            ev.geometry.solid=='outside',status,out],device=ev.device)
+            if n:wp.launch(kernels(ev.precision).gate_sector,n,inputs=[out,status],device=ev.device)
         else:
             from ._triangle_direct import sector_kernels
             api=sector_kernels(ev.precision)
             if n:wp.launch(api.sector,n,inputs=[ev.geometry.elements,self.q,self.h,self.offsets,self.pe,self.shifts,
-                            axes,half_angles,self.status,out],device=ev.device)
-            if n:wp.launch(api.gate,n,inputs=[out,self.status],device=ev.device)
+                            axes,half_angles,status,out],device=ev.device)
+            if n:wp.launch(api.gate,n,inputs=[out,status],device=ev.device)
+        return out
+
+    def merge_directional_speed_device(self, axes, out, *, distance=None):
+        """Max with the solid's directional supremum in each query support.
+
+        Each axis is a velocity in the search frame. The solid speed is the
+        supremum of its absolute projection on unit rays from the query into
+        the solid. Polygon calls also borrow current signed contact distances
+        (positive in fluid) to distinguish queries already inside the solid.
+        """
+        ev = self.evaluator
+        if ev.geometry.dimension != 2:
+            raise NotImplementedError('directional speed requires 2D geometry')
+        from .device_buffers import reject_output_overlap
+        n = self.query_count
+        require_array(axes, (n,), ev.api.vec, ev.device, 'velocity axes')
+        require_array(out, (n,), ev.api.real, ev.device, 'directional speed')
+        inputs = (axes,)
+        if ev.boundary_edges:
+            require_array(distance, (n,), ev.api.real, ev.device, 'polygon contact distance')
+            inputs += (distance,)
+        reject_output_overlap(out, (self, ev, self.neighbors, ev.geometry, ev.device_search), inputs)
+        if not n:
+            return out
+
+        # Preserve a failed analytic value action, including the disc's
+        # request-specific guards. Search or geometry changes still invalidate it.
+        self.refresh_geometry_status(self.status)
+        common = [self.offsets, self.pe, self.shifts, axes]
+        if ev.is_discs:
+            from ._disc_sector import kernels
+            action = kernels(ev.precision, ev.device_search.periodic_images,outside=ev.disc_exterior).directional
+            args = [self.q, self.h, ev.geometry.centers, ev.geometry.radii, *common]
+        elif ev.boundary_edges:
+            from ._device_polygon import kernels
+            image_mode = 'spanning' if ev.device_search.spanning_polygon else 'none'
+            action = kernels(ev.precision, image_mode).directional
+            args = [self.q, self.h, ev.facets, getattr(ev.geometry, 'cut_chart', None),
+                    *common, distance, ev.geometry.solid == 'outside']
+        else:
+            from ._triangle_direct import sector_kernels
+            action = sector_kernels(ev.precision).directional
+            args = [ev.geometry.elements, self.q, self.h, *common]
+        wp.launch(action, n, inputs=[*args, self.status, out], device=ev.device)
         return out
 
     def check(self):

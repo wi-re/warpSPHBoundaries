@@ -265,6 +265,82 @@ def kernels(precision, image_mode='none'):
         return count
 
     @wp.func
+    def enters_solid(x: vec, direction: vec, facets: wp.array2d(dtype=vec),
+                     cut: wp.array(dtype=vec), outside: bool):
+        if wp.static(image_mode == 'spanning'):
+            x = fold_tile(x, cut)
+            i = int(cut[0][2])
+            if x[i] == cut[0][0] and direction[i] < real(0):
+                x[i] = cut[0][1]
+        inside = infinitesimal_winding(x, direction, facets) != 0
+        return inside != outside
+
+    @wp.func
+    def edge_direction_factor(x: vec, h: real, axis: vec, a: vec, b: vec):
+        # Clip the edge to the unit support circle in its tangent/normal frame.
+        edge = b-a
+        extent = wp.max(wp.abs(edge[0]), wp.abs(edge[1]))
+        tangent = wp.normalize(edge/extent)
+        normal = vec(-tangent[1], tangent[0], real(0))
+        first = (a-x)/h
+        height = wp.dot(first, normal)
+        if wp.abs(height) >= real(1):
+            return real(0)
+        chord = wp.sqrt((real(1)-wp.abs(height))*(real(1)+wp.abs(height)))
+        lo = wp.max(-chord, wp.dot(first, tangent))
+        hi = wp.min(chord, wp.dot((b-x)/h, tangent))
+        if hi <= lo:
+            return real(0)
+        along = wp.dot(axis, tangent)
+        across = wp.dot(axis, normal)
+        if height == real(0):
+            return wp.abs(along)
+        # The two stationary directions of |axis · ray| share one line.
+        if across != real(0):
+            stationary = height*along/across
+            if lo <= stationary and stationary <= hi:
+                return real(1)
+        low = wp.abs(fma(lo, along, height*across))/wp.sqrt(fma(lo, lo, height*height))
+        high = wp.abs(fma(hi, along, height*across))/wp.sqrt(fma(hi, hi, height*height))
+        return wp.min(real(1), wp.max(low, high))
+
+    @wp.kernel(module='unique',enable_backward=False)
+    def directional(q: wp.array(dtype=vec), h: wp.array(dtype=real), facets: wp.array2d(dtype=vec),
+                    cut: wp.array(dtype=vec), offsets: wp.array(dtype=int), elements: wp.array(dtype=int),
+                    shifts: wp.array(dtype=vec), axes: wp.array(dtype=vec), distance: wp.array(dtype=real),
+                    outside: bool, status: wp.array(dtype=int), out: wp.array(dtype=real)):
+        i = wp.tid()
+        if status[0] != 0:
+            out[i] = real(wp.nan)
+            return
+        speed = wp.length(axes[i])
+        if speed == real(0) or distance[i] >= h[i]:
+            return
+        if distance[i] < real(0):
+            out[i] = wp.max(out[i], speed)
+            return
+        axis = axes[i]/speed
+        factor = real(0)
+        for p in range(offsets[i], offsets[i+1]):
+            e = elements[p]
+            x = q[i]-shifts[p]
+            a = facets[e,0]
+            b = facets[e,1]
+            if distance[i] == real(0):
+                # At a vertex, opposite rays can both miss a convex solid.
+                # Test the direction in the incident solid rather than
+                # assigning a half plane to every contact.
+                r, s = a-x, b-x
+                if wp.dot(r, s) <= real(0) and r[0]*s[1] == r[1]*s[0]:
+                    if enters_solid(x, axis, facets, cut, outside) or enters_solid(x, -axis, facets, cut, outside):
+                        factor = real(1)
+                        break
+            factor = wp.max(factor, edge_direction_factor(x, h[i], axis, a, b))
+            if factor == real(1):
+                break
+        out[i] = wp.max(out[i], speed*factor)
+
+    @wp.func
     def sector_occupancy(x:vec,axis:vec,half:real,facets:wp.array2d(dtype=vec)):
         boundary=bool(False)
         for e in range(facets.shape[0]):
@@ -392,7 +468,8 @@ def kernels(precision, image_mode='none'):
         if status[0]!=0:out[wp.tid()]=real(wp.nan)
     return SimpleNamespace(prepare=prepare,winding=winding,periodic_winding=periodic_winding,
                            fold_tile=fold_tile,
-                           sector=sector,gate_sector=gate_sector,bounded_trig=bounded_trig)
+                           sector=sector,gate_sector=gate_sector,bounded_trig=bounded_trig,
+                           directional=directional)
 
 
 def initialize(geometry,edges,solid,periodic_seams=None):
