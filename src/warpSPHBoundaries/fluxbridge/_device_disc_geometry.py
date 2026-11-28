@@ -99,15 +99,6 @@ def update(geometry, centers, radii):
             geometry.upper, geometry.status], device=device)
 
 
-def cavity_index(frames):
-    exterior = [i for i,(geometry,_,_) in enumerate(frames) if getattr(geometry,'solid','inside')=='outside']
-    if not exterior:
-        return None
-    if len(exterior)!=1 or not getattr(frames[exterior[0]][0],'is_discs',False):
-        raise NotImplementedError('framed solid groups can contain one circular cavity')
-    return exterior[0]
-
-
 @lru_cache(None)
 def cavity_guards(precision):
     from ._disc_circle import circle_functions
@@ -116,55 +107,35 @@ def cavity_guards(precision):
     real,vec = api.real,api.vec
     contains = circle_functions(precision).contains_support
 
-    @wp.func
-    def relative(x:vec,origin:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-                 cavity:vec,cavity_origin:wp.array(dtype=real),cavity_rotation:wp.array2d(dtype=real)):
-        value = vec(real(0.))
-        for j in range(2):
-            value[j] = (origin[j]-cavity_origin[j])+(rotation[j,0]*x[0]+rotation[j,1]*x[1])
-            value[j] -= cavity_rotation[j,0]*cavity[0]+cavity_rotation[j,1]*cavity[1]
-        return value
-
-    @wp.kernel(enable_backward=False)
-    def period_flags(periodic:wp.array(dtype=bool),status:wp.array(dtype=int)):
-        if periodic[0] or periodic[1]:
-            wp.atomic_max(status,0,10)
-
     @wp.kernel(module='unique',enable_backward=False)
-    def vertices(elements:wp.array3d(dtype=real),origin:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-                 cavity:wp.array(dtype=vec),radii:wp.array(dtype=real),cavity_origin:wp.array(dtype=real),
-                 cavity_rotation:wp.array2d(dtype=real),status:wp.array(dtype=int)):
+    def vertices(elements:wp.array3d(dtype=real),cavity:wp.array(dtype=vec),radii:wp.array(dtype=real),
+                 status:wp.array(dtype=int)):
         e,i = wp.tid()
         point = vec(elements[e,i,0],elements[e,i,1],real(0.))
-        local = relative(point,origin,rotation,cavity[0],cavity_origin,cavity_rotation)
-        if not wp.isfinite(local) or not contains(local,vec(real(0.)),radii[0],real(0.)):
+        if not wp.isfinite(point) or not contains(point,cavity[0],radii[0],real(0.)):
             wp.atomic_max(status,0,11)
 
     @wp.kernel(module='unique',enable_backward=False)
-    def discs(centres:wp.array(dtype=vec),radii:wp.array(dtype=real),origin:wp.array(dtype=real),
-              rotation:wp.array2d(dtype=real),cavity:wp.array(dtype=vec),cavity_radii:wp.array(dtype=real),
-              cavity_origin:wp.array(dtype=real),cavity_rotation:wp.array2d(dtype=real),status:wp.array(dtype=int)):
+    def discs(centres:wp.array(dtype=vec),radii:wp.array(dtype=real),cavity:wp.array(dtype=vec),
+              cavity_radii:wp.array(dtype=real),status:wp.array(dtype=int)):
         e = wp.tid()
-        local = relative(centres[e],origin,rotation,cavity[0],cavity_origin,cavity_rotation)
-        if not wp.isfinite(local) or not contains(local,vec(real(0.)),cavity_radii[0],radii[e]):
+        if not wp.isfinite(centres[e]) or not contains(centres[e],cavity[0],cavity_radii[0],radii[e]):
             wp.atomic_max(status,0,11)
 
-    return SimpleNamespace(vertices=vertices,discs=discs,period_flags=period_flags)
+    return SimpleNamespace(vertices=vertices,discs=discs)
 
 
-def validate_cavity_frames(frames,cavity,status,periodic=None):
-    """Admit independently integrated solids only while contained by the cavity."""
-    outer,outer_centre,outer_rotation = frames[cavity]
-    guards = cavity_guards(outer.precision)
-    if periodic is not None:
-        wp.launch(guards.period_flags,1,[periodic,status],device=outer.device)
-    shell = [outer.centers,outer.radii,outer_centre,outer_rotation,status]
-    for i,(geometry,centre,rotation) in enumerate(frames):
-        if i==cavity or not geometry.element_count:
+def validate_cavity(cavity,geometries,status):
+    """Admit independently integrated solids only while contained by the cavity (world geometry)."""
+    guards = cavity_guards(cavity.precision)
+    for geometry in geometries:
+        if not geometry.element_count:
             continue
         # A circle is convex. Checking all authored vertices contains every
         # point of an interior polygon or triangle, without sampling edges.
         if getattr(geometry,'is_discs',False):
-            wp.launch(guards.discs,geometry.element_count,[geometry.centers,geometry.radii,centre,rotation,*shell],device=outer.device)
+            wp.launch(guards.discs,geometry.element_count,[geometry.centers,geometry.radii,cavity.centers,
+                      cavity.radii,status],device=cavity.device)
         else:
-            wp.launch(guards.vertices,geometry.elements.shape[:2],[geometry.elements,centre,rotation,*shell],device=outer.device)
+            wp.launch(guards.vertices,geometry.elements.shape[:2],[geometry.elements,cavity.centers,cavity.radii,
+                      status],device=cavity.device)

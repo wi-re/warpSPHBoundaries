@@ -15,6 +15,8 @@ from .device_buffers import require_array,array_span
 from ._integer_ops import Scan64, MergePairs
 from ._device_lifetime import advance
 
+IMAGE_OVERFLOW = 32
+
 
 @wp.func
 def _hash(x: int,y: int,z: int,length: int):
@@ -28,174 +30,9 @@ def _join_status(source: wp.array(dtype=int),status: wp.array(dtype=int)):
 
 
 @lru_cache(None)
-def frame_kernels(precision,dimension,periodic):
-    from warpSPHCore.math.wp_distance import project_mod,_modulo_distance_value
-    api=functions(precision);real,vec=api.real,api.vec
-    tolerance=64*(2**-23 if precision=='float32' else 2**-52)
-    corner_count=1<<dimension
-
-    @wp.func
-    def local(world:vec,center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-              low:wp.array(dtype=real),high:wp.array(dtype=real),flags:wp.array(dtype=bool)):
-        delta=world
-        for j in range(dimension):
-            if wp.static(periodic):
-                if flags[j]:delta[j]=project_mod(delta[j],low[j],high[j])
-                delta[j]=_modulo_distance_value(delta[j],center[j],flags[j],low[j],high[j])
-            else:delta[j]=delta[j]-center[j]
-        result=vec(real(0.0))
-        for j in range(dimension):
-            for k in range(dimension):result[j]=result[j]+rotation[k,j]*delta[k]
-        return result
-
-    @wp.func
-    def image_shift(world:vec,shift:vec,center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-                    low:wp.array(dtype=real),high:wp.array(dtype=real),flags:wp.array(dtype=bool)):
-        # Queries retain their nearest-centre coordinates. Express each existing
-        # element image relative to that same query image, then rotate its offset.
-        # Compact bodies produce zero; spanning tiles retain the necessary shifts.
-        relative=shift
-        for j in range(dimension):
-            if wp.static(periodic):
-                if flags[j]:
-                    x=project_mod(world[j],low[j],high[j]);length=high[j]-low[j]
-                    d=_modulo_distance_value(x,center[j],True,low[j],high[j])
-                    winding=wp.round(((x-center[j])-d)/length)
-                    relative[j]=relative[j]-winding*length
-        result=vec(real(0.0))
-        for j in range(dimension):
-            for k in range(dimension):result[j]=result[j]+rotation[k,j]*relative[k]
-        return result
-
-    @wp.func
-    def source_translation(world:vec,delta:vec,image:vec,center:wp.array(dtype=real),
-                           low:wp.array(dtype=real),high:wp.array(dtype=real),flags:wp.array(dtype=bool)):
-        # delta is the displacement from the closest frame-origin image.
-        # image is the extra translation from that image to the chosen body.
-        translation=vec(real(0.))
-        for axis in range(dimension):
-            if flags[axis]:
-                length=high[axis]-low[axis]
-                winding=wp.round(((world[axis]-center[axis])-delta[axis])/length)
-                translation[axis]=(winding+image[axis]/length)*length
-        return translation
-
-    @wp.func
-    def wrapped_translation(original:vec,snapshot:vec,translation:vec,low:wp.array(dtype=real),
-                            high:wp.array(dtype=real),flags:wp.array(dtype=bool)):
-        image=translation
-        for axis in range(dimension):
-            if flags[axis]:
-                length=high[axis]-low[axis]
-                query_winding=wp.round((original[axis]-snapshot[axis])/length)
-                source_winding=wp.round(translation[axis]/length)
-                image[axis]=(source_winding-query_winding)*length
-        return image
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def guard(center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),status:wp.array(dtype=int)):
-        valid=bool(True)
-        for i in range(dimension):
-            valid=valid and wp.isfinite(center[i])
-            for j in range(dimension):
-                value=real(0.0)
-                for k in range(dimension):value=value+rotation[k,i]*rotation[k,j]
-                target=real(0.0)
-                if i==j:target=real(1.0)
-                valid=valid and wp.isfinite(value) and wp.abs(value-target)<=real(tolerance)
-        a=vec(rotation[0,0],rotation[1,0],real(0.0));b=vec(rotation[0,1],rotation[1,1],real(0.0))
-        determinant=a[0]*b[1]-a[1]*b[0]
-        if wp.static(dimension==3):
-            a[2]=rotation[2,0];b[2]=rotation[2,1]
-            determinant=wp.dot(wp.cross(a,b),vec(rotation[0,2],rotation[1,2],rotation[2,2]))
-        if not valid or determinant<=real(0.0):wp.atomic_max(status,0,4)
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def bounds(lower:wp.array(dtype=vec),upper:wp.array(dtype=vec),center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-               world_lower:wp.array(dtype=vec),world_upper:wp.array(dtype=vec),status:wp.array(dtype=int)):
-        e=wp.tid();lo=vec(real(wp.inf));hi=vec(real(-wp.inf))
-        if status[0]==0:
-            for corner in range(corner_count):
-                p=lower[e];world=vec(real(0.0))
-                for j in range(dimension):
-                    if corner&(1<<j):p[j]=upper[e][j]
-                for j in range(dimension):
-                    world[j]=center[j]
-                    for k in range(dimension):world[j]=world[j]+rotation[j,k]*p[k]
-                    lo[j]=wp.min(lo[j],world[j]);hi[j]=wp.max(hi[j],world[j])
-            valid=bool(True)
-            for j in range(dimension):
-                valid=valid and wp.isfinite(lo[j]) and wp.isfinite(hi[j])
-            if not valid:wp.atomic_max(status,0,4)
-        if wp.static(dimension==2):lo[2]=real(0.0);hi[2]=real(0.0)
-        world_lower[e]=lo;world_upper[e]=hi
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def queries(world:wp.array2d(dtype=real),center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-                low:wp.array(dtype=real),high:wp.array(dtype=real),flags:wp.array(dtype=bool),out:wp.array(dtype=vec),status:wp.array(dtype=int)):
-        i=wp.tid();p=vec(real(0.0));valid=status[0]==0
-        for j in range(dimension):p[j]=world[i,j];valid=valid and wp.isfinite(p[j])
-        value=vec(real(wp.nan))
-        if valid:value=local(p,center,rotation,low,high,flags)
-        for j in range(dimension):valid=valid and wp.isfinite(value[j])
-        if not valid:wp.atomic_max(status,0,4)
-        out[i]=value
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def gate_queries(out:wp.array(dtype=vec),status:wp.array(dtype=int)):
-        if status[0]!=0:out[wp.tid()]=vec(real(wp.nan))
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def vectors(source:wp.array2d(dtype=real),rotation:wp.array2d(dtype=real),inverse:bool,out:wp.array2d(dtype=real),status:wp.array(dtype=int)):
-        i=wp.tid();valid=status[0]==0;value=vec(real(0.0))
-        for j in range(dimension):
-            for k in range(dimension):
-                factor=rotation[j,k]
-                if inverse:factor=rotation[k,j]
-                value[j]=value[j]+factor*source[i,k]
-            valid=valid and wp.isfinite(value[j])
-        if not valid:wp.atomic_max(status,0,4)
-        for j in range(dimension):out[i,j]=value[j]
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def gate_vectors(out:wp.array2d(dtype=real),status:wp.array(dtype=int)):
-        if status[0]!=0:
-            i,j=wp.tid();out[i,j]=real(wp.nan)
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def tensors(source:wp.array3d(dtype=real),rotation:wp.array2d(dtype=real),inverse:bool,out:wp.array3d(dtype=real),status:wp.array(dtype=int)):
-        i=wp.tid();valid=status[0]==0
-        # Finite Cartesian contraction, with one row held locally. No N-tensor
-        # temporary or retained transformed material field is manufactured.
-        for j in range(dimension):
-            row=vec(real(0.0))
-            for b in range(dimension):
-                for a in range(dimension):
-                    left=rotation[j,a]
-                    if inverse:left=rotation[a,j]
-                    row[b]=row[b]+left*source[i,a,b]
-            for k in range(dimension):
-                value=real(0.0)
-                for b in range(dimension):
-                    right=rotation[k,b]
-                    if inverse:right=rotation[b,k]
-                    value=value+row[b]*right
-                out[i,j,k]=value;valid=valid and wp.isfinite(value)
-        if not valid:wp.atomic_max(status,0,4)
-
-    @wp.kernel(module='unique',enable_backward=False)
-    def gate_tensors(out:wp.array3d(dtype=real),status:wp.array(dtype=int)):
-        if status[0]!=0:
-            i,j,k=wp.tid();out[i,j,k]=real(wp.nan)
-
-    return SimpleNamespace(**locals())
-
-
-@lru_cache(None)
-def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=False):
+def kernels(precision,index_type,dimension=2,images=False,discs=False):
     from warpSPHCore.math.wp_distance import project_mod
     api=functions(precision);real,vec,power=api.real,api.vec,api.power
-    frame=frame_kernels(precision,dimension,images)
     margin=64*(2**-23 if precision=='float32' else 2**-52)
     tiny=1e-2 if precision=='float32' else 1e-4
     max_cells=2**24 if precision=='float32' else 2**31-1
@@ -256,11 +93,11 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                 valid=wp.isfinite(a) and wp.isfinite(b) and wp.abs(a)<=real(max_cells) and wp.abs(b)<=real(max_cells)
                 if valid:
                     extent=wp.max(wp.int64(0),wp.int64(int(b))-wp.int64(int(a))+wp.int64(1))
-                    if extent>capacity:wp.atomic_max(status,0,8);valid=False
+                    if extent>capacity:wp.atomic_max(status,0,IMAGE_OVERFLOW);valid=False
                     else:first[j]=int(a);size[j]=int(extent)
             if valid:
                 if wp.int64(size[j])>capacity or (size[j]>0 and count>capacity//wp.int64(size[j])):
-                    wp.atomic_max(status,0,8);valid=False
+                    wp.atomic_max(status,0,IMAGE_OVERFLOW);valid=False
                 else:count=count*wp.int64(size[j])
         counts[e]=wp.int64(0);starts[e]=first;sizes[e]=size
         if valid:counts[e]=count
@@ -284,17 +121,31 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
             owners[row]=lo;shifts[row]=shift
 
     @wp.kernel(module='unique',enable_backward=False)
-    def compact_disc_guard(centers:wp.array(dtype=vec),radii:wp.array(dtype=real),rotation:wp.array2d(dtype=real),
-                           low:wp.array(dtype=real),high:wp.array(dtype=real),periodic:wp.array(dtype=bool),
-                           status:wp.array(dtype=int)):
-        e=wp.tid()
-        for axis in range(dimension):
-            if periodic[axis]:
-                center=real(0.)
-                for j in range(dimension):
-                    center+=rotation[axis,j]*centers[e][j]
-                if wp.abs(center)+radii[e]>=(high[axis]-low[axis])*real(.5):
-                    wp.atomic_max(status,0,9)
+    def periods(qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),out: wp.array(dtype=vec)):
+        value=vec(real(0.0))
+        for j in range(dimension):
+            if periodic[j]:value[j]=qmax[j]-qmin[j]
+        box = wp.tid()
+        if box == 0:
+            out[0]=value
+        out[1+2*box]=vec(real(wp.inf))
+        out[2+2*box]=vec(real(-wp.inf))
+
+    @wp.kernel(module='unique', enable_backward=False)
+    def image_bounds(lower: wp.array(dtype=vec), upper: wp.array(dtype=vec), owners: wp.array(dtype=int),
+                     members: wp.array(dtype=int), out: wp.array(dtype=vec)):
+        e = wp.tid()
+        box = int(0)
+        if out.shape[0] > 3:
+            end = members.shape[0]
+            while box < end:
+                mid = box+(end-box)//2
+                if members[mid] < owners[e]:
+                    box = mid+1
+                else:
+                    end = mid
+        wp.atomic_min(out, 1+2*box, lower[e])
+        wp.atomic_max(out, 2+2*box, upper[e])
 
     @wp.kernel(module='unique',enable_backward=False)
     def domain_guard(qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),bound: wp.array(dtype=real),
@@ -393,7 +244,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
             for k in range(scales.shape[0]):
                 f=power(r,scales[k]);g=power(r,wp.abs(scales[k]))
                 valid=valid and wp.isfinite(f) and f>real(0.0) and wp.isfinite(g) and g>real(0.0)
-        if wp.static(images and not framed):
+        if wp.static(images):
             for j in range(dimension):
                 if periodic[j]:
                     length=qmax[j]-qmin[j];ratio=(x[j]-qmin[j])/length
@@ -407,7 +258,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                q: wp.array(dtype=vec),h: wp.array(dtype=real),bound: wp.array(dtype=real),seen: wp.array(dtype=int),status: wp.array(dtype=int),
                qmin: wp.array(dtype=real),cells: wp.array(dtype=int),width: wp.array(dtype=real),
                hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
-               center:wp.array(dtype=real),rotation:wp.array2d(dtype=real),qmax:wp.array(dtype=real),periodic:wp.array(dtype=bool)):
+               qmax:wp.array(dtype=real),periodic:wp.array(dtype=bool)):
         if status[0]!=0:return
         slot=wp.tid();global_i=wp.int64(order[slot])
         if global_i<wp.int64(0) or global_i>=wp.int64(order.shape[0]):
@@ -419,7 +270,6 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
             wp.atomic_add(seen,int(i),1)
             position=vec(real(0.0))
             for j in range(dimension):position[j]=sorted_q[slot,j]
-            if wp.static(framed):position=frame.local(position,center,rotation,qmin,qmax,periodic)
             for j in range(dimension):valid=valid and position[j]==q[int(i)][j]
             valid=valid and sorted_h[slot]==h[int(i)] and h[int(i)]<=bound[0]
             # Validate cell membership too: copying sorted positions without
@@ -481,7 +331,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
     def count_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec3i),live: wp.array(dtype=wp.int64),
                sorted_positions: wp.array2d(dtype=real),order: wp.array(dtype=index_type),hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
                cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),
-               q: wp.array(dtype=vec),h: wp.array(dtype=real),center: wp.array(dtype=real),rotation: wp.array2d(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
+               q: wp.array(dtype=vec),h: wp.array(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,counts: wp.array(dtype=wp.int64),status: wp.array(dtype=int)):
         task,lane=wp.tid()
         if status[0]==0 and wp.int64(task)<live[0]:
             e=work_elements[task];cell=work_cells[task];shift=vec(real(0.0))
@@ -503,10 +353,6 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                                 if qi<0 or qi>=q.shape[0]:
                                     slot=slot+wp.int64(lanes);continue
                                 local_shift=shift
-                                if wp.static(framed and (not discs or images)):
-                                    world=vec(real(0.0))
-                                    for j in range(dimension):world[j]=sorted_positions[int(slot),j]
-                                    local_shift=frame.image_shift(world,shift,center,rotation,qmin,qmax,periodic)
                                 if candidate(qi,e,lower,upper,spans,q,h,local_shift,status):wp.atomic_add(counts,qi,wp.int64(1))
                                 slot=slot+wp.int64(lanes)
 
@@ -514,7 +360,7 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
     def fill_cells(work_elements: wp.array(dtype=int),work_cells: wp.array(dtype=wp.vec3i),live: wp.array(dtype=wp.int64),
                sorted_positions: wp.array2d(dtype=real),order: wp.array(dtype=index_type),hash_table: wp.array2d(dtype=int),cell_table: wp.array2d(dtype=wp.int64),
                cells: wp.array(dtype=int),lower: wp.array(dtype=vec),upper: wp.array(dtype=vec),spans: wp.array(dtype=real),image_elements: wp.array(dtype=int),image_shifts: wp.array(dtype=vec),
-               q: wp.array(dtype=vec),h: wp.array(dtype=real),center: wp.array(dtype=real),rotation: wp.array2d(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,offsets: wp.array(dtype=int),cursors: wp.array(dtype=int),pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
+               q: wp.array(dtype=vec),h: wp.array(dtype=real),qmin: wp.array(dtype=real),qmax: wp.array(dtype=real),periodic: wp.array(dtype=bool),lanes: int,offsets: wp.array(dtype=int),cursors: wp.array(dtype=int),pq: wp.array(dtype=int),pe: wp.array(dtype=int),shifts: wp.array(dtype=vec),status: wp.array(dtype=int)):
         task,lane=wp.tid()
         if status[0]==0 and wp.int64(task)<live[0]:
             e=work_elements[task];cell=work_cells[task];shift=vec(real(0.0))
@@ -536,10 +382,6 @@ def kernels(precision,index_type,dimension=2,images=False,framed=False,discs=Fal
                                 if qi<0 or qi>=q.shape[0]:
                                     slot=slot+wp.int64(lanes);continue
                                 local_shift=shift
-                                if wp.static(framed and (not discs or images)):
-                                    world=vec(real(0.0))
-                                    for j in range(dimension):world[j]=sorted_positions[int(slot),j]
-                                    local_shift=frame.image_shift(world,shift,center,rotation,qmin,qmax,periodic)
                                 if candidate(qi,e,lower,upper,spans,q,h,local_shift,status):
                                     row=offsets[qi]+wp.atomic_add(cursors,qi,1);pq[row]=qi;pe[row]=e
                                     shifts[row]=local_shift
@@ -559,7 +401,7 @@ def _capacity(offsets: wp.array(dtype=wp.int64),capacity: wp.int64,status: wp.ar
 @wp.kernel(enable_backward=False)
 def _image_capacity(offsets: wp.array(dtype=wp.int64),capacity: wp.int64,status: wp.array(dtype=int),live: wp.array(dtype=wp.int64)):
     total=offsets[offsets.shape[0]-1]
-    if total>capacity:wp.atomic_max(status,0,8)
+    if total>capacity:wp.atomic_max(status,0,IMAGE_OVERFLOW)
     live[0]=total
     if status[0]!=0:live[0]=wp.int64(0)
 
@@ -590,6 +432,30 @@ def _reverse_offsets(keys: wp.array(dtype=wp.int64),status: wp.array(dtype=int),
     out[e]=lo
 
 
+INDEX_LIMIT=2**31-1
+
+
+def capacity_policy(policy):
+    from warpSPHCore._models import CapacityPolicy, DEFAULT_CAPACITY
+    if policy is None:return DEFAULT_CAPACITY
+    if not isinstance(policy,CapacityPolicy):raise ValueError('capacity must be a warpSPHCore CapacityPolicy')
+    return policy
+
+
+def fit_capacity(policy,prefix,prior):
+    """Read a scanned total and size its storage like Core's particle CSR.
+
+    This is the one explicit count readback per rebuild, as in
+    radiusSearchOnCompactHashMap; a rebuild that keeps its capacity keeps
+    its buffers.
+    """
+    total=int(prefix[prefix.shape[0]-1:].numpy()[0])
+    capacity=policy.capacityFor(total,prior or None)
+    if not total<=capacity<=INDEX_LIMIT:
+        raise OverflowError(f'{total} search entries exceed the int32 index range')
+    return capacity
+
+
 def _size(value,name):
     if not isinstance(value,Integral):raise ValueError(f'{name} must be static integer metadata')
     value=operator.index(value)
@@ -609,25 +475,19 @@ def _layout(array):
 
 
 class PreparedSearch:
-    def __init__(self,geometry,*,particle_grid,cell_width,support_bound,cell_capacity,device='cpu',precision=None,periodic=None,domain_max=None,image_capacity=None,frame=None,_shared_tasks=None):
+    def __init__(self,geometry,*,particle_grid,cell_width,support_bound,device='cpu',precision=None,periodic=None,domain_max=None,capacity=None,image_groups=None):
         self.discs = getattr(geometry,'is_discs',False)
         self.disc_exterior = self.discs and geometry.solid == 'outside'
-        if self.discs and not self.disc_exterior and periodic is not None and frame is None:
-            raise NotImplementedError('periodic disc search requires a framed search')
         polygon = getattr(geometry,'boundary_edges',False)
-        spanning = polygon and geometry.periodic_seams is not None
-        if polygon and periodic is not None and frame is None:
-            raise NotImplementedError('periodic polygon images require a framed search')
-        if spanning and periodic is None:
-            raise NotImplementedError('polygon cut sides require a periodic search')
-        self.spanning_polygon = spanning
+        self.spanning_tile = getattr(geometry, 'periodic_seams', None) is not None
+        if self.spanning_tile and periodic is None:
+            raise NotImplementedError('authored cut sides require a periodic search')
+        self.spanning_polygon = polygon and self.spanning_tile
         self.periodic_polygon = polygon and periodic is not None
         self.geometry=geometry;self.revision=geometry.revision;self.device=wp.get_device(device);self.precision=geometry.precision
         if self.device!=geometry.device or precision not in (None,self.precision):raise ValueError('search dtype/device must match geometry')
         if particle_grid.D!=geometry.dimension:raise ValueError('particle-grid dimension must match geometry')
         self.resident=True;self.dimension=geometry.dimension;self.count=geometry.element_count;self.api=functions(self.precision)
-        self.framed=frame is not None
-        if self.framed:center,rotation=self._frame_inputs(frame)
         self.lanes=32 if self.device.is_cuda else 1
         self.particle_grid=particle_grid
         self.producer_status=getattr(particle_grid,'status',None)
@@ -667,15 +527,16 @@ class PreparedSearch:
         self.source_max=_view(domain_max) if domain_max is not None else getattr(particle_grid,'qMax',None)
         if self.periodic_images and self.source_max is None:raise ValueError('periodic search requires typed domain_max')
         if self.source_max is not None:require_array(self.source_max,(self.dimension,),self.api.real,self.device,'domain_max')
-        self.image_capacity=_size(self.count if image_capacity is None else image_capacity,'image_capacity') if self.periodic_images else 0
-        self.cell_capacity=_size(cell_capacity,'cell_capacity')
-        if self.cell_capacity*16+(self.count+1)*64+self.image_capacity*128>2**30:raise ValueError('cell/image task storage exceeds 1 GiB budget')
-        self.kernels=kernels(self.precision,self.sort_index.dtype,self.dimension,self.periodic_images,self.framed,self.discs);kw=dict(device=self.device)
-        self.frame_api=frame_kernels(self.precision,self.dimension,self.periodic_images) if self.framed else None
-        self.frame_center=wp.clone(center,requires_grad=False) if self.framed else wp.empty(0,dtype=self.api.real,**kw)
-        self.frame_rotation=wp.clone(rotation,requires_grad=False) if self.framed else wp.empty((0,0),dtype=self.api.real,**kw)
-        self.world_lower=wp.empty_like(geometry.lower) if self.framed else geometry.lower
-        self.world_upper=wp.empty_like(geometry.upper) if self.framed else geometry.upper
+        # Images, element-cell tasks and pairs are counted, scanned and sized
+        # like Core's particle CSR (radiusSearchOnCompactHashMap).
+        self.capacity_policy=capacity_policy(capacity)
+        self.image_capacity=0;self.cell_capacity=0
+        self.kernels=kernels(self.precision,self.sort_index.dtype,self.dimension,self.periodic_images,self.discs);kw=dict(device=self.device)
+        # World geometry: queries are wrapped into the domain and elements imaged
+        # by whole periods. The identity chart orients authored spanning cuts.
+        from ._static_array import static_array
+        self.chart_rotation=static_array([[1. if i==j else 0. for j in range(self.dimension)] for i in range(self.dimension)],
+                                         dtype=self.api.real,device=self.device)
         self.qmin=wp.clone(self.source_min,requires_grad=False);self.cells=wp.clone(self.source_cells,requires_grad=False)
         self.width=wp.clone(self.source_width,requires_grad=False);self.support_bound=wp.clone(self.source_bound,requires_grad=False)
         self.periodic=wp.zeros(self.dimension,dtype=bool,**kw) if self.source_periodic is None else wp.clone(self.source_periodic,requires_grad=False)
@@ -683,114 +544,44 @@ class PreparedSearch:
         for name in ('qMax','periodicT'):
             if getattr(particle_grid,name,None) is not None:self._bindings[name]=_layout(_view(getattr(particle_grid,name)))
         self.status=wp.clone(geometry.status,requires_grad=False)
-        self.range_count=self.image_capacity if self.periodic_images else self.count
+        self.image_owners, self.image_members = (None, None) if image_groups is None else image_groups
+        boxes = 1 if self.image_members is None else self.image_members.size
+        self.periods=wp.zeros(1+2*boxes if self.periodic_images else 0,dtype=self.api.vec,**kw)
         wp.launch(self.kernels.parameters,1,inputs=[self.qmin,self.cells,self.width,self.support_bound,self.status],**kw)
-        self.range_starts=wp.empty(self.range_count,dtype=wp.vec3i,**kw);self.range_sizes=wp.empty_like(self.range_starts)
-        starts=self.range_starts;sizes=self.range_sizes
-        self.range_counts=wp.zeros(self.range_count+1,dtype=wp.int64,**kw);self.range_scan=Scan64(self.range_count+1,self.device)
-        counts=self.range_counts;scan=self.range_scan
-        self.image_elements=wp.empty(self.image_capacity,dtype=int,**kw);self.image_shifts=wp.empty(self.image_capacity,dtype=self.api.vec,**kw)
+        self._range_arrays(0 if self.periodic_images else self.count)
+        self.image_elements=wp.empty(0,dtype=int,**kw);self.image_shifts=wp.empty(0,dtype=self.api.vec,**kw)
         self.image_live=wp.zeros(1,dtype=wp.int64,**kw)
         self.geometry_generation=wp.clone(geometry.generation,requires_grad=False)
         self.generation=wp.zeros(1,dtype=wp.int64,**kw)
         self.cell_live=wp.zeros(1,dtype=wp.int64,**kw)
-        if _shared_tasks is None:
-            self.work_elements=wp.empty(self.cell_capacity,dtype=int,**kw)
-            self.work_cells=wp.empty(self.cell_capacity,dtype=wp.vec3i,**kw)
-        else:
-            self.work_elements, self.work_cells = _shared_tasks
-            require_array(self.work_elements,(self.cell_capacity,),wp.int32,self.device,'shared task elements')
-            require_array(self.work_cells,(self.cell_capacity,),wp.vec3i,self.device,'shared task cells')
+        self.work_elements=wp.empty(0,dtype=int,**kw)
+        self.work_cells=wp.empty(0,dtype=wp.vec3i,**kw)
         if self.periodic_images:
             self.image_starts=wp.empty(self.count,dtype=wp.vec3i,**kw);self.image_sizes=wp.empty_like(self.image_starts)
             self.image_counts=wp.zeros(self.count+1,dtype=wp.int64,**kw);self.image_scan=Scan64(self.count+1,self.device)
         self.rebuild_device()
-        self.cell_offsets=scan.output
-        self.array_bytes=sum(a.capacity for a in (self.qmin,self.cells,self.width,self.support_bound,self.status,self.cell_live,self.work_elements,self.work_cells,self.cell_offsets))
-        self.build_scratch_bytes=starts.capacity+sizes.capacity+counts.capacity+scan.array_bytes-scan.output.capacity
-        self.array_bytes+=self.build_scratch_bytes+self.geometry_generation.capacity+self.generation.capacity+self.image_live.capacity+self.periodic.capacity+self.qmax.capacity+self.image_elements.capacity+self.image_shifts.capacity
-        if self.periodic_images:self.array_bytes+=self.image_starts.capacity+self.image_sizes.capacity+self.image_counts.capacity+self.image_scan.array_bytes
-        if self.framed:
-            self.array_bytes+=self.frame_center.capacity+self.frame_rotation.capacity+self.world_lower.capacity+self.world_upper.capacity
-            retained=[a for owner in (self,geometry) for a in vars(owner).values() if isinstance(a,wp.array)]
-            for scan in (self.range_scan,self.image_scan) if self.periodic_images else (self.range_scan,):
-                retained.extend(a for level in scan.levels for a in level)
-            self._frame_retained_spans=tuple(array_span(a) for a in retained)
 
-    def _frame_inputs(self,frame):
-        if not isinstance(frame,(tuple,list)) or len(frame)!=2:raise ValueError('frame requires (centre,rotation) device arrays')
-        center,rotation=frame;d=self.dimension
-        require_array(center,(d,),self.api.real,self.device,'frame centre')
-        require_array(rotation,(d,d),self.api.real,self.device,'frame rotation')
-        return center,rotation
+    def _range_arrays(self,count):
+        kw=dict(device=self.device)
+        self.range_count=count
+        self.range_starts=wp.empty(count,dtype=wp.vec3i,**kw);self.range_sizes=wp.empty_like(self.range_starts)
+        self.range_counts=wp.zeros(count+1,dtype=wp.int64,**kw);self.range_scan=Scan64(count+1,self.device)
 
-    def update_frame_device(self,center,rotation):
-        """Snapshot one body's frame and rebuild its world search bounds/tasks.
+    @property
+    def cell_offsets(self):
+        return self.range_scan.output
 
-        Local facets, conditioning data, origins and field bases are unchanged.
-        The caller supplies body-local queries, using local_queries_device.
-        """
-        if not self.framed:raise ValueError('construct search with frame=(centre,rotation) before frame updates')
-        center,rotation=self._frame_inputs((center,rotation))
-        wp.copy(self.frame_center,center);wp.copy(self.frame_rotation,rotation)
-        return self.rebuild_device()
+    @property
+    def build_scratch_bytes(self):
+        scan=self.range_scan
+        return self.range_starts.capacity+self.range_sizes.capacity+self.range_counts.capacity+scan.array_bytes-scan.output.capacity
 
-    def _frame_output(self,source,out,status,queries,tensors=False):
-        if not self.framed:raise ValueError('frame transforms require a framed search')
-        rank=3 if tensors else 2
-        if not isinstance(source,wp.array) or source.ndim!=rank:raise ValueError('frame source requires an (N,D) vector or (N,D,D) tensor Warp array')
-        n=source.shape[0];shape=(n,self.dimension,self.dimension) if tensors else (n,self.dimension)
-        require_array(source,shape,self.api.real,self.device,'frame source',contiguous=False)
-        if queries and n!=self.particle_count:raise ValueError('query count must match the particle producer')
-        require_array(out,(n,) if queries else shape,self.api.vec if queries else self.api.real,self.device,'frame output')
-        require_array(status,(1,),wp.int32,self.device,'frame action status')
-        spans=[array_span(a) for a in (source,out,status)]+list(self._frame_retained_spans)
-        def overlap(a,b):return a[0]<b[1] and b[0]<a[1]
-        if any(overlap(spans[i],spans[j]) for i in (1,2) for j in range(len(spans)) if j!=i):
-            raise ValueError('frame outputs/status must not overlap inputs or retained state')
-        return n
-
-    def local_queries_device(self,world_positions,*,out,status):
-        """Transform world producer positions into caller-owned geometry-frame queries."""
-        n=self._frame_output(world_positions,out,status,True);kw=dict(device=self.device)
-        wp.copy(status,self.status)
-        from ._device_lifetime import validate
-        wp.launch(validate,1,inputs=[self.geometry.generation,self.geometry_generation,self.geometry.status,status],**kw)
-        if self.producer_status is not None:wp.launch(_join_status,1,inputs=[self.producer_status,status],**kw)
-        if n:
-            wp.launch(self.frame_api.queries,n,inputs=[world_positions,self.frame_center,self.frame_rotation,self.qmin,self.qmax,self.periodic,out,status],**kw)
-            wp.launch(self.frame_api.gate_queries,n,inputs=[out,status],**kw)
-        return out
-
-    def vectors_to_world_device(self,values,*,out,status):
-        return self._vectors_device(values,out,status,False)
-
-    def vectors_to_local_device(self,values,*,out,status):
-        return self._vectors_device(values,out,status,True)
-
-    def _vectors_device(self,values,out,status,inverse):
-        n=self._frame_output(values,out,status,False);kw=dict(device=self.device)
-        wp.copy(status,self.status)
-        if n:
-            wp.launch(self.frame_api.vectors,n,inputs=[values,self.frame_rotation,inverse,out,status],**kw)
-            wp.launch(self.frame_api.gate_vectors,out.shape,inputs=[out,status],**kw)
-        return out
-
-    def tensors_to_world_device(self,values,*,out,status):
-        """Rotate Cartesian matrices: out = R values R^T, without allocation."""
-        return self._tensors_device(values,out,status,False)
-
-    def tensors_to_local_device(self,values,*,out,status):
-        """Rotate Cartesian matrices: out = R^T values R, without allocation."""
-        return self._tensors_device(values,out,status,True)
-
-    def _tensors_device(self,values,out,status,inverse):
-        n=self._frame_output(values,out,status,False,tensors=True);kw=dict(device=self.device)
-        wp.copy(status,self.status)
-        if n:
-            wp.launch(self.frame_api.tensors,n,inputs=[values,self.frame_rotation,inverse,out,status],**kw)
-            wp.launch(self.frame_api.gate_tensors,out.shape,inputs=[out,status],**kw)
-        return out
+    @property
+    def array_bytes(self):
+        total=sum(a.capacity for a in (self.qmin,self.cells,self.width,self.support_bound,self.status,self.cell_live,self.work_elements,self.work_cells,self.cell_offsets))
+        total+=self.build_scratch_bytes+self.geometry_generation.capacity+self.generation.capacity+self.image_live.capacity+self.periodic.capacity+self.qmax.capacity+self.image_elements.capacity+self.image_shifts.capacity
+        if self.periodic_images:total+=self.image_starts.capacity+self.image_sizes.capacity+self.image_counts.capacity+self.image_scan.array_bytes
+        return total
 
     def rebuild_device(self):
         """Rebuild tasks after geometry/domain changes, retaining every buffer."""
@@ -807,31 +598,36 @@ class PreparedSearch:
             wp.launch(self.kernels.domain_guard,1,inputs=[self.qmin,self.qmax,self._exterior_grid_periodic,
                       self.support_bound,True,self.status],**kw)
         wp.launch(self.kernels.parameters,1,inputs=[self.qmin,self.cells,self.width,self.support_bound,self.status],**kw)
-        if self.framed:
-            wp.launch(self.frame_api.guard,1,inputs=[self.frame_center,self.frame_rotation,self.status],**kw)
-            if self.count:wp.launch(self.frame_api.bounds,self.count,inputs=[g.lower,g.upper,self.frame_center,self.frame_rotation,self.world_lower,self.world_upper,self.status],**kw)
+        if self.periodic_images:
+            wp.launch(self.kernels.periods,self.periods.size//2,inputs=[self.qmin,self.qmax,self.periodic,self.periods],**kw)
+            if self.count:
+                wp.launch(self.kernels.image_bounds,self.count,[g.lower,g.upper,self.image_owners,self.image_members,self.periods],**kw)
         if self.periodic_images:
             self.image_counts.zero_()
             skip = None
-            if self.discs and self.count:
-                wp.launch(self.kernels.compact_disc_guard,self.count,inputs=[
-                    g.centers,g.radii,self.frame_rotation,self.qmin,self.qmax,self.periodic,self.status],**kw)
-            if self.periodic_polygon:
+            if self.spanning_tile:
                 from ._device_periodic_contact import kernels
                 chart = kernels(self.precision, False)
-                args = [self.frame_rotation,self.periodic,self.qmin,self.qmax,self.status]
+                args = [self.chart_rotation,self.periodic,self.qmin,self.qmax,self.status]
+                wp.launch(chart.guard_chart,1,inputs=[g.cut_chart,*args],**kw)
                 if self.spanning_polygon:
-                    wp.launch(chart.guard_chart,1,inputs=[g.cut_chart,*args],**kw)
                     skip = g.seam_marks
-                elif self.count:
-                    wp.launch(chart.guard_compact,self.count,inputs=[g.elements,*args],**kw)
-            if self.count:wp.launch(self.kernels.image_ranges,self.count,inputs=[self.world_lower,self.world_upper,self.qmin,self.qmax,self.periodic,self.support_bound,wp.int64(self.image_capacity),self.image_starts,self.image_sizes,self.image_counts,skip,self.status],**kw)
+            if self.count:wp.launch(self.kernels.image_ranges,self.count,inputs=[g.lower,g.upper,self.qmin,self.qmax,self.periodic,self.support_bound,wp.int64(INDEX_LIMIT),self.image_starts,self.image_sizes,self.image_counts,skip,self.status],**kw)
             self.image_scan.run(self.image_counts)
+            capacity=fit_capacity(self.capacity_policy,self.image_scan.output,self.image_capacity)
+            if capacity!=self.image_capacity:
+                self.image_capacity=capacity
+                self.image_elements=wp.empty(capacity,dtype=int,**kw);self.image_shifts=wp.empty(capacity,dtype=self.api.vec,**kw)
+                self._range_arrays(capacity)
             wp.launch(_image_capacity,1,inputs=[self.image_scan.output,wp.int64(self.image_capacity),self.status,self.image_live],**kw)
             if self.image_capacity:wp.launch(self.kernels.image_fill,self.image_capacity,inputs=[self.image_starts,self.image_sizes,self.image_scan.output,self.image_live,self.qmin,self.qmax,self.image_elements,self.image_shifts,self.status],**kw)
         self.range_counts.zero_()
-        if self.range_count:wp.launch(self.kernels.ranges,self.range_count,inputs=[self.world_lower,self.world_upper,self.qmin,self.cells,self.width,self.support_bound,wp.int64(self.cell_capacity),self.image_elements,self.image_shifts,self.image_live,self.range_starts,self.range_sizes,self.range_counts,self.status],**kw)
+        if self.range_count:wp.launch(self.kernels.ranges,self.range_count,inputs=[g.lower,g.upper,self.qmin,self.cells,self.width,self.support_bound,wp.int64(INDEX_LIMIT),self.image_elements,self.image_shifts,self.image_live,self.range_starts,self.range_sizes,self.range_counts,self.status],**kw)
         self.range_scan.run(self.range_counts)
+        capacity=fit_capacity(self.capacity_policy,self.range_scan.output,self.cell_capacity)
+        if capacity!=self.cell_capacity:
+            self.cell_capacity=capacity
+            self.work_elements=wp.empty(capacity,dtype=int,**kw);self.work_cells=wp.empty(capacity,dtype=wp.vec3i,**kw)
         wp.launch(_capacity,1,inputs=[self.range_scan.output,wp.int64(self.cell_capacity),self.status,self.cell_live],**kw)
         if self.cell_capacity:wp.launch(self.kernels.tasks,self.cell_capacity,inputs=[self.range_starts,self.range_sizes,self.range_scan.output,self.cell_live,self.status,self.work_elements,self.work_cells],**kw)
         return self
@@ -852,15 +648,14 @@ class PreparedSearch:
         from ._device_lifetime import validate
         wp.launch(validate,1,inputs=[self.geometry.generation,self.geometry_generation,self.geometry.status,self.status],device=self.device)
         code=int(self.status.numpy()[0])
-        if code==3:raise OverflowError('element-cell task capacity exceeded; recreate search with a larger cell_capacity')
-        if code==8:raise OverflowError('periodic image capacity exceeded; recreate search with a larger image_capacity')
-        if code==9:raise ValueError('periodic discs must lie strictly within a half-period of the frame origin')
+        if code==3:raise OverflowError('element-cell task count exceeds the int32 index range')
+        if code==IMAGE_OVERFLOW:raise OverflowError('periodic image count exceeds the int32 index range')
         if code==10:raise NotImplementedError('circular exterior geometry requires a nonperiodic domain')
         if code==7:raise ValueError('geometry changed: call search.rebuild_device before updating adjacency')
         if code:raise ValueError('invalid device geometry or particle-grid parameters')
         return int(self.cell_live.numpy()[0])
 
-    def workspace(self,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
+    def workspace(self,query_count,pair_capacity=None,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
         self.validate_bindings()
         query_count=_size(query_count,'query_count')
         if query_count!=self.particle_count:raise ValueError('query count must match the borrowed particle grid')
@@ -869,11 +664,15 @@ class PreparedSearch:
 
 
 class ResidentAdjacency:
-    def __init__(self,search,query_count,pair_capacity,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
+    def __init__(self,search,query_count,pair_capacity=None,*,periods=None,precision=None,scales=None,status_source=None,build_reverse=True):
         if periods is not None:raise NotImplementedError('periodic arguments are unsupported; omit periods for fixed nonperiodic device search')
         if precision not in (None,search.precision):raise ValueError('adjacency precision must match device geometry')
         self.search=search;self.device=search.device;self.precision=search.precision;self.resident=True
-        self.query_count=_size(query_count,'query_count');self.pair_capacity=_size(pair_capacity,'pair_capacity')
+        # pair_capacity=None sizes pairs from the live count like Core's CSR.
+        # A fixed capacity remains only for the deprecated field/material chain.
+        self.query_count=_size(query_count,'query_count')
+        self.fixed_capacity=pair_capacity is not None
+        self.pair_capacity=_size(pair_capacity,'pair_capacity') if self.fixed_capacity else 0
         if self.query_count!=search.particle_count:raise ValueError('query count must match the borrowed particle grid')
         self.api=search.api;n=self.query_count;k=self.pair_capacity;kw=dict(device=self.device)
         if scales is not None:
@@ -881,18 +680,12 @@ class ResidentAdjacency:
             require_array(scales,scales.shape,wp.int32,self.device,'scales')
         if status_source is not None:require_array(status_source,(1,),wp.int32,self.device,'status source')
         if type(build_reverse) is not bool:raise ValueError('build_reverse must be boolean metadata')
-        scalar_bytes=4 if self.precision=='float32' else 8
-        if n*(4*scalar_bytes+64)+k*(3*scalar_bytes+32)+(search.count+1)*4>2**30:
-            raise ValueError('resident adjacency/scan/sort storage exceeds 1 GiB budget')
         self.positions=wp.empty(n,dtype=self.api.vec,**kw);self.supports=wp.empty(n,dtype=self.api.real,**kw)
-        self.query=wp.empty(k,dtype=int,**kw);self.element=wp.empty_like(self.query)
-        self.shift=wp.zeros(k,dtype=self.api.vec,**kw)
         self.counts=wp.zeros(n+1,dtype=wp.int64,**kw);self.scan=Scan64(n+1,self.device)
         self.offsets=wp.empty(n+1,dtype=int,**kw);self.live_count=wp.zeros(1,dtype=wp.int64,**kw)
         self.status=wp.empty(1,dtype=int,**kw)
         self.build_reverse=bool(build_reverse)
-        self.sort=MergePairs(k,self.device) if self.build_reverse else None
-        self.reverse=self.sort.sorted_values if self.build_reverse else wp.empty(0,dtype=int,**kw)
+        self._pair_arrays(k)
         self.reverse_offsets=wp.empty(search.count+1 if self.build_reverse else 0,dtype=int,**kw)
         self.scales=wp.empty(0,dtype=int,**kw) if scales is None else scales
         self.status_source=search.geometry.status if status_source is None else status_source
@@ -901,7 +694,18 @@ class ResidentAdjacency:
         self.cursors=wp.empty(n,dtype=int,**kw);self.seen=wp.empty(n,dtype=int,**kw)
         self._built=False
         self.generation=wp.zeros(1,dtype=wp.int64,**kw)
-        self.array_bytes=sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen','generation','search_generation','geometry_generation'))+self.scan.array_bytes+(self.sort.array_bytes if self.build_reverse else 0)
+
+    def _pair_arrays(self,k):
+        kw=dict(device=self.device)
+        self.pair_capacity=k
+        self.query=wp.empty(k,dtype=int,**kw);self.element=wp.empty_like(self.query)
+        self.shift=wp.zeros(k,dtype=self.api.vec,**kw)
+        self.sort=MergePairs(k,self.device) if self.build_reverse else None
+        self.reverse=self.sort.sorted_values if self.build_reverse else wp.empty(0,dtype=int,**kw)
+
+    @property
+    def array_bytes(self):
+        return sum(getattr(self,name).capacity for name in ('positions','supports','query','element','shift','counts','offsets','live_count','status','reverse_offsets','cursors','seen','generation','search_generation','geometry_generation'))+self.scan.array_bytes+(self.sort.array_bytes if self.build_reverse else 0)
 
     def update(self,positions,supports):
         s=self.search;n=self.query_count;kw=dict(device=self.device)
@@ -924,7 +728,7 @@ class ResidentAdjacency:
         if n:
             wp.launch(s.kernels.snapshot,n,inputs=[positions,supports,self.scales,self.positions,self.supports,s.qmin,s.qmax,s.periodic,self.status],**kw)
             wp.launch(s.kernels.verify,s.particle_count,inputs=[s.sorted_positions,s.sorted_supports,s.sort_index,self.positions,self.supports,
-                      s.support_bound,self.seen,self.status,s.qmin,s.cells,s.width,s.hash_table,s.cell_table,s.frame_center,s.frame_rotation,s.qmax,s.periodic],**kw)
+                      s.support_bound,self.seen,self.status,s.qmin,s.cells,s.width,s.hash_table,s.cell_table,s.qmax,s.periodic],**kw)
             wp.launch(s.kernels.verify_seen,n,inputs=[self.seen,self.status],**kw)
         wp.launch(s.kernels.verify_parameters,1,inputs=[s.source_min,s.source_cells,s.source_width,s.source_bound,
                   s.qmax if s.source_max is None else s.source_max,s.periodic if s.source_periodic is None else s.source_periodic,
@@ -933,6 +737,9 @@ class ResidentAdjacency:
         if s.cell_capacity:
             wp.launch(s.kernels.count_cells,(s.cell_capacity,s.lanes),inputs=self._common()+[self.counts,self.status],**kw)
         self.scan.run(self.counts)
+        if not self.fixed_capacity:
+            capacity=fit_capacity(s.capacity_policy,self.scan.output,self.pair_capacity)
+            if capacity!=self.pair_capacity:self._pair_arrays(capacity)
         wp.launch(_capacity,1,inputs=[self.scan.output,wp.int64(self.pair_capacity),self.status,self.live_count],**kw)
         wp.launch(_offsets,n+1,inputs=[self.scan.output,self.status,self.offsets],**kw)
         if s.cell_capacity:
@@ -951,7 +758,7 @@ class ResidentAdjacency:
         first=g.centers if s.discs else g.lower
         extent=g.radii if s.discs else g.spans
         return [s.work_elements,s.work_cells,s.cell_live,s.sorted_positions,s.sort_index,s.hash_table,s.cell_table,
-                s.cells,first,g.upper,extent,s.image_elements,s.image_shifts,self.positions,self.supports,s.frame_center,s.frame_rotation,s.qmin,s.qmax,s.periodic,s.lanes]
+                s.cells,first,g.upper,extent,s.image_elements,s.image_shifts,self.positions,self.supports,s.qmin,s.qmax,s.periodic,s.lanes]
 
     def check(self):
         if not self._built:raise RuntimeError('adjacency has not been updated')
@@ -962,7 +769,7 @@ class ResidentAdjacency:
         if code==3:
             required=int(self.scan.output.numpy()[-1])
             raise OverflowError(f'adjacency needs {required} pairs; capacity is {self.pair_capacity}')
-        if code==7:raise ValueError('search changed: update adjacency with current geometry-frame queries')
+        if code==7:raise ValueError('search changed: update adjacency with current queries')
         if code==10:raise NotImplementedError('circular exterior geometry requires a nonperiodic domain')
         if code:raise ValueError('stale/invalid particle grid' if code==5 else 'invalid device geometry/query/support or conditioning/scaling domain')
         return int(self.live_count.numpy()[0])

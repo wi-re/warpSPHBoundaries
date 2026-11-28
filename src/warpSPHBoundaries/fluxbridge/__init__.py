@@ -1,7 +1,9 @@
-"""Canonical SPH geometry, field and material frontend.
+"""Geometry, requests and the deprecated field/material chain.
 
-Warp analytic evaluation in ordinary FP32/FP64. Unsupported geometry/consumer
-combinations are rejected. See PLAN.md and docs/fluxbridge-frontend.md.
+Wall terms are evaluated through ``warpSPHBoundaries.BodySet`` and
+``warpSPHBoundaries.Evaluator``; the per-geometry evaluator and search are
+internal. Warp analytic evaluation in ordinary FP32/FP64. See PLAN.md and
+docs/fluxbridge-frontend.md.
 """
 from importlib import import_module
 
@@ -12,13 +14,11 @@ _EXPORTS = {
     "Geometry": ("geometry", "Geometry"),
     "PolynomialField": ("field_plan", "PolynomialField"),
     "pullback_gradient": ("material_plan", "pullback_gradient"),
-    "Evaluator": ("evaluate", "Evaluator"), "FieldEvaluator": ("fields", "FieldEvaluator"),
+    "FieldEvaluator": ("fields", "FieldEvaluator"),
     "differential": ("fields", "differential"),
     "ResistanceMaterial": ("material", "ResistanceMaterial"),
     "AffineResistanceMaterial": ("affine", "AffineResistanceMaterial"),
     "local_response": ("material", "local_response"),
-    "DeviceSearch": ("device_search", "DeviceSearch"),
-    "DeviceAdjacency": ("device_adjacency", "DeviceAdjacency"),
 }
 __all__ = list(_EXPORTS)
 

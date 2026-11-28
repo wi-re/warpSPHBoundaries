@@ -46,10 +46,8 @@ caller passes geometry, the shifted query and the support only:
   for element and body loads. Groups of 4, 8 or 32 lanes reduce across a CUDA
   warp and require a CUDA device; CPU launches use one lane.
 
-For compact moving bodies, `Evaluator.prepare_framed_bodies_device` binds
-mixed triangle, polygon and disc frames to one particle producer and exposes
-the shared contact, integration and physical projection actions. See the
-[framed group contract](fluxbridge-frames.md#compact-framed-body-groups).
+Moving and fixed bodies enter through `BodySet`; see the
+[entry point](#entry-point-body-sets-and-named-terms).
 
 `Geometry.discs(centres, radii, solid='outside')` represents the occupied
 exterior of one circular cavity. Use the same `DeviceSearch` and evaluator,
@@ -339,14 +337,12 @@ integration path. All six target families are not complete. In particular:
   the same radius/support domains as the corresponding ordinary moments.
   `contact_device` returns signed distance, outward normal and the selected
   disc row independently of integral adjacency on nonperiodic search.
-  `rigid_contact_device` takes a framed search and also returns the physical
-  hit point and wall velocity at the hit. On periodic search it takes the
-  original typed world positions and returns hits in each particle's
-  original image. Signed distance and support overlap refer to the selected
+  Body-set contact also returns the body, the wall velocity at the hit and
+  the selected whole-period image. Signed distance and support overlap refer to the selected
   circle, including in intersecting geometry. The batch check retains the
   latest integral, local contact and sector diagnostics on the current
-  adjacency. Rigid contact reports through its caller-owned status.
-  [Rigid contact and feature ownership](fluxbridge-frames.md#rigid-contact-in-world-coordinates)
+  adjacency.
+  [Rigid contact and feature ownership](#entry-point-body-sets-and-named-terms)
   · [Compact periodic disc checks](../../warpSPHDevelopment/curvatureBoundaries/results/disc-periodic-compact-parity-20261125/README.md)
   · [Periodic point material checks and scaling](../../warpSPHDevelopment/curvatureBoundaries/results/disc-periodic-constant-material-parity-20261126/README.md)
   [Disc mass, derivatives, sector area and measured costs](derivations/fluxbridge-disc-scalar.md)
@@ -354,6 +350,92 @@ integration path. All six target families are not complete. In particular:
   parity for downstream solvers still needs the shared consumer matrix.
 - Previously qualified native compact polygon work is retained implementation
   evidence for a later port. It is not a canonical backend or an alternate route.
+
+## Entry point: body sets and named terms
+
+`warpSPHBoundaries.BodySet` and `warpSPHBoundaries.Evaluator` are the only
+entry point for wall terms. The per-geometry `fluxbridge.evaluate.Evaluator`
+and `fluxbridge.device_search.DeviceSearch` below are internal; the deprecated
+field/material chain still uses them.
+
+**Bodies.** `Body(geometry, centre=(x, y), orientation=theta, moving=False)`
+keeps its reference geometry in body coordinates, with the origin at the
+centre of mass. Its world geometry is `c + R(theta) x`. A fixed wall is a body
+that never moves; a wall authored in world coordinates is a fixed body at the
+zero pose. `BodySet(bodies, domain_min=, domain_max=, periodic=(bool, bool))`
+merges bodies of one geometry kind (triangles, directed edges, discs) into one
+world geometry with one search, and keeps per body the centre, rotation,
+linear velocity and angular velocity. An authored spanning tile and a circular
+cavity are single-body geometries; a spanning tile cannot move, and a cavity
+requires a nonperiodic domain and must contain every other solid (status 11).
+
+**Updates are explicit.** `bodies.update_device(poses, velocities)` takes
+`(M,3)` arrays `(x, y, theta)` and `(vx, vy, omega)` for the `M` moving bodies
+in body order and rewrites their world geometry. `evaluator.update_device(world_positions, supports)`
+snapshots the particles of the current Core grid and follows moved bodies.
+Nothing updates on tensor identity. Launching on geometry that moved after the
+last evaluator update fails closed (status 7).
+
+**Terms by name.** `Evaluator(bodies, terms, kernel=, particle_grid=, cell_width=, support_bound=, actions=())`
+prepares only the named terms; `evaluator[name]` is an `(N,)` or `(N,k)` view of
+the last launch. `warpSPHBoundaries.evaluator.components(name)` lists the
+requests in component order; moments are about the query point.
+
+| Term | Components |
+| --- | --- |
+| `occupancy` | scalar |
+| `gradient` | d/dx, d/dy |
+| `hessian` | xx, xy, yy |
+| `first_moment_gradient` | (x, d/dx), (x, d/dy), (y, d/dx), (y, d/dy) |
+| `cone_gradient` | normalized cover cone, d/dx, d/dy |
+| `support` | support measure |
+| `power5_gradient` | W⁵ gradient, d/dx, d/dy |
+| `alpha_viscosity` | viscosity_alpha moments of degree 2 |
+| `alpha_viscosity_moments` | viscosity_alpha moments of degree 2..4 |
+| `morris` | Morris profile, degree 0 |
+| `morris_moments` | Morris profile, degrees 0..2 |
+
+Unsupported term, geometry and kernel combinations raise at construction.
+
+**Actions.** `contact` writes `evaluator.contact`: signed distance (positive
+in fluid), unit normal into fluid, the feature row in its body's own geometry,
+the body id, the rigid wall velocity `v + omega x (p - c)` at the contact
+point, the whole-period image of the selected feature and `solid_support`.
+The smallest absolute distance wins, then the lower body id.
+`sector_area_device(axes, half_angles, out)` and
+`directional_speed_device(axes, out)` work on world axes. The rigid actions
+(Wendland C2): `rigid_gradient_device(controls, out, packing=, mode=)` contracts
+each body's integrated gradient and its torque about the centre with `(B,3)`
+controls (`forward`, `quadratic`) or `(N,)` weights (`transpose`);
+`rigid_moments_device(direction, out, body=, packing=)` writes `(N,6)` rows
+`(Gx, Gy, T_G, Ax, Ay, T_A)`; `rigid_morris_device(out, body=, packing=)` writes
+Morris rows for the queries whose contact selected that body. Call `contact_device()`
+after each launch before requesting Morris rows or directional speed. Pair terms use
+the source-image query `q - shift`; torques use the lever `q - shift - c`.
+Physical scalars such as `packing` are ordinary launch arguments.
+`positive_affine()` returns the unilateral-pressure functions, plan and edges
+of a single nonperiodic convex polygon container with Wendland C2. Its six
+pressure moments have their own plan.
+
+**Periodic domains.** Queries are wrapped into the domain and elements are
+imaged by whole periods; a support spans at most half a period. Compact
+polygons take their winding number and sector area over the relevant
+whole-period images derived from each body’s world bounds. The particle grid
+and body domain must agree on both endpoints and periodic axes. Nothing is expressed in a body frame per query.
+
+**Search storage.** Element-cell tasks, periodic images and query-element
+pairs are counted, scanned and sized like Core's particle CSR
+(`radiusSearchOnCompactHashMap`): each sizing pass reads its scanned total
+and applies Core's `CapacityPolicy`. With `rigid_gradient`, the sorted element
+adjacency supplies one row per interacting query and body. Forward and
+quadratic products traverse query rows. The transpose traverses the same
+coefficients in stable body order. Rebuilds grow, reuse or shrink the row
+buffers according to the policy.
+
+**Status.** Every launch and action joins its device status into one sticky
+status. Solvers call `evaluator.check()` once per step at a fixed point; it
+raises the decoded message and clears the status. Outputs of a failed launch
+are NaN until then.
 
 ## Construct and prepare
 
@@ -415,13 +497,13 @@ geometry = Geometry(vertices, 2)
 search = DeviceSearch(
     geometry, particle_grid=particle_grid,
     cell_width=cell_width, support_bound=support_bound,
-    cell_capacity=element_cell_capacity, device=vertices.device,
+    device=vertices.device,
 )
 evaluator = Evaluator(
     geometry, [Request((0, 0))], search=search,
     precision=geometry.precision, device=vertices.device,
 )
-batch = evaluator.prepare_device(queries, supports, pair_capacity=pair_capacity)
+batch = evaluator.prepare_device(queries, supports)
 batch.launch()                     # output stays in batch.values on device
 # After rebuilding the caller's particle grid in the same buffers:
 batch.update_device(changed_queries, changed_supports)
@@ -451,13 +533,9 @@ product. Live counts and overflow status stay on device. Invalid/stale grids,
 invalid inputs or overflow invalidate the entire action with NaNs; `check()`
 explains the failure. Geometry/grid changes require rebuilding search. Ordinary
 periodic candidates, same-layout coordinate updates and body-local rigid frames
-are tested on CPU/CUDA in both types. A framed search takes typed
-`frame=(center, rotation)` arrays and explicit `local_queries_device` output;
-geometry, coefficients and physical components remain body-local. Scene's existing
-`Pose.copy_frame_device` packs prepared device centre/cosine/sine inputs without
-host trigonometry or numerical Torch work. See the [frame contract](fluxbridge-search.md#explicit-geometry-and-frame-updates)
-for input/output conversions, independent shared-hash bodies, periodic spanning-wall
-tiles, world tensor/body-load conversions and measured costs. There is no per-element vertex pose updater. Cell indices are int32;
+are tested on CPU/CUDA in both types. Bodies move through `BodySet`, which
+rewrites their world geometry from the body frames; searches run on world
+geometry and never transform queries. Cell indices are int32;
 per-axis counts above 2^24 in FP32 or int32 maximum in FP64 reject explicitly.
 
 Packed `PolynomialField` device coefficients have shape
@@ -588,7 +666,7 @@ move geometry or update search. Unframed batches use world geometry/reactions.
 Framed batches retain local
 geometry/reactions and return world forces and moments about the supplied world
 centres. Ordinary periodic and spanning source-tile conventions are supported in
-2D; see [frames and periodic walls](fluxbridge-frames.md). 3D body loads remain
+2D; see [frames and periodic walls](#entry-point-body-sets-and-named-terms). 3D body loads remain
 unsupported. The reduction sums element nodal reactions; it does
 not weight them by mass a second time. Force units are `M L T^-2`, torque units
 `M L^2 T^-2`. P1–P3 Lagrange tests reproduce position and supply torque.
@@ -803,18 +881,14 @@ Support-indicator derivatives and extra profiles on other geometries fail
 explicitly. Triangle support-sector area is available through `sector_area_device`.
 A nonperiodic triangle mesh with explicitly authored exterior sides supports
 `contact_device` for distance, geometry-frame normal, boundary feature and
-optional solid overlap. A [nonperiodic framed body](fluxbridge-frames.md#rigid-contact-in-world-coordinates)
-also supports world contact point, normal, wall velocity and supplied body ID
-through `rigid_contact_device`. Several finite bodies can share that action:
-it returns the nearest surface across their frames, breaking exact ties by
-body ID. Framed compact triangle bodies also select periodic surface images on
-one or two axes when supplied the current world positions. Each rotated source
-vertex must lie within half a period of its frame origin on each enabled axis. See the
+optional solid overlap. Body-set contact returns the nearest surface across
+all bodies, breaking exact ties by body id, with whole-period images on
+periodic axes ([entry point](#entry-point-body-sets-and-named-terms)). See the
 [boundary-side contract](derivations/fluxbridge-polygon-domain.md#area-meshes-with-authored-exterior-sides).
 Spanning triangle tiles can supply `periodic_seams` to identify paired cut
 sides for nearest physical contact on one periodic axis. The solver receives
 the world hit, fluid-facing normal, translation velocity and authored feature
-row. [Spanning tile contract](fluxbridge-frames.md#spanning-triangle-tiles-across-one-periodic-axis)
+row. [Spanning tile contract](#entry-point-body-sets-and-named-terms)
 
 ## Fields and permeable material actions
 

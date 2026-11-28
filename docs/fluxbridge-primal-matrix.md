@@ -128,7 +128,7 @@ consumer. [Fixed triangle solver comparison](fluxbridge-delta-simulation.md#fixe
 assembly is now available through the [direct analytic path](fluxbridge-direct-triangles.md).
 [Authored triangle exterior sides](derivations/fluxbridge-polygon-domain.md#area-meshes-with-authored-exterior-sides)
 supply signed distance, normal, feature and support-overlap flags. The
-[rigid-body action](fluxbridge-frames.md#rigid-contact-in-world-coordinates)
+[rigid-body action](fluxbridge-frontend.md#entry-point-body-sets-and-named-terms)
 selects the nearest surface across finite nonperiodic bodies and supplies world
 hit, normal, wall velocity, feature and body ID. Framed triangle bodies select
 periodic hit images for compact solids and for one-axis spanning tiles with

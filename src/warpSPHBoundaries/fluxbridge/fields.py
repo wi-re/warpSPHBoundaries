@@ -205,7 +205,7 @@ class FieldEvaluator:
         self.evaluator=ScratchEvaluator(field.geometry,[Request(a,ds) for ds in self.derivatives for a in self.alphas],kernel=kernel,precision=precision,device=device,compact=compact,search=search,_polygon_field=self.polygon)
         ev=self.evaluator
         self.local_constant = (ev.direct and field.degree == 0 and not self.reference
-                               and not differential and not search.framed)
+                               and not differential)
         if not self.local_constant and not (self.polygon or self.disc_field):
             ev._require_staged()
         if self.reference:

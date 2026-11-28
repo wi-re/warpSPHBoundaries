@@ -20,7 +20,9 @@ CASE = textwrap.dedent('''
         from types import SimpleNamespace
         import numpy as np, warp as wp
         from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
+        from warpSPHBoundaries import Body, BodySet, Evaluator
         from warpSPHBoundaries import fluxbridge as fb
+        from warpSPHBoundaries.fluxbridge.device_search import DeviceSearch
         device, real = 'cpu', wp.float64
         geometry = fb.Geometry(wp.array([[[0., 0.], [2., 0.], [0., 2.]]], dtype=real, device=device), dimension=2)
         positions = wp.array([[0.2, 0.2]], dtype=real, device=device)
@@ -30,12 +32,11 @@ CASE = textwrap.dedent('''
                                  periodic=wp.zeros(2, dtype=bool, device=device))
         slots = makeHashMapSlots(1, domain, supports, device=device)
         grid = slots.update_device(positions, supports)
-        search = fb.DeviceSearch(geometry, particle_grid=grid, cell_width=slots.hCell,
-                                 support_bound=slots.radius, cell_capacity=64)
+        bodies = BodySet([Body(geometry)], domain_min=domain.min, domain_max=domain.max)
+        values = Evaluator(bodies, ('occupancy', 'gradient'), particle_grid=grid, cell_width=slots.hCell,
+                           support_bound=slots.radius).update_device(positions, supports).launch().check().values.numpy()
+        search = DeviceSearch(geometry, particle_grid=grid, cell_width=slots.hCell, support_bound=slots.radius)
         queries = wp.array([[0.2, 0.2, 0.]], dtype=wp.vec3d, device=device)
-        requests = [fb.Request((0, 0)), fb.Request((0, 0), (0,)), fb.Request((0, 0), (1,))]
-        values = fb.Evaluator(geometry, requests, precision='float64', search=search
-                              ).prepare_device(queries, supports, pair_capacity=1).launch().numpy()
         field = fb.PolynomialField.constant(geometry, wp.ones(1, dtype=real, device=device))
         field_values = fb.FieldEvaluator(field, search=search).prepare_device(
             queries, supports, pair_capacity=1).launch().numpy()

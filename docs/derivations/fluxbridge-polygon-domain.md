@@ -237,7 +237,7 @@ and allocates zero intermediate bytes per interaction.
 Distances and normals use the query's geometry frame. To update vertex
 coordinates with the same topology, use the ordinary geometry update, rebuild
 the search and update the batch. Changing side labels or triangle connectivity
-requires a new geometry snapshot. The separate [rigid contact action](../fluxbridge-frames.md#rigid-contact-in-world-coordinates)
+requires a new geometry snapshot. The separate [rigid contact action](../fluxbridge-frontend.md#entry-point-body-sets-and-named-terms)
 writes world hit, normal, material velocity and optional body ID for a framed
 body. Periodic-image contact remains
 unsupported. The 16-triangle hollow tank regression checks both walls and a
@@ -438,12 +438,8 @@ Only the live window adjacency and its bounded coefficient totals are
 retained. Changed typed queries and field controls are consumed by the next
 action. CUDA graph replay consumes the same resident bindings.
 
-Nonperiodic framed searches use the same resident or windowed field plan.
-`search.local_queries_device` computes query positions in the current
-geometry frame. The origin, coefficients, output components and derivative
-axes all use that frame. The caller can rotate vectors and tensors through
-the canonical frame actions. Updating a pose invalidates old results and
-reuses the authored local edges and controls. Periodic C2, C4, C6, and cubic
+Field components and derivative axes use the world frame of the geometry
+the search runs on. Updating geometry invalidates old results. Periodic C2, C4, C6, and cubic
 spline accept the same constant physical field actions and coefficient loads
 on compact bodies and authored spanning tiles. The constant coefficients
 carry across images and the reduction uses the stored image shifts and
@@ -810,4 +806,4 @@ authored image contract.
 · [C2/C4 periodic mixed and cut-axis controls](../../../warpSPHDevelopment/curvatureBoundaries/results/polygon-periodic-powered-c2c4-20261124/README.md)
 · [Scalar-axis mixed scaling](../../../warpSPHDevelopment/curvatureBoundaries/results/polygon-periodic-scalar-axis-20261124/README.md)
 · [First-weight periodic derivative controls](../../../warpSPHDevelopment/curvatureBoundaries/results/polygon-periodic-weighted-derivatives-20261125/README.md)
-· [Frame and hit conventions](../fluxbridge-frames.md#spanning-triangle-tiles-across-one-periodic-axis)
+· [Frame and hit conventions](../fluxbridge-frontend.md#entry-point-body-sets-and-named-terms)

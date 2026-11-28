@@ -178,7 +178,7 @@ coordinates. Proper 2D rotations preserve scalar torque. For a periodic
 interaction the integration query is the stored local query minus its stored
 image shift. The returned torque refers to the supplied source tile about its
 centre. This also applies to top and bottom walls spanning a semi-periodic
-channel. [Frames and image conventions](fluxbridge-frames.md)
+channel. [Frames and image conventions](fluxbridge-frontend.md#entry-point-body-sets-and-named-terms)
 
 For a material stream, call the same body-load action with full-length velocity
 and mass arrays. Each window updates its adjacency once, applies the material,

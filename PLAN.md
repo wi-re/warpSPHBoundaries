@@ -53,21 +53,26 @@ Current work covers Warp primals. Native and AD remain deferred.
   normalizations passed review on matching checkouts. The installed warpSPH
   extra still pins an older revision. Retire the private kernel implementations
   with their owning paths. [Deletion inventory](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/local-kernel-deletions.md).
-- Step 3 is ready for review. The core evaluator imports no field or material
-  module and allocates no per-interaction scratch workspace; request sets that
-  needed it (second moments, `baseline(2)`, cubic triangle occupancy and
-  gradient) are rejected until step 5. Streaming is deleted. The field/material
-  chain is deprecated: it keeps its math and its own workspace
-  (`fluxbridge/_scratch.py`) for a later port and has never run in a
-  simulation. Collected pair stages keep a zero-width worker layout. Polygon
-  W⁵ bundles use the local polygon actions for every kernel, which matches the
-  former collected plan to roundoff, so C2/C4 polygon walls still run.
-  `warpSPHBoundaries.terms` is the public term set; warpSPH's triangle, Morris
-  and load adapters use it and no longer carry kernel coefficients. At Core's
-  precision the wall's lattice mass, shifting reference, projection setup and
-  solver Morris pairs evaluate Core's kernel; in another precision they and the
-  standalone triangle actions use `terms.point` from the same table. The unused
-  tensile shift is deleted.
+- Step 3 is done: the core evaluator is layered, `warpSPHBoundaries.terms`
+  is the public term set, streaming and the core scratch workspace are gone,
+  and the field/material chain is deprecated with its own workspace
+  (`fluxbridge/_scratch.py`). Second moments and cubic triangle occupancy and
+  gradient are rejected until step 5.
+- Step 4, library half, is ready for review. `BodySet` of `Body` objects and
+  `Evaluator(bodies, terms)` are the only entry point; the per-geometry
+  evaluator and search are internal. A body keeps its geometry in body
+  coordinates about its centre of mass; the body set writes one world geometry
+  per kind from the frames on an explicit update. Searches run on world
+  geometry with whole-period images and size tasks, images and pairs like
+  Core's particle CSR. Terms come back by name; contact, sector, directional
+  speed and the rigid actions (all queries, no tiles, packing as a launch
+  argument) are requested by name. Rigid projection stores one coefficient per
+  interacting query and body, sized from the scanned count with Core's capacity
+  policy. One sticky status is decoded by `check()`.
+  [Allocation measurements and regression results](../warpSPHDevelopment/curvatureBoundaries/results/step4a-projection-HdOOOopw/README.md).
+  The framed body group, per-query frames and frame-relative image mapping are
+  deleted. warpSPH's wall does not run until the warpSPH half moves it onto the
+  body set.
 
 ## Decisions
 
@@ -177,7 +182,8 @@ Each step ends with tests green and a review stop.
    per-interaction scratch workspace and streaming from the core; deprecate the
    field/material chain, which keeps its math for a later port.
 4. **BodySet as the only entry point.** Generalise the framed-body group to
-   fixed bodies and periodic domains; derive capacities internally; remove the
+   fixed bodies and periodic domains; size search storage like Core's
+   particle CSR, with no capacity arguments; remove the
    rectangle-tuple, periodic-wall and compact-periodic paths. Prepare only
    requested terms; share one search across all bodies. Outputs are returned
    by term name, never by column offset. Check each term's geometry/support

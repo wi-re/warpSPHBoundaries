@@ -244,6 +244,15 @@ class Evaluator:
                 self.geometry_status,self.guard_pivots,self.scales))
         else:self._require_staged()
 
+    @property
+    def polygon_chart(self):
+        """Winding chart of a polygon: the authored cut of a spanning tile, the
+        domain periods of a compact polygon in a periodic domain, else None."""
+        search=self.device_search
+        if search.spanning_polygon:
+            return self.geometry.cut_chart
+        return search.periods if search.periodic_polygon else None
+
     def _require_staged(self):
         """Initialize the collected plan for explicit moment/weight consumers.
 
@@ -398,7 +407,7 @@ class Evaluator:
         if self.triangles:
             self.static_bytes+=self.spans.capacity+self.minimum_span.capacity+self.geometry_status.capacity+self.guard_pivots.capacity
 
-    def _device_inputs(self,local_queries,supports,pair_capacity,*,build_reverse=None):
+    def _device_inputs(self,local_queries,supports,pair_capacity=None,*,build_reverse=None):
         if not isinstance(local_queries,wp.array) or local_queries.ndim!=1:
             raise ValueError('queries must be selected-type three-component Warp vectors')
         n=local_queries.shape[0]
@@ -409,7 +418,7 @@ class Evaluator:
                                               build_reverse=build_reverse and not self.boundary_edges)
         return local_queries,supports,neighbors
 
-    def prepare_device(self,local_queries,supports,*,pair_capacity,transpose=False):
+    def prepare_device(self,local_queries,supports,*,pair_capacity=None,transpose=False):
         """Own query/support snapshots using the prepared sparse particle search.
 
         Vectors have z=0. check() is an explicit diagnostic; resident
@@ -435,18 +444,6 @@ class Evaluator:
         from ._triangle_bound import BoundBatch
         return BoundBatch(self,neighbors)
 
-    @staticmethod
-    def prepare_framed_bodies_device(bodies,requests,**options):
-        """Prepare compact typed body frames over one shared particle producer.
-
-        Each body supplies (Geometry, world centre, local-to-world rotation).
-        Cell tasks, query snapshots, adjacency and bulk scratch are shared. The
-        returned prepared batch uses update_device(world_positions, supports) and
-        launch() after explicit geometry, pose or particle updates.
-        """
-        from ._framed_bodies import FramedBodyBatch
-        return FramedBodyBatch(bodies,requests,**options)
-
 
 class Batch:
     """Owns allocations. launch() reuses buffers and is graph-capture compatible.
@@ -464,32 +461,26 @@ class Batch:
         self.evaluator=evaluator;self.neighbors=neighbors;api=evaluator.api
         self.sparse=True;self.device_prepared=True
         n=neighbors.query_count
-        self.query_count=n;self.count=neighbors.pair_capacity
+        self.query_count=n
         self.columns=len(evaluator.host_plan.requests) if columns is None else columns
         self.is_field_batch=columns is not None
         self.direct=evaluator.direct and not self.is_field_batch
         self.q=neighbors.positions;self.h=neighbors.supports
         self.queries=self.q;self.supports=self.h
-        self.pq=neighbors.query;self.pe=neighbors.element;self.shifts=neighbors.shift
         self.offsets=neighbors.offsets;self.complete_candidates=False
         self.evaluation_queries=self.q
         polygon_powered=bool(getattr(evaluator,'polygon_powered_actions',()))
         # Collected pair stages stride over pairs by the worker count, the first
         # extent of this zero-width layout. Nothing is stored per interaction.
-        workers=0 if self.direct or polygon_powered else min(
-            self.count,evaluator.device.sm_count*512 if evaluator.device.is_cuda else 1024)
+        self._stride_workers=not (self.direct or polygon_powered)
         if evaluator.width and not self._scratch:
             raise RuntimeError('a collected plan with per-interaction storage needs the deprecated ScratchBatch')
-        self.work=wp.empty((workers,0),dtype=api.work_dtype,device=evaluator.device)
+        self._work=wp.empty((0,0),dtype=api.work_dtype,device=evaluator.device)
         self.local_powered_raw = not self.is_field_batch and not cache_raw_pairs and (
             bool(getattr(api,'raw_stages',())) or polygon_powered
             or getattr(evaluator,'polygon_ordinary_action',None) is not None)
-        # Select from capacities without reading a device count. At most
-        # one eighth of these queries can own an edge contribution.
-        self.indexed_viscosity_actions = (getattr(evaluator,'indexed_viscosity_actions',None)
-                                          if self.query_count >= 8*self.count else None)
         self.retains_pair_results = retain_pairs and not self.direct and not self.local_powered_raw
-        self.pairs=wp.empty((self.count if self.retains_pair_results else 0,self.columns),dtype=api.real,device=evaluator.device)
+        self._pairs=wp.empty((0,self.columns),dtype=api.real,device=evaluator.device)
         shape=(n,self.columns if value_columns is None else value_columns)
         if _shared_values is None:
             self.values=wp.zeros(shape,dtype=api.real,device=evaluator.device)
@@ -529,6 +520,53 @@ class Batch:
         from ._device_results import DeviceResults
         self.output_contract=DeviceResults((self.values,),evaluator.precision,evaluator.device)
 
+    # Pair storage follows the adjacency, which Core-style sizing may
+    # reallocate on update; these views are read at launch time.
+    @property
+    def count(self):
+        return self.neighbors.pair_capacity
+
+    @property
+    def pq(self):
+        return self.neighbors.query
+
+    @property
+    def pe(self):
+        return self.neighbors.element
+
+    @property
+    def shifts(self):
+        return self.neighbors.shift
+
+    @property
+    def work(self):
+        """Zero-width worker layout: collected pair stages stride by its first extent."""
+        if self._scratch:
+            return self._work
+        ev=self.evaluator
+        workers=min(self.count,ev.device.sm_count*512 if ev.device.is_cuda else 1024) if self._stride_workers else 0
+        if self._work.shape[0]!=workers:
+            self._work=wp.empty((workers,0),dtype=ev.api.work_dtype,device=ev.device)
+        return self._work
+
+    @work.setter
+    def work(self,value):
+        self._work=value
+
+    @property
+    def pairs(self):
+        rows=self.count if self.retains_pair_results else 0
+        if self._pairs.shape[0]!=rows:
+            self._pairs=wp.empty((rows,self.columns),dtype=self.evaluator.api.real,device=self.evaluator.device)
+        return self._pairs
+
+    @property
+    def indexed_viscosity_actions(self):
+        # At most one eighth of these queries can own an edge contribution.
+        if self.query_count>=8*self.count:
+            return getattr(self.evaluator,'indexed_viscosity_actions',None)
+        return None
+
     @property
     def bytes(self):
         disc_bytes=(self._disc_action_status.capacity+self._disc_status_generation.capacity
@@ -560,7 +598,7 @@ class Batch:
         ev=self.evaluator
         if self.query_count and self.columns:
             if ev.boundary_edges:
-                wp.launch(self.reduce_polygon,self.query_count,inputs=[self.q,self.h,ev.facets,getattr(ev.geometry,'cut_chart',None),self.offsets,
+                wp.launch(self.reduce_polygon,self.query_count,inputs=[self.q,self.h,ev.facets,ev.polygon_chart,self.offsets,
                           self.pairs,self.status,self.values],device=ev.device)
             else:
                 wp.launch(self.reduce_sparse,self.values.shape,inputs=[self.offsets,self.pairs,self.status,self.values],device=ev.device)
@@ -573,10 +611,10 @@ class Batch:
             if not polygon_actions and ev.polygon_ordinary_action is None:args.append(ev.scales)
             args.extend((status,out))
             for action in polygon_actions or ev.api.raw_stages:
-                inputs=[*args,getattr(ev.geometry,'cut_chart',None)] if polygon_actions else args
+                inputs=[*args,ev.polygon_chart] if polygon_actions else args
                 wp.launch(action,self.query_count,inputs=inputs,device=ev.device)
             if ev.polygon_ordinary_action is not None:
-                cut = getattr(ev.geometry,'cut_chart',None)
+                cut = ev.polygon_chart
                 if self.indexed_viscosity_actions is None:
                     wp.launch(ev.polygon_ordinary_action,self.query_count,inputs=[*args,ev.plan,cut,None],device=ev.device)
                 else:
@@ -624,11 +662,11 @@ class Batch:
         ev=self.evaluator
         if ev.is_discs:
             if ev.device_search.periodic_images:
-                raise NotImplementedError('periodic disc contact requires rigid_contact_device with world positions')
+                raise NotImplementedError('periodic disc contact uses the body set evaluator (whole-period images)')
             return None
         sides = getattr(ev.geometry, 'boundary_sides', None)
         if ev.boundary_edges and ev.device_search.periodic_images and not ev.device_search.spanning_polygon:
-            raise NotImplementedError('compact periodic polygon contact requires rigid_contact_device with world positions')
+            raise NotImplementedError('compact periodic polygon contact uses the body set evaluator (whole-period images)')
         if not ev.boundary_edges:
             if sides is None:
                 raise NotImplementedError('triangle mesh contact requires explicitly authored exterior boundary_sides')
@@ -687,90 +725,6 @@ class Batch:
                           self.status,distance,normal,feature,solid_support],device=ev.device)
         return distance,normal,feature
 
-    def rigid_contact_device(self,distance,world_normal,feature,*,world_point=None,wall_velocity=None,
-                             linear_velocity,angular_velocity,body_id,status,body_ids=None,solid_support=None,
-                             additional_bodies=(),world_positions=None,source_translation=None,body_frame=None):
-        """World hit, unit normal and physical velocity at the nearest rigid surface.
-
-        linear_velocity is the world velocity of the search frame's origin (2,).
-        angular_velocity (1,) is positive counterclockwise. body_id is the
-        caller's body label. Optional world_point, wall_velocity, body_ids and
-        solid_support receive one entry per query. All outputs are caller-owned. Invalid inputs or stale
-        geometry set status and invalidate every output. Compact discs and
-        explicitly sided finite triangle meshes allow periodic axes when
-        the rotated body lies strictly within a half-period of the frame origin. Supply (N,2) world_positions for periodic
-        contact; world_point is returned in each particle's original image.
-
-        To consider more finite bodies, pass (batch, body_id, linear_velocity,
-        angular_velocity) tuples in additional_bodies and their common (N,2)
-        world_positions. Each batch uses the same
-        world particle grid and query window with its own frame. Smallest absolute
-        distance wins, then lowest body_id, then the original feature tie rule.
-        Signed distance and solid_support refer to the selected body.
-
-        For contact without a separate body search, supply a body_frame tuple
-        (Geometry, centre, rotation) for the first body, or use such tuples in
-        place of batches in additional_bodies. The common batch supplies the
-        world grid, query window, domain and supports. The world positions must
-        match that window. Frame arrays are typed (2,) and (2,2) device inputs.
-        Optional source_translation (N, vec3/vec3d)
-        returns the chosen compact image's world translation relative to its
-        frame origin, in the original query coordinates. It is zero without
-        periodicity. Spanning tiles do not have this compact image output.
-        """
-        from ._device_rigid_contact import launch
-        return launch(self,distance,world_normal,feature,world_point,wall_velocity,linear_velocity,
-                      angular_velocity,body_id,status,body_ids,solid_support,additional_bodies,world_positions,
-                      source_translation,body_frame)
-
-    def rigid_body_gradient_device(self,values,out,*,element_body_ids,centres,packing,status,mode='forward'):
-        """Contract integrated kernel gradients with planar rigid controls.
-
-        Each body's row contains (Gx, Gy, T), where G is the integrated query
-        gradient (L^-1) and T is its moment about the source-image body centre
-        (dimensionless). Pair contributions are reduced into this row before
-        contraction. ``forward`` takes (B,3) controls, ``transpose`` takes
-        (N,) query weights, and ``quadratic`` takes a (B,3) diagonal metric.
-        Outputs are (N,), (B,3), and (N,), respectively. Packing is a typed
-        device scalar multiplying each row. Element body IDs are nondecreasing.
-        Currently implemented for Wendland triangle areas in world coordinates,
-        including compact periodic images.
-        """
-        from ._device_rigid_gradient import launch
-        return launch(self,values,out,element_body_ids,centres,packing,status,mode)
-
-    def rigid_body_gradient_moments_device(self,direction,out,*,element_body_ids,centres,packing,status,
-                                           body,query_first=0):
-        """Write one body's gradient and affine gradient in a query window.
-
-        Each caller-owned row is (Gx, Gy, T_G, Ax, Ay, T_A). A integrates
-        (direction · (solid_point - query)) times the kernel gradient.
-        Both moments use the source-image centre and are summed over the
-        body's images. G has units L^-1 and A has the units of direction.
-        The corresponding moments gain one power of L. Inputs are typed
-        device arrays as for rigid_body_gradient_device. The body ID and
-        first query row are static integers. The output shape (count,6)
-        selects the window size. No moments are retained by the batch.
-        """
-        from ._device_rigid_gradient import launch_moments
-        return launch_moments(self,direction,out,element_body_ids,centres,packing,status,body,query_first)
-
-    def rigid_morris_moments_device(self,out,*,element_body_ids,body_ids,normals,original_positions,
-                                    source_translation,packing,contact_status,status,query_first=0):
-        """Write a window of Morris moments for selected rigid contacts.
-
-        Each row holds packed total occupancy, selected image occupancy,
-        the two first moments of the Morris profile, and its second moment
-        along the supplied normal. Occupancies are dimensionless. The first
-        moments have units L^-1 and the second moment is dimensionless.
-        Contact body IDs, normals and source translations follow the world
-        contact action. The window holds only caller-owned (count,5) results.
-        Currently implemented for Wendland triangle areas in world coordinates.
-        """
-        from ._device_rigid_morris import launch
-        return launch(self,out,element_body_ids,body_ids,normals,original_positions,source_translation,
-                      packing,contact_status,status,query_first)
-
     def sector_area_device(self,axes,half_angles,out,*,_action_status=None):
         """Solid area in each support sector, units L^2.
 
@@ -809,7 +763,7 @@ class Batch:
             search=ev.device_search
             mode='spanning' if search.spanning_polygon else ('compact' if search.periodic_polygon else 'none')
             if n:wp.launch(kernels(ev.precision,mode).sector,n,inputs=[self.q,self.h,ev.facets,
-                            getattr(ev.geometry,'cut_chart',None),search.frame_rotation,search.periodic,search.qmin,search.qmax,axes,half_angles,
+                            getattr(ev.geometry,'cut_chart',None),search.periods,axes,half_angles,
                             ev.geometry.solid=='outside',status,out],device=ev.device)
             if n:wp.launch(kernels(ev.precision).gate_sector,n,inputs=[out,status],device=ev.device)
         else:

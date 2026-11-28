@@ -826,7 +826,7 @@ contact result refers to the nearest authored arc, even when that arc lies
 inside another disc. Nonperiodic rigid contact converts the local hit to a
 world lever and evaluates translation and spin at that hit. For distinct
 bodies the existing external body label precedes the local feature in the
-tie rule. [World contact contract](../fluxbridge-frames.md#rigid-contact-in-world-coordinates)
+tie rule. [World contact contract](../fluxbridge-frontend.md#entry-point-body-sets-and-named-terms)
 and [validation and scaling](../../../warpSPHDevelopment/curvatureBoundaries/results/disc-contact-20261124/README.md).
 
 

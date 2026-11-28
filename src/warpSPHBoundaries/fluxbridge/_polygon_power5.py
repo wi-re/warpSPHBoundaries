@@ -55,7 +55,7 @@ def full_chord_gradient_action(precision,kernel,requests,columns,spanning,outsid
     api=functions(precision)
     real,vec=api.real,api.vec
     polygon=kernels(precision)
-    winding,periodic_winding=polygon.winding,polygon.periodic_winding
+    winding,periodic_winding=polygon.image_winding,polygon.periodic_winding
     edge=period_cubic_gradient(precision) if kernel=='cubic' else full_chord_gradient(precision,kernel)
     power=api.power
     selected=tuple(requests[i] for i in columns)
@@ -74,7 +74,7 @@ def full_chord_gradient_action(precision,kernel,requests,columns,spanning,outsid
         if wp.static(spanning):
             occupied=periodic_winding(q[i],facets,cut)
         else:
-            occupied=winding(q[i],facets)
+            occupied=winding(q[i],facets,cut)
         if wp.static(kernel=='cubic'):
             if occupied!=real(0) and occupied!=real(1):
                 return
@@ -115,7 +115,7 @@ def full_chord_gradient_action(precision,kernel,requests,columns,spanning,outsid
 def exterior_weighted_action(kernel,requests,columns,outside,edge,eligible,optimization_level=None,spanning=False):
     real,vec=wp.float32,wp.vec3
     polygon=kernels('float32')
-    winding,periodic_winding=polygon.winding,polygon.periodic_winding
+    winding,periodic_winding=polygon.image_winding,polygon.periodic_winding
     power=functions('float32').power
     selected=tuple(requests[i] for i in columns)
     axis_count=len(selected[0].derivative)+1
@@ -147,7 +147,7 @@ def exterior_weighted_action(kernel,requests,columns,outside,edge,eligible,optim
         if wp.static(spanning):
             occupied=periodic_winding(q[i],facets,cut)
         else:
-            occupied=winding(q[i],facets)
+            occupied=winding(q[i],facets,cut)
         if occupied!=real(0):
             return
         scale=power(h[i],wp.static(selected[0].scale))
@@ -171,7 +171,7 @@ def action(precision,kernel,requests,columns,outside,optimization_level,spanning
     api = functions(precision)
     real,vec,power = api.real,api.vec,api.power
     polygon = kernels(precision)
-    winding, periodic_winding = polygon.winding, polygon.periodic_winding
+    winding, periodic_winding = polygon.image_winding, polygon.periodic_winding
     component = tuple(requests[i] for i in columns)
     full = tuple(full_moment(r,kernel) for r in component)
     scale = component[0].scale
@@ -233,7 +233,7 @@ def action(precision,kernel,requests,columns,outside,optimization_level,spanning
             if wp.static(spanning):
                 occupancy = periodic_winding(q[i],facets,cut)
             else:
-                occupancy = winding(q[i],facets)
+                occupancy = winding(q[i],facets,cut)
             if occupancy < real(0) or occupancy > real(1):
                 wp.atomic_max(status,0,4)
             if wp.static(conditioned_scalar and outside):
@@ -316,7 +316,7 @@ def ordinary_action(precision,kernel,requests,columns,solid,api,planned_slots,tr
     Plan,integrate,Values,fma = api.Plan,api.direct_edge,api.direct_values,api.multiply_add
     coordinates = ordinary_edge_coordinates(real,vec,fma)
     polygon = kernels(precision)
-    winding, periodic_winding = polygon.winding, polygon.periodic_winding
+    winding, periodic_winding = polygon.image_winding, polygon.periodic_winding
     count = len(columns)
     selected = tuple(requests[i] for i in columns)
     full = tuple(full_moment(r,kernel) for r in selected)
@@ -350,7 +350,7 @@ def ordinary_action(precision,kernel,requests,columns,solid,api,planned_slots,tr
             if wp.static(spanning):
                 occupied = periodic_winding(point,facets,cut)
             else:
-                occupied = winding(point,facets)
+                occupied = winding(point,facets,cut)
             if occupied < real(0) or occupied > real(1):
                 wp.atomic_max(status,0,4)
         return occupied

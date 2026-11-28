@@ -227,6 +227,18 @@ def kernels(precision, image_mode='none'):
             value=angle/real(wp.static(2*pi))
         return value
 
+    from ._periodic_images import image_iterator
+    next_image = image_iterator(precision)
+
+    @wp.func
+    def image_winding(x:vec,facets:wp.array2d(dtype=vec),periods:wp.array(dtype=vec)):
+        valid, index, shift = next_image(x, periods, wp.vec2i(0), True)
+        value = real(0)
+        while valid:
+            value += winding(x-shift, facets)
+            valid, index, shift = next_image(x, periods, index, False)
+        return value
+
     @wp.func
     def fold_tile(q: vec, cut: wp.array(dtype=vec)):
         lo,hi = cut[0][0],cut[0][1]
@@ -402,12 +414,13 @@ def kernels(precision, image_mode='none'):
 
     @wp.func
     def image_sector(q: vec, h: real, direction: vec, half: real, facets: wp.array2d(dtype=vec),
-                     cut: wp.array(dtype=vec), rotation: wp.array2d(dtype=real),
-                     periodic: wp.array(dtype=bool), low: wp.array(dtype=real), high: wp.array(dtype=real)):
+                     cut: wp.array(dtype=vec), periods: wp.array(dtype=vec)):
         x = q
         if wp.static(image_mode == 'spanning'):
             x = fold_tile(q, cut)
-        value = narrow_sector(x, h, direction, half, facets)
+        value = real(0)
+        if wp.static(image_mode != 'compact'):
+            value = narrow_sector(x, h, direction, half, facets)
         if wp.static(image_mode == 'spanning'):
             axis = int(cut[0][2])
             lo, hi = cut[0][0], cut[0][1]
@@ -418,29 +431,15 @@ def kernels(precision, image_mode='none'):
                 x[axis] -= hi-lo
                 value += narrow_sector(x, h, direction, half, facets)
         if wp.static(image_mode == 'compact'):
-            images = int(0)
-            shifts = vec(real(0))
-            for axis in range(2):
-                if periodic[axis]:
-                    dx = rotation[axis,0]*x[0]+rotation[axis,1]*x[1]
-                    period = high[axis]-low[axis]
-                    if real(.5)*period-wp.abs(dx) < h:
-                        images |= 1<<axis
-                        shifts[axis] = wp.where(dx >= real(0), period, -period)
-            for image in range(1, 4):
-                if (image & images) == image:
-                    shift = vec(real(0))
-                    for axis in range(2):
-                        if image & (1<<axis):
-                            shift[0] += rotation[axis,0]*shifts[axis]
-                            shift[1] += rotation[axis,1]*shifts[axis]
-                    value += narrow_sector(x-shift, h, direction, half, facets)
+            valid, index, shift = next_image(q, periods, wp.vec2i(0), True)
+            while valid:
+                value += narrow_sector(q-shift, h, direction, half, facets)
+                valid, index, shift = next_image(q, periods, index, False)
         return value
 
     @wp.kernel(module='unique',enable_backward=False)
     def sector(q:wp.array(dtype=vec),h:wp.array(dtype=real),facets:wp.array2d(dtype=vec),
-               cut:wp.array(dtype=vec),rotation:wp.array2d(dtype=real),periodic:wp.array(dtype=bool),
-               low:wp.array(dtype=real),high:wp.array(dtype=real),
+               cut:wp.array(dtype=vec),periods:wp.array(dtype=vec),
                axes:wp.array(dtype=vec),halves:wp.array(dtype=real),outside:bool,status:wp.array(dtype=int),out:wp.array(dtype=real)):
         i=wp.tid();half=halves[i];axis=axes[i];value=real(wp.nan)
         valid=status[0]==0 and wp.isfinite(half) and half>=real(0) and half<=real(wp.static(pi))
@@ -452,11 +451,11 @@ def kernels(precision, image_mode='none'):
             else:
                 if length==real(0):axis=vec(real(1),real(0),real(0))
                 else:axis=axis/length
-                if half<=real(wp.static(pi/2)):value=image_sector(q[i],h[i],axis,half,facets,cut,rotation,periodic,low,high)
+                if half<=real(wp.static(pi/2)):value=image_sector(q[i],h[i],axis,half,facets,cut,periods)
                 else:
-                    value=image_sector(q[i],h[i],axis,real(wp.static(pi/2)),facets,cut,rotation,periodic,low,high)
-                    value+=image_sector(q[i],h[i],-axis,real(wp.static(pi/2)),facets,cut,rotation,periodic,low,high)
-                    if half<real(wp.static(pi)):value-=image_sector(q[i],h[i],-axis,real(wp.static(pi))-half,facets,cut,rotation,periodic,low,high)
+                    value=image_sector(q[i],h[i],axis,real(wp.static(pi/2)),facets,cut,periods)
+                    value+=image_sector(q[i],h[i],-axis,real(wp.static(pi/2)),facets,cut,periods)
+                    if half<real(wp.static(pi)):value-=image_sector(q[i],h[i],-axis,real(wp.static(pi))-half,facets,cut,periods)
                 if outside:value=half-value
                 value*=h[i]*h[i]
         else:wp.atomic_max(status,0,4)
@@ -466,7 +465,7 @@ def kernels(precision, image_mode='none'):
     @wp.kernel(module='unique',enable_backward=False)
     def gate_sector(out:wp.array(dtype=real),status:wp.array(dtype=int)):
         if status[0]!=0:out[wp.tid()]=real(wp.nan)
-    return SimpleNamespace(prepare=prepare,winding=winding,periodic_winding=periodic_winding,
+    return SimpleNamespace(prepare=prepare,winding=winding,image_winding=image_winding,periodic_winding=periodic_winding,
                            fold_tile=fold_tile,
                            sector=sector,gate_sector=gate_sector,bounded_trig=bounded_trig,
                            directional=directional)
@@ -569,7 +568,7 @@ def moment_sum(precision, solid):
 def reduction(precision,requests,kernel,solid,spanning=False):
     api=functions(precision);real,vec,power=api.real,api.vec,api.power
     full=tuple(full_moment(r,kernel) for r in requests)
-    winding=kernels(precision).winding
+    winding=kernels(precision).image_winding
     periodic_winding=kernels(precision).periodic_winding
     moment=moment_sum(precision,solid)
 
@@ -581,7 +580,7 @@ def reduction(precision,requests,kernel,solid,spanning=False):
         i=wp.tid();occupancy=real(0)
         if status[0]==0:
             if wp.static(spanning):occupancy=periodic_winding(q[i],facets,cut)
-            else:occupancy=winding(q[i],facets)
+            else:occupancy=winding(q[i],facets,cut)
         if occupancy<real(0) or occupancy>real(1):wp.atomic_max(status,0,4)
         for col in range(wp.static(len(requests))):
             total=real(wp.nan)

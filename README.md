@@ -21,11 +21,12 @@ pip install -e '.[test]'
 from types import SimpleNamespace
 import warp as wp
 from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
-from warpSPHBoundaries.fluxbridge import Geometry, DeviceSearch, Evaluator, Request
+from warpSPHBoundaries import Body, BodySet, Evaluator
+from warpSPHBoundaries.fluxbridge import Geometry
 
 device, real = "cpu", wp.float32
-geometry = Geometry(wp.array([[[0., 0.], [2., 0.], [0., 2.]]],
-                             dtype=real, device=device), dimension=2)
+wall = Geometry(wp.array([[[0., 0.], [2., 0.], [0., 2.]]],
+                         dtype=real, device=device), dimension=2)
 positions = wp.array([[0.2, 0.2]], dtype=real, device=device)
 supports = wp.ones(1, dtype=real, device=device)
 domain = SimpleNamespace(dim=2,
@@ -34,19 +35,24 @@ domain = SimpleNamespace(dim=2,
     periodic=wp.zeros(2, dtype=bool, device=device))
 slots = makeHashMapSlots(1, domain, supports, device=device)
 grid = slots.update_device(positions, supports)
-search = DeviceSearch(geometry, particle_grid=grid, cell_width=slots.hCell,
-                      support_bound=slots.radius, cell_capacity=64, device=device)
-requests = [Request((0, 0)), Request((0, 0), (0,)), Request((0, 0), (1,))]  # occupancy and its gradient
-evaluator = Evaluator(geometry, requests, precision="float32", device=device, search=search)
-queries = wp.array([[0.2, 0.2, 0.]], dtype=wp.vec3, device=device)
-batch = evaluator.prepare_device(queries, supports, pair_capacity=1)
-batch.launch()
-values = batch.numpy()  # Explicit diagnostic readback.
+bodies = BodySet([Body(wall)], domain_min=domain.min, domain_max=domain.max)
+terms = Evaluator(bodies, ("occupancy", "gradient"), particle_grid=grid,
+                  cell_width=slots.hCell, support_bound=slots.radius)
+terms.update_device(positions, supports).launch()
+terms.check()                       # once per step: raises the decoded status
+gradient = terms["gradient"]        # (N, 2) Warp view, 1/m
 ```
 
-Use `PolynomialField` / `FieldEvaluator` for shared polynomial contractions and
-transposes, and `ResistanceMaterial` / `AffineResistanceMaterial` for material
-work and reaction actions. A fluid pressure/porosity solver remains downstream.
+A body keeps its geometry in body coordinates about its centre of mass; a
+moving body takes new poses and velocities through `bodies.update_device`, and
+the evaluator follows on its next `update_device`. A fixed wall is a body that
+never moves. Contact, sector area, directional speed and the rigid-body
+actions are requested with `actions=(...)`.
+
+The field/material chain (`PolynomialField` / `FieldEvaluator`,
+`ResistanceMaterial` / `AffineResistanceMaterial`) is deprecated until it is
+ported onto interaction-local terms (PLAN.md step 5). A fluid pressure/porosity
+solver remains downstream.
 
 The Scene provider bridge and competing specialized evaluator exports are
 removed, without compatibility forwarding. Scene/Body, poses and geometry

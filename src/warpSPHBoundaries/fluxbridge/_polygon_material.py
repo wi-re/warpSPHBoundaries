@@ -271,7 +271,7 @@ def body_kernels(evaluator, torque, tiled, point_evaluator):
     spanning=evaluator.device_search.spanning_polygon and torque
     moments = moment_function(evaluator,source_tile=torque and evaluator.device_search.periodic_images and not spanning)
     fold_tile=kernels(evaluator.precision).fold_tile
-    framed = evaluator.device_search.framed
+    framed = False  # searches run on world geometry
 
     @wp.kernel(module='unique',enable_backward=False)
     def check_owner(owner:wp.array(dtype=int),count:int,centers:wp.array2d(dtype=real),status:wp.array(dtype=int)):
@@ -506,8 +506,8 @@ class PolygonBodyLoads:
         b = window.batch
         ev = self.evaluator
         search = ev.device_search
-        frame_center = search.frame_center if search.framed else None
-        rotation = search.frame_rotation if search.framed else None
+        frame_center = None
+        rotation = None
         window.begin_action(velocity,masses)
         if self.partials.size:
             material = ev.material
@@ -530,7 +530,7 @@ class PolygonBodyLoads:
 
     def apply_device(self,centers=None,*,velocity=None,masses=None):
         batch,ev = self.batch,self.evaluator
-        rotation = ev.device_search.frame_rotation if ev.device_search.framed else None
+        rotation = None
         moment = None
         if self.want_torque:
             if velocity is None or masses is None:
