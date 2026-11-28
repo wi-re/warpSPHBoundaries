@@ -143,16 +143,16 @@ No native port or AD work was performed.
 | Rigid-frame primal | Native C++/CUDA or explicitly selected device Torch tensor operations. | This narrow resident action does not qualify search, physical assembly or the wider backend. Existing AD is deferred evidence, not authorization to extend it. |
 
 Concrete sources:
-[native search buffers/update](../legacy/retired-runtime/native/search.py:58),
-[compiled search](../legacy/retired-runtime/native/csrc/search.cu:7),
-[native material action](../legacy/retired-runtime/native/material.py:66),
-[compiled material](../legacy/retired-runtime/native/csrc/material.cu:6),
-[material host return](../legacy/retired-runtime/native/material.py:179),
-[polygon preparation](../legacy/retired-runtime/native/polygon.py:19),
-[wider polygon construction](../legacy/retired-runtime/fluxbridge/polygon_plan.py:4),
-[paired default](../legacy/retired-runtime/native/solid.py:17),
-[paired transformation](../legacy/retired-runtime/fluxbridge/solid_plan.py:24),
-[historical quadrature preparation](../legacy/retired-runtime/native/tet_preparation.py:57).
+native search buffers/update (`legacy/retired-runtime/native/search.py:58` at tag `pre-cleanup-20261128`),
+compiled search (`legacy/retired-runtime/native/csrc/search.cu:7` at tag `pre-cleanup-20261128`),
+native material action (`legacy/retired-runtime/native/material.py:66` at tag `pre-cleanup-20261128`),
+compiled material (`legacy/retired-runtime/native/csrc/material.cu:6` at tag `pre-cleanup-20261128`),
+material host return (`legacy/retired-runtime/native/material.py:179` at tag `pre-cleanup-20261128`),
+polygon preparation (`legacy/retired-runtime/native/polygon.py:19` at tag `pre-cleanup-20261128`),
+wider polygon construction (`legacy/retired-runtime/fluxbridge/polygon_plan.py:4` at tag `pre-cleanup-20261128`),
+paired default (`legacy/retired-runtime/native/solid.py:17` at tag `pre-cleanup-20261128`),
+paired transformation (`legacy/retired-runtime/fluxbridge/solid_plan.py:24` at tag `pre-cleanup-20261128`),
+historical quadrature preparation (`legacy/retired-runtime/native/tet_preparation.py:57` at tag `pre-cleanup-20261128`).
 Do not repair/import missing historical routes, copy numerical policies, or switch
 canonical dispatch to native to bypass these failures.
 

@@ -1,9 +1,4 @@
-"""Warp backend implementation; direct consumer imports are legacy.
-
-Use the FluxBridge package frontend with backend="warp" or the explicit
-fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
-
-Supplied-affine fluid/material work, with a gradient-load transpose contract.
+"""Supplied-affine fluid/material work, with a gradient-load transpose contract.
 
 No velocity reconstruction or solver is installed here. The caller supplies L
 in u(s)=u_i+L_i(s-x_i), then pulls the returned gradient load back through the
@@ -23,9 +18,6 @@ wp.set_module_options({'enable_backward':False,'fuse_fp':False})
 
 
 class AffineResistanceMaterial(AffineMaterialData,ResistanceMaterial):
-    def prepare(self,queries,supports,**kwargs):
-        raise ValueError('host query preparation is removed; compile then use prepare_device with typed queries/supports')
-
     def compile(self,**options):
         return MaterialEvaluator(self,AffineMaterialBatch,**options)
 
@@ -153,8 +145,6 @@ class AffineMaterialBatch(MaterialBatch):
         self.action_launched=True
         return self.force,self.gradient_load,self.reaction,self.power
 
-    def apply(self,fluid_velocity,masses,velocity_gradient):
-        raise ValueError('host affine apply is removed; use apply_device with matching typed device arrays')
 
 
 from .material_plan import pullback_gradient

@@ -13,8 +13,8 @@
 
 > Numerical/backend contract reference. Start new consumers at
 > [the unified FluxBridge frontend](fluxbridge-frontend.md). Historical Warp
-> implementation examples below require explicit `backend="warp"` or
-> `fluxbridge.backends.warp` when reproducing Warp-specific array/function usage.
+> implementation examples below use the retired host API (`evaluate` on host
+> lists); current code uses typed `prepare_device` batches.
 
 For downstream ports, read the [integration/defaults and precision inventory](fluxbridge-frontend.md#integration-methods-and-porting).
 Circle/cylinder, weighted-disk/sphere-shell and retained Scene paths can use

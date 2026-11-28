@@ -866,8 +866,6 @@ class PreparedSearch:
         if not query_window and query_count!=self.particle_count:raise ValueError('query count must match the borrowed particle grid')
         return ResidentAdjacency(self,query_count,pair_capacity,periods=periods,precision=precision,scales=scales,status_source=status_source,build_reverse=build_reverse,query_window=query_window)
 
-    def prepare(self,*args,**kwargs):
-        raise ValueError('use workspace(...).update(typed_queries,supports) with an up-to-date particle grid')
 
 
 class ResidentAdjacency:

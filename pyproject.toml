@@ -20,16 +20,11 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-dependencies = ["numpy", "mpmath", "warp-lang", "warpSPHCore>=0.7.1"]
+dependencies = ["numpy", "warp-lang", "warpSPHCore>=0.7.1"]
 
 [project.optional-dependencies]
-warp = []
-reference = ["scipy"]
-scripts = ["matplotlib", "markdown-it-py"]
-test = ["pytest"]
-
-[project.scripts]
-boundary-lab = "warpSPHBoundaries.visualizer.__main__:main"
+# scene/ and its tests use torch until the Body->Geometry builder replaces it.
+test = ["pytest", "torch"]
 
 [project.urls]
 Repository = "https://github.com/wi-re/warpSPHBoundaries"
@@ -38,9 +33,6 @@ Issues = "https://github.com/wi-re/warpSPHBoundaries/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["warpSPHBoundaries*"]
-
-[tool.setuptools.package-data]
-warpSPHBoundaries = ["data/tables/*.npz", "data/symbolic/*.txt", "visualizer/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

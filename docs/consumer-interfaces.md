@@ -15,7 +15,7 @@ explicit `backend="warp"`.
 Use `fluxbridge.SceneBoundary` for the warpSPH transition provider and
 `warpSPHBoundaries.reference` for independent numerical checks.
 
-Older paths are [deprecated compatibility interfaces](../legacy/README.md).
-The [pre-unification audit](../legacy/consumer-interface-audit.md) records the
+Older paths are deprecated compatibility interfaces (`legacy/README.md` at tag `pre-cleanup-20261128`).
+The pre-unification audit (`legacy/consumer-interface-audit.md` at tag `pre-cleanup-20261128`) records the
 exports and downstream imports that motivated consolidation; its old default
 and routing descriptions are historical, not the current API.

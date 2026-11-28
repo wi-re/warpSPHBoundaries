@@ -84,23 +84,3 @@ def require_geometry(geometry):
     if not isinstance(geometry,Geometry) or not getattr(geometry,'device_resident',False):
         raise ValueError('requires a typed device Geometry snapshot')
     return geometry
-
-
-# Retired host preparation entry points reject explicitly. Kept only so the
-# still-unaccepted host streaming module can import and report its missing path;
-# none creates geometry, queries or adjacency through host numerical arithmetic.
-class Adjacency:
-    def __init__(self,*args,**kwargs):
-        raise ValueError('host Adjacency construction is removed; use DeviceAdjacency with a prepared device search')
-
-
-def adjacency(*args,**kwargs):
-    raise ValueError('host adjacency construction is removed; use DeviceAdjacency with typed queries/supports')
-
-
-def queries_and_supports(*args,**kwargs):
-    raise ValueError('host query preparation is removed; use prepare_device with typed queries/supports')
-
-
-def fingerprint(*args,**kwargs):
-    raise ValueError('host data fingerprints are removed; use explicit device update lifetimes')

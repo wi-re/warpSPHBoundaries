@@ -44,9 +44,17 @@ Current work covers Warp primals. Native and AD remain deferred.
   can move a particle beyond wall support while the next wall update returns
   its old occupancy with clear status. The shifting flag varies by case, and
   the direct CLI can replace an explicit precision.
-- Tests still call retired APIs. The wheel test rejects the required Core
-  search dependency. The survey records the affected suites and the independent
-  installed-wheel check.
+- Step 1 cleanup (28 Nov): `.tmp`, both `legacy/` trees, `validation/`,
+  `visualizer/`, `reference/`, `mesh3d/`, `data/`, `scripts/`, the NumPy/Torch
+  integral copies and mpmath/quadrature references, the backend factory and the
+  removed host-API stubs are deleted (tag `pre-cleanup-20261128` in both
+  repositories; `.tmp` work archived externally). The package is `fluxbridge/`,
+  `scene/` and the two kernel tables. The library has no accuracy tests left:
+  every previous reference was quadrature, a self-generated fixture or the
+  compliance harness. Accuracy tests return with Maple-derived references in
+  step 5. The remaining 31 library tests (consistency, option rejection, scene,
+  installed wheel) pass. warpSPH tests no longer use the harness or quadrature;
+  grids come from Core's search. Maple exports live in `maple/exports/`.
 
 ## Decisions
 
@@ -60,6 +68,15 @@ Current work covers Warp primals. Native and AD remain deferred.
 - Work stays on `codex/fluxbridge-frontend`.
 - No new per-case, per-solver or per-fixture guard or code path. A missing
   combination is rejected in one table, for one documented reason.
+- Host NumPy/Torch implementations of anything go, especially duplicates of
+  code another repository owns (e.g. Core's particle hash).
+- Quadrature is not an oracle. References are exact closed forms (Maple,
+  evaluated in mpmath/rationals). Checks whose only reference is quadrature
+  are removed, not migrated.
+- No compliance harness: the library does not audit whether every component
+  follows the execution rules (resident-execution blockers, source audits,
+  allocation and register accounting). This applies to every step.
+- warpSPH is edited directly on its working branch.
 
 ## Target shape
 
@@ -80,8 +97,8 @@ warpSPHBoundaries/
   evaluator.py    Evaluator(BodySet, terms): per-query, per-body values and
                   reaction transposes
   materials/      fields and resistance materials on top of the evaluator
-tests/oracles/    exact references (former edge/, mesh3d/, reference/,
-                  validation/ and oracle-only tables); not installed
+tests/oracles/    exact closed-form references only (mpmath/rational edge
+                  formulas, Maple-derived forms); not installed
 ```
 
 warpSPH side: one analytic-wall module that consumes the term set, one
@@ -108,18 +125,24 @@ Each step ends with tests green and a review stop.
      directories. Tag the affected source in each repository. Inventory the ignored
      clone, linked worktrees and loose files under `.tmp/` before deletion,
      and preserve any unique work outside the checkout.
-   - Move independent references into `tests/oracles/`. Relocate validation
-     and visualizer code outside the installed package and update the
-     `boundary-lab` entry point together with its target.
-     Preserve fixtures and shipped tables/Maple exports. Trace imports before
-     moving files. Triangle material integration and torque use
-     `_triangle_material_reference`, and both kernel tables stay live until step 2.
+   - Move the exact mpmath/rational edge references into `tests/oracles/`.
+     Delete `validation/` (quadrature references, SDF/tier audits, report and
+     plot tools, the execution harness, the NumPy particle-hash copy),
+     `visualizer/` with `boundary-lab`, and the NumPy/Torch integral copies in
+     `edge/` (`np2d`, `torch2d`, `np_fem`, `fem`). Trace imports before deleting.
+     Triangle material integration and torque use `_triangle_material_reference`,
+     and both kernel tables stay live until step 2. `scene/` stays until the
+     Body→Geometry builder of step 6 replaces it.
    - Remove retired entry points with their forwarding methods and exports,
      the backend factory layers and `DEFAULT_BACKEND`/`BACKENDS`. Account
      for the material and polygon subclasses whose rejection overrides block
      inherited raw actions. Preserve explicit rejection for unsupported inputs.
-   - Migrate tests of retained numerical identities to the independent oracles.
-     Remove checks whose sole subject was a retired API. Exercise the installed
+   - Point tests of retained exact identities at `tests/oracles/`. Remove checks
+     whose sole subject was a retired API or whose only reference is quadrature.
+     Delete `scripts/bench/fluxbridge_execution_audit.py` and the tests that run
+     it; in warpSPH remove the execution-harness wrapping and quadrature
+     comparisons and keep the physics checks; warpSPH tests build grids with
+     Core's search. Exercise the installed
      wheel from outside the checkout with Core search and typed inputs, including
      field and material actions. Document test dependencies needed for collection.
    - Smoke runner: a cell passes only if it reaches the requested step count
@@ -139,8 +162,8 @@ Each step ends with tests green and a review stop.
    at one defined point per step and raise the decoded message; a status
    never turns into silent NaN. The consumer updates on an explicit call, not
    on tensor identity or Torch `_version`.
-   Physical controls enter as resident inputs; the static uploader takes only
-   symbolic tables, and the execution audit stops allowlisting by filename.
+   Physical controls are ordinary launch arguments; the static uploader takes
+   only symbolic tables.
 5. **Generic integrals.** Replace per-regime modules and C++ strings with one
    generated `wp.func` per geometry kind. Before deleting each old module,
    measure FP32/FP64 accuracy against the oracles and the cost on CPU/CUDA.

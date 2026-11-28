@@ -2,7 +2,7 @@
 
 The retained native boundary implementation is **semi-legacy reference code**.
 It is outside installed discovery under
-[legacy/retired-runtime/native](../legacy/retired-runtime/native/README.md).
+legacy/retired-runtime/native (`legacy/retired-runtime/native/README.md` at tag `pre-cleanup-20261128`).
 It is not a current backend, fallback, maintained implementation target or source
 of current qualification. Historical native VJP/JVP have the same status.
 
@@ -36,7 +36,7 @@ outside this boundary-backend retirement.
 
 ## Historical material
 
-- [Native storage/reference inventory](../legacy/retired-runtime/native/README.md)
-- [Earlier native port plan](../legacy/pre-analytic-native-port-plan.md)
-- [Earlier native APIs and receipts](../legacy/pre-analytic-native-primal.md)
-- [Deferred source tests](../legacy/deferred-native-tests/README.md)
+- Native storage/reference inventory (`legacy/retired-runtime/native/README.md` at tag `pre-cleanup-20261128`)
+- Earlier native port plan (`legacy/pre-analytic-native-port-plan.md` at tag `pre-cleanup-20261128`)
+- Earlier native APIs and receipts (`legacy/pre-analytic-native-primal.md` at tag `pre-cleanup-20261128`)
+- Deferred source tests (`legacy/deferred-native-tests/README.md` at tag `pre-cleanup-20261128`)

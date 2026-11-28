@@ -374,7 +374,7 @@ selected scalar type/device. Lists, NumPy vertices, dictionary fields and host
 query preparation are rejected. See the [ownership table](fluxbridge-ownership.md)
 for exact layouts, snapshots, updates, invalidation and stream lifetimes.
 
-`backend="warp"` is optional and is the only accepted backend. There are no
+There is no backend argument: Warp is the only implementation. There are no
 `method`, `nodes`, `preparation` or `conditioning` selectors. Native and paired
 precision reject explicitly. Evaluators require a matching prepared `DeviceSearch`;
 `search="host"`/`"device"` strings cannot select another preparation path.
@@ -867,5 +867,5 @@ Numerical implementation modules and retired evaluator tests are archived under
 `legacy/`, outside the installed package and active suite. Deferred native tests
 also live there. Root integral aliases no longer forward to reference evaluation.
 Historical sources may refer to removed selectors; they are not the active contract. See
-[legacy inventory](../legacy/README.md) for retained implementation/reference
+legacy inventory (`legacy/README.md` at tag `pre-cleanup-20261128`) for retained implementation/reference
 material and the [archived Warp handoff](../parked/handoffs/fluxbridge-warpsph-port.md).

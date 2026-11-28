@@ -1,15 +1,13 @@
 """SPH boundary operators: use warpSPHBoundaries.fluxbridge.
 
-FluxBridge is the canonical consumer API with Warp analytic execution.
-Independent validation implementations are exposed through .reference.
-Removed root integral aliases do not forward to legacy evaluators.
-See docs/fluxbridge-frontend.md and legacy/README.md before adding integrations.
+FluxBridge is the consumer API with Warp analytic execution.
+See PLAN.md and docs/fluxbridge-frontend.md before adding integrations.
 """
 from importlib import import_module
 
 __version__ = "0.1.5"  # keep equal to pyproject.toml
 
-__all__ = ["fluxbridge", "reference"]
+__all__ = ["fluxbridge", "scene"]
 
 
 def __getattr__(name):

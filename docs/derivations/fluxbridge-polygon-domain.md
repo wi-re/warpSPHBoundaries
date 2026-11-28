@@ -368,7 +368,7 @@ fixed nonperiodic walls.
 The archived polygon wall driver compares the delta+ wall quantities with a
 separately executed reference and measures producer, search, integration,
 sector and contact costs. The complete fixed C2 trajectory uses its own
-downstream gate. [Archived driver](../../legacy/retired-drivers/scripts/bench/fluxbridge_polygon_wall.py) · [Trajectory validation](../fluxbridge-delta-simulation.md)
+downstream gate. Archived driver (`legacy/retired-drivers/scripts/bench/fluxbridge_polygon_wall.py` at tag `pre-cleanup-20261128`) · [Trajectory validation](../fluxbridge-delta-simulation.md)
 
 ## Interior polynomial fields
 

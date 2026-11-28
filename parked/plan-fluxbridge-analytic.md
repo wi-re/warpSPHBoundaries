@@ -90,11 +90,11 @@ Use the **shared prepared polynomial-contraction design** from the most recent
 permeable/material operator work, rather than a new facade per geometry. Its
 recorded lineage is checkpoint `b2f4cf4`, the historical
 [shared-contraction description](../docs/fluxbridge-operators.md#shared-prepared-polynomial-contractions),
-and the archived [prepared-field tests](../legacy/removed-evaluator-tests/test_prepared_fields.py).
+and the archived prepared-field tests (`legacy/removed-evaluator-tests/test_prepared_fields.py` at tag `pre-cleanup-20261128`).
 Later forward-action work (`7c798f3`) and matched material baselines (`639cf92`)
 are additional provenance: inspect the retained
-[prepared-field assembly](../legacy/retired-runtime/native/tet_preparation.py)
-and [historical material benchmark](../legacy/retired-drivers/scripts/bench/native_material_bench.py) for workload,
+prepared-field assembly (`legacy/retired-runtime/native/tet_preparation.py` at tag `pre-cleanup-20261128`)
+and historical material benchmark (`legacy/retired-drivers/scripts/bench/native_material_bench.py` at tag `pre-cleanup-20261128`) for workload,
 ownership and cost breakdowns. They are not dependencies to restore or a reason
 to start native/AD work during Phase A.
 The current [field plan](../src/warpSPHBoundaries/fluxbridge/field_plan.py),

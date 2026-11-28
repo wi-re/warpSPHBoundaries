@@ -2,7 +2,7 @@
 
 Use warpSPHBoundaries.fluxbridge for boundary integration. Historical providers,
 fused evaluators and implicit numerical fallbacks are outside the installed
-package under legacy/retired-runtime/.
+package (retired; tag pre-cleanup-20261128).
 """
 _EXPORTS = {
     "Scene": "scene", "Body": "scene", "SurfaceRep": "scene", "BoxRep": "scene", "ImplicitRep": "scene", "SdfRep": "scene", "VolumeRep": "scene", "BodyField": "scene",

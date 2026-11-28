@@ -1,9 +1,7 @@
 """Canonical SPH geometry, field and material frontend.
 
-The active frontend uses Warp analytic evaluation and ordinary FP32/FP64.
-Native dispatch, Scene bridging and numerical quadrature selectors are removed.
-Unsupported geometry/consumer combinations remain implementation gaps.
-See docs/fluxbridge-frontend.md and legacy/README.md.
+Warp analytic evaluation in ordinary FP32/FP64. Unsupported geometry/consumer
+combinations are rejected. See PLAN.md and docs/fluxbridge-frontend.md.
 """
 from importlib import import_module
 
@@ -11,20 +9,17 @@ _EXPORTS = {
     "CONTRACT_VERSION": ("contract", "CONTRACT_VERSION"),
     "Request": ("contract", "Request"), "baseline": ("contract", "baseline"),
     "monomials": ("contract", "monomials"),
-    "Geometry": ("geometry", "Geometry"), "Adjacency": ("geometry", "Adjacency"),
-    "adjacency": ("geometry", "adjacency"),
+    "Geometry": ("geometry", "Geometry"),
     "PolynomialField": ("field_plan", "PolynomialField"),
     "pullback_gradient": ("material_plan", "pullback_gradient"),
     "EvaluationChunk": ("streaming", "EvaluationChunk"),
-    "DEFAULT_BACKEND": ("frontend", "DEFAULT_BACKEND"), "BACKENDS": ("frontend", "BACKENDS"),
-    "Evaluator": ("frontend", "Evaluator"), "FieldEvaluator": ("frontend", "FieldEvaluator"),
-    "differential": ("frontend", "differential"),
-    "ResistanceMaterial": ("frontend", "ResistanceMaterial"),
-    "AffineResistanceMaterial": ("frontend", "AffineResistanceMaterial"),
-    "MaterialEvaluator": ("frontend", "MaterialEvaluator"),
-    "local_response": ("frontend", "local_response"),
-    "DeviceSearch": ("frontend", "DeviceSearch"), "DeviceAdjacency": ("frontend", "DeviceAdjacency"),
-
+    "Evaluator": ("evaluate", "Evaluator"), "FieldEvaluator": ("fields", "FieldEvaluator"),
+    "differential": ("fields", "differential"),
+    "ResistanceMaterial": ("material", "ResistanceMaterial"),
+    "AffineResistanceMaterial": ("affine", "AffineResistanceMaterial"),
+    "local_response": ("material", "local_response"),
+    "DeviceSearch": ("device_search", "DeviceSearch"),
+    "DeviceAdjacency": ("device_adjacency", "DeviceAdjacency"),
 }
 __all__ = list(_EXPORTS)
 

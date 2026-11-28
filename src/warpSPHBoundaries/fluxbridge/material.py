@@ -1,9 +1,4 @@
-"""Warp backend implementation; direct consumer imports are legacy.
-
-Use the FluxBridge package frontend with backend="warp" or the explicit
-fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
-
-Polynomial resistance and work-consistent loads, independent of timestepping.
+"""Polynomial resistance and work-consistent loads, independent of timestepping.
 
 D has units 1/time; K has units length² and is deliberately a separate input
 model. Polynomial K is not inverted coefficientwise. No pressure or porosity
@@ -29,14 +24,11 @@ class ResistanceMaterial(MaterialData):
     Nonperiodic polygons take one constant PSD resistance and skeleton velocity.
     The immutable prepared field has explicit provenance and no fluid solver.
     """
-    def prepare(self,queries,supports,**kwargs):
-        raise ValueError('host query preparation is removed; compile then use prepare_device with typed queries/supports')
-
     def compile(self,**options):
         """Copy material fields and reuse static device preparation across queries.
 
         Build a new evaluator after changes to geometry/material or evaluation
-        options. Each prepare() rebuilds query adjacency and analytic integral storage;
+        options. Each prepare_device() rebuilds query adjacency and analytic integral storage;
         no completed integrals are cached across queries.
         """
         return MaterialEvaluator(self,MaterialBatch,**options)
@@ -77,9 +69,6 @@ class MaterialEvaluator:
         """Update this compiled snapshot and its retained contraction buffers."""
         self.material.update_device(resistance_controls,skeleton_controls)
         return self
-
-    def prepare(self,queries,supports,**options):
-        return self.batch_type(self.material,self.evaluator.prepare(queries,supports,**options))
 
     def prepare_device(self,local_queries,supports,*,pair_capacity):
         return self.batch_type(self.material,self.evaluator.prepare_device(local_queries,supports,pair_capacity=pair_capacity))
@@ -262,8 +251,6 @@ class MaterialBatch:
                 raise ValueError('invalid physical material inputs: finite velocity/gradient and nonnegative finite masses required')
         return self
 
-    def apply(self,fluid_velocity,masses):
-        raise ValueError('host material apply is removed; use apply_device with matching typed device arrays')
 
 
 @lru_cache(None)

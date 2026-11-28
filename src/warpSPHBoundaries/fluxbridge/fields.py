@@ -12,7 +12,6 @@ import warp as wp
 from ._static_array import static_array
 from .contract import Request,monomials
 from .evaluate import Evaluator,Batch
-from .geometry import queries_and_supports,adjacency
 from .wp_func import functions
 from .field_plan import PolynomialField
 from .device_buffers import require_array,reject_output_overlap
@@ -270,14 +269,6 @@ class FieldEvaluator:
                 wp.launch(coefficient_guard(ev.precision),(1,1,2),inputs=[self.origins.reshape((1,1,2)),self.coefficient_status],device=ev.device)
             if coefficients.size:wp.launch(coefficient_guard(ev.precision),coefficients.shape,inputs=[coefficients,self.coefficient_status],device=ev.device)
 
-    def prepare(self,queries,supports,*,neighbors=None,exhaustive=False,periods=None):
-        raise ValueError('host query preparation is removed; use prepare_device with typed queries/supports and pair_capacity')
-
-    def evaluate(self,queries,supports,**kwargs):
-        batch=self.prepare(queries,supports,**kwargs)
-        batch.launch()
-        return batch.numpy().reshape((len(batch.queries),)+self.field.shape)
-
     def prepare_device(self,local_queries,supports,*,pair_capacity,transpose=False):
         if type(transpose) is not bool:raise ValueError('transpose must be boolean preparation metadata')
         if self.disc_field:
@@ -297,10 +288,6 @@ class FieldEvaluator:
         if type(transpose) is not bool:raise ValueError('transpose must be boolean metadata')
         from .streaming import ResidentStream
         return ResidentStream(self,queries,supports,query_capacity=query_capacity,pair_capacity=pair_capacity,transpose=transpose)
-
-    def iter_evaluate(self,queries,supports,**options):
-        from .streaming import iter_evaluate
-        return iter_evaluate(self,queries,supports,**options)
 
     def evaluate_streamed(self,queries,supports,**options):
         from .streaming import evaluate_streamed
@@ -588,9 +575,6 @@ class FieldBatch(Batch):
         if self.transpose_launched and int(self.transpose_status.numpy()[0]):
             raise ValueError('stale field weights or invalid physical transpose inputs: relaunch after query updates; finite loads and nonnegative finite volumes required')
         return self
-
-    def transpose(self,loads,volumes):
-        raise ValueError('host field transpose is removed; use transpose_device with typed loads, volumes and caller-owned output')
 
 
 def differential(field,queries,supports,*,hessian=False,**options):

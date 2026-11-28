@@ -22,9 +22,9 @@ library specifications are `scene/provider.py`, `scene/cover.py`,
 
 The contraction design lineage is `b2f4cf4`, `7c798f3`, and `639cf92`:
 [historical description](fluxbridge-operators.md#shared-prepared-polynomial-contractions),
-[archived tests](../legacy/removed-evaluator-tests/test_prepared_fields.py),
-[prepared assembly](../legacy/retired-runtime/native/tet_preparation.py), and
-[matched benchmark](../legacy/retired-drivers/scripts/bench/native_material_bench.py). Their quadrature,
+archived tests (`legacy/removed-evaluator-tests/test_prepared_fields.py` at tag `pre-cleanup-20261128`),
+prepared assembly (`legacy/retired-runtime/native/tet_preparation.py` at tag `pre-cleanup-20261128`), and
+matched benchmark (`legacy/retired-drivers/scripts/bench/native_material_bench.py` at tag `pre-cleanup-20261128`). Their quadrature,
 correction buffers, wider preparation, and native dispatch are not reused.
 
 ## Mathematical requests

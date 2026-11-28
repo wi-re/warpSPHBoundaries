@@ -39,7 +39,7 @@ fitted-table references are explicitly reference tools, not selectable backends.
 The browser laboratory is an independent reference viewer. Its retired local
 native/numerical wall provider and API routes have been removed.
 
-The historical [validation guide](../legacy/pre-backend-retirement-validation.md)
+The historical validation guide (`legacy/pre-backend-retirement-validation.md` at tag `pre-cleanup-20261128`)
 describes retired investigations. Its old execution commands are not current
 reproduction instructions and must not be repaired by restoring old loaders.
 

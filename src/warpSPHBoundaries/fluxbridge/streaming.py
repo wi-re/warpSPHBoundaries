@@ -319,10 +319,6 @@ class ResidentStream:
         return self
 
 
-def iter_evaluate(*args,**kwargs):
-    raise ValueError('host chunk iteration is removed; use prepare_streamed_device and explicit device outputs')
-
-
 def evaluate_streamed(provider,queries,supports,**options):
     batch=provider.prepare_streamed_device(queries,supports,**options);batch.launch()
     return batch

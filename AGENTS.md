@@ -8,8 +8,9 @@
   appending work history, benchmark tables or test-count logs. Keep API contracts,
   mathematical derivations, tests and reproducible benchmark drivers in the repo;
   link to the external archive for detailed measurements and experiment history.
-- Preserve regression fixtures and shipped package data. Do not blanket-ignore
-  JSON, CSV or text files to hide generated artifacts.
+- Do not blanket-ignore JSON, CSV or text files to hide generated artifacts.
+- Delete host NumPy/Torch implementations, generated fixtures and dev data
+  rather than preserving them; nothing in this repository is shipped yet.
 
 # Consumer architecture — current user direction
 
@@ -37,8 +38,10 @@
   its analytic integrals in warpSPH. Extend the canonical request/geometry path;
   retain shared polynomial/material contractions here, without solver policy.
 - Production implementations never use quadrature, sampled integration,
-  numerical profile integration or another numerical fallback. Independent
-  validation oracles are separate from runtime dependencies.
+  numerical profile integration or another numerical fallback.
+- Reference values come only from independently run Maple derivations (see
+  `maple/`), evaluated exactly or in mpmath. Quadrature, numerical shell
+  integration and self-generated fixtures are not oracles.
 - Target ordinary FP32/FP64 for all runtime geometry/search/integration/assembly
   and products. Paired arithmetic is not a public mode. Exceptions require
   demonstrated downstream necessity, measured cost and explicit agreement;
@@ -54,12 +57,12 @@
   Breaking the old Scene bridge is authorized. Do not add aliases, forwarding
   layers or parameters that reactivate removed paths.
 - Retired native, paired, Scene/provider and shape-specific execution code is
-  archived under `legacy/retired-runtime/`, outside installed discovery. Do not
-  import it to fill missing cells. Keep downstream selection explicit and reject
+  deleted; it remains at git tag `pre-cleanup-20261128`. Do not restore it to
+  fill missing cells. Keep downstream selection explicit and reject
   unsupported requests before work; Core's shared typed search is a current
-  dependency, not a legacy backend. Preserve geometry data and independent oracles.
+  dependency, not a legacy backend.
 - Scene/Body, representations, poses, kinematics and periodic geometry remain
-  reusable abstractions; retain shared exact preparation and numerical references.
+  reusable abstractions until the Body→Geometry builder replaces them.
 - Preserve physical units, conditioning/domain guards and qualified AD scopes.
   Unsupported geometry/consumer combinations must be reported, not promoted or
   substituted. Six-geometry/all-consumer support is a target, not completed work.

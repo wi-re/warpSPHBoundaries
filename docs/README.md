@@ -3,7 +3,7 @@
 **Start here: [FluxBridge frontend](fluxbridge-frontend.md)** — canonical data,
 evaluation and material models for the Warp analytic target. Scene bridging,
 numerical-method selection and native dispatch are removed.
-[Current plan](../PLAN.md) · [Migration policy](../legacy/README.md) ·
+[Current plan](../PLAN.md) · Migration policy (`legacy/README.md` at tag `pre-cleanup-20261128`) ·
 [Semi-legacy native status](../parked/NATIVE_PORT_PLAN.md) · [Validation](validation.md).
 
 The documents below include retained implementation references and historical

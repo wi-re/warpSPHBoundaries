@@ -49,8 +49,6 @@ work and reaction actions. A fluid pressure/porosity solver remains downstream.
 The Scene provider bridge and competing specialized evaluator exports are
 removed, without compatibility forwarding. Scene/Body, poses and geometry
 representations remain reusable abstractions. Retired native, paired, Scene and
-shape-specific execution sources live under `legacy/retired-runtime/`, outside
-the installed package. They have no import shim, selector or fallback.
-Core is a runtime dependency for the shared typed search; native and legacy
-installation extras are removed. Independent validation references remain under
-`warpSPHBoundaries.reference`; their optional dependencies use `.[reference]`.
+shape-specific execution sources are deleted (git tag `pre-cleanup-20261128`).
+Core is a runtime dependency for the shared typed search. Reference values come
+from the Maple derivations in `maple/`.

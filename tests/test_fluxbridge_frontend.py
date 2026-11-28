@@ -1,4 +1,4 @@
-"""Warp analytic consumer contract and hard removal of legacy dispatch."""
+"""Warp analytic consumer contract: moments, fields, materials and option rejection."""
 import importlib
 import os
 from pathlib import Path
@@ -13,13 +13,19 @@ from warpSPHBoundaries import fluxbridge as fb
 
 
 def fixture(precision='float64'):
-    from warpSPHBoundaries.validation.particle_hash import ParticleHashFixture
+    """One triangle and two queries, one inside support and one outside, on Core's hash grid."""
+    from types import SimpleNamespace
+    from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
     real=getattr(wp,precision)
     g=fb.Geometry(wp.array([[[0.,0.],[2.,0.],[0.,2.]]],dtype=real,device='cpu'),2)
-    grid=ParticleHashFixture([[.2,.2],[3.,3.]],[1.,1.],precision=precision,device='cpu')
-    search=fb.DeviceSearch(g,particle_grid=grid,cell_width=grid.width,support_bound=grid.bound,cell_capacity=64)
-    q=wp.array([[.2,.2,0.],[3.,3.,0.]],dtype=wp.vec3 if precision=='float32' else wp.vec3d,device='cpu')
+    positions=wp.array([[.2,.2],[3.,3.]],dtype=real,device='cpu')
     h=wp.ones(2,dtype=real,device='cpu')
+    domain=SimpleNamespace(dim=2,min=wp.array([-2.,-2.],dtype=real,device='cpu'),
+                           max=wp.array([5.,5.],dtype=real,device='cpu'),periodic=wp.zeros(2,dtype=bool,device='cpu'))
+    slots=makeHashMapSlots(2,domain,wp.ones(1,dtype=real,device='cpu'),device='cpu')
+    grid=slots.update_device(positions,h)
+    search=fb.DeviceSearch(g,particle_grid=grid,cell_width=slots.hCell,support_bound=slots.radius,cell_capacity=64)
+    q=wp.array([[.2,.2,0.],[3.,3.,0.]],dtype=wp.vec3 if precision=='float32' else wp.vec3d,device='cpu')
     return g,search,q,h
 
 
@@ -33,7 +39,7 @@ def material(g,affine=False):
 def test_analytic_moments_fields_and_transpose(precision):
     g,search,q,h=fixture(precision);real=getattr(wp,precision)
     evaluator=fb.Evaluator(g,fb.baseline(2),precision=precision,search=search)
-    assert evaluator.backend=='warp' and evaluator.method=='analytic'
+    assert evaluator.method=='analytic'
     moments=evaluator.prepare_device(q,h,pair_capacity=2);values=moments.launch().numpy()
     assert values.dtype==np.dtype(precision)
     assert np.isfinite(values).all() and np.array_equal(values[1],np.zeros_like(values[1]))
@@ -54,7 +60,6 @@ def test_material_work_contract_survives_without_native_dispatch(affine):
     u=wp.ones((2,2),dtype=wp.float64,device='cpu');mass=wp.ones(2,dtype=wp.float64,device='cpu')
     args=(u,mass,wp.full((2,2,2),.1,dtype=wp.float64,device='cpu')) if affine else (u,mass)
     batch.apply_device(*args);batch.check()
-    assert compiled.backend==model.backend=='warp'
     assert np.isfinite(batch.force.numpy()).all() and np.isfinite(batch.reaction.numpy()).all()
     assert batch.dissipation.numpy()[0]>=0
 
@@ -77,48 +82,12 @@ def test_removed_selectors_are_errors_for_evaluators_and_materials(option):
         model.compile(search=search).prepare_device(q,h,pair_capacity=2,**option)
 
 
-def test_no_native_or_paired_precision_escape_hatches(monkeypatch):
-    monkeypatch.setenv('WARPSPHBOUNDARIES_BACKEND', 'native')
-    g,search,q,h = fixture()
-    assert fb.DEFAULT_BACKEND == 'warp' and fb.BACKENDS == ('warp',)
-    assert fb.Evaluator(g, fb.baseline(2),search=search).backend == 'warp'
-    with pytest.raises(ValueError, match='warp'):
-        fb.Evaluator(g, fb.baseline(2), backend='native')
-    with pytest.raises(ValueError, match='ordinary'):
-        fb.Evaluator(g, fb.baseline(2), precision='float32_compensated',search=search)
-    with pytest.raises(ValueError):
-        fb.local_response(wp.zeros((1,2,2),dtype=wp.float64,device='cpu'),wp.ones((1,2),dtype=wp.float64,device='cpu'),wp.zeros((1,2),dtype=wp.float64,device='cpu'),wp.ones(1,dtype=wp.float64,device='cpu'),precision='float32_compensated')
-
-
-@pytest.mark.parametrize('name', [
-    'SceneBoundary', 'SolidEvaluator', 'SolidStep', 'PolygonEvaluator', 'PolygonStep',
-    'PolygonAdjacency', 'BoxEvaluator', 'PlanarEvaluator', 'RadialEvaluator',
-    'CircleEvaluator', 'CylinderEvaluator', 'DiskQuadratureEvaluator',
-    'WeightedDiskEvaluator', 'DiskArrayEvaluator', 'SphereShellEvaluator',
-    'solid_functions', 'prepare_solid_geometry', 'polygon_functions', 'round_functions',
-])
-def test_removed_public_paths_have_no_alias_or_backend_backdoor(name):
-    from warpSPHBoundaries.fluxbridge.backends import warp
-    for module in (fb, warp):
-        assert name not in module.__all__ and name not in dir(module)
-        with pytest.raises(AttributeError):
-            getattr(module, name)
-
-
-@pytest.mark.parametrize('name', ['warpsph', 'disk', 'weighted_disk', 'disks', 'sphere_shell',
-    'round', 'conditioned2d', 'tet_quadrature', 'planar_shell'])
-def test_removed_modules_have_no_compatibility_shim(name):
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module('warpSPHBoundaries.fluxbridge.'+name)
-
-
 def test_clean_process_evaluates_without_legacy_dependencies():
     source = r'''
 import importlib.abc, sys
 class BlockLegacy(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        roots=('scipy','warpSPHBoundaries.scene','warpSPHBoundaries.native',
-               'warpSPHBoundaries.reference')
+        roots=('scipy','warpSPHBoundaries.scene','warpSPHBoundaries.native')
         names=('warpsph','tet_quadrature','conditioned2d','paired','disk',
                'weighted_disk','disks','sphere_shell','round','solid','polygon',
                '_paired_code','_solid_pair','conditioned_plan','tet_plan')
@@ -146,19 +115,3 @@ print('isolated analytic frontend passed')
 '''
     result = subprocess.run([sys.executable, '-c', source], capture_output=True, text=True, env=os.environ.copy())
     assert result.returncode == 0, result.stdout+result.stderr
-
-
-def test_host_preparation_is_rejected_without_an_upload_shim():
-    g,search,q,h=fixture()
-    evaluator=fb.Evaluator(g,fb.baseline(2),search=search)
-    with pytest.raises(ValueError,match='host query preparation is removed'):
-        evaluator.prepare([[.2,.2]],1.)
-    with pytest.raises(ValueError,match='host query preparation is removed'):
-        material(g).prepare([[.2,.2]],1.,search=search)
-
-
-def test_root_aliases_do_not_forward_to_reference_or_legacy_evaluation():
-    import warpSPHBoundaries as package
-    for name in ('value', 'gradient', 'hessian'):
-        with pytest.raises(AttributeError):
-            getattr(package, name)

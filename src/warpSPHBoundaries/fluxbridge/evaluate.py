@@ -1,9 +1,6 @@
-"""Warp backend implementation; direct consumer imports are legacy.
+"""Typed device preparation and batches around the shared analytic device function.
 
-Use the FluxBridge package frontend with backend="warp" or the explicit
-fluxbridge.backends.warp namespace. See docs/fluxbridge-frontend.md.
-
-Typed device preparation and batches around the shared analytic device function."""
+Import through warpSPHBoundaries.fluxbridge; see docs/fluxbridge-frontend.md."""
 from copy import copy
 from functools import lru_cache
 from types import SimpleNamespace
@@ -393,14 +390,6 @@ class Evaluator:
         if self.triangles:
             self.static_bytes+=self.spans.capacity+self.minimum_span.capacity+self.geometry_status.capacity+self.guard_pivots.capacity
 
-    def prepare(self,*args,**kwargs):
-        raise ValueError('host query preparation is removed; use prepare_device with typed queries/supports and pair_capacity')
-
-    def evaluate(self,queries,supports,**kwargs):
-        batch=self.prepare(queries,supports,**kwargs)
-        batch.launch()
-        return batch.numpy()
-
     def _device_inputs(self,local_queries,supports,pair_capacity,*,build_reverse=None):
         if not isinstance(local_queries,wp.array) or local_queries.ndim!=1:
             raise ValueError('queries must be selected-type three-component Warp vectors')
@@ -441,10 +430,17 @@ class Evaluator:
         from ._triangle_bound import BoundBatch
         return BoundBatch(self,neighbors)
 
-    def iter_evaluate(self,queries,supports,**options):
-        """Removed host iterator; use prepare_streamed_device."""
-        from .streaming import iter_evaluate
-        return iter_evaluate(self,queries,supports,**options)
+    @staticmethod
+    def prepare_framed_bodies_device(bodies,requests,**options):
+        """Prepare compact typed body frames over one shared particle producer.
+
+        Each body supplies (Geometry, world centre, local-to-world rotation).
+        Cell tasks, query snapshots, adjacency and bulk scratch are shared. The
+        returned prepared batch uses update_device(world_positions, supports) and
+        launch() after explicit geometry, pose or particle updates.
+        """
+        from ._framed_bodies import FramedBodyBatch
+        return FramedBodyBatch(bodies,requests,**options)
 
     def evaluate_streamed(self,queries,supports,**options):
         from .streaming import evaluate_streamed

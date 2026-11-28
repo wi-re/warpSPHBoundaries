@@ -480,9 +480,6 @@ class DirectEvaluator:
             return ConstantIntegrationBatch(self,neighbors).update_device(queries,supports)
         return DirectIntegrationBatch(self,neighbors).update_device(queries,supports)
 
-    def prepare(self,*args,**kwargs):
-        raise ValueError('host query preparation is removed; use prepare_device')
-
 
 class DirectIntegrationBatch(Batch):
     def __init__(self,owner,neighbors):
@@ -556,5 +553,3 @@ class DirectMaterialBatch(MaterialBatch):
         self.energy_reduction.run(self.power,self.action_status);self.output_contract.run(self.action_status);self.record_action();self.action_launched=True
         return (self.force,self.gradient_load,self.reaction,self.power) if self.affine else (self.force,self.reaction,self.power)
 
-    def apply(self,*args,**kwargs):
-        raise ValueError('direct material action requires typed apply_device; diagnostics/readback are explicit')
