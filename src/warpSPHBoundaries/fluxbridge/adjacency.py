@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from math import isfinite
 
+import torch
 import warp as wp
 from warpSPHCore._models import AdjacencyList, DEFAULT_CAPACITY
 from warpSPHCore.autograd.stream import torchWarpStream
@@ -11,7 +12,7 @@ from warpSPHCore.radiusSearch.csr import (
     validateEdgeCapacity,
     validateParticleCounts,
 )
-from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
+from warpSPHCore.wp_type_config import get_torch_precision, index_t, offset_t, scalar_t
 
 from .bounds import (
     SearchDomain,
@@ -284,12 +285,15 @@ class ElementAdjacency:
         current_domain = _domain_view(domain, self._group.device)
         device = self._group.device
         with torchWarpStream(device):
-            flag = wp.clone(self.status)
+            # The frontend records with Torch's graph allocator. As in Core's
+            # Verlet check, allocate transient device state through Torch.
+            flag_t = wp.to_torch(self.status).clone()
             if query.shape[0] != self.csr.numRows or ordering_key != self._ordering_key:
-                flag.fill_(STALE)
-                return wp.to_torch(flag)
+                return flag_t.bitwise_or_(STALE)
+            flag = wp.from_torch(flag_t)
             wp.launch(_check_domain, 1, inputs=[current_domain, self._domain, flag], device=device)
-            motion_sq = wp.zeros(1, dtype=scalar_t, device=device)
+            motion = torch.zeros(1, dtype=get_torch_precision(), device=flag_t.device)
+            motion_sq = wp.from_torch(motion)
             wp.launch(
                 _element_motion, len(self._group),
                 inputs=[self._group.rest_points, self._group.world_points,
@@ -304,7 +308,7 @@ class ElementAdjacency:
                             wp.from_torch(self.csr.querySupports), motion_sq, current_domain, flag],
                     device=device,
                 )
-        return wp.to_torch(flag)
+        return flag_t
 
 
 def build_adjacency(group, positions, supports, domain, *, verlet_scale=1.0,
