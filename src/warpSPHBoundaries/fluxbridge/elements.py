@@ -98,6 +98,8 @@ class ElementGroups:
     """Fixed roster and topology, with an explicit update from live transforms."""
 
     def __init__(self, bodies, *, device):
+        if scalar_t not in (wp.float32, wp.float64):
+            raise NotImplementedError("Element groups require Core to run in FP32 or FP64.")
         self.device = wp.get_device(device)
         grouped = {}
         for row, body in enumerate(bodies):
