@@ -8,6 +8,7 @@ They are not instructions: where one disagrees with `PLAN.md`, `PLAN.md` wins.
 | File | Former location | Content |
 |---|---|---|
 | [PLAN-2026-11-27.md](PLAN-2026-11-27.md) | `PLAN.md` | previous roadmap pointer |
+| [PLAN-2026-11-29.md](PLAN-2026-11-29.md) | `PLAN.md` | slim-FluxBridge plan, steps 1–10 (steps 1–3 done, step 4 not accepted); superseded by parking |
 | [HANDOFF.md](HANDOFF.md) | root | former status handoff (superseded by the survey; not reliable) |
 | [FLUXBRIDGE_FOUNDATION_PLAN.md](FLUXBRIDGE_FOUNDATION_PLAN.md) | root | F1–F6 execution foundation gates |
 | [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md) | root | native/AD deferral policy |
