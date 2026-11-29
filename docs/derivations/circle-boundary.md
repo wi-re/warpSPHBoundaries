@@ -7,8 +7,11 @@ that replaced it, its error bounds, and what limits the supported disc radius.
 For the existing order-five model, the absolute truncation error anywhere at
 `ρ ≥ 1` is below `3.83e-7` times the exact gradient magnitude on the circle
 at the same radius, support and kernel. Section 5 proves this over the
-continuous domain. Section 7 derives an alternative for every disc radius with
-a bound relative to each individual query. It is a proposed model.
+continuous domain. That bound is for exact arithmetic: the current
+evaluation fails near the centre at `ρ = 1` (section 6). Section 7 derives
+an alternative for every disc radius, with a bound relative to each
+individual query. It is a proposed model. Section 8 sets out its precision,
+cost and the options for a decision.
 
 The runtime domain is recorded in the
 [interface contract](../discretization-interface.md#disc-term-approved-tube-map-model).
@@ -285,7 +288,26 @@ mpmath comparisons. Degree affects the measured FP32 error. Radius can
 also affect conditioning. At `ρ = 1` and `A ↓ 0`, `b = 4A ↓ 0`. Although
 the scaled moments stay bounded, the code forms `b^(−n)` separately and
 multiplies it by a moment obtained by subtraction. The truncation proof
-bounds exact-arithmetic moments and leaves this roundoff question open.
+bounds exact-arithmetic moments, so it says nothing about this roundoff.
+
+**Measured: the current code fails near the centre at ρ = 1.** With the
+domain limit lowered in-process, the error relative to the on-circle scale
+`S` is:
+
+| A (ρ = 1) | Wendland2 FP32 | Wendland2 FP64 | Wendland6 FP32 | Wendland6 FP64 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 3e-6 | 1e-15 | 1e-4 | 4e-14 |
+| 0.01 | 0.14 | 1.5e-10 | 1.3 | 1.4e-9 |
+| 0.001 | 1e5 | 1.8e-4 | 1e6 | 1.7e-3 |
+
+The likely cause is the upward recurrence for `aV(n, 0)`. Near `A → 0` at
+`ρ = 1` the chord is short (`c² ≈ 2A`) and `a ≈ 1`. Each step in `n`
+cancels terms that are larger than the result by about `1/c²`, and the
+result is then multiplied by `b^(−n)`. The error therefore grows roughly like
+`(a/b)ⁿ`. For the approved domain `ρ ≥ 2`, `a/b ≤ 1/(4ρ(ρ − 1)) ≤ 1/8` and
+the recurrence is stable. Exterior queries at `ρ = 1` have `b ≥ 4` and stay
+accurate. Only queries inside a disc of about one support, whose support
+just reaches the boundary, fail.
 
 ## 7. What happens below one support
 
@@ -364,12 +386,136 @@ established.
 
 The existing order-five model meets the section 5 truncation bound at the
 case's one-support radius. Wendland2 gives **1.85e-7** on the on-circle
-scale for all queries and **2.92e-8** for exterior queries. The registered
-continuity probe currently omits that obstacle. Extending the approved
-domain still requires a decision on the model and a comparison of the
-assembled density rate on the case's representable inputs.
+scale for all queries and **2.92e-8** for exterior queries. That bound is
+for exact arithmetic. The current evaluation fails for penetrating queries
+near the centre at that radius (section 6). Extending the domain to the
+obstacle therefore needs one of the options in section 8, a decision on the
+model, and a comparison of the assembled density rate on the case's
+representable inputs. The registered continuity probe currently omits the
+obstacle.
 
-## 8. Scope in 3D
+## 8. Choosing the model and its precision
+
+### Exact model versus exact evaluation
+
+Two different things are being called "exact" here.
+
+- **The model is exact** when the quantity it integrates equals the true
+  integrand. The Carlson elliptic forms (section 4) and the radial integral
+  (section 7) are exact models. The tube expansion of order 5 and the
+  rational model are not. They integrate a slightly different function
+  exactly, with proven bounds (2.58e-7 for `j = 9`, 7.59e-9 for `j = 11`).
+- **The evaluation is exact to working precision** when its error is at or
+  below the rounding of the arithmetic. Library `sqrt`, `log` and `erf`, and
+  Carlson's duplication, are themselves rational approximations or
+  iterations. They count as exact evaluations because their error is below
+  machine epsilon.
+
+The rational model joins the second category once its bound falls below
+the working precision. FP32 has `ε ≈ 6e-8` and FP64 has `ε ≈ 1.1e-16`.
+
+| j | numerator/denominator degree | poles | bound `2ηʲ/(1 − ηʲ)` | FP32 | FP64 |
+| --- | --- | --- | --- | --- | --- |
+| 9 | 4/4 | 4 | 2.6e-7 | about 4 ε, an approximation | an approximation |
+| 11 | 5/5 | 5 | 7.6e-9 | below ε | an approximation |
+| 21 | 10/10 | 10 | 1.7e-16 | below ε | about 1.5 ulp |
+| 23 | 11/11 | 11 | 5e-18 | below ε | below ε |
+
+FP32, FP64 and an mpmath reference genuinely need different degrees, for
+mathematical reasons. This is not a convenience fallback like quadrature or
+a fitted table. The approximant, its interval `[1/4, 1]` and its bound are
+fixed and independent of the geometry.
+
+### Cost structure
+
+Per disc interaction, the radial interval `[d, u]` is split once at `m`.
+Each half is cut further at the kernel knots inside it. The work then
+consists of:
+
+- **Pole terms.** `R_j` has `(j − 1)/2` poles, at fixed
+  `x_k = −½ tan²(πk/j)`; only their images in `r` depend on the geometry.
+  Each pole needs one log or arctan primitive at every boundary point of its
+  half. The kept radical needs one more inverse function per point
+  (arcosh on the left, arcsin on the right). These primitives are shared by
+  all kernel layers in the half.
+- **Residues.** One short polynomial evaluation per pole and kernel piece.
+- **Polynomial part.** A polynomial in `r` of degree up to about 10 (from
+  `k′` and the numerator), integrated against the kept radical by a
+  moment recurrence.
+
+Counting the boundary points (endpoints, the split point and interior
+knots), the transcendental evaluations per interaction are:
+
+| kernel | boundary points | j = 9 | j = 11 | j = 23 | current tube model |
+| --- | --- | --- | --- | --- | --- |
+| Wendland2/4/6 | 4 | 20 | 24 | 48 | 1 log |
+| cubic spline | up to 5 | 25 | 30 | 60 | 2 logs |
+| quartic/quintic splines | up to 6 | 30 | 36 | 72 | 3 logs |
+| B7 | up to 7 | 35 | 42 | 84 | 4 logs |
+
+**Rough throughput estimates (not measured).** The current disc term runs
+at about 337 M/s in CUDA FP32, 70–140 M/s in CUDA FP64 and 1.3–1.6 M/s on
+CPU.
+
+- **CUDA FP32, j = 9:** about 10–20× the current transcendental work. FP32
+  transcendentals are cheap, so perhaps a 3–5× slowdown, well above 1 M/s.
+- **CUDA FP64, j = 23:** 48–84 FP64 log/atan evaluations, roughly 5–10k
+  FP64 operations per interaction. On this GPU's FP64 rate, perhaps
+  5–20 M/s.
+- **CPU FP64, j = 23:** perhaps 0.1–0.3 M/s, below the 1 M/s line that
+  AGENTS.md asks to flag.
+
+### Open questions for the evaluation
+
+- **Endpoint cancellation near the centre.** As `A → 0` the endpoints `d`
+  and `u` are only `2A` apart. Differences of primitives may then cancel
+  like the recurrence in section 6. Local variables about the interval
+  midpoint may be needed.
+- **FP32 in the polynomial part.** A monomial recurrence of degree about 10
+  can lose FP32 accuracy, as the binomial truncated-power contraction did
+  (section 4). A moment-of-`u` form may be needed here too, at extra cost.
+- **Collapsing the pole sum (speculative).** Since
+  `R_j(x)/√x = (1 + tʲ)/(1 − tʲ)`, the poles are the j-th roots of unity in
+  disguise. The sum of the arctan terms over all poles may reduce to a few
+  functions of a single "j-fold angle". That would make the cost nearly
+  independent of `j`.
+
+### Options
+
+1. **Keep the approved tube model at ρ ≥ 2.** This is the current state. It
+   is stable and cheap, and `openFlow`'s obstacle stays unsupported.
+2. **Lower the tube model to ρ ≥ 1.** The truncation bound already holds
+   (section 5). The `aV(n, 0)` recurrence needs a stable reformulation for
+   penetrating queries near the centre, or the domain is limited to queries
+   whose support does not reach past the centre region. Discs below one
+   support stay unsupported, because the expansion cannot cover a full
+   circle (section 7).
+3. **Rational radial model with one j for both precisions.**
+   - With `j = 23` it is exact to working precision in both precisions,
+     so no model exception is needed, only a stable evaluation. FP32 pays
+     for FP64's degree.
+   - With `j = 11` it is exact to working precision in FP32 and a
+     documented approximation in FP64.
+
+   Either choice covers every radius with one formulation and no chart,
+   and complies with the current precision rule.
+4. **Rational radial model with j chosen per precision** (`j = 9` in FP32,
+   `j = 23` in FP64). This is the cheapest choice that is exact or near
+   working precision in each precision. It needs an explicit amendment to
+   AGENTS.md's rule against precision-keyed compilation, written in its own
+   commit. `j = 9` is about 4 ε in FP32, so `j = 11` is the FP32 choice
+   that stays below ε.
+
+### Proposed measurement before deciding
+
+Build a Warp prototype of the rational radial model for Wendland2 and B7
+(the cheapest and most expensive cases), at `j = 9, 11, 23`, in FP32 and
+FP64 on CPU and CUDA, on the existing disc benchmark. Compare against
+mpmath for contained, penetrating, near-centre and exterior queries. This
+measures throughput and endpoint stability, and checks whether the pole sum
+collapses. Production code is unchanged until a decision.
+
+## 9. Scope in 3D
 
 For an infinite cylinder one may integrate the lateral surface in axial
 slices. At dimensionless axial offset `s`, the arc uses the profile
