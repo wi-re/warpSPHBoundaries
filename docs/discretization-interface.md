@@ -171,9 +171,10 @@ separation between the query and the wall point) has torque
 `(x_i − c) × F` exactly. A non-central term supplies the analytic first
 moment of its traction, and its contract says so.
 
-### Proposed first operation: δ⁺-SPH continuity wall term
+### First operation: δ⁺-SPH continuity wall term
 
-Status: proposed, awaiting review. Nothing below is implemented.
+Status: operation and wall velocity agreed, body-velocity input under
+review. Not implemented.
 
 **Call site.** `computeMomentum` in
 `warpSPH/modules/momentum/inconsistent.py`, region 13 of `_deltaSPH_rhs`.
@@ -208,18 +209,16 @@ edges cancelling.
 | Analytic term | `G` (2-vector, 1/m), one per element interaction, summed per body in the kernel |
 | Kernel and support | The case kernel (`Wendland4` in 2D) at the query support `h_i`. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
 | Particle fields | positions, supports, densities `ρ_i` (kg/m²), velocities `v_i` after region 05 |
-| Body fields | `v_b`, `ω_b` from the roster state that the element poses were refreshed from |
+| Body fields | `v_b`, `ω_b` from the roster state that the element poses were refreshed from, as one `(B, 3)` device input (see below) |
 | Output | `dρ/dt` in kg m⁻² s⁻¹, summed over all bodies and discretizations into the operation's existing output |
 | Reactions | none (mass rate) |
 | Retained intermediates | none: `G` is contracted with the body velocity as soon as the element's body is known |
 
-**Open decision: wall velocity.** The element term above uses the rigid
-velocity `u_b` for every wall BC type, which is the impermeability condition
-of the continuity equation. Near a flat wall, `G` is normal to the wall, so
-the mDBC free-slip and no-slip velocities give the same normal component.
-They differ only where `G` has a tangential part, at corners and near the
-ends of a finite wall. Taking the BC-type-specific mDBC velocity instead
-would be a scheme-side term choice for warpSPH. Recommendation: `u_b`.
+**Wall velocity (agreed).** The term uses the rigid velocity `u_b` for every
+wall BC type, the impermeability condition of the continuity equation. Near
+a flat wall, `G` is normal, so this matches the normal component of the mDBC
+free-slip and no-slip velocities. They differ only where `G` has a
+tangential part.
 
 **Representation ownership.** During 6b the bodies stay sampled and
 authoritative. The element term is evaluated read-only through
@@ -245,19 +244,29 @@ form), on CPU and CUDA in FP32 and FP64. For `movingObstacle` and
 wall's contribution on the same rows as a diagnostic only. Report throughput
 in millions of query–element interactions per second.
 
-### Gaps in existing implementations
+### Body-velocity input
 
-These are reported for review. Nothing is built beside them.
+Today the kernel reads per-body poses from `InteractionRows.poses`.
+`ElementBoundary.updatePoses` fills that `(B, 3, 3)` buffer by stacking each
+body's `getTransformationMatrix` into the group's fixed-address buffer. The
+velocities `v_b` and `ω_b` exist only as separate tensors on each
+`RigidBody`, so a kernel indexed by body row cannot read them. Proposed:
+`ElementBoundary`, which is warpSPH's, keeps a fixed-address `(B, 3)` buffer
+`(v_x, v_y, ω)`. It fills that buffer from the same roster at the same
+refresh as the transforms and passes it as an operation input to
+`evaluate`. This is a consumer-side change that adds no host read. The
+boundary library stores no body state.
 
-1. **Missing body-velocity batch.** `ElementBoundary` refreshes a stacked
-   transform batch, but it has no matching device batch of `v_b` and `ω_b`
-   at a fixed address for graph replay.
-2. **`accumulateBodyLoads` interface.** It takes per-contribution forces and
-   levers with shape `(N, 2)`. An element operation could only feed it by
-   storing one force per interaction, which the storage rules exclude.
-   Reaction-carrying operations need to add force and torque into the
-   `(B, 2, 3)` stage loads owned by warpSPH. Its docstring also still says
-   "the image selected by the interaction".
-3. **No reaction producer for sampled walls.** No solver currently produces
-   `stepLoads` for sampled walls, so registered bodies are prescribed. A
-   reaction operation has no sampled-wall load path to compare against.
+### Reactions
+
+Wall reactions and two-way coupling are outside the current plan. They stay
+possible in either of two ways, accumulated into warpSPH's `(B, 2, 3)` stage
+loads:
+
+- device atomics per body row in the operation kernel; or
+- an element-to-particle CSR, with loads accumulated per element and then
+  reduced over the body.
+
+Both stay within the storage rules. `accumulateBodyLoads` (per-contribution
+`(N, 2)` forces and levers) is not the path for element operations. Its
+docstring still mentions "the image selected by the interaction".
