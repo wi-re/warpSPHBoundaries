@@ -10,9 +10,11 @@ The search adds that radius to the particle support when testing the box.
 """
 
 import warp as wp
+from warpSPHCore.dataTypes.domain_t import domainData
 from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
 
-from ..bounds import SearchDomain, bounds_distance_sq, query_in_element_image, radius_at, valid_domain, vec2
+from ..math.bounds import bounds_distance_sq, query_in_element_image, radius_at, valid_domain
+from ..types.geometry import point_t, vec2
 from ..discs.search import overlaps_disc
 from ..polygons.search import overlaps_edge
 from ..triangles.search import overlaps_triangle
@@ -21,18 +23,18 @@ from .wp_validity import INVALID, checked_element_bounds, valid_query
 
 @wp.kernel(enable_backward=False)
 def write_leaf_bounds(
-    points: wp.array2d(dtype=vec2),
+    points: wp.array2d(dtype=point_t),
     radii: wp.array(dtype=scalar_t),
-    domain: SearchDomain,
+    domain: domainData,
     first_leaf: int,
-    lower: wp.array(dtype=vec2),
-    upper: wp.array(dtype=vec2),
+    lower: wp.array(dtype=point_t),
+    upper: wp.array(dtype=point_t),
     max_radius: wp.array(dtype=scalar_t),
     status: wp.array(dtype=wp.int32),
 ):
     element = wp.tid()
-    leaf_lower = vec2(scalar_t(wp.inf))
-    leaf_upper = vec2(scalar_t(-wp.inf))
+    leaf_lower = type(points).dtype(scalar_t(wp.inf))
+    leaf_upper = type(points).dtype(scalar_t(-wp.inf))
     radius = scalar_t(0)
     if valid_domain(domain):
         if element < points.shape[0]:
@@ -51,7 +53,7 @@ def write_leaf_bounds(
 
 
 @wp.kernel(enable_backward=False)
-def write_parent_bounds(first_node: int, lower: wp.array(dtype=vec2), upper: wp.array(dtype=vec2),
+def write_parent_bounds(first_node: int, lower: wp.array(dtype=point_t), upper: wp.array(dtype=point_t),
                         max_radius: wp.array(dtype=scalar_t)):
     node = first_node + wp.tid()
     left = 2 * node
@@ -64,6 +66,7 @@ def write_parent_bounds(first_node: int, lower: wp.array(dtype=vec2), upper: wp.
 @wp.func
 def overlaps_element(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
                      radii: wp.array(dtype=scalar_t), element: int) -> bool:
+    """Narrow phase for the registered planar discretizations."""
     if radii.shape[0] != 0:
         return overlaps_disc(query, support, points[element, 0], radii[element])
     if points.shape[1] == 2:
@@ -92,13 +95,13 @@ def next_subtree(node: int) -> int:
 
 @wp.kernel(enable_backward=False)
 def search_rows(
-    positions: wp.array(dtype=vec2),
+    positions: wp.array(dtype=point_t),
     supports: wp.array(dtype=scalar_t),
-    domain: SearchDomain,
-    points: wp.array2d(dtype=vec2),
+    domain: domainData,
+    points: wp.array2d(dtype=point_t),
     radii: wp.array(dtype=scalar_t),
-    lower: wp.array(dtype=vec2),
-    upper: wp.array(dtype=vec2),
+    lower: wp.array(dtype=point_t),
+    upper: wp.array(dtype=point_t),
     max_radius: wp.array(dtype=scalar_t),
     first_leaf: int,
     collect: bool,

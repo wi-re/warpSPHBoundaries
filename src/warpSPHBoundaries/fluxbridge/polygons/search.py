@@ -1,7 +1,8 @@
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from ..bounds import segment_distance_sq, vec2
+from ..math.bounds import segment_distance_sq
+from ..types.geometry import vec2
 
 
 @wp.func

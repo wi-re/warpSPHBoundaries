@@ -1,44 +1,21 @@
 """Build, size, and track one Core CSR list per non-particle discretization."""
 
-from dataclasses import dataclass
 from math import isfinite
 
-import torch
 import warp as wp
 from warpSPHCore._models import AdjacencyList, DEFAULT_CAPACITY
 from warpSPHCore.autograd.stream import torchWarpStream
+from warpSPHCore.dataTypes.domain_t import domainData
 from warpSPHCore.radiusSearch.csr import (
     buildCSROffsets,
     validateEdgeCapacity,
     validateParticleCounts,
 )
-from warpSPHCore.wp_type_config import get_torch_precision, index_t, scalar_t
+from warpSPHCore.wp_type_config import index_t, scalar_t
 
-from ..bounds import SearchDomain, vec2
-from ..elements import ElementGroup
-from ..elements.state import _view
+from ..types.adjacency import ElementAdjacency
+from ..types.views import domain_view, query_views
 from .wp_search import inflate_supports, search_rows, write_leaf_bounds, write_parent_bounds
-from .wp_validity import STALE, bound_element_motion, check_domain, check_particle_margin
-
-
-def _domain_view(domain, device):
-    if domain.dim != 2:
-        raise ValueError("Element searches require a planar Core domain.")
-    view = SearchDomain()
-    view.lower = _view(domain.min, scalar_t, (2,), "Domain minimum", device)
-    view.upper = _view(domain.max, scalar_t, (2,), "Domain maximum", device)
-    view.periodic = _view(domain.periodic, wp.bool, (2,), "Domain periodicity", device)
-    return view
-
-
-def _query_views(group, positions, supports):
-    if len(positions.shape) != 2:
-        raise ValueError("Query positions must have shape (particles, 2).")
-    rows = positions.shape[0]
-    return (
-        _view(positions, scalar_t, (rows, 2), "Query positions", group.device).view(vec2),
-        _view(supports, scalar_t, (rows,), "Query supports", group.device),
-    )
 
 
 def _snapshot(array, previous):
@@ -51,7 +28,7 @@ def _snapshot(array, previous):
 def _build_bounds_tree(group, domain, first_leaf, status):
     node_count = 2 * first_leaf
     device = group.device
-    lower = wp.empty(node_count, dtype=vec2, device=device)
+    lower = wp.empty(node_count, dtype=group.world_points.dtype, device=device)
     upper = wp.empty_like(lower)
     max_radius = wp.empty(node_count if group.radii.shape[0] else 0,
                           dtype=scalar_t, device=device)
@@ -71,51 +48,6 @@ def _build_bounds_tree(group, domain, first_leaf, status):
     return lower, upper, max_radius
 
 
-@dataclass(frozen=True, slots=True)
-class ElementAdjacency:
-    """Core CSR plus the inputs needed for its deferred validity check."""
-
-    csr: AdjacencyList
-    status: wp.array
-    _group: ElementGroup
-    _domain: SearchDomain
-    _poses: wp.array
-    _ordering_key: int | None
-
-    def stale_flag(self, positions, supports, domain, *, ordering_key=None):
-        """A device flag for the caller's existing graph replay decision."""
-        if ordering_key is not None and type(ordering_key) is not int:
-            raise TypeError("The query ordering key must be a host integer or None.")
-        query, reach = _query_views(self._group, positions, supports)
-        current_domain = _domain_view(domain, self._group.device)
-        device = self._group.device
-        with torchWarpStream(device):
-            # The frontend records with Torch's graph allocator. As in Core's
-            # Verlet check, allocate transient device state through Torch.
-            flag_t = wp.to_torch(self.status).clone()
-            if query.shape[0] != self.csr.numRows or ordering_key != self._ordering_key:
-                return flag_t.bitwise_or_(STALE)
-            flag = wp.from_torch(flag_t)
-            wp.launch(check_domain, 1, inputs=[current_domain, self._domain, flag], device=device)
-            motion = torch.zeros(1, dtype=get_torch_precision(), device=flag_t.device)
-            motion_sq = wp.from_torch(motion)
-            wp.launch(
-                bound_element_motion, len(self._group),
-                inputs=[self._group.rest_points, self._group.world_points,
-                        self._group.radii, self._group.body_rows,
-                        self._group._transforms, self._poses, current_domain, motion_sq, flag],
-                device=device,
-            )
-            if query.shape[0]:
-                wp.launch(
-                    check_particle_margin, query.shape[0],
-                    inputs=[query, reach, wp.from_torch(self.csr.queryPositions, dtype=vec2),
-                            wp.from_torch(self.csr.querySupports), motion_sq, current_domain, flag],
-                    device=device,
-                )
-        return flag_t
-
-
 def build_adjacency(group, positions, supports, domain, *, verlet_scale=1.0,
                     capacity=DEFAULT_CAPACITY, prior=None, ordering_key=None):
     """Build a gather CSR at an eager Core rebuild boundary.
@@ -128,8 +60,8 @@ def build_adjacency(group, positions, supports, domain, *, verlet_scale=1.0,
         raise ValueError("Verlet scale must be finite and at least one.")
     if ordering_key is not None and type(ordering_key) is not int:
         raise TypeError("The query ordering key must be a host integer or None.")
-    query, reach = _query_views(group, positions, supports)
-    current_domain = _domain_view(domain, group.device)
+    query, reach = query_views(group, positions, supports)
+    current_domain = domain_view(domain, group.device, group.dimension)
     rows = query.shape[0]
     first_leaf = 1 << (len(group) - 1).bit_length()
     validateParticleCounts(rows, 2 * first_leaf)
@@ -170,14 +102,21 @@ def build_adjacency(group, positions, supports, domain, *, verlet_scale=1.0,
             counts_t, offsets_t = prior_csr.numNeighbors, prior_csr.edgeOffsets
 
         positions_anchor = _snapshot(
-            query, wp.from_torch(prior_csr.queryPositions, dtype=vec2) if reuse else None,
+            query, wp.from_torch(prior_csr.queryPositions, dtype=query.dtype) if reuse else None,
         )
         supports_anchor = _snapshot(inflated, wp.from_torch(prior_csr.querySupports)) if reuse else inflated
         poses_anchor = _snapshot(group._transforms, prior._poses if reuse else None)
-        anchor_domain = SearchDomain()
-        anchor_domain.lower = _snapshot(current_domain.lower, prior._domain.lower if reuse else None)
-        anchor_domain.upper = _snapshot(current_domain.upper, prior._domain.upper if reuse else None)
-        anchor_domain.periodic = _snapshot(current_domain.periodic, prior._domain.periodic if reuse else None)
+        anchor_domain = domainData()
+        anchor_domain.domainMin = _snapshot(
+            current_domain.domainMin, prior._domain.domainMin if reuse else None,
+        )
+        anchor_domain.domainMax = _snapshot(
+            current_domain.domainMax, prior._domain.domainMax if reuse else None,
+        )
+        anchor_domain.periodicity = _snapshot(
+            current_domain.periodicity, prior._domain.periodicity if reuse else None,
+        )
+        anchor_domain.dim = current_domain.dim
         status = _snapshot(status, prior.status) if reuse else status
         csr = AdjacencyList(
             None, wp.to_torch(columns), counts_t, offsets_t, rows, len(group),

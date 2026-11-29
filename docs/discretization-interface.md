@@ -79,7 +79,13 @@ warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
 
 The `fluxbridge/adjacency/` package holds CSR construction and its Warp
 search and validity kernels. The `fluxbridge/elements/` package holds the
-element state and the Warp kernel that places it.
+element placement code. Shared math lives in `fluxbridge/math/`, and
+boundary records and Warp layouts live in `fluxbridge/types/`.
+
+The host takes Core's `DomainDescription`. Warp search and interactions use
+Core's `domainData` and minimum-image displacement. Bounds, point
+placement, and motion checks take their dimension from the geometry and
+domain. The registered discretizations and interaction layouts are planar.
 
 Keep the geometry-specific candidate search under its discretization in
 this library. Use Core's shared infrastructure wherever it applies.

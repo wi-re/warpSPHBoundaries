@@ -49,4 +49,18 @@ end do:
 if 7381975/67108864 - 13421773/268435456 <> 2*16106127/536870912 then
     error "tangent-disc reference";
 end if:
+
+# Closest points on [1,3] x [2,4] x [3,5], with the second periodic query at z=5/4.
+distance3 := proc(q, closest)
+    local axis;
+    return add((q[axis]-closest[axis])^2, axis=1..3);
+end proc:
+if [distance3([-1,3,6],[1,3,5]), distance3([2,3,37/4],[2,3,5]),
+    distance3([2,3,5/4],[2,3,3])] <> [5,289/16,49/16] then
+    error "3D squared box distances";
+end if:
+position3 := Matrix([[0,-1,0,4],[1,0,0,5],[0,0,1,6],[0,0,0,1]]) . Vector([1,2,3,1]):
+if [seq(position3[k], k=1..3)] <> [2,6,9] or distance3(convert(position3,list),[1,2,3]) <> 53 then
+    error "3D placement and squared displacement";
+end if:
 quit:

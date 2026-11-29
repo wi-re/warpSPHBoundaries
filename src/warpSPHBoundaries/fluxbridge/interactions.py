@@ -3,26 +3,14 @@
 import warp as wp
 from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.dataTypes.adjacency_t import adjacencyData
-from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
+from warpSPHCore.wp_type_config import offset_t
 
-from .adjacency.build import _domain_view, _query_views
 from .adjacency.wp_search import overlaps_element
-from .bounds import SearchDomain, point_bounds, query_in_element_image, vec2
-from .elements.state import _view
-from .elements.wp_placement import mat33
-
-
-@wp.struct
-class InteractionRows:
-    positions: wp.array(dtype=vec2)
-    supports: wp.array(dtype=scalar_t)
-    domain: SearchDomain
-    csr: adjacencyData
-    points: wp.array2d(dtype=vec2)
-    radii: wp.array(dtype=scalar_t)
-    body_rows: wp.array(dtype=index_t)
-    poses: wp.array(dtype=mat33)
-    status: wp.array(dtype=wp.int32)
+from .math.bounds import point_bounds, query_in_element_image
+from .math.transforms import pose_translation
+from .types.geometry import vec2
+from .types.interactions import ElementInteraction, InteractionRows
+from .types.views import array_view, domain_view, query_views
 
 
 @wp.func
@@ -31,15 +19,6 @@ def interaction_count(rows: InteractionRows, particle: int) -> int:
     if rows.status[0] != 0:
         return 0
     return rows.csr.numNeighbors[particle]
-
-
-@wp.struct
-class ElementInteraction:
-    element: index_t
-    body: index_t
-    query: vec2
-    centre: vec2
-    active: bool
 
 
 @wp.func
@@ -55,7 +34,7 @@ def element_interaction(rows: InteractionRows, particle: int, neighbor: int) -> 
     result.element = element
     result.body = rows.body_rows[element]
     pose = rows.poses[result.body]
-    result.centre = vec2(pose[0, 2], pose[1, 2])
+    result.centre = pose_translation(pose, rows.positions[particle], rows.domain.dim)
     lower, upper = point_bounds(rows.points, int(element))
     result.query = query_in_element_image(rows.positions[particle], lower, upper, rows.domain)
     result.active = overlaps_element(result.query, rows.supports[particle], rows.points,
@@ -84,11 +63,11 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
             raise ValueError("Interaction rows must match the prepared particle rows.")
         if adjacency._group.kind != kind or adjacency._group.device != device:
             raise ValueError("Interaction groups must match their discretization and device.")
-    query, reach = _query_views(first_group, positions, supports)
+    query, reach = query_views(first_group, positions, supports)
     if not query.shape[0]:
         return
-    search_domain = _domain_view(domain, device)
-    stage_status = _view(status, wp.int32, (1,), "Interaction status", device)
+    search_domain = domain_view(domain, device, first_group.dimension)
+    stage_status = array_view(status, wp.int32, (1,), "Interaction status", device)
 
     with torchWarpStream(device):
         for kind, adjacency in adjacencies.items():

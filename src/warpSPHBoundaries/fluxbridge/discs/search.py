@@ -1,7 +1,7 @@
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from ..bounds import vec2
+from ..types.geometry import vec2
 
 
 @wp.func

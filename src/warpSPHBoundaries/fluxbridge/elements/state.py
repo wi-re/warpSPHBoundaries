@@ -1,78 +1,13 @@
 """World-space elements indexed by the frontend's rigid-body roster."""
 
-from dataclasses import dataclass
-
 import warp as wp
 from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.radiusSearch.csr import validateParticleCounts
 from warpSPHCore.wp_type_config import index_t, scalar_t
 
-from ..bounds import vec2
-from .wp_placement import _place_elements, mat33
-
-_POINT_COUNTS = {"triangles": 3, "polygons": 2, "discs": 1}
-
-
-def _view(value, dtype, shape, name, device=None):
-    wp.init()
-    array = value if isinstance(value, wp.array) else wp.from_torch(value)
-    if array.dtype != dtype or array.shape != shape or not array.is_contiguous:
-        raise ValueError(f"{name} must be contiguous with shape {shape} and dtype {dtype}.")
-    if device is not None and array.device != device:
-        raise ValueError(f"{name} must be on {device}.")
-    return array
-
-
-@dataclass(frozen=True, slots=True)
-class Discretization:
-    """One body's rest elements, expressed relative to its centre of mass.
-
-    Points have shape (elements, points per element, 2). For discs use
-    one centre per element and a separate vector of constant radii.
-    """
-
-    kind: str
-    points: object
-    radii: object = None
-
-    def __post_init__(self):
-        if self.kind not in _POINT_COUNTS:
-            raise ValueError(f"Unknown discretization {self.kind!r}.")
-        if len(self.points.shape) != 3:
-            raise ValueError("Rest points must have shape (elements, points per element, 2).")
-        points = _view(
-            self.points, scalar_t,
-            (self.points.shape[0], _POINT_COUNTS[self.kind], 2), "Rest points",
-        )
-        object.__setattr__(self, "points", points.view(vec2).reshape(
-            (points.shape[0], _POINT_COUNTS[self.kind])
-        ))
-        if self.kind == "discs":
-            if self.radii is None:
-                raise ValueError("Discs require one radius per element.")
-            radii = _view(self.radii, scalar_t, (points.shape[0],), "Radii", points.device)
-            object.__setattr__(self, "radii", radii)
-        elif self.radii is not None:
-            raise ValueError("Only discs take radii.")
-
-
-@dataclass(frozen=True, slots=True)
-class ElementGroup:
-    """Device arrays for one kind, with each element's owning roster row."""
-
-    kind: str
-    rest_points: wp.array
-    world_points: wp.array
-    body_rows: wp.array
-    radii: wp.array
-    _transforms: wp.array
-
-    @property
-    def device(self):
-        return self.world_points.device
-
-    def __len__(self):
-        return self.body_rows.shape[0]
+from ..types.elements import Discretization, ElementGroup, _ELEMENT_LAYOUTS
+from ..types.views import array_view
+from .wp_placement import _place_elements
 
 
 class ElementGroups:
@@ -95,14 +30,25 @@ class ElementGroups:
                 grouped.setdefault(descriptor.kind, []).append((row, descriptor))
 
         validateParticleCounts(len(bodies), 0)
-        self._transforms = wp.empty(len(bodies), dtype=mat33, device=self.device)
         self._groups = {}
         self._placed = False
+        dimensions = {_ELEMENT_LAYOUTS[kind][1] for kind in grouped}
+        if len(dimensions) > 1:
+            raise ValueError("All element groups must share the ambient dimension.")
+        if not dimensions:
+            return
+
+        self._dimension = dimensions.pop()
+        transform_size = self._dimension + 1
+        transform_type = wp.types.matrix(shape=(transform_size, transform_size), dtype=scalar_t)
         with torchWarpStream(self.device):
+            self._transforms = wp.empty(len(bodies), dtype=transform_type, device=self.device)
             for kind, entries in grouped.items():
                 count = sum(descriptor.points.shape[0] for _, descriptor in entries)
                 validateParticleCounts(0, count)
-                rest = wp.empty((count, _POINT_COUNTS[kind]), dtype=vec2, device=self.device)
+                point_count = _ELEMENT_LAYOUTS[kind][0]
+                point_type = entries[0][1].points.dtype
+                rest = wp.empty((count, point_count), dtype=point_type, device=self.device)
                 rows = wp.empty(count, dtype=index_t, device=self.device)
                 radii = wp.empty(count if kind == "discs" else 0, dtype=scalar_t, device=self.device)
                 start = 0
@@ -118,17 +64,21 @@ class ElementGroups:
                 )
 
     def update(self, transforms):
-        """Place all groups using the frontend's contiguous (bodies, 3, 3) transforms."""
-        matrices = _view(
-            transforms, scalar_t, (self._transforms.shape[0], 3, 3),
+        """Place all groups using the frontend's contiguous homogeneous transforms."""
+        if not self._groups:
+            self._placed = True
+            return
+        transform_size = self._dimension + 1
+        matrices = array_view(
+            transforms, scalar_t, (self._transforms.shape[0], transform_size, transform_size),
             "Body transforms", self.device,
         )
         with torchWarpStream(self.device):
-            wp.copy(self._transforms, matrices.view(mat33).flatten())
+            wp.copy(self._transforms, matrices.view(self._transforms.dtype).flatten())
             for group in self._groups.values():
                 wp.launch(
                     _place_elements, len(group),
-                    inputs=[group.rest_points, group.body_rows, self._transforms],
+                    inputs=[group.rest_points, group.body_rows, self._transforms, self._dimension],
                     outputs=[group.world_points], device=self.device,
                 )
         self._placed = True
