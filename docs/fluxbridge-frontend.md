@@ -50,8 +50,8 @@ Moving and fixed bodies enter through `BodySet`; see the
 [entry point](#entry-point-body-sets-and-named-terms).
 
 `Geometry.discs(centres, radii, solid='outside')` represents the occupied
-exterior of one circular cavity. Use the same `DeviceSearch` and evaluator,
-field or material actions as for occupied interiors. The search uses the
+exterior of one circular cavity. Supply it to the same body-set evaluator
+used for occupied interiors. The search uses the
 circle boundary's finite geometry. A support wholly outside the cavity
 receives the complete solid-support moments, including when the interior
 adjacency row is empty. The cavity's contact normal points toward the fluid.
@@ -212,9 +212,8 @@ integration path. All six target families are not complete. In particular:
   is accepted; unsupported geometry rejects without a numerical fallback.
 - For discs, use `Geometry.discs(centers, radii)` with scalar Warp arrays of
   shape `(E,2)` and `(E,)` in the same precision on the same device. Pass
-  that snapshot to `DeviceSearch` with the Core particle grid, then to
-  `Evaluator(geometry, [Request((0,0))], kernel="w2", precision=precision, device=device, search=search)`.
-  Use `prepare_device` and `launch` as for triangle mass. The output is the
+  the geometry to a `Body` in the set and request `occupancy` with `kernel="w2"`.
+  Use `update_device` and `launch` as for triangle mass. The output is the
   dimensionless sum of the occupied C2 mass for each intersecting disc.
   Overlapping elements contribute separately and can sum above one. A single
   disc enclosing the whole support contributes exactly one; external tangency
@@ -374,12 +373,22 @@ requires a nonperiodic domain and must contain every other solid (status 11).
 in body order and rewrites their world geometry. `evaluator.update_device(world_positions, supports)`
 snapshots the particles of the current Core grid and follows moved bodies.
 Nothing updates on tensor identity. Launching on geometry that moved after the
-last evaluator update fails closed (status 7).
+last evaluator update fails closed (status 7). `bodies.update_velocities_device(velocities)`
+sets new velocities at the current poses: geometry and terms stay valid, and
+rigid actions and the next `contact_device()` read the new velocities.
 
 **Terms by name.** `Evaluator(bodies, terms, kernel=, particle_grid=, cell_width=, support_bound=, actions=())`
 prepares only the named terms; `evaluator[name]` is an `(N,)` or `(N,k)` view of
 the last launch. `warpSPHBoundaries.evaluator.components(name)` lists the
 requests in component order; moments are about the query point.
+
+For a nonlinear wall law, request the `body_terms` and `contact` actions
+and supply the required subset of names in `body_terms=(...)`.
+`values, contact = evaluator.body_terms_device(body)` returns the selected
+body's named arrays and nearest contact. Consume these borrowed results before
+selecting the next body. The action filters the existing query-element CSR and
+borrows world geometry. Its result storage is shared across bodies.
+`evaluator.queries` and the selected contact image use the same wrapped coordinates.
 
 | Term | Components |
 | --- | --- |
@@ -432,6 +441,12 @@ quadratic products traverse query rows. The transpose traverses the same
 coefficients in stable body order. Rebuilds grow, reuse or shrink the row
 buffers according to the policy.
 
+warpSPH binds the body's geometry at simulation setup. Integrator-owned bodies
+take explicit pose and velocity updates and can share a wall with stationary
+geometry. The hash radius follows the largest current particle support. For
+stationary geometry the adapter reads one boolean to decide whether a radius
+change requires rebuilding the element-cell ranges. Lattice mass normalization is computed at setup on the particle device.
+
 **Status.** Every launch and action joins its device status into one sticky
 status. Solvers call `evaluator.check()` once per step at a fixed point; it
 raises the decoded message and clears the status. Outputs of a failed launch
@@ -441,15 +456,15 @@ are NaN until then.
 
 For a polygon domain use `Geometry.polygon(edges, solid="inside"|"outside")`
 with typed directed edges of shape `(E,2,2)`: outer loops CCW, holes CW.
-Use the same `DeviceSearch` and `Evaluator` as for triangle areas. No polygon
+Supply a `BodySet` and the same named terms as for triangle areas. No polygon
 facade, host orientation repair or triangulation is involved. Raw requests
 support the ordinary four kernels. The C2/C4 P0 W^5 extension supplies the
 current tensile terms. Nonperiodic polygons support cubic and C6 P0 W⁵
 values, gradients and Hessians, including the documented mixed ordinary
 requests. Compact and spanning periodic polygons pass the corresponding
 unweighted value, gradient and symmetric Hessian checks. Prepared batches write caller-owned sector areas
-with `sector_area_device(axes, half_angles, out)` and signed contact data with
-`contact_device(distance, normal, feature)`. See the
+with `sector_area_device(axes, half_angles, out)`. The `contact` action writes
+signed contact data into `evaluator.contact` when `contact_device()` runs. See the
 [mathematics, winding/closure contract, storage and explicit exclusions](derivations/fluxbridge-polygon-domain.md).
 Fixed polygon fields supply one physical polynomial about a typed planar
 origin. `FieldEvaluator` supports P0–P3 values, gradients, Hessians and
@@ -474,8 +489,7 @@ for exact layouts, snapshots, updates, invalidation and stream lifetimes.
 
 There is no backend argument: Warp is the only implementation. There are no
 `method`, `nodes`, `preparation` or `conditioning` selectors. Native and paired
-precision reject explicitly. Evaluators require a matching prepared `DeviceSearch`;
-`search="host"`/`"device"` strings cannot select another preparation path.
+precision reject explicitly. The named wall evaluator takes the current Core grid and its sizing arrays.
 
 ### Typed triangles using the existing particle hash
 
@@ -485,58 +499,30 @@ orientation, facets, bounds, basis origins and conditioning are prepared on the
 selected device. Queries use the same coordinate frame; no implicit recentering
 or precision conversion occurs.
 
-Pass the caller's existing **nonperiodic, current** Core compact particle hash:
+Pass the current Core compact particle hash and its sizing arrays to the
+body-set evaluator. Positions are a scalar array of shape `(N, 2)` and
+supports have shape `(N,)` on the same device and in the same precision.
 
 ```python
-from warpSPHBoundaries.fluxbridge import Geometry, DeviceSearch, Evaluator, Request
+from warpSPHBoundaries import Body, BodySet, Evaluator
+from warpSPHBoundaries.fluxbridge import Geometry
 
-# vertices, queries, supports, cell_width and support_bound are device arrays.
-# queries: (N,) vec3/vec3d, z=0; scalar supports: (N,).
-# cell_width and support_bound: (1,), same scalar dtype/device as vertices.
-geometry = Geometry(vertices, 2)
-search = DeviceSearch(
-    geometry, particle_grid=particle_grid,
-    cell_width=cell_width, support_bound=support_bound,
-    device=vertices.device,
-)
-evaluator = Evaluator(
-    geometry, [Request((0, 0))], search=search,
-    precision=geometry.precision, device=vertices.device,
-)
-batch = evaluator.prepare_device(queries, supports)
-batch.launch()                     # output stays in batch.values on device
-# After rebuilding the caller's particle grid in the same buffers:
-batch.update_device(changed_queries, changed_supports)
-batch.launch()
-batch.check()                      # explicit synchronizing diagnostic
+bodies = BodySet([Body(Geometry(vertices, 2))],
+                 domain_min=domain.min, domain_max=domain.max)
+grid = slots.update_device(positions, supports)
+evaluator = Evaluator(bodies, ("occupancy", "gradient"), particle_grid=grid,
+                      cell_width=slots.hCell, support_bound=slots.radius)
+evaluator.update_device(positions, supports).launch()
+evaluator.check()
+gradient = evaluator["gradient"]
 ```
 
-`DeviceSearch` borrows `sortedPositions`, `sortedSupports`, `sortIndex`,
-`hashTable`, `sortedCellTable`, `qMin` and `numCells` in the existing
-`warpSPHCore.radiusSearch.compactHash` layout. Warp arrays and exact-type
-zero-copy Torch views are accepted. Core's existing position projection is reused;
-no global precision change, Core builder or native dispatch is hidden inside
-FluxBridge. Preserve buffer addresses/layout and particle count. Numerical domain,
-width and support-bound changes require explicit producer/search rebuilds, as
-specified in [the search contract](fluxbridge-search.md). Keep the producer owner alive and order producer
-writes before Warp consumption using the caller's stream/event dependencies.
-The adapter introduces no device-wide synchronization.
-Preparation/update reject a changed borrowed address, shape, stride, dtype,
-device or status binding before device work; exact aliases are allowed. A graph
-retains the bindings recorded at capture: Python rebinding cannot retarget an
-already captured graph. Recreate the search, batches and graphs together.
+Each query row contains its intersecting world elements. Element-cell tasks,
+images and pairs are sized from their actual counts. Particle and boundary
+operations on different streams require the caller to order writes before
+consumption. See the [search contract](fluxbridge-search.md).
 
-Static tasks cover each **whole triangle's** support-expanded AABB. Device
-count/scan/fill builds query-major element-sorted CSR and stable reverse CSR.
-Capacities bound element-cell tasks and query-element pairs, not the all-pairs
-product. Live counts and overflow status stay on device. Invalid/stale grids,
-invalid inputs or overflow invalidate the entire action with NaNs; `check()`
-explains the failure. Geometry/grid changes require rebuilding search. Ordinary
-periodic candidates, same-layout coordinate updates and body-local rigid frames
-are tested on CPU/CUDA in both types. Bodies move through `BodySet`, which
-rewrites their world geometry from the body frames; searches run on world
-geometry and never transform queries. Cell indices are int32;
-per-axis counts above 2^24 in FP32 or int32 maximum in FP64 reject explicitly.
+### Deprecated field and material actions
 
 Packed `PolynomialField` device coefficients have shape
 `(elements, monomial_count, components...)`, explicit `degree`, and the same
@@ -722,14 +708,14 @@ from warpSPHCore.radiusSearch.compactHash import makeHashMapSlots
 domain = DomainDescription(low, high, periodic_flags, 2)
 slots = makeHashMapSlots(query_count, domain, radius_bound, device=vertices.device)
 particle_grid = slots.update_device(particle_positions, supports)
-# Pass particle_grid, slots.hCell and slots.radius to DeviceSearch above.
-# Rebuild these same slots after moving particles, before batch.update_device.
+# Pass particle_grid, slots.hCell and slots.radius to the named evaluator.
+# Update these slots before evaluator.update_device when particles move.
 ```
 
 `low/high` are scalar `(2,)` arrays; `radius_bound` is `(1,)`; positions are
 `(N,2)` and supports `(N,)`, all in the selected dtype/device. Periodic flags
-are device bool `(2,)`. Periodic search requires explicit opt-in/capacity and
-support below half each periodic extent; see [the search contract](fluxbridge-search.md).
+are device bool `(2,)`. Declare the matching periodic axes on the body set
+and keep supports within half each periodic extent; see [the search contract](fluxbridge-search.md).
 Parameters are owned
 snapshots. Cell width/counts and particle/cell/hash preparation run on device;
 all sort/scan scratch is retained. Core's existing `buildFixed` and `GraphedBuild`

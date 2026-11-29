@@ -50,29 +50,20 @@ Current work covers Warp primals. Native and AD remain deferred.
   checks particle tensors and requested diagnostics. ACSPH stability failures
   are documented in the survey and deferred.
 - Step 2 merged the two boundary tables. The exact shapes, pieces and
-  normalizations passed review on matching checkouts. The installed warpSPH
-  extra still pins an older revision. Retire the private kernel implementations
+  normalizations passed review on matching checkouts. The warpSPH extra accepts the boundary package from the same workspace. Retire the private kernel implementations
   with their owning paths. [Deletion inventory](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/local-kernel-deletions.md).
 - Step 3 is done: the core evaluator is layered, `warpSPHBoundaries.terms`
   is the public term set, streaming and the core scratch workspace are gone,
   and the field/material chain is deprecated with its own workspace
   (`fluxbridge/_scratch.py`). Second moments and cubic triangle occupancy and
   gradient are rejected until step 5.
-- Step 4, library half, is ready for review. `BodySet` of `Body` objects and
-  `Evaluator(bodies, terms)` are the only entry point; the per-geometry
-  evaluator and search are internal. A body keeps its geometry in body
-  coordinates about its centre of mass; the body set writes one world geometry
-  per kind from the frames on an explicit update. Searches run on world
-  geometry with whole-period images and size tasks, images and pairs like
-  Core's particle CSR. Terms come back by name; contact, sector, directional
-  speed and the rigid actions (all queries, no tiles, packing as a launch
-  argument) are requested by name. Rigid projection stores one coefficient per
-  interacting query and body, sized from the scanned count with Core's capacity
-  policy. One sticky status is decoded by `check()`.
-  [Allocation measurements and regression results](../warpSPHDevelopment/curvatureBoundaries/results/step4a-projection-HdOOOopw/README.md).
-  The framed body group, per-query frames and frame-relative image mapping are
-  deleted. warpSPH's wall does not run until the warpSPH half moves it onto the
-  body set.
+- Step 4 is under review. warpSPH binds stationary and integrator-owned bodies
+  at setup. The evaluator uses world geometry and wrapped queries. Nonlinear
+  wall laws consume each body's terms and contact through the shared adjacency.
+  Core sizes particle pairs from the scanned count. Projection retains one
+  coefficient per interacting query and body. Search, body updates and
+  physical outputs feed the end-of-step status. The projected-channel startup
+  discrepancy above remains open.
 
 ## Decisions
 

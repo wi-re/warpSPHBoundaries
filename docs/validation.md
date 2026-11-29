@@ -18,9 +18,8 @@ The Maple driver uses `~/maple2026/bin/maple` by default. Set `MAPLE` to
 another executable if needed. It verifies the straight-edge primitives,
 half-plane export, moment recurrences and the circular boundary trace used by
 the downstream pressure tests. The independent rational and mpmath edge
-references live in [tests/oracles](../tests/oracles). The wheel
-layout retains its symbolic exports and fitted tables as data. Current
-acceptance values come from closed forms.
+references live in [tests/oracles](../tests/oracles). The wheel test exercises the installed frontend. The reference tests evaluate
+the Maple-derived closed forms on the same representable inputs.
 
 With the sibling warpSPH checkout and its development dependencies installed,
 run the physical wall tests from the library root. They cover pressure and
