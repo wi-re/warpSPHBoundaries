@@ -231,13 +231,22 @@ Each step ends with tests green and a review stop.
      spanning winding and image modes, and `_device_periodic_contact.py`. The
      one setup check is Core's minimum-image condition, h + r_e < L/2 per
      periodic axis.
-   - Bodies: one pair list over all bodies; each pair carries its owning body,
-     as particle pairs carry `kinds`, and per-body results are keyed by owner
-     in the same pass. Delete `_body_rows.py`, the per-body launch loops for
-     contact, rigid moments and Morris rows, and the per-kind world-geometry
-     groups. One `Body` class: the Body→Geometry builder replaces `scene/`,
-     including its `Pose`, `BodyKinematics`, cell list and `min_image`. Poses
-     and velocities are read from the integrator's state, not copied.
+   - Bodies (user direction 29 Nov): a body is one physical object with one
+     discretization and a rigid pose. The poses place every body's elements
+     in one global world-space state, as every body's boundary particles
+     exist together in the domain; each element carries its body index.
+     Element types may use different searches (e.g. a BVH for triangle and
+     mesh elements, a radius search for discs), but every search writes the
+     same adjacency structure in world space. Wall terms and physics see
+     only world-space interactions. The pose enters only when the world
+     state is built and in the rigid-body integration at the end of the
+     step, which reduces per-body loads by element body index. Delete the
+     kind groups and their merged world geometries, per-body ranges and
+     feature offsets, per-body launch loops and filtered pair copies
+     (`_body_rows.py`). One `Body` class: the Body→Geometry builder replaces
+     `scene/`, including its `Pose`, `BodyKinematics`, cell list and
+     `min_image`. Poses and velocities are read from the integrator's state,
+     not copied.
    - Status: one device status per wall, read once per step by the runner
      before the step is accepted. The eager runner currently calls
      `case.acceptedStep` before `checkFluxBridgeWall`, so a failed step is
