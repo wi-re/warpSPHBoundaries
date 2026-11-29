@@ -75,16 +75,20 @@
   directed edges; do not restore the old provider bridge. Defer polygon field
   derivatives for P4 and higher until an actual simulation uses P3. The full
   geometry milestones retain their existing order.
-- Use the shared geometry/request/field/material interface. Geometry
-  specialization is limited to the analytic integrals of each geometry kind;
-  search, storage, status, reductions and assembly are shared. No competing
-  shape-specific facades.
-- Repository ownership: only analytic boundary term computation lives here:
-  the integrals, including specialized viscosity profiles, kernel powers,
+- Use the shared geometry/request/field/material interface. Each non-particle
+  discretization may specialize candidate search and analytic evaluation.
+  Adjacency layout, sizing and lifetime conventions, status, reductions
+  and assembly are shared across discretizations. Dispatch by
+  discretization with all its bodies together. No competing shape-specific
+  facades.
+- Repository ownership: this library owns non-particle discretizations,
+  their particle-to-element candidate search, and their analytic boundary
+  terms, including specialized viscosity profiles, kernel powers,
   cone/support/sector integrals and geometric contact quantities. warpSPHCore
-  owns search, adjacency and its sizing, periodicity, precision, kernel point
-  evaluation, lattice factors, linear algebra (e.g. pseudo-inverses) and device
-  status conventions. warpSPH owns body state (poses, velocities, integration),
+  owns particle search, adjacency and its sizing conventions, periodic
+  arithmetic, precision, kernel point evaluation, lattice factors, linear
+  algebra (e.g. pseudo-inverses) and device status conventions. warpSPH owns
+  particle boundary discretizations, body state (poses, velocities, integration),
   scheme-specific term selection, coefficients, physical wall assembly, load
   reductions, surface-classification criteria and time/pressure iteration. A
   specialized consumer is not a reason to implement its analytic integrals in
