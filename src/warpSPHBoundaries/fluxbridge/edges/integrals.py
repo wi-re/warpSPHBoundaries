@@ -172,3 +172,20 @@ def segment_kernel_integral(query: vec2, a: vec2, b: vec2, support: scalar_t,
         return scalar_t(0)
     start = wp.dot(offset, tangent)
     return _profile_integral(d2, start, start + length / support, kernel)
+
+
+@wp.func
+def segment_kernel_flux(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                        kernel: wp.int32) -> vec2:
+    """Right-hand unit normal of ab times its profile integral.
+
+    This is the outward normal of a solid on the left of ab, which is the
+    directed-edge convention and the outward side of a counter-clockwise
+    triangle.
+    """
+    edge = b - a
+    length = wp.length(edge)
+    if length == scalar_t(0):
+        return vec2(scalar_t(0), scalar_t(0))
+    normal = vec2(edge[1], -edge[0]) / length
+    return normal * segment_kernel_integral(query, a, b, support, kernel)
