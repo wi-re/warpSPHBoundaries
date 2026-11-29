@@ -27,6 +27,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   motion and sampled pressure operators stay active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
+- Review the frontend rigid-body contract before starting the element builder.
+  The shared planar pose update accepts explicit per-body forces and torques.
+  Registered solver paths currently advance prescribed bodies.
 
 ## Decisions
 
@@ -35,8 +38,10 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   body's boundary particles exist together in the domain. Interactions see
   only world space. The pose matters only for building that state and for
   the rigid-body integration at the end of the step.
-- Rigid-body integration is warpSPH's existing integration; this repository
-  does not integrate bodies.
+- Use warpSPH's existing `RigidBody` pose and transform for the element
+  builder. warpSPH owns pose integration and load accumulation. Solvers
+  supply signed reaction forces, the lever from each body's centre of mass
+  in the interaction's world-space image, and the step weighting.
 - Element types may use different searches (e.g. a BVH for triangle and mesh
   elements, a radius search for discs). Every search writes the same
   adjacency structure in world space. Do not force boundary elements into
@@ -62,8 +67,8 @@ Each step ends with tests green and a review stop.
    The [warpSPH consumer](parked/warpSPH-consumer/README.md) is parked.
    Analytic-wall requests fail at setup. Review the removal before step 2.
 2. **World-space element state.** Bodies with one geometry each (directed
-   edges, triangle area meshes, discs), poses read from warpSPH's
-   integrator state, one world-space element state for all bodies.
+   edges, triangle area meshes, discs), poses read from warpSPH's live
+   `RigidBody` objects, one world-space element state for all bodies.
 3. **Adjacency.** Particle–element adjacency in one structure for every
    element type, with sizing and an update cycle consistent with Core's
    particle adjacency.
