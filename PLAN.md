@@ -43,13 +43,15 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 - A body is one physical object with one discretization and a rigid pose.
   Its pose places its elements in one global world-space state, as every
-  body's boundary particles exist together in the domain. Interactions use
-  world-space geometry and, when required, that body's world-space
-  kinematics in the selected periodic image.
+  body's boundary particles exist together in the domain. Interactions see
+  only world space. The single periodic operation is Core's minimum-image
+  displacement from particle to element. The element's chart is its body's
+  own transform, so geometry, the lever to the centre of mass and the rigid
+  wall velocity v + ω × (x − c) need no image selection.
 - Use warpSPH's existing `RigidBody` pose and transform for the element
   builder. warpSPH owns pose integration and load accumulation. Solvers
   supply signed reaction forces, torque about each body's centre of mass
-  in the interaction's world-space image, and the step weighting.
+  and the step weighting.
 - Keep sampled walls and fluid particles in the existing particle operation.
   For each non-particle discretization, group all its world-space elements
   and use a particle-to-element CSR with Core's sizing and lifetime
@@ -145,10 +147,12 @@ dependencies, and the following parts of the contract.
   existing host-read and CUDA graph rules.
 - **Reactions.** Keep pressure and viscous loads separate by body and by
   stage until the integrator combines them. Derive the solid reaction from
-  the same interaction used on the fluid, and form torque from the actual
-  application point or the integrated traction moment about the body centre.
-  Use the selected world-space image throughout. The query-to-centre
-  lever is enough only when the force law justifies that application point.
+  the same interaction used on the fluid and report torque about the body
+  centre. For central pair forces (each contribution parallel to the
+  particle-to-wall-point separation, e.g. pressure) the torque is exactly
+  (x_i − c) × F. Non-central terms (e.g. laminar viscosity, rotating-wall
+  velocity, tangential wall laws) supply the analytic first moment of their
+  traction. Record which terms need a moment integral in each contract.
 
 Use the existing implementations to check where the contract fits.
 [`computeDensities`](../warpSPH/src/warpSPH/modules/density/density.py) accepts a
@@ -173,7 +177,10 @@ Check the analytic term and the assembled physical output against independent
 Maple references on the same representable inputs on CPU and CUDA in FP32
 and FP64. Use registered cases at their configured resolutions. Use a
 read-only comparison alongside the sampled solver while element coverage for
-the rest of the solver step is incomplete. Verify the authoritative-
+the rest of the solver step is incomplete. It runs through the operation's
+existing entry point, contributes nothing to the step and adds nothing to the
+runner. Particle and analytic bodies coexist, so it also exercises mixed
+integration. Verify the authoritative-
 representation rule before making the element result active in a solver.
 
 **Review gate.** Confirm the term, units, support, assembly order, and actual
@@ -187,7 +194,7 @@ operation contract. Use `obstaclePair` to check independent contributions
 from both bodies and their combined result on the same fluid rows. For
 pressure or load coupling, qualify the complete operator or reaction for
 those same rows and body poses, including the terms that couple the two
-contributions. Verify force and torque in a periodic image and on accepted
+contributions. Verify force and torque across a periodic seam and on accepted
 steps when the selected operation delivers reactions.
 
 **Review gate.** Record coverage by operation, consumer, and geometry. Review
