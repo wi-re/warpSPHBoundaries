@@ -50,6 +50,31 @@ image as the application point. The scheme supplies the signed force and its
 time weighting. warpSPH uses its existing load accumulator and pose
 integrator. A density-only operation needs only particle output.
 
+### Scheme-facing stage
+
+`warpSPH.evaluation.elementBoundary.ElementBoundary` owns element lists
+for a fixed roster. Refresh its poses from the accepted roster before
+evaluating stages or replaying a graph. Use its `graphKey` with the
+existing graph key so a new element buffer or particle order triggers
+recapture.
+
+`prepareStage` takes the live particle state and the scheme's existing
+Core particle search. The search callable accepts `forceRebuild`. Eager
+reuse packs the element flags into the usual particle validity read.
+Graph capture submits the flags through warpSPH's `StepDecision`, and a
+stale result reruns the step eagerly. A fresh eager build exposes its
+device flags on the stage for the existing step acceptance read. Check
+them before committing a result or advancing its body poses.
+
+The scheme passes the boundary operation's Warp kernels by discretization
+to the stage's `evaluate`. Each receives an `InteractionRows` view of
+Core CSR and the current geometry. Iterate `interaction_count` candidates
+and use `element_interaction` to check live support. It supplies the body
+row, the query in the selected image and the centre in that chart. The
+operation writes into the scheme's declared device outputs. A failed
+stage has no usable interactions. Load assembly and integration use
+warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
+
 ## Adjacency and update lifetime
 
 Keep the geometry-specific candidate search under its discretization in
