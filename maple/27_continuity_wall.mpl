@@ -44,11 +44,12 @@ kernelNames := ["Wendland2","Wendland4","Wendland6","CubicSpline","QuarticSpline
 # Antiderivatives of each polynomial piece along a line at distance d > 0,
 # and on the line (d = 0). Integrate before unapply: `assuming` renames the
 # variables it constrains.
-antiderivatives := table(): onLines := table():
+antiderivatives := table(): onLines := table(): pieces := table():
 for kernelName in kernelNames do
     knots := [0, op(profiles[kernelName][2])];
     for i from 2 to nops(knots) do
         piece := expand(profiles[kernelName][3](q, (knots[i-1] + knots[i])/2));
+        pieces[kernelName,i-1] := piece;
         lineIntegral := int(expand(subs(q = sqrt(d^2+s^2), piece)), s) assuming d > 0;
         antiderivatives[kernelName,i-1] := unapply(lineIntegral, d, s);
         onLines[kernelName,i-1] := unapply(int(subs(q = s, piece), s), s);
@@ -99,8 +100,87 @@ segmentIntegral := proc(q,h,a,b,kernel)
     return evalf(total);
 end proc:
 
-kernelGradient := proc(q,h,points,kernel)
+# Discs: the approved tube-map model. With w = sqrt(b) sin(phi/2),
+# b = 4 A rho and a = (A - rho)^2 (lengths in supports), the boundary arc
+# integral is the straight-edge integral at distance sqrt(a), r^2 = a + w^2,
+# weighted by f(w^2/b), f(z) = (1 - 2z)(1 - z)^(-1/2). The model keeps
+# f to order z^5:
+#   g = -(C/h) sqrt(rho/A) sum_n f_n b^(-n) int k(sqrt(a + w^2)) w^(2n) dw.
+tubeOrder := 5:
+tubeWeights := [seq(coeff(series((1-2*z)/sqrt(1-z), z, tubeOrder+2), z, n), n=0..tubeOrder)]:
+
+weightedAntiderivative := proc(kernel,piece,n) option remember;
+    local lineIntegral;
+    lineIntegral := int(expand(subs(q = sqrt(d^2+s^2), pieces[kernel,piece])*s^(2*n)), s)
+                    assuming d > 0;
+    return unapply(lineIntegral, d, s);
+end proc:
+
+weightedOnLine := proc(kernel,piece,n) option remember;
+    return unapply(int(expand(subs(q = s, pieces[kernel,piece])*s^(2*n)), s), s);
+end proc:
+
+# 2 int_0^sqrt(1-a) k(sqrt(a + w^2)) w^(2n) dw, split where r crosses a knot.
+tubeIntegral := proc(a,kernel,n)
+    local knots,cuts,k,j,lo,hi,r,piece,total,dd,F;
+    knots := profiles[kernel][2];
+    dd := sqrt(a);
+    cuts := sort([0, op(map(k -> evalf(sqrt(k^2 - a)), select(k -> evalf(k^2 - a) > 0, knots)))]);
+    total := 0;
+    for j from 2 to nops(cuts) do
+        lo := cuts[j-1]; hi := cuts[j];
+        if hi <= lo then next end if;
+        r := evalf(sqrt(a + ((lo+hi)/2)^2));
+        piece := 1;
+        while piece < nops(knots) and r >= knots[piece] do piece := piece + 1 end do;
+        if evalf(a) = 0 then
+            F := weightedOnLine(kernel,piece,n);
+            total := total + F(hi) - F(lo);
+        else
+            F := weightedAntiderivative(kernel,piece,n);
+            total := total + F(dd,hi) - F(dd,lo);
+        end if;
+    end do;
+    return evalf(2*total);
+end proc:
+
+tubeGradient := proc(q,h,centre,radius,kernel)
+    local delta,D,A,rho,a,b,total,n;
+    delta := q -~ centre;
+    D := sqrt(dot2(delta,delta));
+    if D = 0 then return [0,0] end if;
+    A := D/h; rho := radius/h;
+    a := (A - rho)^2;
+    if evalf(a) >= 1 then return [0,0] end if;
+    b := 4*A*rho;
+    total := add(tubeWeights[n+1]*b^(-n)*tubeIntegral(a,kernel,n), n=0..tubeOrder);
+    return evalf((-profiles[kernel][1]/h*sqrt(rho/A)*total/D) *~ delta);
+end proc:
+
+# Diagnostic only: the exact arc integral, by Maple's numerical integration,
+# to measure the model's truncation. It is not an acceptance reference.
+exactDiscGradient := proc(q,h,centre,radius,kernel)
+    local delta,D,A,rho,cs,top,g,integrand;
+    delta := q -~ centre;
+    D := sqrt(dot2(delta,delta));
+    A := evalf(D/h); rho := evalf(radius/h);
+    cs := (A^2 + rho^2 - 1)/(2*A*rho);
+    if cs >= 1 then return [0,0] end if;
+    top := `if`(cs <= -1, evalf(Pi), arccos(cs));
+    # Operator form: the profile's branches need a numeric radius.
+    integrand := proc(t) local r;
+        r := sqrt(A^2 + rho^2 - 2*A*rho*cos(t));
+        return profiles[kernel][3](r, r)*cos(t);
+    end proc;
+    g := -2*profiles[kernel][1]/h*rho*evalf(Int(integrand, 0..top, digits = 25));
+    return evalf((g/D) *~ delta);
+end proc:
+
+kernelGradient := proc(q,h,points,radius,kernel)
     local a,b,c,orientation,G,edge,edges,p0,p1,n;
+    if nops(points) = 1 then
+        return tubeGradient(q,h,points[1],radius,kernel);
+    end if;
     if nops(points) = 2 then
         # A directed edge with the solid on its left.
         edges := [points]; orientation := 1;
@@ -118,21 +198,21 @@ kernelGradient := proc(q,h,points,kernel)
     return evalf((profiles[kernel][1]/h) *~ G);
 end proc:
 
-checkContinuity := proc(kernel,queries,supports,elements,owners,centres,periods,periodic,densities,velocities,bodyVelocities)
+checkContinuity := proc(kernel,queries,supports,elements,radii,owners,centres,periods,periodic,densities,velocities,bodyVelocities)
     local i,k,j,sx,sy,q,h,lever,images,lower,upper,G,w,rate,body;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     rate := Array(1..nops(queries),fill=0);
     for k to nops(elements) do
-        lower := [seq(min(seq(w[j],w in elements[k])),j=1..2)];
-        upper := [seq(max(seq(w[j],w in elements[k])),j=1..2)];
+        lower := [seq(min(seq(w[j],w in elements[k]))-radii[k],j=1..2)];
+        upper := [seq(max(seq(w[j],w in elements[k]))+radii[k],j=1..2)];
         body := owners[k]+1;
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 q := queries[i] +~ [sx*periods[1],sy*periods[2]];
                 if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],0) then
-                    G := kernelGradient(q,h,elements[k],kernel);
+                   and overlaps(q,h,elements[k],radii[k]) then
+                    G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     lever := q -~ centres[body];
                     w := [bodyVelocities[body][1] - bodyVelocities[body][3]*lever[2],
                           bodyVelocities[body][2] + bodyVelocities[body][3]*lever[1]];
@@ -149,20 +229,41 @@ checkContinuity := proc(kernel,queries,supports,elements,owners,centres,periods,
 end proc:
 
 # Kernel-gradient terms alone, for every live (query, element) overlap.
-checkGradients := proc(kernel,queries,supports,elements,periods,periodic)
+checkGradients := proc(kernel,queries,supports,elements,radii,periods,periodic)
     local i,k,j,sx,sy,q,h,images,lower,upper,G,w;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     for k to nops(elements) do
-        lower := [seq(min(seq(w[j],w in elements[k])),j=1..2)];
-        upper := [seq(max(seq(w[j],w in elements[k])),j=1..2)];
+        lower := [seq(min(seq(w[j],w in elements[k]))-radii[k],j=1..2)];
+        upper := [seq(max(seq(w[j],w in elements[k]))+radii[k],j=1..2)];
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 q := queries[i] +~ [sx*periods[1],sy*periods[2]];
                 if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],0) then
-                    G := kernelGradient(q,h,elements[k],kernel);
+                   and overlaps(q,h,elements[k],radii[k]) then
+                    G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
+                end if;
+            end do end do;
+        end do;
+    end do;
+    printf("stage-complete\n");
+end proc:
+
+# Diagnostic: tube model against the exact arc for every live disc overlap.
+checkTubeModel := proc(kernel,queries,supports,elements,radii,periods,periodic)
+    local i,k,j,sx,sy,q,h,images,G,E;
+    images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
+    for k to nops(elements) do
+        if nops(elements[k]) <> 1 then next end if;
+        for i to nops(queries) do
+            h := supports[i];
+            for sx in images[1] do for sy in images[2] do
+                q := queries[i] +~ [sx*periods[1],sy*periods[2]];
+                if overlaps(q,h,elements[k],radii[k]) then
+                    G := tubeGradient(q,h,elements[k][1],radii[k],kernel);
+                    E := exactDiscGradient(q,h,elements[k][1],radii[k],kernel);
+                    printf("model,%d,%d,%.20e,%.20e,%.20e,%.20e\n",i-1,k-1,G[1],G[2],E[1],E[2]);
                 end if;
             end do end do;
         end do;
