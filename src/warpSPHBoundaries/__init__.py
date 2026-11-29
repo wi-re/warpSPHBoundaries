@@ -1,26 +1,9 @@
-"""Analytic SPH wall terms for rigid body sets.
+"""Boundary interactions for warpSPH.
 
-Entry point: ``BodySet`` of ``Body`` objects and ``Evaluator(bodies, terms)``.
-Per-pair term functions are in ``terms``; the exact kernel table in ``kernels``.
-See PLAN.md and docs/fluxbridge-frontend.md before adding integrations.
+The library is being rebuilt from rigid-body poses, world-space element state,
+adjacency construction and the interaction pipeline. Integrals, forces,
+fields, materials, wall laws and closures are parked under ``parked/`` until
+that pipeline works across geometries and cases. See PLAN.md.
 """
-from importlib import import_module
 
-__version__ = "0.1.5"  # keep equal to pyproject.toml
-
-_EXPORTS = {"Body": ("bodies", "Body"), "BodySet": ("bodies", "BodySet"),
-            "Evaluator": ("evaluator", "Evaluator"), "TERMS": ("evaluator", "TERMS")}
-_MODULES = ("fluxbridge", "scene", "terms", "kernels", "bodies", "evaluator")
-__all__ = [*_EXPORTS, *_MODULES]
-
-
-def __getattr__(name):
-    if name in _EXPORTS:
-        module, attribute = _EXPORTS[name]
-        value = getattr(import_module("." + module, __name__), attribute)
-    elif name in _MODULES:
-        value = import_module("." + name, __name__)
-    else:
-        raise AttributeError(name)
-    globals()[name] = value
-    return value
+__version__ = "0.2.0"  # keep equal to pyproject.toml

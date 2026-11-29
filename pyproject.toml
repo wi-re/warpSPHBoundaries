@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "warpSPHBoundaries"
-version = "0.1.5"
-description = "FluxBridge SPH boundary integrals, polynomial fields and resistance materials with analytic Warp evaluation"
+version = "0.2.0"
+description = "Boundary interactions for warpSPH: rigid-body world state, adjacency and the interaction pipeline"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -20,11 +20,10 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-dependencies = ["numpy", "warp-lang", "warpSPHCore>=0.7.1"]
+dependencies = ["warp-lang", "warpSPHCore>=0.7.1"]
 
 [project.optional-dependencies]
-# scene/ and its tests use torch until the Body->Geometry builder replaces it.
-test = ["pytest", "torch", "mpmath"]
+test = ["pytest", "torch"]
 
 [project.urls]
 Repository = "https://github.com/wi-re/warpSPHBoundaries"

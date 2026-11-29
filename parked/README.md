@@ -18,3 +18,17 @@ They are not instructions: where one disagrees with `PLAN.md`, `PLAN.md` wins.
 | [plan-exact-wall-laplacian.md](plan-exact-wall-laplacian.md) | `docs/` | exact wall Laplacian study |
 | [plan-wall-evaluation.md](plan-wall-evaluation.md) | `docs/` | retired `sim/` solver speed work |
 | [handoffs/](handoffs/) | `docs/handoffs/` | earlier agent kickoff briefs |
+
+## Parked code (29 November 2026)
+
+At the user's direction the whole library was parked so the repository can be
+rebuilt from rigid-body transforms, adjacency construction and the interaction
+pipeline. Nothing here is installed, imported or tested. Physics returns from
+here only through PLAN.md.
+
+| Path | Former location | Content |
+|---|---|---|
+| [src/warpSPHBoundaries/](src/warpSPHBoundaries/) | `src/warpSPHBoundaries/` | FluxBridge integrals, fields, materials, wall-law helpers, search, bodies, evaluator, term set, kernel table, `scene/` |
+| [tests/](tests/) | `tests/` | library tests and exact mpmath/rational edge oracles |
+| [docs/](docs/) | `docs/` | frontend contract, operator reports and derivations |
+| [notebooks/](notebooks/) | `notebooks/` | edge demos |
