@@ -1,0 +1,312 @@
+"""Check the shared element stage on the particle rows of registered cases."""
+
+from copy import copy
+from dataclasses import MISSING, fields, replace
+from fractions import Fraction
+from importlib import import_module
+from itertools import product
+import math
+import os
+from pathlib import Path
+from shutil import which
+import subprocess
+from typing import NamedTuple
+
+import pytest
+import torch
+import warp as wp
+
+from warpSPHBoundaries import fluxbridge as fb
+from warpSPHCore.wp_type_config import scalar_t
+
+
+class ReferenceInputs(NamedTuple):
+    queries: list
+    supports: list
+    elements: list
+    radii: list
+    owners: list
+    centres: list
+    extent: list
+    periodic: list
+    rest: list
+    angles: list
+
+
+@wp.kernel(enable_backward=False)
+def record_overlaps(
+    rows: fb.InteractionRows,
+    query_slots: wp.array(dtype=wp.int32),
+    hits: wp.array4d(dtype=scalar_t),
+):
+    particle = wp.tid()
+    slot = query_slots[particle]
+    if slot < 0:
+        return
+    kind = rows.points.shape[1] - 1
+    for candidate in range(fb.interaction_count(rows, particle)):
+        hit = fb.element_interaction(rows, particle, candidate)
+        if hit.active:
+            lever = hit.query - hit.centre
+            hits[kind, slot, hit.element, 0] += scalar_t(1)
+            hits[kind, slot, hit.element, 1] = scalar_t(hit.body)
+            hits[kind, slot, hit.element, 2] = lever[0]
+            hits[kind, slot, hit.element, 3] = lever[1]
+
+
+def _fixed_body(centre, descriptor):
+    from warpSPH.configurations.rigidBody import RigidBody
+
+    required = {field.name: None for field in fields(RigidBody)
+                if field.default is MISSING and field.default_factory is MISSING}
+    required.update(centerOfMass=centre, orientation=centre.new_zeros(()))
+    return RigidBody(**required, discretization=descriptor)
+
+
+def _channel_bodies(ctx, kind):
+    interior = ctx.scratch["interiorDomain"]
+    outer = ctx.config.domain
+    x = torch.linspace(outer.min[0], outer.max[0], 5, dtype=outer.min.dtype,
+                       device=outer.min.device)
+    bodies = []
+    for bounds in ("min", "max"):
+        wall = getattr(interior, bounds)[1]
+        outside = getattr(outer, bounds)[1]
+        centre = torch.stack((x[2], wall))
+        inner_line = torch.stack((x, wall.expand_as(x)), dim=1)
+        if kind == "polygons":
+            points = torch.stack((inner_line[:-1], inner_line[1:]), dim=1)
+            if bounds == "max":
+                points = points.flip(1)
+        else:
+            outer_line = torch.stack((x, outside.expand_as(x)), dim=1)
+            first = torch.stack((inner_line[:-1], inner_line[1:], outer_line[:-1]), dim=1)
+            second = torch.stack((inner_line[1:], outer_line[1:], outer_line[:-1]), dim=1)
+            points = torch.cat((first, second))
+        bodies.append(_fixed_body(centre, fb.Discretization(kind, points - centre)))
+
+    obstacle = ctx.scratch["obstacle"]
+    assert obstacle["obstacleType"] == "circle"
+    assert obstacle["aspectRatio"] == 1 and obstacle["aoa"] == 0
+    centre = outer.min.new_tensor([obstacle["offsetX"], obstacle["offsetY"]])
+    descriptor = fb.Discretization("discs", centre.new_zeros((1, 1, 2)),
+                                    centre.new_tensor([obstacle["maxExtent"]]))
+    return [*bodies, _fixed_body(centre, descriptor)]
+
+
+def _obstacle_body(ctx, kind):
+    from warpSPH.cases.common.weaklyCompressible import shapeArgs
+
+    sampled, = ctx.schemeConfig.rigidBodies
+    probe = copy(sampled)
+    origin = sampled.centerOfMass.new_tensor(ctx.param("obstacleOffset"))
+    offset = origin - sampled.centerOfMass
+    size, = shapeArgs(ctx.param("obstacleShape"), ctx.param("obstacleSize"),
+                      ctx.param("obstacleAspect"))
+    assert sampled.orientation.item() == 0
+    if kind == "discs":
+        probe.discretization = fb.Discretization(kind, offset.reshape(1, 1, 2),
+                                                  offset.new_tensor([size]))
+    else:
+        hx, hy = size
+        corners = offset.new_tensor([[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]])
+        indices = ([[0, 1], [1, 2], [2, 3], [3, 0]] if kind == "polygons"
+                   else [[0, 1, 2], [0, 2, 3]])
+        rows = torch.tensor(indices, device=corners.device)
+        probe.discretization = fb.Discretization(kind, corners[rows] + offset)
+    return sampled, probe
+
+
+def _query_rows(positions, supports, geometry, extent, periodic):
+    # Stratify actual particles independently of the CSR. Include the domain
+    # interior and the support neighbourhood of each element in each chart.
+    selected = [torch.arange(0, len(positions), math.ceil(len(positions) / 48))]
+    margin = supports[:, None] * 1.25
+    for image in product(*[(-1, 0, 1) if axis else (0,) for axis in periodic]):
+        query = positions + positions.new_tensor(image) * extent
+        for elements, radii, *_ in geometry.values():
+            for element, radius in zip(elements, radii):
+                lower = element.amin(dim=0) - radius
+                upper = element.amax(dim=0) + radius
+                # Select candidates on both sides of the live support boundary.
+                near = ((lower - margin <= query) & (query <= upper + margin)).all(dim=1)
+                rows = near.nonzero().flatten()
+                if len(rows):
+                    selected.append(rows[::math.ceil(len(rows) / 16)])
+    return torch.cat(selected).unique()
+
+
+def _snapshot(stage, groups, bodies):
+    positions, supports = stage.positions.cpu(), stage.supports.cpu()
+    geometry = {}
+    for kind in groups:
+        group = groups[kind]
+        authors = [(row, body.discretization) for row, body in enumerate(bodies)
+                   if body.discretization.kind == kind]
+        rest = torch.cat([wp.to_torch(descriptor.points).cpu() for _, descriptor in authors])
+        owners = [row for row, descriptor in authors for _ in range(descriptor.points.shape[0])]
+        radii = (torch.cat([wp.to_torch(descriptor.radii).cpu() for _, descriptor in authors])
+                 if kind == "discs" else positions.new_zeros(len(rest)))
+        geometry[kind] = (wp.to_torch(group.world_points).cpu(), radii, owners, rest)
+    centres = torch.stack([body.centerOfMass for body in bodies]).tolist()
+    angles = [body.orientation.item() for body in bodies]
+    extent = (stage.domain.max - stage.domain.min).cpu()
+    periodic = stage.domain.periodic.tolist()
+    selected = _query_rows(positions, supports, geometry, extent, periodic)
+    slots = torch.full((len(positions),), -1, device=stage.positions.device, dtype=torch.int32)
+    slots[selected.to(device=slots.device)] = torch.arange(len(selected), device=slots.device,
+                                                            dtype=slots.dtype)
+    max_elements = max(len(elements) for elements, *_ in geometry.values())
+    observed = stage.positions.new_zeros((3, len(selected), max_elements, 4))
+    stage.evaluate(dict.fromkeys(geometry, record_overlaps), inputs=(wp.from_torch(slots),),
+                   outputs=(wp.from_torch(observed),))
+    observed = observed.cpu()
+    for kind, (elements, radii, owners, rest) in geometry.items():
+        inputs = ReferenceInputs(
+            positions[selected].tolist(), supports[selected].tolist(), elements.tolist(),
+            radii.tolist(), owners, centres, extent.tolist(), periodic, rest.tolist(), angles,
+        )
+        yield kind, (inputs, observed[elements.shape[1] - 1, :, :len(elements)], selected)
+
+
+def _maple_literal(value):
+    if isinstance(value, list):
+        return "[" + ",".join(map(_maple_literal, value)) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(Fraction(value))
+
+
+def _compare(maple, snapshots):
+    oracle = Path(__file__).resolve().parents[1] / "maple" / "26_registered_geometry.mpl"
+    source = [f'read "{oracle}":']
+    for inputs, _, _ in snapshots:
+        source.append("checkStage(" + ",".join(map(_maple_literal, inputs)) + "):")
+    result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
+                            text=True, capture_output=True, check=True, timeout=90)
+    assert not result.stderr, result.stderr
+    blocks = result.stdout.split("stage-complete\n")
+    assert len(blocks) == len(snapshots) + 1, result.stdout
+    images = set()
+    bodies = set()
+    for block, (inputs, observed, selected) in zip(blocks, snapshots):
+        expected = observed.new_zeros(observed.shape)
+        world = observed.new_tensor(inputs.elements)
+        placed = torch.full_like(world, float("nan"))
+        for line in block.splitlines():
+            if line.startswith("point,"):
+                _, element, vertex, x, y = line.split(",")
+                placed[int(element), int(vertex)] = world.new_tensor([float(x), float(y)])
+            if not line.startswith("hit,"):
+                continue
+            _, row, element, body, sx, sy, lx, ly = line.split(",")
+            row, element, body = int(row), int(element), int(body)
+            assert expected[row, element, 0] == 0, "A support overlaps two periodic images"
+            expected[row, element] = observed.new_tensor([1, body, float(Fraction(lx)),
+                                                          float(Fraction(ly))])
+            images.add((int(sx), int(sy)))
+            bodies.add(body)
+        mismatches = (observed[..., 0] != expected[..., 0]).nonzero().tolist()
+        assert not mismatches, [
+            (int(selected[row]), element, inputs.queries[row], inputs.supports[row],
+             inputs.elements[element], observed[row, element, 0].item(), expected[row, element, 0].item())
+            for row, element in mismatches[:12]
+        ]
+        torch.testing.assert_close(observed[..., 1], expected[..., 1], atol=0, rtol=0)
+        # The lever is in simulation length units. Subtraction in a shifted
+        # chart can lose a few ulps of the domain scale even for a small lever.
+        tolerance = 4 * torch.finfo(observed.dtype).eps * max(inputs.extent)
+        torch.testing.assert_close(world, placed, atol=tolerance, rtol=0)
+        torch.testing.assert_close(observed[..., 2:], expected[..., 2:], atol=tolerance, rtol=0)
+    return images, bodies
+
+
+@pytest.mark.parametrize(("case_name", "kind"), [
+    ("openFlow", "triangles"), ("openFlow", "polygons"),
+    ("movingObstacle", "triangles"), ("movingObstacle", "polygons"),
+    ("movingObstacle", "discs"), ("drivenSquare", "discs"),
+])
+def test_registered_geometry_matches_exact_world_overlaps(tensor, monkeypatch, case_name, kind):
+    pytest.importorskip("warpSPH")
+    maple = os.environ.get("MAPLE_BIN") or which("maple")
+    if maple is None:
+        pytest.skip("Maple is required for independent registered-case references")
+
+    from warpSPH.cases.boundaries.channelFlow import openFlowCase
+    from warpSPH.cases.wallBounded.drivenSquare import drivenSquareCase
+    from warpSPH.cases.wallBounded.movingObstacle import movingObstacleCase
+    from warpSPH.evaluation.elementBoundary import ElementBoundary
+    from warpSPH.runner import run
+
+    case = {case.name: case for case in (openFlowCase, movingObstacleCase, drivenSquareCase)}[case_name]
+    state_type = tensor(0)
+    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
+    normal_search = delta.buildVerletList
+    snapshots = {}
+    accepted_steps = []
+
+    def initial_conditions(ctx, system):
+        case.initialConditions(ctx, system)
+        sampled = None
+        if case_name == "openFlow":
+            bodies = _channel_bodies(ctx, kind)
+        else:
+            sampled, probe = _obstacle_body(ctx, kind)
+            bodies = [probe]
+        owner = ElementBoundary(bodies, device=state_type.device)
+
+        def search(state, domain, **kwargs):
+            if sampled is not None:
+                probe.centerOfMass = sampled.centerOfMass
+                probe.orientation = sampled.orientation
+                owner.updatePoses(bodies)
+            particle, stage = owner.prepareStage(
+                state, domain, lambda **force: normal_search(state, domain, **kwargs, **force),
+                verletScale=kwargs["verletScale"],
+            )
+            for geometry, snapshot in _snapshot(stage, owner.groups, bodies):
+                snapshots.setdefault(geometry, []).append(snapshot)
+            return particle
+
+        monkeypatch.setattr(delta, "buildVerletList", search)
+
+    def accepted(ctx, state, step):
+        if case.acceptedStep is not None:
+            case.acceptedStep(ctx, state, step)
+        accepted_steps.append(step)
+
+    options = {}
+    if case_name != "openFlow":
+        options["obstacleShape"] = "circle" if kind == "discs" else "box"
+    if case_name == "movingObstacle":
+        # Start the box at the seams so the first rotation carries vertices
+        # across them. The circle is in reach of supports across both seams.
+        offset = 0.71875 if kind == "discs" else 0.75
+        options["obstacleOffset"] = [offset, offset]
+    run_case = replace(case, initialConditions=initial_conditions, acceptedStep=accepted)
+    steps = {"openFlow": 1, "movingObstacle": 2, "drivenSquare": 3}[case_name]
+    result = run(run_case, device=str(state_type.device),
+                 precision=str(state_type.dtype).rsplit(".", 1)[-1], nSteps=steps,
+                 cudaGraph=False, plot=False, video=False, store=False, show=False,
+                 progress=True, quiet=True, params=options)
+    assert not result.diverged and accepted_steps == list(range(1, steps + 1))
+    particles = result.state.state
+    for field in ("positions", "velocities", "densities", "supports"):
+        assert torch.isfinite(getattr(particles, field)).all(), field
+    series = snapshots[kind]
+    images, bodies = _compare(maple, series)
+    assert (0, 0) in images
+    first, last = series[0][0], series[-1][0]
+    if case_name == "openFlow":
+        assert {(-1, 0), (1, 0)} <= images and bodies == {0, 1}
+        assert _compare(maple, snapshots["discs"])[1] == {2}
+    elif case_name == "movingObstacle":
+        assert first.angles != last.angles and bodies == {0}
+        assert {(1, 0), (0, 1)} <= images
+        if kind != "discs":
+            assert (1, 1) in images
+            for axis, extent in enumerate(last.extent):
+                assert max(point[axis] for element in first.elements for point in element) == extent / 2
+                assert max(point[axis] for element in last.elements for point in element) > extent / 2
+    else:
+        assert first.elements != last.elements and bodies == {0}

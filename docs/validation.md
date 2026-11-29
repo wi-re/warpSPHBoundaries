@@ -2,9 +2,10 @@
 
 ## Current checks
 
-The active tests cover world-space placement and particle-to-element
-adjacency. Run in the warp environment with CUDA available to exercise
-the replay check alongside the CPU and CUDA overlap tests.
+The active tests cover world-space placement, particle-to-element adjacency
+and the shared element stage on registered warpSPH cases. Run in the
+warp environment with CUDA available to exercise the replay check
+alongside the CPU and CUDA overlap tests.
 
 ```bash
 python -m pip install -e '.[test]'
@@ -16,6 +17,17 @@ maple -q maple/25_element_adjacency.mpl
 The Maple script evaluates the exact rational overlap expectations in
 `tests/test_adjacency.py`. The integral and wall-law suites remain under
 [parked/](../parked/).
+
+The registered-case checks also require the sibling warpSPH checkout on
+the Python path and Maple on `PATH` or at `MAPLE_BIN`. They run at the cases'
+configured resolutions and compare world placements, live overlaps,
+owning bodies and periodic levers on selected particle rows against
+`maple/26_registered_geometry.mpl`. The channel has multiple triangle or
+polygon bodies alongside its fixed disc. The moving-obstacle and driven
+square cases use their existing box or circle options to check rotation,
+periodic seams and translation. These short probes retain the cases'
+sampled walls for the fluid equations. The multi-disc group has an exact
+library test. Registered cases exercised here each have one circular obstacle.
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
@@ -29,3 +41,6 @@ never in this checkout. The
 records the configurations tested before the repository was parked. Earlier
 `scripts/bench/`, `legacy/` and `tests/fluxbridge/` paths are at tag
 `pre-cleanup-20261128`.
+
+See the [registered geometry results](../../warpSPHDevelopment/curvatureBoundaries/results/registered-geometry-20261129/README.md)
+for the CPU, CUDA and replay receipts.
