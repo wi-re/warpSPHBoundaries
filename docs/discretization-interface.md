@@ -45,10 +45,11 @@ dispatch per discretization, with search and reductions following the
 operation's storage and lifetime requirements.
 
 For a reaction load, the interaction identifies the element's body row and
-the world-space lever from the body's centre of mass in the same periodic
-image as the application point. The scheme supplies the signed force and its
-time weighting. warpSPH uses its existing load accumulator and pose
-integrator. A density-only operation needs only particle output.
+the lever from the body's centre of mass to the query, both in the body's own
+transform chart. The operation reports signed force and torque about that
+centre, and the scheme supplies the time weighting. warpSPH uses its existing
+load accumulator and pose integrator. A density-only operation needs only
+particle output.
 
 ### Scheme-facing stage
 
@@ -73,7 +74,8 @@ The scheme passes the boundary operation's Warp kernels by discretization
 to the stage's `evaluate`. Each receives an `InteractionRows` view of
 Core CSR and the current geometry. Iterate `interaction_count` candidates
 and use `element_interaction` to check live support. It supplies the body
-row, the query in the selected image and the centre in that chart. The
+row, the query moved into the body's chart by Core's minimum-image
+displacement, and the centre in that chart. The
 operation writes into the scheme's declared device outputs. A failed
 stage has no usable interactions. Load assembly and integration use
 warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
@@ -135,13 +137,127 @@ normal boundary, and `INVALID` requires correcting bad input. Discard a
 replay that used a stale or invalid list before committing its results.
 
 For a periodic axis of extent `L`, measure an element's extent in a
-continuous image and limit it to `L/2`. Use Core's periodic arithmetic and
-the same image for testing overlap, evaluating the term and forming the
-torque lever. Qualify the first search on ordinary seam crossings in
+continuous chart and limit it to `L/2`. The only periodic operation is
+Core's minimum-image displacement from the query to the element. Overlap
+tests, terms, levers and rigid wall velocities all use the resulting query in
+the body's chart; no image is selected. Qualify the first search on
+ordinary seam crossings in
 registered cases at their configured resolutions.
 
 For reference, `element extent + 2 × inflated support radius < L` is
-sufficient for unique candidate overlap along a periodic axis. The search
-selects the image using the midpoint of the element's world-space bounds.
+sufficient for unique candidate overlap along a periodic axis. The
+minimum-image displacement is taken relative to the midpoint of the element's
+world-space bounds.
 Multiple overlapping images require support radii comparable to the
 period and are outside the first qualification pass.
+
+## Operation contracts (step 6a)
+
+### Ownership
+
+| Owner | Responsibility |
+| --- | --- |
+| warpSPHCore | Particle search, adjacency and its sizing conventions, pair operators, kernel definitions and point evaluation, lattice factors, linear algebra, precision, periodic arithmetic and device status conventions. Fluid and sampled-wall neighbours share the existing particle operation. |
+| `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions. Formulas stay in their geometry subfolders, with geometry dispatch behind `evaluate`. |
+| Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Density, pressure, dissipation and other numerical policies stay with their existing owners. |
+| warpSPH runner and rigid-body code | Stage lifetime, acceptance, reaction-load accumulation, integrator weighting and body motion. |
+
+Each operation contract records its call site, evaluation frequency and
+dependencies, inputs and outputs with units, which representation owns each
+body, assembly order, lifetime and acceptance, and reactions, following
+[PLAN.md](../PLAN.md) step 6a. Reactions report force and torque about the
+body centre. A central pair term (each contribution parallel to the
+separation between the query and the wall point) has torque
+`(x_i − c) × F` exactly. A non-central term supplies the analytic first
+moment of its traction, and its contract says so.
+
+### Proposed first operation: δ⁺-SPH continuity wall term
+
+Status: proposed, awaiting review. Nothing below is implemented.
+
+**Call site.** `computeMomentum` in
+`warpSPH/modules/momentum/inconsistent.py`, region 13 of `_deltaSPH_rhs`.
+It is evaluated once per Runge–Kutta stage (`rungeKutta2`: twice per step),
+eagerly or inside the captured RHS graph. All four registered probe cases
+(`openFlow`, `movingObstacle`, `drivenSquare`, `obstaclePair`) run δ⁺-SPH.
+Their obstacles use `BCType.constant`, so the sampled wall particles carry
+the rigid velocity `v_b + ω_b × (x − c_b)` from `updateBodyParticlesWCSPH`.
+The channel walls default to `BCType.freeSlip`. For those walls, region 04
+(`computeBoundaryVelocities`) replaces the wall-particle velocity with an
+mDBC mirror of the fluid's relative velocity that keeps the wall's normal
+component.
+
+**Particle form.** The sampled operation is
+`dρ_i/dt = −ρ_i Σ_j V_j (v_j − v_i) · ∇_i W_ij` with difference gradients.
+
+**Element form.** For each body `b` overlapping the query support,
+
+    G_b(x_i) = ∫_{solid_b ∩ support_i} ∇_x W(x_i − y, h_i) dy
+    dρ_i/dt |_wall = −ρ_i Σ_b (u_b(x_i) − v_i) · G_b(x_i),
+    u_b(x) = v_b + ω_b × (x − c_b).
+
+`∇_x W(x_i − y)` is parallel to `x_i − y`, so the rotational part integrates
+exactly to `ω_b (l × G_b)` with lever `l = x_i − c_b`. The rigid velocity is
+needed only at the query, and no first moment is required. For a compact
+kernel, `G_b = −∫_{∂solid_b ∩ support_i} W n ds`. Area triangles, directed
+edges and discs therefore share one boundary term, with interior triangle
+edges cancelling.
+
+| Item | Value |
+| --- | --- |
+| Analytic term | `G` (2-vector, 1/m), one per element interaction, summed per body in the kernel |
+| Kernel and support | The case kernel (`Wendland4` in 2D) at the query support `h_i`. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
+| Particle fields | positions, supports, densities `ρ_i` (kg/m²), velocities `v_i` after region 05 |
+| Body fields | `v_b`, `ω_b` from the roster state that the element poses were refreshed from |
+| Output | `dρ/dt` in kg m⁻² s⁻¹, summed over all bodies and discretizations into the operation's existing output |
+| Reactions | none (mass rate) |
+| Retained intermediates | none: `G` is contracted with the body velocity as soon as the element's body is known |
+
+**Open decision: wall velocity.** The element term above uses the rigid
+velocity `u_b` for every wall BC type, which is the impermeability condition
+of the continuity equation. Near a flat wall, `G` is normal to the wall, so
+the mDBC free-slip and no-slip velocities give the same normal component.
+They differ only where `G` has a tangential part, at corners and near the
+ends of a finite wall. Taking the BC-type-specific mDBC velocity instead
+would be a scheme-side term choice for warpSPH. Recommendation: `u_b`.
+
+**Representation ownership.** During 6b the bodies stay sampled and
+authoritative. The element term is evaluated read-only through
+`computeMomentum`'s entry point, contributes nothing to the step and adds
+nothing to the runner. Before a non-particle body can own a δ⁺-SPH step, it
+also needs its roles in mDBC density (03), boundary velocities (04), free
+surface detection (08), gradρ and diffusion (09–12), pressure force (14) and
+the no-penetration shift (19).
+
+**Assembly.** Added directly to the particle continuity rate, without
+normalization. The body coefficient `u_b(x_i)` is applied per element while
+its body row is known.
+
+**Lifetime.** Inputs change every stage, so `G` is evaluated per stage over
+the existing `ElementStage` list. A rejected stage discards the result
+through the existing decision path. No host read is added.
+
+**Qualification (6b).** Use 2D triangles first. Compare `G` and the assembled
+wall `dρ/dt` on the fluid rows of the registered probes against Maple, using
+the captured representable inputs (Wendland4 line integrals of `W` in closed
+form), on CPU and CUDA in FP32 and FP64. For `movingObstacle` and
+`drivenSquare`, include the rotational part. Compare against the sampled
+wall's contribution on the same rows as a diagnostic only. Report throughput
+in millions of query–element interactions per second.
+
+### Gaps in existing implementations
+
+These are reported for review. Nothing is built beside them.
+
+1. **Missing body-velocity batch.** `ElementBoundary` refreshes a stacked
+   transform batch, but it has no matching device batch of `v_b` and `ω_b`
+   at a fixed address for graph replay.
+2. **`accumulateBodyLoads` interface.** It takes per-contribution forces and
+   levers with shape `(N, 2)`. An element operation could only feed it by
+   storing one force per interaction, which the storage rules exclude.
+   Reaction-carrying operations need to add force and torque into the
+   `(B, 2, 3)` stage loads owned by warpSPH. Its docstring also still says
+   "the image selected by the interaction".
+3. **No reaction producer for sampled walls.** No solver currently produces
+   `stepLoads` for sampled walls, so registered bodies are prescribed. A
+   reaction operation has no sampled-wall load path to compare against.
