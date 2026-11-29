@@ -23,7 +23,8 @@ for every element of a body.
 Assign a `Discretization(kind, points, radii=None)` to the body's
 `discretization` field. Rest points are contiguous `(elements, K, 2)` arrays
 relative to the body's centre of mass. Use `triangles` with three vertices,
-`polygons` with the start and end of each directed edge, or `discs` with one
+`polygons` with the start and end of each directed edge (the solid on its
+left, so closed solids run counter-clockwise), or `discs` with one
 centre and a separate vector of radii. Supply Warp arrays or Torch tensors
 on the simulation device at Core's precision.
 
@@ -84,8 +85,11 @@ warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
 
 The `fluxbridge/adjacency/` package holds CSR construction and its Warp
 search and validity kernels. The `fluxbridge/elements/` package holds the
-element placement code. Shared math lives in `fluxbridge/math/`, and
-boundary records and Warp layouts live in `fluxbridge/types/`.
+element placement code. General math helpers live in `fluxbridge/math/`,
+and boundary records and Warp layouts live in `fluxbridge/types/`.
+Shape-specific integrals live in their geometry's subfolder
+(`triangles/`, `polygons/`, `discs/`). The straight-edge integrals that
+triangles and polygons share live in `fluxbridge/edges/`.
 
 The host takes Core's `DomainDescription`. Warp search and interactions use
 Core's `domainData` and minimum-image displacement. Bounds, point
@@ -173,10 +177,13 @@ moment of its traction, and its contract says so.
 
 ### First operation: δ⁺-SPH continuity wall term
 
-Status: implemented for 2D triangles with Core's simulation kernels
-(Wendland2/4/6 and the cubic, quartic, quintic and B7 splines), and
-evaluated read-only. It is checked against Maple on the registered probes;
-review of 6b is pending.
+Status: implemented for 2D triangles and directed polygon edges with
+Core's simulation kernels (Wendland2/4/6 and the cubic, quartic, quintic
+and B7 splines), and evaluated read-only. It is checked against Maple on the
+registered probes; review of 6b is pending. Discs are not implemented. Their
+exact form along the arc reduces to elliptic integrals, and the closed forms
+tried so far are catastrophically conditioned at the registered disc sizes
+(below).
 
 | Owner | Entry point |
 | --- | --- |
@@ -283,6 +290,33 @@ the rotational sign or the normal orientation is flipped, or if a single
 spline or Wendland coefficient is changed. The
 comparison against the sampled wall's contribution and the throughput sweep
 (`scripts/bench_continuity_wall.py`) are reported separately.
+
+### Disc term: open
+
+For a disc of radius `ρh` and a query at distance `Ah` from its centre, the
+term is radial: `g = −(C ρ/h) ∫ k(r) cos φ dφ` over the arc inside the
+support, with `r² = A² + ρ² − 2Aρ cos φ`. With `w = √b sin(φ/2)` and
+`b = 4Aρ`, this is exactly the straight-edge integral at distance
+`d = |A − ρ|`, weighted by `2(1 − 2w²/b)/√(b − w²)`. Odd kernel powers
+make it elliptic. Two prototypes were measured against a high-precision
+reference for queries within one support of the surface:
+
+- **Carlson R_F/R_D bases with an r-moment recurrence and truncated
+  powers.** For Wendland4, the error relative to max |g| is
+  - ρ = 0.5: 5e-4 (FP32), 8e-13 (FP64)
+  - ρ = 2: 0.5 (FP32), 9e-10 (FP64)
+  - ρ = 4: 70 (FP32), 1e-7 (FP64)
+  - ρ = 16: 7e-3 (FP64)
+
+  Wendland6 is worse.
+- **A u-shifted recurrence in the angle.** It solves for each higher moment
+  from terms of size `b`, so its errors grow like `b` per degree.
+
+The registered discs have ρ = 2 (`openFlow`) to 4 (`obstaclePair`). A
+series in `w²/b` would have a geometry-dependent length, which is excluded.
+A stable formulation needs a recurrence that keeps the straight-edge
+recurrence at leading order and carries the weight exactly. This is the
+open item for discs.
 
 ### Body-velocity input
 
