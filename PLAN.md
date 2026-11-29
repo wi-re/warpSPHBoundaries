@@ -30,6 +30,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - Review the frontend rigid-body contract before starting the element builder.
   The shared planar pose update accepts explicit per-body forces and torques.
   Registered solver paths currently advance prescribed bodies.
+- The frontend carries an internal discretization field on `RigidBody`.
+  See the [interaction contract](docs/discretization-interface.md) for the
+  ownership split and the particle adjacency conventions to preserve.
 
 ## Decisions
 
@@ -42,14 +45,14 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   builder. warpSPH owns pose integration and load accumulation. Solvers
   supply signed reaction forces, the lever from each body's centre of mass
   in the interaction's world-space image, and the step weighting.
-- Element types may use different searches (e.g. a BVH for triangle and mesh
-  elements, a radius search for discs). Every search writes the same
-  adjacency structure in world space. Do not force boundary elements into
-  Core's particle–particle search, and do not repeat what Core already
-  implements.
-- In a periodic domain no boundary element is longer than L/2; periodic
-  channel walls use elements of at most L/3 that close through the period.
-  There are no cut lines, seams, image selection or closure terms.
+- Keep sampled walls and fluid particles in the existing particle operation.
+  For each non-particle discretization, group all its world-space elements
+  and use a particle-to-element CSR with Core's sizing and lifetime
+  conventions. Keep the candidate search and analytic evaluator in that
+  discretization's subfolder in this library.
+- Limit each element's extent to half the period along each periodic axis.
+  Periodic channel elements close through the period. Verify the interaction
+  image and support-overlap assumptions before qualifying periodic searches.
 - One precision: everything compiles at Core's `scalar_t`, with no precision
   factories, precision-keyed compilation or per-object precision arguments.
 - warpSPHCore is used as it is and is not changed. warpSPH changes only as
@@ -68,10 +71,11 @@ Each step ends with tests green and a review stop.
    Analytic-wall requests fail at setup. Review the removal before step 2.
 2. **World-space element state.** Bodies with one geometry each (directed
    edges, triangle area meshes, discs), poses read from warpSPH's live
-   `RigidBody` objects, one world-space element state for all bodies.
-3. **Adjacency.** Particle–element adjacency in one structure for every
-   element type, with sizing and an update cycle consistent with Core's
-   particle adjacency.
+   `RigidBody` objects, one world-space element group per discretization.
+   Every element maps to its owning body row.
+3. **Adjacency.** One particle–element adjacency per non-particle
+   discretization. All lists share the same layout, sizing policy and update
+   lifecycle. Geometry searches may use different candidate algorithms.
 4. **Interaction pipeline.** How a consumer evaluates world-space
    interactions over that adjacency and returns per-particle and per-body
    results to warpSPH, including the per-body loads its rigid-body
