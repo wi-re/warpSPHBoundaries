@@ -65,7 +65,7 @@
   broken. Tests that assert an internal mechanism (generation counters,
   capacities, private attributes, a fallback path) are not acceptance evidence
   and never block deleting that mechanism.
-- Start with `PLAN.md`, then `docs/fluxbridge-frontend.md`.
+- Start with `PLAN.md`, then read any active interface contract it references.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.
 - Target geometries: 2D triangle area meshes, polygon boundary meshes and discs;

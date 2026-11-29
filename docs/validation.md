@@ -2,19 +2,20 @@
 
 ## Current checks
 
-From the library root, use a Python environment with the matching
-warpSPHCore installed. Tests run at Core's process precision; set
-`warpSPHCore_PRECISION=float64` for the FP64 run.
+The active boundary package contains only its version. To verify the
+installed package, import it and read that version.
 
 ```bash
 python -m pip install -e '.[test]'
-python -m pytest tests
-warpSPHCore_PRECISION=float64 python -m pytest tests
+python -c 'import warpSPHBoundaries; print(warpSPHBoundaries.__version__)'
 ```
 
 The parked integral and wall-law suites, their exact references and the
 Maple drivers are under [parked/](../parked/) and [maple/](../maple/). They
 are not part of the current checks.
+
+The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
+Run those from the warpSPH checkout to check the consumer after parking.
 
 ## Evidence
 

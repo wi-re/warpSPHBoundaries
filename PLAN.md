@@ -22,8 +22,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - The whole library is parked (user direction 29 Nov). The package holds only
   its version. Integrals, forces, fields, materials, wall laws, closures,
   `scene/`, the old bodies, search and evaluator are under `parked/`.
-- warpSPH's analytic-wall adapter and stage modules are being parked; its
-  analytic-wall cases are rejected at setup.
+- warpSPH's analytic-wall consumer is parked. Requests for analytic walls
+  fail at setup. Sampled particle walls, mDBC ghosts, prescribed rigid-body
+  motion and sampled pressure operators stay active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -57,9 +58,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 Each step ends with tests green and a review stop.
 
-1. **Park.** Library code, tests, notebooks and docs moved to `parked/`
-   (done). warpSPH: park the analytic-wall adapter and its stage, closure
-   and wall-law modules; analytic-wall cases raise at setup with one reason.
+1. **Park.** Library code, tests, notebooks and docs moved to `parked/`.
+   The [warpSPH consumer](parked/warpSPH-consumer/README.md) is parked.
+   Analytic-wall requests fail at setup. Review the removal before step 2.
 2. **World-space element state.** Bodies with one geometry each (directed
    edges, triangle area meshes, discs), poses read from warpSPH's
    integrator state, one world-space element state for all bodies.
