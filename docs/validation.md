@@ -27,7 +27,15 @@ polygon bodies alongside its fixed disc. The moving-obstacle and driven
 square cases use their existing box or circle options to check rotation,
 periodic seams and translation. These short probes retain the cases'
 sampled walls for the fluid equations. The multi-disc group has an exact
-library test. Registered cases exercised here each have one circular obstacle.
+library test and a registered flow case.
+
+`obstaclePair` drives streamwise flow through a periodic box with two fixed
+obstacles side by side. At `nx=128` the gap is six particle spacings wide.
+The default uses two circles. Run `warpsph-run obstaclePair --upperObstacle box`
+for the circle and square, also available as the `circleBox` configuration
+variant. The geometry checks compare two discs, a disc with directed edges,
+and a disc with an area mesh against Maple. They check the sum from all
+geometry dispatches on the same fluid particles in the gap.
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
@@ -43,4 +51,6 @@ records the configurations tested before the repository was parked. Earlier
 `pre-cleanup-20261128`.
 
 See the [registered geometry results](../../warpSPHDevelopment/curvatureBoundaries/results/registered-geometry-20261129/README.md)
-for the CPU, CUDA and replay receipts.
+for the CPU, CUDA and replay receipts and the
+[obstacle-pair results](../../warpSPHDevelopment/curvatureBoundaries/results/registered-obstacle-pair-20261129/README.md)
+for the same-type and mixed-discretization checks.
