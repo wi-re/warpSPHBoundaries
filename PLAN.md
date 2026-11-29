@@ -37,7 +37,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   triangles, directed edges and discs against Maple at the cases' configured
   resolutions. The registered obstacle pair also checks two discs and
   mixed discretizations contributing to the same fluid rows in the gap.
-  The next review is the operation contract for step 6.
+  The step 6a contract and a first-operation proposal (δ⁺-SPH continuity
+  wall term) are drafted in the interface contract and await review.
 
 ## Decisions
 
