@@ -170,6 +170,19 @@ def test_empty_queries_and_exactly_sized_lists(tensor):
         assert rows_of(search) == [[]] * n
 
 
+def test_disc_search_keeps_closed_support_at_tangency(tensor):
+    # The exact dyadic inputs checked in Maple. In FP32, forming the bound
+    # centre + radius would round it just inside the physical disc.
+    centre = 13421773 / 268435456
+    radius = 16106127 / 536870912
+    tangent = 7381975 / 67108864
+    disc = Discretization("discs", tensor([[[centre, 0]]]), tensor([radius]))
+    groups, _ = groups_for(tensor, disc)
+    adjacency = build_adjacency(groups["discs"], tensor([[tangent, 0]]),
+                                tensor([radius]), domain_for(tensor))
+    assert rows_of(adjacency) == [[0]]
+
+
 def test_captured_step_sees_new_pairs_and_pose_after_in_place_rebuild(tensor):
     positions = tensor([[0.3125, 0.25]])
     if not positions.is_cuda:

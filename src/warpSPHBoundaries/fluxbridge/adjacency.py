@@ -52,8 +52,8 @@ def _radius(radii: wp.array(dtype=scalar_t), row: int) -> scalar_t:
 @wp.func
 def _element_bounds(points: wp.array2d(dtype=vec2), radius: scalar_t, element: int,
                     domain: SearchDomain, status: wp.array(dtype=wp.int32)):
-    lower, upper = point_bounds(points, element, radius)
-    valid = valid_bounds(lower, upper, domain) and wp.isfinite(radius) and radius >= scalar_t(0)
+    lower, upper = point_bounds(points, element)
+    valid = valid_bounds(lower, upper, radius, domain) and wp.isfinite(radius) and radius >= scalar_t(0)
     for vertex in range(points.shape[1]):
         position = points[element, vertex]
         valid = valid and wp.isfinite(position[0]) and wp.isfinite(position[1])
@@ -71,26 +71,37 @@ def _leaf_bounds(
     first_leaf: int,
     lower: wp.array(dtype=vec2),
     upper: wp.array(dtype=vec2),
+    max_radius: wp.array(dtype=scalar_t),
     status: wp.array(dtype=wp.int32),
 ):
     element = wp.tid()
     lo = vec2(scalar_t(wp.inf))
     hi = vec2(scalar_t(-wp.inf))
+    radius = scalar_t(0)
     if valid_domain(domain):
         if element < points.shape[0]:
-            lo, hi = _element_bounds(points, _radius(radii, element), element, domain, status)
+            radius = _radius(radii, element)
+            lo, hi = _element_bounds(points, radius, element, domain, status)
     elif element == 0:
         wp.atomic_or(status, 0, INVALID)
     lower[first_leaf + element] = lo
     upper[first_leaf + element] = hi
+    if max_radius.shape[0] != 0:
+        if lo[0] <= hi[0]:
+            max_radius[first_leaf + element] = radius
+        else:
+            max_radius[first_leaf + element] = scalar_t(0)
 
 
 @wp.kernel(enable_backward=False)
-def _parent_bounds(first: int, lower: wp.array(dtype=vec2), upper: wp.array(dtype=vec2)):
+def _parent_bounds(first: int, lower: wp.array(dtype=vec2), upper: wp.array(dtype=vec2),
+                   max_radius: wp.array(dtype=scalar_t)):
     node = first + wp.tid()
     left = 2 * node
     lower[node] = wp.min(lower[left], lower[left + 1])
     upper[node] = wp.max(upper[left], upper[left + 1])
+    if max_radius.shape[0] != 0:
+        max_radius[node] = wp.max(max_radius[left], max_radius[left + 1])
 
 
 @wp.func
@@ -125,6 +136,7 @@ def _visit(
     radii: wp.array(dtype=scalar_t),
     lower: wp.array(dtype=vec2),
     upper: wp.array(dtype=vec2),
+    max_radius: wp.array(dtype=scalar_t),
     first_leaf: int,
     collect: bool,
     offsets: wp.array(dtype=offset_t),
@@ -149,7 +161,10 @@ def _visit(
         hi = upper[node]
         if lo[0] <= hi[0]:
             query = query_in_element_image(position, lo, hi, domain)
-            if bounds_distance_sq(query, lo, hi) <= support * support:
+            # Compare to a reach, since rounding centre +/- radius can shrink
+            # a disc's bounds and drop a pair that the exact test includes.
+            reach = support + _radius(max_radius, node)
+            if bounds_distance_sq(query, lo, hi) <= reach * reach:
                 if node < first_leaf:
                     node = 2 * node
                     continue
@@ -315,21 +330,25 @@ def build_adjacency(group, positions, supports, domain, *, verlet_scale=1.0,
     with torchWarpStream(device):
         lower = wp.empty(2 * first_leaf, dtype=vec2, device=device)
         upper = wp.empty_like(lower)
+        max_radius = wp.empty(2 * first_leaf if group.radii.shape[0] else 0,
+                              dtype=scalar_t, device=device)
         status = wp.zeros(1, dtype=wp.int32, device=device)
         wp.launch(
             _leaf_bounds, first_leaf,
-            inputs=[group.world_points, group.radii, current_domain, first_leaf, lower, upper, status],
+            inputs=[group.world_points, group.radii, current_domain, first_leaf,
+                    lower, upper, max_radius, status],
             device=device,
         )
         level = first_leaf // 2
         while level:
-            wp.launch(_parent_bounds, level, inputs=[level, lower, upper], device=device)
+            wp.launch(_parent_bounds, level,
+                      inputs=[level, lower, upper, max_radius], device=device)
             level //= 2
 
         counts = wp.empty(rows, dtype=wp.int32, device=device)
         inflated = wp.empty_like(reach)
         inputs = [query, inflated, current_domain, group.world_points,
-                  group.radii, lower, upper, first_leaf]
+                  group.radii, lower, upper, max_radius, first_leaf]
         if rows:
             wp.launch(_inflate_supports, rows, inputs=[reach, scalar_t(verlet_scale), inflated],
                       device=device)

@@ -51,22 +51,23 @@ def query_in_element_image(query: vec2, lower: vec2, upper: vec2,
 
 
 @wp.func
-def point_bounds(points: wp.array2d(dtype=vec2), row: int, radius: scalar_t):
+def point_bounds(points: wp.array2d(dtype=vec2), row: int):
     lower = points[row, 0]
     upper = lower
     for vertex in range(1, points.shape[1]):
         lower = wp.min(lower, points[row, vertex])
         upper = wp.max(upper, points[row, vertex])
-    return lower - vec2(radius), upper + vec2(radius)
+    return lower, upper
 
 
 @wp.func
-def valid_bounds(lower: vec2, upper: vec2, domain: SearchDomain) -> bool:
+def valid_bounds(lower: vec2, upper: vec2, radius: scalar_t, domain: SearchDomain) -> bool:
     for axis in range(2):
         if not wp.isfinite(lower[axis]) or not wp.isfinite(upper[axis]):
             return False
         if domain.periodic[axis]:
-            if upper[axis] - lower[axis] > (domain.upper[axis] - domain.lower[axis]) * scalar_t(0.5):
+            extent = upper[axis] - lower[axis] + scalar_t(2) * radius
+            if extent > (domain.upper[axis] - domain.lower[axis]) * scalar_t(0.5):
                 return False
     return True
 

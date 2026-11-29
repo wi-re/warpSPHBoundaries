@@ -45,4 +45,8 @@ for periodic in [false,true] do
             [seq(select(k->hit(kind,Q,k,periodic),[$1..nops(triangles)])-~1,Q in queries)]);
     end do;
 end do:
+# The FP32 inputs of the tangent-disc regression, represented exactly.
+if 7381975/67108864 - 13421773/268435456 <> 2*16106127/536870912 then
+    error "tangent-disc reference";
+end if:
 quit:
