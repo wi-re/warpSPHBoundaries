@@ -108,7 +108,8 @@ def measure(dx, device, repeats, kernel):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--kernel", default="Wendland4", choices=["Wendland2", "Wendland4"])
+    parser.add_argument("--kernel", default="Wendland4", choices=[
+        "Wendland2", "Wendland4", "Wendland6", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7"])
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
     arguments = parser.parse_args()
