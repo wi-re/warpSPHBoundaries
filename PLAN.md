@@ -37,9 +37,12 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   triangles, directed edges and discs against Maple at the cases' configured
   resolutions. The registered obstacle pair also checks two discs and
   mixed discretizations contributing to the same fluid rows in the gap.
-  Step 6b for triangles: the δ⁺-SPH continuity wall term (rigid wall
-  velocity, Wendland2/4) is implemented read-only and matches Maple on the
-  registered probes in FP32/FP64 on CPU/CUDA; it awaits the 6b review.
+  Step 6b: the δ⁺-SPH continuity wall term (rigid wall velocity, all
+  simulation kernels) is implemented read-only for triangles, directed
+  edges and discs, and matches Maple on the registered probes in FP32/FP64
+  on CPU/CUDA. Discs use the user-approved order-5 tube-map model for radii
+  of at least two supports; `openFlow`'s smaller disc is unsupported. It
+  awaits the 6b review.
 
 ## Decisions
 
