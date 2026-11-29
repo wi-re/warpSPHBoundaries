@@ -35,9 +35,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   steps before accepting results and scheduled poses.
 - Registered channel, spinning-obstacle and driven-body probes compare
   triangles, directed edges and discs against Maple at the cases' configured
-  resolutions. Multiple discs have exact library coverage. A registered
-  case with multiple discs is still missing. Review step 5 before any
-  wall physics returns.
+  resolutions. The registered obstacle pair also checks two discs and
+  mixed discretizations contributing to the same fluid rows in the gap.
+  Review step 5 before any wall physics returns.
 
 ## Decisions
 
