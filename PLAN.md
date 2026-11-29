@@ -37,18 +37,18 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   triangles, directed edges and discs against Maple at the cases' configured
   resolutions. The registered obstacle pair also checks two discs and
   mixed discretizations contributing to the same fluid rows in the gap.
-  Review step 5 before any wall physics returns.
+  The next review is the operation contract for step 6.
 
 ## Decisions
 
 - A body is one physical object with one discretization and a rigid pose.
   Its pose places its elements in one global world-space state, as every
-  body's boundary particles exist together in the domain. Interactions see
-  only world space. The pose matters only for building that state and for
-  the rigid-body integration at the end of the step.
+  body's boundary particles exist together in the domain. Interactions use
+  world-space geometry and, when required, that body's world-space
+  kinematics in the selected periodic image.
 - Use warpSPH's existing `RigidBody` pose and transform for the element
   builder. warpSPH owns pose integration and load accumulation. Solvers
-  supply signed reaction forces, the lever from each body's centre of mass
+  supply signed reaction forces, torque about each body's centre of mass
   in the interaction's world-space image, and the step weighting.
 - Keep sampled walls and fluid particles in the existing particle operation.
   For each non-particle discretization, group all its world-space elements
@@ -89,5 +89,106 @@ Each step ends with tests green and a review stop.
    periodic bodies of every 2D geometry, in registered warpSPH cases,
    checked against independent references (e.g. exact brute-force
    element–support tests in world space).
-6. **Physics returns** from `parked/`, one piece at a time, through the
-   pipeline. Order to be set when step 5 is accepted.
+6. **Stage the return of boundary physics.** Agree on the operation contract
+   and the first consumer before implementing a physical term. Use the review
+   gates below.
+
+## Step 6 staging plan
+
+### 6a. Agree on the operation contract
+
+Review this design first. Record the approved contracts in
+[`docs/discretization-interface.md`](docs/discretization-interface.md) before
+choosing the first operation to implement.
+
+| Owner | Responsibility |
+| --- | --- |
+| warpSPHCore | Particle search and pair operators, kernel definitions and point evaluation, precision, and periodic arithmetic. Fluid and sampled-wall neighbours share the existing particle operation. |
+| `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions and reductions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
+| Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Keep the density, pressure, dissipation, and other numerical policies in their existing owners. |
+| warpSPH runner and rigid-body code | Own stage lifetime, acceptance, reaction-load accumulation, integrator weighting, and body motion. |
+
+For each operation, record the actual call site, its evaluation frequency and
+dependencies, and the following parts of the contract.
+
+- **Inputs and outputs.** Declare the required analytic terms, kernel and
+  support convention, particle fields and query rows, any body fields or
+  materials, and the units and reduction for each output. Resolve supported
+  geometry and kernel combinations at setup. Use the existing `ElementStage`
+  for prepared interactions. Each operation initializes its device outputs
+  once and all contributing geometry groups reduce into them.
+- **Representation ownership.** Each body has one authoritative discretization.
+  Trace which sampled-wall neighbours and ghost roles each consumer uses,
+  including setup, RHS stages, pressure iteration, and finalize. Count each
+  body's physical contribution once per operation. Approval for a partial
+  operator comparison is separate from qualifying a non-particle body for a
+  full solver step, which requires all wall dependencies used by that step.
+- **Assembly order.** Identify which terms add directly, which preserve
+  body ownership until a contraction, and which are inputs to a nonlinear
+  operation or a composition. Density and renormalization sum the required
+  raw terms before applying a correction or normalization that depends on
+  the total. Apply body-dependent coefficients while the contributing body
+  is known. For pressure projection, combine terms at each operator
+  application. If the solver uses divergence of pressure acceleration,
+  apply the complete divergence to the complete acceleration. Derive
+  the source, diagonal and accepted acceleration from that same operator.
+  For viscosity and other wall-velocity terms, evaluate each contribution
+  with the kinematics of the body that supplies it.
+- **Lifetime and acceptance.** Reuse the existing particle and element
+  adjacencies while their coverage is valid. Reuse a computed term only
+  while all declared inputs it depends on are valid. Pressure and velocity
+  may change within an iteration while geometry stays fixed. Revalidate
+  coverage if the operation's live positions or supports change. Keep
+  interaction-local values local and retain only requested reductions
+  with a live consumer. A rejected stage discards its contributions and
+  reaction loads through the existing step decision path. Preserve the
+  existing host-read and CUDA graph rules.
+- **Reactions.** Keep pressure and viscous loads separate by body and by
+  stage until the integrator combines them. Derive the solid reaction from
+  the same interaction used on the fluid, and form torque from the actual
+  application point or the integrated traction moment about the body centre.
+  Use the selected world-space image throughout. The query-to-centre
+  lever is enough only when the force law justifies that application point.
+
+Use the existing implementations to check where the contract fits.
+[`computeDensities`](../warpSPH/src/warpSPH/modules/density/density.py) accepts a
+wall contribution in density units before the final density correction.
+The current [delta-SPH RHS](../warpSPH/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py)
+only calls it when densities are absent. The
+[DFSPH projection](../warpSPH/src/warpSPH/modules/dfsph/pressureBoundaries.py)
+is a concrete example of composing rate and acceleration inside a solve.
+The existing [body-load and pose code](../warpSPH/src/warpSPH/rigidBody/)
+provides the frontend destination for accepted forces and torques.
+
+**Review gate.** Agree on the contracts, select the first operation and its
+real consumer, and name the physical output and independent reference that
+will qualify it.
+
+### 6b. Qualify one operation end to end
+
+Trace the selected operation through the consumer's existing entry point.
+For its first geometry, implement only the terms required by the approved
+contract. Use the established geometry order beginning with 2D triangles.
+Check the analytic term and the assembled physical output against independent
+Maple references on the same representable inputs on CPU and CUDA in FP32
+and FP64. Use registered cases at their configured resolutions. Use a
+read-only comparison alongside the sampled solver while element coverage for
+the rest of the solver step is incomplete. Verify the authoritative-
+representation rule before making the element result active in a solver.
+
+**Review gate.** Confirm the term, units, support, assembly order, and actual
+consumer behavior. Check sampled wall and ghost regressions before expanding
+the supported configurations.
+
+### 6c. Qualify additional geometries and operations
+
+Add equivalent terms in the established geometry order through the same
+operation contract. Use `obstaclePair` to check independent contributions
+from both bodies and their combined result on the same fluid rows. For
+pressure or load coupling, qualify the complete operator or reaction for
+those same rows and body poses, including the terms that couple the two
+contributions. Verify force and torque in a periodic image and on accepted
+steps when the selected operation delivers reactions.
+
+**Review gate.** Record coverage by operation, consumer, and geometry. Review
+each addition before expanding the matrix or enabling it in a solver.
