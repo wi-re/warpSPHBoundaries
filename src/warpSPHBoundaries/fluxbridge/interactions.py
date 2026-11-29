@@ -5,9 +5,10 @@ from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.dataTypes.adjacency_t import adjacencyData
 from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
 
-from .adjacency import _domain_view, _overlaps, _query_views
+from .adjacency import _domain_view, _query_views
 from .bounds import SearchDomain, point_bounds, query_in_element_image
 from .elements import _view, mat33, vec2
+from .wp_search import overlaps_element
 
 
 @wp.struct
@@ -56,8 +57,8 @@ def element_interaction(rows: InteractionRows, particle: int, neighbor: int) -> 
     result.centre = vec2(pose[0, 2], pose[1, 2])
     lower, upper = point_bounds(rows.points, int(element))
     result.query = query_in_element_image(rows.positions[particle], lower, upper, rows.domain)
-    result.active = _overlaps(result.query, rows.supports[particle], rows.points,
-                              rows.radii, int(element))
+    result.active = overlaps_element(result.query, rows.supports[particle], rows.points,
+                                     rows.radii, int(element))
     return result
 
 

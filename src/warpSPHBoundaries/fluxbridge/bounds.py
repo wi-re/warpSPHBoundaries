@@ -61,6 +61,14 @@ def point_bounds(points: wp.array2d(dtype=vec2), row: int):
 
 
 @wp.func
+def radius_at(radii: wp.array(dtype=scalar_t), row: int) -> scalar_t:
+    """An empty radius array represents unexpanded point bounds."""
+    if radii.shape[0] != 0:
+        return radii[row]
+    return scalar_t(0)
+
+
+@wp.func
 def valid_bounds(lower: vec2, upper: vec2, radius: scalar_t, domain: SearchDomain) -> bool:
     for axis in range(2):
         if not wp.isfinite(lower[axis]) or not wp.isfinite(upper[axis]):
