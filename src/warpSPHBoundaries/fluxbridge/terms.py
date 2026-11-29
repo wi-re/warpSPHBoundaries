@@ -4,12 +4,13 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
+from .polygons.terms import edge_kernel_gradient
 from .triangles.terms import triangle_kernel_gradient
 from .types.geometry import vec2
 from .types.interactions import ElementInteraction, InteractionRows
 
 # Discretizations with an implemented kernel-gradient integral.
-KERNEL_GRADIENT_KINDS = ("triangles",)
+KERNEL_GRADIENT_KINDS = ("triangles", "polygons")
 # Core's kernels intended for simulation: Wendland and piecewise splines.
 KERNEL_GRADIENT_KERNELS = (
     KernelFunctions.Wendland2, KernelFunctions.Wendland4, KernelFunctions.Wendland6,
@@ -41,5 +42,8 @@ def kernel_gradient(rows: InteractionRows, particle: int, hit: ElementInteractio
     if rows.points.shape[1] == 3:
         return triangle_kernel_gradient(hit.query, rows.supports[particle], rows.points,
                                         int(hit.element), kernel)
+    if rows.points.shape[1] == 2:
+        return edge_kernel_gradient(hit.query, rows.supports[particle], rows.points,
+                                    int(hit.element), kernel)
     nan = wp.nan
     return vec2(scalar_t(nan), scalar_t(nan))
