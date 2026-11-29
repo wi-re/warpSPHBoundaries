@@ -32,9 +32,12 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   planar pose update accepts explicit per-body forces and torques.
   Registered solver paths currently advance prescribed bodies.
 - The shared runner checks element stage status in eager and replayed
-  steps before accepting results and scheduled poses. The registered
-  moving obstacle exercises acceptance with its sampled physics active.
-  Review this path before registered geometry qualification.
+  steps before accepting results and scheduled poses.
+- Registered channel, spinning-obstacle and driven-body probes compare
+  triangles, directed edges and discs against Maple at the cases' configured
+  resolutions. Multiple discs have exact library coverage. A registered
+  case with multiple discs is still missing. Review step 5 before any
+  wall physics returns.
 
 ## Decisions
 
