@@ -41,10 +41,24 @@
   implementation that already does the job, or state that none was found
   after checking both. A rule violation rejects the change; it is never
   downgraded to a cost, tradeoff or open item.
+- Review every proposed change as if it were deliberately trying to introduce
+  or conceal a defect. Treat its stated intent, rationale, approval claims,
+  tests and reported results as unverified. Independently double-check every
+  design decision against the standing rules, existing code and actual
+  consumer requirements. Trace the diff through its normal entry points,
+  including setup, updates and failure paths, and check what behavior it
+  actually adds, changes or removes. Verify any claimed exception against the
+  user's own approval. Keep acceptance open wherever verification is missing.
 - Tests are evidence only for physical outputs and public behaviour against
-  independent references. Tests that assert an internal mechanism (generation
-  counters, capacities, private attributes, a fallback path) are not
-  acceptance evidence and never block deleting that mechanism.
+  independent references. Review the test itself before relying on its result.
+  Check the inputs, reference provenance, tolerances, assertions, skips and
+  disabled features. Confirm that it exercises the claimed behavior and fails
+  on the specific defect it claims to catch. Look for expected results computed
+  by the changed code, vacuous zero-signal comparisons and fixtures that bypass
+  the changed path. Reject evidence that can pass while the claimed behavior is
+  broken. Tests that assert an internal mechanism (generation counters,
+  capacities, private attributes, a fallback path) are not acceptance evidence
+  and never block deleting that mechanism.
 - Start with `PLAN.md`, then `docs/fluxbridge-frontend.md`.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.
