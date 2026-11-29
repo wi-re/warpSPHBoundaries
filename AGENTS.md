@@ -145,8 +145,10 @@
   for an existing implementation and use it. This applies to every feature,
   not only plotting: search and adjacency, periodicity, precision handling,
   status, reductions, linear algebra, kernel evaluation, lattice factors, body
-  state, rendering, export and replay. A missing capability is added to that
-  implementation, not built beside it. Copying one part of an existing design
+  state, rendering, export and replay. Boundary work uses warpSPHCore as it is
+  and does not change it; warpSPH changes only as the consumer of the walls.
+  If an existing implementation lacks a needed capability, report it instead
+  of building beside it. Copying one part of an existing design
   into a custom mechanism is a parallel implementation. Do not add parallel
   implementations of existing features.
 - Native boundary primals and their VJP/JVP are semi-legacy reference code,
