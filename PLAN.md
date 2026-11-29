@@ -203,8 +203,9 @@ Each step ends with tests green and a review stop.
    extension of that code. Measure throughput before and after on matched
    workloads. [Inventory](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
    - Precision: delete the per-precision factories (`wp_func.functions(precision)`
-     and the precision-keyed kernel caches), the `terms.point` fallback and
-     the adapter's `_radial_functions` switch. Compile at Core's `scalar_t`
+     and the precision-keyed kernel caches), the `terms.point` fallback with
+     its entry in `docs/fluxbridge-frontend.md` and its tests, and the
+     adapter's `_radial_functions` switch. Compile at Core's `scalar_t`
      and take point values from Core's kernels.
    - Search: build the wall pairs on Core's particle search: the fixed-radius
      grid with its `fits` flag, a Verlet list with the deferred stale flag,
@@ -227,9 +228,11 @@ Each step ends with tests green and a review stop.
      groups. One `Body` class: the Body→Geometry builder replaces `scene/`,
      including its `Pose`, `BodyKinematics`, cell list and `min_image`. Poses
      and velocities are read from the integrator's state, not copied.
-   - Status: one device status per step, read with the runner's existing
-     per-step check, as Core's adjacency carries `deviceStatus`. Delete the
-     duplicate status-join kernels and the output NaN gating.
+   - Status: one device status per wall, read once per step by the runner
+     before the step is accepted. The eager runner currently calls
+     `case.acceptedStep` before `checkFluxBridgeWall`, so a failed step is
+     reported as accepted; read the status first. Delete the duplicate
+     status-join kernels and the output NaN gating.
    - Reductions: body and plate loads use warpSPH's existing reductions.
      Delete `_reductions.py`, `_device_body_loads.py`, `_plate_load.py` and the
      duplicated compensated sums.
@@ -240,8 +243,11 @@ Each step ends with tests green and a review stop.
      Barecasco orchestration, and both 2×2 pseudo-inverses in favour of Core's
      `pinv`. Bounce-back, ACSPH remap and characteristic, and the no-penetration
      shift use the shared contact output.
-   - Constants: lattice normalization uses Core's `latticeDensityFactor`; ξ
-     comes from `sphKernel_xi`. The Morris closure's pair loop uses Core's
+   - Constants: lattice normalization uses Core's `latticeDensity`
+     implementation for fluid and wall alike. Its shell sum runs on the host
+     with NumPy, which canonical preparation forbids; add a device evaluation
+     to that implementation rather than keeping the wall's `lattice_value`
+     kernel. ξ comes from `sphKernel_xi`. The Morris closure's pair loop uses Core's
      Morris operation. **Viscosity calibration goes:** `morrisCalibration`,
      `morrisLatticeFactor`, the hand-written Wendland derivative, the device
      `morris_lattice_calibration()` behind the `-1` sentinel, the `calibration`
