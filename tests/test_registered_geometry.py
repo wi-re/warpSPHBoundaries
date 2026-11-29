@@ -61,7 +61,8 @@ def _fixed_body(centre, descriptor):
 
     required = {field.name: None for field in fields(RigidBody)
                 if field.default is MISSING and field.default_factory is MISSING}
-    required.update(centerOfMass=centre, orientation=centre.new_zeros(()))
+    required.update(centerOfMass=centre, orientation=centre.new_zeros(()),
+                    angularVelocity=centre.new_zeros(()), linearVelocity=centre.new_zeros(2))
     return RigidBody(**required, discretization=descriptor)
 
 
@@ -235,7 +236,8 @@ def maple():
     return maple
 
 
-def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None):
+def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None,
+               on_stage=None):
     from warpSPH.evaluation.elementBoundary import ElementBoundary
     from warpSPH.runner import run
 
@@ -256,6 +258,8 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
                 for sampled, probe in zip(sources, bodies, strict=True):
                     probe.centerOfMass = sampled.centerOfMass
                     probe.orientation = sampled.orientation
+                    probe.linearVelocity = sampled.linearVelocity
+                    probe.angularVelocity = sampled.angularVelocity
                 owner.updatePoses(bodies)
             particle, stage = owner.prepareStage(
                 state, domain, lambda **force: normal_search(state, domain, **kwargs, **force),
@@ -266,6 +270,8 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
             for geometry, snapshot in data.items():
                 snapshots.setdefault(geometry, []).append(snapshot)
             shared_results.append((counts, extra_rows))
+            if on_stage is not None:
+                on_stage(ctx, state, stage, owner, bodies)
             return particle
 
         monkeypatch.setattr(delta, "buildVerletList", search)
