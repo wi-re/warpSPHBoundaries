@@ -1,8 +1,12 @@
-"""Throughput of the delta+-SPH continuity wall operation on triangle walls.
+"""Throughput of the delta+-SPH continuity wall operation per discretization.
 
 Builds a periodic channel like `openFlow`: fluid particles at spacing dx
-fill [-2, 2] x [-1, 1], supports are 4 dx, and each wall is a strip of
-triangle pairs with edge length 2 dx. For each resolution it times the
+fill [-2, 2] x [-1, 1] and supports are 4 dx. For `--geometry triangles`
+each wall is a strip of triangle pairs with edge length 2 dx; `polygons`
+uses the same walls as directed edges (solid on the left). `discs` instead
+places a row of discs of radius 4 supports (the registered obstacle size)
+along the channel's centre line, without fluid particles inside them.
+For each resolution it times the
 warpSPH operation kernel (`elementWall._continuityWall`) over the Core CSR
 and reports millions of query-element interactions per second, counting
 live CSR candidates and the active (overlapping) subset. Run once per
@@ -39,7 +43,7 @@ def _active(rows: fb.InteractionRows, count: wp.array(dtype=wp.int32)):
             wp.atomic_add(count, 0, 1)
 
 
-def _channel(dx, dtype, device):
+def _channel(dx, dtype, device, geometry):
     columns = int(round(4 / dx))
     rows = int(round(2 / dx))
     x = (torch.arange(columns, dtype=dtype, device=device) + 0.5) * dx - 2
@@ -48,8 +52,29 @@ def _channel(dx, dtype, device):
     segment = 2 * dx
     edges = torch.arange(int(round(4 / segment)) + 1, dtype=dtype, device=device) * segment - 2
     bodies = []
+    if geometry == "discs":
+        radius = 16 * dx
+        count = int(4 / (3 * radius))
+        centres = torch.stack(((torch.arange(count, dtype=dtype, device=device) + 0.5)
+                               * (4 / count) - 2, torch.zeros(count, dtype=dtype, device=device)),
+                              dim=1)
+        outside = (torch.cdist(positions, centres) >= radius).all(dim=1)
+        positions = positions[outside].contiguous()
+        bodies.append(SimpleNamespace(discretization=fb.Discretization(
+            "discs", centres[:, None, :].contiguous(), torch.full((count,), radius, dtype=dtype,
+                                                                  device=device))))
     for wall, outside in ((-1.0, -1.0 - 4 * dx), (1.0, 1.0 + 4 * dx)):
+        if geometry == "discs":
+            break
         inner = torch.stack((edges, torch.full_like(edges, wall)), dim=1)
+        if geometry == "polygons":
+            points = torch.stack((inner[:-1], inner[1:]), dim=1)
+            # Directed edges keep the solid on their left.
+            if wall < 0:
+                points = points.flip(1)
+            bodies.append(SimpleNamespace(discretization=fb.Discretization(
+                "polygons", points.contiguous())))
+            continue
         outer = torch.stack((edges, torch.full_like(edges, outside)), dim=1)
         first = torch.stack((inner[:-1], inner[1:], outer[:-1]), dim=1)
         second = torch.stack((inner[1:], outer[1:], outer[:-1]), dim=1)
@@ -61,17 +86,17 @@ def _channel(dx, dtype, device):
     return positions, bodies, domain
 
 
-def measure(dx, device, repeats, kernel):
+def measure(dx, device, repeats, kernel, geometry):
     from warpSPH.modules.momentum.elementWall import _continuityWall
 
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
-    positions, bodies, domain = _channel(dx, dtype, device)
+    positions, bodies, domain = _channel(dx, dtype, device, geometry)
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
     groups.update(poses)
-    adjacency = fb.build_adjacency(groups["triangles"], positions, supports, domain)
-    adjacencies = {"triangles": adjacency}
+    adjacency = fb.build_adjacency(groups[geometry], positions, supports, domain)
+    adjacencies = {geometry: adjacency}
     status = torch.zeros(1, dtype=torch.int32, device=device)
     densities = torch.ones(len(positions), dtype=dtype, device=device)
     velocities = torch.zeros_like(positions)
@@ -83,11 +108,11 @@ def measure(dx, device, repeats, kernel):
 
     def launch():
         fb.evaluate(adjacencies, positions, supports, domain,
-                    operation={"triangles": _continuityWall}, status=status,
+                    operation={geometry: _continuityWall}, status=status,
                     inputs=inputs, outputs=(wp.from_torch(rate),))
 
     active = torch.zeros(1, dtype=torch.int32, device=device)
-    fb.evaluate(adjacencies, positions, supports, domain, operation={"triangles": _active},
+    fb.evaluate(adjacencies, positions, supports, domain, operation={geometry: _active},
                 status=status, outputs=(wp.from_torch(active),))
     candidates = int(adjacency.csr.numNeighbors.sum())
     active = int(active.item())
@@ -99,7 +124,7 @@ def measure(dx, device, repeats, kernel):
         launch()
     wp.synchronize_device(device)
     seconds = (time.perf_counter() - start) / repeats
-    return dict(dx=dx, particles=len(positions), elements=len(groups["triangles"]),
+    return dict(dx=dx, particles=len(positions), elements=len(groups[geometry]),
                 candidates=candidates, active=active, seconds=seconds,
                 candidate_rate_M=candidates / seconds / 1e6,
                 active_rate_M=active / seconds / 1e6)
@@ -108,6 +133,7 @@ def measure(dx, device, repeats, kernel):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--geometry", default="triangles", choices=["triangles", "polygons", "discs"])
     parser.add_argument("--kernel", default="Wendland4", choices=[
         "Wendland2", "Wendland4", "Wendland6", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7"])
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
@@ -117,7 +143,8 @@ def main():
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
     for level in arguments.levels:
-        result = measure(2.0 ** -level, arguments.device, arguments.repeats, kernel)
+        result = measure(2.0 ** -level, arguments.device, arguments.repeats, kernel,
+                         arguments.geometry)
         results.append(result)
         print(f"{precision} {arguments.device} dx=2^-{level} N={result['particles']} "
               f"active={result['active']} {result['seconds'] * 1e3:.3f} ms "
@@ -128,7 +155,8 @@ def main():
                                / "warpSPHDevelopment" / "curvatureBoundaries"))
     out = root / "results" / "continuity-wall"
     out.mkdir(parents=True, exist_ok=True)
-    name = f"{precision}-{arguments.device.replace(':', '')}-{arguments.kernel}.json"
+    name = (f"{arguments.geometry}-{precision}-{arguments.device.replace(':', '')}-"
+            f"{arguments.kernel}-{'_'.join(map(str, arguments.levels))}.json")
     (out / name).write_text(json.dumps(dict(precision=precision, device=arguments.device,
                                             kernel=arguments.kernel, results=results), indent=1))
     print(out / name)
