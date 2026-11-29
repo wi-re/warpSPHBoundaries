@@ -39,9 +39,10 @@ caller passes geometry, the shifted query and the support only:
   covariance, hydrostatic actions, cone gradient, sector area, directional
   extent and Morris contractions for one triangle (w2, w4, w6);
 - `terms.point(precision, kernel)`: the kernel shape, its slope and C₂ for
-  every table kernel, in either precision. Solvers use warpSPHCore's kernel
-  for point values; this serves wall actions that run in a precision Core was
-  not compiled for;
+  every table kernel. Not a supported path: it exists only as the
+  second-precision fallback that AGENTS.md forbids, and PLAN.md step 5
+  deletes it. Point values come from warpSPHCore's kernel at Core's
+  `scalar_t`;
 - `terms.sums(precision, lanes, device=...)`: compensated adjacency reductions
   for element and body loads. Groups of 4, 8 or 32 lanes reduce across a CUDA
   warp and require a CUDA device; CPU launches use one lane.
