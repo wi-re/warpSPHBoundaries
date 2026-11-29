@@ -19,20 +19,20 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 ## Where we are (29 Nov 2026)
 
-- The whole library is parked (user direction 29 Nov). The package holds only
-  its version. Integrals, forces, fields, materials, wall laws, closures,
-  `scene/`, the old bodies, search and evaluator are under `parked/`.
+- The boundary library places grouped world-space elements and builds Core
+  CSR adjacency for 2D triangles, directed polygon edges and discs.
+  See the [interaction contract](docs/discretization-interface.md).
+  Integrals, forces, fields, materials, wall laws and closures remain parked.
 - warpSPH's analytic-wall consumer is parked. Requests for analytic walls
   fail at setup. Sampled particle walls, mDBC ghosts, prescribed rigid-body
   motion and sampled pressure operators stay active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
-- Review the frontend rigid-body contract before starting the element builder.
-  The shared planar pose update accepts explicit per-body forces and torques.
+- The frontend carries the discretization on `RigidBody`. The shared
+  planar pose update accepts explicit per-body forces and torques.
   Registered solver paths currently advance prescribed bodies.
-- The frontend carries an internal discretization field on `RigidBody`.
-  See the [interaction contract](docs/discretization-interface.md) for the
-  ownership split and the particle adjacency conventions to preserve.
+- Steps 2 and 3 are ready for review. The consumer pipeline and registered
+  case qualification are next.
 
 ## Decisions
 

@@ -2,17 +2,20 @@
 
 ## Current checks
 
-The active boundary package contains only its version. To verify the
-installed package, import it and read that version.
+The active tests cover world-space placement and particle-to-element
+adjacency. Run in the warp environment with CUDA available to exercise
+the replay check alongside the CPU and CUDA overlap tests.
 
 ```bash
 python -m pip install -e '.[test]'
-python -c 'import warpSPHBoundaries; print(warpSPHBoundaries.__version__)'
+warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider
+warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider
+maple -q maple/25_element_adjacency.mpl
 ```
 
-The parked integral and wall-law suites, their exact references and the
-Maple drivers are under [parked/](../parked/) and [maple/](../maple/). They
-are not part of the current checks.
+The Maple script evaluates the exact rational overlap expectations in
+`tests/test_adjacency.py`. The integral and wall-law suites remain under
+[parked/](../parked/).
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
