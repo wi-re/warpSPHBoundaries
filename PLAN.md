@@ -92,8 +92,13 @@ Current work covers Warp primals. Native and AD remain deferred.
 - Existing code first. Search, adjacency sizing, periodicity, precision,
   status, reductions, linear algebra, kernel evaluation, lattice factors and
   body state use the Core or warpSPH implementation that already serves
-  particles. A missing capability is added to that implementation, not built
-  beside it. A step that adds a parallel implementation is not accepted.
+  particles. warpSPHCore is used as it is and is not changed by this work;
+  warpSPH changes only as the consumer of the walls. If an existing
+  implementation lacks a capability, report it instead of building beside it.
+  A step that adds a parallel implementation is not accepted.
+- The goal is untangling this repository. No step changes a physical model or
+  fixes cases that fail for setup or solver reasons (ACSPH stability, IISPH,
+  the projected-channel startup) unless the plan names that step for it.
 - One precision. The library compiles at Core's `scalar_t`: no precision
   factories, precision-keyed compilation or per-object precision arguments,
   and no fallback for a precision Core does not run. An approved deviation (see
@@ -199,9 +204,10 @@ Each step ends with tests green and a review stop.
    (`query_first` windows); without scratch there is no reason to chunk.
    `fluxbridgeDevice` still imports `_positive_affine` and `_static_array`.
 5. **Remove the parallel implementations.** Nothing listed here survives this
-   step. Each piece is replaced by the existing Core or warpSPH code, or by an
-   extension of that code. Measure throughput before and after on matched
-   workloads. [Inventory](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
+   step. Each piece is replaced by existing Core code used as it is, or by
+   warpSPH consumer code. The step restructures code only: physical models
+   stay as they are, and passing cases keep their outputs. Measure throughput
+   before and after on matched workloads. [Inventory](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
    - Precision: delete the per-precision factories (`wp_func.functions(precision)`
      and the precision-keyed kernel caches), the `terms.point` fallback with
      its entry in `docs/fluxbridge-frontend.md` and its tests, and the
@@ -213,14 +219,13 @@ Each step ends with tests green and a review stop.
      periodicity. Delete the element-cell traversal, the row heap sort, the
      image expansion (`_periodic_images.py`), the snapshot and verification of
      Core's grid, `_device_lifetime.py`, the per-update host count read and the
-     support-maximum comparison. Delete the second particle CSR route added to
-     Core for the wall (`compactHash/_warp_csr.py`, the `resident_warp`
-     dispatch, `AdjacencyList.deviceStatus`/`residentOwner` and the output
-     gating in `autograd/operator_spec.py`). Analytic-wall cases become
-     graph-eligible again.
-     Elements longer than half a period (spanning plates) are handled within
-     Core's search, never by retaining the image expansion; settle the
-     representation with the user before implementing it.
+     support-maximum comparison. Build on warpSPHCore `main` as it is: the
+     step 4b Core commit `87b071c` (a second particle CSR route,
+     `AdjacencyList.deviceStatus`/`residentOwner`, output gating) is dropped,
+     not merged. Analytic-wall cases become graph-eligible again.
+     Elements longer than half a period (spanning plates) use Core's search as
+     it is, never the retained image expansion; settle the representation with
+     the user before implementing it.
    - Bodies: one pair list over all bodies; each pair carries its owning body,
      as particle pairs carry `kinds`, and per-body results are keyed by owner
      in the same pass. Delete `_body_rows.py`, the per-body launch loops for
@@ -243,19 +248,11 @@ Each step ends with tests green and a review stop.
      Barecasco orchestration, and both 2×2 pseudo-inverses in favour of Core's
      `pinv`. Bounce-back, ACSPH remap and characteristic, and the no-penetration
      shift use the shared contact output.
-   - Constants: lattice normalization uses Core's `latticeDensity`
-     implementation for fluid and wall alike. Its shell sum runs on the host
-     with NumPy, which canonical preparation forbids; add a device evaluation
-     to that implementation rather than keeping the wall's `lattice_value`
-     kernel. ξ comes from `sphKernel_xi`. The Morris closure's pair loop uses Core's
-     Morris operation. **Viscosity calibration goes:** `morrisCalibration`,
-     `morrisLatticeFactor`, the hand-written Wendland derivative, the device
-     `morris_lattice_calibration()` behind the `-1` sentinel, the `calibration`
-     argument of the wall viscosity kernels and the cases' `nu / cal`;
-     `alphaCalibration` too. Fluid and wall use the nominal viscosity; rerun the
-     affected cases and report the shift. Lattice initial-condition
-     calibrations, the no-slip blend, the Morris epsilon and kernel scales stay:
-     they are fluid or model choices, not BC cleanup.
+   - Constants: lattice normalization takes Core's `latticeDensityFactor` once
+     at setup, as the particle branch of `caseUtils/projection.py` already
+     does; delete the wall's `lattice_value` kernel. ξ comes from
+     `sphKernel_xi`. The Morris closure's pair loop uses Core's Morris
+     operation.
 6. **Generic integrals.** Replace per-regime modules and C++ strings with one
    generated `wp.func` per geometry kind. Before deleting each old module,
    measure FP32/FP64 accuracy against the oracles and the cost on CPU/CUDA.
@@ -279,6 +276,14 @@ Each step ends with tests green and a review stop.
    Declare every wall setting in the configuration classes. Remove `getattr`
    side channels and load hand-off through private scheme attributes. One CLI spelling per
    setting; reject an explicit precision that cannot be honoured.
+   **Viscosity calibration goes:** `morrisCalibration`, `morrisLatticeFactor`
+   with its hand-written Wendland derivative, the device
+   `morris_lattice_calibration()` behind the `-1` sentinel, the
+   `calibration` argument of the wall viscosity kernels and the cases'
+   `nu / cal`; `alphaCalibration` too. Fluid and wall use the nominal
+   viscosity; rerun the affected cases and report the shift. Lattice
+   initial-condition calibrations, the no-slip blend, the Morris epsilon and
+   kernel scales stay: they are fluid or model choices, not BC cleanup.
 8. **Fix IISPH** independently of the walls.
 9. **Smoke matrix as a gate.** Run case × solver × kernel × precision in CI.
    Port cases one at a time, starting with Taylor–Couette (moving disc, two
