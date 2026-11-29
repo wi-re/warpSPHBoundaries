@@ -12,16 +12,9 @@ from numbers import Integral
 import warp as wp
 from .wp_func import functions
 from .device_buffers import require_array,array_span
-from ._integer_ops import Scan64, MergePairs
 from ._device_lifetime import advance
 
 IMAGE_OVERFLOW = 32
-
-
-@wp.func
-def _hash(x: int,y: int,z: int,length: int):
-    # Identical uint32 wrap and primes to compactHash/wp_hashCells.py.
-    return int((wp.uint32(x)*wp.uint32(73856093)+wp.uint32(y)*wp.uint32(19349663)+wp.uint32(z)*wp.uint32(83492791))%wp.uint32(length))
 
 
 @wp.kernel(enable_backward=False)
@@ -32,6 +25,7 @@ def _join_status(source: wp.array(dtype=int),status: wp.array(dtype=int)):
 @lru_cache(None)
 def kernels(precision,index_type,dimension=2,images=False,discs=False):
     from warpSPHCore.math.wp_distance import project_mod
+    from warpSPHCore.radiusSearch.compactHash.wp_hashCells import hashGridVec3i
     api=functions(precision);real,vec,power=api.real,api.vec,api.power
     margin=64*(2**-23 if precision=='float32' else 2**-52)
     tiny=1e-2 if precision=='float32' else 1e-4
@@ -283,7 +277,7 @@ def kernels(precision,index_type,dimension=2,images=False,discs=False):
             if valid:
                 linear=wp.int64(cell[0])+wp.int64(cells[0])*wp.int64(cell[1])
                 if wp.static(dimension==3):linear=linear+wp.int64(cells[0])*wp.int64(cells[1])*wp.int64(cell[2])
-                bucket=_hash(cell[0],cell[1],cell[2],hash_table.shape[0]);begin=hash_table[bucket,0];length=hash_table[bucket,1]
+                bucket=int(hashGridVec3i(cell,wp.uint32(hash_table.shape[0]),wp.static(dimension)));begin=hash_table[bucket,0];length=hash_table[bucket,1]
                 valid=begin>=0 and length>0 and begin<=cell_table.shape[0] and length<=cell_table.shape[0]-begin
                 if valid:
                     for c in range(begin,begin+length):
@@ -338,7 +332,7 @@ def kernels(precision,index_type,dimension=2,images=False,discs=False):
             if wp.static(images):shift=image_shifts[e];e=image_elements[e]
             linear=wp.int64(cell[0])+wp.int64(cells[0])*wp.int64(cell[1])
             if wp.static(dimension==3):linear=linear+wp.int64(cells[0])*wp.int64(cells[1])*wp.int64(cell[2])
-            bucket=_hash(cell[0],cell[1],cell[2],hash_table.shape[0])
+            bucket=int(hashGridVec3i(cell,wp.uint32(hash_table.shape[0]),wp.static(dimension)))
             begin=hash_table[bucket,0];length=hash_table[bucket,1]
             if length<0 or begin< -1 or begin>cell_table.shape[0] or length>cell_table.shape[0]-wp.max(begin,0) or (length>0 and begin<0):wp.atomic_max(status,0,5)
             else:
@@ -367,7 +361,7 @@ def kernels(precision,index_type,dimension=2,images=False,discs=False):
             if wp.static(images):shift=image_shifts[e];e=image_elements[e]
             linear=wp.int64(cell[0])+wp.int64(cells[0])*wp.int64(cell[1])
             if wp.static(dimension==3):linear=linear+wp.int64(cells[0])*wp.int64(cells[1])*wp.int64(cell[2])
-            bucket=_hash(cell[0],cell[1],cell[2],hash_table.shape[0])
+            bucket=int(hashGridVec3i(cell,wp.uint32(hash_table.shape[0]),wp.static(dimension)))
             begin=hash_table[bucket,0];length=hash_table[bucket,1]
             if length<0 or begin< -1 or begin>cell_table.shape[0] or length>cell_table.shape[0]-wp.max(begin,0) or (length>0 and begin<0):wp.atomic_max(status,0,5)
             else:
@@ -558,10 +552,12 @@ class PreparedSearch:
         self.work_cells=wp.empty(0,dtype=wp.vec3i,**kw)
         if self.periodic_images:
             self.image_starts=wp.empty(self.count,dtype=wp.vec3i,**kw);self.image_sizes=wp.empty_like(self.image_starts)
+            from warpSPHCore.radiusSearch.compactHash._warp_integer import Scan64
             self.image_counts=wp.zeros(self.count+1,dtype=wp.int64,**kw);self.image_scan=Scan64(self.count+1,self.device)
         self.rebuild_device()
 
     def _range_arrays(self,count):
+        from warpSPHCore.radiusSearch.compactHash._warp_integer import Scan64
         kw=dict(device=self.device)
         self.range_count=count
         self.range_starts=wp.empty(count,dtype=wp.vec3i,**kw);self.range_sizes=wp.empty_like(self.range_starts)
@@ -681,6 +677,7 @@ class ResidentAdjacency:
         if status_source is not None:require_array(status_source,(1,),wp.int32,self.device,'status source')
         if type(build_reverse) is not bool:raise ValueError('build_reverse must be boolean metadata')
         self.positions=wp.empty(n,dtype=self.api.vec,**kw);self.supports=wp.empty(n,dtype=self.api.real,**kw)
+        from warpSPHCore.radiusSearch.compactHash._warp_integer import Scan64
         self.counts=wp.zeros(n+1,dtype=wp.int64,**kw);self.scan=Scan64(n+1,self.device)
         self.offsets=wp.empty(n+1,dtype=int,**kw);self.live_count=wp.zeros(1,dtype=wp.int64,**kw)
         self.status=wp.empty(1,dtype=int,**kw)
@@ -700,7 +697,8 @@ class ResidentAdjacency:
         self.pair_capacity=k
         self.query=wp.empty(k,dtype=int,**kw);self.element=wp.empty_like(self.query)
         self.shift=wp.zeros(k,dtype=self.api.vec,**kw)
-        self.sort=MergePairs(k,self.device) if self.build_reverse else None
+        from warpSPHCore.radiusSearch.compactHash._warp_integer import StablePairs
+        self.sort=StablePairs(k,self.device) if self.build_reverse else None
         self.reverse=self.sort.sorted_values if self.build_reverse else wp.empty(0,dtype=int,**kw)
 
     @property

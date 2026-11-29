@@ -12,7 +12,7 @@ import warp as wp
 from ._static_array import static_array
 from .device_buffers import require_array,array_span
 from ._device_fields import lattice
-from ._integer_ops import Scan64,MergePairs
+from warpSPHCore.radiusSearch.compactHash._warp_integer import Scan64,StablePairs
 
 BLOCK=128
 wp.set_module_options({'enable_backward':False,'fuse_fp':False})
@@ -385,7 +385,7 @@ class BodyLoads:
         self.frame_generation=wp.empty(1 if self.framed else 0,dtype=wp.int64,device=self.device)
         self.element_body=wp.empty_like(element_body)
         self.ownership_status=wp.empty(1,dtype=int,device=self.device);self.status=wp.empty_like(self.ownership_status)
-        self.sort=MergePairs(geo.element_count,self.device)
+        self.sort=StablePairs(geo.element_count,self.device)
         self.counts=wp.empty(body_count+1,dtype=wp.int64,device=self.device)
         self.scan=Scan64(body_count+1,self.device);self.offsets=self.scan.output
         self.schedules=[];maximum=geo.element_count;capacity=maximum

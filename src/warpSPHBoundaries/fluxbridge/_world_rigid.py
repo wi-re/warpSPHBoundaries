@@ -464,7 +464,7 @@ def fill_rows(pair_offsets: wp.array(dtype=int), elements: wp.array(dtype=int), 
 class ProjectionRows:
     """Query CSR over distinct bodies in the sorted query-element adjacency."""
     def __init__(self, item, n, vec):
-        from ._integer_ops import Scan64
+        from warpSPHCore.radiusSearch.compactHash._warp_integer import Scan64
         self.device = item.search.device
         self.policy = item.search.capacity_policy
         self.vec = vec
@@ -474,7 +474,7 @@ class ProjectionRows:
         self.capacity = None
 
     def update(self, item):
-        from ._integer_ops import MergePairs
+        from warpSPHCore.radiusSearch.compactHash._warp_integer import StablePairs
         from ._resident_search import fit_capacity, _reverse_keys
         batch = item.batch
         n = batch.query_count
@@ -487,7 +487,7 @@ class ProjectionRows:
             self.queries = wp.empty(capacity, dtype=int, device=self.device)
             self.bodies = wp.empty_like(self.queries)
             self.coefficients = wp.empty(capacity, dtype=self.vec, device=self.device)
-            self.reverse = MergePairs(capacity, self.device)
+            self.reverse = StablePairs(capacity, self.device)
             self.capacity = capacity
         if n:
             wp.launch(fill_rows, n, [*inputs, self.offsets, self.queries, self.bodies], device=self.device)
