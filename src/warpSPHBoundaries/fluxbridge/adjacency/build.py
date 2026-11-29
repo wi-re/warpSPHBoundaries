@@ -14,10 +14,11 @@ from warpSPHCore.radiusSearch.csr import (
 )
 from warpSPHCore.wp_type_config import get_torch_precision, index_t, scalar_t
 
-from .bounds import SearchDomain
-from .elements import ElementGroup, _view, vec2
+from ..bounds import SearchDomain, vec2
+from ..elements import ElementGroup
+from ..elements.state import _view
 from .wp_search import inflate_supports, search_rows, write_leaf_bounds, write_parent_bounds
-from .wp_validity import INVALID, STALE, bound_element_motion, check_domain, check_particle_margin
+from .wp_validity import STALE, bound_element_motion, check_domain, check_particle_margin
 
 
 def _domain_view(domain, device):

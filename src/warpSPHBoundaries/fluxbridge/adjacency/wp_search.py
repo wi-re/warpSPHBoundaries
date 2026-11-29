@@ -12,11 +12,10 @@ The search adds that radius to the particle support when testing the box.
 import warp as wp
 from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
 
-from .bounds import SearchDomain, bounds_distance_sq, query_in_element_image, radius_at, valid_domain
-from .discs.search import overlaps_disc
-from .elements import vec2
-from .polygons.search import overlaps_edge
-from .triangles.search import overlaps_triangle
+from ..bounds import SearchDomain, bounds_distance_sq, query_in_element_image, radius_at, valid_domain, vec2
+from ..discs.search import overlaps_disc
+from ..polygons.search import overlaps_edge
+from ..triangles.search import overlaps_triangle
 from .wp_validity import INVALID, checked_element_bounds, valid_query
 
 

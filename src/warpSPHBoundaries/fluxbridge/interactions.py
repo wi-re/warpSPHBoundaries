@@ -5,10 +5,11 @@ from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.dataTypes.adjacency_t import adjacencyData
 from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
 
-from .adjacency import _domain_view, _query_views
-from .bounds import SearchDomain, point_bounds, query_in_element_image
-from .elements import _view, mat33, vec2
-from .wp_search import overlaps_element
+from .adjacency.build import _domain_view, _query_views
+from .adjacency.wp_search import overlaps_element
+from .bounds import SearchDomain, point_bounds, query_in_element_image, vec2
+from .elements.state import _view
+from .elements.wp_placement import mat33
 
 
 @wp.struct

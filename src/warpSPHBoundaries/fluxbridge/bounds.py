@@ -4,7 +4,7 @@ import warp as wp
 from warpSPHCore.math.wp_distance import moduloDistanceComponent
 from warpSPHCore.wp_type_config import scalar_t
 
-from .elements import vec2
+vec2 = wp.types.vector(length=2, dtype=scalar_t)
 
 
 @wp.struct

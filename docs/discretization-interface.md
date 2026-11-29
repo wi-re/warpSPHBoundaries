@@ -77,6 +77,10 @@ warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
 
 ## Adjacency and update lifetime
 
+The `fluxbridge/adjacency/` package holds CSR construction and its Warp
+search and validity kernels. The `fluxbridge/elements/` package holds the
+element state and the Warp kernel that places it.
+
 Keep the geometry-specific candidate search under its discretization in
 this library. Use Core's shared infrastructure wherever it applies.
 Expose the same CSR row contract as particle adjacency: query particle

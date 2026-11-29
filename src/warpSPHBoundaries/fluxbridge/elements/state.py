@@ -7,9 +7,9 @@ from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.radiusSearch.csr import validateParticleCounts
 from warpSPHCore.wp_type_config import index_t, scalar_t
 
-vec2 = wp.types.vector(length=2, dtype=scalar_t)
-vec3 = wp.types.vector(length=3, dtype=scalar_t)
-mat33 = wp.types.matrix(shape=(3, 3), dtype=scalar_t)
+from ..bounds import vec2
+from .wp_placement import _place_elements, mat33
+
 _POINT_COUNTS = {"triangles": 3, "polygons": 2, "discs": 1}
 
 
@@ -73,25 +73,6 @@ class ElementGroup:
 
     def __len__(self):
         return self.body_rows.shape[0]
-
-
-@wp.func
-def place_point(transform: mat33, point: vec2, weight: scalar_t) -> vec2:
-    transformed = transform * vec3(point[0], point[1], weight)
-    return vec2(transformed[0], transformed[1])
-
-
-@wp.kernel(enable_backward=False)
-def _place_elements(
-    rest: wp.array2d(dtype=vec2),
-    body_rows: wp.array(dtype=index_t),
-    transforms: wp.array(dtype=mat33),
-    world: wp.array2d(dtype=vec2),
-):
-    element = wp.tid()
-    transform = transforms[body_rows[element]]
-    for point in range(rest.shape[1]):
-        world[element, point] = place_point(transform, rest[element, point], scalar_t(1))
 
 
 class ElementGroups:

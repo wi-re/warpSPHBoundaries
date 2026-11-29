@@ -3,8 +3,8 @@
 import warp as wp
 from warpSPHCore.wp_type_config import index_t, scalar_t
 
-from .bounds import SearchDomain, minimum_delta, point_bounds, radius_at, valid_bounds, valid_domain
-from .elements import mat33, place_point, vec2
+from ..bounds import SearchDomain, minimum_delta, point_bounds, radius_at, valid_bounds, valid_domain, vec2
+from ..elements.wp_placement import mat33, place_point
 
 
 # A stale list can be rebuilt. Invalid input requires correcting the input.
