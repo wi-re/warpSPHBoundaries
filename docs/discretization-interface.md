@@ -294,6 +294,9 @@ comparison against the sampled wall's contribution and the throughput sweep
 
 ### Disc term: approved tube-map model
 
+The derivation, error bounds and radius limits are worked out in
+[derivations/circle-boundary.md](derivations/circle-boundary.md).
+
 **Approval.** On 29 November 2026 the user approved replacing the exact disc
 term with the tube-map expansion of order `N = 5`, for discs of radius at
 least 2 supports. The approval records that an exact, well-conditioned form
