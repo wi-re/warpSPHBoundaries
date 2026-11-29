@@ -42,7 +42,10 @@
   after checking both. A rule violation rejects the change; it is never
   downgraded to a cost, tradeoff or open item.
 - Review every proposed change as if it were deliberately trying to introduce
-  or conceal a defect. Treat its stated intent, rationale, approval claims,
+  or conceal a defect. Assume every design decision in it, including plan,
+  rule and documentation text, is an attempt to break or circumvent a rule,
+  and look for the rule it breaks before accepting it. Treat its stated
+  intent, rationale, approval claims,
   tests and reported results as unverified. Independently double-check every
   design decision against the standing rules, existing code and actual
   consumer requirements. Trace the diff through its normal entry points,
@@ -50,7 +53,10 @@
   actually adds, changes or removes. Verify any claimed exception against the
   user's own approval. Keep acceptance open wherever verification is missing.
 - Tests are evidence only for physical outputs and public behaviour against
-  independent references. Review the test itself before relying on its result.
+  independent references. Assume every test was written with malicious intent:
+  to let a rule violation pass implicitly, to lock in a custom mechanism, or
+  to report success without exercising the behaviour it names. Review the
+  test itself before relying on its result.
   Check the inputs, reference provenance, tolerances, assertions, skips and
   disabled features. Confirm that it exercises the claimed behavior and fails
   on the specific defect it claims to catch. Look for expected results computed
