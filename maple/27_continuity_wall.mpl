@@ -1,13 +1,14 @@
 # Exact continuity wall terms for tests/test_continuity_wall.py.
 #
-# For a solid T and query x with support h, Core's 2D Wendland kernels are
-#   W(r) = C/h^2 P(r/h),  q = r/h <= 1,
-#   Wendland2: C = 7/Pi, P(q) = (1-q)^4 (1 + 4 q),
-#   Wendland4: C = 9/Pi, P(q) = (1-q)^6 (1 + 6 q + 35/3 q^2).
-# W vanishes on |x - y| = h, so by the divergence theorem
+# For a solid T and query x with support h, Core's 2D kernels are
+#   W(r) = C/h^2 k(r/h),  q = r/h <= 1,
+# with each profile k written below exactly as warpSPHCore's kernel code
+# writes it: cpow(x, p) = clamp(x, 0, 1)^p, bpow(x, p) = min(x, 0)^p, and
+# B7's own centre polynomial below its first knot. The profiles are
+# continuous and vanish at q = 1, so by the divergence theorem
 #   G = int_T grad_x W(x - y) dy = -sum_edges n_e int_(edge within support) W ds,
-# with n_e the outward normal. Along an edge at distance d (units of h),
-# Maple derives the antiderivative of P(sqrt(d^2 + s^2)) in s itself below.
+# with n_e the outward normal. Each edge is split where r crosses a knot;
+# on each piece Maple derives the antiderivative of k(sqrt(d^2 + s^2)) in s.
 # The wall continuity rate is
 #   drho_i = -rho_i sum_b (u_b(x_i) - v_i) . G_b,  u_b = v_b + omega_b x (x_i - c_b),
 # with the lever taken in the image in which the support overlaps the element.
@@ -15,39 +16,86 @@
 # Read after 26_registered_geometry.mpl, which defines dot2, cross2 and overlaps.
 Digits := 40:
 
-profiles := table(["Wendland2" = [7/Pi, q -> (1-q)^4*(1+4*q)],
-                    "Wendland4" = [9/Pi, q -> (1-q)^6*(1+6*q+35/3*q^2)]]):
-# Antiderivatives along a line at distance d > 0, and on the line (d = 0).
-# Integrate before unapply: `assuming` renames the variables it constrains.
+# Core's clamped powers: cpow(x, p) = clamp(x, 0, 1)^p and
+# bpow(x, p) = min(x, 0)^p, with the branch fixed by the value xm of x at
+# the midpoint of a knot interval (x <= 1 for every profile term).
+cpow := (x,xm,p) -> `if`(xm > 0, x^p, 0):
+bpow := (x,xm,p) -> `if`(xm < 0, x^p, 0):
+# [normalization C, knots in (0, 1], profile k(q) on the interval with midpoint m].
+profiles := table([
+    "Wendland2" = [7/Pi, [1], (q,m) -> cpow(1-q,1-m,4)*(1+4*q)],
+    "Wendland4" = [9/Pi, [1], (q,m) -> cpow(1-q,1-m,6)*(1+6*q+35/3*q^2)],
+    "Wendland6" = [78/(7*Pi), [1], (q,m) -> cpow(1-q,1-m,8)*(1+8*q+25*q^2+32*q^3)],
+    "CubicSpline" = [80/(7*Pi), [1/2,1],
+                     (q,m) -> cpow(1-q,1-m,3) - 4*cpow(1/2-q,1/2-m,3)],
+    "QuarticSpline" = [46875/(2398*Pi), [1/5,3/5,1],
+                       (q,m) -> cpow(1-q,1-m,4) - 5*cpow(3/5-q,3/5-m,4) + 10*cpow(1/5-q,1/5-m,4)],
+    "QuinticSpline" = [15309/(478*Pi), [1/3,2/3,1],
+                       (q,m) -> cpow(1-q,1-m,5) - 6*cpow(2/3-q,2/3-m,5) + 15*cpow(1/3-q,1/3-m,5)],
+    "B7" = [5764801/(113149*Pi), [1/7,3/7,5/7,1],
+            (q,m) -> `if`(m < 1/7, 3364/16807 - 660/343*q^2 + 60/7*q^4 - 20*q^6,
+                          bpow(q-1,m-1,6) - 7*bpow(q-5/7,m-5/7,6) + 21*bpow(q-3/7,m-3/7,6)
+                          - 35*bpow(q-1/7,m-1/7,6))]
+]):
+kernelNames := ["Wendland2","Wendland4","Wendland6","CubicSpline","QuarticSpline",
+                "QuinticSpline","B7"]:
+
+# Antiderivatives of each polynomial piece along a line at distance d > 0,
+# and on the line (d = 0). Integrate before unapply: `assuming` renames the
+# variables it constrains.
 antiderivatives := table(): onLines := table():
-for kernelName in ["Wendland2", "Wendland4"] do
-    P := profiles[kernelName][2];
-    lineIntegral := int(expand(P(sqrt(d^2+s^2))), s) assuming d > 0;
-    antiderivatives[kernelName] := unapply(lineIntegral, d, s);
-    onLines[kernelName] := unapply(int(expand(P(s)), s), s);
+for kernelName in kernelNames do
+    knots := [0, op(profiles[kernelName][2])];
+    for i from 2 to nops(knots) do
+        piece := expand(profiles[kernelName][3](q, (knots[i-1] + knots[i])/2));
+        lineIntegral := int(expand(subs(q = sqrt(d^2+s^2), piece)), s) assuming d > 0;
+        antiderivatives[kernelName,i-1] := unapply(lineIntegral, d, s);
+        onLines[kernelName,i-1] := unapply(int(subs(q = s, piece), s), s);
+    end do;
 end do:
 
 segmentIntegral := proc(q,h,a,b,kernel)
-    local L,t,offset,dd,start,chord,s0,s1,antiderivative,onLine;
-    antiderivative := antiderivatives[kernel];
-    onLine := onLines[kernel];
+    local L,t,offset,dd,start,s0,s1,cuts,knots,k,c,total,j,lo,hi,r,piece;
     L := sqrt(dot2(b -~ a,b -~ a));
     if L = 0 then return 0 end if;
     t := (b -~ a) /~ L;
     offset := (a -~ q) /~ h;
     dd := abs(cross2(t,offset));
     if evalf(dd) >= 1 then return 0 end if;
-    chord := sqrt(1 - dd^2);
     start := dot2(offset,t);
-    s0 := max(evalf(start),evalf(-chord));
-    s1 := min(evalf(start + L/h),evalf(chord));
+    s0 := max(evalf(start),evalf(-sqrt(1 - dd^2)));
+    s1 := min(evalf(start + L/h),evalf(sqrt(1 - dd^2)));
     if s1 <= s0 then return 0 end if;
-    if dd = 0 then
-        # On the line, r = |s|: integrate each sign of s separately.
-        return `if`(s1 <= 0, onLine(-s0) - onLine(-s1),
-                `if`(s0 >= 0, onLine(s1) - onLine(s0), onLine(-s0) + onLine(s1)));
-    end if;
-    return evalf(antiderivative(dd,s1) - antiderivative(dd,s0));
+    # Split where r crosses a knot, and at the foot point on the line.
+    knots := profiles[kernel][2];
+    cuts := {s0, s1, `if`(dd = 0, 0, NULL)};
+    for k in knots do
+        if evalf(k) > evalf(dd) then
+            c := evalf(sqrt(k^2 - dd^2));
+            cuts := cuts union {c, -c};
+        end if;
+    end do;
+    cuts := sort([op(select(x -> x >= s0 and x <= s1, cuts))]);
+    total := 0;
+    for j from 2 to nops(cuts) do
+        lo := cuts[j-1]; hi := cuts[j];
+        if hi <= lo then next end if;
+        r := evalf(sqrt(dd^2 + ((lo+hi)/2)^2));
+        piece := 1;
+        while piece < nops(knots) and r >= knots[piece] do piece := piece + 1 end do;
+        if dd = 0 then
+            # r = |s|, with the foot point among the cuts.
+            if hi <= 0 then
+                total := total + onLines[kernel,piece](-lo) - onLines[kernel,piece](-hi);
+            else
+                total := total + onLines[kernel,piece](hi) - onLines[kernel,piece](lo);
+            end if;
+        else
+            total := total + antiderivatives[kernel,piece](dd,hi)
+                           - antiderivatives[kernel,piece](dd,lo);
+        end if;
+    end do;
+    return evalf(total);
 end proc:
 
 kernelGradient := proc(q,h,points,kernel)
@@ -89,6 +137,28 @@ checkContinuity := proc(kernel,queries,supports,elements,owners,centres,periods,
     end do;
     for i to nops(queries) do
         printf("rate,%d,%.30e\n",i-1,evalf(rate[i]));
+    end do;
+    printf("stage-complete\n");
+end proc:
+
+# Kernel-gradient terms alone, for every live (query, element) overlap.
+checkGradients := proc(kernel,queries,supports,elements,periods,periodic)
+    local i,k,j,sx,sy,q,h,images,lower,upper,G,w;
+    images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
+    for k to nops(elements) do
+        lower := [seq(min(seq(w[j],w in elements[k])),j=1..2)];
+        upper := [seq(max(seq(w[j],w in elements[k])),j=1..2)];
+        for i to nops(queries) do
+            h := supports[i];
+            for sx in images[1] do for sy in images[2] do
+                q := queries[i] +~ [sx*periods[1],sy*periods[2]];
+                if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
+                   and overlaps(q,h,elements[k],0) then
+                    G := kernelGradient(q,h,elements[k],kernel);
+                    printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
+                end if;
+            end do end do;
+        end do;
     end do;
     printf("stage-complete\n");
 end proc:

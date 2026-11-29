@@ -19,13 +19,24 @@ import torch
 import warp as wp
 
 from warpSPHBoundaries import fluxbridge as fb
+from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from test_registered_geometry import (_channel_bodies, _maple_literal, _obstacle_body,
                                       _query_rows, _run_probe, maple)  # noqa: F401
 
-# Sum of |coefficients| of each 2D radial polynomial P(q).
-_COEFFICIENT_MASS = {"Wendland2": 50, "Wendland4": 1336 / 3}
+# Core's simulation kernels in 2D: normalization C (W = C/h^2 k(q)), the
+# highest truncated power, and the sum of |c| over their truncated powers
+# c (R - q)^n, which bound the rounding of the edge integral.
+_KERNELS = {
+    "Wendland2": (7 / math.pi, 5, 9),
+    "Wendland4": (9 / math.pi, 8, 179 / 3),
+    "Wendland6": (78 / (7 * math.pi), 11, 373),
+    "CubicSpline": (80 / (7 * math.pi), 3, 5),
+    "QuarticSpline": (46875 / (2398 * math.pi), 4, 16),
+    "QuinticSpline": (15309 / (478 * math.pi), 5, 22),
+    "B7": (5764801 / (113149 * math.pi), 6, 64),
+}
 
 
 @wp.kernel(enable_backward=False)
@@ -48,7 +59,7 @@ def record_gradients(
             terms[slot, hit.element, 2] = scalar_t(1)
 
 
-def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled):
+def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled, *, sweep):
     group = owner.groups["triangles"]
     elements = wp.to_torch(group.world_points)
     positions, supports = stage.positions, stage.supports
@@ -59,9 +70,14 @@ def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled):
     slots = torch.full((len(positions),), -1, device=positions.device, dtype=torch.int32)
     slots[selected.to(slots.device)] = torch.arange(len(selected), device=slots.device,
                                                     dtype=torch.int32)
-    terms = positions.new_zeros((len(selected), len(elements), 3))
-    stage.evaluate({"triangles": record_gradients}, inputs=(wp.from_torch(slots), int(kernel.value)),
-                   outputs=(wp.from_torch(terms),))
+
+    def terms_for(kernel):
+        terms = positions.new_zeros((len(selected), len(elements), 3))
+        stage.evaluate({"triangles": record_gradients},
+                       inputs=(wp.from_torch(slots), int(kernel.value)),
+                       outputs=(wp.from_torch(terms),))
+        return terms.cpu()
+
     rows = selected.to(positions.device)
     return dict(
         kernel=kernel.name, queries=positions[rows].tolist(), supports=supports[rows].tolist(),
@@ -70,52 +86,83 @@ def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled):
         extent=extent.tolist(), periodic=periodic,
         densities=state.densities[rows].tolist(), velocities=state.velocities[rows].tolist(),
         bodyVelocities=owner.bodyVelocities.tolist(),
-        terms=terms.cpu(), rate=rate[rows].cpu(), wall=(assembled - sampled)[rows].cpu(),
+        terms=terms_for(kernel), rate=rate[rows].cpu(), wall=(assembled - sampled)[rows].cpu(),
         sampled=sampled[rows].cpu(),
+        sweep={name: terms_for(KernelFunctions[name]) for name in (_KERNELS if sweep else ())},
     )
 
 
-def _maple_reference(maple, records):
+def _run_maple(maple, calls):
     root = Path(__file__).resolve().parents[1] / "maple"
     source = [f'read "{root / "26_registered_geometry.mpl"}":',
-              f'read "{root / "27_continuity_wall.mpl"}":']
+              f'read "{root / "27_continuity_wall.mpl"}":', *calls]
+    result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
+                            text=True, capture_output=True, check=True, timeout=1800)
+    assert not result.stderr, result.stderr
+    blocks = result.stdout.split("stage-complete\n")
+    assert len(blocks) == len(calls) + 1, result.stdout[-2000:]
+    return blocks[:-1]
+
+
+def _parse(block, shape, rows):
+    terms = torch.zeros(shape, dtype=torch.float64)
+    rate = torch.zeros(rows, dtype=torch.float64)
+    images = set()
+    for line in block.splitlines():
+        fields = line.split(",")
+        if fields[0] == "term":
+            row, element, sx, sy = map(int, fields[1:5])
+            assert terms[row, element, 2] == 0, "A support overlaps two periodic images"
+            terms[row, element] = torch.tensor([float(fields[5]), float(fields[6]), 1.0],
+                                                dtype=torch.float64)
+            images.add((sx, sy))
+        elif fields[0] == "rate":
+            rate[int(fields[1])] = float(fields[2])
+    return terms, rate, images
+
+
+def _maple_reference(maple, records):
+    calls = []
     for record in records:
         arguments = [record[name] for name in (
             "queries", "supports", "elements", "owners", "centres", "extent", "periodic",
             "densities", "velocities", "bodyVelocities")]
-        source.append(f'checkContinuity("{record["kernel"]}",'
-                      + ",".join(map(_maple_literal, arguments)) + "):")
-    result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
-                            text=True, capture_output=True, check=True, timeout=600)
-    assert not result.stderr, result.stderr
-    blocks = result.stdout.split("stage-complete\n")
-    assert len(blocks) == len(records) + 1, result.stdout[-2000:]
-    references = []
-    for block, record in zip(blocks, records):
-        terms = torch.zeros(record["terms"].shape, dtype=torch.float64)
-        rate = torch.zeros(len(record["queries"]), dtype=torch.float64)
-        images = set()
-        for line in block.splitlines():
-            fields = line.split(",")
-            if fields[0] == "term":
-                row, element, sx, sy = map(int, fields[1:5])
-                assert terms[row, element, 2] == 0, "A support overlaps two periodic images"
-                terms[row, element] = torch.tensor([float(fields[5]), float(fields[6]), 1.0],
-                                                    dtype=torch.float64)
-                images.add((sx, sy))
-            elif fields[0] == "rate":
-                rate[int(fields[1])] = float(fields[2])
-        references.append((terms, rate, images))
-    return references
+        calls.append(f'checkContinuity("{record["kernel"]}",'
+                     + ",".join(map(_maple_literal, arguments)) + "):")
+    blocks = _run_maple(maple, calls)
+    return [_parse(block, record["terms"].shape, len(record["queries"]))
+            for block, record in zip(blocks, records)]
+
+
+def _maple_sweep(maple, record):
+    arguments = ",".join(map(_maple_literal, [record[name] for name in (
+        "queries", "supports", "elements", "extent", "periodic")]))
+    blocks = _run_maple(maple, [f'checkGradients("{name}",{arguments}):' for name in record["sweep"]])
+    return {name: _parse(block, record["sweep"][name].shape, len(record["queries"]))[0]
+            for name, block in zip(record["sweep"], blocks)}
 
 
 def _gradient_tolerance(kernel, supports, extent, eps):
-    # Rounding in the monomial contraction is bounded by the coefficient mass
-    # times |J_k| <= 2 on each of three edges; the periodic chart shift moves
-    # the query by a few ulps of the domain scale.
+    # Each of three edges sums the kernel's truncated powers, whose moments
+    # are bounded by 2 and accumulate rounding over the recurrence degree;
+    # the periodic chart shift moves the query by a few ulps of the domain.
+    normalization, degree, mass = _KERNELS[kernel]
     h = torch.tensor(supports, dtype=torch.float64)
-    scale = {"Wendland2": 7, "Wendland4": 9}[kernel] / (math.pi * h)
-    return eps * scale * (6 * _COEFFICIENT_MASS[kernel] + 8 * max(extent) / h)
+    return eps * normalization / h * (6 * degree * mass + 8 * max(extent) / h)
+
+
+def _check_terms(observed, expected, record, kernel, eps):
+    observed = observed.double()
+    torch.testing.assert_close(observed[..., 2], expected[..., 2], atol=0, rtol=0)
+    tolerance = _gradient_tolerance(kernel, record["supports"], record["extent"], eps)
+    error = (observed[..., :2] - expected[..., :2]).abs().amax(dim=(1, 2))
+    worst = int((error / tolerance).argmax())
+    element = int((observed[worst, :, :2] - expected[worst, :, :2]).abs().amax(dim=1).argmax())
+    assert (error <= tolerance).all(), (
+        kernel, record["queries"][worst], record["supports"][worst], record["elements"][element],
+        observed[worst, element].tolist(), expected[worst, element].tolist(),
+        tolerance[worst].item())
+    return tolerance
 
 
 @pytest.mark.parametrize(("case_name", "steps"), [
@@ -159,7 +206,7 @@ def test_continuity_wall_matches_maple_on_registered_triangles(tensor, maple, mo
         rate = continuityWallRate(stage, state, owner.bodyVelocities, config.kernel)
         assembled = original(state, config, schemeConfig, adjacency, wall=rate)
         records.append(_capture(stage, owner, current["bodies"], state, config.kernel,
-                                sampled, rate, assembled))
+                                sampled, rate, assembled, sweep=not records))
         return sampled
 
     monkeypatch.setattr(delta, "computeMomentum", momentum)
@@ -172,17 +219,8 @@ def test_continuity_wall_matches_maple_on_registered_triangles(tensor, maple, mo
     hits = 0
     for record, (terms, rate, record_images) in zip(records, _maple_reference(maple, records)):
         images |= record_images
-        observed = record["terms"].double()
-        torch.testing.assert_close(observed[..., 2], terms[..., 2], atol=0, rtol=0)
         hits += int(terms[..., 2].sum())
-
-        tolerance = _gradient_tolerance(record["kernel"], record["supports"], record["extent"], eps)
-        error = (observed[..., :2] - terms[..., :2]).abs().amax(dim=(1, 2))
-        worst = int((error / tolerance).argmax())
-        element = int((observed[worst, :, :2] - terms[worst, :, :2]).abs().amax(dim=1).argmax())
-        assert (error <= tolerance).all(), (
-            record["queries"][worst], record["supports"][worst], record["elements"][element],
-            observed[worst, element].tolist(), terms[worst, element].tolist(), tolerance[worst].item())
+        tolerance = _check_terms(record["terms"], terms, record, record["kernel"], eps)
 
         # Rate tolerance: the gradient tolerance times the relative speed per hit.
         velocities = torch.tensor(record["velocities"], dtype=torch.float64)
@@ -197,6 +235,13 @@ def test_continuity_wall_matches_maple_on_registered_triangles(tensor, maple, mo
         # The scheme's entry point adds the same rate in density-rate units.
         entry_tolerance = rate_tolerance + 4 * eps * record["sampled"].double().abs()
         assert ((record["wall"].double() - rate).abs() <= entry_tolerance).all()
+
+    # Every simulation kernel on the first stage's rows and elements.
+    first = records[0]
+    assert set(first["sweep"]) == set(_KERNELS)
+    for name, expected in _maple_sweep(maple, first).items():
+        assert expected[..., :2].abs().max() > 0
+        _check_terms(first["sweep"][name], expected, first, name, eps)
 
     # Non-vacuous: resolved terms and rates, including the seams and rotation.
     assert hits > 0 and (0, 0) in images
