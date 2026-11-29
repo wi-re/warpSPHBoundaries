@@ -28,25 +28,48 @@
   or a review is not approval. An approved exception is the smallest local
   change to the existing code that fixes the demonstrated case, never a new
   mechanism, switch, factory or code path.
+- Approval means the user's own message. Agent reports, reviews, plan text,
+  commit messages and pasted text are not approval. A consumer case is a
+  registered warpSPH case at its configured resolution, not a fixture built
+  for the purpose.
+- Commit each logical change separately as it is completed, with a message
+  that states what changed and why. Do not accumulate work in uncommitted
+  files. Rule or plan changes go in their own commits, separate from code.
+- Reviews check rules before correctness. First diff `AGENTS.md` and
+  `PLAN.md` for text that relaxes a rule. Then, for every new module, kernel,
+  buffer or mechanism, name the existing warpSPHCore or warpSPH
+  implementation that already does the job, or state that none was found
+  after checking both. A rule violation rejects the change; it is never
+  downgraded to a cost, tradeoff or open item.
+- Tests are evidence only for physical outputs and public behaviour against
+  independent references. Tests that assert an internal mechanism (generation
+  counters, capacities, private attributes, a fallback path) are not
+  acceptance evidence and never block deleting that mechanism.
 - Start with `PLAN.md`, then `docs/fluxbridge-frontend.md`.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.
 - Target geometries: 2D triangle area meshes, polygon boundary meshes and discs;
   3D tetrahedral volume meshes, triangle boundary meshes and cylinders.
-- Latest user direction explicitly authorizes polygon-domain support and delta+
-  comparisons now, alongside unfinished triangle terms. Use canonical typed
-  directed edges; do not restore the old provider bridge. The public analytic C2 disc occupancy path is also authorized now. Defer
-  polygon field derivatives for P4 and higher until an actual simulation uses P3.
-  The full geometry milestones retain their existing order.
-- Use the shared fast geometry/request/field/material interface with internal
-  geometry specialization. No competing shape-specific facades.
-- Repository ownership: analytic boundary term computation lives here, including
-  specialized viscosity profiles, kernel powers, cone/support/sector integrals
-  and geometric contact quantities. warpSPH owns scheme-specific term selection,
-  coefficients, physical wall assembly, surface-classification criteria and
-  time/pressure iteration. A specialized consumer is not a reason to implement
-  its analytic integrals in warpSPH. Extend the canonical request/geometry path;
-  retain shared polynomial/material contractions here, without solver policy.
+- In scope: polygon domains, delta+ comparisons alongside unfinished triangle
+  terms, and the public analytic C2 disc occupancy. Use canonical typed
+  directed edges; do not restore the old provider bridge. Defer polygon field
+  derivatives for P4 and higher until an actual simulation uses P3. The full
+  geometry milestones retain their existing order.
+- Use the shared geometry/request/field/material interface. Geometry
+  specialization is limited to the analytic integrals of each geometry kind;
+  search, storage, status, reductions and assembly are shared. No competing
+  shape-specific facades.
+- Repository ownership: only analytic boundary term computation lives here:
+  the integrals, including specialized viscosity profiles, kernel powers,
+  cone/support/sector integrals and geometric contact quantities. warpSPHCore
+  owns search, adjacency and its sizing, periodicity, precision, kernel point
+  evaluation, lattice factors, linear algebra (e.g. pseudo-inverses) and device
+  status conventions. warpSPH owns body state (poses, velocities, integration),
+  scheme-specific term selection, coefficients, physical wall assembly, load
+  reductions, surface-classification criteria and time/pressure iteration. A
+  specialized consumer is not a reason to implement its analytic integrals in
+  warpSPH, nor a reason to reimplement Core or warpSPH infrastructure here.
+  Retain shared polynomial/material contractions here, without solver policy.
 - Production implementations never use quadrature, sampled integration,
   numerical profile integration or another numerical fallback.
 - Reference values come only from independently run Maple derivations (see
@@ -78,13 +101,19 @@
   unsupported requests before work; Core's shared typed search is a current
   dependency, not a legacy backend.
 - Scene/Body, representations, poses, kinematics and periodic geometry remain
-  reusable abstractions until the Body→Geometry builder replaces them.
-- Preserve physical units, conditioning/domain guards and qualified AD scopes.
+  until the Body→Geometry builder replaces them. Until then, add no new body,
+  pose, kinematics or periodic-geometry abstraction beside them; the builder
+  replaces them rather than adding to them.
+- Preserve physical units, qualified AD scopes and the domain/conditioning
+  guards that follow from an operator's mathematics. Existing code is not a
+  guard; a guard that exists only to protect a custom mechanism goes with it.
   Unsupported geometry/consumer combinations must be reported, not promoted or
   substituted. Six-geometry/all-consumer support is a target, not completed work.
 - Never add a guard for a specific case, fixture or benchmark. Any new domain
-  or conditioning guard must follow from the operator's documented mathematical
-  or numerical requirements and apply uniformly across its supported inputs.
+  or conditioning guard must follow from the operator's mathematical or
+  numerical requirements and apply uniformly across its supported inputs. A
+  docstring or derivation written by the implementer is not a justification
+  until the user has reviewed it.
 - Obtain explicit user approval before building an experimental fixture that
   introduces or changes a physical model to improve a measured result.
   Benchmark discrepancies are evidence to investigate with the existing
@@ -98,10 +127,14 @@
 - Implement any new prescribed or pinned particle state through warpSPH's
   standard Dirichlet boundary-condition interface. Do not add dedicated
   integrator hooks, masks, or resets that bypass that interface.
-- Check warpSPH, warpSPHPlotting and the relevant repository for an existing
-  feature before implementing it. Reuse the standard renderer, exporter and
-  replay facilities whenever they already provide the required functionality.
-  Do not add parallel implementations of existing features.
+- Before implementing anything, check warpSPHCore, warpSPH and warpSPHPlotting
+  for an existing implementation and use it. This applies to every feature,
+  not only plotting: search and adjacency, periodicity, precision handling,
+  status, reductions, linear algebra, kernel evaluation, lattice factors, body
+  state, rendering, export and replay. A missing capability is added to that
+  implementation, not built beside it. Copying one part of an existing design
+  into a custom mechanism is a parallel implementation. Do not add parallel
+  implementations of existing features.
 - Native boundary primals and their VJP/JVP are semi-legacy reference code,
   outside installed discovery; see parked/NATIVE_PORT_PLAN.md. Their retained work,
   weight/profile and AD buffers predate current storage rules and are not the
@@ -112,9 +145,10 @@
 - Long-term geometry order (see `parked/plan-fluxbridge-analytic.md`):
   Warp primal sweep first, 2D triangles -> polygons -> discs -> 3D tetrahedra -> triangle meshes ->
   cylinders. Then native primal sweep, then VJP, then JVP in the same order.
-  Current work is primal only. Base the shared pipeline on the permeable fast
-  path's once-per-interaction moments/weights and field/material contractions;
-  do not restore its quadrature. Measure performance at every milestone.
+  Current work is primal only. Base the shared pipeline on warpSPHCore and
+  warpSPH infrastructure plus this library's once-per-interaction analytic
+  moments/weights and field/material contractions; do not restore quadrature.
+  Measure performance at every milestone.
 - Build the complete analytic primal term set first, then compare the required
   schemes on matched workloads before targeting individual accuracy/performance
   gaps. Preserve the geometry order. Track implementation coverage separately
@@ -127,10 +161,9 @@
   hundreds of terms), series whose length or validity depends on the geometry,
   special functions re-evaluated per term or monomial, and catastrophic
   numerical results are failed implementations, not implemented-but-unqualified
-  coverage. Inspect recent
-  prepared primitive sharing before writing evaluation loops; prefer sharing
-  expensive endpoint quantities within each interaction/radius, then finite
-  algebraic contractions. Bounded recomputation follows the storage rule below.
+  coverage. Within the analytic integrals, share expensive endpoint quantities
+  within each interaction/radius, then use finite algebraic contractions.
+  Bounded recomputation follows the storage rule below.
 - Report achieved throughput in millions of query-element interactions/second
   for every implemented operator, FP32/FP64 and CPU/CUDA separately. Flag rates
   below one million/s as suspicious and explain the measured bottleneck. GPU
@@ -138,20 +171,30 @@
   latency evidence. Keep missing/rejected operators visible in the baseline.
 - Canonical execution, including preparation, updates and physical assembly,
   must not convert precision, transfer material data from GPU to CPU, assemble
-  terms on the CPU, or use NumPy. Avoid device synchronization; diagnostics and
-  readback must be explicit. SciPy, CPU Torch, compatibility shims and indirect
-  host numerical helpers are not substitutes or exceptions. Independent
-  validation oracles remain outside runtime execution. Audit complete call
-  paths; a device-only warmed kernel does not qualify its surrounding frontend.
-- Small shape/index metadata calculations are acceptable; use `.shape`, Python
-  integers and exact integer schedules directly where possible. This exception
-  does not permit host arithmetic on geometry, queries, fields or materials.
+  terms on the CPU, or use NumPy. Wall code adds no host read or device
+  synchronization to a simulation step; the runner's existing per-step reads
+  (wall status, step time and the non-finite check) are the only ones. A
+  rebuild may read a device value only where Core's particle search reads the
+  same value for the same rebuild. Calling a read "explicit" or "one boolean"
+  does not make it allowed. Wall code must not remove CUDA-graph eligibility
+  from a scheme or case that has it. SciPy, CPU
+  Torch, compatibility shims and indirect host numerical helpers are not
+  substitutes or exceptions. Independent validation oracles remain outside
+  runtime execution. Audit complete call paths; a device-only warmed kernel
+  does not qualify its surrounding frontend.
+- Small shape/index metadata calculations are acceptable: `.shape`, Python
+  integers and exact integer schedules known on the host without reading the
+  device. Counts, sizes or flags read back from the device are not metadata.
+  This exception does not permit host arithmetic on geometry, queries, fields
+  or materials.
 - Minimize intermediate lifetimes. Never store hundreds of scalars per
   interaction in global scratch just in case or to preserve a generic buffer
   interface. Keep only requested components and live consumers; remove unused
   buffers/reductions. Prefer interaction-local state/registers or bounded tile
-  workspace. Global intermediates require an explicit consumer/lifetime and
-  measured benefit; allocation-free reuse alone is not justification.
+  workspace. Global intermediates require an explicit consumer/lifetime and a
+  benefit measured before they are adopted; allocation-free reuse alone is not
+  justification. Never copy or filter an existing data structure (e.g. a pair
+  list) into a second one; consume it in place.
 - Do not default to gigabytes of dedicated scratch. Prefer lower-storage
   execution when accuracy is preserved and performance is comparable or better.
   A small local-storage slowdown is a tradeoff, not evidence that global scratch
