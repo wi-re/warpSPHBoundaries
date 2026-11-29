@@ -37,6 +37,14 @@ variant. The geometry checks compare two discs, a disc with directed edges,
 and a disc with an area mesh against Maple. They check the sum from all
 geometry dispatches on the same fluid particles in the gap.
 
+`tests/test_continuity_wall.py` qualifies the first boundary operation, the
+δ⁺-SPH continuity wall term on triangle probe bodies. It evaluates the term
+read-only at the scheme's region-13 `computeMomentum` call in `openFlow`,
+`movingObstacle` and `drivenSquare`, and compares it against
+`maple/27_continuity_wall.mpl` on the same inputs. Throughput comes from
+`scripts/bench_continuity_wall.py`, run once per precision and device; its
+results go to the external archive.
+
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
 

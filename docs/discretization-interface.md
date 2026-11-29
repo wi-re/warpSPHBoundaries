@@ -173,13 +173,23 @@ moment of its traction, and its contract says so.
 
 ### First operation: δ⁺-SPH continuity wall term
 
-Status: operation and wall velocity agreed, body-velocity input under
-review. Not implemented.
+Status: implemented for 2D triangles with Wendland2 and Wendland4, and
+evaluated read-only. It is checked against Maple on the registered probes;
+review of 6b is pending.
+
+| Owner | Entry point |
+| --- | --- |
+| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_kernel_gradient(kinds, kernel, dim)` at setup |
+| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(groups, config)` and `continuityWallRate(stage, state, bodyVelocities, kernel)` |
+| warpSPH | `computeMomentum(..., wall=None)` adds the rate in density-rate units |
+| warpSPH | `ElementBoundary.bodyVelocities`, filled by `updatePoses` |
 
 **Call site.** `computeMomentum` in
 `warpSPH/modules/momentum/inconsistent.py`, region 13 of `_deltaSPH_rhs`.
 It is evaluated once per Runge–Kutta stage (`rungeKutta2`: twice per step),
-eagerly or inside the captured RHS graph. All four registered probe cases
+eagerly or inside the captured RHS graph. `WeaklyCompressibleSystem.drift_rates`
+calls the same `computeMomentum` when `timeCentredContinuity` is on.
+Activating the element term requires the wall rate at both call sites. All four registered probe cases
 (`openFlow`, `movingObstacle`, `drivenSquare`, `obstaclePair`) run δ⁺-SPH.
 Their obstacles use `BCType.constant`, so the sampled wall particles carry
 the rigid velocity `v_b + ω_b × (x − c_b)` from `updateBodyParticlesWCSPH`.
@@ -207,7 +217,7 @@ edges cancelling.
 | Item | Value |
 | --- | --- |
 | Analytic term | `G` (2-vector, 1/m), one per element interaction, summed per body in the kernel |
-| Kernel and support | The case kernel (`Wendland4` in 2D) at the query support `h_i`. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
+| Kernel and support | The case kernel at the query support `h_i`: Wendland2 in `openFlow` (inherited from `dambreak`), Wendland4 in the obstacle cases. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
 | Particle fields | positions, supports, densities `ρ_i` (kg/m²), velocities `v_i` after region 05 |
 | Body fields | `v_b`, `ω_b` from the roster state that the element poses were refreshed from, as one `(B, 3)` device input (see below) |
 | Output | `dρ/dt` in kg m⁻² s⁻¹, summed over all bodies and discretizations into the operation's existing output |
@@ -236,13 +246,26 @@ its body row is known.
 the existing `ElementStage` list. A rejected stage discards the result
 through the existing decision path. No host read is added.
 
-**Qualification (6b).** Use 2D triangles first. Compare `G` and the assembled
-wall `dρ/dt` on the fluid rows of the registered probes against Maple, using
-the captured representable inputs (Wendland4 line integrals of `W` in closed
-form), on CPU and CUDA in FP32 and FP64. For `movingObstacle` and
-`drivenSquare`, include the rotational part. Compare against the sampled
-wall's contribution on the same rows as a diagnostic only. Report throughput
-in millions of query–element interactions per second.
+**Evaluation.** Each edge integral of `P(q)` uses the fixed recurrence
+`J_k = ([s r^k] + k d² J_(k−2)) / (k + 1)` up to the kernel's degree. Its
+endpoint quantities are shared, with one logarithm per endpoint for the
+odd powers. The coefficients are written as integer ratios because Warp
+emits Python float literals at single precision. FP32 rounding is bounded
+by the monomial contraction: the coefficient mass Σ|a_k| is 50 for
+Wendland2 and 1336/3 for Wendland4. On the probe rows both precisions stay
+within that bound.
+
+**Qualification (6b).** Covered by `tests/test_continuity_wall.py` and
+`maple/27_continuity_wall.mpl`. The test wraps the scheme's own region-13
+`computeMomentum` call in `openFlow`, `movingObstacle` and `drivenSquare`,
+using triangle probe bodies beside the sampled walls. It returns the sampled
+rate unchanged. On CPU and CUDA in FP32 and FP64 it compares `G`, the wall
+rate, and the rate added through `computeMomentum(wall=)` against Maple on
+the same representable inputs. Maple derives the antiderivative along each
+edge itself. The test covers periodic seams and the rotating obstacle, and
+it fails if the rotational sign or the normal orientation is flipped. The
+comparison against the sampled wall's contribution and the throughput sweep
+(`scripts/bench_continuity_wall.py`) are reported separately.
 
 ### Body-velocity input
 
@@ -250,11 +273,11 @@ Today the kernel reads per-body poses from `InteractionRows.poses`.
 `ElementBoundary.updatePoses` fills that `(B, 3, 3)` buffer by stacking each
 body's `getTransformationMatrix` into the group's fixed-address buffer. The
 velocities `v_b` and `ω_b` exist only as separate tensors on each
-`RigidBody`, so a kernel indexed by body row cannot read them. Proposed:
-`ElementBoundary`, which is warpSPH's, keeps a fixed-address `(B, 3)` buffer
-`(v_x, v_y, ω)`. It fills that buffer from the same roster at the same
-refresh as the transforms and passes it as an operation input to
-`evaluate`. This is a consumer-side change that adds no host read. The
+`RigidBody`, so a kernel indexed by body row cannot read them. Implemented:
+`ElementBoundary`, which is warpSPH's, keeps the fixed-address `(B, 3)`
+buffer `bodyVelocities = (v_x, v_y, ω)`. It fills that buffer from the same
+roster at the same refresh as the transforms, and the scheme passes it as an
+operation input to `evaluate`. This is a consumer-side change that adds no host read. The
 boundary library stores no body state.
 
 ### Reactions
