@@ -1,10 +1,32 @@
-"""Exact kernel integrals along straight boundary segments."""
+"""Exact kernel integrals along straight boundary segments.
+
+Core's simulation kernels, Wendland2/4/6 and the cubic, quartic, quintic
+and B7 splines, are sums of truncated powers c (R - q)^n_+ with q = r/h.
+B7's centre polynomial equals its four truncated powers continued below
+the first knot. Each term vanishes at its radius R, as does the profile at
+q = 1, so the divergence theorem leaves only the straight edges.
+
+Along a line at distance d from the query (units of h), r^2 = d^2 + s^2.
+On the chord r < R, with u = R - r, the moments T_k of u^k and U_k of u^k/r
+satisfy, by parts,
+
+    T_k = ([s u^k] + k R T_(k-1) - k d^2 U_(k-1)) / (k + 1),
+    U_k = R U_(k-1) - T_(k-1),
+    T_0 = [s],  U_0 = [asinh(s/|d|)].
+
+They are evaluated once per radius and shared by all of that radius's
+powers. Ratios are cast divisions: Warp evaluates arithmetic on Python
+float literals at single precision.
+"""
 
 import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..types.geometry import vec2
+
+# T_0, ..., T_11: Wendland6's degree-11 profile is the highest.
+moments_t = wp.types.vector(length=12, dtype=scalar_t)
 
 
 @wp.func
@@ -17,19 +39,126 @@ def _asinh_over(s: scalar_t, r: scalar_t, log_distance: scalar_t) -> scalar_t:
 
 
 @wp.func
+def _truncated_moments(d2: scalar_t, start: scalar_t, end: scalar_t, radius: scalar_t,
+                       degree: int) -> moments_t:
+    """T_k, the integrals of (radius - r)^k over [start, end] with r < radius."""
+    moments = moments_t()
+    chord2 = radius * radius - d2
+    if chord2 <= scalar_t(0):
+        return moments
+    chord = wp.sqrt(chord2)
+    s0 = wp.max(start, -chord)
+    s1 = wp.min(end, chord)
+    if s1 <= s0:
+        return moments
+    r0 = wp.sqrt(d2 + s0 * s0)
+    r1 = wp.sqrt(d2 + s1 * s1)
+    # u = radius - r = (c - s)(c + s) / (radius + r), exact at the chord ends.
+    u0 = (chord - s0) * (chord + s0) / (radius + r0)
+    u1 = (chord - s1) * (chord + s1) / (radius + r1)
+    # U_k enters only through d^2 U_k, which vanishes with d.
+    inverse = scalar_t(0)
+    if d2 > scalar_t(0):
+        log_distance = scalar_t(0.5) * wp.log(d2)
+        inverse = _asinh_over(s1, r1, log_distance) - _asinh_over(s0, r0, log_distance)
+    previous = s1 - s0
+    moments[0] = previous
+    p0 = s0
+    p1 = s1
+    for k in range(1, degree + 1):
+        p0 = p0 * u0
+        p1 = p1 * u1
+        current = (p1 - p0 + scalar_t(k) * (radius * previous - d2 * inverse)) / scalar_t(k + 1)
+        inverse = radius * inverse - previous
+        previous = current
+        moments[k] = current
+    return moments
+
+
+@wp.func
+def _wendland2(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^4 (1 + 4q) = 5 u^4 - 4 u^5 with u = 1 - q.
+    T = _truncated_moments(d2, start, end, scalar_t(1), 5)
+    return scalar_t(5) * T[4] - scalar_t(4) * T[5]
+
+
+@wp.func
+def _wendland4(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^6 (1 + 6q + 35/3 q^2) = u^6 (56/3 - 88/3 u + 35/3 u^2).
+    T = _truncated_moments(d2, start, end, scalar_t(1), 8)
+    return (scalar_t(56.0) * T[6] - scalar_t(88.0) * T[7] + scalar_t(35.0) * T[8]) / scalar_t(3.0)
+
+
+@wp.func
+def _wendland6(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^8 (1 + 8q + 25q^2 + 32q^3) = u^8 (66 - 154u + 121u^2 - 32u^3).
+    T = _truncated_moments(d2, start, end, scalar_t(1), 11)
+    return scalar_t(66) * T[8] - scalar_t(154) * T[9] + scalar_t(121) * T[10] - scalar_t(32) * T[11]
+
+
+@wp.func
+def _cubic_spline(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^3 - 4 (1/2-q)^3.
+    outer = _truncated_moments(d2, start, end, scalar_t(1), 3)
+    inner = _truncated_moments(d2, start, end, scalar_t(1.0) / scalar_t(2.0), 3)
+    return outer[3] - scalar_t(4) * inner[3]
+
+
+@wp.func
+def _quartic_spline(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^4 - 5 (3/5-q)^4 + 10 (1/5-q)^4.
+    outer = _truncated_moments(d2, start, end, scalar_t(1), 4)
+    middle = _truncated_moments(d2, start, end, scalar_t(3.0) / scalar_t(5.0), 4)
+    inner = _truncated_moments(d2, start, end, scalar_t(1.0) / scalar_t(5.0), 4)
+    return outer[4] - scalar_t(5) * middle[4] + scalar_t(10) * inner[4]
+
+
+@wp.func
+def _quintic_spline(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^5 - 6 (2/3-q)^5 + 15 (1/3-q)^5.
+    outer = _truncated_moments(d2, start, end, scalar_t(1), 5)
+    middle = _truncated_moments(d2, start, end, scalar_t(2.0) / scalar_t(3.0), 5)
+    inner = _truncated_moments(d2, start, end, scalar_t(1.0) / scalar_t(3.0), 5)
+    return outer[5] - scalar_t(6) * middle[5] + scalar_t(15) * inner[5]
+
+
+@wp.func
+def _b7(d2: scalar_t, start: scalar_t, end: scalar_t) -> scalar_t:
+    # (1-q)^6 - 7 (5/7-q)^6 + 21 (3/7-q)^6 - 35 (1/7-q)^6; Core's centre
+    # polynomial below 1/7 is identical to these four powers there.
+    outer = _truncated_moments(d2, start, end, scalar_t(1), 6)
+    third = _truncated_moments(d2, start, end, scalar_t(5.0) / scalar_t(7.0), 6)
+    second = _truncated_moments(d2, start, end, scalar_t(3.0) / scalar_t(7.0), 6)
+    first = _truncated_moments(d2, start, end, scalar_t(1.0) / scalar_t(7.0), 6)
+    return outer[6] - scalar_t(7) * third[6] + scalar_t(21) * second[6] - scalar_t(35) * first[6]
+
+
+@wp.func
+def _profile_integral(d2: scalar_t, start: scalar_t, end: scalar_t, kernel: wp.int32) -> scalar_t:
+    if kernel == wp.static(KernelFunctions.Wendland2.value):
+        return _wendland2(d2, start, end)
+    if kernel == wp.static(KernelFunctions.Wendland4.value):
+        return _wendland4(d2, start, end)
+    if kernel == wp.static(KernelFunctions.Wendland6.value):
+        return _wendland6(d2, start, end)
+    if kernel == wp.static(KernelFunctions.CubicSpline.value):
+        return _cubic_spline(d2, start, end)
+    if kernel == wp.static(KernelFunctions.QuarticSpline.value):
+        return _quartic_spline(d2, start, end)
+    if kernel == wp.static(KernelFunctions.QuinticSpline.value):
+        return _quintic_spline(d2, start, end)
+    if kernel == wp.static(KernelFunctions.B7.value):
+        return _b7(d2, start, end)
+    return scalar_t(wp.nan)
+
+
+@wp.func
 def segment_kernel_integral(query: vec2, a: vec2, b: vec2, support: scalar_t,
                             kernel: wp.int32) -> scalar_t:
-    """Integral of a 2D Wendland radial polynomial along segment ab.
+    """Integral of Core's 2D kernel profile k(r/h) ds / h along segment ab.
 
-    Returns the integral of P(q) ds / h over the part of ab inside the
-    query's support, where P is Core's 2D kernel without its normalization
-    C_d / h^2: Wendland2 (1-q)^4 (1 + 4q) or Wendland4
-    (1-q)^6 (1 + 6q + 35/3 q^2). In units of h, with distance d from the
-    query to the segment's line and r^2 = d^2 + s^2 along it, the integrals
-    J_k of r^k satisfy J_k = ([s r^k] + k d^2 J_(k-2)) / (k + 1), starting
-    from J_0 = [s] and J_(-1) = [asinh(s/|d|)]. The endpoint quantities are
-    shared by every power. Other kernels return NaN; callers resolve
-    support before evaluation.
+    The normalization C_d / h^2 is left to the caller. Other kernels return
+    NaN; callers resolve support with require_kernel_gradient.
     """
     edge = b - a
     length = wp.length(edge)
@@ -41,60 +170,5 @@ def segment_kernel_integral(query: vec2, a: vec2, b: vec2, support: scalar_t,
     d2 = d * d
     if d2 >= scalar_t(1):
         return scalar_t(0)
-    chord = wp.sqrt(scalar_t(1) - d2)
     start = wp.dot(offset, tangent)
-    s0 = wp.max(start, -chord)
-    s1 = wp.min(start + length / support, chord)
-    if s1 <= s0:
-        return scalar_t(0)
-
-    q0 = d2 + s0 * s0
-    q1 = d2 + s1 * s1
-    r0 = wp.sqrt(q0)
-    r1 = wp.sqrt(q1)
-
-    # The d^2 J_(-1) product vanishes with d, as does its log singularity.
-    d2_asinh = scalar_t(0)
-    if d2 > scalar_t(0):
-        log_distance = wp.log(wp.abs(d))
-        d2_asinh = d2 * (_asinh_over(s1, r1, log_distance) - _asinh_over(s0, r0, log_distance))
-
-    # Odd powers, [s r^k] with r^k = r * (r^2)^((k-1)/2).
-    p0 = s0 * r0
-    p1 = s1 * r1
-    j1 = (p1 - p0 + d2_asinh) / scalar_t(2)
-    p0 = p0 * q0
-    p1 = p1 * q1
-    j3 = (p1 - p0 + scalar_t(3) * d2 * j1) / scalar_t(4)
-    p0 = p0 * q0
-    p1 = p1 * q1
-    j5 = (p1 - p0 + scalar_t(5) * d2 * j3) / scalar_t(6)
-    p0 = p0 * q0
-    p1 = p1 * q1
-    j7 = (p1 - p0 + scalar_t(7) * d2 * j5) / scalar_t(8)
-
-    # Even powers, [s r^k] with r^k = (r^2)^(k/2).
-    j0 = s1 - s0
-    p0 = s0 * q0
-    p1 = s1 * q1
-    j2 = (p1 - p0 + scalar_t(2) * d2 * j0) / scalar_t(3)
-    p0 = p0 * q0
-    p1 = p1 * q1
-    j4 = (p1 - p0 + scalar_t(4) * d2 * j2) / scalar_t(5)
-    p0 = p0 * q0
-    p1 = p1 * q1
-    j6 = (p1 - p0 + scalar_t(6) * d2 * j4) / scalar_t(7)
-    p0 = p0 * q0
-    p1 = p1 * q1
-    j8 = (p1 - p0 + scalar_t(8) * d2 * j6) / scalar_t(9)
-
-    # Integer ratios: Warp emits Python float literals at single precision.
-    if kernel == wp.static(KernelFunctions.Wendland2.value):
-        # P(q) = 1 - 10 q^2 + 20 q^3 - 15 q^4 + 4 q^5.
-        return (j0 - scalar_t(10) * j2 + scalar_t(20) * j3 - scalar_t(15) * j4
-                + scalar_t(4) * j5)
-    if kernel == wp.static(KernelFunctions.Wendland4.value):
-        # P(q) = 1 - 28/3 q^2 + 70 q^4 - 448/3 q^5 + 140 q^6 - 64 q^7 + 35/3 q^8.
-        third = (scalar_t(-28) * j2 - scalar_t(448) * j5 + scalar_t(35) * j8) / scalar_t(3)
-        return j0 + third + scalar_t(70) * j4 + scalar_t(140) * j6 - scalar_t(64) * j7
-    return scalar_t(wp.nan)
+    return _profile_integral(d2, start, start + length / support, kernel)

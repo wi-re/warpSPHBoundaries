@@ -8,8 +8,14 @@ from .triangles.terms import triangle_kernel_gradient
 from .types.geometry import vec2
 from .types.interactions import ElementInteraction, InteractionRows
 
-# Discretizations and kernels with an implemented kernel-gradient integral.
-KERNEL_GRADIENT = {"triangles": (KernelFunctions.Wendland2, KernelFunctions.Wendland4)}
+# Discretizations with an implemented kernel-gradient integral.
+KERNEL_GRADIENT_KINDS = ("triangles",)
+# Core's kernels intended for simulation: Wendland and piecewise splines.
+KERNEL_GRADIENT_KERNELS = (
+    KernelFunctions.Wendland2, KernelFunctions.Wendland4, KernelFunctions.Wendland6,
+    KernelFunctions.CubicSpline, KernelFunctions.QuarticSpline,
+    KernelFunctions.QuinticSpline, KernelFunctions.B7,
+)
 
 
 def require_kernel_gradient(kinds, kernel, dim):
@@ -17,10 +23,11 @@ def require_kernel_gradient(kinds, kernel, dim):
     kernel = KernelFunctions(kernel)
     if dim != 2:
         raise NotImplementedError("The kernel-gradient integral is implemented in 2D only.")
-    missing = sorted(kind for kind in kinds if kernel not in KERNEL_GRADIENT.get(kind, ()))
+    if kernel not in KERNEL_GRADIENT_KERNELS:
+        raise NotImplementedError(f"No {kernel.name} kernel-gradient integral")
+    missing = sorted(kind for kind in kinds if kind not in KERNEL_GRADIENT_KINDS)
     if missing:
-        raise NotImplementedError(
-            f"No {kernel.name} kernel-gradient integral for {', '.join(missing)}")
+        raise NotImplementedError(f"No kernel-gradient integral for {', '.join(missing)}")
 
 
 @wp.func
