@@ -62,9 +62,12 @@ recapture.
 Core particle search. The search callable accepts `forceRebuild`. Eager
 reuse packs the element flags into the usual particle validity read.
 Graph capture submits the flags through warpSPH's `StepDecision`, and a
-stale result reruns the step eagerly. A fresh eager build exposes its
-device flags on the stage for the existing step acceptance read. Check
-them before committing a result or advancing its body poses.
+stale result reruns the step eagerly. The runner combines eager build
+status with its existing time and speed read before publishing the
+integrator result or calling case hooks. A guarded eager step samples
+speed from that result. The runner applies its queued body updates only
+after the checks pass. A standalone caller can read `ElementStage.flags`
+at its acceptance boundary.
 
 The scheme passes the boundary operation's Warp kernels by discretization
 to the stage's `evaluate`. Each receives an `InteractionRows` view of

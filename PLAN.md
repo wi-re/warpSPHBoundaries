@@ -31,10 +31,10 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - The frontend carries the discretization on `RigidBody`. The shared
   planar pose update accepts explicit per-body forces and torques.
   Registered solver paths currently advance prescribed bodies.
-- The scheme-facing pipeline dispatches live element interactions and
-  participates in warpSPH's graph replay decision. CPU and CUDA checks
-  cover the stage interface, including an accepted rigid-body load.
-  Connecting a registered scheme and qualifying its full step are next.
+- The shared runner checks element stage status in eager and replayed
+  steps before accepting results and scheduled poses. The registered
+  moving obstacle exercises acceptance with its sampled physics active.
+  Review this path before registered geometry qualification.
 
 ## Decisions
 
