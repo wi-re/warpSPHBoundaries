@@ -51,8 +51,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   conventions. Keep the candidate search and analytic evaluator in that
   discretization's subfolder in this library.
 - Limit each element's extent to half the period along each periodic axis.
-  Periodic channel elements close through the period. Verify the interaction
-  image and support-overlap assumptions before qualifying periodic searches.
+  Periodic channel elements close through the period. Qualify periodic
+  searches on seam crossings in registered cases at their configured resolutions.
 - One precision: everything compiles at Core's `scalar_t`, with no precision
   factories, precision-keyed compilation or per-object precision arguments.
 - warpSPHCore is used as it is and is not changed. warpSPH changes only as

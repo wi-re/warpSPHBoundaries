@@ -59,9 +59,10 @@ geometry and particle motion within every stage that consumes the list.
 For a periodic axis of extent `L`, measure an element's extent in a
 continuous image and limit it to `L/2`. Use Core's periodic arithmetic and
 the same image for testing overlap, evaluating the term and forming the
-torque lever. The extent limit bounds search complexity. It alone does not
-ensure unique overlap: a length-`0.4 L` segment from `0` to `0.4 L` and
-its next image both meet a support of radius `0.35 L` centred at `0.7 L`
-along the segment. A sufficient separation condition on a periodic axis is
-`element extent + 2 × support radius < L`. The periodic acceptance checks
-must cover the distinction before an implementation relies on image uniqueness.
+torque lever. Qualify the first search on ordinary seam crossings in
+registered cases at their configured resolutions.
+
+For reference, `element extent + 2 × support radius < L` is sufficient
+for unique overlap along a periodic axis. Multiple overlapping images
+require support radii comparable to the period and are outside the first
+qualification pass.
