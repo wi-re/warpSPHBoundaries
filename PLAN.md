@@ -223,9 +223,15 @@ Each step ends with tests green and a review stop.
      step 4b Core commit `87b071c` (a second particle CSR route,
      `AdjacencyList.deviceStatus`/`residentOwner`, output gating) is dropped,
      not merged. Analytic-wall cases become graph-eligible again.
-     Elements longer than half a period (spanning plates) use Core's search as
-     it is, never the retained image expansion; settle the representation with
-     the user before implementing it.
+     Each element enters Core's search as a reference particle at its
+     bounding-circle centre with support r_e + max(h), searched in Scatter
+     mode (user decision 29 Nov). In a periodic domain no boundary element is
+     longer than L/2; periodic channel walls are chains of directed edges of
+     at most L/3 that close through the period. There are no cut lines, seams,
+     image selection or closure terms: delete `periodic_seams`, the cut chart,
+     spanning winding and image modes, and `_device_periodic_contact.py`. The
+     one setup check is Core's minimum-image condition, h + r_e < L/2 per
+     periodic axis.
    - Bodies: one pair list over all bodies; each pair carries its owning body,
      as particle pairs carry `kinds`, and per-body results are keyed by owner
      in the same pass. Delete `_body_rows.py`, the per-body launch loops for
@@ -265,8 +271,8 @@ Each step ends with tests green and a review stop.
    Disc arcs use standard elliptic integrals evaluated once per interaction
    and shared by all terms. Replace the disc tail series and the separate
    96- and 160-iteration triangle W⁵ loops in their respective primitives.
-   The half-period support limit stays: it is an intentional search rule
-   that keeps a particle from interacting with its own periodic images. The
+   The half-period search rule (h + r_e < L/2, step 5) stays: it keeps a
+   particle from interacting with two images of one element. The
    one-plate-per-support limit belongs to the contact law, not the integrals.
    Bring back the requests rejected in step 3 (second and higher moments,
    cubic triangle occupancy and gradient) as interaction-local terms, then port
