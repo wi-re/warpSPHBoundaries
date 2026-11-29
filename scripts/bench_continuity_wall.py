@@ -1,0 +1,137 @@
+"""Throughput of the delta+-SPH continuity wall operation on triangle walls.
+
+Builds a periodic channel like `openFlow`: fluid particles at spacing dx
+fill [-2, 2] x [-1, 1], supports are 4 dx, and each wall is a strip of
+triangle pairs with edge length 2 dx. For each resolution it times the
+warpSPH operation kernel (`elementWall._continuityWall`) over the Core CSR
+and reports millions of query-element interactions per second, counting
+live CSR candidates and the active (overlapping) subset. Run once per
+precision, e.g.
+
+    warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
+
+Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/` (default
+`../warpSPHDevelopment/curvatureBoundaries`).
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import time
+from types import SimpleNamespace
+
+import torch
+import warp as wp
+from warpSPHCore._models import DomainDescription
+from warpSPHCore.wp_type_config import scalar_t
+from warpSPHCore.enumTypes import KernelFunctions
+
+from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.types.geometry import vec2
+
+
+@wp.kernel(enable_backward=False)
+def _active(rows: fb.InteractionRows, count: wp.array(dtype=wp.int32)):
+    particle = wp.tid()
+    for candidate in range(fb.interaction_count(rows, particle)):
+        if fb.element_interaction(rows, particle, candidate).active:
+            wp.atomic_add(count, 0, 1)
+
+
+def _channel(dx, dtype, device):
+    columns = int(round(4 / dx))
+    rows = int(round(2 / dx))
+    x = (torch.arange(columns, dtype=dtype, device=device) + 0.5) * dx - 2
+    y = (torch.arange(rows, dtype=dtype, device=device) + 0.5) * dx - 1
+    positions = torch.stack(torch.meshgrid(x, y, indexing="ij"), dim=-1).reshape(-1, 2)
+    segment = 2 * dx
+    edges = torch.arange(int(round(4 / segment)) + 1, dtype=dtype, device=device) * segment - 2
+    bodies = []
+    for wall, outside in ((-1.0, -1.0 - 4 * dx), (1.0, 1.0 + 4 * dx)):
+        inner = torch.stack((edges, torch.full_like(edges, wall)), dim=1)
+        outer = torch.stack((edges, torch.full_like(edges, outside)), dim=1)
+        first = torch.stack((inner[:-1], inner[1:], outer[:-1]), dim=1)
+        second = torch.stack((inner[1:], outer[1:], outer[:-1]), dim=1)
+        bodies.append(SimpleNamespace(discretization=fb.Discretization(
+            "triangles", torch.cat((first, second)).contiguous())))
+    lo = torch.tensor([-2.0, -1.0 - 8 * dx], dtype=dtype, device=device)
+    hi = torch.tensor([2.0, 1.0 + 8 * dx], dtype=dtype, device=device)
+    domain = DomainDescription(lo, hi, torch.tensor([True, False], device=device), 2)
+    return positions, bodies, domain
+
+
+def measure(dx, device, repeats, kernel):
+    from warpSPH.modules.momentum.elementWall import _continuityWall
+
+    dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
+    positions, bodies, domain = _channel(dx, dtype, device)
+    supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
+    poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
+    groups = fb.ElementGroups(bodies, device=device)
+    groups.update(poses)
+    adjacency = fb.build_adjacency(groups["triangles"], positions, supports, domain)
+    adjacencies = {"triangles": adjacency}
+    status = torch.zeros(1, dtype=torch.int32, device=device)
+    densities = torch.ones(len(positions), dtype=dtype, device=device)
+    velocities = torch.zeros_like(positions)
+    velocities[:, 0] = 1
+    body_velocities = torch.zeros((len(bodies), 3), dtype=dtype, device=device)
+    rate = torch.zeros(len(positions), dtype=dtype, device=device)
+    inputs = (wp.from_torch(densities), wp.from_torch(velocities, dtype=vec2),
+              wp.from_torch(body_velocities), int(kernel.value))
+
+    def launch():
+        fb.evaluate(adjacencies, positions, supports, domain,
+                    operation={"triangles": _continuityWall}, status=status,
+                    inputs=inputs, outputs=(wp.from_torch(rate),))
+
+    active = torch.zeros(1, dtype=torch.int32, device=device)
+    fb.evaluate(adjacencies, positions, supports, domain, operation={"triangles": _active},
+                status=status, outputs=(wp.from_torch(active),))
+    candidates = int(adjacency.csr.numNeighbors.sum())
+    active = int(active.item())
+
+    launch()
+    wp.synchronize_device(device)
+    start = time.perf_counter()
+    for _ in range(repeats):
+        launch()
+    wp.synchronize_device(device)
+    seconds = (time.perf_counter() - start) / repeats
+    return dict(dx=dx, particles=len(positions), elements=len(groups["triangles"]),
+                candidates=candidates, active=active, seconds=seconds,
+                candidate_rate_M=candidates / seconds / 1e6,
+                active_rate_M=active / seconds / 1e6)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--kernel", default="Wendland4", choices=["Wendland2", "Wendland4"])
+    parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
+    parser.add_argument("--repeats", type=int, default=20)
+    arguments = parser.parse_args()
+    kernel = KernelFunctions[arguments.kernel]
+    precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
+    results = []
+    for level in arguments.levels:
+        result = measure(2.0 ** -level, arguments.device, arguments.repeats, kernel)
+        results.append(result)
+        print(f"{precision} {arguments.device} dx=2^-{level} N={result['particles']} "
+              f"active={result['active']} {result['seconds'] * 1e3:.3f} ms "
+              f"{result['active_rate_M']:.1f} M active/s "
+              f"({result['candidate_rate_M']:.1f} M candidates/s)", flush=True)
+    root = Path(os.environ.get("WARPSPH_DEVELOPMENT_ROOT",
+                               Path(__file__).resolve().parents[2]
+                               / "warpSPHDevelopment" / "curvatureBoundaries"))
+    out = root / "results" / "continuity-wall"
+    out.mkdir(parents=True, exist_ok=True)
+    name = f"{precision}-{arguments.device.replace(':', '')}-{arguments.kernel}.json"
+    (out / name).write_text(json.dumps(dict(precision=precision, device=arguments.device,
+                                            kernel=arguments.kernel, results=results), indent=1))
+    print(out / name)
+
+
+if __name__ == "__main__":
+    main()
