@@ -72,6 +72,12 @@ def _kernels(precision):
             velocity[rows[i], j] = velocities[i, j]
 
     @wp.kernel(module='unique', enable_backward=False)
+    def scatter_velocity(rows: wp.array(dtype=int), velocities: wp.array2d(dtype=real), velocity: wp.array2d(dtype=real)):
+        i = wp.tid()
+        for j in range(3):
+            velocity[rows[i], j] = velocities[i, j]
+
+    @wp.kernel(module='unique', enable_backward=False)
     def frames(pose: wp.array2d(dtype=real), velocity: wp.array2d(dtype=real),
                low: wp.array(dtype=real), high: wp.array(dtype=real), periodic: wp.array(dtype=bool),
                centres: wp.array2d(dtype=real), rotations: wp.array3d(dtype=real),
@@ -298,6 +304,21 @@ class BodySet:
                 group.transform(self.centres, self.rotations)
                 group.update()
         self.revision += 1
+        return self
+
+    def update_velocities_device(self, velocities):
+        """Set the moving bodies' (M,3) velocities at their current poses.
+
+        World geometry and the revision are unchanged, so evaluators keep their
+        terms; rigid actions and the next contact read the new velocities.
+        """
+        m = len(self.moving)
+        if not m:
+            raise ValueError('this body set has no moving bodies')
+        require_array(velocities, (m, 3), self.real, self.device, 'body velocities', contiguous=False)
+        wp.launch(_kernels(self.precision)['scatter_velocity'], m, [self._moving_rows, velocities, self.velocities],
+                  device=self.device)
+        self._frames()
         return self
 
     def check(self):

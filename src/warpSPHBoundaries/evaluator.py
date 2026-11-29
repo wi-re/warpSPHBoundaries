@@ -39,7 +39,7 @@ TERMS = {
 
 
 # Actions with their own inputs; prepared only when requested.
-ACTIONS = ('contact', 'sector_area', 'directional_speed', 'rigid_gradient', 'rigid_moments', 'rigid_morris')
+ACTIONS = ('body_terms', 'contact', 'sector_area', 'directional_speed', 'rigid_gradient', 'rigid_moments', 'rigid_morris')
 RIGID_ACTIONS = ('rigid_gradient', 'rigid_moments', 'rigid_morris')
 
 
@@ -73,8 +73,8 @@ def _kernels(precision):
 
     @wp.kernel(module='unique', enable_backward=False)
     def join(source: wp.array(dtype=int), status: wp.array(dtype=int)):
-        if source[0] != 0:
-            wp.atomic_max(status, 0, source[0])
+        if status[0] == 0:
+            status[0] = source[0]
 
     @wp.kernel(module='unique', enable_backward=False)
     def finite(out: wp.array2d(dtype=real), status: wp.array(dtype=int)):
@@ -97,7 +97,8 @@ STATUS = {
     3: 'search entries exceed the int32 index range',
     4: 'nonfinite or ill-conditioned geometry, query, support or body pose',
     5: 'the particle grid, domain or query snapshot does not match the prepared search; update the evaluator',
-    6: 'an analytic term evaluated to a nonfinite value',
+    6: 'a wall term or physical output evaluated to a nonfinite value',
+    12: 'invalid physical wall law inputs',
     7: 'geometry changed after the last evaluator update',
     IMAGE_OVERFLOW: 'periodic image count exceeds the int32 index range',
     10: 'a circular cavity requires a nonperiodic domain',
@@ -115,7 +116,7 @@ class Evaluator:
     """
 
     def __init__(self, bodies, terms, *, kernel='w2', particle_grid, cell_width, support_bound, capacity=None,
-                 actions=()):
+                 actions=(), body_terms=()):
         from .fluxbridge.evaluate import Batch, Evaluator as GeometryEvaluator
         from .fluxbridge._resident_search import PreparedSearch, _view
         if not isinstance(bodies, BodySet):
@@ -150,7 +151,7 @@ class Evaluator:
         self.n = particle_grid.sortedPositions.shape[0]
         kw = dict(device=self.device)
         self.values = wp.zeros((self.n, len(self.requests)), dtype=self.real, **kw)
-        self.queries = wp.empty(self.n, dtype=self.vec, **kw)
+        self._world_queries = wp.empty(self.n, dtype=self.vec, **kw)
         self.status = wp.zeros(1, dtype=wp.int32, **kw)
         self.failure = wp.zeros(1, dtype=wp.int32, **kw)
         domain_arrays = []
@@ -181,6 +182,7 @@ class Evaluator:
             shared = self.values if i == 0 else None
             batch = Batch(evaluator, adjacency, _shared_values=shared)
             self.groups.append(SimpleNamespace(group=group, search=search, evaluator=evaluator, batch=batch))
+        self.queries = self.groups[0].batch.q
         self.contact = None
         if 'contact' in actions:
             n = self.n
@@ -189,6 +191,24 @@ class Evaluator:
                 feature=wp.empty(n, dtype=wp.int32, **kw), body=wp.empty(n, dtype=wp.int32, **kw),
                 velocity=wp.empty(n, dtype=self.vec, **kw), image=wp.empty(n, dtype=self.vec, **kw),
                 solid_support=wp.empty(n, dtype=wp.bool, **kw), status=wp.zeros(1, dtype=wp.int32, **kw))
+        if body_terms and 'body_terms' not in actions:
+            raise ValueError('body_terms requires the body_terms action')
+        if 'body_terms' in actions:
+            names = tuple(body_terms)
+            if not names or len(set(names)) != len(names) or any(n not in self.slices for n in names):
+                raise ValueError('select distinct prepared terms for the body_terms action')
+            self._body_slices = {}
+            offset = 0
+            for name in names:
+                end = offset + len(TERMS[name])
+                self._body_slices[name] = (offset, end)
+                offset = end
+            if self.contact is None:
+                raise ValueError('body-local wall terms require contact')
+            from .fluxbridge._body_rows import body_items
+            self._body_values, self._body_items = body_items(self, tuple(r for name in names for r in TERMS[name]))
+            self._body_contact = SimpleNamespace(**{name: wp.empty_like(array)
+                                                    for name, array in vars(self.contact).items()})
         self._sector = wp.empty(self.n if 'sector_area' in actions else 0, dtype=self.real, **kw)
         self.lanes = 32 if self.device.is_cuda else 1
         if any(a in RIGID_ACTIONS for a in actions):
@@ -210,7 +230,7 @@ class Evaluator:
         a, b = self.slices[name]
         return self.values[:, a] if b == a + 1 else self.values[:, a:b]
 
-    def update_device(self, world_positions, supports):
+    def update_device(self, world_positions, supports, *, grid_changed=False):
         """Snapshot the particles and rebuild adjacency; follows moved bodies.
 
         Call after the particle grid and the body set were updated, before
@@ -222,11 +242,11 @@ class Evaluator:
         self._contact_ready = False
         moved = self._revision != self.bodies.revision
         if self.n:
-            wp.launch(self.api.pack, self.n, [world_positions, self.queries], device=self.device)
+            wp.launch(self.api.pack, self.n, [world_positions, self._world_queries], device=self.device)
         for item in self.groups:
-            if moved and item.group.moving:
+            if grid_changed or (moved and item.group.moving):
                 item.search.rebuild_device()
-            item.batch.update_device(self.queries, supports)
+            item.batch.update_device(self._world_queries, supports)
             if 'rigid_gradient' in self.actions:
                 item.projection.update(item)
         self._revision = self.bodies.revision
@@ -434,12 +454,30 @@ class Evaluator:
         the whole-period image of the selected feature, and solid_support (the
         support overlaps the solid with positive measure).
         """
-        from .fluxbridge._world_contact import kernels
         self._require('contact')
         self._contact_ready = False
-        c, device, b = self.contact, self.device, self.bodies
+        self._contact_groups(self.groups, self.contact)
+        self._contact_ready = True
+        return self.contact
+
+    def body_terms_device(self, body):
+        """Terms and contact of one body. Borrowed views last until the next body call."""
+        self._require('body_terms')
+        item = self._body_items[body]
+        if item.selection is not None:
+            item.selection.select(item.first, item.end)
+        values = item.batch.launch()
+        wp.launch(self.api.join, 1, [item.batch.status, self.failure], device=self.device)
+        self._contact_groups((item,), self._body_contact)
+        return {name: values[:, a] if b == a+1 else values[:, a:b]
+                for name, (a, b) in self._body_slices.items()}, self._body_contact
+
+    def _contact_groups(self, groups, c):
+        from .fluxbridge._world_contact import kernels
+        device, b = self.device, self.bodies
         wp.copy(c.status, self.status)
-        for index, item in enumerate(self.groups):
+        wp.launch(self.api.join, 1, [b.status, c.status], device=device)
+        for index, item in enumerate(groups):
             batch, ev, group = item.batch, item.evaluator, item.group
             batch.refresh_status()
             g = group.geometry
@@ -464,8 +502,6 @@ class Evaluator:
             wp.launch(kernels(self.precision, 'edges', False, False)[1], self.n,
                       [c.status, c.distance, c.normal, c.feature, c.body, c.velocity, c.image, c.solid_support], device=device)
         wp.launch(self.api.join, 1, [c.status, self.failure], device=device)
-        self._contact_ready = True
-        return c
 
     def sector_area_device(self, axes, half_angles, out):
         """Solid area (L^2) in each query's support sector about a world axis."""
@@ -500,6 +536,20 @@ class Evaluator:
             wp.launch(self.api.join, 1, [item.batch.status, self._action_status], device=self.device)
         self._gate_rows(out.reshape((self.n, 1)))
         return out
+
+    def record_status_device(self, status):
+        """Join a dependent device action into the step's sticky status."""
+        require_array(status, (1,), wp.int32, self.device, 'action status')
+        wp.launch(self.api.join, 1, [status, self.failure], device=self.device)
+
+    def check_output_device(self, output):
+        """Record nonfinite results from a consuming wall law before the buffer is reused."""
+        require_array(output, output.shape, self.real, self.device, 'wall law output')
+        if output.size:
+            rows = output.reshape((output.size, 1))
+            wp.launch(self.api.finite, rows.shape, [rows, self.failure], device=self.device)
+            wp.launch(self.api.gate, rows.shape, [rows, self.failure], device=self.device)
+        return output
 
     def check(self):
         """Read the sticky status once and raise its decoded message; then clear it."""

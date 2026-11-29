@@ -456,7 +456,8 @@ class Batch:
     def __init__(self,evaluator,neighbors,columns=None,*,value_columns=None,
                  retain_pairs=True,cache_raw_pairs=False,_shared_values=None):
         from ._resident_search import ResidentAdjacency
-        if not isinstance(neighbors,ResidentAdjacency) or neighbors.search is not evaluator.device_search:
+        from ._body_rows import BodyRows
+        if not isinstance(neighbors,(ResidentAdjacency,BodyRows)) or neighbors.search is not evaluator.device_search:
             raise ValueError('batch requires adjacency from its evaluator device search')
         self.evaluator=evaluator;self.neighbors=neighbors;api=evaluator.api
         self.sparse=True;self.device_prepared=True

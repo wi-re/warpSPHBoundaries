@@ -76,6 +76,8 @@ def kernels(precision, kind, indexed, outside):
             if i == 0:
                 wp.atomic_max(status, 0, source_status[0])
             return
+        if status[0] != 0:
+            return
         best = real(wp.inf)
         n = vec(real(0))
         row = int(-1)
@@ -106,6 +108,8 @@ def kernels(precision, kind, indexed, outside):
         image[i] = shift
         lever = vec(point[0]-centres[b, 0], point[1]-centres[b, 1], real(0))
         velocity[i] = vec(linear[b, 0]-angular[b]*lever[1], linear[b, 1]+angular[b]*lever[0], real(0))
+        if not wp.isfinite(velocity[i]) or not wp.isfinite(n):
+            wp.atomic_max(status, 0, 6)
         if solid_support.shape[0] > 0:
             if wp.static(kind == 'discs'):
                 if wp.static(outside):
@@ -140,6 +144,8 @@ def kernels(precision, kind, indexed, outside):
         if source_status[0] != 0:
             if i == 0:
                 wp.atomic_max(status, 0, source_status[0])
+            return
+        if status[0] != 0:
             return
         d, n, edge, folded, relative = closest_tile(q[i], facets, sides, pivots, cut, marks, wp.static(outside))
         if edge < 0 or not wp.isfinite(d):

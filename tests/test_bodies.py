@@ -686,3 +686,20 @@ def test_separated_authored_images_share_a_periodic_search(action_device):
         ev.check()
         return np.column_stack((ev.values.numpy(), c.distance.numpy(), c.body.numpy()))
     np.testing.assert_allclose(result(-.375-2048., .375+4096.), result(-.375, .375), atol=1e-12)
+
+
+def test_velocity_update_keeps_terms_and_moves_contact_velocity():
+    p = particles([(.16, 0.)], .125, (-1., -1.), (1., 1.))
+    ev = evaluate([Body(disc((0., 0.), .15), moving=True)], ('occupancy',), p, actions=('contact',))
+    before = ev['occupancy'].numpy().copy()
+    revision = ev.bodies.revision
+    ev.bodies.update_velocities_device(wp.array([[.5, -.25, 2.]], dtype=wp.float64, device=DEVICE))
+    assert ev.bodies.revision == revision
+    contact = ev.contact_device()
+    ev.check()
+    # v + omega x (p - c) at the contact point (0.15, 0).
+    np.testing.assert_allclose(contact.velocity.numpy()[0, :2], [.5, -.25 + 2.*.15], rtol=1e-15, atol=1e-15)
+    np.testing.assert_array_equal(ev['occupancy'].numpy(), before)
+    with pytest.raises(ValueError, match='no moving bodies'):
+        BodySet([Body(disc((0., 0.), .15))], domain_min=p.domain.min,
+                domain_max=p.domain.max).update_velocities_device(wp.zeros((0, 3), dtype=wp.float64, device=DEVICE))
