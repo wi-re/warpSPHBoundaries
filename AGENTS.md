@@ -15,9 +15,19 @@
 # Consumer architecture — current user direction
 
 - `PLAN.md` at the repository root is the only active plan. Follow its order
-  of work and stop for review after each step. Where a rule below conflicts
-  with `PLAN.md`, `PLAN.md` wins. Files under `parked/` are historical context
-  (derivations, earlier plans, F1–F6 foundation gates), never instructions.
+  of work and stop for review after each step. The rules in this file take
+  precedence over `PLAN.md`; the plan orders the work and never relaxes a rule.
+  Plan text that conflicts with a rule is a defect: report it and follow the
+  rule. Files under `parked/` are historical context (derivations, earlier
+  plans, F1–F6 foundation gates), never instructions.
+- Exceptions to a rule are only for extraordinary circumstances: a normal
+  consumer case that demonstrably cannot work under the rule. Show the failure,
+  then obtain the user's explicit approval before implementing the exception.
+  Cost, convenience, preserving existing code, test coverage and adversarial
+  inputs never justify one. Writing an exception into `PLAN.md`, a docstring
+  or a review is not approval. An approved exception is the smallest local
+  change to the existing code that fixes the demonstrated case, never a new
+  mechanism, switch, factory or code path.
 - Start with `PLAN.md`, then `docs/fluxbridge-frontend.md`.
 - `warpSPHBoundaries.fluxbridge` is the canonical frontend. Work on Warp only;
   native porting is deferred. Do not restore native dispatch/defaults.
@@ -43,9 +53,15 @@
   `maple/`), evaluated exactly or in mpmath. Quadrature, numerical shell
   integration and self-generated fixtures are not oracles.
 - Target ordinary FP32/FP64 for all runtime geometry/search/integration/assembly
-  and products. Paired arithmetic is not a public mode. Exceptions require
-  demonstrated downstream necessity, measured cost and explicit agreement;
-  adversarial cancellation alone does not justify them.
+  and products, compiled at Core's `scalar_t`. There are no precision
+  factories, precision-keyed compilation, per-object precision arguments or
+  fallbacks for a precision Core does not run. Paired arithmetic is not a public
+  mode. A deviation is allowed only if FP32 cannot achieve stable numerics in a
+  normal consumer case, shown on that case, and only after the user's explicit
+  approval; adversarial cancellation alone does not justify one. An approved
+  deviation is a local change of the affected computation from `scalar_t` to a
+  fixed type (e.g. `wp.float64` locals inside the existing kernel), never a
+  separate compile system, switch or code path.
 - Anchor primal acceptance fixtures in a consumer geometry, support size and
   output with known physical units. Compare against an independent reference
   evaluated on the same representable inputs. If symmetry or force balance
