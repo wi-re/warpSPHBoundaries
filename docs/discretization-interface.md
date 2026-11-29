@@ -85,7 +85,8 @@ warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
 
 The `fluxbridge/adjacency/` package holds CSR construction and its Warp
 search and validity kernels. The `fluxbridge/elements/` package holds the
-element placement code. General math helpers live in `fluxbridge/math/`,
+element placement code. General math helpers, including the shared
+truncated-power table of the simulation kernels, live in `fluxbridge/math/`,
 and boundary records and Warp layouts live in `fluxbridge/types/`.
 Shape-specific integrals live in their geometry's subfolder
 (`triangles/`, `polygons/`, `discs/`). The straight-edge integrals that
@@ -177,13 +178,13 @@ moment of its traction, and its contract says so.
 
 ### First operation: δ⁺-SPH continuity wall term
 
-Status: implemented for 2D triangles and directed polygon edges with
-Core's simulation kernels (Wendland2/4/6 and the cubic, quartic, quintic
-and B7 splines), and evaluated read-only. It is checked against Maple on the
-registered probes; review of 6b is pending. Discs are not implemented. Their
-exact form along the arc reduces to elliptic integrals, and the closed forms
-tried so far are catastrophically conditioned at the registered disc sizes
-(below).
+Status: implemented for 2D triangles, directed polygon edges and discs
+with Core's simulation kernels (Wendland2/4/6 and the cubic, quartic,
+quintic and B7 splines), and evaluated read-only. It is checked against
+Maple on the registered probes; review of 6b is pending. Discs use the
+approved tube-map model (below). They are defined for radii of at least two
+supports. `openFlow`'s obstacle (radius = one support) is outside that domain
+and is reported as unsupported.
 
 | Owner | Entry point |
 | --- | --- |
@@ -291,32 +292,74 @@ spline or Wendland coefficient is changed. The
 comparison against the sampled wall's contribution and the throughput sweep
 (`scripts/bench_continuity_wall.py`) are reported separately.
 
-### Disc term: open
+### Disc term: approved tube-map model
 
-For a disc of radius `ρh` and a query at distance `Ah` from its centre, the
-term is radial: `g = −(C ρ/h) ∫ k(r) cos φ dφ` over the arc inside the
-support, with `r² = A² + ρ² − 2Aρ cos φ`. With `w = √b sin(φ/2)` and
-`b = 4Aρ`, this is exactly the straight-edge integral at distance
-`d = |A − ρ|`, weighted by `2(1 − 2w²/b)/√(b − w²)`. Odd kernel powers
-make it elliptic. Two prototypes were measured against a high-precision
-reference for queries within one support of the surface:
+**Approval.** On 29 November 2026 the user approved replacing the exact disc
+term with the tube-map expansion of order `N = 5`, for discs of radius at
+least 2 supports. The approval records that an exact, well-conditioned form
+is not feasible for now and is worth revisiting. Acceptance is agreement
+with Maple's own derivation of the same expansion. The FP32 thresholds the
+library sets for exact terms do not all apply to this model term; FP32 is
+qualified best effort against that reference.
 
-- **Carlson R_F/R_D bases with an r-moment recurrence and truncated
-  powers.** For Wendland4, the error relative to max |g| is
-  - ρ = 0.5: 5e-4 (FP32), 8e-13 (FP64)
-  - ρ = 2: 0.5 (FP32), 9e-10 (FP64)
-  - ρ = 4: 70 (FP32), 1e-7 (FP64)
-  - ρ = 16: 7e-3 (FP64)
+**Model.** For a disc of radius `ρh` and a query at distance `Ah` from its
+centre, the term is radial: `g = −(C ρ/h) ∫ k(r) cos φ dφ` over the arc
+inside the support, with `r² = A² + ρ² − 2Aρ cos φ`. With `w = √b sin(φ/2)`,
+`b = 4Aρ` and `a = (A − ρ)²`, this is exactly the straight-edge integral at
+distance `√a`, weighted by the tube-map Jacobian:
 
-  Wendland6 is worse.
-- **A u-shifted recurrence in the angle.** It solves for each higher moment
-  from terms of size `b`, so its errors grow like `b` per degree.
+    g = −(C/h) √(ρ/A) ∫ k(√(a + w²)) f(w²/b) dw
+    f(z) = (1 − 2z)(1 − z)^(−1/2) = 1 − 3/2 z − 5/8 z² − 7/16 z³ − 45/128 z⁴ − 77/256 z⁵ − …
 
-The registered discs have ρ = 2 (`openFlow`) to 4 (`obstaclePair`). A
-series in `w²/b` would have a geometry-dependent length, which is excluded.
-A stable formulation needs a recurrence that keeps the straight-edge
-recurrence at leading order and carries the weight exactly. This is the
-open item for discs.
+The model keeps `f` through `z⁵`. Its coefficients decrease in magnitude,
+so the truncation is at most `|f₆| z⁶/(1 − z)` relative to the
+straight-edge magnitude, with `|f₆| = 273/1024` and
+`z ≤ 1/(4ρ(ρ − 1))` for any query whose support reaches the surface. At
+the domain limit ρ = 2 this bound is 1.2e-6 (3e-7 for exterior queries).
+Smaller discs return NaN, which the step's non-finite check rejects.
+
+**Evaluation.** Each kernel layer `c_k (R − r)^k_+` is integrated over its
+full chord `|w| ≤ √(R² − a)`, where `u = R − r` vanishes at both ends. The
+moments of `w²ⁿ u^k` follow the straight-edge recurrence with an even
+weight and no endpoint terms (`discs/terms.py`). The kernel layers come from
+the shared table `math/kernel_layers.py`, which the edge integrals also use.
+
+**Measured.**
+- **Model truncation.** Against the exact arc it is 6e-12 relative at
+  ρ = 2 and 1e-16 at ρ = 4, far inside the bound, because the kernel
+  vanishes towards the end of the chord, where `z` is largest. The test
+  checks this against Maple's exact arc as a diagnostic.
+- **Implementation against the model.**
+  - FP64: 1e-13 to 1e-15.
+  - FP32: about 8e-7 for Wendland2, 5e-6 for B7 and 5e-5 for Wendland6.
+
+  The weighted recurrence loses precision as the power rises: at weight
+  `w²`, the error at degree 11 is about 8e-4 of the profile scale, damped
+  by `b⁻¹ ≤ 1/8`.
+
+**Why the exact form was set aside.** The exact arc integral is elliptic.
+Two closed forms were measured against a high-precision reference for
+queries within one support of the surface:
+
+- **Carlson R_F/R_D bases with an r-moment recurrence.** For Wendland4,
+  the error relative to max |g| grows with ρ:
+
+  | ρ | FP32 | FP64 |
+  | --- | --- | --- |
+  | 0.5 | 5e-4 | 8e-13 |
+  | 2 | 0.5 | 9e-10 |
+  | 4 | 70 | 1e-7 |
+  | 16 | — | 7e-3 |
+
+  Discs wholly inside the support are fine in FP64. FP32 fails at every
+  size.
+- **A shifted recurrence in the angle.** It solves each higher moment from
+  terms of size `b`.
+
+The parked implementation documented the same failure and used
+geometry-dependent series charts, now excluded. A stable exact form would
+need a recurrence that keeps the straight-edge recurrence at leading order
+and carries the weight exactly.
 
 ### Body-velocity input
 
