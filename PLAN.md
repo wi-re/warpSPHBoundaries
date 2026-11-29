@@ -213,14 +213,15 @@ Each step ends with tests green and a review stop.
      its entry in `docs/fluxbridge-frontend.md` and its tests, and the
      adapter's `_radial_functions` switch. Compile at Core's `scalar_t`
      and take point values from Core's kernels.
-   - Search: build the wall pairs on Core's particle search: the fixed-radius
-     grid with its `fits` flag, a Verlet list with the deferred stale flag,
-     `CapacityPolicy(inPlace=True)` for graphed steps and minimum-image
-     periodicity. Delete the element-cell traversal, the row heap sort, the
-     image expansion (`_periodic_images.py`), the snapshot and verification of
-     Core's grid, `_device_lifetime.py`, the per-update host count read and the
-     support-maximum comparison. Build on warpSPHCore `main` as it is: the
-     step 4b Core commit `87b071c` (a second particle CSR route,
+   - Search: the element traversal of Core's particle grid stays. It is
+     boundary-specific and Core has no equivalent; do not force elements into
+     Core's particle–particle search. Its sizing and update cycle follow
+     those of Core's particle adjacency: no host count read on every update,
+     no support-maximum comparison, no rebuild of stationary geometry on
+     every update. Delete what repeats Core: the row heap sort, the image
+     expansion (`_periodic_images.py`), the snapshot and verification of
+     Core's grid and `_device_lifetime.py`. Build on warpSPHCore `main` as it
+     is: the step 4b Core commit `87b071c` (a second particle CSR route,
      `AdjacencyList.deviceStatus`/`residentOwner`, output gating) is dropped,
      not merged. Analytic-wall cases become graph-eligible again.
      In a periodic domain no boundary element is
