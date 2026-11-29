@@ -173,7 +173,8 @@ moment of its traction, and its contract says so.
 
 ### First operation: δ⁺-SPH continuity wall term
 
-Status: implemented for 2D triangles with Wendland2 and Wendland4, and
+Status: implemented for 2D triangles with Core's simulation kernels
+(Wendland2/4/6 and the cubic, quartic, quintic and B7 splines), and
 evaluated read-only. It is checked against Maple on the registered probes;
 review of 6b is pending.
 
@@ -217,7 +218,7 @@ edges cancelling.
 | Item | Value |
 | --- | --- |
 | Analytic term | `G` (2-vector, 1/m), one per element interaction, summed per body in the kernel |
-| Kernel and support | The case kernel at the query support `h_i`: Wendland2 in `openFlow` (inherited from `dambreak`), Wendland4 in the obstacle cases. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
+| Kernel and support | The case kernel at the query support `h_i`, any of Core's simulation kernels: Wendland2 in `openFlow` (inherited from `dambreak`), Wendland4 in the obstacle cases. HOCT4, Poly6, Spiky, Gaussian, B8 and the viscosity, cohesion and adhesion kernels are not simulation kernels and are rejected at setup. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
 | Particle fields | positions, supports, densities `ρ_i` (kg/m²), velocities `v_i` after region 05 |
 | Body fields | `v_b`, `ω_b` from the roster state that the element poses were refreshed from, as one `(B, 3)` device input (see below) |
 | Output | `dρ/dt` in kg m⁻² s⁻¹, summed over all bodies and discretizations into the operation's existing output |
@@ -246,14 +247,24 @@ its body row is known.
 the existing `ElementStage` list. A rejected stage discards the result
 through the existing decision path. No host read is added.
 
-**Evaluation.** Each edge integral of `P(q)` uses the fixed recurrence
-`J_k = ([s r^k] + k d² J_(k−2)) / (k + 1)` up to the kernel's degree. Its
-endpoint quantities are shared, with one logarithm per endpoint for the
-odd powers. The coefficients are written as integer ratios because Warp
-emits Python float literals at single precision. FP32 rounding is bounded
-by the monomial contraction: the coefficient mass Σ|a_k| is 50 for
-Wendland2 and 1336/3 for Wendland4. On the probe rows both precisions stay
-within that bound.
+**Evaluation.** Every simulation kernel is a sum of truncated powers
+`c (R − q)^n_+`. Wendland profiles are expanded in `u = 1 − q`, and B7's
+centre polynomial equals its four powers continued below the first knot.
+On the chord `r < R` of each knot radius, the moments of `u = R − r` follow
+by parts:
+
+    T_k = ([s u^k] + k R T_(k−1) − k d² U_(k−1)) / (k + 1)
+    U_k = R U_(k−1) − T_(k−1)
+    T_0 = [s],  U_0 = [asinh(s/|d|)]
+
+Each radius evaluates its endpoint quantities once, including one
+logarithm per endpoint. The degree is at most 11 (Wendland6). Expanding
+`(R − r)^n` binomially in moments of `r` cost up to 1e-3 relative in FP32
+for Wendland6, so it is not used. Against Core's point evaluation along
+test segments, the shifted moments reach about 5e-12 in FP64 (the sampling
+limit) and between 1e-7 and 5e-6 in FP32, worst for Wendland6. Ratios are
+cast divisions (`scalar_t(5.0) / scalar_t(3.0)`) because Warp evaluates
+arithmetic on Python float literals at single precision.
 
 **Qualification (6b).** Covered by `tests/test_continuity_wall.py` and
 `maple/27_continuity_wall.mpl`. The test wraps the scheme's own region-13
@@ -261,9 +272,15 @@ within that bound.
 using triangle probe bodies beside the sampled walls. It returns the sampled
 rate unchanged. On CPU and CUDA in FP32 and FP64 it compares `G`, the wall
 rate, and the rate added through `computeMomentum(wall=)` against Maple on
-the same representable inputs. Maple derives the antiderivative along each
-edge itself. The test covers periodic seams and the rotating obstacle, and
-it fails if the rotational sign or the normal orientation is flipped. The
+the same representable inputs. On the first stage of each case it also
+compares `G` for all seven simulation kernels on the same rows and elements.
+Maple writes each profile as Core's kernel code does: factored Wendland
+products, clamped and minimum powers, and B7's centre branch. It splits each
+edge at the knots and derives every piece's antiderivative itself. The
+tolerance is `ε (C/h)(6 · degree · Σ|c| + 8 L/h)`, where `L` is the domain
+extent. The test covers periodic seams and the rotating obstacle. It fails if
+the rotational sign or the normal orientation is flipped, or if a single
+spline or Wendland coefficient is changed. The
 comparison against the sampled wall's contribution and the throughput sweep
 (`scripts/bench_continuity_wall.py`) are reported separately.
 
