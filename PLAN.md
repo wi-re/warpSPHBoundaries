@@ -223,9 +223,7 @@ Each step ends with tests green and a review stop.
      step 4b Core commit `87b071c` (a second particle CSR route,
      `AdjacencyList.deviceStatus`/`residentOwner`, output gating) is dropped,
      not merged. Analytic-wall cases become graph-eligible again.
-     Each element enters Core's search as a reference particle at its
-     bounding-circle centre with support r_e + max(h), searched in Scatter
-     mode (user decision 29 Nov). In a periodic domain no boundary element is
+     In a periodic domain no boundary element is
      longer than L/2; periodic channel walls are chains of directed edges of
      at most L/3 that close through the period. There are no cut lines, seams,
      image selection or closure terms: delete `periodic_seams`, the cut chart,
