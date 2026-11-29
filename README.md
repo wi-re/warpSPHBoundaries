@@ -51,7 +51,7 @@ actions are requested with `actions=(...)`.
 
 The field/material chain (`PolynomialField` / `FieldEvaluator`,
 `ResistanceMaterial` / `AffineResistanceMaterial`) is deprecated until it is
-ported onto interaction-local terms (PLAN.md step 5). A fluid pressure/porosity
+ported onto interaction-local terms (PLAN.md step 6). A fluid pressure/porosity
 solver remains downstream.
 
 The Scene provider bridge and competing specialized evaluator exports are

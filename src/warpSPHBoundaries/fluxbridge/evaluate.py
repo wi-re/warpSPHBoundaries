@@ -402,7 +402,7 @@ class Evaluator:
             shape='polygon' if self.boundary_edges else 'triangle'
             listed=', '.join(f'{r.profile}{r.alpha}{"d"+str(r.derivative) if r.derivative else ""}' for r in requests)
             raise NotImplementedError(f'{shape} {kernel} requests [{listed}] need the retired per-interaction scratch '
-                                      'workspace; they return with the generic term set (PLAN.md step 5)')
+                                      'workspace; they return with the generic term set (PLAN.md step 6)')
         self.static_bytes=sum(getattr(self.plan,name).capacity for name in arrays)+self.facets.capacity+self.starts.capacity+self.scales.capacity
         if self.triangles:
             self.static_bytes+=self.spans.capacity+self.minimum_span.capacity+self.geometry_status.capacity+self.guard_pivots.capacity

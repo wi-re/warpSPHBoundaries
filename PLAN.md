@@ -15,7 +15,7 @@ library and build on the same core. The geometry order is 2D triangles,
 polygons and discs, then 3D tetrahedra, triangle boundary meshes and cylinders.
 Current work covers Warp primals. Native and AD remain deferred.
 
-## Where we are (28 Nov 2026)
+## Where we are (29 Nov 2026)
 
 - `fluxbridge/` holds 124 flat modules (33k lines) split by geometry, kernel,
   output, regime and precision, with 136 `wp.func_native` C++ snippets and
@@ -56,14 +56,17 @@ Current work covers Warp primals. Native and AD remain deferred.
   is the public term set, streaming and the core scratch workspace are gone,
   and the field/material chain is deprecated with its own workspace
   (`fluxbridge/_scratch.py`). Second moments and cubic triangle occupancy and
-  gradient are rejected until step 5.
-- Step 4 is under review. warpSPH binds stationary and integrator-owned bodies
-  at setup. The evaluator uses world geometry and wrapped queries. Nonlinear
-  wall laws consume each body's terms and contact through the shared adjacency.
-  Core sizes particle pairs from the scanned count. Projection retains one
-  coefficient per interacting query and body. Search, body updates and
-  physical outputs feed the end-of-step status. The projected-channel startup
-  discrepancy above remains open.
+  gradient are rejected until step 6.
+- Step 4 is not accepted. Its uncommitted repair fixes the reviewed force and
+  status defects, but adds more parallel logic: a filtered per-body pair copy
+  rebuilt for every wall-law call, a host support comparison on every update,
+  and the exclusion of every analytic-wall case from CUDA graphs.
+- The library and the warpSPH wall adapter rebuild infrastructure beside
+  existing Core and warpSPH code: search and adjacency sizing, periodic images,
+  a second precision system, status and freshness tracking, body poses and a
+  second `Body` class, load reductions, 2×2 pseudo-inverses, lattice and
+  viscosity constants, and every scheme's wall law. Step 5 removes them.
+  [Survey and step 4b re-review](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
 
 ## Decisions
 
@@ -86,6 +89,15 @@ Current work covers Warp primals. Native and AD remain deferred.
   follows the execution rules (resident-execution blockers, source audits,
   allocation and register accounting). This applies to every step.
 - warpSPH is edited directly on its working branch.
+- Existing code first. Search, adjacency sizing, periodicity, precision,
+  status, reductions, linear algebra, kernel evaluation, lattice factors and
+  body state use the Core or warpSPH implementation that already serves
+  particles. A missing capability is added to that implementation, not built
+  beside it. A step that adds a parallel implementation is not accepted.
+- One precision. The library compiles at Core's `scalar_t`: no precision
+  factories, precision-keyed compilation or per-object precision arguments,
+  and no fallback for a precision Core does not run. An approved deviation (see
+  AGENTS.md) is a local fixed-type computation inside the existing kernel.
 
 ## Target shape
 
@@ -93,10 +105,12 @@ Current work covers Warp primals. Native and AD remain deferred.
 warpSPHBoundaries/
   kernels.py      one piecewise-polynomial kernel table (exact rationals)
   geometry.py     Geometry kinds: directed edges, triangle areas, discs
-  bodies.py       BodySet: bodies, poses, velocities, periodic domain;
-                  a fixed wall is a body with zero velocity
-  search.py       one search over the BodySet; periodic images from the
-                  domain; capacities derived from geometry and support
+  bodies.py       Body and BodySet: geometry per body; poses and velocities
+                  read from the integrator's state; a fixed wall is a body
+                  with zero velocity
+  search.py       one pair list over all bodies built on Core's particle
+                  search (grid, Verlet list, capacity policy, minimum-image
+                  periodicity); each pair carries its owning body
   integrals/      one generated wp.func primitive per geometry kind (edge
                   line integral, circular arc), parameterised by kernel
                   polynomial and monomial degree; no C++ strings
@@ -111,9 +125,9 @@ tests/oracles/    exact closed-form references only (mpmath/rational edge
 ```
 
 warpSPH side: one analytic-wall module that consumes the term set, one
-physical wall law per term shared by every solver, thin per-solver adapters
-for how a term enters that scheme's equations, and cases that declare `Body`
-objects only.
+physical wall law per term shared by every solver, entered through each
+scheme's existing module as one more contribution (no separate wall-law
+kernels), and cases that declare `Body` objects only.
 
 ## Verification tools
 
@@ -122,7 +136,7 @@ objects only.
   on a failed check or Maple error. `bash maple/run_all.sh`
   regenerates the planar and sphere exports using scripts 00, 01 and 03.
 - Derive and check every new closed form in Maple before implementing it,
-  including the elliptic-integral disc arcs of step 5. Put the script in
+  including the elliptic-integral disc arcs of step 6. Put the script in
   `maple/` and an independent mpmath oracle in `tests/oracles/`.
 
 ## Order of work
@@ -141,7 +155,7 @@ Each step ends with tests green and a review stop.
      `edge/` (`np2d`, `torch2d`, `np_fem`, `fem`). Trace imports before deleting.
      Triangle material integration and torque use `_triangle_material_reference`,
      and both kernel tables stay live until step 2. `scene/` stays until the
-     Body→Geometry builder of step 6 replaces it.
+     Body→Geometry builder of step 5 replaces it.
    - Remove retired entry points with their forwarding methods and exports,
      the backend factory layers and `DEFAULT_BACKEND`/`BACKENDS`. Account
      for the material and polygon subclasses whose rejection overrides block
@@ -158,12 +172,10 @@ Each step ends with tests green and a review stop.
      with `RunResult.diverged == False`, the requested state precision, and
      finite physical state and requested outputs.
 2. **One kernel table.** Merge `edge.kernels` and `curvbound.kernels`.
-   Use warpSPHCore for point evaluations and the merged boundary table for
-   analytic integrals. Core compiles one process-wide precision, so wall code
-   running in another precision (an FP64 wall in an FP32 process, and the
-   standalone triangle actions) takes point values from `terms.point`, built
-   from the same table. Delete
-   the local shapes, derivatives, normalizations and hard-coded selections listed in the inventory during steps 3, 5 and 6.
+   Use warpSPHCore for point evaluations, at Core's process-wide precision,
+   and the merged boundary table for analytic integrals. Delete the local
+   shapes, derivatives, normalizations and hard-coded selections listed in the
+   inventory during steps 3 and 5.
    Retire the stale Git pin with the public wall integration. The inventory
    also flags fluid, native and diagnostic copies for their respective owners.
 3. **Layering.** The core evaluator must not import fields or materials.
@@ -186,7 +198,59 @@ Each step ends with tests green and a review stop.
    only symbolic tables. Drop the rigid wall's 4096-query moment tiles
    (`query_first` windows); without scratch there is no reason to chunk.
    `fluxbridgeDevice` still imports `_positive_affine` and `_static_array`.
-5. **Generic integrals.** Replace per-regime modules and C++ strings with one
+5. **Remove the parallel implementations.** Nothing listed here survives this
+   step. Each piece is replaced by the existing Core or warpSPH code, or by an
+   extension of that code. Measure throughput before and after on matched
+   workloads. [Inventory](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
+   - Precision: delete the per-precision factories (`wp_func.functions(precision)`
+     and the precision-keyed kernel caches), the `terms.point` fallback and
+     the adapter's `_radial_functions` switch. Compile at Core's `scalar_t`
+     and take point values from Core's kernels.
+   - Search: build the wall pairs on Core's particle search: the fixed-radius
+     grid with its `fits` flag, a Verlet list with the deferred stale flag,
+     `CapacityPolicy(inPlace=True)` for graphed steps and minimum-image
+     periodicity. Delete the element-cell traversal, the row heap sort, the
+     image expansion (`_periodic_images.py`), the snapshot and verification of
+     Core's grid, `_device_lifetime.py`, the per-update host count read and the
+     support-maximum comparison. Delete the second particle CSR route added to
+     Core for the wall (`compactHash/_warp_csr.py`, the `resident_warp`
+     dispatch, `AdjacencyList.deviceStatus`/`residentOwner` and the output
+     gating in `autograd/operator_spec.py`). Analytic-wall cases become
+     graph-eligible again.
+     Elements longer than half a period (spanning plates) are handled within
+     Core's search, never by retaining the image expansion; settle the
+     representation with the user before implementing it.
+   - Bodies: one pair list over all bodies; each pair carries its owning body,
+     as particle pairs carry `kinds`, and per-body results are keyed by owner
+     in the same pass. Delete `_body_rows.py`, the per-body launch loops for
+     contact, rigid moments and Morris rows, and the per-kind world-geometry
+     groups. One `Body` class: the Body→Geometry builder replaces `scene/`,
+     including its `Pose`, `BodyKinematics`, cell list and `min_image`. Poses
+     and velocities are read from the integrator's state, not copied.
+   - Status: one device status per step, read with the runner's existing
+     per-step check, as Core's adjacency carries `deviceStatus`. Delete the
+     duplicate status-join kernels and the output NaN gating.
+   - Reductions: body and plate loads use warpSPH's existing reductions.
+     Delete `_reductions.py`, `_device_body_loads.py`, `_plate_load.py` and the
+     duplicated compensated sums.
+   - Wall laws: each term enters the scheme module that owns the particle law
+     (delta-SPH, mDBC no-penetration, shifting, viscosity, ACSPH, surface
+     detection). Delete `fluxbridgeDevice`'s per-scheme kernels and their
+     option-flag factory, the rectangle `nearest_normal`, the duplicate
+     Barecasco orchestration, and both 2×2 pseudo-inverses in favour of Core's
+     `pinv`. Bounce-back, ACSPH remap and characteristic, and the no-penetration
+     shift use the shared contact output.
+   - Constants: lattice normalization uses Core's `latticeDensityFactor`; ξ
+     comes from `sphKernel_xi`. The Morris closure's pair loop uses Core's
+     Morris operation. **Viscosity calibration goes:** `morrisCalibration`,
+     `morrisLatticeFactor`, the hand-written Wendland derivative, the device
+     `morris_lattice_calibration()` behind the `-1` sentinel, the `calibration`
+     argument of the wall viscosity kernels and the cases' `nu / cal`;
+     `alphaCalibration` too. Fluid and wall use the nominal viscosity; rerun the
+     affected cases and report the shift. Lattice initial-condition
+     calibrations, the no-slip blend, the Morris epsilon and kernel scales stay:
+     they are fluid or model choices, not BC cleanup.
+6. **Generic integrals.** Replace per-regime modules and C++ strings with one
    generated `wp.func` per geometry kind. Before deleting each old module,
    measure FP32/FP64 accuracy against the oracles and the cost on CPU/CUDA.
    Every remaining threshold must follow from a documented error bound for
@@ -204,26 +268,17 @@ Each step ends with tests green and a review stop.
    Bring back the requests rejected in step 3 (second and higher moments,
    cubic triangle occupancy and gradient) as interaction-local terms, then port
    the deprecated field/material chain onto them and delete `_scratch.py`.
-6. **One wall module in warpSPH.** Remove case whitelists and capacity
-   formulas; add one Body→Geometry builder; move bounce-back, ACSPH remap and
-   characteristic, and the no-penetration shift onto the shared contact
-   output instead of the rectangle's edges. Drop IISPH's provider branch.
+7. **One wall module in warpSPH.** Remove case whitelists and capacity
+   formulas. Drop IISPH's provider branch.
    Declare every wall setting in the configuration classes. Remove `getattr`
    side channels and load hand-off through private scheme attributes. One CLI spelling per
    setting; reject an explicit precision that cannot be honoured.
-   **Viscosity calibration goes:** `morrisCalibration`, `morrisLatticeFactor`,
-   the device `morris_lattice_calibration()` behind the `-1` sentinel, the
-   `calibration` argument of the wall viscosity kernels and the cases'
-   `nu / cal`; `alphaCalibration` too. Fluid and wall use the nominal
-   viscosity; rerun the affected cases and report the shift. Lattice
-   initial-condition calibrations, the no-slip blend, the Morris epsilon and
-   kernel scales stay: they are fluid or model choices, not BC cleanup.
-7. **Fix IISPH** independently of the walls.
-8. **Smoke matrix as a gate.** Run case × solver × kernel × precision in CI.
+8. **Fix IISPH** independently of the walls.
+9. **Smoke matrix as a gate.** Run case × solver × kernel × precision in CI.
    Port cases one at a time, starting with Taylor–Couette (moving disc, two
    bodies, curved walls). Gate physical acceptance separately using existing
    case checks for startup density and velocity, signed wall clearance, and
    applied load versus fluid momentum change on matched inputs. Turn each test
    that asserts a removed restriction into a test of the supported behaviour.
-9. **Docs.** Cut AGENTS.md to standing rules; collapse `docs/` to the API
+10. **Docs.** Cut AGENTS.md to standing rules; collapse `docs/` to the API
    contract and derivations; keep status in the "Where we are" section above.

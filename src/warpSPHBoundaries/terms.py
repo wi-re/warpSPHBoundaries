@@ -20,7 +20,7 @@ import warp as wp
 from .kernels import kernel as table_kernel, normalization as table_normalization
 
 # Kernels whose full triangle term set exists. The cubic spline and the other
-# table kernels follow with the generic integrals (PLAN.md step 5).
+# table kernels follow with the generic integrals (PLAN.md step 6).
 TRIANGLE_KERNELS = ("w2", "w4", "w6")
 
 
