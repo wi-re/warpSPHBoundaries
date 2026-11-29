@@ -37,8 +37,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   triangles, directed edges and discs against Maple at the cases' configured
   resolutions. The registered obstacle pair also checks two discs and
   mixed discretizations contributing to the same fluid rows in the gap.
-  The step 6a contract and a first-operation proposal (δ⁺-SPH continuity
-  wall term) are drafted in the interface contract and await review.
+  Step 6a: the first operation is the δ⁺-SPH continuity wall term with the
+  rigid wall velocity. Its body-velocity input is the remaining 6a item.
 
 ## Decisions
 
@@ -146,14 +146,14 @@ dependencies, and the following parts of the contract.
   with a live consumer. A rejected stage discards its contributions and
   reaction loads through the existing step decision path. Preserve the
   existing host-read and CUDA graph rules.
-- **Reactions.** Keep pressure and viscous loads separate by body and by
-  stage until the integrator combines them. Derive the solid reaction from
-  the same interaction used on the fluid and report torque about the body
-  centre. For central pair forces (each contribution parallel to the
-  particle-to-wall-point separation, e.g. pressure) the torque is exactly
-  (x_i − c) × F. Non-central terms (e.g. laminar viscosity, rotating-wall
-  velocity, tangential wall laws) supply the analytic first moment of their
-  traction. Record which terms need a moment integral in each contract.
+- **Reactions.** Wall reactions and two-way coupling are outside this plan
+  and are neither implemented nor tested here. Contracts keep them possible:
+  a reaction derives from the same interaction used on the fluid, with
+  torque about the body centre (exactly (x_i − c) × F for central pair
+  forces, an analytic traction moment for non-central terms). It is
+  accumulated per body with device atomics in the operation kernel, or
+  through an element-to-particle CSR whose per-element loads are reduced
+  over the body.
 
 Use the existing implementations to check where the contract fits.
 [`computeDensities`](../warpSPH/src/warpSPH/modules/density/density.py) accepts a
@@ -163,7 +163,7 @@ only calls it when densities are absent. The
 [DFSPH projection](../warpSPH/src/warpSPH/modules/dfsph/pressureBoundaries.py)
 is a concrete example of composing rate and acceleration inside a solve.
 The existing [body-load and pose code](../warpSPH/src/warpSPH/rigidBody/)
-provides the frontend destination for accepted forces and torques.
+is where reactions would go once coupling is in scope.
 
 **Review gate.** Agree on the contracts, select the first operation and its
 real consumer, and name the physical output and independent reference that
@@ -193,10 +193,8 @@ the supported configurations.
 Add equivalent terms in the established geometry order through the same
 operation contract. Use `obstaclePair` to check independent contributions
 from both bodies and their combined result on the same fluid rows. For
-pressure or load coupling, qualify the complete operator or reaction for
-those same rows and body poses, including the terms that couple the two
-contributions. Verify force and torque across a periodic seam and on accepted
-steps when the selected operation delivers reactions.
+pressure coupling, qualify the complete operator for those same rows and
+body poses, including the terms that couple the two contributions.
 
 **Review gate.** Record coverage by operation, consumer, and geometry. Review
 each addition before expanding the matrix or enabling it in a solver.
