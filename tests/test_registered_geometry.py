@@ -79,7 +79,8 @@ def _channel_bodies(ctx, kind):
         inner_line = torch.stack((x, wall.expand_as(x)), dim=1)
         if kind == "polygons":
             points = torch.stack((inner_line[:-1], inner_line[1:]), dim=1)
-            if bounds == "max":
+            # Directed edges keep the solid on their left.
+            if bounds == "min":
                 points = points.flip(1)
         else:
             outer_line = torch.stack((x, outside.expand_as(x)), dim=1)

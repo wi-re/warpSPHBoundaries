@@ -7,7 +7,8 @@
 # B7's own centre polynomial below its first knot. The profiles are
 # continuous and vanish at q = 1, so by the divergence theorem
 #   G = int_T grad_x W(x - y) dy = -sum_edges n_e int_(edge within support) W ds,
-# with n_e the outward normal. Each edge is split where r crosses a knot;
+# with n_e the outward normal. A directed edge keeps the solid on its left
+# and contributes its own term. Each edge is split where r crosses a knot;
 # on each piece Maple derives the antiderivative of k(sqrt(d^2 + s^2)) in s.
 # The wall continuity rate is
 #   drho_i = -rho_i sum_b (u_b(x_i) - v_i) . G_b,  u_b = v_b + omega_b x (x_i - c_b),
@@ -99,12 +100,18 @@ segmentIntegral := proc(q,h,a,b,kernel)
 end proc:
 
 kernelGradient := proc(q,h,points,kernel)
-    local a,b,c,orientation,G,edge,p0,p1,n;
-    a := points[1]; b := points[2]; c := points[3];
-    orientation := signum(cross2(b -~ a,c -~ a));
+    local a,b,c,orientation,G,edge,edges,p0,p1,n;
+    if nops(points) = 2 then
+        # A directed edge with the solid on its left.
+        edges := [points]; orientation := 1;
+    else
+        a := points[1]; b := points[2]; c := points[3];
+        edges := [[a,b],[b,c],[c,a]]; orientation := signum(cross2(b -~ a,c -~ a));
+    end if;
     G := [0,0];
-    for edge in [[a,b],[b,c],[c,a]] do
+    for edge in edges do
         p0 := edge[1]; p1 := edge[2];
+        # Outward normal: the right normal of a solid on the left.
         n := orientation *~ [p1[2]-p0[2], -(p1[1]-p0[1])] /~ sqrt(dot2(p1 -~ p0,p1 -~ p0));
         G := G -~ (segmentIntegral(q,h,p0,p1,kernel) *~ n);
     end do;

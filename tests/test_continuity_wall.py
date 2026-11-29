@@ -1,6 +1,7 @@
 """Qualify the delta+-SPH continuity wall term on registered cases against Maple.
 
-The probe bodies are triangle area meshes beside the cases' sampled walls.
+The probe bodies are triangle area meshes or directed edges (solid on the
+left) beside the cases' sampled walls.
 At region 13 of every Runge-Kutta stage, the scheme's own computeMomentum
 call is wrapped: it evaluates the element term on the stage's live fields
 and returns the sampled rate unchanged, so the element term contributes
@@ -59,13 +60,13 @@ def record_gradients(
             terms[slot, hit.element, 2] = scalar_t(1)
 
 
-def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled, *, sweep):
-    group = owner.groups["triangles"]
+def _capture(stage, owner, bodies, state, kind, kernel, sampled, rate, assembled, *, sweep):
+    group = owner.groups[kind]
     elements = wp.to_torch(group.world_points)
     positions, supports = stage.positions, stage.supports
     extent = (stage.domain.max - stage.domain.min)
     periodic = stage.domain.periodic.tolist()
-    geometry = {"triangles": (elements.cpu(), positions.new_zeros(len(elements)).cpu())}
+    geometry = {kind: (elements.cpu(), positions.new_zeros(len(elements)).cpu())}
     selected = _query_rows(positions.cpu(), supports.cpu(), geometry, extent.cpu(), periodic)
     slots = torch.full((len(positions),), -1, device=positions.device, dtype=torch.int32)
     slots[selected.to(slots.device)] = torch.arange(len(selected), device=slots.device,
@@ -73,7 +74,7 @@ def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled, *, s
 
     def terms_for(kernel):
         terms = positions.new_zeros((len(selected), len(elements), 3))
-        stage.evaluate({"triangles": record_gradients},
+        stage.evaluate({kind: record_gradients},
                        inputs=(wp.from_torch(slots), int(kernel.value)),
                        outputs=(wp.from_torch(terms),))
         return terms.cpu()
@@ -165,24 +166,25 @@ def _check_terms(observed, expected, record, kernel, eps):
     return tolerance
 
 
+@pytest.mark.parametrize("kind", ["triangles", "polygons"])
 @pytest.mark.parametrize(("case_name", "steps"), [
     ("openFlow", 1), ("movingObstacle", 2), ("drivenSquare", 3),
 ])
-def test_continuity_wall_matches_maple_on_registered_triangles(tensor, maple, monkeypatch,
-                                                               case_name, steps):
+def test_continuity_wall_matches_maple_on_registered_edges(tensor, maple, monkeypatch,
+                                                           case_name, steps, kind):
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
     from warpSPH.modules.momentum.elementWall import continuityWallRate, requireContinuityWall
 
     def make_bodies(ctx):
         if case_name == "openFlow":
-            channel = _channel_bodies(ctx, "triangles")
+            channel = _channel_bodies(ctx, kind)
             assert channel[-1].discretization.kind == "discs"
             return (), channel[:-1]
         sampled, = ctx.schemeConfig.rigidBodies
         size, = shapeArgs(ctx.param("obstacleShape"), ctx.param("obstacleSize"),
                           ctx.param("obstacleAspect"))
-        return (sampled,), (_obstacle_body(sampled, "triangles", size, ctx.param("obstacleOffset")),)
+        return (sampled,), (_obstacle_body(sampled, kind, size, ctx.param("obstacleOffset")),)
 
     options = {}
     if case_name != "openFlow":
@@ -205,7 +207,7 @@ def test_continuity_wall_matches_maple_on_registered_triangles(tensor, maple, mo
         stage, owner = current["stage"], current["owner"]
         rate = continuityWallRate(stage, state, owner.bodyVelocities, config.kernel)
         assembled = original(state, config, schemeConfig, adjacency, wall=rate)
-        records.append(_capture(stage, owner, current["bodies"], state, config.kernel,
+        records.append(_capture(stage, owner, current["bodies"], state, kind, config.kernel,
                                 sampled, rate, assembled, sweep=not records))
         return sampled
 
