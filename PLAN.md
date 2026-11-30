@@ -23,8 +23,10 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   CSR adjacency for 2D triangles, directed polygon edges and discs.
   See the [interaction contract](docs/discretization-interface.md).
   Integrals, forces, fields, materials, wall laws and closures remain parked.
-- warpSPH's analytic-wall consumer is parked. Requests for analytic walls
-  fail at setup. Sampled particle walls, mDBC ghosts, prescribed rigid-body
+- Non-particle bodies are ordinary entries in a case's rigid-body roster.
+  The runner builds their element boundary at setup for δ⁺-SPH; other
+  schemes reject them. The δ⁺-SPH step prepares element stages beside its
+  particle search. Sampled particle walls, mDBC ghosts, prescribed rigid-body
   motion and sampled pressure operators stay active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
@@ -38,8 +40,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   resolutions. The registered obstacle pair also checks two discs and
   mixed discretizations contributing to the same fluid rows in the gap.
   Step 6b: the δ⁺-SPH continuity wall term (rigid wall velocity, all
-  simulation kernels) is implemented read-only for triangles, directed
-  edges and discs, and matches Maple on the registered probes in FP32/FP64
+  simulation kernels) is evaluated in situ in region 13 for triangles,
+  directed edges and discs. It is read-only: kept in `elementWallRate`, not
+  added to `drhodt`. It matches Maple on the registered cases in FP32/FP64
   on CPU/CUDA. Discs use the user-approved order-5 tube-map model for radii
   of at least two supports; `openFlow`'s smaller disc is unsupported. It
   awaits the 6b review. Deriving sound disc terms is a separate research
@@ -191,11 +194,13 @@ For its first geometry, implement only the terms required by the approved
 contract. Use the established geometry order beginning with 2D triangles.
 Check the analytic term and the assembled physical output against independent
 Maple references on the same representable inputs on CPU and CUDA in FP32
-and FP64. Use registered cases at their configured resolutions. Use a
-read-only comparison alongside the sampled solver while element coverage for
-the rest of the solver step is incomplete. It runs through the operation's
-existing entry point, contributes nothing to the step and adds nothing to the
-runner. Particle and analytic bodies coexist, so it also exercises mixed
+and FP64. Use registered cases at their configured resolutions. While element
+coverage for the rest of the solver step is incomplete, the element body is
+an additional body in the case's own roster: the runner and scheme build,
+place, search and evaluate it in the real step, and the result is kept
+read-only beside the sampled output. Tests observe those calls; they do not
+patch the scheme's search or operations, or move bodies outside the roster.
+Particle and analytic bodies coexist, so it also exercises mixed
 integration. Verify the authoritative-
 representation rule before making the element result active in a solver.
 
