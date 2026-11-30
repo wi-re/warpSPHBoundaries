@@ -459,6 +459,25 @@ The indices $j$ and $k$ select coordinate axes. Each integral below is for one f
 | Cone gradient, axis $j$ in 2D | $\displaystyle\frac{3}{\pi h_i^3}\int_S \frac{y_j}{r}\,dA$ | The cone has constant radial slope inside the support. The integrand is proportional to the direction from the particle to each source point. |
 | Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
 
+**Why shifting introduces a fifth power.** In this inventory only the tensile correction to Sun/Michel particle shifting uses the powered kernel. For a reference value $W_0>0$ and tensile coefficient $R$ held constant on the element set, the geometric part of the shift is
+
+$$
+\int_S \left[1+R\left(\frac{W}{W_0}\right)^4\right]\nabla_i W\,dV
+=\textcolor{#AD651E}{G}+\frac{R}{W_0^4}\,T,
+\qquad
+T=\int_S W^4\nabla_i W\,dV=\frac15\int_S\nabla_i(W^5)\,dV .
+$$
+
+If a radial kernel piece has polynomial degree $p$, its fifth power has degree $5p$ and its radial derivative has degree $5p-1$. In 2D the cubic spline pieces go from degree 3 to 15, and Wendland C2, C4 and C6 go from 5 to 25, 8 to 40 and 11 to 55. These are **radial degrees**. The spatial field weight for $T$ is the constant $1$. Each vector component comes from a single kernel gradient. [Powered kernel shapes](../../parked/docs/derivations/fluxbridge-power5-terms.md#physical-profile-and-units)
+
+For a filled element, $W(h_i)=0$ and the divergence theorem give the same boundary reduction as for $\textcolor{#AD651E}{G}$, with the outward solid normal $n_E$:
+
+$$
+T=-\frac15\int_{\partial E\cap B_{h_i}(x_i)} W^5 n_E\,dS .
+$$
+
+Thus the extra derivation for this law is one vector integral of the powered profile. The ordinary moment degrees for density, continuity, pressure, viscosity, loads, linear fields and porous coupling stay those listed above. Omitting $T$ while $R\ne0$ would change the selected shifting law. [Sun shift](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Michel shift](../../../warpSPH/src/warpSPH/modules/shifting/michel.py)
+
 **Definition of the 2D cone kernel.** For physical distance $r=\lVert s-x_i\rVert$ and particle support radius $h_i>0$,
 
 $$
