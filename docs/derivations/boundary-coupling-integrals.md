@@ -392,3 +392,39 @@ $$
 $$
 
 This extension belongs to a pressure-dependent constitutive law. Constant contact pressure in sections 1 and 2 has no internal pressure interface. Component $j$ of the fifth-power term integrates $I_{e_j}[-W^4W_r/r]$. The cone gradient integrates $I_{e_j}[-W_{c,r}/r]$; the two counts use $I_0[1]$ on the whole overlap or its wedge. On the positive-pressure subdomain the affine pressure force uses $p_0 \textcolor{#AD651E}{G}+\textcolor{#8565B0}{C} a$ with both moments evaluated on that subdomain. The fifth-power gradient has units $L^{-4d-1}$ in bulk. Thresholds, reference-kernel normalizations and particle shifting coefficients belong to the consuming scheme. Taken together, the five coupling problems are a useful physical split. The quantities that govern integration difficulty are the **measure and domain, radial profile, spatial degree, and kernel derivative order**. Solver composition can increase coupling between particles and bodies while leaving all four unchanged. [Shifting pair equation](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Cone and sector derivation](../../parked/docs/derivations/fluxbridge-disc-scalar.md#barecasco-cone-gradient-and-sector-area) · [Characteristic-speed definition](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests) · [Pressure-active domain](../../parked/docs/derivations/fluxbridge-ac-pressure-coupling.md)
+
+## Summary of the core moment integrals
+
+For one particle and one element set, let $S=E\cap B_{h_i}(x_i)$, $y=s-x_i$ and $r=\lVert y\rVert$. The five coupling problems use three bulk radial profiles in the direct Laplacian formulation. Each row gives the scalar integral to derive. The last column identifies the indices to evaluate when the corresponding output is requested.
+
+| Profile | Scalar moment integral | Required indices and uses |
+| --- | --- | --- |
+| Kernel value | $\textcolor{#3979B8}{I_\alpha[W]=\int_S y^\alpha W(r)\,dV}$ | $0$ gives occupancy $\textcolor{#3979B8}{\lambda}$. $e_a$ gives the affine value correction $\textcolor{#18816E}{(m_1)_a}$. A product of two affine basis functions also uses $e_a+e_b$. Permeable material uses the monomial indices of its force, test and work products. |
+| Radial gradient factor | $\textcolor{#AD651E}{I_\alpha[K_1]=\int_S y^\alpha\left(-\frac{W_r(r)}{r}\right)dV}$ | $0$ enters the constant-velocity Laplacian. $e_j$ gives $\textcolor{#AD651E}{G_j}$ for rigid continuity, pressure and contact projection. $e_j+e_a$ gives $\textcolor{#8565B0}{C_{ja}}$ for an affine field gradient. A source monomial $y^\beta$ needs $\beta+e_j$ for gradient component $j$. |
+| Radial second derivative | $\textcolor{#B45471}{I_\alpha[W_{rr}]=\int_S y^\alpha W_{rr}(r)\,dV}$ | $0$ for constant contact viscosity, $e_j$ for affine viscosity or the lever on a constant-direction viscous force, and $e_j+e_a$ for distributed torque with affine velocity. Each uses the $K_1$ moment of the same index. |
+
+The constant-contact case makes the distinction between a profile and a moment explicit. Density, rigid continuity, contact pressure, projection and direct viscosity together use just
+
+$$
+\textcolor{#3979B8}{I_0[W]},\qquad
+\textcolor{#AD651E}{I_{e_j}[K_1]}\quad (j=1,\ldots,d),\qquad
+\textcolor{#AD651E}{I_0[K_1]},\qquad
+\textcolor{#B45471}{I_0[W_{rr}]}.
+$$
+
+The last two assemble $\textcolor{#B45471}{L_0}=\textcolor{#B45471}{I_0[W_{rr}]}-(d-1)\textcolor{#AD651E}{I_0[K_1]}$. The same identity at $e_j$ and $e_j+e_a$ gives $\textcolor{#B45471}{L_j}$ and $\textcolor{#B45471}{L_{ja}}$. A reaction force and its central pressure torque reuse the force moments. A surviving source lever in a noncentral torque raises the corresponding index by $e_j$. For permeable material with resistance, relative velocity and test degrees $q,p,t$, the $W$ moments reach degree $q+p$ for force, $q+p+t$ for nodal loads, $q+p+1$ for gradient loads and $q+2p$ for dissipation. Only monomials with a surviving coefficient contribute.
+
+### Additional moments for specific operators
+
+Here $y^\beta$ denotes one monomial of the supplied field. Each row is needed only by the indicated operator.
+
+| Request | Additional scalar integral | Index, domain or companion moments |
+| --- | --- | --- |
+| Kernel Hessian, component $jk$ | $I_{\beta+e_j+e_k}[K_2]=\int_S y^\beta y_jy_k\dfrac{W_{rr}-W_r/r}{r^2}\,dV$ | A diagonal entry also uses $\textcolor{#AD651E}{I_\beta[K_1]}$. |
+| Morris pair viscosity | $I_\beta[K_M]=\int_S y^\beta\dfrac{rW_r}{r^2+0.0025h_i^2}\,dV$ | One index per monomial of the relative velocity. |
+| Projected pair viscosity | $I_{\beta+e_j+e_a}[K_P]=\int_S y^\beta y_jy_a\dfrac{W_r}{r(r^2+\epsilon h_i^2)}\,dV$ | Two coordinate factors per velocity monomial. An approach-only law uses the approaching subset of $S$. |
+| Density diffusion | $I_\beta[K_\delta]=\int_S y^\beta\dfrac{-rW_r}{(r+10^{-14}h_i)^2}\,dV$ | The reconstructed-gradient contribution uses $\textcolor{#AD651E}{I_{\beta+e_j}[K_1]}$ for each monomial in the supplied gradient component. |
+| Fifth-power tensile shifting | $I_{e_j}[W^4K_1]=\int_S y_j W^4(-W_r/r)\,dV$ | The ordinary shifting contribution reuses $\textcolor{#AD651E}{G_j}$. |
+| Cone gradient and directional count in 2D | $I_{e_j}[-W_{c,r}/r]=\int_S y_j(-W_{c,r}/r)\,dA$ | The two unweighted areas are $\int_S 1\,dA$ and $\int_{S\cap\mathcal W}1\,dA$. |
+
+**Changes of domain or measure.** Clipped affine pressure uses the same $\textcolor{#AD651E}{G_j}$ and $\textcolor{#8565B0}{C_{ja}}$ integrands on $S\cap\{p_b>0\}$. Differentiating the moving cutoff introduces $\int_{S\cap\{p_b=0\}}y_jK_1\,dS$. A prescribed membrane flux uses $\int_\Gamma N_A j_n\,dS$. A prescribed surface traction with component $t_k=(\sigma_f n_b)_k$ uses $\int_{\Gamma_b}t_k\,dS$ for force and the surviving components of $\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ for torque. In each case the measure and domain are part of the integral that must be derived.
