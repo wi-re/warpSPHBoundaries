@@ -42,10 +42,21 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   edges and discs, and matches Maple on the registered probes in FP32/FP64
   on CPU/CUDA. Discs use the user-approved order-5 tube-map model for radii
   of at least two supports; `openFlow`'s smaller disc is unsupported. It
-  awaits the 6b review.
+  awaits the 6b review. Deriving sound disc terms is a separate research
+  item ([circle derivation](docs/derivations/circle-boundary.md)) and does
+  not block the rewrite.
 
 ## Decisions
 
+- Discs are wired through every shared path (placement, search, adjacency,
+  dispatch, setup checks, consumers, registered-case tests and benchmarks)
+  for every operation, like triangles and edges. Each operation's disc term
+  stays one function in `discs/`, behind the shared entry point. The
+  current terms are placeholders within their stated domain. Deriving
+  mathematically sound disc terms is a research project. It proceeds in
+  `docs/derivations/circle-boundary.md` and does not hold up the rewrite; a
+  new derivation replaces the function body and its Maple reference. Discs
+  outside an implemented term's domain are reported as unsupported.
 - A body is one physical object with one discretization and a rigid pose.
   Its pose places its elements in one global world-space state, as every
   body's boundary particles exist together in the domain. Interactions see
