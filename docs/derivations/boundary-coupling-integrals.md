@@ -456,8 +456,20 @@ The indices $j$ and $k$ select coordinate axes. Each integral below is for one f
 | Projected viscosity, input axis $k$, output axis $j$ | $\displaystyle I_{\beta+e_j+e_k}[K_P]=\int_S y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ | Multiply by the coefficient of $y^\beta$ in relative velocity component $k$ and sum over $k$ for output $j$. An approach-only law uses the approaching subset of $S$. |
 | Kernel Hessian, axes $j$ and $k$, using the split in section 4 | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}W_{rr}\,dV$ | Subtract the projected-viscosity entry above on the Hessian domain. For $j=k$, also subtract $\textcolor{#AD651E}{I_\beta[K_1]}$. |
 | Fifth-power shifting, axis $j$ | $\displaystyle\int_S y_j W(r)^4\left(-\frac{W_r}{r}\right)dV$ | This is component $j$ of the integral of $W^4\nabla_iW$. The ordinary gradient contribution uses $\textcolor{#AD651E}{G_j}$. |
-| Cone gradient, axis $j$ in 2D | $\displaystyle\int_S y_j\left(-\frac{W_{c,r}}{r}\right)dA$ | $W_c$ is the cone kernel and $W_{c,r}=dW_c/dr$. |
+| Cone gradient, axis $j$ in 2D | $\displaystyle\frac{3}{\pi h_i^3}\int_S \frac{y_j}{r}\,dA$ | The cone has constant radial slope inside the support. The integrand is proportional to the direction from the particle to each source point. |
 | Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
+
+**Definition of the 2D cone kernel.** For physical distance $r=\lVert s-x_i\rVert$ and particle support radius $h_i>0$,
+
+$$
+W_c(r)=
+\begin{cases}
+\dfrac{3}{\pi h_i^2}\left(1-\dfrac{r}{h_i}\right), & 0\le r<h_i,\\
+0, & r\ge h_i .
+\end{cases}
+$$
+
+The peak is $3/(\pi h_i^2)$ and the value decreases linearly to zero at the support radius. The prefactor gives unit area integral, $2\pi\int_0^{h_i}rW_c(r)\,dr=1$. Inside the support $W_{c,r}=-3/(\pi h_i^3)$, and outside it $W_{c,r}=0$. With $y=s-x_i$, the query gradient inside is $\nabla_iW_c=3y/(\pi h_i^3r)$ for $r>0$. The centre and the support circle have zero area, so the gradient moment needs no pointwise convention there.
 
 **Example of projected viscosity in 2D.** Take constant relative velocity with components $v_X,v_Y$. The projection onto the line from the particle to $s$ has horizontal component $(X^2 v_X+XY v_Y)/r^2$. The horizontal viscous contribution therefore uses two scalar moments:
 
