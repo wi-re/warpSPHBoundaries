@@ -199,7 +199,20 @@ This includes rigid rotation. Net force follows from particle mass times acceler
 
 ### When the fluid's pair law must be reproduced
 
-The direct wall term is a choice of viscosity model. Coupling it to fluid particles that use Morris or projected diffusion gives a mixed discretization. A linear Couette profile provides two separate checks on that choice: the assembled viscous acceleration vanishes and the wall shear is finite. The following profiles apply when the wall must reproduce the corresponding fluid pair law. For $v_{ib}=v_i-u_b(s)$ and $x_{ib}=x_i-s=-y$, the geometric integrals in the Morris and projected velocity-diffusion laws are respectively
+The direct wall term is a choice of viscosity model. Coupling it to fluid particles that use Morris or projected diffusion gives a mixed discretization. A linear Couette profile provides two separate checks on that choice: the assembled viscous acceleration vanishes and the wall shear is finite.
+
+**Morris without a denominator shift.** For $r>0$, the radial numerator satisfies $x_{ib}\cdot\nabla_i W=rW_r$. Dividing by $r^2$ gives $W_r/r=-K_1$. For a smooth radial kernel with $W_r(0)=0$ and finite $W_{rr}(0)$, $W_r(r)=W_{rr}(0)r+o(r)$, so the quotient extends continuously to $W_{rr}(0)$. For a polynomial kernel piece at the origin the factor of $r$ can be cancelled before evaluating the profile. The unregularized Morris integral therefore uses the existing gradient-factor moments. With $u_b=u_0+B y$ its velocity contraction is
+
+$$
+J_M^{(0)}=\int_S (v_i-u_b)\frac{W_r}{r}\,dV
+=-(v_i-u_0)\textcolor{#AD651E}{I_0[K_1]}+B\textcolor{#AD651E}{G}.
+$$
+
+A constant contact velocity needs only the degree-zero entry. An affine velocity adds the degree-one entries already used by pressure. This is the Morris pair operator with zero shift. The direct kernel Laplacian above has a different radial weight.
+
+**Matching the sampled law.** warpSPH's Morris branch adds $\eta^2=0.0025h_i^2$ to the squared separation. For $r>0$ its weight is $(W_r/r)\,r^2/(r^2+\eta^2)$. At $r=0.05h_i$ this halves the local weight, and at $r=0.1h_i$ it retains four fifths. The change in an integrated load depends on the kernel, overlap and velocity field. Exact agreement with this sampled pair weight calls for its rational profile. [warpSPH Morris coefficient](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py#L154)
+
+The following profiles apply when the wall must reproduce the corresponding fluid pair law. For $v_{ib}=v_i-u_b(s)$ and $x_{ib}=x_i-s=-y$, the geometric integrals in the Morris and projected velocity-diffusion laws are respectively
 
 $$
 \begin{aligned}
@@ -414,6 +427,8 @@ $$
 
 The last two assemble $\textcolor{#B45471}{L_0}=\textcolor{#B45471}{I_0[W_{rr}]}-(d-1)\textcolor{#AD651E}{I_0[K_1]}$. The same identity at $e_j$ and $e_j+e_a$ gives $\textcolor{#B45471}{L_j}$ and $\textcolor{#B45471}{L_{ja}}$. A reaction force and its central pressure torque reuse the force moments. A surviving source lever in a noncentral torque raises the corresponding index by $e_j$. For permeable material with resistance, relative velocity and test degrees $q,p,t$, the $W$ moments reach degree $q+p$ for force, $q+p+t$ for nodal loads, $q+p+1$ for gradient loads and $q+2p$ for dissipation. Only monomials with a surviving coefficient contribute.
 
+Unregularized Morris viscosity also fits this basis. Each velocity monomial $y^\beta$ uses $-\textcolor{#AD651E}{I_\beta[K_1]}$. The additional Morris profile in the table below applies when matching the sampled denominator shift.
+
 ### Additional moments for specific operators
 
 Here $y^\beta$ denotes one monomial of the supplied field. Each row is needed only by the indicated operator.
@@ -421,7 +436,7 @@ Here $y^\beta$ denotes one monomial of the supplied field. Each row is needed on
 | Request | Additional scalar integral | Index, domain or companion moments |
 | --- | --- | --- |
 | Kernel Hessian, component $jk$ | $I_{\beta+e_j+e_k}[K_2]=\int_S y^\beta y_jy_k\dfrac{W_{rr}-W_r/r}{r^2}\,dV$ | A diagonal entry also uses $\textcolor{#AD651E}{I_\beta[K_1]}$. |
-| Morris pair viscosity | $I_\beta[K_M]=\int_S y^\beta\dfrac{rW_r}{r^2+0.0025h_i^2}\,dV$ | One index per monomial of the relative velocity. |
+| Morris pair viscosity matching warpSPH | $I_\beta[K_M]=\int_S y^\beta\dfrac{rW_r}{r^2+0.0025h_i^2}\,dV$ | One index per monomial of the relative velocity. |
 | Projected pair viscosity | $I_{\beta+e_j+e_a}[K_P]=\int_S y^\beta y_jy_a\dfrac{W_r}{r(r^2+\epsilon h_i^2)}\,dV$ | Two coordinate factors per velocity monomial. An approach-only law uses the approaching subset of $S$. |
 | Density diffusion | $I_\beta[K_\delta]=\int_S y^\beta\dfrac{-rW_r}{(r+10^{-14}h_i)^2}\,dV$ | The reconstructed-gradient contribution uses $\textcolor{#AD651E}{I_{\beta+e_j}[K_1]}$ for each monomial in the supplied gradient component. |
 | Fifth-power tensile shifting | $I_{e_j}[W^4K_1]=\int_S y_j W^4(-W_r/r)\,dV$ | The ordinary shifting contribution reuses $\textcolor{#AD651E}{G_j}$. |
