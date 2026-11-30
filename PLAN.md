@@ -23,27 +23,28 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   CSR adjacency for 2D triangles, directed polygon edges and discs.
   See the [interaction contract](docs/discretization-interface.md).
   Integrals, forces, fields, materials, wall laws and closures remain parked.
-- Non-particle bodies are entries in a case's rigid-body roster, but the
-  current wiring (commit `30601fbe` in warpSPH) is rejected: it adds
-  `elementBoundary`, `elementStage` and `elementWallRate` to the system and
-  `ElementBoundary` keeps a second copy of the roster. Step 6b′ replaces it.
-  Sampled particle walls, mDBC ghosts, prescribed rigid-body motion and
-  sampled pressure operators stay active.
+- Step 6b′ is implemented and awaits review. Rigid bodies live in the
+  integrated particle state of every scheme that has them, advanced per
+  Runge–Kutta stage. Element lists are a typed `BoundaryAdjacency` carried
+  beside the particle adjacency. The δ⁺-SPH step returns the continuity
+  rate after its update, adjacency and state. Sampled particle walls, mDBC
+  ghosts, prescribed rigid-body motion and sampled pressure operators stay
+  active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
-- The frontend carries the discretization on `RigidBody`. The shared
-  planar pose update accepts explicit per-body forces and torques.
-  Registered solver paths currently advance prescribed bodies.
-- The shared runner checks element stage status in eager and replayed
-  steps before accepting results and scheduled poses.
+- The frontend carries the discretization on `RigidBody`. Registered
+  solver paths advance prescribed bodies; dynamic bodies need per-stage
+  loads and are rejected.
+- The shared runner checks boundary adjacency status in eager and replayed
+  steps before accepting results.
 - Registered channel, spinning-obstacle and driven-body probes compare
   triangles, directed edges and discs against Maple at the cases' configured
   resolutions. The registered obstacle pair also checks two discs and
   mixed discretizations contributing to the same fluid rows in the gap.
   Step 6b: the δ⁺-SPH continuity wall term (rigid wall velocity, all
   simulation kernels) is evaluated in situ in region 13 for triangles,
-  directed edges and discs. It is read-only: kept in `elementWallRate`, not
-  added to `drhodt`. It matches Maple on the registered cases in FP32/FP64
+  directed edges and discs. It is read-only: a step return, not added to
+  `drhodt`. It matches Maple on the registered cases in FP32/FP64
   on CPU/CUDA. Discs use the user-approved order-5 tube-map model for radii
   of at least two supports; `openFlow`'s smaller disc is unsupported. It
   awaits the 6b review. Deriving sound disc terms is a separate research
@@ -136,7 +137,7 @@ dependencies, and the following parts of the contract.
 - **Inputs and outputs.** Declare the required analytic terms, kernel and
   support convention, particle fields and query rows, any body fields or
   materials, and the units and reduction for each output. Resolve supported
-  geometry and kernel combinations at setup. Use the existing `ElementStage`
+  geometry and kernel combinations at setup. Use the existing `BoundaryAdjacency`
   for prepared interactions. Each operation initializes its device outputs
   once and all contributing geometry groups reduce into them.
 - **Representation ownership.** Each body has one authoritative discretization.
