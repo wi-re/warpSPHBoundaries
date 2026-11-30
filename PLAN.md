@@ -45,6 +45,12 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   disc gradient retains its approved model and radius range. Compare an exact
   candidate against the independent Maple reference before proposing a
   replacement. Report unsupported requests at setup.
+- Use the ambient dimension from Core's domain in the shared operation
+  contract. The same mathematical requests and assembly apply to volume
+  elements and boundary meshes when they supply the same quantities. Keep
+  element search, analytic evaluation and geometry-specific capability
+  checks with the discretization. Ground the contract in the current planar
+  implementation and retain the established order for adding 3D geometries.
 - A body is one physical object with one discretization and a rigid pose.
   Its pose places its elements in one global world-space state, as every
   body's boundary particles exist together in the domain. Interactions see
@@ -203,10 +209,10 @@ Decided by the user on 30 November 2026.
    carries rigid bodies (weakly compressible, incompressible and DFSPH,
    artificial compressible) holds the roster's static descriptions
    (geometry or discretization, sampled particle and ghost rows, BC kind,
-   mass, inertia, dynamic flag) and the body kinematics: a `(B, 3)` pose
-   `(x, y, θ)` and a `(B, 3)` velocity `(v_x, v_y, ω)`. The kinematics
-   are integrated fields, advanced per Runge–Kutta stage by the
-   integrator's own position and velocity updates, as particles are.
+   mass, inertia, dynamic flag) and the body kinematics. The planar
+   implementation uses a `(B, 3)` pose `(x, y, θ)` and a `(B, 3)`
+   velocity `(v_x, v_y, ω)`. The integrator advances these fields each
+   Runge–Kutta stage through its position and velocity updates.
    `schemeConfig.rigidBodies` and the pose fields on `RigidBody` are
    removed, so the state is the only place a body is tracked. Sampled wall
    and ghost rows follow the stage pose. Prescribed motion writes the
@@ -358,6 +364,22 @@ coordinate frame and spatial index. Identify which values a consumer needs
 per interaction, which can be summed per particle, and which must retain
 element or body ownership until the field, force or torque is applied.
 
+Define shapes and units in terms of ambient dimension $d$ and the integration
+measure. Scalars such as normalized kernel occupancy keep the same meaning.
+The gradient $G$ has $d$ components and its first moment $C$ has shape
+$d \times d$. Use the kernel normalization and derivative identities for
+that dimension. Declare whether a quantity integrates over a $d$-dimensional
+volume or a $(d-1)$-dimensional boundary, including the orientation required
+of a closed surface that represents a solid.
+
+The load contract is a world-space force and a torque about the body centre
+in the same periodic image. Force and lever have $d$ components. Torque is
+scalar in 2D and a three-component vector in 3D. Document the planar units
+and per-unit-depth convention where applicable. The current packed load and
+pose arrays are planar layouts. When 3D is in scope, extend the frontend
+kinematics and inertia handling while keeping the same ownership, stage
+lifetime, periodic chart convention and load reduction contract.
+
 Start with the existing δ⁺ continuity operation and trace constant-contact
 pressure alongside it. Both require the integrated query gradient $G$. An
 affine pressure also needs the first gradient moment $C$. Document the
@@ -380,8 +402,12 @@ and triangle work proceed. [Exact disc reduction](docs/derivations/disc-moments.
 [Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals)
 
 **Interface review.** Review the proposed quantities, their owners and
-reduction points against the actual call sites. Reconcile the interface
-document with the one-adjacency rule for load reductions and the setup
+reduction points against the actual call sites. Trace the same request
+through a 3D tetrahedral volume mesh and a closed, oriented triangle
+boundary mesh using dimension-appropriate shapes and units. The existing
+solver call site and physical assembly should be reusable across those
+representations. Reconcile the interface document with the one-adjacency
+rule for load reductions and the setup
 rejection required for unsupported requests. Identify the smallest set needed
 to exercise a complete consumer in 6c. Review the disc feasibility result
 separately from approval of any change to the live model.
@@ -403,11 +429,13 @@ separately from approval of any change to the live model.
    validation inputs and expectations only.
 2. **Implement the requested Warp terms through the shared interface.** Follow
    the established primal order, starting with 2D triangles, directed polygons
-   and discs. Straight-edge traces and disc elliptic endpoints stay inside their
-   geometry evaluators. Share required values within each interaction and
+   and discs, then 3D tetrahedra, triangle boundary meshes and cylinders.
+   Straight-edge traces and disc elliptic endpoints stay inside their geometry
+   evaluators. Share required values within each interaction and
    contract locally where possible. Qualify through the real operation, from
-   geometry and adjacency to the particle output and body load, using the same
-   cases and independent references. [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md) ·
+   geometry and adjacency to the particle output and body load, using
+   registered cases and independent references for the geometry under test.
+   [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md) ·
    [Disc inventory](docs/derivations/disc-moments.md)
 3. **Track coverage separately from qualification.** For each operation,
    consumer and geometry, record which required terms exist, which physical
