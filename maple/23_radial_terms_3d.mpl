@@ -30,4 +30,4 @@ for p from -6 to 11 do
  end do:end do:end do:
 end do:
 check(sprintf("radial polynomial Laplacian, %d cases",count),count=630):
-printf("23_radial_terms_3d: complete\n"):
+printf("PASS 23_radial_terms_3d: complete\n"):

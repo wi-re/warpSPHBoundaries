@@ -1,0 +1,105 @@
+# Wall moments on tetrahedra and oriented planar meshes in 3D
+
+A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh use **one volume-to-face reduction**. Each planar face then uses the same face-to-edge integral, regardless of its number of sides. A single exposed triangle carrying traction uses that face calculation directly with surface measure. [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Infinite cylinders](cylinder-moments.md)
+
+## Status by term
+
+$y=s-x_i$, $r=\lVert y\rVert$, $S=E\cap B_h(x_i)$ and $I_\alpha[K]=\int_S y^\alpha K(r)\,dV$. Use the **3D** kernel shape and normalization $W=C_3 h^{-3}w_3(r/h)$. The evidence below concerns real-arithmetic identities. Production 3D Warp evaluation and its finite-precision qualification are open.
+
+| Request | Exact result for a planar-faced solid |
+| --- | --- |
+| Occupancy, polynomial wall fields and bulk porous loads | $\textcolor{#3979B8}{I_\alpha[W]}$ is elementary on each edge. Products of trial fields, resistance, nodal tests and levers change the polynomial weight. |
+| Continuity, contact pressure and projection | $G_j=\textcolor{#AD651E}{I_{e_j}[K_1]}$ and affine $C_{ja}=\textcolor{#AD651E}{I_{e_j+e_a}[K_1]}$ are elementary, $K_1=-W_r/r$. Pressure and divergence assembly use the same signs and body ownership as the general inventory. |
+| Unregularized Morris, direct viscosity and torque | $\textcolor{#AD651E}{I_\alpha[K_1]}$ and $\textcolor{#B45471}{I_\alpha[W_{rr}]}$ are elementary. In 3D $L_\alpha=I_\alpha[W_{rr}]-2I_\alpha[K_1]$. |
+| Projected viscosity and Hessian | The two **separate** angular moments can require one logarithmic edge integral expressible with dilogarithms. The **assembled kernel Hessian is elementary**, including polynomial weights. |
+| Positive affine pressure and its moving cutoff | Clip by a plane. The new face uses the same evaluator and its physical surface measure. Both the active pressure integral and the regular moving-interface integral are elementary. |
+| Approach-only projected viscosity | Rigid or constant relative velocity gives a plane cut and the ordinary projected integral above. General affine strain gives a quadric cut. Its exact reduced target is given below. A common special-function basis for that cut is open. |
+| Coverage | For a specified linear 3D cone kernel its gradient is elementary. Unweighted support volume and sectors bounded by planes are elementary. A circular cone in direction space introduces conic edges. Angular aperture and the 3D classification law are consumer inputs. |
+| Prescribed surface traction, torque and membrane flux | Polynomial traces on exposed planar polygons are elementary, including ball clipping. Net force, torque and tested normal flux use the same face moments. |
+
+The parked work describes a tetrahedral/triangle-face analytic reference, FEM contractions and a separate tetrahedral quadrature implementation. The current shared Warp frontend is planar. The projected-tensor and clipping reductions below extend the inventory of the older face derivation. [Parked face reduction](../../parked/docs/derivations/tet-face-edge-chain.md) · [Parked surface and field coverage](../../parked/docs/derivations/tri-mesh-surfaces-3d.md) · [Historical implementation matrix](../../parked/docs/fluxbridge-coverage.md)
+
+## One volume integral for all closed polyhedra
+
+Rotate or translate a supplied polynomial into query-centred coordinates and integrate one homogeneous monomial $P=y^\alpha$ of degree $m$ at a time. For a kernel piece $c_n r^n$, the five scalar inputs are as follows. The last two indices already include the two direction factors.
+
+| Moment | Spatial index | Radial factor $K$ |
+| --- | --- | --- |
+| Kernel value | $\beta$ | $c_n r^n$ |
+| $K_1$ | $\beta$ | $-n c_n r^{n-2}$ |
+| $W_{rr}$ | $\beta$ | $n(n-1)c_n r^{n-2}$ |
+| Projected tensor $A_{jk}$ | $\beta+e_j+e_k$ | $n c_n r^{n-4}$ |
+| Angular second derivative $D_{jk}$ | $\beta+e_j+e_k$ | $n(n-1)c_n r^{n-4}$ |
+
+Define $B_m(r)=\int_0^{\min(r,h)}v^{m+2}K(v)\,dv$ and $f_m=B_m/r^{m+3}$. Each nonzero piece $c r^p$ has $m+p+3>0$. Integrate the power on its own knot interval and carry the endpoint value into the next interval. Euler's identity gives $\nabla_s\cdot(yP f_m)=PK$ inside support and zero outside. The flux of a shrinking sphere tends to zero. Writing $a_f=y\cdot n_f$ for the constant signed height of an outward face gives
+
+$$
+I_\alpha[K]=\sum_f a_f\int_f P(y) f_m(r)\,dA .
+$$
+
+This regular flux uses **whole faces**, including the exterior tail $B_m(h)/r^{m+3}$. A face through the query has zero volume flux. Its surface integral can still be nonzero. Equivalently use the compact flux $(B_m-B_m(h))/r^{m+3}$ inside support and add $B_m(h)\int_{D_x}P(e)\,d\Omega$ over locally occupied unit directions. At an edge or vertex this is a tensor angular moment when $P$ is nonconstant. Exterior solid occupancy is the full-support moment minus the bounded cavity moment.
+
+A tetrahedron supplies four faces. Shared faces cancel for equal field traces, coefficients and tests. Preserve the two weighted contributions when these differ. Closed meshes may be nonconvex and may enclose cavities if oriented consistently. A boundary trace by itself does not specify an interior polynomial. Planar polygon faces may be subdivided without changing the sum. A warped bilinear hexahedral face or a general trilinear isoparametric field needs its actual map. Triangulating a warped face chooses a different surface. These assumptions delimit reuse for hexahedra and polymeshes.
+
+## One face integral, including the exceptional radial power
+
+Write $y=a n+q$ in a face, with $q$ tangential, $\rho=\lVert q\rVert$, and $r^2=a^2+\rho^2$. For a volume flux the face profile is $f_m$; for an actual surface load it is its supplied profile. On each radial layer both reduce here to sums of powers of $r$. Split the polynomial in the face into finite angular modes using $q_1\pm i q_2=\rho e^{\pm i\theta}$. For a mode $P_l$ with $l\ne0$, let $J$ be rotation through $+\pi/2$ in the oriented face. Then
+
+$$
+\nabla_f\cdot\left(\frac{Jq}{i l} P_l(q) f(r)\right)=P_l(q) f(r).
+$$
+
+The flux is tangential to every knot circle. On a straight edge $q=w\mu+t\tau$ with outward conormal $\mu$, only polynomials in $t$ times integer powers of $r=\sqrt{a^2+w^2+t^2}$ remain. They are elementary line primitives.
+
+The angular mean is a sum of $\rho^{2s}$. Its regular face flux is $qH/\rho^2$, where
+
+$$
+H(r)=\int_{|a|}^{r} v(v^2-a^2)^s f(v)\,dv,\qquad
+\int_f \rho^{2s} f(r)\,dA
+=\sum_e w_e\int_e\frac{H(r(t))}{t^2+w_e^2}\,dt .
+$$
+
+Carry $H$ continuously across knots and integrate each finite edge interval. For $f=r^p$ its primitives are powers except when $p+2j+2=0$ for an index $0\le j\le s$, when one term is $\log r$. For a volume tail $p=-m-3$ with $2s\le m$ this resonance is impossible. For the five requested profiles it occurs only at $p=-2$ in the angular rows, from $n=2$. Nonlogarithmic edge integrands are rational in $t$ and $\sqrt{a^2+w^2+t^2}$, hence elementary by rationalization. For the remaining term it suffices to evaluate one family
+
+$$
+\mathcal D(a,w;t_0,t_1)=\frac{w}{2}
+\int_{t_0}^{t_1}\frac{\log(a^2+w^2+t^2)}{t^2+w^2}\,dt .
+$$
+
+For $w\ne0$, factor the quadratic inside the log and split the denominator at $t=\pm i|w|$. Each term has the form $\int\log(t-A)\,dt/(t-B)$. For $A\ne B$ a primitive is $\log(B-A)\log(t-B)-\operatorname{Li}_2((t-B)/(A-B))$, with continuous logarithm branches along the interval. For $A=B$ use $\tfrac12\log^2(t-B)$. Combine conjugates and endpoint constants consistently to obtain a real value. A reference length inside the log only changes the elementary constant in $H$. Take zero-height limits of the complete flux. On an open face through the query combine the spatial and radial powers before evaluating a singular seed. [NIST dilogarithm definition](https://dlmf.nist.gov/25.12#i)
+
+A tetrahedron shows why the logarithm matters. Take the query at the origin and vertices $(0,0,0),(0,0,1),(L,0,1),(0,L,1)$, with support containing the cell. For the projected quadratic kernel term $y_3^2/r^2$, three faces have zero radial flux. On the remaining face the two edges through its projected origin also have zero flux. The entire moment comes from one edge,
+
+$$
+\int_T \frac{y_3^2}{r^2}\,dV
+=\frac16\int_{-1}^1
+\frac{\log(1+L^2(1+t^2)/2)}{1+t^2}\,dt .
+$$
+
+The same result follows by slicing parallel to the base. Differentiating in $L$ gives an elementary upper-edge integral and the value at $L=0$ is zero. Thus a cancellation between different faces cannot be assumed for a separately requested tensor component.
+
+For the kernel Hessian at weight $y^\beta$ the assembly is $H_{jk}=D_{jk}-A_{jk}-\delta_{jk}I_\beta[K_1]$. The two angular coefficients subtract **before** evaluation, giving $n(n-2)c_n r^{n-4}$. This kills the entire resonant $n=2$ term. The trace of projected viscosity also simplifies to $-I_\beta[K_1]$. Individual projected components retain the exceptional family in general.
+
+## Operators, domains and measures
+
+For $\Gamma=\partial E\cap B_h(x_i)$ and outward $n$, integration by parts gives
+
+$$
+G=-\int_\Gamma Wn\,dA,\qquad
+\int_S P\Delta_iW\,dV=\int_\Gamma
+\left(P(y\cdot n)W_r/r-W\partial_nP\right)dA+\int_S W\Delta P\,dV .
+$$
+
+The kernel and its first derivative vanish at support. Surface force, torque about a specified point $c_b$, and membrane flux use $\int_\Gamma \tau\,dA$, $\int_\Gamma(s-c_b)\times\tau\,dA$ and $\int_\Gamma N_A j_n\,dA$. Apply the physical surface law on its exposed area. Open sheets supply area and orientation. Occupancy, per-volume drag and the volume direct Laplacian require a defined solid side and volume. For normalized 3D $W$, value moments on volume and surface have units $L^m$ and $L^{m-1}$, respectively.
+
+For $p_b=p_0+g\cdot y$, keep $p_b>0$ and include its cut face with outward normal $-g/\lVert g\rVert$. The moving-interface term is $\int_{S\cap\{p_b=0\}}y_jK_1\,dA/\lVert g\rVert$ at regular offsets. For relative velocity $b+B y$, approach means $b\cdot y+y^T B y>0$. Rigid motion removes the quadratic part. For general $B$, in direction $e$ the additional radial endpoint is $r_*=-b\cdot e/(e^T B e)$ wherever positive and finite. The exact restricted moment is
+
+$$
+\int_{\mathbb S^2} P(e)\sum_{[l,u]}[B_m(u)-B_m(l)]\,d\Omega ,
+$$
+
+with occupied radial intervals clipped to the support, the actual faces and that inequality. Planar intersections give $r=a_f/(n_f\cdot e)$ on finite faces. Split where endpoint order changes. Stereographic coordinates make $e$, $d\Omega$ and these endpoints rational. On each angular cell one coordinate can therefore be integrated by rational partial fractions between algebraic bounds, leaving a one-dimensional integral. Degenerate rays use the original linear inequality in $r$. A general tractable endpoint evaluator for the remaining integral is open.
+
+For a 3D extension of the normalized linear cone, $W_c=3(1-r/h)_+/(\pi h^3)$ and $\nabla_i W_c=3y/(\pi h^4r)$ inside support. A dihedral wedge or polyhedral sector clips by planes. A circular sector of half-angle $\eta$ about unit $k$ restricts the angular integral above to $e\cdot k\ge\cos\eta$. A true circular direction cone clips planar faces by a conic and has zero radial flux on its generators. Its area/volume count requires the chosen directional domain. No extra shifting integral arises from a geometric no-penetration projection.
+
+**Verification.** Maple checks the face modes and logarithmic primitive, the $n=2$ cancellation, and the agreement of a hexahedron's oriented boundary with its tetrahedral partition and an independent Cartesian volume integral. It also checks a normalized kernel on a support-clipped tetrahedron. [3D inventory checks](../../maple/33_spatial_wall_moments.mpl) · [Earlier Maple face checks](../../maple/22_mesh3d.mpl)

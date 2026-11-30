@@ -75,4 +75,4 @@ for dim in [2,3] do
   end do:
 end do:
 printf("PASS: all P1-P3 triangle/tetrahedron nodal Kronecker values\n"):
-printf("22_mesh3d: complete\n"):
+printf("PASS 22_mesh3d: complete\n"):
