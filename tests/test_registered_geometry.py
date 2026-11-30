@@ -239,7 +239,7 @@ def maple():
 
 def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None,
                on_stage=None):
-    from warpSPH.evaluation.elementBoundary import ElementBoundary
+    from warpSPH.rigidBody.elements import ElementBoundary
     from warpSPH.runner import run
 
     state_type = tensor(0)

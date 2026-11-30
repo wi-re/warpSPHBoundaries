@@ -54,7 +54,7 @@ particle output.
 
 ### Scheme-facing stage
 
-`warpSPH.evaluation.elementBoundary.ElementBoundary` owns element lists
+`warpSPH.rigidBody.elements.ElementBoundary` owns element lists
 for a fixed roster. Refresh its poses from the accepted roster before
 evaluating stages or replaying a graph. Use its `graphKey` with the
 existing graph key so a new element buffer or particle order triggers
