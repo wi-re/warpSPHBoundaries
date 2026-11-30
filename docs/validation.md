@@ -48,6 +48,38 @@ results go to the external archive.
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
 
+## Maple reference for 2D wall integrals
+
+Use the same physical query, support, world geometry and kernel as the implementation. Supply coordinates as integers or exact fractions, including the exact binary fractions represented by FP32/FP64 inputs. The Maple reference returns an analytic expression. Apply `evalf[80]` to the assembled result for comparison and increase the precision to check convergence on a poorly conditioned input. [Callable reference](../maple/moment_reference.mpl) · [Worked checks](../maple/32_moment_reference.mpl)
+
+From a Maple session at the repository root:
+
+```maple
+read "maple/moment_reference.mpl":
+disc := ["disc", [1/2,0], 1/2]:
+mass := MomentReference:-Moment(disc, [0,0], 1, "CubicSpline", "W", [0,0]):
+evalf[80](mass);
+
+vertices := [[-3,-1],[5,-1],[1,3]]:
+tri := ["triangle", vertices]:
+poly := ["polygon", [vertices]]:
+MomentReference:-EdgeGradient(vertices[1], vertices[2], [1,-1], 2, "Wendland2");
+MomentReference:-Gradient(poly, [1,-1], 2, "Wendland2");
+MomentReference:-Laplacian(tri, [1,-1], 2, "Wendland2");
+```
+
+The first query lies on the disc contour and crosses the cubic knot. Its occupancy is about $0.381143008861806565$. The straight-sided example covers the upper half of the support. The directed bottom edge contributes the entire gradient $(0,7/(3\pi))$ in inverse length units. The direct Laplacian is zero by symmetry.
+
+| Call | Returned quantity |
+| --- | --- |
+| `Moment(geometry, query, h, kernel, profile, [i,j])` | $\int_S y_1^i y_2^j K(r)\,dA$ in world axes, with $y=s-x$. Profiles are `W`, `K1` ($-W_r/r$), `Wrr`, `Wr/r^3`, `Wrr/r^2`, `unit` (area) and `coneK1` ($3/(\pi h^3r)$). Tensor indices include both coordinate factors. |
+| `Gradient(geometry, query, h, kernel)`, `Laplacian(...)`, `HessianComponent(..., j, k)` | Integrated query gradient, direct Laplacian or Hessian component. An optional final spatial index weights the kernel derivative. Hessian axes are 1 and 2. |
+| `EdgeGradient(a, b, query, h, kernel)` | One directed edge's physical contribution $-\int Wn\,d\ell$ with solid on the left. Summing these vectors around a contour gives its integrated gradient. |
+
+The seven simulation kernels share one set of [exact radial profiles](../maple/kernel_profiles.mpl). Triangles accept either vertex order. Polygon input is a list of closed loops, each given by its vertices with an implicit closing edge. Orient outer loops counterclockwise and holes clockwise. The bulk moment uses the full oriented contour, including edges outside support when the support lies wholly inside the solid. Disc moments assemble elementary terms and Maple's Legendre elliptic endpoint values. The exact geometry includes concentric discs, tangencies, and queries on the contour. [Straight-edge derivation](derivations/triangle-polygon-moments.md) · [Disc derivation](derivations/disc-moments.md)
+
+Run `bash maple/verify_scripts.sh 32_moment_reference` to check assembled values against independent analytic calculations. The registered continuity tests call the same directed-edge reference and compare the approved disc model with the analytic disc gradient on observed geometry. The current reference covers the ungated bulk families and directed-edge gradient. Field-dependent clipping, wedge-restricted counts and separately prescribed surface loads remain to be added.
+
 ## Evidence
 
 Store generated measurements, JSON receipts, logs and snapshots in

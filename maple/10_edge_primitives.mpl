@@ -19,30 +19,10 @@ restart:
 r2 := s^2 + z^2:
 
 # --- I_m: base cases + recurrence (upward for m >= 1, downward for m <= -3) --
-Ip := proc(m::integer)
-  option remember;
-  if m = 0 then s
-  elif m = -1 then arcsinh(s/abs(z))      # |z|: I_m is even in z
-  elif m = -2 then arctan(s/z)/z
-  elif m > 0 then (s*r2^(m/2) + m*z^2*Ip(m-2))/(m+1)
-  else ((m+3)*Ip(m+2) - s*r2^((m+2)/2))/((m+2)*z^2)
-  end if
-end proc:
-
-Jp := proc(m::integer)
-  if m = -2 then ln(r2)/2 else r2^((m+2)/2)/(m+2) end if
-end proc:
-
-Sp := proc(j::nonnegint, m::integer)
-  local h, i;
-  if j mod 2 = 0 then
-    h := j/2;
-    add(binomial(h,i)*(-z^2)^(h-i)*Ip(m+2*i), i=0..h)
-  else
-    h := (j-1)/2;
-    add(binomial(h,i)*(-z^2)^(h-i)*Jp(m+2*i), i=0..h)
-  end if
-end proc:
+read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives.mpl"]):
+Ip := m -> EdgePrimitives:-Monomial(0,m,s,z):
+Jp := m -> EdgePrimitives:-Monomial(1,m,s,z):
+Sp := (j,m) -> EdgePrimitives:-Monomial(j,m,s,z):
 
 # d/ds F == target ?  (derivative first, simplification under assumptions after)
 dchk := proc(F, target)

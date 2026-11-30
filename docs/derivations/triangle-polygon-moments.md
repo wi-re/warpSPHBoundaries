@@ -279,6 +279,8 @@ The 2D cross product is the scalar out-of-plane moment. A linear test on a tract
 
 ## 8. What Maple checked
 
+For values on a specific geometry, use the [callable Maple reference and worked examples](../validation.md#maple-reference-for-2d-wall-integrals).
+
 Run `bash maple/verify_scripts.sh 30_triangle_polygon_moments` from the checkout root. The script operates on exact expressions and checks the following identities against separate integrations. [Maple verification](../../maple/30_triangle_polygon_moments.mpl)
 
 - On every knot of the seven simulation profiles, it differentiates the accumulated $B_m$ for field degrees zero through nine for all five rows and compares endpoint values with direct radial integration. Separate checks cover the integration-by-parts identities, the shared tensor primitives, the radial divergence, and the line seeds and recurrences.

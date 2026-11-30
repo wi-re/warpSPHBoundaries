@@ -166,7 +166,7 @@ def _maple_sweep(maple, record):
 
 
 def _tube_truncation(maple, record):
-    """Tube model and exact arc (diagnostic integration) for each live disc overlap."""
+    """Tube model and analytic Maple reference for each live disc overlap."""
     arguments = _geometry_arguments(record, "queries", "supports", "elements", "radii",
                                     "extent", "periodic")
     block, = _run_maple(maple, [f'checkTubeModel("{record["kernel"]}",{arguments}):'])

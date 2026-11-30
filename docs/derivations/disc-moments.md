@@ -151,6 +151,8 @@ Distinct arc endpoints can require distinct evaluations. All monomials, componen
 
 ## Verification and numerical scope
 
+For values on a specific geometry, use the [callable Maple reference and worked examples](../validation.md#maple-reference-for-2d-wall-integrals).
+
 Run `bash maple/verify_scripts.sh 31_disc_moment_basis` from the checkout root. Maple checks the flux, the circle geometry, the Laurent recurrence, both Legendre seeds and reductions from $J_{-3}$ through $J_7$. For an off-centre clipped lens, it also checks the reconstructed **area integral** of $r$ by differentiating it as the support grows. Its derivative is the independent circular-shell value $2h^2\theta$, with $2\theta$ the occupied angle, and its integration constant is fixed by external tangency. For the normalized cubic spline it compares the two sides of the internal knot and the disc arcs with independent radial-shell integration at $d=R=h/2$. Separate checks cover an affine conic flux, a mixed tensor component against independent Cartesian slices on a half-disc, and a one-sided moment for a particle exactly on the disc. [Reproducible Maple checks](../../maple/31_disc_moment_basis.mpl)
 
 The recurrence proves which integrals suffice. It can amplify roundoff, especially when reconstructing small support deficits or subtracting nearly equal endpoint values. The exact classification gives a target for finite-precision evaluation. It assumes no curvature expansion, truncation order or radius-dependent modeling error.

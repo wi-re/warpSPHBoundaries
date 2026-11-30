@@ -17,88 +17,16 @@
 # Read after 26_registered_geometry.mpl, which defines dot2, cross2 and overlaps.
 Digits := 40:
 
-# Core's clamped powers: cpow(x, p) = clamp(x, 0, 1)^p and
-# bpow(x, p) = min(x, 0)^p, with the branch fixed by the value xm of x at
-# the midpoint of a knot interval (x <= 1 for every profile term).
-cpow := (x,xm,p) -> `if`(xm > 0, x^p, 0):
-bpow := (x,xm,p) -> `if`(xm < 0, x^p, 0):
-# [normalization C, knots in (0, 1], profile k(q) on the interval with midpoint m].
-profiles := table([
-    "Wendland2" = [7/Pi, [1], (q,m) -> cpow(1-q,1-m,4)*(1+4*q)],
-    "Wendland4" = [9/Pi, [1], (q,m) -> cpow(1-q,1-m,6)*(1+6*q+35/3*q^2)],
-    "Wendland6" = [78/(7*Pi), [1], (q,m) -> cpow(1-q,1-m,8)*(1+8*q+25*q^2+32*q^3)],
-    "CubicSpline" = [80/(7*Pi), [1/2,1],
-                     (q,m) -> cpow(1-q,1-m,3) - 4*cpow(1/2-q,1/2-m,3)],
-    "QuarticSpline" = [46875/(2398*Pi), [1/5,3/5,1],
-                       (q,m) -> cpow(1-q,1-m,4) - 5*cpow(3/5-q,3/5-m,4) + 10*cpow(1/5-q,1/5-m,4)],
-    "QuinticSpline" = [15309/(478*Pi), [1/3,2/3,1],
-                       (q,m) -> cpow(1-q,1-m,5) - 6*cpow(2/3-q,2/3-m,5) + 15*cpow(1/3-q,1/3-m,5)],
-    "B7" = [5764801/(113149*Pi), [1/7,3/7,5/7,1],
-            (q,m) -> `if`(m < 1/7, 3364/16807 - 660/343*q^2 + 60/7*q^4 - 20*q^6,
-                          bpow(q-1,m-1,6) - 7*bpow(q-5/7,m-5/7,6) + 21*bpow(q-3/7,m-3/7,6)
-                          - 35*bpow(q-1/7,m-1/7,6))]
-]):
-kernelNames := ["Wendland2","Wendland4","Wendland6","CubicSpline","QuarticSpline",
-                "QuinticSpline","B7"]:
+read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
 
-# Antiderivatives of each polynomial piece along a line at distance d > 0,
-# and on the line (d = 0). Integrate before unapply: `assuming` renames the
-# variables it constrains.
-antiderivatives := table(): onLines := table(): pieces := table():
+# Exact kernel pieces used in the tube-model derivation and its bound.
+pieces := table():
 for kernelName in kernelNames do
     knots := [0, op(profiles[kernelName][2])];
     for i from 2 to nops(knots) do
-        piece := expand(profiles[kernelName][3](q, (knots[i-1] + knots[i])/2));
-        pieces[kernelName,i-1] := piece;
-        lineIntegral := int(expand(subs(q = sqrt(d^2+s^2), piece)), s) assuming d > 0;
-        antiderivatives[kernelName,i-1] := unapply(lineIntegral, d, s);
-        onLines[kernelName,i-1] := unapply(int(subs(q = s, piece), s), s);
+        pieces[kernelName,i-1] := expand(profiles[kernelName][3](q,(knots[i-1]+knots[i])/2));
     end do;
 end do:
-
-segmentIntegral := proc(q,h,a,b,kernel)
-    local L,t,offset,dd,start,s0,s1,cuts,knots,k,c,total,j,lo,hi,r,piece;
-    L := sqrt(dot2(b -~ a,b -~ a));
-    if L = 0 then return 0 end if;
-    t := (b -~ a) /~ L;
-    offset := (a -~ q) /~ h;
-    dd := abs(cross2(t,offset));
-    if evalf(dd) >= 1 then return 0 end if;
-    start := dot2(offset,t);
-    s0 := max(evalf(start),evalf(-sqrt(1 - dd^2)));
-    s1 := min(evalf(start + L/h),evalf(sqrt(1 - dd^2)));
-    if s1 <= s0 then return 0 end if;
-    # Split where r crosses a knot, and at the foot point on the line.
-    knots := profiles[kernel][2];
-    cuts := {s0, s1, `if`(dd = 0, 0, NULL)};
-    for k in knots do
-        if evalf(k) > evalf(dd) then
-            c := evalf(sqrt(k^2 - dd^2));
-            cuts := cuts union {c, -c};
-        end if;
-    end do;
-    cuts := sort([op(select(x -> x >= s0 and x <= s1, cuts))]);
-    total := 0;
-    for j from 2 to nops(cuts) do
-        lo := cuts[j-1]; hi := cuts[j];
-        if hi <= lo then next end if;
-        r := evalf(sqrt(dd^2 + ((lo+hi)/2)^2));
-        piece := 1;
-        while piece < nops(knots) and r >= knots[piece] do piece := piece + 1 end do;
-        if dd = 0 then
-            # r = |s|, with the foot point among the cuts.
-            if hi <= 0 then
-                total := total + onLines[kernel,piece](-lo) - onLines[kernel,piece](-hi);
-            else
-                total := total + onLines[kernel,piece](hi) - onLines[kernel,piece](lo);
-            end if;
-        else
-            total := total + antiderivatives[kernel,piece](dd,hi)
-                           - antiderivatives[kernel,piece](dd,lo);
-        end if;
-    end do;
-    return evalf(total);
-end proc:
 
 # Discs: the approved tube-map model. With w = sqrt(b) sin(phi/2),
 # b = 4 A rho and a = (A - rho)^2 (lengths in supports), the boundary arc
@@ -157,45 +85,20 @@ tubeGradient := proc(q,h,centre,radius,kernel)
     return evalf((-profiles[kernel][1]/h*sqrt(rho/A)*total/D) *~ delta);
 end proc:
 
-# Diagnostic only: the exact arc integral, by Maple's numerical integration,
-# to measure the model's truncation. It is not an acceptance reference.
+# Independent exact disc, evaluated only after assembling the elliptic result.
 exactDiscGradient := proc(q,h,centre,radius,kernel)
-    local delta,D,A,rho,cs,top,g,integrand;
-    delta := q -~ centre;
-    D := sqrt(dot2(delta,delta));
-    A := evalf(D/h); rho := evalf(radius/h);
-    cs := (A^2 + rho^2 - 1)/(2*A*rho);
-    if cs >= 1 then return [0,0] end if;
-    top := `if`(cs <= -1, evalf(Pi), arccos(cs));
-    # Operator form: the profile's branches need a numeric radius.
-    integrand := proc(t) local r;
-        r := sqrt(A^2 + rho^2 - 2*A*rho*cos(t));
-        return profiles[kernel][3](r, r)*cos(t);
-    end proc;
-    g := -2*profiles[kernel][1]/h*rho*evalf(Int(integrand, 0..top, digits = 25));
-    return evalf((g/D) *~ delta);
+    return evalf(MomentReference:-Gradient(["disc",centre,radius],q,h,kernel));
 end proc:
 
 kernelGradient := proc(q,h,points,radius,kernel)
-    local a,b,c,orientation,G,edge,edges,p0,p1,n;
-    if nops(points) = 1 then
-        return tubeGradient(q,h,points[1],radius,kernel);
-    end if;
-    if nops(points) = 2 then
-        # A directed edge with the solid on its left.
-        edges := [points]; orientation := 1;
-    else
-        a := points[1]; b := points[2]; c := points[3];
-        edges := [[a,b],[b,c],[c,a]]; orientation := signum(cross2(b -~ a,c -~ a));
-    end if;
-    G := [0,0];
-    for edge in edges do
-        p0 := edge[1]; p1 := edge[2];
-        # Outward normal: the right normal of a solid on the left.
-        n := orientation *~ [p1[2]-p0[2], -(p1[1]-p0[1])] /~ sqrt(dot2(p1 -~ p0,p1 -~ p0));
-        G := G -~ (segmentIntegral(q,h,p0,p1,kernel) *~ n);
-    end do;
-    return evalf((profiles[kernel][1]/h) *~ G);
+    local a,b,c,orientation;
+    if nops(points)=1 then return tubeGradient(q,h,points[1],radius,kernel) end if;
+    if nops(points)=2 then return evalf(MomentReference:-EdgeGradient(op(points),q,h,kernel)) end if;
+    a,b,c := op(points);
+    orientation := signum(cross2(b -~ a,c -~ a));
+    return evalf(orientation *~ (MomentReference:-EdgeGradient(a,b,q,h,kernel)
+             +~ MomentReference:-EdgeGradient(b,c,q,h,kernel)
+             +~ MomentReference:-EdgeGradient(c,a,q,h,kernel)));
 end proc:
 
 checkContinuity := proc(kernel,queries,supports,elements,radii,owners,centres,periods,periodic,densities,velocities,bodyVelocities)
