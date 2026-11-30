@@ -1,6 +1,6 @@
 # Wall moments on tetrahedra and oriented planar meshes in 3D
 
-A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh use **one volume-to-face reduction**. Each planar face then uses the same face-to-edge integral, regardless of its number of sides. A single exposed triangle carrying traction uses that face calculation directly with surface measure. [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Infinite cylinders](cylinder-moments.md)
+A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh use **one volume-to-face reduction**. Each planar face then uses the same face-to-edge integral, regardless of its number of sides. A single exposed triangle carrying traction uses that face calculation directly with surface measure. [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Infinite cylinders](cylinder-moments.md) · [Shared affine approach contraction and cut intervals](capped-cylinder-and-one-sided-moments.md#3-a-common-radial-cut-for-rigid-and-straining-walls)
 
 ## Status by term
 

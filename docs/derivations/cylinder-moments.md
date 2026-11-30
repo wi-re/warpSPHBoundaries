@@ -1,6 +1,6 @@
 # Wall moments on an infinite circular cylinder in 3D
 
-**An uncapped cylinder reduces exactly to a disc with an axially integrated 3D kernel.** The projected kernel contains square roots and, for odd radial powers, logarithms. Thus the two Legendre endpoint values that suffice for a 2D polynomial disc have not been shown sufficient here. Below is a finite list of remaining one-dimensional integrals for the ungated inventory. It is an upper bound on the number of families, with further simplification open. The formulas apply for every positive cylinder radius. [2D disc comparison](disc-moments.md) · [3D moment definitions and planar solids](polyhedral-moments.md)
+**An uncapped cylinder reduces exactly to a disc with an axially integrated 3D kernel.** The projected kernel contains square roots and, for odd radial powers, logarithms. Thus the two Legendre endpoint values that suffice for a 2D polynomial disc have not been shown sufficient here. Below is a finite list of remaining one-dimensional integrals for the ungated inventory. It is an upper bound on the number of families, with further simplification open. The formulas apply for every positive cylinder radius. [Finite cylinder, cap traces and one-sided moments](capped-cylinder-and-one-sided-moments.md) · [2D disc comparison](disc-moments.md) · [3D moment definitions and planar solids](polyhedral-moments.md)
 
 ## Status by term
 

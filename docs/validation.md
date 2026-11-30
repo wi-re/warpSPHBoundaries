@@ -82,7 +82,9 @@ Run `bash maple/verify_scripts.sh 32_moment_reference` to check assembled values
 
 ## 3D derivation checks
 
-Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable moment oracle above covers 2D.
+Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.
+
+Run `bash maple/verify_scripts.sh 34_unit_support_and_cuts` for dimensional restoration, finite cap and side traces, offset rim moments and a one-sided projected force under affine strain. The [finite-cylinder reference](../maple/cylinder_reference.mpl) evaluates a complete coaxial bulk moment per kernel power and knot interval. The [derivation and worked call](derivations/capped-cylinder-and-one-sided-moments.md#maple-reference-and-checked-scope) distinguish these values from the remaining angular integrals on general offset or clipped geometries.
 
 ## Evidence
 
