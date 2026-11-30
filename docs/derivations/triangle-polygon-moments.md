@@ -1,8 +1,23 @@
 # Boundary moments on triangles and directed polygons in 2D
 
-A filled triangle and a solid described by a closed polygon have the same local integration problem. The compact formulas integrate over the portions of straight sides inside kernel support. They differ in how the segments reconstruct the occupied area and which field lives on that area. This note maps the [coupling integral inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) to those reductions.
+## Status at a glance
 
-The current Warp continuity term already computes the integrated kernel gradient for both geometries through the same segment primitive. The wider set below comes from the parked Warp evaluator. Its request vocabulary covered Wendland C2, C4, C6 and the cubic spline, with spatial degree at most nine and kernel derivative order at most two. Those are outer limits. The geometry, kernel, field and action determined which requests could be executed together. [Current triangle term](../../src/warpSPHBoundaries/fluxbridge/triangles/terms.py) · [Current polygon term](../../src/warpSPHBoundaries/fluxbridge/polygons/terms.py) · [Parked request definitions](../../parked/src/warpSPHBoundaries/fluxbridge/contract.py) · [Parked evaluator selection](../../parked/src/warpSPHBoundaries/fluxbridge/evaluate.py)
+**Derived and elementary.** Every specified integral in the table has an elementary solution for 2D triangles and straight-sided polygons, with the piecewise-polynomial simulation kernels and polynomial fields assumed here. Ordinary wall coupling uses three moment families, $\textcolor{#3979B8}{I_\alpha[W]}$, $\textcolor{#AD651E}{I_\alpha[K_1]}$ and $\textcolor{#B45471}{I_\alpha[W_{rr}]}$. Here $I_\alpha[K]$ integrates a coordinate monomial times $K$ over the occupied support, and $K_1=-W_r/r$. Constant, linear and distributed loads select different monomials from the same families. [Equations by term](#straight-sided-moment-inventory) · [Maple checks](#8-what-maple-checked)
+
+| Term a solver needs | What has actually been implemented |
+| --- | --- |
+| Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the continuity calculation. Constant-pressure forces and contact projection require the same vector. |
+| Occupancy, linear fields and polynomial bulk drag | **Parked.** Kernel value moments, weighted gradients and material contractions exist for both geometries. Supported degrees and periodic cases depend on the action. |
+| Direct Laplacian for viscosity | **Parked.** A dedicated scalar path exists for a subset of Wendland C2 triangles. Elsewhere the Laplacian is recoverable wherever the parked Hessian components exist. |
+| Unregularized Morris, projected viscosity and split Hessian | **Parked in part.** Projected viscosity and the Hessian have implementations. Their traces and components recover the unregularized Morris and radial second-derivative moments. The named parked Morris operator itself uses a shifted denominator. Projected moments cover field weights through degree two. |
+| Cone gradient, support area and wedge area | **Parked** for triangles and polygons. |
+| Positive affine pressure, active gradient and moving pressure chord | **Parked for one case** with a nonperiodic convex polygon container, exterior solid and Wendland C2. The general straight-sided clipping formula is derived. |
+| Approach-only projected viscosity | **Derived only.** Rigid motion gives a half-plane cut. General affine motion gives an elementary rational integral. A general evaluator still needs stable handling of the changing interval endpoints. |
+| Prescribed polynomial surface traction, torque and membrane flux | **Derived only for prescribed surface fields.** All three use ordinary powers integrated along a segment. Parked bulk material loads use a different measure. |
+
+**Fully open.** No integral in the table awaits a mathematical reduction. A traction or membrane flux that has yet to be specified is an open **physical law**. A nonlinear approach condition or a nonpolynomial surface field needs its particular law before its integral can be classified. FP32/FP64 accuracy and cost of the general formulas are separate implementation questions. Shifting disabled or handled by geometric projection adds no integral.
+
+The parked request vocabulary covered Wendland C2, C4, C6 and cubic spline. Its limits varied by geometry and action. [Live triangle term](../../src/warpSPHBoundaries/fluxbridge/triangles/terms.py) · [Live polygon term](../../src/warpSPHBoundaries/fluxbridge/polygons/terms.py) · [Parked requests and actions](../../parked/src/warpSPHBoundaries/evaluator.py) · [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
 
 ## 1. The shared edge integral
 
