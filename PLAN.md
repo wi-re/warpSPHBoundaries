@@ -240,6 +240,20 @@ Decided by the user on 30 November 2026.
 adjacency, per-stage body motion on every scheme that has bodies, and the
 6b Maple checks passing through the returned rate.
 
+**Not the target design (user, 30 November 2026).** The 6b′ wiring is a
+test of the integration, not the pattern for further work:
+
+- The boundary search must not wrap the particle search.
+  `prepareBoundaryAdjacency` currently takes the scheme's Core search and
+  folds its validity read into it. The target is an independent boundary
+  search beside the unchanged particle search, with its own lifecycle and
+  without adding a host read.
+- Boundary terms belong to the operation module that owns the physical
+  output (for continuity, `computeMomentum` given the boundary adjacency),
+  not a separate call in the scheme's RHS.
+
+Agree on both before adding further operations in 6c.
+
 ### 6c. Qualify additional geometries and operations
 
 Add equivalent terms in the established geometry order through the same
