@@ -23,7 +23,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   CSR adjacency for 2D triangles, directed polygon edges and discs.
   See the [interaction contract](docs/discretization-interface.md).
   Integrals, forces, fields, materials, wall laws and closures remain parked.
-- Step 6b′ is implemented and awaits review. Rigid bodies live in the
+- Steps 6b and 6b′ are accepted apart from the points recorded in 6b′;
+  6b″ (independent boundary search, per-stage body loads) is next. Rigid bodies live in the
   integrated particle state of every scheme that has them, advanced per
   Runge–Kutta stage. Element lists are a typed `BoundaryAdjacency` carried
   beside the particle adjacency. The δ⁺-SPH step returns the continuity
@@ -166,8 +167,9 @@ dependencies, and the following parts of the contract.
   with a live consumer. A rejected stage discards its contributions and
   reaction loads through the existing step decision path. Preserve the
   existing host-read and CUDA graph rules.
-- **Reactions.** Wall reactions and two-way coupling are outside this plan
-  and are neither implemented nor tested here. Contracts keep them possible:
+- **Reactions.** Wall reaction terms and two-way coupling are not
+  implemented yet. The per-stage load interface they feed is built first
+  (step 6b″), so they can be designed against it. Contracts keep them possible:
   a reaction derives from the same interaction used on the fluid, with
   torque about the body centre (exactly (x_i − c) × F for central pair
   forces, an analytic traction moment for non-central terms). It is
@@ -255,6 +257,41 @@ test of the integration, not the pattern for further work:
   not a separate call in the scheme's RHS.
 
 Agree on both before adding further operations in 6c.
+
+### 6b″. Independent boundary search and per-stage body loads
+
+Decided by the user on 30 November 2026. Steps 6b and 6b′ are accepted
+apart from the two points above; the module point is done (`computeMomentum`
+carries the switched-off term). Accepted as open: discs below two supports
+return NaN unnoticed while the rate is read-only (disc terms are
+experimental), and the graph-captured δ⁺ step with element bodies is not run
+(graph capture is a small-problem optimization).
+
+1. **Independent boundary search.** Region 01 calls Core's
+   `buildVerletList` exactly as before. A separate boundary search, beside
+   it, builds or reuses `boundaryAdjacency` from the state's body poses and
+   roster. Eagerly it reads its own validity flag and rebuilds when stale,
+   as Core's Verlet list does. Under graph capture it submits its flags to
+   the runner's step decision. It no longer takes the particle search or
+   joins Core's deferred Verlet checks. Tests observe the search itself.
+2. **Per-stage body loads.** Build the load interface before any reaction
+   term, so terms are designed against it. Each RHS evaluation owns a
+   per-stage `(B, C, 3)` load (force x, y and torque about the body
+   centre, per channel such as pressure and viscous), zeroed per stage.
+   Operation modules receive it next to the boundary adjacency and add
+   into it with `accumulateBodyLoads` or device atomics; their reaction
+   contributions stay off until the terms exist. `bodyRates` turns the
+   stage load into `dBodyVelocities` for dynamic bodies using mass and
+   inertia; prescribed bodies keep zero acceleration. The stage load is a
+   step return. A rejected stage discards it with the update. Schemes that
+   supply loads admit dynamic bodies; the others keep rejecting them.
+   Qualify with a real physical load and an independent reference: a
+   dynamic body's weight under gravity against the analytic constant-
+   acceleration trajectory, on CPU and CUDA in FP32 and FP64.
+
+**Review gate.** Region 01's particle search is unchanged; the boundary
+search owns its lifecycle and reads only its own flag. One load interface
+that every scheme with bodies uses, with no reaction terms switched on.
 
 ### 6c. Qualify additional geometries and operations
 
