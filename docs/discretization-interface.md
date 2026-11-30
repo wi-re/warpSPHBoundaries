@@ -297,6 +297,20 @@ comparison against the sampled wall's contribution and the throughput sweep
 The derivation, error bounds and radius limits are worked out in
 [derivations/circle-boundary.md](derivations/circle-boundary.md).
 
+**Swap point.** The disc term is a placeholder until the derivation research
+settles on a sound term. Discs are wired through every shared path. The term
+itself is the single function `disc_kernel_gradient` in `discs/terms.py`,
+reached through `kernel_gradient`. A new implementation changes:
+
+- the body of `disc_kernel_gradient`, along with its stated domain and
+  unsupported-radius handling;
+- the disc branch of `tubeGradient` in `maple/27_continuity_wall.mpl`,
+  which is the acceptance reference for the model in use;
+- this section and the derivation note.
+
+Dispatch, the warpSPH operation, the registered-case probes and the
+benchmark stay as they are.
+
 **Approval.** On 29 November 2026 the user approved replacing the exact disc
 term with the tube-map expansion of order `N = 5`, for discs of radius at
 least 2 supports. The approval records that an exact, well-conditioned form
