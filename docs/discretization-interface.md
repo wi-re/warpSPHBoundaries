@@ -28,10 +28,11 @@ left, so closed solids run counter-clockwise), or `discs` with one
 centre and a separate vector of radii. Supply Warp arrays or Torch tensors
 on the simulation device at Core's precision.
 
-`ElementGroups(bodies, device=...)` takes the frontend's rigid-body roster.
-On setup and after a pose changes, call `groups.update(transforms)` with the
-contiguous `(bodies, 3, 3)` batch of live transforms from warpSPH's
-`getTransformationMatrix`. The group indices follow that roster, including
+`ElementGroups(bodies, device=...)` takes the rigid-body roster of
+warpSPH's particle state (`state.rigidBodies`). On setup and after a pose
+changes, call `groups.update(transforms)` with the contiguous
+`(bodies, 3, 3)` batch of transforms of the state's `bodyPoses` rows
+(warpSPH's `getTransformationMatrix`). The group indices follow that roster, including
 rows for sampled bodies. The group buffers stay at fixed addresses across
 updates. A roster or element topology change requires new groups and lists.
 
@@ -55,8 +56,10 @@ particle output.
 ### Scheme-facing stage
 
 `warpSPH.rigidBody.elements.ElementBoundary` owns element lists
-for a fixed roster. A non-particle body is an ordinary entry in the case's
-`schemeConfig.rigidBodies`. At setup the runner builds the element boundary
+for a fixed roster. A non-particle body is an ordinary entry in the
+particle state's `rigidBodies`, with its pose and velocity in the state's
+integrated `bodyPoses` and `bodyVelocities`. Step 6b′ of the plan replaces
+this wiring. At setup the runner builds the element boundary
 from that roster and stores it on the δ⁺-SPH system (`elementBoundary`).
 Schemes without element stages reject such a roster before the first
 step. The δ⁺-SPH step refreshes the poses and prepares the stage in region
@@ -84,7 +87,8 @@ row, the query moved into the body's chart by Core's minimum-image
 displacement, and the centre in that chart. The
 operation writes into the scheme's declared device outputs. A failed
 stage has no usable interactions. Load assembly and integration use
-warpSPH's `accumulateBodyLoads` and `advanceBodies` at acceptance.
+warpSPH's `accumulateBodyLoads`; the integrator advances the state's body
+poses per stage.
 
 ## Adjacency and update lifetime
 
@@ -391,14 +395,11 @@ and carries the weight exactly.
 ### Body-velocity input
 
 Today the kernel reads per-body poses from `InteractionRows.poses`.
-`ElementBoundary.updatePoses` fills that `(B, 3, 3)` buffer by stacking each
-body's `getTransformationMatrix` into the group's fixed-address buffer. The
-velocities `v_b` and `ω_b` exist only as separate tensors on each
-`RigidBody`, so a kernel indexed by body row cannot read them. Implemented:
-`ElementBoundary`, which is warpSPH's, keeps the fixed-address `(B, 3)`
-buffer `bodyVelocities = (v_x, v_y, ω)`. It fills that buffer from the same
-roster at the same refresh as the transforms, and the scheme passes it as an
-operation input to `evaluate`. This is a consumer-side change that adds no host read. The
+`ElementBoundary.updatePoses` fills that `(B, 3, 3)` buffer with the
+transforms of the state's `bodyPoses` rows. The velocities are the state's
+`(B, 3)` `bodyVelocities = (v_x, v_y, ω)`; `ElementBoundary` copies them
+into a fixed-address buffer at the same refresh, and the scheme passes it as
+an operation input to `evaluate`. Step 6b′ removes that copy. This is a consumer-side change that adds no host read. The
 boundary library stores no body state.
 
 ### Reactions

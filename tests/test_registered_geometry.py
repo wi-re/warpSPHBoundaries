@@ -55,17 +55,20 @@ def record_overlaps(
             hits[kind, slot, hit.element, 3] = lever[1]
 
 
-def _fixed_body(centre, descriptor):
+def _fixed_body(descriptor):
     from warpSPH.configurations.rigidBody import RigidBody
 
     required = {field.name: None for field in fields(RigidBody)
                 if field.default is MISSING and field.default_factory is MISSING}
-    required.update(centerOfMass=centre, orientation=centre.new_zeros(()),
-                    angularVelocity=centre.new_zeros(()), linearVelocity=centre.new_zeros(2))
     return RigidBody(**required, discretization=descriptor)
 
 
+def _at_rest(centre):
+    return torch.cat((centre, centre.new_zeros(1)))
+
+
 def _channel_bodies(ctx, kind):
+    """Element bodies `(body, pose, None)` along the channel walls and obstacle."""
     interior = ctx.scratch["interiorDomain"]
     outer = ctx.config.domain
     x = torch.linspace(outer.min[0], outer.max[0], 5, dtype=outer.min.dtype,
@@ -86,7 +89,7 @@ def _channel_bodies(ctx, kind):
             first = torch.stack((inner_line[:-1], inner_line[1:], outer_line[:-1]), dim=1)
             second = torch.stack((inner_line[1:], outer_line[1:], outer_line[:-1]), dim=1)
             points = torch.cat((first, second))
-        bodies.append(_fixed_body(centre, fb.Discretization(kind, points - centre)))
+        bodies.append((_fixed_body(fb.Discretization(kind, points - centre)), _at_rest(centre), None))
 
     obstacle = ctx.scratch["obstacle"]
     assert obstacle["obstacleType"] == "circle"
@@ -94,14 +97,17 @@ def _channel_bodies(ctx, kind):
     centre = outer.min.new_tensor([obstacle["offsetX"], obstacle["offsetY"]])
     descriptor = fb.Discretization("discs", centre.new_zeros((1, 1, 2)),
                                     centre.new_tensor([obstacle["maxExtent"]]))
-    return [*bodies, _fixed_body(centre, descriptor)]
+    return [*bodies, (_fixed_body(descriptor), _at_rest(centre), None)]
 
 
-def _obstacle_body(sampled, kind, size, centre):
-    """An element body at the sampled obstacle's pose and velocity."""
-    origin = sampled.centerOfMass
-    offset = origin.new_tensor(centre) - origin
-    assert float(sampled.orientation) == 0
+def _obstacle_body(state, row, kind, size, centre):
+    """An element body `(body, pose, row)` at the pose of sampled body `row`.
+
+    It follows that body's prescribed velocity.
+    """
+    pose = state.bodyPoses[row].clone()
+    assert float(pose[2]) == 0
+    offset = pose.new_tensor(centre) - pose[:2]
     if kind == "discs":
         descriptor = fb.Discretization(kind, offset.reshape(1, 1, 2), offset.new_tensor([size]))
     else:
@@ -111,17 +117,7 @@ def _obstacle_body(sampled, kind, size, centre):
                    else [[0, 1, 2], [0, 2, 3]])
         rows = torch.tensor(indices, device=corners.device)
         descriptor = fb.Discretization(kind, corners[rows] + offset)
-    probe = _fixed_body(origin.clone(), descriptor)
-    _follow(probe, sampled)
-    return probe
-
-
-def _follow(probe, sampled):
-    like = probe.centerOfMass
-    probe.linearVelocity = torch.as_tensor(sampled.linearVelocity, dtype=like.dtype,
-                                           device=like.device).clone()
-    probe.angularVelocity = torch.as_tensor(sampled.angularVelocity, dtype=like.dtype,
-                                            device=like.device).clone()
+    return _fixed_body(descriptor), pose, row
 
 
 def _query_rows(positions, supports, geometry, extent, periodic):
@@ -143,20 +139,20 @@ def _query_rows(positions, supports, geometry, extent, periodic):
     return torch.cat(selected).unique()
 
 
-def _snapshot(stage, groups, bodies, extra_rows):
+def _snapshot(stage, groups, state, extra_rows):
     positions, supports = stage.positions.cpu(), stage.supports.cpu()
     geometry = {}
     for kind in groups:
         group = groups[kind]
-        authors = [(row, body.discretization) for row, body in enumerate(bodies)
+        authors = [(row, body.discretization) for row, body in enumerate(state.rigidBodies)
                    if body.discretization is not None and body.discretization.kind == kind]
         rest = torch.cat([wp.to_torch(descriptor.points).cpu() for _, descriptor in authors])
         owners = [row for row, descriptor in authors for _ in range(descriptor.points.shape[0])]
         radii = (torch.cat([wp.to_torch(descriptor.radii).cpu() for _, descriptor in authors])
                  if kind == "discs" else positions.new_zeros(len(rest)))
         geometry[kind] = (wp.to_torch(group.world_points).cpu(), radii, owners, rest)
-    centres = torch.stack([body.centerOfMass for body in bodies]).tolist()
-    angles = [float(body.orientation) for body in bodies]
+    centres = state.bodyPoses[:, :2].tolist()
+    angles = state.bodyPoses[:, 2].tolist()
     extent = (stage.domain.max - stage.domain.min).cpu()
     periodic = stage.domain.periodic.tolist()
     selected = _query_rows(positions, supports, geometry, extent, periodic)
@@ -250,10 +246,11 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
                on_stage=None):
     """Run `case` with element bodies added to its rigid-body roster.
 
-    `make_bodies(ctx)` returns sampled bodies and the element bodies that
-    follow their prescribed velocities. The roster is the case's own, so the
-    runner builds the element boundary and the delta-SPH step prepares its
-    stages. The test only observes each stage the scheme prepares.
+    `make_bodies(ctx, state)` returns element bodies `(body, pose, source)`.
+    A body with a source row follows that sampled body's prescribed
+    velocity. The roster is the case's own state, so the runner builds the
+    element boundary and the delta-SPH step prepares its stages. The test
+    only observes each stage the scheme prepares.
     """
     from warpSPH.rigidBody.elements import ElementBoundary
     from warpSPH.runner import run
@@ -268,33 +265,44 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
     def observe(owner, state, domain, particleSearch, **kwargs):
         particle, stage = prepare(owner, state, domain, particleSearch, **kwargs)
         ctx = context["ctx"]
-        bodies = ctx.schemeConfig.rigidBodies
         extra_rows = select_rows(ctx, state) if select_rows is not None else None
-        data, counts = _snapshot(stage, owner.groups, bodies, extra_rows)
+        data, counts = _snapshot(stage, owner.groups, state, extra_rows)
         for geometry, snapshot in data.items():
             snapshots.setdefault(geometry, []).append(snapshot)
         shared_results.append((counts, extra_rows))
         if on_stage is not None:
-            on_stage(ctx, state, stage, owner, bodies)
+            on_stage(ctx, state, stage, owner)
         return particle, stage
 
     monkeypatch.setattr(ElementBoundary, "prepareStage", observe)
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
-        sources, probes = make_bodies(ctx)
-        context.update(ctx=ctx, pairs=list(zip(sources, probes)))
-        roster = list(ctx.schemeConfig.rigidBodies)
-        for row, probe in enumerate(probes, start=len(roster)):
-            probe.bodyID = row
-        ctx.schemeConfig.rigidBodies = [*roster, *probes]
+        state = system.state
+        probes = make_bodies(ctx, state)
+        roster = len(state.rigidBodies)
+        bodies, poses, velocities, pairs = [], [], [], []
+        for row, (body, pose, source) in enumerate(probes, start=roster):
+            body.bodyID = row
+            bodies.append(body)
+            poses.append(pose)
+            velocities.append(pose.new_zeros(3) if source is None else state.bodyVelocities[source].clone())
+            if source is not None:
+                pairs.append((source, row))
+        context.update(ctx=ctx, pairs=pairs)
+        poses, velocities = torch.stack(poses), torch.stack(velocities)
+        if roster:
+            poses = torch.cat((state.bodyPoses, poses))
+            velocities = torch.cat((state.bodyVelocities, velocities))
+        system.state = replace(state, rigidBodies=(*state.rigidBodies, *bodies),
+                               bodyPoses=poses, bodyVelocities=velocities)
 
     def post_step(ctx, state, step):
         if case.postStep is not None:
             case.postStep(ctx, state, step)
         # The element bodies keep the prescribed velocities of the sampled ones.
-        for source, probe in context["pairs"]:
-            _follow(probe, source)
+        for source, row in context["pairs"]:
+            state.state.bodyVelocities[row] = state.state.bodyVelocities[source]
 
     def accepted(ctx, state, step):
         if case.acceptedStep is not None:
@@ -323,14 +331,13 @@ def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeyp
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
 
-    def make_bodies(ctx):
+    def make_bodies(ctx, state):
         if case_name == "openFlow":
-            return (), _channel_bodies(ctx, kind)
-        sampled, = ctx.schemeConfig.rigidBodies
+            return _channel_bodies(ctx, kind)
+        assert len(state.rigidBodies) == 1
         size, = shapeArgs(ctx.param("obstacleShape"), ctx.param("obstacleSize"),
                           ctx.param("obstacleAspect"))
-        probe = _obstacle_body(sampled, kind, size, ctx.param("obstacleOffset"))
-        return (sampled,), (probe,)
+        return [_obstacle_body(state, 0, kind, size, ctx.param("obstacleOffset"))]
 
     options = {}
     if case_name != "openFlow":
@@ -373,14 +380,13 @@ def test_obstacle_pair_gap_action_receives_both_bodies(tensor, maple, monkeypatc
 
     kinds = ("discs", upper_kind)
 
-    def make_bodies(ctx):
-        sampled = ctx.schemeConfig.rigidBodies
-        assert [body.bodyID for body in sampled] == [0, 1]
+    def make_bodies(ctx, state):
+        assert [body.bodyID for body in state.rigidBodies] == [0, 1]
         probes = []
-        for body, kind, (shape, half_size, centre) in zip(sampled, kinds, obstacleGeometry(ctx), strict=True):
+        for row, (kind, (shape, half_size, centre)) in enumerate(zip(kinds, obstacleGeometry(ctx), strict=True)):
             size, = shapeArgs(shape, half_size)
-            probes.append(_obstacle_body(body, kind, size, centre))
-        return sampled, probes
+            probes.append(_obstacle_body(state, row, kind, size, centre))
+        return probes
 
     def gap_rows(ctx, state):
         _, half_size, centre = obstacleGeometry(ctx)[1]

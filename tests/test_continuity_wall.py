@@ -68,7 +68,7 @@ def record_gradients(
             terms[slot, column, 2] = scalar_t(1)
 
 
-def _capture(stage, owner, bodies, state, kernel, rate, *, sweep, extra_rows=None):
+def _capture(stage, owner, state, kernel, rate, *, sweep, extra_rows=None):
     positions, supports = stage.positions, stage.supports
     extent = (stage.domain.max - stage.domain.min)
     periodic = stage.domain.periodic.tolist()
@@ -106,7 +106,7 @@ def _capture(stage, owner, bodies, state, kernel, rate, *, sweep, extra_rows=Non
     return dict(
         kernel=kernel.name, queries=positions[rows].tolist(), supports=supports[rows].tolist(),
         elements=elements, radii=radii, owners=owners,
-        centres=torch.stack([body.centerOfMass for body in bodies]).tolist(),
+        centres=state.bodyPoses[:, :2].tolist(),
         extent=extent.tolist(), periodic=periodic,
         densities=state.densities[rows].tolist(), velocities=state.velocities[rows].tolist(),
         bodyVelocities=owner.bodyVelocities.tolist(),
@@ -206,29 +206,28 @@ def _check_terms(observed, expected, record, kernel, eps):
     return tolerance
 
 
-def _probe_bodies(ctx, case_name, kind):
+def _probe_bodies(ctx, state, case_name, kind):
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
 
     if case_name == "openFlow":
         # The channel's disc obstacle has radius one support, below the
         # approved tube-model domain (RHO_MIN supports); it is not probed.
         channel = _channel_bodies(ctx, kind)
-        assert channel[-1].discretization.kind == "discs"
-        return (), channel[:-1]
+        assert channel[-1][0].discretization.kind == "discs"
+        return channel[:-1]
     if case_name == "obstaclePair":
         from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
 
-        sampled = ctx.schemeConfig.rigidBodies
         probes = []
-        for body, probe_kind, (shape, half_size, centre) in zip(
-                sampled, ("discs", kind), obstacleGeometry(ctx), strict=True):
+        for row, (probe_kind, (shape, half_size, centre)) in enumerate(zip(
+                ("discs", kind), obstacleGeometry(ctx), strict=True)):
             size, = shapeArgs(shape, half_size)
-            probes.append(_obstacle_body(body, probe_kind, size, centre))
-        return sampled, probes
-    sampled, = ctx.schemeConfig.rigidBodies
+            probes.append(_obstacle_body(state, row, probe_kind, size, centre))
+        return probes
+    assert len(state.rigidBodies) == 1
     size, = shapeArgs(ctx.param("obstacleShape"), ctx.param("obstacleSize"),
                       ctx.param("obstacleAspect"))
-    return (sampled,), (_obstacle_body(sampled, kind, size, ctx.param("obstacleOffset")),)
+    return [_obstacle_body(state, 0, kind, size, ctx.param("obstacleOffset"))]
 
 
 def _case_params(case, case_name, kind):
@@ -276,22 +275,21 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
     current = {}
     records = []
 
-    def on_stage(ctx, state, stage, owner, bodies):
-        current.update(owner=owner, bodies=bodies,
-                       extra=gap_rows(ctx, state) if gap_rows else None)
+    def on_stage(ctx, state, stage, owner):
+        current.update(owner=owner, extra=gap_rows(ctx, state) if gap_rows else None)
 
     def observe(stage, state, bodyVelocities, kernel, *, out=None):
         rate = original(stage, state, bodyVelocities, kernel, out=out)
         owner = current["owner"]
         assert bodyVelocities is owner.bodyVelocities
-        records.append(_capture(stage, owner, current["bodies"], state, kernel, rate,
+        records.append(_capture(stage, owner, state, kernel, rate,
                                 sweep=not records, extra_rows=current["extra"]))
         current["last"] = rate.clone()
         return rate
 
     monkeypatch.setattr(delta, "continuityWallRate", observe)
     _, _, system = _run_probe(case, tensor, monkeypatch,
-                              lambda ctx: _probe_bodies(ctx, case_name, kind), steps=steps,
+                              lambda ctx, state: _probe_bodies(ctx, state, case_name, kind), steps=steps,
                               params=_case_params(case, case_name, kind), on_stage=on_stage)
     # The latest stage's rate stays on the system, outside the step's drhodt.
     torch.testing.assert_close(system.elementWallRate, current["last"], atol=0, rtol=0)
