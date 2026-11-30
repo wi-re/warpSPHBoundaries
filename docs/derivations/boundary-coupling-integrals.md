@@ -210,7 +210,7 @@ $$
 
 A constant contact velocity needs only the degree-zero entry. An affine velocity adds the degree-one entries already used by pressure. This is the Morris pair operator with zero shift. The direct kernel Laplacian above has a different radial weight.
 
-**Projected viscosity.** This law acts on the component of $v_{ib}$ along the separation. For $r>0$ write $\hat y=y/r$. Substituting $\nabla_i W=yK_1$ gives
+**Projected viscosity.** This law acts on the component of $v_{ib}$ along the separation. For $r>0$, $\hat y=y/r$ is the unit vector pointing from the particle to the integration point. Its $j$th Cartesian component is $\hat y_j=y_j/r$. Projecting a velocity $v$ onto this direction gives the vector $(v\cdot\hat y)\hat y$. Substituting $\nabla_i W=yK_1$ gives
 
 $$
 J_P=\int_S\frac{v_{ib}\cdot x_{ib}}{r^2}\nabla_i W\,dV
@@ -430,13 +430,32 @@ Morris viscosity and gradient-corrected density diffusion also use this basis. F
 
 ### Additional moments for specific operators
 
-Here $y^\beta$ denotes one monomial of the supplied field. Each row is needed only by the indicated operator.
+The integration point is $s$ and the particle position is $x_i$. The **displacement** $y=s-x_i$ has components $y_j=s_j-(x_i)_j$ and length $r$. For $r>0$, the **direction** $\hat y=y/r$ has components $\hat y_j=y_j/r$. In 2D, writing $y=(X,Y)$ gives
 
-| Request | Additional scalar integral | Index, domain or companion moments |
+$$
+r=\sqrt{X^2+Y^2},\qquad \hat y_1=X/r,\qquad \hat y_2=Y/r.
+$$
+
+The letters $j,k,a$ select coordinate axes. Each integral below is for one fixed choice of axes. The field factor $y^\beta$ is a single polynomial term, such as $1$, $X$ or $XY$. In a moment index, adding $e_j$ multiplies the integrand by $y_j$. For example, $I_{\beta+e_1+e_2}[K]=\int_S y^\beta XY K(r)\,dA$ in 2D. The radial derivatives are $W_r=dW/dr$ and $W_{rr}=d^2W/dr^2$.
+
+| Requested component | Scalar integral to evaluate | How it enters the operator |
 | --- | --- | --- |
-| Kernel Hessian, component $jk$ | $I_{\beta+e_j+e_k}[K_2]=\int_S y^\beta y_jy_k\dfrac{W_{rr}-W_r/r}{r^2}\,dV$ | A diagonal entry also uses $\textcolor{#AD651E}{I_\beta[K_1]}$. |
-| Projected pair viscosity | $I_{\beta+e_j+e_a}[K_P]=\int_S y^\beta\dfrac{W_r}{r}\hat y_j\hat y_a\,dV$ | Two coordinate factors per velocity monomial. An approach-only law uses the approaching subset of $S$. |
-| Fifth-power tensile shifting | $I_{e_j}[W^4K_1]=\int_S y_j W^4(-W_r/r)\,dV$ | The ordinary shifting contribution reuses $\textcolor{#AD651E}{G_j}$. |
-| Cone gradient and directional count in 2D | $I_{e_j}[-W_{c,r}/r]=\int_S y_j(-W_{c,r}/r)\,dA$ | The two unweighted areas are $\int_S 1\,dA$ and $\int_{S\cap\mathcal W}1\,dA$. |
+| Kernel Hessian, derivative along axes $j$ and $k$ | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}\left(W_{rr}-\frac{W_r}{r}\right)dV$ | This is $I_{\beta+e_j+e_k}[K_2]$. For $j=k$, subtract $\textcolor{#AD651E}{I_\beta[K_1]}$ to obtain the full diagonal component. |
+| Projected viscosity, input velocity along $a$, output along $j$ | $\displaystyle\int_S y^\beta\frac{y_jy_a}{r^2}\frac{W_r}{r}\,dV$ | This is $I_{\beta+e_j+e_a}[K_P]$. Multiply it by the coefficient of $y^\beta$ in relative velocity component $a$, then sum the contributions to component $j$. An approach-only law integrates over the approaching subset of $S$. |
+| Fifth-power shifting, axis $j$ | $\displaystyle\int_S y_j W(r)^4\left(-\frac{W_r}{r}\right)dV$ | This is component $j$ of the integral of $W^4\nabla_iW$. The ordinary gradient contribution uses $\textcolor{#AD651E}{G_j}$. |
+| Cone gradient, axis $j$ in 2D | $\displaystyle\int_S y_j\left(-\frac{W_{c,r}}{r}\right)dA$ | $W_c$ is the cone kernel and $W_{c,r}=dW_c/dr$. |
+| Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
 
-**Changes of domain or measure.** Clipped affine pressure uses the same $\textcolor{#AD651E}{G_j}$ and $\textcolor{#8565B0}{C_{ja}}$ integrands on $S\cap\{p_b>0\}$. Differentiating the moving cutoff introduces $\int_{S\cap\{p_b=0\}}y_jK_1\,dS$. A prescribed membrane flux uses $\int_\Gamma N_A j_n\,dS$. A prescribed surface traction with component $t_k=(\sigma_f n_b)_k$ uses $\int_{\Gamma_b}t_k\,dS$ for force and the surviving components of $\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ for torque. In each case the measure and domain are part of the integral that must be derived.
+**Example of projected viscosity in 2D.** Take constant relative velocity with components $v_X,v_Y$. The projection onto the line from the particle to $s$ has horizontal component $(X^2 v_X+XY v_Y)/r^2$. The horizontal viscous contribution therefore uses two scalar moments:
+
+$$
+(J_P)_1
+=v_X\int_S \frac{X^2}{r^2}\frac{W_r}{r}\,dA
++v_Y\int_S \frac{XY}{r^2}\frac{W_r}{r}\,dA .
+$$
+
+Here $XY/r^2$ is exactly $\hat y_1\hat y_2$. It describes how much vertical velocity contributes to the horizontal projection at this integration point. At $r=0$ the direction is undefined, but that single point has zero area.
+
+**Changes of domain or measure.** Clipped affine pressure uses the same $\textcolor{#AD651E}{G_j}$ and $\textcolor{#8565B0}{C_{ja}}$ integrands over the part of $S$ where $p_b>0$. Differentiating the moving cutoff introduces $\int_{S\cap\{p_b=0\}} y_jK_1\,dS$ on the zero-pressure interface.
+
+For a membrane surface $\Gamma$, nodal weight $N_A$ and prescribed normal flux $j_n$, the tested flux is $\int_\Gamma N_A j_n\,dS$. For a wetted surface $\Gamma_b$ with outward body normal $n_b$ and fluid stress $\sigma_f$, write $t_k=(\sigma_f n_b)_k$ for traction component $k$. Its force contribution is $\int_{\Gamma_b}t_k\,dS$. Torque about body centre $c_b$ uses the surviving lever moments $\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ in the cross product.
