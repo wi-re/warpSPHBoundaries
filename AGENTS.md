@@ -200,8 +200,10 @@
   terms on the CPU, or use NumPy. Wall code adds no host read or device
   synchronization to a simulation step; the runner's existing per-step reads
   (wall status, step time and the non-finite check) are the only ones. A
-  rebuild may read a device value only where Core's particle search reads the
-  same value for the same rebuild. Calling a read "explicit" or "one boolean"
+  non-particle boundary search may read its own validity flag at an eager
+  rebuild, as Core's particle search does for its Verlet list; under graph
+  capture it defers that decision to the runner's step check. No other wall
+  code adds a host read to a step. Calling a read "explicit" or "one boolean"
   does not make it allowed. Wall code must not remove CUDA-graph eligibility
   from a scheme or case that has it. SciPy, CPU
   Torch, compatibility shims and indirect host numerical helpers are not
