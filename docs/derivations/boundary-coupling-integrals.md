@@ -17,6 +17,18 @@ $$
 
 The examples use a common support or gather kernel. A rest-volume sum uses rest-volume measure. Any packing or density ratio converting geometric volume to that measure must also appear in the integral. Below, formulas in geometric volume take that factor as one unless displayed.
 
+### Integral color key
+
+| Color | Integral to follow |
+| --- | --- |
+| Blue | $\textcolor{#3979B8}{\lambda}$ (occupancy) and general $\textcolor{#3979B8}{I_\alpha[W]}$ value moments |
+| Orange | $\textcolor{#AD651E}{G}$ (integrated kernel gradient) and general $\textcolor{#AD651E}{I_{\alpha+e_j}[K_1]}$ gradient moments |
+| Teal | $\textcolor{#18816E}{m_1}$, the first spatial moment of the kernel value |
+| Violet | $\textcolor{#8565B0}{C}$, the first spatial moment of the kernel gradient |
+| Rose | $\textcolor{#B45471}{L_0}$, $\textcolor{#B45471}{L_j}$ and $\textcolor{#B45471}{L_{ja}}$, the direct Laplacian and its spatial moments |
+
+In each reduction, follow the colored integral past the equals sign to see which particle or field coefficient multiplies it. Subscripts identify components and moment orders.
+
 For a multi-index $\alpha$, define $y^\alpha=\prod_a y_a^{\alpha_a}$. The ordinary moments and their kernel derivatives are
 
 $$
@@ -24,11 +36,11 @@ M_{\alpha,\beta}[W]=\int_S y^\alpha\,\partial_{x_i}^{\beta}W_{h_i}(\lVert x_i-s\
 \qquad [M_{\alpha,\beta}]=L^{|\alpha|-|\beta|}.
 $$
 
-Only the kernel is differentiated inside this definition. Differentiating a complete query-centred moment would also differentiate $y^\alpha$. The same definition with a measure of dimension $m$ has units $L^{|\alpha|-|\beta|+m-d}$. We use the following contractions, with the gradient index first in $C$.
+Only the kernel is differentiated inside this definition. Differentiating a complete query-centred moment would also differentiate $y^\alpha$. The same definition with a measure of dimension $m$ has units $L^{|\alpha|-|\beta|+m-d}$. We use the following contractions, with the gradient index first in $\textcolor{#8565B0}{C}$.
 
 $$
-\lambda=\int_S W\,dV,\qquad G=\int_S\nabla_i W\,dV,\qquad
-m_1=\int_S y W\,dV,\qquad C=\int_S (\nabla_i W)y^T\,dV.
+\textcolor{#3979B8}{\lambda}=\textcolor{#3979B8}{\int_S W\,dV},\qquad \textcolor{#AD651E}{G}=\textcolor{#AD651E}{\int_S\nabla_i W\,dV},\qquad
+\textcolor{#18816E}{m_1}=\textcolor{#18816E}{\int_S y W\,dV},\qquad \textcolor{#8565B0}{C}=\textcolor{#8565B0}{\int_S (\nabla_i W)y^T\,dV}.
 $$
 
 ### Scalar integrals used in the five coupling problems
@@ -51,11 +63,11 @@ Use the integrable **weighted** expressions at the origin or their continuous li
 
 | Physical request | Scalar integrals for one particle and element set |
 | --- | --- |
-| Constant density, contact pressure, rigid continuity and contact projection | $\lambda=I_0[W]$ for density. $G_j=I_{e_j}[K_1]$ for pressure and rate. |
-| Direct viscosity with constant contact velocity | $L_0=I_0[K_\Delta]$. An affine velocity adds $L_j=I_{e_j}[K_\Delta]$. |
+| Constant density, contact pressure, rigid continuity and contact projection | $\textcolor{#3979B8}{\lambda}=\textcolor{#3979B8}{I_0[W]}$ for density. $\textcolor{#AD651E}{G_j}=\textcolor{#AD651E}{I_{e_j}[K_1]}$ for pressure and rate. |
+| Direct viscosity with constant contact velocity | $\textcolor{#B45471}{L_0}=\textcolor{#B45471}{I_0[K_\Delta]}$. An affine velocity adds $\textcolor{#B45471}{L_j}=\textcolor{#B45471}{I_{e_j}[K_\Delta]}$. |
 | Force and distributed torque | Reuse the force components. If a noncentral force component uses $I_\alpha[K]$, its source lever adds $I_{\alpha+e_j}[K]$. Central pressure torque uses the query lever alone. |
-| Linear element value and gradient | Add $(m_1)_a=I_{e_a}[W]$ and $C_{ja}=I_{e_j+e_a}[K_1]$. In 2D, $C$ has three independent components. |
-| Polynomial material force, work and nodal loads | Only $I_\alpha[W]$. Multiply the resistance, velocity and test polynomials to find the required indices, as in section 5. |
+| Linear element value and gradient | Add $\textcolor{#18816E}{(m_1)_a}=\textcolor{#18816E}{I_{e_a}[W]}$ and $\textcolor{#8565B0}{C_{ja}}=\textcolor{#8565B0}{I_{e_j+e_a}[K_1]}$. In 2D, $\textcolor{#8565B0}{C}$ has three independent components. |
+| Polynomial material force, work and nodal loads | Only $\textcolor{#3979B8}{I_\alpha[W]}$. Multiply the resistance, velocity and test polynomials to find the required indices, as in section 5. |
 
 For example, the pressure-gradient components in 2D integrate $y_1K_1$ and $y_2K_1$. The affine correction integrates $y_1^2K_1$, $y_1y_2K_1$ and $y_2^2K_1$. These are scalar integrands. A curved geometry can still give an elliptic antiderivative.
 
@@ -84,14 +96,14 @@ For example, in this frame the disc density, direct viscous coefficient, and two
 
 $$
 \begin{aligned}
-\lambda &=2\int_0^{h_i}t W(t)\phi(t)\,dt,
-&L_0&=2\int_0^{h_i}t K_\Delta(t)\phi(t)\,dt,\\
-C_{11}&=-\int_0^{h_i}t^2 W_r(t)(\phi+\sin\phi\cos\phi)\,dt,
-&C_{22}&=-\int_0^{h_i}t^2 W_r(t)(\phi-\sin\phi\cos\phi)\,dt .
+\textcolor{#3979B8}{\lambda} &=\textcolor{#3979B8}{2\int_0^{h_i}t W(t)\phi(t)\,dt},
+&\textcolor{#B45471}{L_0}&=\textcolor{#B45471}{2\int_0^{h_i}t K_\Delta(t)\phi(t)\,dt},\\
+\textcolor{#8565B0}{C_{11}}&=\textcolor{#8565B0}{-\int_0^{h_i}t^2 W_r(t)(\phi+\sin\phi\cos\phi)\,dt},
+&\textcolor{#8565B0}{C_{22}}&=\textcolor{#8565B0}{-\int_0^{h_i}t^2 W_r(t)(\phi-\sin\phi\cos\phi)\,dt} .
 \end{aligned}
 $$
 
-Here $C_{12}=0$ by reflection, and the first value moment has only the axial component $2\int_0^{h_i}t^2W(t)\sin\phi(t)\,dt$. At the disc centre any local axis can be used.
+Here $\textcolor{#8565B0}{C_{12}}=0$ by reflection, and the first value moment has only the axial component $\textcolor{#18816E}{2\int_0^{h_i}t^2W(t)\sin\phi(t)\,dt}$. At the disc centre any local axis can be used.
 
 For higher degrees with $b=2m$, expand $\sin^{2m}\theta=(1-\cos^2\theta)^m$. Each term uses $J_n=\int_0^\phi\cos^n\theta\,d\theta$ with $J_0=\phi$, $J_1=\sin\phi$ and $nJ_n=\sin\phi\cos^{n-1}\phi+(n-1)J_{n-2}$ for $n\ge2$. Rotate the resulting vector or tensor back to the physical axes. A wedge or pressure cutoff changes the angular endpoints and can break reflection symmetry. These one-dimensional identities specify the exact integrals independently of the evaluator. [Disc occupancy and moment geometry](../../parked/docs/derivations/fluxbridge-disc-scalar.md)
 
@@ -103,48 +115,48 @@ $$
 \begin{aligned}
 \rho_i^{\rm wall}&=\sum_E\int_S \rho_b(s)W\,dV,\\
 \dot\rho_i^{\rm wall}&=\rho_i\sum_E\int_S(v_i-u_b(s))\cdot\nabla_iW\,dV,\\
-a_i^p&=-\sum_E\Pi_{iE}G_{iE}.
+a_i^p&=-\sum_E\Pi_{iE}\textcolor{#AD651E}{G_{iE}}.
 \end{aligned}
 $$
 
-A constant source density gives $\rho_b\lambda$. For the pressure-sum branch with geometric volume, $\Pi_{iE}=(p_i+p_{iE}^{c})/\rho_i$; the difference branch uses $(p_{iE}^{c}-p_i)/\rho_i$. Here $p_{iE}^{c}$ is the pressure evaluated at the contact for this query and set. A hydrostatic correction evaluated **at the contact** also belongs in this scalar. A hydrostatic field varying throughout $S$ needs section 4. Apply each coefficient before summing sets with different pressures. [Density operator](../../../warpSPH/src/warpSPH/modules/density/density.py) · [WCSPH pressure branches](../../../warpSPH/src/warpSPH/modules/pressure/_warp_surfaceAware.py) · [WCSPH stages](../../../warpSPH/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py)
+A constant source density gives $\rho_b\textcolor{#3979B8}{\lambda}$. For the pressure-sum branch with geometric volume, $\Pi_{iE}=(p_i+p_{iE}^{c})/\rho_i$; the difference branch uses $(p_{iE}^{c}-p_i)/\rho_i$. Here $p_{iE}^{c}$ is the pressure evaluated at the contact for this query and set. A hydrostatic correction evaluated **at the contact** also belongs in this scalar. A hydrostatic field varying throughout $S$ needs section 4. Apply each coefficient before summing sets with different pressures. [Density operator](../../../warpSPH/src/warpSPH/modules/density/density.py) · [WCSPH pressure branches](../../../warpSPH/src/warpSPH/modules/pressure/_warp_surfaceAware.py) · [WCSPH stages](../../../warpSPH/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py)
 
 **Continuity, reduced per particle and element set.** Expand the source velocity as $u_b(s)=u_0+B y$ on the set. Both $v_i$ and $u_0=u_b(x_i)$ are constant in this integration. Distribute the dot product before integrating:
 
 $$
 \begin{aligned}
 \frac{\dot\rho_{iE}}{\rho_i}
-&=\sum_j(v_{i,j}-u_{0,j})\underbrace{\int_S y_jK_1(r)\,dV}_{G_j}
-  -\sum_{j,a} B_{ja}\underbrace{\int_S y_j y_aK_1(r)\,dV}_{C_{ja}}\\
-&=(v_i-u_0)\cdot G-B:C .
+&=\sum_j(v_{i,j}-u_{0,j})\underbrace{\textcolor{#AD651E}{\int_S y_jK_1(r)\,dV}}_{\textcolor{#AD651E}{G_j}}
+  -\sum_{j,a} B_{ja}\underbrace{\textcolor{#8565B0}{\int_S y_j y_aK_1(r)\,dV}}_{\textcolor{#8565B0}{C_{ja}}}\\
+&=(v_i-u_0)\cdot \textcolor{#AD651E}{G}-B:\textcolor{#8565B0}{C} .
 \end{aligned}
 $$
 
-For a constant contact velocity $B=0$. For an exactly rigid velocity $B=\Omega_b$ is skew-symmetric and $C$ is symmetric, so $B:C=0$ before any moment is computed. Thus **the only integral for rigid continuity is $G$**. Contact pressure reuses the same $G$ with its own coefficient. In a planar disc frame $G_\perp=0$ and there is just one independent scalar. With $\hat a=(c-x_i)/D$ for $D>0$ and $K_1=-W_r/r$, it is
+For a constant contact velocity $B=0$. For an exactly rigid velocity $B=\Omega_b$ is skew-symmetric and $\textcolor{#8565B0}{C}$ is symmetric, so $B:\textcolor{#8565B0}{C}=0$ before any moment is computed. Thus **the only integral for rigid continuity is $\textcolor{#AD651E}{G}$**. Contact pressure reuses the same $\textcolor{#AD651E}{G}$ with its own coefficient. In a planar disc frame $\textcolor{#AD651E}{G_\perp}=0$ and there is just one independent scalar. With $\hat a=(c-x_i)/D$ for $D>0$ and $K_1=-W_r/r$, it is
 
 $$
-\boxed{G_\parallel=I_{(1,0)}[K_1]
-=-2\int_0^{h_i} t\,W_r(t)\sin\phi(t)\,dt},\qquad
-\dot\rho_{iE}=\rho_i\big[(v_i-u_0)\cdot\hat a\big]G_\parallel .
+\boxed{\textcolor{#AD651E}{G_\parallel}=\textcolor{#AD651E}{I_{(1,0)}[K_1]}
+=\textcolor{#AD651E}{-2\int_0^{h_i} t\,W_r(t)\sin\phi(t)\,dt}},\qquad
+\dot\rho_{iE}=\rho_i\big[(v_i-u_0)\cdot\hat a\big]\textcolor{#AD651E}{G_\parallel} .
 $$
 
 Only partially occupied shells contribute to this component. Put $t_-=\lvert D-R\rvert$, $t_+=\min(h_i,D+R)$. Substituting the angular endpoint gives the single radial integral with all geometric factors explicit:
 
 $$
-G_\parallel=-\frac{1}{D}\int_{t_-}^{t_+} W_r(t)
-\sqrt{(t^2-(D-R)^2)((D+R)^2-t^2)}\,dt .
+\textcolor{#AD651E}{G_\parallel}=\textcolor{#AD651E}{-\frac{1}{D}\int_{t_-}^{t_+} W_r(t)
+\sqrt{(t^2-(D-R)^2)((D+R)^2-t^2)}\,dt} .
 $$
 
-An empty interval contributes zero. At $D=0$ the vector is zero by symmetry. Equivalently, the divergence theorem gives $G=-\int_{\partial E\cap B_{h_i}(x_i)}W n_E\,dS$, with $n_E$ outward from the solid and $W(h_i)=0$. On a straight edge the normal factors out, leaving the scalar line integral $\int_{\rm edge\cap support} W\,dS$. An oriented edge may supply one piece of this boundary integral. Interior faces cancel for a common coefficient. A piecewise field with a jump retains the two traces. [Continuity equation and geometry convention](../discretization-interface.md) · [Maple derivation](../../maple/27_continuity_wall.mpl)
+An empty interval contributes zero. At $D=0$ the vector is zero by symmetry. Equivalently, the divergence theorem gives $\textcolor{#AD651E}{G}=\textcolor{#AD651E}{-\int_{\partial E\cap B_{h_i}(x_i)}W n_E\,dS}$, with $n_E$ outward from the solid and $W(h_i)=0$. On a straight edge the normal factors out, leaving the scalar line integral $\int_{\rm edge\cap support} W\,dS$. An oriented edge may supply one piece of this boundary integral. Interior faces cancel for a common coefficient. A piecewise field with a jump retains the two traces. [Continuity equation and geometry convention](../discretization-interface.md) · [Maple derivation](../../maple/27_continuity_wall.mpl)
 
 ### Initial viscosity basis: the direct kernel Laplacian
 
 Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction,
 
 $$
-L_0=\int_S\Delta_i W\,dV
-=\int_{\partial E\cap B_{h_i}(x_i)}\partial_{n_E}^{(s)} W\,dS,\qquad
-a_{iE}^{\nu}=\nu(u^*_{iE}-v_i)L_0 .
+\textcolor{#B45471}{L_0}=\textcolor{#B45471}{\int_S\Delta_i W\,dV}
+=\textcolor{#B45471}{\int_{\partial E\cap B_{h_i}(x_i)}\partial_{n_E}^{(s)} W\,dS},\qquad
+a_{iE}^{\nu}=\nu(u^*_{iE}-v_i)\textcolor{#B45471}{L_0} .
 $$
 
 Here $\partial_{n_E}^{(s)} W=(W_r/r)y\cdot n_E$ is the outward **source** normal derivative. The flux identity follows from $\Delta_i W=\Delta_s W$ and $W_r(h_i)=0$. It applies on disc arcs and straight edges. The geometry supplies a scalar with units $L^{-2}$, shared by all velocity components. WCSPH and a projection scheme can use the same term in their viscous acceleration.
@@ -152,18 +164,18 @@ Here $\partial_{n_E}^{(s)} W=(W_r/r)y\cdot n_E$ is the outward **source** normal
 If the velocity varies across the element or the consumer requests distributed torque, the same profile supplies the weighted terms. For a polynomial weight $P(y)$, Green's second identity gives
 
 $$
-\int_S P\Delta_i W\,dV
+\textcolor{#B45471}{\int_S P\Delta_i W\,dV}
 =\int_{\partial E\cap B_{h_i}(x_i)}
   (P\partial_{n_E}^{(s)}W-W\partial_{n_E}P)\,dS
  +\int_S W\Delta_s P\,dV .
 $$
 
-For $u_b(s)=u_0+B y$ the reduced acceleration is $a_{iE}^\nu=\nu[(u_0-v_i)L_0+B L]$, with $L_j=I_{e_j}[K_\Delta]$. The boundary integrands for these entries follow by setting $P=y_j$ and writing $\Gamma=\partial E\cap B_{h_i}(x_i)$:
+For $u_b(s)=u_0+B y$ the reduced acceleration is $a_{iE}^\nu=\nu[(u_0-v_i)\textcolor{#B45471}{L_0}+B \textcolor{#B45471}{L}]$, with $\textcolor{#B45471}{L_j}=\textcolor{#B45471}{I_{e_j}[K_\Delta]}$. The boundary integrands for these entries follow by setting $P=y_j$ and writing $\Gamma=\partial E\cap B_{h_i}(x_i)$:
 
 $$
-L_j=\int_\Gamma \left[y_j\,\frac{W_r}{r}(y\cdot n_E)-W(n_E)_j\right]dS .
+\textcolor{#B45471}{L_j}=\textcolor{#B45471}{\int_\Gamma \left[y_j\,\frac{W_r}{r}(y\cdot n_E)-W(n_E)_j\right]dS} .
 $$
-This includes rigid rotation. Net force follows from particle mass times acceleration. Distributed torque adds one lever factor as in section 3, so its degree is one for constant velocity and up to two for affine velocity. For a quadratic weight $\Delta_s P$ is constant and the remaining volume term uses the ordinary occupancy $\lambda$.
+This includes rigid rotation. Net force follows from particle mass times acceleration. Distributed torque adds one lever factor as in section 3, so its degree is one for constant velocity and up to two for affine velocity. For a quadratic weight $\Delta_s P$ is constant and the remaining volume term uses the ordinary occupancy $\textcolor{#3979B8}{\lambda}$.
 
 ### When the fluid's pair law must be reproduced
 
@@ -202,25 +214,25 @@ $$
 **Density-diffusion integrals.** Expand the supplied extensions as $f_b(s)-f_i=\sum_\alpha b_\alpha y^\alpha$ and $(g_i+g_b(s))_j=\sum_\alpha d_{j\alpha}y^\alpha$. Since $y\cdot\nabla_iW=-rW_r$, the reduced expression is
 
 $$
-J_\delta=-\sum_{j,\alpha} d_{j\alpha} I_{\alpha+e_j}[K_1]
+J_\delta=-\sum_{j,\alpha} d_{j\alpha} \textcolor{#AD651E}{I_{\alpha+e_j}[K_1]}
           +2\sum_\alpha b_\alpha I_\alpha[K_\delta],\qquad
 K_\delta(r)=-\frac{rW_r}{(r+10^{-14}h_i)^2}.
 $$
 
-For constant extensions the entire expression uses $G$ and the single new scalar $I_0[K_\delta]$.
+For constant extensions the entire expression uses $\textcolor{#AD651E}{G}$ and the single new scalar $I_0[K_\delta]$.
 
-Density-only and gradient-only variants retain the corresponding summand. A first-order gradient reconstruction uses $C$ and $\int_S(f_b(s)-f_i)\nabla_iW\,dV$ along with the fluid sums before applying the reconstruction matrix. Ghost or contact interpolation to supply $f_b,g_b,u_b$ is a separate fluid-neighbour operation at the sample location. [Density diffusion pair law](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py) · [Density-gradient reconstruction](../../../warpSPH/src/warpSPH/modules/density/gradRhoL.py) · [mDBC ghost reconstruction](../../../warpSPH/src/warpSPH/modules/mdbc/densityBand.py)
+Density-only and gradient-only variants retain the corresponding summand. A first-order gradient reconstruction uses $\textcolor{#8565B0}{C}$ and $\int_S(f_b(s)-f_i)\nabla_iW\,dV$ along with the fluid sums before applying the reconstruction matrix. Ghost or contact interpolation to supply $f_b,g_b,u_b$ is a separate fluid-neighbour operation at the sample location. [Density diffusion pair law](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py) · [Density-gradient reconstruction](../../../warpSPH/src/warpSPH/modules/density/gradRhoL.py) · [mDBC ghost reconstruction](../../../warpSPH/src/warpSPH/modules/mdbc/densityBand.py)
 
 ## 2. Pressure projection with a contact closure
 
-For IISPH write $q_i=p_i/\rho_0$ and $d_i=\rho_i/\rho_0$. For a fixed wall, the sampled rest-volume equations translate into the following wall parts of the pressure acceleration $P$ and normalized density-rate operator $D$. Here $G_{iE}$ carries the same rest-volume weight as the sampled wall gradient:
+For IISPH write $q_i=p_i/\rho_0$ and $d_i=\rho_i/\rho_0$. For a fixed wall, the sampled rest-volume equations translate into the following wall parts of the pressure acceleration $P$ and normalized density-rate operator $D$. Here $\textcolor{#AD651E}{G_{iE}}$ carries the same rest-volume weight as the sampled wall gradient:
 
 $$
-P_w(q)_i=-\sum_E\left(\frac{q_i}{d_i^2}+q^c_{iE}\right)G_{iE},
-\qquad D_w(v)_i=\sum_E v_i\cdot G_{iE}.
+P_w(q)_i=-\sum_E\left(\frac{q_i}{d_i^2}+q^c_{iE}\right)\textcolor{#AD651E}{G_{iE}},
+\qquad D_w(v)_i=\sum_E v_i\cdot \textcolor{#AD651E}{G_{iE}}.
 $$
 
-**Projection integrals.** The scalar entries are precisely $I_{e_j}[K_1]$. Multiply entry $j$ by $-(q_i/d_i^2+q^c_{iE})$ for acceleration component $j$, or by $v_{i,j}$ and sum over $j$ for the wall rate. A pressure iteration changes these multipliers. A prescribed rigid velocity supplies the known relative-velocity correction $-\sum_E u_b(x_i)\cdot G_{iE}$ to the predictor's rate. For contact Shepard interpolation, let $x^c_{iE}$ be the contact, $V_j^0$ the fluid rest volume and $W_{cj}$ the kernel at the contact and fluid source. For a supported contact with positive denominator,
+**Projection integrals.** The scalar entries are precisely $\textcolor{#AD651E}{I_{e_j}[K_1]}$. Multiply entry $j$ by $-(q_i/d_i^2+q^c_{iE})$ for acceleration component $j$, or by $v_{i,j}$ and sum over $j$ for the wall rate. A pressure iteration changes these multipliers. A prescribed rigid velocity supplies the known relative-velocity correction $-\sum_E u_b(x_i)\cdot \textcolor{#AD651E}{G_{iE}}$ to the predictor's rate. For contact Shepard interpolation, let $x^c_{iE}$ be the contact, $V_j^0$ the fluid rest volume and $W_{cj}$ the kernel at the contact and fluid source. For a supported contact with positive denominator,
 
 $$
 q^c_{iE}=\sum_{j\in\mathrm{fluid}} H_{iE,j}q_j,
@@ -249,15 +261,15 @@ $$
 
 In 2D the cross product gives the scalar out-of-plane torque. For central pressure forces $f_{iE}(s)\parallel y$, the extra lever $y$ vanishes in the cross product, even for a varying scalar pressure. Each torque is exactly $(x_i-c_b)\times(-m_i a_{iE})$. A normal projection or a tensor correction that rotates the force requires checking centrality again. For a noncentral force the additional integral is $-\int_S y\times f_{iE}(s)\,dV$. Even a constant-direction Morris force can need a first spatial moment. A body total loses the individual particle levers. Perform the torque contraction while they are known.
 
-**Distributed viscous torque in 2D.** Write $\ell=x_i-c_b$ and $u_b(s)-v_i=b+B y$. For the direct viscosity law set $L=(L_1,L_2)$ and $L_{ja}=I_{e_j+e_a}[K_\Delta]$. If $F_{b,iE}=-m_i\nu(bL_0+B L)$ is the reaction from this pair, expansion of $y_1 f_2-y_2 f_1$ gives
+**Distributed viscous torque in 2D.** Write $\ell=x_i-c_b$ and $u_b(s)-v_i=b+B y$. For the direct viscosity law set $\textcolor{#B45471}{L}=(\textcolor{#B45471}{L_1},\textcolor{#B45471}{L_2})$ and $\textcolor{#B45471}{L_{ja}}=\textcolor{#B45471}{I_{e_j+e_a}[K_\Delta]}$. If $F_{b,iE}=-m_i\nu(b\textcolor{#B45471}{L_0}+B \textcolor{#B45471}{L})$ is the reaction from this pair, expansion of $y_1 f_2-y_2 f_1$ gives
 
 $$
 \tau_{b,iE}=\ell\times F_{b,iE}
--m_i\nu\left[b_2 L_1-b_1 L_2
-+\sum_a(B_{2a}L_{1a}-B_{1a}L_{2a})\right].
+-m_i\nu\left[b_2 \textcolor{#B45471}{L_1}-b_1 \textcolor{#B45471}{L_2}
++\sum_a(B_{2a}\textcolor{#B45471}{L_{1a}}-B_{1a}\textcolor{#B45471}{L_{2a}})\right].
 $$
 
-A constant wall velocity drops the last sum. For rigid rotation in 2D it becomes $\omega_b(L_{11}+L_{22})$, so just the trace $\int_S r^2K_\Delta\,dV$ suffices for that part.
+A constant wall velocity drops the last sum. For rigid rotation in 2D it becomes $\omega_b(\textcolor{#B45471}{L_{11}}+\textcolor{#B45471}{L_{22}})$, so just the trace $\textcolor{#B45471}{\int_S r^2K_\Delta\,dV}$ suffices for that part.
 
 For a rigid body the received power is $v_b\cdot F_b+\omega_b\cdot\tau_b$ (scalar angular product in 2D). A projection delivers the reaction to the accepted pressure increment, with the same timestep or stage weight as its fluid impulse. If the body responds **inside** the projection, its pressure-induced translation and rotation must enter $D$ through the relative wall motion. A prescribed body needs only the load reporting part. [Body-load and reaction convention](../discretization-interface.md#reactions) · [Pressure contraction and physical levers](../../parked/docs/derivations/fluxbridge-pressure-contraction.md)
 
@@ -268,33 +280,33 @@ A continuum surface traction specified independently of particle-pair forces is 
 For an affine **source field** on the integration domain, write $a(s)=a_0+B y$ with $a_0=a(x_i)$ from that element's affine extension. Componentwise,
 
 $$
-\int_S a_k(s)W\,dV=a_{0k}\lambda+\sum_a B_{ka}(m_1)_a,
+\int_S a_k(s)W\,dV=a_{0k}\textcolor{#3979B8}{\lambda}+\sum_a B_{ka}\textcolor{#18816E}{(m_1)_a},
 \qquad
 \int_S a_k(s)\partial_{x_{i,j}}W\,dV
-=a_{0k}G_j+\sum_a B_{ka}C_{ja}.
+=a_{0k}\textcolor{#AD651E}{G_j}+\sum_a B_{ka}\textcolor{#8565B0}{C_{ja}}.
 $$
 
-Thus hydrostatic pressure varying in the volume, $p_b=p_c+g_p\cdot(s-x^c)$, contributes $[p_c+g_p\cdot(x_i-x^c)]G+Cg_p$ before density factors. The trace and antisymmetric part of the integrated vector gradient give divergence and curl with the chosen component ordering. The first weighted gradient also has an exact boundary identity. For an affine basis $N$ on a closed volume element, the product rule and $W(h_i)=0$ give
+Thus hydrostatic pressure varying in the volume, $p_b=p_c+g_p\cdot(s-x^c)$, contributes $[p_c+g_p\cdot(x_i-x^c)]\textcolor{#AD651E}{G}+\textcolor{#8565B0}{C}g_p$ before density factors. The trace and antisymmetric part of the integrated vector gradient give divergence and curl with the chosen component ordering. The first weighted gradient also has an exact boundary identity. For an affine basis $N$ on a closed volume element, the product rule and $W(h_i)=0$ give
 
 $$
 \int_S N(s)\nabla_i W\,dV
-=(\nabla_s N)\lambda-\int_{\partial E\cap B_{h_i}(x_i)} N(s)W n_E\,dS .
+=(\nabla_s N)\textcolor{#3979B8}{\lambda}-\int_{\partial E\cap B_{h_i}(x_i)} N(s)W n_E\,dS .
 $$
 
 This explains the extra occupancy term in the linear-field gradient and retains a simple weighted arc on a disc. For a kernel Hessian request, replace $W$ by $\partial_{x_{i,j}}\partial_{x_{i,k}}W$ in the same moment definition; its trace gives the Laplacian. Derivative order and spatial field degree are independent.
 
-**Scalar entries for field derivatives and nodal weights.** A monomial $y^\alpha$ uses $I_\alpha[W]$ for value and $I_{\alpha+e_j}[K_1]$ for gradient component $j$. For the mixed kernel Hessian the radial derivative identity gives
+**Scalar entries for field derivatives and nodal weights.** A monomial $y^\alpha$ uses $\textcolor{#3979B8}{I_\alpha[W]}$ for value and $\textcolor{#AD651E}{I_{\alpha+e_j}[K_1]}$ for gradient component $j$. For the mixed kernel Hessian the radial derivative identity gives
 
 $$
 \int_S y^\alpha\,\partial_{x_{i,j}}\partial_{x_{i,k}}W\,dV
-=-\delta_{jk} I_\alpha[K_1]+I_{\alpha+e_j+e_k}[K_2].
+=-\delta_{jk} \textcolor{#AD651E}{I_\alpha[K_1]}+I_{\alpha+e_j+e_k}[K_2].
 $$
 
-For $N_A=n_A+b_A\cdot y$, the actual interpolation and gradient weights are $n_A\lambda+b_A\cdot m_1$ and $n_A G+C b_A$. A product $N_A N_B$ is expanded before integration. For example its value weight is
+For $N_A=n_A+b_A\cdot y$, the actual interpolation and gradient weights are $n_A\textcolor{#3979B8}{\lambda}+b_A\cdot \textcolor{#18816E}{m_1}$ and $n_A \textcolor{#AD651E}{G}+\textcolor{#8565B0}{C} b_A$. A product $N_A N_B$ is expanded before integration. For example its value weight is
 
 $$
-n_A n_B\lambda+(n_A b_B+n_B b_A)\cdot m_1+
-\sum_{j,k} b_{A,j}b_{B,k} I_{e_j+e_k}[W].
+n_A n_B\textcolor{#3979B8}{\lambda}+(n_A b_B+n_B b_A)\cdot \textcolor{#18816E}{m_1}+
+\sum_{j,k} b_{A,j}b_{B,k} \textcolor{#3979B8}{I_{e_j+e_k}[W]}.
 $$
 
 In a nodal basis $a(s)=\sum_A N_A(s)a_A$, a physical test load contracts the same basis, e.g. $F_A=-\sum_i\int_S N_A f_{iE}\,dV$. For P1, a linear trial field times a linear test can require **degree two**. For affine bases reproducing position, $\sum_A N_A=1$ and $\sum_A s_A N_A=s$, so consistent nodal forces reproduce both total force and its moment since the nodal loads use the same spatial measure as the force. If only a trace on an edge is supplied, an area model needs a specified continuation into the solid. A surface model instead integrates the trace against $dS$. [Field weights and units](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests) · [Affine disc fields](../../parked/docs/derivations/fluxbridge-disc-scalar.md#linear-c2-disc-fields)
@@ -320,15 +332,15 @@ $$
 
 $$
 \begin{aligned}
-F_i &=-m_i\sum_{\alpha,\beta}D_\beta w_\alpha I_{\alpha+\beta}[W],\\
-F_A^s &=m_i\sum_{\alpha,\beta,\gamma}n_{A\gamma}D_\beta w_\alpha I_{\alpha+\beta+\gamma}[W],\\
-(Q_i)_{:j}&=-m_i\sum_{\alpha,\beta}D_\beta w_\alpha I_{\alpha+\beta+e_j}[W],\\
+F_i &=-m_i\sum_{\alpha,\beta}D_\beta w_\alpha \textcolor{#3979B8}{I_{\alpha+\beta}[W]},\\
+F_A^s &=m_i\sum_{\alpha,\beta,\gamma}n_{A\gamma}D_\beta w_\alpha \textcolor{#3979B8}{I_{\alpha+\beta+\gamma}[W]},\\
+(Q_i)_{:j}&=-m_i\sum_{\alpha,\beta}D_\beta w_\alpha \textcolor{#3979B8}{I_{\alpha+\beta+e_j}[W]},\\
 2\mathcal R_i&=m_i\sum_{\alpha,\beta,\gamma}
- (w_\gamma^T D_\beta w_\alpha) I_{\alpha+\beta+\gamma}[W].
+ (w_\gamma^T D_\beta w_\alpha) \textcolor{#3979B8}{I_{\alpha+\beta+\gamma}[W]}.
 \end{aligned}
 $$
 
-For constant resistance and relative velocity, force and dissipated power both use only $\lambda$. For constant resistance and affine $w=w_0+B y$, force uses $-m_iD_b(w_0\lambda+B m_1)$. A polynomial solid fraction contracts its coefficients with $I_\alpha[W]$ for value and $I_{\alpha+e_j}[K_1]$ for gradient.
+For constant resistance and relative velocity, force and dissipated power both use only $\textcolor{#3979B8}{\lambda}$. For constant resistance and affine $w=w_0+B y$, force uses $-m_iD_b(w_0\textcolor{#3979B8}{\lambda}+B \textcolor{#18816E}{m_1})$. A polynomial solid fraction contracts its coefficients with $\textcolor{#3979B8}{I_\alpha[W]}$ for value and $\textcolor{#AD651E}{I_{\alpha+e_j}[K_1]}$ for gradient.
 
 The gradient load matters for rotational work and the transpose of the reconstruction. A point-only noncentral drag balances net force but can have a residual couple. In a constant-density Darcy example $D_b=\nu K^{-1}$, with permeability $K$ in $L^2$. A polynomial $K$ generally has a nonpolynomial inverse. The polynomial degree count applies to the **supplied resistance**. [Material work, nodal reactions and affine coupling](../../parked/docs/fluxbridge-operators.md#work-reaction-and-mobility) · [Porous model scope](../../parked/plan-porous-coupling.md#operator-and-material-contract)
 
@@ -340,7 +352,7 @@ Bulk drag specifies momentum exchange. A volume-averaged porosity model addition
 
 | Request | Exact geometric quantity or change | What increases |
 | --- | --- | --- |
-| Sun/Michel tensile shifting | $\tfrac15\int_S\nabla_i(W^5)\,dV=\int_S W^4\nabla_iW\,dV$, alongside $G$ | Radial kernel power. The unweighted term is still spatial degree zero. |
+| Sun/Michel tensile shifting | $\tfrac15\int_S\nabla_i(W^5)\,dV=\int_S W^4\nabla_iW\,dV$, alongside $\textcolor{#AD651E}{G}$ | Radial kernel power. The unweighted term is still spatial degree zero. |
 | Barecasco coverage and count in 2D | $\int_S\nabla_i W_c\,dA$ for $W_c=3(1-r/h_i)_+/(\pi h_i^2)$, plus $\int_S 1\,dA$ and $\int_{S\cap\mathcal W}1\,dA$ for the chosen directional wedge $\mathcal W$ | Different kernel, then unweighted clipped area. |
 | Separation, impact and characteristic speed | Closest point, normal, signed distance, and the maximum of the specified relative-velocity projection over occupied directions | A geometric query or extremum. A finite list of low-order moments generally cannot recover it. |
 | Pointwise release or one-sided dissipation | For affine pressure $p_b$, $\int_{S\cap\{p_b>0\}}p_b\nabla_iW\,dV$; the corresponding approach restriction appears in $J_P$ | The active subdomain moves with the field. Clamping a single contact pressure keeps the original domain. |
@@ -350,9 +362,9 @@ For example, with pressure varying affinely and clipped inside the material, a v
 
 $$
 \frac{\partial}{\partial p_0}\int_S (p_b)_+\nabla_i W\,dV
-=\int_{S\cap\{p_b>0\}}\nabla_i W\,dV,\qquad
-\frac{\partial}{\partial p_0}\int_{S\cap\{p_b>0\}}\nabla_i W\,dV
+=\textcolor{#AD651E}{\int_{S\cap\{p_b>0\}}\nabla_i W\,dV},\qquad
+\frac{\partial}{\partial p_0}\textcolor{#AD651E}{\int_{S\cap\{p_b>0\}}\nabla_i W\,dV}
 =\frac{1}{\lVert a\rVert}\int_{S\cap\{p_b=0\}}\nabla_i W\,dS .
 $$
 
-This extension belongs to a pressure-dependent constitutive law. Constant contact pressure in sections 1 and 2 has no internal pressure interface. Component $j$ of the fifth-power term integrates $I_{e_j}[-W^4W_r/r]$. The cone gradient integrates $I_{e_j}[-W_{c,r}/r]$; the two counts use $I_0[1]$ on the whole overlap or its wedge. On the positive-pressure subdomain the affine pressure force uses $p_0 G+C a$ with both moments evaluated on that subdomain. The fifth-power gradient has units $L^{-4d-1}$ in bulk. Thresholds, reference-kernel normalizations and particle shifting coefficients belong to the consuming scheme. Taken together, the five coupling problems are a useful physical split. The quantities that govern integration difficulty are the **measure and domain, radial profile, spatial degree, and kernel derivative order**. Solver composition can increase coupling between particles and bodies while leaving all four unchanged. [Shifting pair equation](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Cone and sector derivation](../../parked/docs/derivations/fluxbridge-disc-scalar.md#barecasco-cone-gradient-and-sector-area) · [Characteristic-speed definition](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests) · [Pressure-active domain](../../parked/docs/derivations/fluxbridge-ac-pressure-coupling.md)
+This extension belongs to a pressure-dependent constitutive law. Constant contact pressure in sections 1 and 2 has no internal pressure interface. Component $j$ of the fifth-power term integrates $I_{e_j}[-W^4W_r/r]$. The cone gradient integrates $I_{e_j}[-W_{c,r}/r]$; the two counts use $I_0[1]$ on the whole overlap or its wedge. On the positive-pressure subdomain the affine pressure force uses $p_0 \textcolor{#AD651E}{G}+\textcolor{#8565B0}{C} a$ with both moments evaluated on that subdomain. The fifth-power gradient has units $L^{-4d-1}$ in bulk. Thresholds, reference-kernel normalizations and particle shifting coefficients belong to the consuming scheme. Taken together, the five coupling problems are a useful physical split. The quantities that govern integration difficulty are the **measure and domain, radial profile, spatial degree, and kernel derivative order**. Solver composition can increase coupling between particles and bodies while leaving all four unchanged. [Shifting pair equation](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Cone and sector derivation](../../parked/docs/derivations/fluxbridge-disc-scalar.md#barecasco-cone-gradient-and-sector-area) · [Characteristic-speed definition](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests) · [Pressure-active domain](../../parked/docs/derivations/fluxbridge-ac-pressure-coupling.md)
