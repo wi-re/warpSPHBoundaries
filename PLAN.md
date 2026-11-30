@@ -19,39 +19,23 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 ## Where we are (30 Nov 2026)
 
-- The boundary library places grouped world-space elements and builds Core
-  CSR adjacency for 2D triangles, directed polygon edges and discs.
+- The library places 2D triangles, directed polygon edges and discs in world
+  space and gives each discretization its own Core CSR search. The δ⁺-SPH
+  continuity rate is evaluated and returned for comparison. The supported
+  cases have Maple checks on CPU and CUDA in FP32 and FP64. Sampled walls,
+  mDBC ghosts and sampled pressure operators still drive the fluid step.
   See the [interaction contract](docs/discretization-interface.md).
-  The continuity gradient is live. The wider analytic term and field evaluators remain parked.
-- Steps 6b and 6b′ are accepted apart from the points recorded in 6b′.
-  The independent boundary search and the per-stage body loads of 6b″ are
-  implemented and await review. The current 6b‴ cleanup covers sampled-wall
-  acceleration and the shared moment interface. Each scheme that carries rigid
-  bodies advances their integrated state per Runge–Kutta stage.
-  Element lists are a typed `BoundaryAdjacency` carried beside the particle
-  adjacency, with their own search. The δ⁺-SPH step returns the continuity
-  rate and the stage body load after its update, adjacency and state.
-  Sampled particle walls, mDBC ghosts, prescribed rigid-body motion and
-  sampled pressure operators stay active.
+- Body kinematics live in the integrated state. δ⁺-SPH returns per-stage
+  loads and advances dynamic bodies under gravity alone. The gravity
+  trajectory is qualified. Sampled-wall acceleration and finalization
+  still need to be checked against the body pose and load at the time
+  each operation runs.
+- The 6b″ review remains open on the sampled-wall, setup, unsupported-disc
+  and whole-step replay findings below. Step 6b‴ also defines the shared
+  moment interface and assesses exact disc gradients. The exact Maple
+  moment reference is available.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
-- The frontend carries the discretization on `RigidBody`. The δ⁺-SPH step
-  advances dynamic bodies under their weight; no fluid reaction acts on them
-  yet. The other solver paths advance prescribed bodies and reject dynamic
-  ones.
-- The shared runner checks boundary adjacency status in eager and replayed
-  steps before accepting results.
-- Registered channel, spinning-obstacle and driven-body probes compare
-  triangles, directed edges and discs against Maple at the cases' configured
-  resolutions. The registered obstacle pair also checks two discs and
-  mixed discretizations contributing to the same fluid rows in the gap.
-  Step 6b: the δ⁺-SPH continuity wall term (rigid wall velocity, all
-  simulation kernels) is evaluated in situ in region 13 for triangles,
-  directed edges and discs. It is read-only: a step return, not added to
-  `drhodt`. It matches Maple on the registered cases in FP32/FP64
-  on CPU/CUDA. Discs use the user-approved order-5 tube-map model for radii
-  of at least two supports. Step 6b‴ uses the [exact disc reference](docs/derivations/disc-moments.md)
-  to assess the gradient, including on the smaller `openFlow` disc outside the live domain.
 
 ## Decisions
 
@@ -64,10 +48,10 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - A body is one physical object with one discretization and a rigid pose.
   Its pose places its elements in one global world-space state, as every
   body's boundary particles exist together in the domain. Interactions see
-  only world space. The single periodic operation is Core's minimum-image
-  displacement from particle to element. The element's chart is its body's
-  own transform, so geometry, the lever to the centre of mass and the rigid
-  wall velocity v + ω × (x − c) need no image selection.
+  only world space. Use Core's minimum-image displacement to express the
+  query in the element's chart. Use that same chart for geometry, the
+  lever to the centre of mass and the rigid wall velocity
+  v + ω × (x − c).
 - Use warpSPH's existing `RigidBody` pose and transform for the element
   builder. warpSPH owns pose integration and load accumulation. Solvers
   supply signed reaction forces, torque about each body's centre of mass
@@ -171,9 +155,10 @@ dependencies, and the following parts of the contract.
   a reaction derives from the same interaction used on the fluid, with
   torque about the body centre (exactly (x_i − c) × F for central pair
   forces, an analytic traction moment for non-central terms). It is
-  accumulated per body with device atomics in the operation kernel, or
-  through an element-to-particle CSR whose per-element loads are reduced
-  over the body.
+  reduced into the stage load by body from the interaction's existing
+  adjacency. Keep the load reduction in warpSPH and share the mathematical
+  contraction in fluxbridge. Use one retained adjacency for the interaction
+  relation.
 
 Use the existing implementations to check where the contract fits.
 [`computeDensities`](../warpSPH/src/warpSPH/modules/density/density.py) accepts a
@@ -243,13 +228,11 @@ adjacency, per-stage body motion on every scheme that has bodies, and the
 **Not the target design (user, 30 November 2026).** The 6b′ wiring is a
 test of the integration, not the pattern for further work:
 
-- The boundary search must not wrap the particle search.
-  `prepareBoundaryAdjacency` currently takes the scheme's Core search and
-  folds its validity read into it. The target is an independent boundary
-  search beside the unchanged particle search, with its own lifecycle. Like
-  Core's eager Verlet rebuild, its eager rebuild may read its own validity
-  flag; under graph capture the decision stays deferred to the step check.
-  Both modes carry unavoidable tradeoffs (user, 30 November 2026).
+- The original `prepareBoundaryAdjacency` took the scheme's Core search
+  and folded its validity read into it. Step 6b″ implements the
+  independent search beside the unchanged particle search. The current
+  rules allow its own eager validity read and the Core CSR count needed to
+  size a list at rebuild. Capture defers validity to the step check.
 - Boundary terms belong to the operation module that owns the physical
   output (for continuity, `computeMomentum` given the boundary adjacency),
   not a separate call in the scheme's RHS.
@@ -259,13 +242,10 @@ Agree on both before adding further operations in 6c.
 ### 6b″. Independent boundary search and per-stage body loads
 
 Decided by the user on 30 November 2026. Steps 6b and 6b′ are accepted
-apart from the two points above; the module point is done (`computeMomentum`
-carries the switched-off term). Two qualification gaps were recorded at 6b″.
-Below two supports the disc gradient can return NaN unnoticed in the
-read-only rate, and the graph-captured
-δ⁺ step with element bodies was not exercised. The 6b‴ capability contract
-must account for setup rejection of unsupported requests. The graph coverage
-gap remains open under the existing graph-eligibility rule.
+apart from the points above. `computeMomentum` has the optional assembly
+entry point and the RHS still returns the read-only diagnostic. The tests
+of gravity loads establish rigid-body motion. Step 6b‴ addresses the open
+findings in the [independent review](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/).
 
 1. **Independent boundary search.** Region 01 calls Core's
    `buildVerletList` exactly as before. A separate boundary search, beside
@@ -294,50 +274,78 @@ gap remains open under the existing graph-eligibility rule.
    the only contribution; pressure and viscous operations take the load
    together with their first wall term.
 
-**Review gate.** Region 01's particle search is unchanged; the boundary
-search owns its lifecycle and reads only its own flag. One load interface
-that every scheme with bodies uses, with no reaction terms switched on
-(for now supplied by δ⁺-SPH only, per the decision above).
+**Review gate.** Verify the unchanged particle search in region 01, the
+boundary search's own lifecycle and permitted eager reads, and the common
+stage-load interface supplied by δ⁺-SPH. Close the sampled-wall, capability
+and replay findings in 6b‴ before enabling additional wall operations.
 
 ### 6b‴. Interface cleanup for wall acceleration and boundary moments
 
 #### Sampled-wall acceleration of dynamic bodies
 
-Decided by the user on 30 November 2026: handle this now, and check it on the
-sampled particle–particle wall interface before building anything on the
-decision. Nothing is chosen or implemented yet.
+**Measured gap.** The default `english2025` mDBC closure extends pressure by
+`P_b − P_g = ρ0 (g − a_wall)·r_bg`, with `r_bg` pointing from the ghost to
+the wall sample. `placeRows` currently supplies only centripetal
+acceleration. In the `movingObstacle` gravity probe at its configured
+resolution, the omitted translation changes this extension in both RK
+stages by an amount equivalent to up to 0.694% of reference density.
+The gravity trajectory can still pass. [mDBC evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/mdbc.log)
 
-**Gap.** The default `english2025` mDBC wall density extends the fluid value
-to a wall row as `P_b = P_g + ρ0 (g − a_b)·r`, with `a_b` from
-`boundaryAccelerations` (warpSPH `modules/mdbc/english2025.py`).
-`placeRows` (`rigidBody/update.py`) writes only the centripetal
-`−ω² (x − c)`; the body's linear and angular acceleration are missing. A
-freely falling body should have `a_b = g` and no hydrostatic correction.
-Before warpSPH `c65f16c2`, `rigidBody/stages.py` passed a dynamic body's
-acceleration from the accepted step's loads to its wall rows. Prescribed
-bodies that change velocity (`drivenSquare`) also lack the linear part.
-The size of the effect has not been measured.
+1. **Provide the acceleration at the stage that consumes it.** The proposed
+   gravity-only path reuses warpSPH's `directionalAcceleration` before
+   region 03 and uses the same acceleration for the body rate. Count the
+   weight once. Evaluate
+   $a_{\mathrm{wall}}=a_{\mathrm{COM}}+\alpha Jr-\omega^2r$,
+   where $r$ is the wall sample relative to the centre of mass and $J$
+   rotates counterclockwise by 90°. Free fall cancels the translational
+   gravity term. Rotation still contributes. For prescribed motion, specify
+   the acceleration at the same stage time as the pose and velocity.
+   `drivenSquare` currently assigns velocity once per accepted step.
+2. **Check the pressure extension at the actual wall.** Compare $P_b-P_g$
+   at each stage on wall–ghost pairs with fluid support against an
+   independent Maple calculation on the same representable inputs. Cover
+   exact cancellation and a resolved nonzero correction. The forced,
+   spinning obstacle exposes the missing translation. A co-accelerating
+   free-fall reference requires matching fluid and body motion and forcing.
+3. **Keep reaction-dependent acceleration a separate decision.** Pressure
+   depends on wall acceleration and the pressure reaction changes that
+   acceleration. Specify the coupled stage equation before enabling that
+   feedback. Lagged acceleration changes the numerical method and requires
+   its own consistency and stability evidence.
 
-**Order of evaluation.** Wall density is region 03 of the δ⁺ RHS; the stage
-load is filled later (gravity in region 18), and a pressure reaction will
-depend on that wall density.
+**Acceleration review.** Review the measured effect and proposed
+gravity-only approach before implementation. Qualify the sampled-wall
+pressure output before building reaction terms on this contract.
 
-**Candidates.**
-- Evaluate the weight before region 03: exact only while gravity is the sole
-  load.
-- Use the previous stage's or step's acceleration: works with any load, lags,
-  and needs a value carried in the state.
-- Reject dynamic sampled bodies until reactions are designed.
+#### Close the sampled-wall and execution findings
 
-**First step.** Measure the gap on sampled walls in a registered case at its
-configured resolution against an independent reference, and report before
-choosing. A candidate reference to agree with the user: fluid and a dynamic
-body released together under uniform gravity translate uniformly, so wall
-rows must keep the fluid's density; the case's forcing and initial motion
-must permit that.
-
-**Acceleration review.** The user approves the approach from the measured effect
-before it is implemented, and before reaction terms are built on it.
+- **Finalization.** Trace shifting and no-penetration through the body
+  pose, sampled wall and ghost placement, and adjacency each operation
+  consumes. At the configured `movingObstacle` resolution, no-penetration
+  saw the initial wall rows after the body had rotated. Verify the physical
+  correction on a moving wall and the coverage of the list at the pose used
+  for that calculation. An accepted wall centroid only checks placement
+  after the correction. [Finalization evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/finalize.log)
+- **Sampled-body setup.** Build the sampled descriptions and row mapping once
+  with the existing frontend identity and layout conventions. Remove the
+  NumPy read of body IDs and the second construction when a case attaches
+  the roster. Keep the wall–ghost pairing intact.
+- **Whole-step replay.** Include the live boundary adjacency in the
+  production step key using the existing boundary key. Verify that an
+  element-only rebuild recaptures when it replaces a captured buffer.
+  Address the sampled-wall Boolean scatter that prevents capture using
+  the existing fixed row mapping. The scatter failure also occurs on
+  the pre-step-6 baseline. Require actual CUDA replays on the registered
+  path and compare their outputs with eager execution through reuse,
+  rebuild and invalid-input rejection. [Replay evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log)
+- **Unsupported requests.** Include the live disc model's radius-to-support
+  limit in the capability contract. Reject unsupported configurations at
+  setup using the supported range of query radii. Report a live violation
+  through the existing device status and step decision when supports can
+  change. Verify rejection on the `openFlow` disc. The current read-only
+  path returns NaNs on 156 fluid rows in each stage and accepts the step.
+  Update the interface document to distinguish current behavior from this
+  requirement. [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
 
 #### Define the moment interface before expanding the backends
 
@@ -372,22 +380,27 @@ and triangle work proceed. [Exact disc reduction](docs/derivations/disc-moments.
 [Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals)
 
 **Interface review.** Review the proposed quantities, their owners and
-reduction points against the actual call sites. Identify the smallest set
-needed to exercise a complete consumer in 6c. Review the disc feasibility
-result separately from approval of any change to the live model.
+reduction points against the actual call sites. Reconcile the interface
+document with the one-adjacency rule for load reductions and the setup
+rejection required for unsupported requests. Identify the smallest set needed
+to exercise a complete consumer in 6c. Review the disc feasibility result
+separately from approval of any change to the live model.
 
 ### 6c. Assemble the consumers, then qualify the geometry evaluators
 
-1. **Build and check the warpSPH assembly first.** The proposed first load is constant-contact pressure
-   in the δ⁺ momentum operation and its matching body reaction, following the
-   acceleration review. In validation, supply exact moments for a registered
-   geometry to the consumer's assembly and compare its fluid acceleration,
-   signed body force and torque about the body centre with an independently
-   assembled Maple physical result. Use `obstaclePair` to check both body loads
-   and their combined effect on a shared particle row. Subsequent consumers
-   establish their own required indices and reductions. For projection, verify
-   the source, diagonal and accepted acceleration from the same composed
-   operator. Maple supplies validation inputs and expectations only.
+1. **Build and check the warpSPH assembly first.** The proposed first load is
+   constant-contact pressure in the δ⁺ pressure-force operation and its
+   matching body reaction, following the acceleration and interface reviews.
+   Use prescribed body motion to qualify the reaction output independently of
+   reaction-dependent acceleration. In validation, supply exact moments
+   for a registered geometry to the consumer's assembly and compare its
+   fluid acceleration, signed body force and torque about the body centre
+   with an independently assembled Maple physical result. Use
+   `obstaclePair` to check both body loads and their combined effect on a
+   shared particle row. Subsequent consumers establish their own required
+   indices and reductions. For projection, verify the source, diagonal and
+   accepted acceleration from the same composed operator. Maple supplies
+   validation inputs and expectations only.
 2. **Implement the requested Warp terms through the shared interface.** Follow
    the established primal order, starting with 2D triangles, directed polygons
    and discs. Straight-edge traces and disc elliptic endpoints stay inside their
