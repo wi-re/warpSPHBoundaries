@@ -110,7 +110,27 @@ $$
 \boxed{J_0=\frac{2}{\sqrt b}\,\Delta F,\qquad J_1=2\sqrt b\,\Delta E}.
 $$
 
-Here $\kappa$ is the **modulus**. Interfaces taking the parameter use $\kappa^2$. On a whole half-circle one endpoint is $\pi/2$ and the other is zero, giving the complete integrals. A Carlson implementation can share the arguments of $R_F$ and $R_D$ at each endpoint. For $s=\sin\psi$, $X=1-s^2$ and $Z=1-\kappa^2s^2$,
+Here $F$ and $E$ are **Legendre's incomplete elliptic integrals**. Their upper limit $\psi$ is the amplitude determined by the arc endpoint, and $\kappa$ is the modulus. Interfaces taking the parameter use $\kappa^2$. The two definitions are
+
+$$
+F(\psi,\kappa)=\int_0^\psi\frac{d\theta}{\sqrt{1-\kappa^2\sin^2\theta}},
+\qquad
+E(\psi,\kappa)=\int_0^\psi\sqrt{1-\kappa^2\sin^2\theta}\,d\theta .
+$$
+
+On a whole half-circle the amplitudes are $0$ and $\pi/2$, giving the complete integrals. On a clipped arc the two endpoint differences above give $J_0,J_1$.
+
+**Carlson's integrals** express those same endpoint values using three algebraic arguments. Let $Q(t)=\sqrt{(t+x)(t+y)(t+z)}$ with the positive square root for $t>0$ in this real disc geometry. Then
+
+$$
+R_F(x,y,z)=\frac12\int_0^\infty\frac{dt}{Q(t)},
+\qquad
+R_D(x,y,z)=\frac32\int_0^\infty\frac{dt}{(t+z)Q(t)} .
+$$
+
+$R_F$ is symmetric in all three arguments. The extra factor $1/(t+z)$ in $R_D$ singles out its third argument and leaves the first two interchangeable. These equations define the functions. Carlson duplication is an algorithm for evaluating their values to numerical precision. [NIST definitions of Carlson's integrals](https://dlmf.nist.gov/19.16#i)
+
+For $s=\sin\psi$, $X=1-s^2$ and $Z=1-\kappa^2s^2$,
 
 $$
 F=sR_F(X,Z,1),\qquad
