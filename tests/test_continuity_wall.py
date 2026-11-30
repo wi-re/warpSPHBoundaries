@@ -288,11 +288,17 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
         current["rate"] = rate
         return rate
 
-    def rhs(*args, **kwargs):
+    def rhs(system, dt, config, schemeConfig, *args, **kwargs):
         # The step returns the stage's boundary adjacency and rate beside its update.
-        result = original_rhs(*args, **kwargs)
-        update, _, _, boundary, rate = result
+        result = original_rhs(system, dt, config, schemeConfig, *args, **kwargs)
+        update, adjacency, state, boundary, rate = result
         assert boundary is current["boundary"] and rate is current["rate"]
+        # The module path, off in the scheme, adds the same rate to the
+        # particle continuity rate of the same stage.
+        off = delta.computeMomentum(state, config, schemeConfig, adjacency)
+        on = delta.computeMomentum(state, config, schemeConfig, adjacency, boundary)
+        eps = torch.finfo(rate.dtype).eps
+        assert ((on - off - rate).abs() <= 4 * eps * (off.abs() + rate.abs())).all()
         returned.append(update.drhodt)
         return result
 

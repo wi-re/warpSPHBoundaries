@@ -202,6 +202,7 @@ and is reported as unsupported.
 | this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_kernel_gradient(kinds, kernel, dim)` at setup |
 | warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(groups, config)` and `continuityWallRate(stage, state, bodyVelocities, kernel)` |
 | warpSPH | `modules/momentum/elementWall.py`: `continuityWallRate(boundary, state, domain, kernel)` reads the state's `bodyVelocities` |
+| warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `runner._requireElementBodies` checks `requireContinuityWall` for the roster before any step |
 | warpSPH | `deltaSPH_step` region 01 prepares the boundary adjacency; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate)` |
 
