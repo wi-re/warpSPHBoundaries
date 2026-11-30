@@ -33,6 +33,14 @@ xx := L*(1+t)/2:
 edgeSlice := (L/2)/(3*(1+xx^2+(L-xx)^2)):
 check("tensor tetrahedron derivative",diff(edgeLog,L)-edgeSlice):
 check("tensor tetrahedron initial value",subs(L=0,edgeLog)):
+# x^2=L^2/(2+L^2). Differentiate the definite shape moment's
+# integrand and evaluate its elementary t-primitive at both endpoints.
+shapeIntegrand := ln((1+x^2*t^2)/(1-x^2))/(6*(1+t^2)):
+shapePrimitive := arctan(x*t)/(3*(1-x^2)):
+check("shape derivative",diff(shapeIntegrand,x)-diff(shapePrimitive,t)):
+check("definite shape derivative",subs(t=1,shapePrimitive)-subs(t=-1,shapePrimitive)
+      -2*arctan(x)/(3*(1-x^2))):
+check("elementary obstruction residue",residue(2/(3*(1-x^2))-k/(1+x^2),x=1)+1/3):
 rr := sqrt(x^2+y^2+z^2):
 for n in [1,2,3,5] do
     check("mixed Hessian",diff(rr^n,x,y)-n*(n-2)*x*y*rr^(n-4));

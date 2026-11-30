@@ -99,6 +99,23 @@ $$
 
 The same result follows by slicing parallel to the base. Differentiating in $L$ gives an elementary upper-edge integral and the value at $L=0$ is zero. Thus a cancellation between different faces cannot be assumed for a separately requested tensor component.
 
+**Why a general elementary formula is impossible.** Call this tetrahedron moment $M$ and use the algebraic shape parameter $x=L/\sqrt{2+L^2}$, $0<x<1$. Differentiating under the integral and integrating the resulting rational function of $t$ gives
+
+$$
+\frac{dM}{dx}
+=\frac{x}{3(1-x^2)}\int_{-1}^1\frac{dt}{1+x^2t^2}
+=\frac{2}{3}\frac{\arctan x}{1-x^2}.
+$$
+
+Here is the obstruction for the definite moment as a function of shape. Write $T=\arctan x$, so $T'=1/(1+x^2)$. In the differential field $\mathbb C(x,T)$, Liouville's elementary integration theorem would express $M'$ as a rational derivative plus a constant linear combination of logarithmic derivatives. Expand these at $T=\infty$. Logarithmic derivatives of rational functions have no positive powers of $T$, and the derivative of a proper rational part stays proper. Hence the coefficient of $T$ must come from differentiating a polynomial in $T$ with rational coefficients in $x$. Its degree is at most two: at degree $n>2$ the leading coefficient must be constant, and cancelling the next coefficient would require a rational primitive of a nonzero multiple of $T'$, which has simple poles with nonzero residues at $x=\pm i$. At degree two the leading coefficient is again constant. Matching the linear coefficient therefore requires
+
+$$
+\frac{2}{3(1-x^2)}=A'(x)+\frac{k}{1+x^2},
+\qquad A\in\mathbb C(x),\quad k\in\mathbb C .
+$$
+
+At $x=1$ the left side has residue $-1/3$. A rational derivative has zero residue there, and the last term is regular. Thus no elementary shape formula exists for this component, even on the interval $0<x<1$. This is a statement about a family of tetrahedra; individual symmetric configurations and tensor contractions can simplify. [Rosenlicht, Liouville's theorem on functions with elementary integrals](https://msp.org/pjm/1968/24-1/pjm-v24-n1-p16-p.pdf)
+
 For the kernel Hessian at weight $y^\beta$ the assembly is $H_{jk}=D_{jk}-A_{jk}-\delta_{jk}I_\beta[K_1]$. The two angular coefficients subtract **before** evaluation, giving $n(n-2)c_n r^{n-4}$. This kills the entire resonant $n=2$ term. The trace of projected viscosity also simplifies to $-I_\beta[K_1]$. Individual projected components retain the exceptional family in general.
 
 ## Operators, domains and measures
