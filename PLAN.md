@@ -30,10 +30,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   trajectory is qualified. Sampled-wall acceleration and finalization
   still need to be checked against the body pose and load at the time
   each operation runs.
-- The 6b″ review remains open on the sampled-wall, setup, unsupported-disc
-  and whole-step replay findings below. Step 6b‴ also defines the shared
-  moment interface and assesses exact disc gradients. The exact Maple
-  moment reference is available.
+- The sampled-wall, setup, unsupported-disc and replay findings remain open.
+  Step 6b‴ defines the moment interface around the straight-sided 2D
+  consumers. The survey and Maple references guide the geometry milestones in 6c.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -42,9 +41,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - All three 2D discretizations use the same placement, search, adjacency and
   operation interface. Keep each disc term in one function in `discs/` behind
   the shared entry point, including in registered-case checks and benchmarks. The live
-  disc gradient retains its approved model and radius range. Compare an exact
-  candidate against the independent Maple reference before proposing a
-  replacement. Report unsupported requests at setup.
+  disc gradient retains its approved model and radius range. Report unsupported
+  requests at setup. Assess a replacement at the 2D disc milestone.
 - Use the ambient dimension from Core's domain in the shared operation
   contract. The same mathematical requests and assembly apply to volume
   elements and boundary meshes when they supply the same quantities. Keep
@@ -381,37 +379,30 @@ pose arrays are planar layouts. When 3D is in scope, extend the frontend
 kinematics and inertia handling while keeping the same ownership, stage
 lifetime, periodic chart convention and load reduction contract.
 
-Start with the existing δ⁺ continuity operation and trace constant-contact
-pressure alongside it. Both require the integrated query gradient $G$. An
-affine pressure also needs the first gradient moment $C$. Document the
-2D direct viscosity request by its identity
-$L_\alpha=I_\alpha[W_{rr}]-I_\alpha[K_1]$, with $K_1=-W_r/r$. A geometry may
-return the assembled Laplacian directly. Keep
-shared polynomial and material contractions in fluxbridge. The warpSPH
-operation owns the wall law, coefficients, physical assembly and load
-reductions. Map the other inventory entries to their consumers and identify
-deferred laws or missing references explicitly.
+Use the three ordinary bulk moment families $I_\alpha[W]$, $I_\alpha[K_1]$
+and $I_\alpha[W_{rr}]$, where $K_1=-W_r/r$. Constant and affine fields
+select indices of these same families. A geometry can evaluate at unit support
+and restore physical units using the moment degree, radial profile and measure.
+[Unit-support convention](docs/derivations/boundary-coupling-integrals.md#evaluate-the-moments-at-unit-support)
 
-**Early numerical check.** Use the already requested disc $G$ to test whether
-the exact elliptic expression can be evaluated at Core precision on registered
-disc geometries, including the smaller `openFlow` disc. Compare the assembled
-vector with exact Maple values on the same representable inputs. Check the
-shared endpoint evaluation and the cancellation in the final arc sum. Record
-FP32 and FP64 accuracy and measured cost. This is a feasibility result for
-the later disc backend. A failed result stays visible while consumer design
-and triangle work proceed. [Exact disc reduction](docs/derivations/disc-moments.md) ·
-[Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals)
+Start with the existing δ⁺ continuity operation and constant-contact pressure.
+Both use $G_j=I_{e_j}[K_1]$. Affine pressure adds $C_{ja}=I_{e_j+e_a}[K_1]$.
+For initial viscosity use the direct Laplacian
+$L_\alpha=I_\alpha[W_{rr}]-(d-1)I_\alpha[K_1]$. A geometry may supply the
+assembled Laplacian. For polynomial bulk drag, the product of material,
+velocity and test fields selects the required moments of $W$. A prescribed membrane flux uses
+an oriented surface and its own flux law. Request separate angular viscosity
+moments or a clipped domain only when the chosen operator needs them. The
+initial no-shift δ⁺ case adds no shifting integral. A later geometric
+projection can be assessed before deriving any powered-kernel wall term.
 
-**Interface review.** Review the proposed quantities, their owners and
-reduction points against the actual call sites. Trace the same request
-through a 3D tetrahedral volume mesh and a closed, oriented triangle
-boundary mesh using dimension-appropriate shapes and units. The existing
-solver call site and physical assembly should be reusable across those
-representations. Reconcile the interface document with the one-adjacency
-rule for load reductions and the setup
-rejection required for unsupported requests. Identify the smallest set needed
-to exercise a complete consumer in 6c. Review the disc feasibility result
-separately from approval of any change to the live model.
+**Interface review.** Trace $G$ from a triangle and a directed polygon
+through the actual continuity and pressure call sites. Identify where the
+fluid sum can be taken and where body ownership must survive for the reaction
+and torque. Keep shared polynomial and material contractions in fluxbridge.
+The warpSPH operation owns the wall law, coefficients, physical assembly and
+load reductions. Reconcile the contract with the one-adjacency rule and
+setup rejection, then review the requests needed for the first 6c consumer.
 
 ### 6c. Assemble the consumers, then qualify the geometry evaluators
 
@@ -428,16 +419,12 @@ separately from approval of any change to the live model.
    indices and reductions. For projection, verify the source, diagonal and
    accepted acceleration from the same composed operator. Maple supplies
    validation inputs and expectations only.
-2. **Implement the requested Warp terms through the shared interface.** Follow
-   the established primal order, starting with 2D triangles, directed polygons
-   and discs, then 3D tetrahedra, triangle boundary meshes and cylinders.
-   Straight-edge traces and disc elliptic endpoints stay inside their geometry
-   evaluators. Share required values within each interaction and
-   contract locally where possible. Qualify through the real operation, from
-   geometry and adjacency to the particle output and body load, using
-   registered cases and independent references for the geometry under test.
-   [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md) ·
-   [Disc inventory](docs/derivations/disc-moments.md)
+2. **Implement the requested Warp terms in geometry order.** Start with the
+   triangle evaluator, then run the same consumer with directed polygons.
+   Check each through placement and adjacency to fluid acceleration, body
+   reaction and torque on registered inputs against independent Maple results.
+   Review that working straight-sided path before starting the exact disc
+   evaluator. The geometry milestones below give the reductions to use.
 3. **Track coverage separately from qualification.** For each operation,
    consumer and geometry, record which required terms exist, which physical
    comparisons pass, and what remains unsupported. Measure complete operation
@@ -447,3 +434,14 @@ separately from approval of any change to the live model.
 **Review gate.** Review each addition before expanding coverage or enabling
 it in a solver. Check the authoritative representation and the full wall
 dependencies of the solver step before activation.
+
+#### Geometry milestones for the Warp primal sweep
+
+| Order | Survey result and work at that milestone |
+| --- | --- |
+| 1. 2D triangles | All specified integrals for the surveyed polynomial kernels and fields have elementary edge primitives. Start with the live continuity gradient for contact pressure and its reaction. Use the term inventory to distinguish parked formulas from operators already exercised through the frontend. [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md#straight-sided-moment-inventory) |
+| 2. Directed 2D polygons | Reuse the oriented edge primitives with the polygon’s solid-side convention, including inner loops. Check the same physical outputs and units through the shared assembly. [2D Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals) |
+| 3. 2D discs | The exact reduction needs at most two incomplete elliptic values, $F,E$, from Carlson $R_F,R_D$, shared across requested moments at each arc endpoint. Start with $G$ on registered geometries including `openFlow`. Check endpoint values and the final arc sum against Maple on the same representable inputs. Measure FP32/FP64 accuracy and cost before proposing a change to the live gradient or its radius range. [Exact disc reduction](docs/derivations/disc-moments.md) |
+| 4. 3D tetrahedra | Reduce the volume to oriented planar faces, then faces to edges. Ordinary bulk moments, direct viscosity and the assembled Hessian are elementary. A separately requested projected tensor can require a dilogarithm. The same derivation covers planar-faced hexahedra and other closed polyhedra. [Polyhedral derivation](docs/derivations/polyhedral-moments.md) |
+| 5. Oriented triangle meshes | Reuse the tetrahedral face evaluator. Closed, outward-oriented shells define a solid by winding. Local surface laws use the candidate face’s orientation and physical area for sidedness, traction and membrane flux. [Mesh orientation and local sidedness](docs/derivations/polyhedral-moments.md#local-sidedness-and-solid-winding) |
+| 6. Infinite cylinders | For an ungated off-axis interaction, complete elliptic values $K,E,\Pi$ as needed and one real Appell $F_3$ value per kernel knot suffice for ordinary moments. Separate angular tensors can require two further $F_3$ values in this reduction. Stable bounded-cost evaluation at Core precision remains open. Fixed caps and oblique cuts change the endpoints and have their own derivation. [Infinite-cylinder endpoints](docs/derivations/infinite-cylinder-endpoints.md) · [Caps and one-sided cuts](docs/derivations/capped-cylinder-and-one-sided-moments.md) |
