@@ -401,7 +401,7 @@ Bulk drag specifies momentum exchange. A volume-averaged porosity model addition
 
 | Request | Exact geometric quantity or change | What increases |
 | --- | --- | --- |
-| Sun/Michel tensile shifting with solid support completion | $\tfrac15\int_S\nabla_i(W^5)\,dV=\int_S W^4\nabla_iW\,dV$, alongside $\textcolor{#AD651E}{G}$ | Radial kernel power. The unweighted term is still spatial degree zero. |
+| Tensile shifting with solid support completion (deferred) | $\tfrac15\int_S\nabla_i(W^5)\,dV=\int_S W^4\nabla_iW\,dV$, alongside $\textcolor{#AD651E}{G}$ | Radial kernel power. The unweighted term is still spatial degree zero. |
 | Barecasco coverage and count in 2D | $\int_S\nabla_i W_c\,dA$ for $W_c=3(1-r/h_i)_+/(\pi h_i^2)$, plus $\int_S 1\,dA$ and $\int_{S\cap\mathcal W}1\,dA$ for the chosen directional wedge $\mathcal W$ | Different kernel, then unweighted clipped area. |
 | Separation, impact and characteristic speed | Closest point, normal, signed distance, and the maximum of the specified relative-velocity projection over occupied directions | A geometric query or extremum. A finite list of low-order moments generally cannot recover it. |
 | Pointwise release or one-sided dissipation | For affine pressure $p_b$, $\int_{S\cap\{p_b>0\}}p_b\nabla_iW\,dV$; the corresponding approach restriction appears in $J_P$ | The active subdomain moves with the field. Clamping a single contact pressure keeps the original domain. |
@@ -427,6 +427,8 @@ For one particle and one element set, let $S=E\cap B_{h_i}(x_i)$, $y=s-x_i$ and 
 | Kernel value | $\textcolor{#3979B8}{I_\alpha[W]=\int_S y^\alpha W(r)\,dV}$ | $0$ gives occupancy $\textcolor{#3979B8}{\lambda}$. $e_a$ gives the affine value correction $\textcolor{#18816E}{(m_1)_a}$. A product of two affine basis functions also uses $e_a+e_b$. Permeable material uses the monomial indices of its force, test and work products. |
 | Radial gradient factor | $\textcolor{#AD651E}{I_\alpha[K_1]=\int_S y^\alpha\left(-\frac{W_r(r)}{r}\right)dV}$ | $0$ enters the constant-velocity Laplacian. $e_j$ gives $\textcolor{#AD651E}{G_j}$ for rigid continuity, pressure and contact projection. $e_j+e_a$ gives $\textcolor{#8565B0}{C_{ja}}$ for an affine field gradient. A source monomial $y^\beta$ needs $\beta+e_j$ for gradient component $j$. |
 | Radial second derivative | $\textcolor{#B45471}{I_\alpha[W_{rr}]=\int_S y^\alpha W_{rr}(r)\,dV}$ | $0$ for constant contact viscosity, $e_j$ for affine viscosity or the lever on a constant-direction viscous force, and $e_j+e_a$ for distributed torque with affine velocity. Each uses the $K_1$ moment of the same index. |
+
+**Shifting in the first pass.** Start the $\delta$-SPH comparison with particle shifting disabled. The existing mDBC no-penetration correction acts on relative velocity using contact geometry and has no kernel moment of its own. When explicit particle shifting is enabled, first try projecting the fluid particle's proposed displacement against the wall geometry. Both stages add **zero shifting-specific boundary moments**. Compare the first-layer spacing and wall penetration under repeated shifts. Revisit solid support completion only if a practical case shows that the projected fluid shift is inadequate. [mDBC no-penetration correction](../../../warpSPH/src/warpSPH/modules/mdbc/_warp_nopenshift.py)
 
 The constant-contact case makes the distinction between a profile and a moment explicit. Density, rigid continuity, contact pressure, projection and direct viscosity together use just
 
@@ -455,11 +457,10 @@ The indices $j$ and $k$ select coordinate axes. Each integral below is for one f
 | --- | --- | --- |
 | Projected viscosity, input axis $k$, output axis $j$ | $\displaystyle I_{\beta+e_j+e_k}[K_P]=\int_S y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ | Multiply by the coefficient of $y^\beta$ in relative velocity component $k$ and sum over $k$ for output $j$. An approach-only law uses the approaching subset of $S$. |
 | Kernel Hessian, axes $j$ and $k$, using the split in section 4 | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}W_{rr}\,dV$ | Subtract the projected-viscosity entry above on the Hessian domain. For $j=k$, also subtract $\textcolor{#AD651E}{I_\beta[K_1]}$. |
-| Tensile shifting with solid support completion, axis $j$ | $\displaystyle\int_S y_j W(r)^4\left(-\frac{W_r}{r}\right)dV$ | This is component $j$ of the integral of $W^4\nabla_iW$. The ordinary gradient contribution uses $\textcolor{#AD651E}{G_j}$. |
 | Cone gradient, axis $j$ in 2D | $\displaystyle\frac{3}{\pi h_i^3}\int_S \frac{y_j}{r}\,dA$ | The cone has constant radial slope inside the support. The integrand is proportional to the direction from the particle to each source point. |
 | Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
 
-**Why shifting introduces a fifth power.** A fifth-power **wall** integral arises when the solid supplies the missing part of the Sun/Michel tensile shifting sum. For a reference value $W_0>0$ and tensile coefficient $R$ held constant on the element set, the geometric part of the shift is
+**Deferred alternative for shifting.** A fifth-power **wall** integral arises when the solid supplies the missing part of the Sun/Michel tensile shifting sum. For a reference value $W_0>0$ and tensile coefficient $R$ held constant on the element set, the geometric part of the shift is
 
 $$
 \int_S \left[1+R\left(\frac{W}{W_0}\right)^4\right]\nabla_i W\,dV
