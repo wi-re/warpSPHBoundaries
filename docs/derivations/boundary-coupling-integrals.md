@@ -401,7 +401,7 @@ Bulk drag specifies momentum exchange. A volume-averaged porosity model addition
 
 | Request | Exact geometric quantity or change | What increases |
 | --- | --- | --- |
-| Sun/Michel tensile shifting | $\tfrac15\int_S\nabla_i(W^5)\,dV=\int_S W^4\nabla_iW\,dV$, alongside $\textcolor{#AD651E}{G}$ | Radial kernel power. The unweighted term is still spatial degree zero. |
+| Sun/Michel tensile shifting with solid support completion | $\tfrac15\int_S\nabla_i(W^5)\,dV=\int_S W^4\nabla_iW\,dV$, alongside $\textcolor{#AD651E}{G}$ | Radial kernel power. The unweighted term is still spatial degree zero. |
 | Barecasco coverage and count in 2D | $\int_S\nabla_i W_c\,dA$ for $W_c=3(1-r/h_i)_+/(\pi h_i^2)$, plus $\int_S 1\,dA$ and $\int_{S\cap\mathcal W}1\,dA$ for the chosen directional wedge $\mathcal W$ | Different kernel, then unweighted clipped area. |
 | Separation, impact and characteristic speed | Closest point, normal, signed distance, and the maximum of the specified relative-velocity projection over occupied directions | A geometric query or extremum. A finite list of low-order moments generally cannot recover it. |
 | Pointwise release or one-sided dissipation | For affine pressure $p_b$, $\int_{S\cap\{p_b>0\}}p_b\nabla_iW\,dV$; the corresponding approach restriction appears in $J_P$ | The active subdomain moves with the field. Clamping a single contact pressure keeps the original domain. |
@@ -455,11 +455,11 @@ The indices $j$ and $k$ select coordinate axes. Each integral below is for one f
 | --- | --- | --- |
 | Projected viscosity, input axis $k$, output axis $j$ | $\displaystyle I_{\beta+e_j+e_k}[K_P]=\int_S y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ | Multiply by the coefficient of $y^\beta$ in relative velocity component $k$ and sum over $k$ for output $j$. An approach-only law uses the approaching subset of $S$. |
 | Kernel Hessian, axes $j$ and $k$, using the split in section 4 | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}W_{rr}\,dV$ | Subtract the projected-viscosity entry above on the Hessian domain. For $j=k$, also subtract $\textcolor{#AD651E}{I_\beta[K_1]}$. |
-| Fifth-power shifting, axis $j$ | $\displaystyle\int_S y_j W(r)^4\left(-\frac{W_r}{r}\right)dV$ | This is component $j$ of the integral of $W^4\nabla_iW$. The ordinary gradient contribution uses $\textcolor{#AD651E}{G_j}$. |
+| Tensile shifting with solid support completion, axis $j$ | $\displaystyle\int_S y_j W(r)^4\left(-\frac{W_r}{r}\right)dV$ | This is component $j$ of the integral of $W^4\nabla_iW$. The ordinary gradient contribution uses $\textcolor{#AD651E}{G_j}$. |
 | Cone gradient, axis $j$ in 2D | $\displaystyle\frac{3}{\pi h_i^3}\int_S \frac{y_j}{r}\,dA$ | The cone has constant radial slope inside the support. The integrand is proportional to the direction from the particle to each source point. |
 | Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
 
-**Why shifting introduces a fifth power.** In this inventory only the tensile correction to Sun/Michel particle shifting uses the powered kernel. For a reference value $W_0>0$ and tensile coefficient $R$ held constant on the element set, the geometric part of the shift is
+**Why shifting introduces a fifth power.** A fifth-power **wall** integral arises when the solid supplies the missing part of the Sun/Michel tensile shifting sum. For a reference value $W_0>0$ and tensile coefficient $R$ held constant on the element set, the geometric part of the shift is
 
 $$
 \int_S \left[1+R\left(\frac{W}{W_0}\right)^4\right]\nabla_i W\,dV
@@ -476,7 +476,19 @@ $$
 T=-\frac15\int_{\partial E\cap B_{h_i}(x_i)} W^5 n_E\,dS .
 $$
 
-Thus the extra derivation for this law is one vector integral of the powered profile. The ordinary moment degrees for density, continuity, pressure, viscosity, loads, linear fields and porous coupling stay those listed above. Omitting $T$ while $R\ne0$ would change the selected shifting law. [Sun shift](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Michel shift](../../../warpSPH/src/warpSPH/modules/shifting/michel.py)
+Thus the extra derivation for this law is one vector integral of the powered profile. The ordinary moment degrees for density, continuity, pressure, viscosity, loads, linear fields and porous coupling stay those listed above. A scheme can retain the tensile correction between fluid particles and choose a geometric wall condition. That choice requires no powered wall integral. [Sun shift](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Michel shift](../../../warpSPH/src/warpSPH/modules/shifting/michel.py)
+
+**Constraining an explicit shift at a solid wall.** A fixed wall has zero artificial displacement. It can still contribute to a neighbouring fluid particle's concentration sum. The implicit shifter has wall particle rows whose right-hand side and initial guess are zeroed. An explicit fluid-only shifter can instead constrain its proposed displacement $s_0$ directly. As a precedent for tangential shifting, Sun et al. treat fluid particles closest to the solid analogously to free-surface particles in their water-entry study. [Implicit shifting rows](../../../warpSPH/src/warpSPH/modules/shifting/implicitShifting.py) · [Sun et al., section 2.2](https://iris.cnr.it/retrieve/26db5a56-4a1a-4c82-bb4a-c3d6ee3f5f7d/prod_411684-doc_184240.pdf)
+
+For one flat wall at its current stage pose, let the unit normal $n$ point from solid into fluid and let $g\ge0$ be the current perpendicular gap. Nonpenetration of the artificial displacement $s$ requires $g+n\cdot s\ge0$. The closest admissible displacement to $s_0$ is
+
+$$
+s=s_0+\max(0,-g-n\cdot s_0)n .
+$$
+
+This keeps the tangential displacement and allows motion toward the wall up to the available gap. Tangent-only shifting, $s=s_0-(n\cdot s_0)n$, preserves the current flat-wall gap in both directions. It is a different near-wall spacing condition. On a smooth disc the normal at the closest point is radial. At a corner or between solids, an average normal can allow a shift through one face. In a fluid region bounded by intersecting planar half-spaces, each bounding face imposes its own gap inequality. For a general solid or curved wall the finite shift can instead be shortened to where its segment first enters the solid. This requires intersection with the exposed geometry and shortens the tangential motion as well.
+
+A geometric constraint supplies admissibility of the shift. Restoring the concentration gradient lost to truncated kernel support is a separate purpose of wall neighbours. For uniformly spaced fluid beside a planar wall, the fluid-only sum can drive the first layer toward the wall even when its proposed endpoint is still admissible. The near-wall equilibrium spacing under repeated shifts is therefore a relevant comparison between these closures. The geometric condition here is a candidate for that comparison.
 
 **Definition of the 2D cone kernel.** For physical distance $r=\lVert s-x_i\rVert$ and particle support radius $h_i>0$,
 
