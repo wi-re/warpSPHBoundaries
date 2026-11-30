@@ -246,8 +246,10 @@ test of the integration, not the pattern for further work:
 - The boundary search must not wrap the particle search.
   `prepareBoundaryAdjacency` currently takes the scheme's Core search and
   folds its validity read into it. The target is an independent boundary
-  search beside the unchanged particle search, with its own lifecycle and
-  without adding a host read.
+  search beside the unchanged particle search, with its own lifecycle. Like
+  Core's eager Verlet rebuild, its eager rebuild may read its own validity
+  flag; under graph capture the decision stays deferred to the step check.
+  Both modes carry unavoidable tradeoffs (user, 30 November 2026).
 - Boundary terms belong to the operation module that owns the physical
   output (for continuity, `computeMomentum` given the boundary adjacency),
   not a separate call in the scheme's RHS.
