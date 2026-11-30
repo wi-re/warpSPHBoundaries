@@ -1,6 +1,6 @@
 # Boundary moments on triangles and directed polygons in 2D
 
-A filled triangle and a solid described by a closed polygon have the same local integration problem. Each straight side contributes line integrals on a clipped segment. They differ in how the segments reconstruct the occupied area and which field lives on that area. This note maps the [coupling integral inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) to those reductions.
+A filled triangle and a solid described by a closed polygon have the same local integration problem. The compact formulas integrate over the portions of straight sides inside kernel support. They differ in how the segments reconstruct the occupied area and which field lives on that area. This note maps the [coupling integral inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) to those reductions.
 
 The current Warp continuity term already computes the integrated kernel gradient for both geometries through the same segment primitive. The wider set below comes from the parked Warp evaluator. Its request vocabulary covered Wendland C2, C4, C6 and the cubic spline, with spatial degree at most nine and kernel derivative order at most two. Those are outer limits. The geometry, kernel, field and action determined which requests could be executed together. [Current triangle term](../../src/warpSPHBoundaries/fluxbridge/triangles/terms.py) · [Current polygon term](../../src/warpSPHBoundaries/fluxbridge/polygons/terms.py) · [Parked request definitions](../../parked/src/warpSPHBoundaries/fluxbridge/contract.py) · [Parked evaluator selection](../../parked/src/warpSPHBoundaries/fluxbridge/evaluate.py)
 
@@ -68,7 +68,7 @@ $$
 
 These identities recover the split inputs without assuming that the parked interface exposed independent $K_1$ and $W_{rr}$ profiles. For example, the constant-contact density, gradient and viscosity coefficient can be read as one ordinary scalar, two ordinary gradient components and the trace of the ordinary Hessian. Separate diagonal terms can be much larger than their trace. A trace identity establishes the physical quantity, while the direct edge flux below gives an independent way to evaluate it. [Parked ordinary triangle selectors](../../parked/src/warpSPHBoundaries/fluxbridge/_triangle_direct.py) · [Polygon Hessian](../../parked/src/warpSPHBoundaries/fluxbridge/_polygon_boundary_hessian.py) · [Projected and Morris profiles](../../parked/src/warpSPHBoundaries/fluxbridge/plan.py) · [Projected-viscosity reduction and degree limits](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md)
 
-The degree restriction on the projected profile has a geometric origin. A piece $c_p q^p$ of the dimensionless kernel gives $p c_p q^{p-4}$ in $w'(q)/q^3$. The two coordinate factors keep the tensor bounded for a smooth kernel, even when the radial factor alone is singular. In the parked reduction a $q^{-2}$ term times a monomial is split into its angular mean and an angular derivative. The derivative becomes a tangential flux with zero normal component on a support circle. On a line, the extra integrals have the form $J_m=\int_{u_0}^{u_1}u^m/(u^2+b^2)\,du$. For $m\ge2$, polynomial division gives
+The parked evaluator stops at total degree four. The singular radial factor explains its additional line algebra. Section 6 gives a reduction at arbitrary finite spatial degree. A piece $c_p q^p$ of the dimensionless kernel gives $p c_p q^{p-4}$ in $w'(q)/q^3$. The two coordinate factors keep the tensor bounded for a smooth kernel, even when the radial factor alone is singular. In the parked reduction a $q^{-2}$ term times a monomial is split into its angular mean and an angular derivative. The derivative becomes a tangential flux with zero normal component on a support circle. On a line, the extra integrals have the form $J_m=\int_{u_0}^{u_1}u^m/(u^2+b^2)\,du$. For $m\ge2$, polynomial division gives
 
 $$
 J_m=\frac{u_1^{m-1}-u_0^{m-1}}{m-1}-b^2J_{m-2}.
@@ -116,3 +116,172 @@ I_0[K_1]=\pi W(0)=\frac{7}{h^2},\qquad L[1]=0.
 $$
 
 This configuration tests the polygon's half-angle base, the gradient sign and the distinction between a nonzero $K_1$ moment and a vanishing Laplacian. The same physical triangle can be reordered in the triangle representation. For a polygon, the edge directions must continue to encode the solid side.
+
+## 6. One edge formula for the bulk inventory
+
+Use **physical** lengths in this section. For $P(y)=y^\alpha$ put $m=\alpha_1+\alpha_2$. Extend the requested radial profile $K$ by zero beyond $h$. Its one-dimensional primitive and its value at the support boundary are
+
+$$
+B_m(r)=\int_0^{\min(r,h)} v^{m+1}K(v)\,dv,\qquad M_m=B_m(h).
+$$
+
+The subscript records the degree of the **whole** spatial monomial, including any coordinate factors from the operator. On one radial kernel piece write $W(r)=\sum_n c_n r^n$, absorbing physical normalization and powers of $h$ into $c_n$. Each nonzero summand contributes $a r^k$ to $K$ as follows.
+
+| Requested component | Spatial index $\alpha$ | $a$ | $k$ |
+| --- | --- | --- | --- |
+| $\textcolor{#3979B8}{I_\beta[W]}$ | $\beta$ | $c_n$ | $n$ |
+| $\textcolor{#AD651E}{I_\beta[K_1]}$ | $\beta$ | $-n c_n$ | $n-2$ |
+| $\textcolor{#B45471}{I_\beta[W_{rr}]}$ | $\beta$ | $n(n-1)c_n$ | $n-2$ |
+| $A_{jk}[y^\beta]$ | $\beta+e_j+e_k$ | $n c_n$ | $n-4$ |
+| Angular $W_{rr}$ component | $\beta+e_j+e_k$ | $n(n-1)c_n$ | $n-4$ |
+
+On a knot interval starting at $l$, accumulate each term from its **lower** endpoint,
+
+$$
+B_m(r)=B_m(l)+\sum_{(a,k)}a\frac{r^{m+2+k}-l^{m+2+k}}{m+2+k}.
+$$
+
+Every contributing exponent $m+2+k$ in the table is positive. For example, in the projected row $m\ge2$ and the derivative removes $n=0$. Keeping the two coordinate factors in $P$ therefore removes the apparent obstruction at the origin. The cone component uses $m=1$, $K=1/r$ with an external factor $3/(\pi h^3)$. For coverage area use $m=0$, $K=1$ within support.
+
+### Which radial integrals are independent?
+
+Write $B_m[K]$ when comparing profiles and put $s=\min(r,h)$ in the following identities only. Since $K_1=-W_r/r$, one integration by parts gives
+
+$$
+\textcolor{#AD651E}{B_m[K_1]}=
+\begin{cases}
+W(0)-W(s), &m=0,\\
+\int_0^s W(v)\,dv-sW(s), &m=1,\\
+m\,\textcolor{#3979B8}{B_{m-2}[W]}-s^m W(s), &m\ge2.
+\end{cases}
+$$
+
+A second integration by parts gives the primitive for the radial second derivative. Moving the two extra powers of radius from the angular indices into the profile gives two more identities,
+
+$$
+\textcolor{#B45471}{B_m[W_{rr}]}=s^{m+1}W_r(s)+(m+1)\textcolor{#AD651E}{B_m[K_1]},\qquad
+B_{m+2}[W_r/r^3]=-\textcolor{#AD651E}{B_m[K_1]},\qquad
+B_{m+2}[W_{rr}/r^2]=\textcolor{#B45471}{B_m[W_{rr}]} .
+$$
+
+Thus $W_{rr}$ is a separate **area moment** with a radial primitive determined by $W_r$ and the existing $K_1$ primitive. Each angular component also needs its own edge weight, with two more coordinate factors and two more powers of $r$ in the flux denominator. All components of the same spatial degree can share the indicated radial values. For the assembled 2D Laplacian the primitive is $s^{m+1}W_r(s)+m\,\textcolor{#AD651E}{B_m[K_1]}$. At $m=0$ its full-support value is zero since $W_r(h)=0$. Substitution in the compact flux below gives exactly $\sum_e d_e\int W_r/r\,d\ell$ from section 4.
+
+### From the radial primitive to straight edges
+
+Set $F=yP B_m(r)/r^{m+2}$. Euler's identity $y\cdot\nabla P=mP$ cancels the derivative of the denominator, giving $\nabla_s\cdot F=P B_m'(r)/r^{m+1}=P K(r)$. The flux through a shrinking circle is proportional to $B_m(r)$ and tends to zero. The flux is continuous across each kernel knot and the support boundary. Thus for a **bounded** filled domain, using every oriented side $e$ in physical coordinates $y=d_en+ut$ gives
+
+$$
+I_\alpha[K]=\sum_{e\subset\partial E}d_e
+\int_{u_0}^{u_1}P(d_en+ut)\frac{B_m(r)}{r^{m+2}}\,du,
+\qquad r=\sqrt{d_e^2+u^2}.
+$$
+
+An edge outside support still sees $B_m=M_m$. For a search that supplies only nearby edges, use the compact flux with $B_m-M_m$ inside support and zero outside. Excise a small circle about the query. Its inner normal is $-y/r$, so its flux contributes the following **positive** correction. Let $D_x$ be the set of locally occupied directions $e_\theta=(\cos\theta,\sin\theta)$ at $x$. For a solid interior point this is the full circle, for a fluid point it is empty, and at a contour it consists of the solid angular intervals. Then
+
+$$
+I_\alpha[K]=M_m\int_{D_x} P(e_\theta)\,d\theta+
+\sum_{e}d_e\int_{e\cap B_h(x)}
+ P(d_en+ut)\frac{B_m(r)-M_m}{r^{m+2}}\,du .
+$$
+
+Both forms apply to triangles and oriented polygon loops, with holes contributing their outward solid normals. The compact formula also applies directly to an exterior solid using its occupied directions. An edge through the query carries zero radial flux away from the query. Use the angular correction at that point. At a vertex the **angular moment** matters. For $P=y_1y_2$ the full-circle angular integral vanishes, but the first-quadrant integral is $1/2$. Multiplying the full-support moment by the occupied angle fraction would miss this entry. Each angular integral is elementary, for example using $z=\tan(\theta/2)$ as in section 7.
+
+### What the line primitive actually integrates
+
+Split the physical edge at each intersection with a radial knot (and at the support boundary for the all-edge formula). On a piece expand $P(d_en+ut)$ in $u$. The remaining integrals have the form $\int u^i r^\ell\,du$ for integer $\ell$. Write $u^{2s}=(r^2-d_e^2)^s$. This reduces even $i$ to $E_\ell=\int r^\ell\,du$ and odd $i$ to $\int u r^\ell\,du$. For $d_e\ne0$,
+
+$$
+E_0=u,\qquad E_{-1}=\operatorname{asinh}(u/|d_e|),\qquad
+E_{-2}=\frac{1}{|d_e|}\arctan\frac{u}{|d_e|},
+$$
+
+$$
+(\ell+1)E_\ell=u r^\ell+\ell d_e^2 E_{\ell-2},\qquad
+\int u r^\ell\,du=
+\begin{cases}r^{\ell+2}/(\ell+2),&\ell\ne-2,\\ \log r,&\ell=-2.\end{cases}
+$$
+
+Use the recurrence towards positive orders starting at $0,-1$, or solve it for $E_{\ell-2}$ towards negative orders starting at $-1,-2$. Take endpoint differences on each piece. For a **line measure** through the query, split at $u=0$ and integrate the complete weighted expression with $r=|u|$. The radial flux's zero-height rule applies only to an edge multiplied by $d_e$. These primitives are exact in real arithmetic. In particular, the factors $d_e^{-2}$ in a downward recurrence and cancellation of $B_m-M_m$ near support still require a conditioning study before using these expressions at Core precision.
+
+## 7. Restricted domains and prescribed surface fields
+
+**Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are
+
+$$
+\int_S (p)_+\partial_{x_j} W\,dA
+=p_0\textcolor{#AD651E}{I^D_{e_j}[K_1]}
+ +\sum_k a_k\textcolor{#AD651E}{I^D_{e_j+e_k}[K_1]},
+\qquad
+\partial_{p_0}\int_S(p)_+\partial_{x_j}W\,dA=\textcolor{#AD651E}{I^D_{e_j}[K_1]},
+$$
+
+$$
+\partial_{p_0}\textcolor{#AD651E}{I^D_{e_j}[K_1]}
+=\frac{1}{\lVert a\rVert}\sum_{[u_0,u_1]}
+\int_{u_0}^{u_1}(y_0+ut)_j K_1\!\left(\sqrt{\lVert y_0\rVert^2+u^2}\right)du .
+$$
+
+The intervals are the portions of the line inside the occupied support. The last identity uses a regular moving interface. At an offset where a cutoff coincides with a physical side, the two one-sided derivatives can differ. If $a=0$, the sign of the constant pressure selects the entire domain or the empty set and the positive part has its usual kink at zero.
+
+**Directional area and cone.** Intersect the solid with the requested angular wedge. Its radial bounding rays have $d_e=0$, so the area uses only the original physical edges in the wedge and the local angular intersection. For wedge $\mathcal W$ (identified with its ray directions in the angle term),
+
+$$
+|S\cap\mathcal W|
+=\frac{h^2}{2}|D_x\cap\mathcal W|
++\frac12\sum_e d_e\int_{e\cap B_h(x)\cap\mathcal W}
+\left(1-\frac{h^2}{r^2}\right)du .
+$$
+
+Here the first pair of bars on the right measures **angle in radians**. Taking the whole circle gives the count area. The cone vector is $-\int_\Gamma W_c n\,d\ell$, equivalently $3I_{e_j}[1/r]/(\pi h^3)$ componentwise.
+
+**Approach-only projected viscosity.** Define the *relative* field by $v_i-u_b(s)=b+B y$. Then $x_{ib}=-y$ gives the active inequality $b\cdot y+y^T B y>0$. With $B+B^T=0$, including rigid wall motion, clipping is by the half-plane $b\cdot y>0$. If also $b=0$, the strict active set is empty. General affine motion gives a conic through the query. There is still an elementary reduction for all five rows of section 6. In direction $e=e_\theta$, keep each occupied radial interval in $[0,h]$ satisfying
+
+$$
+b\cdot e+r\,e^T B e>0,\qquad
+r_*=-\frac{b\cdot e}{e^T B e}\quad(e^T B e\ne0).
+$$
+
+When the denominator vanishes the constant $b\cdot e$ decides that ray. Write $[r_-,r_+]$ for each retained interval, splitting at kernel knots. With $z=\tan(\theta/2)$,
+
+$$
+I^{\rm approach}_\alpha[K]=
+\sum_{\rm intervals}\int
+P(e(z))\bigl[B_m(r_+(z))-B_m(r_-(z))\bigr]\frac{2\,dz}{1+z^2},
+\qquad e(z)=\frac{(1-z^2,\,2z)}{1+z^2}.
+$$
+
+Partition angles at polygon vertex directions, the half-angle pole, zeros of the gate coefficients and changes of endpoint order. The possible radial endpoints are $0$, a knot or $h$, a physical edge at $d_e/(n\cdot e)$, or the conic at $r_*$. Split at relevant poles and pairwise crossings, restricting edge hits to their finite segments and keeping only positive radii. Handle coincident endpoints as one boundary. On each interval every endpoint is rational in $z$. Since $B_m$ on that knot piece has only nonnegative integer powers and a constant, the angular integrand is rational and has an elementary antiderivative by partial fractions. This settles existence for the affine approach gate. Robust event ordering, repeated roots, and the cost and accuracy of endpoint evaluation for general $B$ remain open. An unspecified nonlinear velocity field has no such degree bound.
+
+**Traction, torque and membrane flux.** On a physical segment write $s=s_0+ut$, $0\le u\le L$, define $\mu_k=[u^{k+1}/(k+1)]_{u_0}^{u_1}$ on its loaded interval, and set $\ell_0=s_0-c_b$. For a prescribed polynomial traction $\tau(u)=\sum_k \tau_k u^k$, nodal weight $N_A(u)=\sum_i n_i u^i$ and prescribed normal flux $j_n(u)=\sum_k f_k u^k$,
+
+$$
+F=\sum_k\tau_k \mu_k,\qquad
+T=\ell_0\times F+t\times\sum_k\tau_k \mu_{k+1},\qquad
+\int N_A j_n\,d\ell=\sum_{i,k}n_i f_k \mu_{i+k}.
+$$
+
+The 2D cross product is the scalar out-of-plane moment. A linear test on a traction uses the same product rule as the membrane. If a law adds a known radial kernel factor, the segment integral uses the weighted line primitive in section 6. A membrane conductance alone leaves the pressure jump and flux law to be specified. An arbitrary prescribed trace also needs its own line primitive if it is outside these polynomial forms.
+
+## 8. What Maple checked
+
+Run `bash maple/verify_scripts.sh 30_triangle_polygon_moments` from the checkout root. The script operates on exact expressions and checks the following identities against separate integrations. [Maple verification](../../maple/30_triangle_polygon_moments.mpl)
+
+- On every knot of the seven simulation profiles, it differentiates the accumulated $B_m$ for field degrees zero through nine for all five rows and compares endpoint values with direct radial integration. Separate checks cover the integration-by-parts identities, the shared tensor primitives, the radial divergence, and the line seeds and recurrences.
+- On an off-centre triangle, it compares the five radial reductions against Cartesian polynomials integrated in affine triangle coordinates. On a four-sided polygon it compares the contour sum with two triangle area integrals. A smooth polynomial probe permits these independent area references even for the angular $W_{rr}$ and projected terms. Weighted gradient, direct Laplacian and Hessian signs have separate checks.
+- Cartesian slices of a circular cap check the compact flux sign and the constant and quadratic moments of two overlapping radial layers. A Cartesian quadrant integral checks the nonzero $y_1y_2$ corner correction. The normalized Wendland C2 half-disk checks the gradient direction, physical scale, occupancy, $I_0[K_1]$ and Laplacian.
+- Direct differentiation of an affine-pressure force on a rectangle checks the active moment and the chord factor. For the quadratic approach gate $y_1-2y_1^2-8y_2^2>0$, integrating the projected component over a translated ellipse independently checks the rational-ray integral. Direct segment integration checks a slanted traction lever and a membrane test times flux. A half disk checks the normalized cone gradient.
+
+The live continuity term uses the gradient trace in section 1. The wider formulas below have exact references. FP32/FP64 accuracy and throughput for a general evaluator remain open, including near grazing edges and nearly coincident angular events. Sections 3–5 give the narrower kernel, field and geometry ranges exercised by the parked paths.
+
+## Straight-sided moment inventory
+
+| Integral to evaluate | Equation to use | Remaining dependency |
+| --- | --- | --- |
+| $\textcolor{#3979B8}{I_\alpha[W]}$, including $\alpha=0$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 1 and the regular or compact edge sum | Requested field, material and test indices |
+| $\textcolor{#AD651E}{I_\alpha[K_1]}$, including $0$ and $e_j$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 2. For $G$, section 1 gives the live edge trace | Matched support and measure for reuse in pressure, projection and Morris |
+| $\textcolor{#B45471}{I_\alpha[W_{rr}]}$ and $L[y^\alpha]=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 3. Section 4 evaluates the assembled Laplacian directly | Stable weighted evaluation across the requested kernels and degrees |
+| $I_{\beta+e_j+e_k}[W_r/r^3]$, $I_{\beta+e_j+e_k}[W_{rr}/r^2]$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), rows 4–5. Section 3 assembles the Hessian | Parked projected request limited to total degrees 2–4 |
+| $3I_{e_j}[1/r]/(\pi h^3)$, $I_0[1]$, $I_0^{\mathcal W}[1]$ | Sections 6–7, cone normalization and wedge flux | Occupied angles and physical edges |
+| $I^D_{e_j}[K_1]$, $I^D_{e_j+e_k}[K_1]$, $\int_{S\cap\{p=0\}}y_jK_1\,d\ell$ | [Clipped contours and pressure chord](#7-restricted-domains-and-prescribed-surface-fields) | Active chords, one-sided limits at degeneracy |
+| $I^{\rm approach}_{\beta+e_j+e_k}[W_r/r^3]$ | [Half-plane or rational-ray integral](#7-restricted-domains-and-prescribed-surface-fields) | General affine numerical evaluation and cost open |
+| $\int\tau\,d\ell$, $\int(s-c_b)\times\tau\,d\ell$, $\int N_A j_n\,d\ell$ | Segment moments $\mu_k$ and $\mu_{k+1}$. [Surface fields](#7-restricted-domains-and-prescribed-surface-fields) | Supplied traction or flux law and exposed intervals |
