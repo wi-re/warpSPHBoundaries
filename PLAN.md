@@ -22,12 +22,12 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - The boundary library places grouped world-space elements and builds Core
   CSR adjacency for 2D triangles, directed polygon edges and discs.
   See the [interaction contract](docs/discretization-interface.md).
-  Integrals, forces, fields, materials, wall laws and closures remain parked.
+  The continuity gradient is live. The wider analytic term and field evaluators remain parked.
 - Steps 6b and 6b′ are accepted apart from the points recorded in 6b′.
   The independent boundary search and the per-stage body loads of 6b″ are
-  implemented and await review; the wall acceleration of dynamic bodies
-  (6b‴) is next. Rigid bodies live in the integrated particle
-  state of every scheme that has them, advanced per Runge–Kutta stage.
+  implemented and await review. The current 6b‴ cleanup covers sampled-wall
+  acceleration and the shared moment interface. Each scheme that carries rigid
+  bodies advances their integrated state per Runge–Kutta stage.
   Element lists are a typed `BoundaryAdjacency` carried beside the particle
   adjacency, with their own search. The δ⁺-SPH step returns the continuity
   rate and the stage body load after its update, adjacency and state.
@@ -50,22 +50,17 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   directed edges and discs. It is read-only: a step return, not added to
   `drhodt`. It matches Maple on the registered cases in FP32/FP64
   on CPU/CUDA. Discs use the user-approved order-5 tube-map model for radii
-  of at least two supports; `openFlow`'s smaller disc is unsupported. It
-  awaits the 6b review. Deriving sound disc terms is a separate research
-  item ([circle derivation](docs/derivations/circle-boundary.md)) and does
-  not block the rewrite.
+  of at least two supports. Step 6b‴ uses the [exact disc reference](docs/derivations/disc-moments.md)
+  to assess the gradient, including on the smaller `openFlow` disc outside the live domain.
 
 ## Decisions
 
-- Discs are wired through every shared path (placement, search, adjacency,
-  dispatch, setup checks, consumers, registered-case tests and benchmarks)
-  for every operation, like triangles and edges. Each operation's disc term
-  stays one function in `discs/`, behind the shared entry point. The
-  current terms are placeholders within their stated domain. Deriving
-  mathematically sound disc terms is a research project. It proceeds in
-  `docs/derivations/circle-boundary.md` and does not hold up the rewrite; a
-  new derivation replaces the function body and its Maple reference. Discs
-  outside an implemented term's domain are reported as unsupported.
+- All three 2D discretizations use the same placement, search, adjacency and
+  operation interface. Keep each disc term in one function in `discs/` behind
+  the shared entry point, including in registered-case checks and benchmarks. The live
+  disc gradient retains its approved model and radius range. Compare an exact
+  candidate against the independent Maple reference before proposing a
+  replacement. Report unsupported requests at setup.
 - A body is one physical object with one discretization and a rigid pose.
   Its pose places its elements in one global world-space state, as every
   body's boundary particles exist together in the domain. Interactions see
@@ -265,10 +260,12 @@ Agree on both before adding further operations in 6c.
 
 Decided by the user on 30 November 2026. Steps 6b and 6b′ are accepted
 apart from the two points above; the module point is done (`computeMomentum`
-carries the switched-off term). Accepted as open: discs below two supports
-return NaN unnoticed while the rate is read-only (disc terms are
-experimental), and the graph-captured δ⁺ step with element bodies is not run
-(graph capture is a small-problem optimization).
+carries the switched-off term). Two qualification gaps were recorded at 6b″.
+Below two supports the disc gradient can return NaN unnoticed in the
+read-only rate, and the graph-captured
+δ⁺ step with element bodies was not exercised. The 6b‴ capability contract
+must account for setup rejection of unsupported requests. The graph coverage
+gap remains open under the existing graph-eligibility rule.
 
 1. **Independent boundary search.** Region 01 calls Core's
    `buildVerletList` exactly as before. A separate boundary search, beside
@@ -302,7 +299,9 @@ search owns its lifecycle and reads only its own flag. One load interface
 that every scheme with bodies uses, with no reaction terms switched on
 (for now supplied by δ⁺-SPH only, per the decision above).
 
-### 6b‴. Wall acceleration of dynamic bodies
+### 6b‴. Interface cleanup for wall acceleration and boundary moments
+
+#### Sampled-wall acceleration of dynamic bodies
 
 Decided by the user on 30 November 2026: handle this now, and check it on the
 sampled particle–particle wall interface before building anything on the
@@ -337,16 +336,72 @@ body released together under uniform gravity translate uniformly, so wall
 rows must keep the fluid's density; the case's forcing and initial motion
 must permit that.
 
-**Review gate.** The user approves the approach from the measured effect
+**Acceleration review.** The user approves the approach from the measured effect
 before it is implemented, and before reaction terms are built on it.
 
-### 6c. Qualify additional geometries and operations
+#### Define the moment interface before expanding the backends
 
-Add equivalent terms in the established geometry order through the same
-operation contract. Use `obstaclePair` to check independent contributions
-from both bodies and their combined result on the same fluid rows. For
-pressure coupling, qualify the complete operator for those same rows and
-body poses, including the terms that couple the two contributions.
+Use the [coupling inventory](docs/derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
+to specify the quantities shared by WCSPH, projection, body loads, linear
+fields and permeable boundaries. Record the proposal in the existing
+[interaction contract](docs/discretization-interface.md). For each quantity,
+give its equation, sign, units, kernel and support, area or surface measure,
+coordinate frame and spatial index. Identify which values a consumer needs
+per interaction, which can be summed per particle, and which must retain
+element or body ownership until the field, force or torque is applied.
 
-**Review gate.** Record coverage by operation, consumer, and geometry. Review
-each addition before expanding the matrix or enabling it in a solver.
+Start with the existing δ⁺ continuity operation and trace constant-contact
+pressure alongside it. Both require the integrated query gradient $G$. An
+affine pressure also needs the first gradient moment $C$. Document the
+2D direct viscosity request by its identity
+$L_\alpha=I_\alpha[W_{rr}]-I_\alpha[K_1]$, with $K_1=-W_r/r$. A geometry may
+return the assembled Laplacian directly. Keep
+shared polynomial and material contractions in fluxbridge. The warpSPH
+operation owns the wall law, coefficients, physical assembly and load
+reductions. Map the other inventory entries to their consumers and identify
+deferred laws or missing references explicitly.
+
+**Early numerical check.** Use the already requested disc $G$ to test whether
+the exact elliptic expression can be evaluated at Core precision on registered
+disc geometries, including the smaller `openFlow` disc. Compare the assembled
+vector with exact Maple values on the same representable inputs. Check the
+shared endpoint evaluation and the cancellation in the final arc sum. Record
+FP32 and FP64 accuracy and measured cost. This is a feasibility result for
+the later disc backend. A failed result stays visible while consumer design
+and triangle work proceed. [Exact disc reduction](docs/derivations/disc-moments.md) ·
+[Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals)
+
+**Interface review.** Review the proposed quantities, their owners and
+reduction points against the actual call sites. Identify the smallest set
+needed to exercise a complete consumer in 6c. Review the disc feasibility
+result separately from approval of any change to the live model.
+
+### 6c. Assemble the consumers, then qualify the geometry evaluators
+
+1. **Build and check the warpSPH assembly first.** The proposed first load is constant-contact pressure
+   in the δ⁺ momentum operation and its matching body reaction, following the
+   acceleration review. In validation, supply exact moments for a registered
+   geometry to the consumer's assembly and compare its fluid acceleration,
+   signed body force and torque about the body centre with an independently
+   assembled Maple physical result. Use `obstaclePair` to check both body loads
+   and their combined effect on a shared particle row. Subsequent consumers
+   establish their own required indices and reductions. For projection, verify
+   the source, diagonal and accepted acceleration from the same composed
+   operator. Maple supplies validation inputs and expectations only.
+2. **Implement the requested Warp terms through the shared interface.** Follow
+   the established primal order, starting with 2D triangles, directed polygons
+   and discs. Straight-edge traces and disc elliptic endpoints stay inside their
+   geometry evaluators. Share required values within each interaction and
+   contract locally where possible. Qualify through the real operation, from
+   geometry and adjacency to the particle output and body load, using the same
+   cases and independent references. [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md) ·
+   [Disc inventory](docs/derivations/disc-moments.md)
+3. **Track coverage separately from qualification.** For each operation,
+   consumer and geometry, record which required terms exist, which physical
+   comparisons pass, and what remains unsupported. Measure complete operation
+   throughput on CPU and CUDA in FP32 and FP64. Complete the analytic primal
+   term sweep before comparing schemes on matched workloads.
+
+**Review gate.** Review each addition before expanding coverage or enabling
+it in a solver. Check the authoritative representation and the full wall
+dependencies of the solver step before activation.
