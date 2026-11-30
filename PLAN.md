@@ -17,17 +17,18 @@ those elements, and one pipeline evaluates interactions over that adjacency.
 Only when this works consistently across geometries and cases do integrals,
 forces, fields, materials, wall laws and closures return from `parked/`.
 
-## Where we are (29 Nov 2026)
+## Where we are (30 Nov 2026)
 
 - The boundary library places grouped world-space elements and builds Core
   CSR adjacency for 2D triangles, directed polygon edges and discs.
   See the [interaction contract](docs/discretization-interface.md).
   Integrals, forces, fields, materials, wall laws and closures remain parked.
-- Steps 6b and 6b′ are accepted apart from the points recorded in 6b′;
-  6b″ (independent boundary search, per-stage body loads) is next. Rigid bodies live in the
-  integrated particle state of every scheme that has them, advanced per
-  Runge–Kutta stage. Element lists are a typed `BoundaryAdjacency` carried
-  beside the particle adjacency. The δ⁺-SPH step returns the continuity
+- Steps 6b and 6b′ are accepted apart from the points recorded in 6b′.
+  The independent boundary search of 6b″ is implemented and awaits review;
+  per-stage body loads follow. Rigid bodies live in the integrated particle
+  state of every scheme that has them, advanced per Runge–Kutta stage.
+  Element lists are a typed `BoundaryAdjacency` carried beside the particle
+  adjacency, with their own search. The δ⁺-SPH step returns the continuity
   rate after its update, adjacency and state. Sampled particle walls, mDBC
   ghosts, prescribed rigid-body motion and sampled pressure operators stay
   active.
