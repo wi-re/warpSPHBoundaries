@@ -1,6 +1,5 @@
 """Check the shared element stage on the particle rows of registered cases."""
 
-from copy import copy
 from dataclasses import MISSING, fields, replace
 from fractions import Fraction
 from importlib import import_module
@@ -99,20 +98,30 @@ def _channel_bodies(ctx, kind):
 
 
 def _obstacle_body(sampled, kind, size, centre):
-    probe = copy(sampled)
-    offset = sampled.centerOfMass.new_tensor(centre) - sampled.centerOfMass
-    assert sampled.orientation.item() == 0
+    """An element body at the sampled obstacle's pose and velocity."""
+    origin = sampled.centerOfMass
+    offset = origin.new_tensor(centre) - origin
+    assert float(sampled.orientation) == 0
     if kind == "discs":
-        probe.discretization = fb.Discretization(kind, offset.reshape(1, 1, 2),
-                                                  offset.new_tensor([size]))
+        descriptor = fb.Discretization(kind, offset.reshape(1, 1, 2), offset.new_tensor([size]))
     else:
         hx, hy = size
         corners = offset.new_tensor([[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]])
         indices = ([[0, 1], [1, 2], [2, 3], [3, 0]] if kind == "polygons"
                    else [[0, 1, 2], [0, 2, 3]])
         rows = torch.tensor(indices, device=corners.device)
-        probe.discretization = fb.Discretization(kind, corners[rows] + offset)
+        descriptor = fb.Discretization(kind, corners[rows] + offset)
+    probe = _fixed_body(origin.clone(), descriptor)
+    _follow(probe, sampled)
     return probe
+
+
+def _follow(probe, sampled):
+    like = probe.centerOfMass
+    probe.linearVelocity = torch.as_tensor(sampled.linearVelocity, dtype=like.dtype,
+                                           device=like.device).clone()
+    probe.angularVelocity = torch.as_tensor(sampled.angularVelocity, dtype=like.dtype,
+                                            device=like.device).clone()
 
 
 def _query_rows(positions, supports, geometry, extent, periodic):
@@ -140,14 +149,14 @@ def _snapshot(stage, groups, bodies, extra_rows):
     for kind in groups:
         group = groups[kind]
         authors = [(row, body.discretization) for row, body in enumerate(bodies)
-                   if body.discretization.kind == kind]
+                   if body.discretization is not None and body.discretization.kind == kind]
         rest = torch.cat([wp.to_torch(descriptor.points).cpu() for _, descriptor in authors])
         owners = [row for row, descriptor in authors for _ in range(descriptor.points.shape[0])]
         radii = (torch.cat([wp.to_torch(descriptor.radii).cpu() for _, descriptor in authors])
                  if kind == "discs" else positions.new_zeros(len(rest)))
         geometry[kind] = (wp.to_torch(group.world_points).cpu(), radii, owners, rest)
     centres = torch.stack([body.centerOfMass for body in bodies]).tolist()
-    angles = [body.orientation.item() for body in bodies]
+    angles = [float(body.orientation) for body in bodies]
     extent = (stage.domain.max - stage.domain.min).cpu()
     periodic = stage.domain.periodic.tolist()
     selected = _query_rows(positions, supports, geometry, extent, periodic)
@@ -239,50 +248,61 @@ def maple():
 
 def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None,
                on_stage=None):
+    """Run `case` with element bodies added to its rigid-body roster.
+
+    `make_bodies(ctx)` returns sampled bodies and the element bodies that
+    follow their prescribed velocities. The roster is the case's own, so the
+    runner builds the element boundary and the delta-SPH step prepares its
+    stages. The test only observes each stage the scheme prepares.
+    """
     from warpSPH.rigidBody.elements import ElementBoundary
     from warpSPH.runner import run
 
     state_type = tensor(0)
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    normal_search = delta.buildVerletList
     snapshots = {}
     shared_results = []
     accepted_steps = []
+    context = {}
+    prepare = ElementBoundary.prepareStage
+
+    def observe(owner, state, domain, particleSearch, **kwargs):
+        particle, stage = prepare(owner, state, domain, particleSearch, **kwargs)
+        ctx = context["ctx"]
+        bodies = ctx.schemeConfig.rigidBodies
+        extra_rows = select_rows(ctx, state) if select_rows is not None else None
+        data, counts = _snapshot(stage, owner.groups, bodies, extra_rows)
+        for geometry, snapshot in data.items():
+            snapshots.setdefault(geometry, []).append(snapshot)
+        shared_results.append((counts, extra_rows))
+        if on_stage is not None:
+            on_stage(ctx, state, stage, owner, bodies)
+        return particle, stage
+
+    monkeypatch.setattr(ElementBoundary, "prepareStage", observe)
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
-        sources, bodies = make_bodies(ctx)
-        owner = ElementBoundary(bodies, device=state_type.device)
+        sources, probes = make_bodies(ctx)
+        context.update(ctx=ctx, pairs=list(zip(sources, probes)))
+        roster = list(ctx.schemeConfig.rigidBodies)
+        for row, probe in enumerate(probes, start=len(roster)):
+            probe.bodyID = row
+        ctx.schemeConfig.rigidBodies = [*roster, *probes]
 
-        def search(state, domain, **kwargs):
-            if sources:
-                for sampled, probe in zip(sources, bodies, strict=True):
-                    probe.centerOfMass = sampled.centerOfMass
-                    probe.orientation = sampled.orientation
-                    probe.linearVelocity = sampled.linearVelocity
-                    probe.angularVelocity = sampled.angularVelocity
-                owner.updatePoses(bodies)
-            particle, stage = owner.prepareStage(
-                state, domain, lambda **force: normal_search(state, domain, **kwargs, **force),
-                verletScale=kwargs["verletScale"],
-            )
-            extra_rows = select_rows(ctx, state) if select_rows is not None else None
-            data, counts = _snapshot(stage, owner.groups, bodies, extra_rows)
-            for geometry, snapshot in data.items():
-                snapshots.setdefault(geometry, []).append(snapshot)
-            shared_results.append((counts, extra_rows))
-            if on_stage is not None:
-                on_stage(ctx, state, stage, owner, bodies)
-            return particle
-
-        monkeypatch.setattr(delta, "buildVerletList", search)
+    def post_step(ctx, state, step):
+        if case.postStep is not None:
+            case.postStep(ctx, state, step)
+        # The element bodies keep the prescribed velocities of the sampled ones.
+        for source, probe in context["pairs"]:
+            _follow(probe, source)
 
     def accepted(ctx, state, step):
         if case.acceptedStep is not None:
             case.acceptedStep(ctx, state, step)
         accepted_steps.append(step)
 
-    run_case = replace(case, initialConditions=initial_conditions, acceptedStep=accepted)
+    run_case = replace(case, initialConditions=initial_conditions, postStep=post_step,
+                       acceptedStep=accepted)
     result = run(run_case, device=str(state_type.device),
                  precision=str(state_type.dtype).rsplit(".", 1)[-1], nSteps=steps,
                  cudaGraph=False, plot=False, video=False, store=False, show=False,
@@ -291,7 +311,7 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
     particles = result.state.state
     for field in ("positions", "velocities", "densities", "supports"):
         assert torch.isfinite(getattr(particles, field)).all(), field
-    return snapshots, shared_results
+    return snapshots, shared_results, result.state
 
 
 @pytest.mark.parametrize(("case_name", "kind"), [
@@ -321,7 +341,7 @@ def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeyp
         offset = 0.71875 if kind == "discs" else 0.75
         options["obstacleOffset"] = [offset, offset]
     steps = {"openFlow": 1, "movingObstacle": 2, "drivenSquare": 3}[case_name]
-    snapshots, _ = _run_probe(importCase(case_name), tensor, monkeypatch, make_bodies,
+    snapshots, _, _ = _run_probe(importCase(case_name), tensor, monkeypatch, make_bodies,
                               steps=steps, params=options)
     series = snapshots[kind]
     images, bodies, _ = _compare(maple, series)
@@ -331,7 +351,7 @@ def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeyp
         assert {(-1, 0), (1, 0)} <= images and bodies == {0, 1}
         assert _compare(maple, snapshots["discs"])[1] == {2}
     elif case_name == "movingObstacle":
-        assert first.angles != last.angles and bodies == {0}
+        assert first.angles != last.angles and bodies == {1}
         assert {(1, 0), (0, 1)} <= images
         if kind != "discs":
             assert (1, 1) in images
@@ -339,7 +359,7 @@ def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeyp
                 assert max(point[axis] for element in first.elements for point in element) == extent / 2
                 assert max(point[axis] for element in last.elements for point in element) > extent / 2
     else:
-        assert first.elements != last.elements and bodies == {0}
+        assert first.elements != last.elements and bodies == {1}
 
 
 @pytest.mark.parametrize("upper_kind", ["discs", "polygons", "triangles"])
@@ -372,7 +392,7 @@ def test_obstacle_pair_gap_action_receives_both_bodies(tensor, maple, monkeypatc
 
     variant = "default" if upper_kind == "discs" else "circleBox"
     params = RunConfiguration(case=case.name, variant=variant).resolve(case).params
-    snapshots, shared = _run_probe(case, tensor, monkeypatch, make_bodies,
+    snapshots, shared, _ = _run_probe(case, tensor, monkeypatch, make_bodies,
                                    steps=2, params=params, select_rows=gap_rows)
     assert set(snapshots) == set(kinds)
     coverage = [_compare(maple, series)[2] for series in snapshots.values()]
@@ -384,5 +404,5 @@ def test_obstacle_pair_gap_action_receives_both_bodies(tensor, maple, monkeypatc
             for body, rows in group_rows.items():
                 rows_by_body.setdefault(body, set()).update(rows)
         torch.testing.assert_close(counts, expected, atol=0, rtol=0)
-        assert set(rows_by_body) == {0, 1}
-        assert rows_by_body[0].intersection(rows_by_body[1], gap.tolist())
+        assert set(rows_by_body) == {2, 3}
+        assert rows_by_body[2].intersection(rows_by_body[3], gap.tolist())

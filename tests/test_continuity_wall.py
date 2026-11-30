@@ -1,16 +1,15 @@
 """Qualify the delta+-SPH continuity wall term on registered cases against Maple.
 
-The probe bodies are triangle area meshes, directed edges (solid on the
-left) or discs beside the cases' sampled walls. Discs use the approved
-tube-map model of order 5 for radii of at least two supports, and Maple
-derives the same expansion. A separate diagnostic measures the model's
-truncation against the exact arc.
-At region 13 of every Runge-Kutta stage, the scheme's own computeMomentum
-call is wrapped: it evaluates the element term on the stage's live fields
-and returns the sampled rate unchanged, so the element term contributes
-nothing to the step. Maple (maple/27_continuity_wall.mpl) evaluates the
-kernel-gradient integral and the assembled wall rate on the same
-representable inputs.
+The element bodies are triangle area meshes, directed edges (solid on the
+left) or discs, added to the cases' rigid-body rosters beside their sampled
+walls. Discs use the approved tube-map model of order 5 for radii of at
+least two supports, and Maple derives the same expansion. A separate
+diagnostic measures the model's truncation against the exact arc.
+The delta-SPH step evaluates the element rate in region 13 of every
+Runge-Kutta stage and keeps it read-only in `elementWallRate`, beside
+`drhodt`. The test only observes that call. Maple
+(maple/27_continuity_wall.mpl) evaluates the kernel-gradient integral and
+the wall rate on the same representable inputs.
 """
 
 from importlib import import_module
@@ -69,7 +68,7 @@ def record_gradients(
             terms[slot, column, 2] = scalar_t(1)
 
 
-def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled, *, sweep, extra_rows=None):
+def _capture(stage, owner, bodies, state, kernel, rate, *, sweep, extra_rows=None):
     positions, supports = stage.positions, stage.supports
     extent = (stage.domain.max - stage.domain.min)
     periodic = stage.domain.periodic.tolist()
@@ -111,8 +110,7 @@ def _capture(stage, owner, bodies, state, kernel, sampled, rate, assembled, *, s
         extent=extent.tolist(), periodic=periodic,
         densities=state.densities[rows].tolist(), velocities=state.velocities[rows].tolist(),
         bodyVelocities=owner.bodyVelocities.tolist(),
-        terms=terms_for(kernel), rate=rate[rows].cpu(), wall=(assembled - sampled)[rows].cpu(),
-        sampled=sampled[rows].cpu(),
+        terms=terms_for(kernel), rate=rate[rows].cpu(),
         sweep={name: terms_for(KernelFunctions[name]) for name in (_KERNELS if sweep else ())},
     )
 
@@ -260,7 +258,6 @@ def _case_params(case, case_name, kind):
 def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monkeypatch,
                                                             case_name, steps, kind):
     from warpSPH.cases import importCase
-    from warpSPH.modules.momentum.elementWall import continuityWallRate, requireContinuityWall
 
     case = importCase(case_name)
     gap_rows = None
@@ -275,29 +272,29 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
             between = state.positions[:, 1].abs() < centre[1] - half_size
             return (fluid & near & between).nonzero().flatten().cpu()
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta.computeMomentum
+    original = delta.continuityWallRate
     current = {}
     records = []
 
     def on_stage(ctx, state, stage, owner, bodies):
-        requireContinuityWall(owner.groups, ctx.config)
-        current.update(stage=stage, owner=owner, bodies=bodies,
+        current.update(owner=owner, bodies=bodies,
                        extra=gap_rows(ctx, state) if gap_rows else None)
 
-    def momentum(state, config, schemeConfig, adjacency, wall=None):
-        assert wall is None
-        sampled = original(state, config, schemeConfig, adjacency)
-        stage, owner = current["stage"], current["owner"]
-        rate = continuityWallRate(stage, state, owner.bodyVelocities, config.kernel)
-        assembled = original(state, config, schemeConfig, adjacency, wall=rate)
-        records.append(_capture(stage, owner, current["bodies"], state, config.kernel,
-                                sampled, rate, assembled, sweep=not records,
-                                extra_rows=current["extra"]))
-        return sampled
+    def observe(stage, state, bodyVelocities, kernel, *, out=None):
+        rate = original(stage, state, bodyVelocities, kernel, out=out)
+        owner = current["owner"]
+        assert bodyVelocities is owner.bodyVelocities
+        records.append(_capture(stage, owner, current["bodies"], state, kernel, rate,
+                                sweep=not records, extra_rows=current["extra"]))
+        current["last"] = rate.clone()
+        return rate
 
-    monkeypatch.setattr(delta, "computeMomentum", momentum)
-    _run_probe(case, tensor, monkeypatch, lambda ctx: _probe_bodies(ctx, case_name, kind),
-               steps=steps, params=_case_params(case, case_name, kind), on_stage=on_stage)
+    monkeypatch.setattr(delta, "continuityWallRate", observe)
+    _, _, system = _run_probe(case, tensor, monkeypatch,
+                              lambda ctx: _probe_bodies(ctx, case_name, kind), steps=steps,
+                              params=_case_params(case, case_name, kind), on_stage=on_stage)
+    # The latest stage's rate stays on the system, outside the step's drhodt.
+    torch.testing.assert_close(system.elementWallRate, current["last"], atol=0, rtol=0)
     assert len(records) >= steps
 
     eps = torch.finfo(records[0]["rate"].dtype).eps
@@ -322,9 +319,6 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
         rate_tolerance = (densities * (velocities.norm(dim=1) + wall_speed) * per_row
                           + 8 * eps * rate.abs())
         assert ((record["rate"].double() - rate).abs() <= rate_tolerance).all()
-        # The scheme's entry point adds the same rate in density-rate units.
-        entry_tolerance = rate_tolerance + 4 * eps * record["sampled"].double().abs()
-        assert ((record["wall"].double() - rate).abs() <= entry_tolerance).all()
 
     # Every simulation kernel on the first stage's rows and elements.
     first = records[0]

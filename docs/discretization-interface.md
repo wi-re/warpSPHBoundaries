@@ -55,7 +55,12 @@ particle output.
 ### Scheme-facing stage
 
 `warpSPH.rigidBody.elements.ElementBoundary` owns element lists
-for a fixed roster. Refresh its poses from the accepted roster before
+for a fixed roster. A non-particle body is an ordinary entry in the case's
+`schemeConfig.rigidBodies`. At setup the runner builds the element boundary
+from that roster and stores it on the δ⁺-SPH system (`elementBoundary`).
+Schemes without element stages reject such a roster before the first
+step. The δ⁺-SPH step refreshes the poses and prepares the stage in region
+01, beside its Core particle search. Refresh its poses from the accepted roster before
 evaluating stages or replaying a graph. Use its `graphKey` with the
 existing graph key so a new element buffer or particle order triggers
 recapture.
@@ -180,8 +185,9 @@ moment of its traction, and its contract says so.
 
 Status: implemented for 2D triangles, directed polygon edges and discs
 with Core's simulation kernels (Wendland2/4/6 and the cubic, quartic,
-quintic and B7 splines), and evaluated read-only. It is checked against
-Maple on the registered probes; review of 6b is pending. Discs use the
+quintic and B7 splines). The δ⁺-SPH step evaluates it in situ and
+read-only: the rate is kept beside `drhodt` and not added to it. It is
+checked against Maple on the registered cases; review of 6b is pending. Discs use the
 approved tube-map model (below). They are defined for radii of at least two
 supports. `openFlow`'s obstacle (radius = one support) is outside that domain
 and is reported as unsupported.
@@ -190,11 +196,12 @@ and is reported as unsupported.
 | --- | --- |
 | this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_kernel_gradient(kinds, kernel, dim)` at setup |
 | warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(groups, config)` and `continuityWallRate(stage, state, bodyVelocities, kernel)` |
-| warpSPH | `computeMomentum(..., wall=None)` adds the rate in density-rate units |
+| warpSPH | `runner._prepareElementBodies` builds `ElementBoundary` from the roster, checks `requireContinuityWall` and allocates `elementWallRate` |
+| warpSPH | `deltaSPH_step` region 01 prepares the element stage; `_deltaSPH_rhs` region 13 writes `WeaklyCompressibleSystem.elementWallRate` |
 | warpSPH | `ElementBoundary.bodyVelocities`, filled by `updatePoses` |
 
-**Call site.** `computeMomentum` in
-`warpSPH/modules/momentum/inconsistent.py`, region 13 of `_deltaSPH_rhs`.
+**Call site.** Region 13 of `_deltaSPH_rhs`, beside the particle
+`computeMomentum` call.
 It is evaluated once per Runge–Kutta stage (`rungeKutta2`: twice per step),
 eagerly or inside the captured RHS graph. `WeaklyCompressibleSystem.drift_rates`
 calls the same `computeMomentum` when `timeCentredContinuity` is on.
@@ -239,16 +246,17 @@ a flat wall, `G` is normal, so this matches the normal component of the mDBC
 free-slip and no-slip velocities. They differ only where `G` has a
 tangential part.
 
-**Representation ownership.** During 6b the bodies stay sampled and
-authoritative. The element term is evaluated read-only through
-`computeMomentum`'s entry point, contributes nothing to the step and adds
-nothing to the runner. Before a non-particle body can own a δ⁺-SPH step, it
+**Representation ownership.** During 6b each element body is a separate
+roster entry beside the case's sampled bodies, which stay authoritative. The
+element body is placed, searched and advanced with the step, and its
+continuity rate is evaluated in region 13, but it contributes nothing to the
+step: `elementWallRate` has no consumer in the update. Before a non-particle body can own a δ⁺-SPH step, it
 also needs its roles in mDBC density (03), boundary velocities (04), free
 surface detection (08), gradρ and diffusion (09–12), pressure force (14) and
 the no-penetration shift (19).
 
-**Assembly.** Added directly to the particle continuity rate, without
-normalization. The body coefficient `u_b(x_i)` is applied per element while
+**Assembly.** Once active, added directly to the particle continuity rate
+in region 13 and in `drift_rates`, without normalization. The body coefficient `u_b(x_i)` is applied per element while
 its body row is known.
 
 **Lifetime.** Inputs change every stage, so `G` is evaluated per stage over
@@ -275,12 +283,14 @@ cast divisions (`scalar_t(5.0) / scalar_t(3.0)`) because Warp evaluates
 arithmetic on Python float literals at single precision.
 
 **Qualification (6b).** Covered by `tests/test_continuity_wall.py` and
-`maple/27_continuity_wall.mpl`. The test wraps the scheme's own region-13
-`computeMomentum` call in `openFlow`, `movingObstacle` and `drivenSquare`,
-using triangle probe bodies beside the sampled walls. It returns the sampled
-rate unchanged. On CPU and CUDA in FP32 and FP64 it compares `G`, the wall
-rate, and the rate added through `computeMomentum(wall=)` against Maple on
-the same representable inputs. On the first stage of each case it also
+`maple/27_continuity_wall.mpl`. The test adds triangle, polygon and disc
+bodies to the rosters of `openFlow`, `movingObstacle`, `drivenSquare` and
+`obstaclePair` and runs the registered cases. It only observes the stages
+and rates the scheme computes. The added bodies follow the sampled
+obstacles' prescribed velocities through the case's `postStep`. On CPU and
+CUDA in FP32 and FP64 it compares `G` and the wall rate against Maple on the
+same representable inputs, and checks that the latest rate is the one left
+in `elementWallRate`. On the first stage of each case it also
 compares `G` for all seven simulation kernels on the same rows and elements.
 Maple writes each profile as Core's kernel code does: factored Wendland
 products, clamped and minimum powers, and B7's centre branch. It splits each
