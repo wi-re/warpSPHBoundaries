@@ -236,9 +236,10 @@ test of the integration, not the pattern for further work:
 
 - The original `prepareBoundaryAdjacency` took the scheme's Core search
   and folded its validity read into it. Step 6b″ implements the
-  independent search beside the unchanged particle search. The current
-  rules allow its own eager validity read and the Core CSR count needed to
-  size a list at rebuild. Capture defers validity to the step check.
+  independent search beside the unchanged particle search. At an eager
+  rebuild the search may read its own validity flag. Use Core's CSR sizing
+  conventions without an additional wall-side host read. Capture defers
+  validity to the step check.
 - Boundary terms belong to the operation module that owns the physical
   output (for continuity, `computeMomentum` given the boundary adjacency),
   not a separate call in the scheme's RHS.
