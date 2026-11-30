@@ -21,6 +21,8 @@ The parked work describes a tetrahedral/triangle-face analytic reference, FEM co
 
 ## One volume integral for all closed polyhedra
 
+Face heights, edge distances and radial knots can all be expressed in units of the query support. Restore the requested bulk or surface moment with the [unit-support scaling rule](boundary-coupling-integrals.md#evaluate-the-moments-at-unit-support).
+
 Rotate or translate a supplied polynomial into query-centred coordinates and integrate one homogeneous monomial $P=y^\alpha$ of degree $m$ at a time. For a kernel piece $c_n r^n$, the five scalar inputs are as follows. The last two indices already include the two direction factors.
 
 | Moment | Spatial index | Radial factor $K$ |

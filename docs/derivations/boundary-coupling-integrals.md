@@ -76,6 +76,36 @@ $$
 =\textcolor{#B45471}{I_\alpha[W_{rr}]}-(d-1)\textcolor{#AD651E}{I_\alpha[K_1]}.}
 $$
 
+### Evaluate the moments at unit support
+
+For each gather query set $h=h_i>0$, $\xi=(s-x_i)/h$ and $t=\lVert\xi\rVert$. The normalized domain is $\widehat S=((E-x_i)/h)\cap B_1(0)$, and the unit kernel is $W_1(t)=C_d k(t)$. Scale every geometric length in the integral this way, including face offsets, cylinder radii and cap heights. A kernel knot at $H$ becomes $H/h$; a substitution $u=\lVert y_\perp\rVert^2$ becomes $\hat u=u/h^2$. All radial primitives can then use fixed dimensionless knot locations.
+
+For a radial profile satisfying $K_h(ht)=h^{-d-\ell}\widehat K(t)$, write $\widehat I_\alpha$ for the corresponding unit-support moment. The Jacobian of an $m$-dimensional measure gives the physical result
+
+$$
+\int_S y^\alpha K_h(r)\,d\mu_m
+=h^{|\alpha|+m-d-\ell}
+\underbrace{\int_{\widehat S}\xi^\alpha \widehat K(t)\,d\widehat\mu_m}_{\widehat I_\alpha}.
+$$
+
+| Radial profile | Extra inverse powers $\ell$ |
+| --- | --- |
+| $W$ | $0$ |
+| $K_1=-W_r/r$, $W_{rr}$, $K_\Delta$ | $2$ |
+| $K_2$, $K_P=W_r/r^3$ | $4$ |
+
+Thus for bulk moments $\lambda=\widehat\lambda$, $G=h^{-1}\widehat G$, $C=\widehat C$ and $L_0=h^{-2}\widehat L_0$. A projected component $I_{\beta+e_j+e_k}[K_P]$ scales as $h^{|\beta|-2}$ because its two coordinate factors contribute $h^2$. The same kernel-weighted moment on a physical surface has one fewer power of $h$ than in bulk. For an unweighted surface load, use the area Jacobian $h^{d-1}$ and transform any moment arm about the specified body centre along with the geometry.
+
+Evaluate supplied fields and cuts at $s=x_i+h\xi$. An affine wall velocity $u_b=u_0+B y$ becomes $u_0+hB\xi$. With $b=v_i-u_0$, the physical approach test becomes
+
+$$
+y\cdot(b-B y)>0
+\quad\Longleftrightarrow\quad
+\xi\cdot b-h\,\xi^\mathsf{T}B\xi>0.
+$$
+
+Use the scaled field coefficients when contracting unit moments, or the physical coefficients when contracting the restored moments. These give the same result. Normalization removes one common length scale; the relative sizes, offsets and active parts of the element remain in $\widehat S$.
+
 ### Which scalar moments does a request add?
 
 **What must be derived.** For each geometry, a moment formula must cover a radial profile $K$, the required spatial indices $\alpha$, and the integration domain and measure. In the volume decomposition above, viscosity introduces the $W_{rr}$ profile alongside the existing $K_1$ profile. Its integral needs an analytic reduction even when another operator supplies every required $K_1$ value. The reduction can share an evaluator. For example, on a polynomial kernel piece $W(r)=\sum_n a_n r^n$, differentiating twice gives $W_{rr}(r)=\sum_{n\ge2}n(n-1)a_n r^{n-2}$. A geometry formula covering those radial powers on that piece can use these coefficients directly. Extending the spatial degree or changing the clipped domain can also require derivation for a familiar profile.

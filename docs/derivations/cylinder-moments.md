@@ -18,6 +18,8 @@ The parked coverage matrix reports projected 3D profiles and a fixed-order circl
 
 ## 1. Eliminate the infinite coordinate
 
+The side reduction can use $R/h$, $d/h$ and $H/h$ throughout, with squared transverse distances in units of $h^2$. Restore the requested bulk or surface moment with the [unit-support scaling rule](boundary-coupling-integrals.md#evaluate-the-moments-at-unit-support).
+
 Place the query at the origin, use axial coordinate $z$ and transverse vector $q$, and put the cylinder axis through $(d,0)$ in the transverse plane. The solid is $|q-(d,0)|\le R$ for every $z$. Expand a world-coordinate polynomial in this orthonormal frame. For a radial monomial $r^p$ supported on $r<H$ set $u=|q|^2$, $Z_H=\sqrt{H^2-u}$ for $u<H^2$, and define
 
 $$
