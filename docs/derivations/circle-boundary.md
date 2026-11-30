@@ -20,6 +20,8 @@ The sampled measurements come from the diagnostics archived in
 Their mpmath references use numerical integration, so they are diagnostics,
 not acceptance references.
 
+The [exact disc moment inventory](disc-moments.md) covers occupancy, gradients, viscosity, loads and clipped fields, including their shared elliptic integrals.
+
 ## 1. Problem
 
 A query `x` with support `h` interacts with a solid disc of radius `R_d` and

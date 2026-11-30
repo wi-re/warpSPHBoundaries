@@ -1,0 +1,136 @@
+# Exact disc moments for wall coupling
+
+**Two elliptic integrals suffice for the disc inventory.** They are the incomplete elliptic integrals of the first and second kinds, $F$ and $E$, at the endpoints of the occupied disc arcs. All terms for the same particle and disc share the same elliptic modulus. A kernel knot or pressure cutoff can introduce a new endpoint. Raising the kernel or field degree changes only the finite algebra multiplying those values.
+
+## Status by term
+
+Here $I_\alpha[K]=\int_S y^\alpha K(r)\,dA$ on the occupied support, $y$ points from query to source, $r=\lVert y\rVert$, and $K_1=-W_r/r$. **Elliptic** in the table means elementary terms plus at most $F,E$ for an off-centre disc. Each row has an exact reduction for the indicated law.
+
+| Term | Exact integral required | Previous implementation |
+| --- | --- | --- |
+| Occupancy, density, polynomial fields and bulk porous loads | $\textcolor{#3979B8}{I_\alpha[W]}$. Elliptic in general. The field, nodal test and lever only select $\alpha$. | Parked occupancy, field moments and material contractions for selected requests. |
+| Constant-contact pressure, continuity and projection | $\textcolor{#AD651E}{G_j=I_{e_j}[K_1]}$. One disc arc for each contributing kernel piece. Affine pressure uses $\textcolor{#AD651E}{I_{e_j+e_k}[K_1]}$. Elliptic. | The live continuity gradient uses the order-five tube model on its approved radius range. Exact arc formulas and several numerical approaches were investigated previously. |
+| Direct viscosity and unregularized Morris | $L_\alpha=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ in 2D. Morris uses the second family alone, with its operator sign. Elliptic. | Parked Hessian and projected tensor traces supply the respective contractions over their supported indices. The parked Morris profile uses a shifted denominator. |
+| Projected viscosity and split Hessian | $I_{\beta+e_j+e_k}[W_r/r^3]$ and $I_{\beta+e_j+e_k}[W_{rr}/r^2]$. Elliptic, with the same two primitives. | Parked projected viscosity and weighted Hessians for selected field degrees. |
+| Cone gradient and directional counts | The normalized cone uses $3I_{e_j}[1/r]/(\pi h^3)$, generally elliptic. The support and wedge **areas are elementary**. | Parked cone, support area and sector actions. |
+| Positive affine pressure and its moving interface | The active area moments use the same elliptic pair. The integral along the pressure chord is **elementary**. | The parked positive-affine entry point accepts a polygon container. Disc reduction given here. |
+| Approach-only projected viscosity | Same elliptic pair on the retained disc arcs. The added cutoff is **elementary** for both rigid and general affine relative velocity. | Disc tensor without the gate is parked. The general clipped evaluator remains open. |
+| Prescribed surface traction, torque and membrane flux | **Elementary** for polynomial surface data integrated on exposed arcs. | Derived here for prescribed traces. Bulk material loads are separate. |
+
+**What remains open.** The analytic reduction is closed for these laws and the seven piecewise-polynomial simulation kernels. Stable FP32/FP64 evaluation and cost across small gaps, near tangency and large radius remain open. The earlier exact gradient recurrence showed severe cancellation in this regime. A nonlinear wall law, a spatially inverted permeability or an unspecified membrane flux needs its own integrand. Shifting disabled or handled by projection adds no integral. Even the deferred polynomial $W^5$ would change the degree alone. [Coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Gradient conditioning measurements](circle-boundary.md#4-the-exact-closed-form-and-why-it-fails-numerically)
+
+Implementation scope can be checked in the [live disc term](../../src/warpSPHBoundaries/fluxbridge/discs/terms.py), [parked disc requests](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_evaluate.py), [material action](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_material.py), [sector action](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_sector.py) and [parked pressure restrictions](../../parked/src/warpSPHBoundaries/evaluator.py).
+
+## 1. Reduce each kernel piece to boundary arcs
+
+Use physical lengths. Split the occupied support into cells at the radial kernel knots and any imposed cutoffs. Rotate coordinates so the disc centre is $(d,0)$ relative to the query. Expand each field monomial in this frame. On one kernel piece each scalar integrand becomes a finite sum of $cP(y)r^p$, where $P=y_1^i y_2^j$ and $m=i+j$. A term $c_n r^n$ of $W$ contributes as follows.
+
+| Requested profile | Coefficient | Power $p$ | Spatial weight |
+| --- | --- | --- | --- |
+| $W$ | $c_n$ | $n$ | $y^\beta$ |
+| $K_1$ | $-n c_n$ | $n-2$ | $y^\beta$ |
+| $W_{rr}$ | $n(n-1)c_n$ | $n-2$ | $y^\beta$ |
+| $W_r/r^3$ | $n c_n$ | $n-4$ | $y^\beta y_j y_k$ |
+| $W_{rr}/r^2$ | $n(n-1)c_n$ | $n-4$ | $y^\beta y_j y_k$ |
+
+For every surviving coefficient $m+p+2>0$, including the two angular rows and the cone. Euler's identity therefore gives an exact flux on a cell $C$ with outward unit normal $n_C$,
+
+$$
+\int_C P r^p\,dA
+=\frac{1}{m+p+2}\int_{\partial C}
+ P r^p\,(y\cdot n_C)\,d\ell .
+$$
+
+An excised circle of radius $\epsilon$ about the query has flux of order $\epsilon^{m+p+2}$ and disappears in the limit. Keep the arcs on **both sides of each kernel knot** with their respective coefficients and normals. These per-monomial fluxes can differ there. On a query-centred circle of radius $s$ their contribution is elementary,
+
+$$
+\frac{\pm s^{m+p+2}}{m+p+2}\int_{\theta_0}^{\theta_1}
+ P(\cos\theta,\sin\theta)\,d\theta .
+$$
+
+The sign is positive on the outer rim of a cell and negative on its inner rim. Thus only the physical disc arc and any boundary introduced by the wall law need further examination. Two familiar contractions skip the area reduction altogether. With $\Gamma$ the disc boundary inside support and $n$ its outward normal,
+
+$$
+\textcolor{#AD651E}{G}=-\int_\Gamma W n\,d\ell,\qquad
+L_0=\int_\Gamma (y\cdot n)\frac{W_r}{r}\,d\ell .
+$$
+
+These follow from $W(h)=W_r(h)=0$. They exhibit the same disc-arc integrals as the general reduction.
+
+## 2. Separate the elementary disc arcs
+
+Let $R>0$ be the disc radius and take $d>0$. Set
+
+$$
+a=(d-R)^2,\quad b=(d+R)^2,\quad \delta=R^2-d^2,\quad
+z=r^2,\quad D(z)=(z-a)(b-z).
+$$
+
+For a radial layer $l<r<u$, the ungated physical arc runs from $z_0=\max(a,l^2)$ to $z_1=\min(b,u^2)$ on each half-circle whenever $z_0<z_1$. On a query-centred rim of radius $s>0$, retain the angles with $2ds\cos\theta\ge d^2+s^2-R^2$. This also identifies wholly occupied or empty rims. Pressure and approach gates further intersect those intervals.
+
+Split each arc at its nearest or farthest point if necessary, so $z$ is monotone, and order its limits by increasing $z$. On its upper or lower half write $\sigma=+1$ or $-1$. Starting from $y=(d-R\cos\phi,\,\sigma R\sin\phi)$ for $0\le\phi\le\pi$ gives
+
+$$
+y_1=\frac{z-\delta}{2d},\qquad y_2=\frac{\sigma\sqrt{D(z)}}{2d},
+\qquad d\ell=\frac{R\,dz}{\sqrt{D(z)}},\qquad
+y\cdot n=\frac{z+\delta}{2R}.
+$$
+
+Consequently the physical arc's contribution to the area moment of $P r^p$ is exactly
+
+$$
+\frac{\sigma^j}{2(2d)^m(m+p+2)}
+\int_{z_0}^{z_1}(z-\delta)^i(z+\delta)
+ D(z)^{j/2}\,z^{p/2}\frac{dz}{\sqrt{D(z)}} .
+$$
+
+Three cases decide what remains.
+
+1. **Odd transverse degree $j$.** The square root of $D$ cancels. The substitution $r=\sqrt z$ leaves integer powers of $r$, elementary even on an asymmetric arc. Upper and lower contributions cancel on reflection-symmetric domains.
+2. **Even $j$, even radial power $p$.** The original circle integrand is rational in $\tan(\phi/2)$, including negative even $p$. These arcs are elementary.
+3. **Even $j$, odd $p$.** Set $Y=\sqrt{zD(z)}$. The remaining differential is a finite sum of $z^k dz/Y$ for integer $k$, since $z^{p/2}/\sqrt D=z^{(p+1)/2}/Y$. Increasing the field degree adds only polynomial factors. Negative radial powers introduce possible poles only at $z=0$, a root of the same cubic.
+
+For example, the constant term of the cone trace integrates the normal by elementary circle geometry. Its term proportional to $r$ can enter case 3. A density profile with only even radial powers on the occupied pieces lies entirely in cases 1 and 2.
+
+## 3. Two non-elementary endpoint values
+
+Suppose $0<a<b$. Define $J_k=\int_{z_0}^{z_1} z^k dz/Y$. Differentiating $z^kY$ gives the reduction
+
+$$
+[z^kY]_{z_0}^{z_1}
+=-(k+\tfrac32)J_{k+2}+(k+1)(a+b)J_{k+1}
+ -(k+\tfrac12)ab J_k .
+$$
+
+For integer $k\ge0$ solve for $J_{k+2}$. For $k\le-1$ solve for $J_k$ from the next two indices. Both multipliers are nonzero in their stated domains. **Only $J_0$ and $J_1$ survive.** In particular the apparent inverse powers from projected viscosity introduce no third-kind elliptic integral.
+
+Set $\kappa^2=(b-a)/b$ and $\psi(z)=\arcsin\sqrt{(b-z)/(b-a)}$. Write $\Delta H=H(\psi(z_0),\kappa)-H(\psi(z_1),\kappa)$. Substitution of $z=b(1-\kappa^2\sin^2\psi)$ gives
+
+$$
+\boxed{J_0=\frac{2}{\sqrt b}\,\Delta F,\qquad J_1=2\sqrt b\,\Delta E}.
+$$
+
+Here $\kappa$ is the **modulus**. Interfaces taking the parameter use $\kappa^2$. On a whole half-circle one endpoint is $\pi/2$ and the other is zero, giving the complete integrals. A Carlson implementation can share the arguments of $R_F$ and $R_D$ at each endpoint. For $s=\sin\psi$, $X=1-s^2$ and $Z=1-\kappa^2s^2$,
+
+$$
+F=sR_F(X,Z,1),\qquad
+E=F-\frac{\kappa^2s^3}{3}R_D(X,Z,1).
+$$
+
+Distinct arc endpoints can require distinct evaluations. All monomials, components, kernel pieces and reflected arcs ending at the same $z$ can reuse the pair for that particle and disc. [NIST definitions of $F,E$](https://dlmf.nist.gov/19.2#ii) · [NIST conversion to symmetric integrals](https://dlmf.nist.gov/19.25#i)
+
+**Why keep both?** Already at $P=1$, physical arc terms with $p=-1$ and $p=1$ give, up to constant factors, $J_1+\delta J_0$ and $J_2+\delta J_1$. Substituting the recurrence at $k=0$ gives coefficient rows $(\delta,1)$ and $(-ab/3,\,2(a+b)/3+\delta)$ in $(J_0,J_1)$ after extracting the elementary endpoint term. Their determinant is $8\delta R^2/3$, generically nonzero. A single fixed combination of the two would lose information across requests.
+
+## 4. What clipping and degeneracy change
+
+- **Affine pressure.** Clip to $p_0+g\cdot y>0$. Keep the surviving disc and knot arcs and the chord closing each cell. On the chord use $y=y_0+ut$ with $y_0\perp t$, $\lVert t\rVert=1$ and $r^2=\lVert y_0\rVert^2+u^2$. Its flux and its moving-interface integral $\int y_j K_1\,d\ell/\lVert g\rVert$ are elementary straight-line moments. The latter holds for $g\ne0$ at regular offsets. Constant pressure selects the whole or empty domain. [Straight-line primitives](triangle-polygon-moments.md#what-the-line-primitive-actually-integrates)
+- **Approach-only viscosity.** If $v_i-u_b=b_v+B y$, the gate is $b_v\cdot y+y^T B y>0$. For rigid motion the added boundary is a line through the query with zero radial flux. For affine motion a nonradial part of the conic has $y=r_* e_\theta$ with $r_*=-b_v\cdot e_\theta/(e_\theta^T B e_\theta)>0$. With the cell on the left of an oriented contour, $(y\cdot n)d\ell=y_1dy_2-y_2dy_1=r_*^2 d\theta$. The cutoff contributes $\int P(e_\theta)r_*^{m+p+2}d\theta/(m+p+2)$ with oriented limits. Both $e_\theta$ and $r_*$ are rational in $\tan(\theta/2)$, so this integral is elementary. Retain intervals inside the disc, radial layer and active boundary, split at poles, intersections and tangencies. On rays where the quadratic coefficient vanishes, the linear coefficient decides the gate. Any boundary ray itself has zero radial flux. Intersections require solving algebraic endpoint equations. Sorting these reliably near repeated roots remains a numerical issue.
+- **Wedge counts and surface loads.** Wedge rays likewise have zero radial flux and area uses $p=0$. For an actual surface integral along the physical circle use $d\ell=R\,d\phi$. A Cartesian-polynomial traction, nodal test or prescribed flux becomes a finite trigonometric polynomial. A torque lever or the circular normal adds at most one trigonometric factor per component. Polynomial traces in arc length are also elementary here by integration by parts. A Cartesian-polynomial trace multiplied by a piecewise-polynomial radial kernel uses the same arc parity test and elliptic pair as above.
+- **Empty, concentric and contained overlaps.** External tangency or disjoint discs give zero area. At $d=0$ the upper radial bound is $\min(R,h)$ and all disc and knot arcs are query-centred. If the support is wholly inside the solid, only query-centred arcs and imposed cutoffs remain. Conversely a disc wholly inside an off-centre support still has a physical boundary and generally needs complete elliptic values if a whole half-circle lies in one cell. A solid exterior can be evaluated by subtracting the bounded disc from the same gated support.
+- **Query on the physical contour, $d=R$.** Now $a=0$ and the elliptic curve degenerates. On $0\le\phi\le\pi$ use $r=2R\sin(\phi/2)$ directly. The substitution $u=\tan(\phi/4)$ makes the complete weighted arc differential rational. Combine all coordinate factors before taking an endpoint at the query. At tangency an isolated arc has zero length. These exact limits impose no lower bound on $R/h$.
+
+## Verification and numerical scope
+
+Run `bash maple/verify_scripts.sh 31_disc_moment_basis` from the checkout root. Maple checks the flux, the circle geometry, the Laurent recurrence, both Legendre seeds and reductions from $J_{-3}$ through $J_7$. For an off-centre clipped lens, it also checks the reconstructed **area integral** of $r$ by differentiating it as the support grows. Its derivative is the independent circular-shell value $2h^2\theta$, with $2\theta$ the occupied angle, and its integration constant is fixed by external tangency. For the normalized cubic spline it compares the two sides of the internal knot and the disc arcs with independent radial-shell integration at $d=R=h/2$. Separate checks cover an affine conic flux, a mixed tensor component against independent Cartesian slices on a half-disc, and a one-sided moment for a particle exactly on the disc. [Reproducible Maple checks](../../maple/31_disc_moment_basis.mpl)
+
+The recurrence proves which integrals suffice. It can amplify roundoff, especially when reconstructing small support deficits or subtracting nearly equal endpoint values. The exact classification gives a target for finite-precision evaluation. It assumes no curvature expansion, truncation order or radius-dependent modeling error.
