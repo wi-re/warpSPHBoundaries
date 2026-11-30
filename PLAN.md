@@ -23,11 +23,12 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   CSR adjacency for 2D triangles, directed polygon edges and discs.
   See the [interaction contract](docs/discretization-interface.md).
   Integrals, forces, fields, materials, wall laws and closures remain parked.
-- Non-particle bodies are ordinary entries in a case's rigid-body roster.
-  The runner builds their element boundary at setup for δ⁺-SPH; other
-  schemes reject them. The δ⁺-SPH step prepares element stages beside its
-  particle search. Sampled particle walls, mDBC ghosts, prescribed rigid-body
-  motion and sampled pressure operators stay active.
+- Non-particle bodies are entries in a case's rigid-body roster, but the
+  current wiring (commit `30601fbe` in warpSPH) is rejected: it adds
+  `elementBoundary`, `elementStage` and `elementWallRate` to the system and
+  `ElementBoundary` keeps a second copy of the roster. Step 6b′ replaces it.
+  Sampled particle walls, mDBC ghosts, prescribed rigid-body motion and
+  sampled pressure operators stay active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 - The frontend carries the discretization on `RigidBody`. The shared
@@ -207,6 +208,36 @@ representation rule before making the element result active in a solver.
 **Review gate.** Confirm the term, units, support, assembly order, and actual
 consumer behavior. Check sampled wall and ghost regressions before expanding
 the supported configurations.
+
+### 6b′. Bodies in the state, elements in the adjacency
+
+Decided by the user on 30 November 2026.
+
+1. **Bodies belong to the integrated state.** Every particle state that
+   carries rigid bodies (weakly compressible, incompressible and DFSPH,
+   artificial compressible) holds the roster's static descriptions
+   (geometry or discretization, sampled particle and ghost rows, BC kind,
+   mass, inertia, dynamic flag) and the body kinematics: a `(B, 3)` pose
+   `(x, y, θ)` and a `(B, 3)` velocity `(v_x, v_y, ω)`. The kinematics
+   are integrated fields, advanced per Runge–Kutta stage by the
+   integrator's own position and velocity updates, as particles are.
+   `schemeConfig.rigidBodies` and the pose fields on `RigidBody` are
+   removed, so the state is the only place a body is tracked. Sampled wall
+   and ghost rows follow the stage pose. Prescribed motion writes the
+   state's body velocity. This changes moving sampled-body results, which
+   are compared against the previous once-per-step update and reported.
+2. **Element lists live in the adjacency.** The scheme's adjacency value
+   holds Core's particle list and one particle–element list per
+   discretization, built and validated together in region 01. The world
+   elements are placed from the stage's body pose in the state. No wrapper
+   keeps its own roster, transforms or velocities.
+3. **Operation results are step returns.** The element continuity rate is
+   returned by the step function beside its update, adjacency and state, and
+   is read from there. Nothing is stored on the system for it.
+
+**Review gate.** No body or element state outside the state and the
+adjacency, per-stage body motion on every scheme that has bodies, and the
+6b Maple checks passing through the returned rate.
 
 ### 6c. Qualify additional geometries and operations
 
