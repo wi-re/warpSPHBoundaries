@@ -6,8 +6,8 @@ walls. Discs use the approved tube-map model of order 5 for radii of at
 least two supports, and Maple derives the same expansion. A separate
 diagnostic measures the model's truncation against the exact arc.
 The delta-SPH step evaluates the element rate in region 13 of every
-Runge-Kutta stage and keeps it read-only in `elementWallRate`, beside
-`drhodt`. The test only observes that call. Maple
+Runge-Kutta stage and returns it read-only beside the update, without
+adding it to `drhodt`. The test only observes that call and the return. Maple
 (maple/27_continuity_wall.mpl) evaluates the kernel-gradient integral and
 the wall rate on the same representable inputs.
 """
@@ -68,13 +68,13 @@ def record_gradients(
             terms[slot, column, 2] = scalar_t(1)
 
 
-def _capture(stage, owner, state, kernel, rate, *, sweep, extra_rows=None):
-    positions, supports = stage.positions, stage.supports
-    extent = (stage.domain.max - stage.domain.min)
-    periodic = stage.domain.periodic.tolist()
+def _capture(boundary, state, domain, kernel, rate, *, sweep, extra_rows=None):
+    positions, supports = state.positions, state.supports
+    extent = (domain.max - domain.min)
+    periodic = domain.periodic.tolist()
     geometry, elements, radii, owners, offsets = {}, [], [], [], {}
-    for kind in stage.adjacencies:
-        group = owner.groups[kind]
+    for kind in boundary.lists:
+        group = boundary.groups[kind]
         points = wp.to_torch(group.world_points)
         group_radii = (wp.to_torch(group.radii) if kind == "discs"
                        else points.new_zeros(len(points)))
@@ -97,9 +97,9 @@ def _capture(stage, owner, state, kernel, rate, *, sweep, extra_rows=None):
 
     def terms_for(kernel):
         terms = positions.new_zeros((len(selected), len(elements), 3))
-        stage.evaluate(dict.fromkeys(stage.adjacencies, record_gradients),
-                       inputs=(wp.from_torch(slots), int(kernel.value), wp.from_torch(by_count)),
-                       outputs=(wp.from_torch(terms),))
+        boundary.evaluate(dict.fromkeys(boundary.lists, record_gradients), positions, supports, domain,
+                          inputs=(wp.from_torch(slots), int(kernel.value), wp.from_torch(by_count)),
+                          outputs=(wp.from_torch(terms),))
         return terms.cpu()
 
     rows = selected.to(positions.device)
@@ -109,7 +109,7 @@ def _capture(stage, owner, state, kernel, rate, *, sweep, extra_rows=None):
         centres=state.bodyPoses[:, :2].tolist(),
         extent=extent.tolist(), periodic=periodic,
         densities=state.densities[rows].tolist(), velocities=state.velocities[rows].tolist(),
-        bodyVelocities=owner.bodyVelocities.tolist(),
+        bodyVelocities=state.bodyVelocities.tolist(),
         terms=terms_for(kernel), rate=rate[rows].cpu(),
         sweep={name: terms_for(KernelFunctions[name]) for name in (_KERNELS if sweep else ())},
     )
@@ -272,28 +272,36 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
             return (fluid & near & between).nonzero().flatten().cpu()
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
     original = delta.continuityWallRate
+    original_rhs = delta._deltaSPH_rhs
     current = {}
     records = []
+    returned = []
 
-    def on_stage(ctx, state, stage, owner):
-        current.update(owner=owner, extra=gap_rows(ctx, state) if gap_rows else None)
+    def on_stage(ctx, state, boundary, domain):
+        current.update(boundary=boundary, extra=gap_rows(ctx, state) if gap_rows else None)
 
-    def observe(stage, state, bodyVelocities, kernel, *, out=None):
-        rate = original(stage, state, bodyVelocities, kernel, out=out)
-        owner = current["owner"]
-        assert bodyVelocities is owner.bodyVelocities
-        records.append(_capture(stage, owner, state, kernel, rate,
+    def observe(boundary, state, domain, kernel, *, out=None):
+        rate = original(boundary, state, domain, kernel, out=out)
+        assert boundary is current["boundary"]
+        records.append(_capture(boundary, state, domain, kernel, rate,
                                 sweep=not records, extra_rows=current["extra"]))
-        current["last"] = rate.clone()
+        current["rate"] = rate
         return rate
 
+    def rhs(*args, **kwargs):
+        # The step returns the stage's boundary adjacency and rate beside its update.
+        result = original_rhs(*args, **kwargs)
+        update, _, _, boundary, rate = result
+        assert boundary is current["boundary"] and rate is current["rate"]
+        returned.append(update.drhodt)
+        return result
+
     monkeypatch.setattr(delta, "continuityWallRate", observe)
-    _, _, system = _run_probe(case, tensor, monkeypatch,
-                              lambda ctx, state: _probe_bodies(ctx, state, case_name, kind), steps=steps,
-                              params=_case_params(case, case_name, kind), on_stage=on_stage)
-    # The latest stage's rate stays on the system, outside the step's drhodt.
-    torch.testing.assert_close(system.elementWallRate, current["last"], atol=0, rtol=0)
-    assert len(records) >= steps
+    monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
+    _run_probe(case, tensor, monkeypatch,
+               lambda ctx, state: _probe_bodies(ctx, state, case_name, kind), steps=steps,
+               params=_case_params(case, case_name, kind), on_stage=on_stage)
+    assert len(records) == len(returned) >= steps
 
     eps = torch.finfo(records[0]["rate"].dtype).eps
     images = set()

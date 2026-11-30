@@ -53,34 +53,35 @@ centre, and the scheme supplies the time weighting. warpSPH uses its existing
 load accumulator and pose integrator. A density-only operation needs only
 particle output.
 
-### Scheme-facing stage
+### Boundary adjacency
 
-`warpSPH.rigidBody.elements.ElementBoundary` owns element lists
-for a fixed roster. A non-particle body is an ordinary entry in the
-particle state's `rigidBodies`, with its pose and velocity in the state's
-integrated `bodyPoses` and `bodyVelocities`. Step 6b′ of the plan replaces
-this wiring. At setup the runner builds the element boundary
-from that roster and stores it on the δ⁺-SPH system (`elementBoundary`).
-Schemes without element stages reject such a roster before the first
-step. The δ⁺-SPH step refreshes the poses and prepares the stage in region
-01, beside its Core particle search. Refresh its poses from the accepted roster before
-evaluating stages or replaying a graph. Use its `graphKey` with the
-existing graph key so a new element buffer or particle order triggers
-recapture.
+`warpSPHBoundaries.fluxbridge.BoundaryAdjacency` holds the
+particle-to-element lists of every non-particle discretization: the roster
+`bodies` it was built for, their `ElementGroups`, one `ElementAdjacency`
+(Core CSR) per discretization in `lists`, and the lists' device `status`.
+A non-particle body is an ordinary entry in the particle state's
+`rigidBodies`, with its pose and velocity in the state's integrated
+`bodyPoses` and `bodyVelocities`. The boundary adjacency sits beside Core's
+particle adjacency, as `WeaklyCompressibleSystem.boundaryAdjacency`, and is
+carried to the next stage and step the same way; Core's `AdjacencyList`
+is unchanged. Schemes without a boundary adjacency reject such a roster
+before the first step.
 
-`prepareStage` takes the live particle state and the scheme's existing
-Core particle search. The search callable accepts `forceRebuild`. Eager
-reuse packs the element flags into the usual particle validity read.
-Graph capture submits the flags through warpSPH's `StepDecision`, and a
-stale result reruns the step eagerly. The runner combines eager build
-status with its existing time and speed read before publishing the
-integrator result or calling case hooks. A guarded eager step samples
-speed from that result. The runner applies its queued body updates only
-after the checks pass. A standalone caller can read `ElementStage.flags`
-at its acceptance boundary.
+warpSPH's `prepareBoundaryAdjacency(state, domain, particleSearch, prior)`
+runs in the δ⁺-SPH search region. It places the elements at the state's
+body poses, takes the scheme's existing Core particle search (a callable
+that accepts `forceRebuild`) and returns the particle list and the boundary
+adjacency. Eager reuse packs the element flags into the usual particle
+validity read. Graph capture submits the flags through warpSPH's
+`StepDecision`, and a stale result reruns the step eagerly. The runner
+combines eager build status with its existing time and speed read before
+publishing the integrator result or calling case hooks. `boundaryGraphKey`
+joins the existing graph key, so a new element buffer or particle order
+triggers recapture.
 
 The scheme passes the boundary operation's Warp kernels by discretization
-to the stage's `evaluate`. Each receives an `InteractionRows` view of
+to `BoundaryAdjacency.evaluate` with the stage's positions, supports and
+domain. Each receives an `InteractionRows` view of
 Core CSR and the current geometry. Iterate `interaction_count` candidates
 and use `element_interaction` to check live support. It supplies the body
 row, the query moved into the body's chart by Core's minimum-image
@@ -200,9 +201,9 @@ and is reported as unsupported.
 | --- | --- |
 | this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_kernel_gradient(kinds, kernel, dim)` at setup |
 | warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(groups, config)` and `continuityWallRate(stage, state, bodyVelocities, kernel)` |
-| warpSPH | `runner._prepareElementBodies` builds `ElementBoundary` from the roster, checks `requireContinuityWall` and allocates `elementWallRate` |
-| warpSPH | `deltaSPH_step` region 01 prepares the element stage; `_deltaSPH_rhs` region 13 writes `WeaklyCompressibleSystem.elementWallRate` |
-| warpSPH | `ElementBoundary.bodyVelocities`, filled by `updatePoses` |
+| warpSPH | `modules/momentum/elementWall.py`: `continuityWallRate(boundary, state, domain, kernel)` reads the state's `bodyVelocities` |
+| warpSPH | `runner._requireElementBodies` checks `requireContinuityWall` for the roster before any step |
+| warpSPH | `deltaSPH_step` region 01 prepares the boundary adjacency; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate)` |
 
 **Call site.** Region 13 of `_deltaSPH_rhs`, beside the particle
 `computeMomentum` call.
@@ -254,7 +255,7 @@ tangential part.
 roster entry beside the case's sampled bodies, which stay authoritative. The
 element body is placed, searched and advanced with the step, and its
 continuity rate is evaluated in region 13, but it contributes nothing to the
-step: `elementWallRate` has no consumer in the update. Before a non-particle body can own a δ⁺-SPH step, it
+step: the rate is a step return and not part of `drhodt`. Before a non-particle body can own a δ⁺-SPH step, it
 also needs its roles in mDBC density (03), boundary velocities (04), free
 surface detection (08), gradρ and diffusion (09–12), pressure force (14) and
 the no-penetration shift (19).
@@ -264,7 +265,7 @@ in region 13 and in `drift_rates`, without normalization. The body coefficient `
 its body row is known.
 
 **Lifetime.** Inputs change every stage, so `G` is evaluated per stage over
-the existing `ElementStage` list. A rejected stage discards the result
+the stage's boundary adjacency. A rejected stage discards the result
 through the existing decision path. No host read is added.
 
 **Evaluation.** Every simulation kernel is a sum of truncated powers
@@ -289,12 +290,12 @@ arithmetic on Python float literals at single precision.
 **Qualification (6b).** Covered by `tests/test_continuity_wall.py` and
 `maple/27_continuity_wall.mpl`. The test adds triangle, polygon and disc
 bodies to the rosters of `openFlow`, `movingObstacle`, `drivenSquare` and
-`obstaclePair` and runs the registered cases. It only observes the stages
-and rates the scheme computes. The added bodies follow the sampled
+`obstaclePair` and runs the registered cases. It only observes the
+boundary adjacencies, rates and step returns the scheme computes. The added bodies follow the sampled
 obstacles' prescribed velocities through the case's `postStep`. On CPU and
 CUDA in FP32 and FP64 it compares `G` and the wall rate against Maple on the
-same representable inputs, and checks that the latest rate is the one left
-in `elementWallRate`. On the first stage of each case it also
+same representable inputs, and checks that each rate is the one the step
+returns. On the first stage of each case it also
 compares `G` for all seven simulation kernels on the same rows and elements.
 Maple writes each profile as Core's kernel code does: factored Wendland
 products, clamped and minimum powers, and B7's centre branch. It splits each
@@ -394,12 +395,11 @@ and carries the weight exactly.
 
 ### Body-velocity input
 
-Today the kernel reads per-body poses from `InteractionRows.poses`.
-`ElementBoundary.updatePoses` fills that `(B, 3, 3)` buffer with the
-transforms of the state's `bodyPoses` rows. The velocities are the state's
-`(B, 3)` `bodyVelocities = (v_x, v_y, ω)`; `ElementBoundary` copies them
-into a fixed-address buffer at the same refresh, and the scheme passes it as
-an operation input to `evaluate`. Step 6b′ removes that copy. This is a consumer-side change that adds no host read. The
+The kernel reads per-body poses from `InteractionRows.poses`, which
+`prepareBoundaryAdjacency` fills with the transforms of the state's
+`bodyPoses` rows. The velocities are the state's `(B, 3)` integrated
+`bodyVelocities = (v_x, v_y, ω)`, passed directly as an operation input to
+`evaluate`. This adds no host read. The
 boundary library stores no body state.
 
 ### Reactions

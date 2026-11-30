@@ -1,4 +1,4 @@
-"""Check the shared element stage on the particle rows of registered cases."""
+"""Check the boundary adjacency on the particle rows of registered cases."""
 
 from dataclasses import MISSING, fields, replace
 from fractions import Fraction
@@ -139,11 +139,11 @@ def _query_rows(positions, supports, geometry, extent, periodic):
     return torch.cat(selected).unique()
 
 
-def _snapshot(stage, groups, state, extra_rows):
-    positions, supports = stage.positions.cpu(), stage.supports.cpu()
+def _snapshot(boundary, state, domain, extra_rows):
+    positions, supports = state.positions.cpu(), state.supports.cpu()
     geometry = {}
-    for kind in groups:
-        group = groups[kind]
+    for kind in boundary.groups:
+        group = boundary.groups[kind]
         authors = [(row, body.discretization) for row, body in enumerate(state.rigidBodies)
                    if body.discretization is not None and body.discretization.kind == kind]
         rest = torch.cat([wp.to_torch(descriptor.points).cpu() for _, descriptor in authors])
@@ -153,19 +153,20 @@ def _snapshot(stage, groups, state, extra_rows):
         geometry[kind] = (wp.to_torch(group.world_points).cpu(), radii, owners, rest)
     centres = state.bodyPoses[:, :2].tolist()
     angles = state.bodyPoses[:, 2].tolist()
-    extent = (stage.domain.max - stage.domain.min).cpu()
-    periodic = stage.domain.periodic.tolist()
+    extent = (domain.max - domain.min).cpu()
+    periodic = domain.periodic.tolist()
     selected = _query_rows(positions, supports, geometry, extent, periodic)
     if extra_rows is not None:
         selected = torch.cat((selected, extra_rows)).unique()
-    slots = torch.full((len(positions),), -1, device=stage.positions.device, dtype=torch.int32)
+    slots = torch.full((len(positions),), -1, device=state.positions.device, dtype=torch.int32)
     slots[selected.to(device=slots.device)] = torch.arange(len(selected), device=slots.device,
                                                             dtype=slots.dtype)
     max_elements = max(len(elements) for elements, *_ in geometry.values())
-    observed = stage.positions.new_zeros((3, len(selected), max_elements, 4))
+    observed = state.positions.new_zeros((3, len(selected), max_elements, 4))
     counts = torch.zeros(len(selected), dtype=torch.int32, device=slots.device)
-    stage.evaluate(dict.fromkeys(geometry, record_overlaps), inputs=(wp.from_torch(slots),),
-                   outputs=(wp.from_torch(observed), wp.from_torch(counts)))
+    boundary.evaluate(dict.fromkeys(geometry, record_overlaps), state.positions, state.supports, domain,
+                      inputs=(wp.from_torch(slots),),
+                      outputs=(wp.from_torch(observed), wp.from_torch(counts)))
     observed = observed.cpu()
     data = {}
     for kind, (elements, radii, owners, rest) in geometry.items():
@@ -249,10 +250,9 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
     `make_bodies(ctx, state)` returns element bodies `(body, pose, source)`.
     A body with a source row follows that sampled body's prescribed
     velocity. The roster is the case's own state, so the runner builds the
-    element boundary and the delta-SPH step prepares its stages. The test
-    only observes each stage the scheme prepares.
+    the delta-SPH step prepares its boundary adjacency. The test only
+    observes each boundary adjacency the scheme prepares.
     """
-    from warpSPH.rigidBody.elements import ElementBoundary
     from warpSPH.runner import run
 
     state_type = tensor(0)
@@ -260,21 +260,22 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
     shared_results = []
     accepted_steps = []
     context = {}
-    prepare = ElementBoundary.prepareStage
+    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
+    prepare = delta.prepareBoundaryAdjacency
 
-    def observe(owner, state, domain, particleSearch, **kwargs):
-        particle, stage = prepare(owner, state, domain, particleSearch, **kwargs)
+    def observe(state, domain, particleSearch, prior=None, **kwargs):
+        particle, boundary = prepare(state, domain, particleSearch, prior, **kwargs)
         ctx = context["ctx"]
         extra_rows = select_rows(ctx, state) if select_rows is not None else None
-        data, counts = _snapshot(stage, owner.groups, state, extra_rows)
+        data, counts = _snapshot(boundary, state, domain, extra_rows)
         for geometry, snapshot in data.items():
             snapshots.setdefault(geometry, []).append(snapshot)
         shared_results.append((counts, extra_rows))
         if on_stage is not None:
-            on_stage(ctx, state, stage, owner)
-        return particle, stage
+            on_stage(ctx, state, boundary, domain)
+        return particle, boundary
 
-    monkeypatch.setattr(ElementBoundary, "prepareStage", observe)
+    monkeypatch.setattr(delta, "prepareBoundaryAdjacency", observe)
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)

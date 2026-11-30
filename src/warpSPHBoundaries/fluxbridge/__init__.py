@@ -1,12 +1,13 @@
 """Warp frontend for non-particle boundary discretizations."""
 
-from .adjacency import INVALID, STALE, build_adjacency
+from .adjacency import INVALID, STALE, BoundaryAdjacency, ElementAdjacency, build_adjacency
 from .elements import Discretization, ElementGroups
 from .interactions import InteractionRows, element_interaction, evaluate, interaction_count
 from .terms import kernel_gradient, require_kernel_gradient
 
 __all__ = [
-    "Discretization", "ElementGroups", "build_adjacency", "evaluate",
+    "BoundaryAdjacency", "Discretization", "ElementAdjacency", "ElementGroups",
+    "build_adjacency", "evaluate",
     "InteractionRows", "element_interaction", "interaction_count", "STALE", "INVALID",
     "kernel_gradient", "require_kernel_gradient",
 ]
