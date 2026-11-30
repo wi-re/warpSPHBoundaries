@@ -70,7 +70,32 @@ $$
 
 For one circular boundary this is the normal-weighted arc in the continuity derivation. An oriented edge may supply one piece of this boundary integral. Interior faces cancel for a common coefficient. A piecewise field with a jump retains the two traces. [Continuity equation and geometry convention](../discretization-interface.md) · [Maple derivation](../../maple/27_continuity_wall.mpl)
 
-**Viscosity and density diffusion.** Constant pressure imposes no restriction on the velocity or density extension. For $v_{ib}=v_i-u_b(s)$ and $x_{ib}=x_i-s=-y$, the geometric integrals in the Morris and projected velocity-diffusion laws are respectively
+### Initial viscosity basis: the direct kernel Laplacian
+
+Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction,
+
+$$
+L_0=\int_S\Delta_i W\,dV
+=\int_{\partial E\cap B_{h_i}(x_i)}\partial_{n_E}^{(s)} W\,dS,\qquad
+a_{iE}^{\nu}=\nu(u^*_{iE}-v_i)L_0 .
+$$
+
+Here $\partial_{n_E}^{(s)} W=(W_r/r)y\cdot n_E$ is the outward **source** normal derivative. The flux identity follows from $\Delta_i W=\Delta_s W$ and $W_r(h_i)=0$. It applies on disc arcs and straight edges. The geometry supplies a scalar with units $L^{-2}$, shared by all velocity components. WCSPH and a projection scheme can use the same term in their viscous acceleration.
+
+If the velocity varies across the element or the consumer requests distributed torque, the same profile supplies the weighted terms. For a polynomial weight $P(y)$, Green's second identity gives
+
+$$
+\int_S P\Delta_i W\,dV
+=\int_{\partial E\cap B_{h_i}(x_i)}
+  (P\partial_{n_E}^{(s)}W-W\partial_{n_E}P)\,dS
+ +\int_S W\Delta_s P\,dV .
+$$
+
+An affine velocity $u_b(s)=u_b(x_i)+B y$ adds $B\int_S y\Delta_iW\,dV$ to the constant-velocity contraction before multiplying by $\nu$. This includes rigid rotation. Net force follows from particle mass times acceleration. Distributed torque adds one lever factor as in section 3, so its degree is one for constant velocity and up to two for affine velocity. For a quadratic weight $\Delta_s P$ is constant and the remaining volume term uses the ordinary occupancy $\lambda$.
+
+### When the fluid's pair law must be reproduced
+
+The direct wall term is a choice of viscosity model. Coupling it to fluid particles that use Morris or projected diffusion gives a mixed discretization. A linear Couette profile provides two separate checks on that choice: the assembled viscous acceleration vanishes and the wall shear is finite. The following profiles apply when the wall must reproduce the corresponding fluid pair law. For $v_{ib}=v_i-u_b(s)$ and $x_{ib}=x_i-s=-y$, the geometric integrals in the Morris and projected velocity-diffusion laws are respectively
 
 $$
 \begin{aligned}
@@ -80,7 +105,9 @@ J_P&=\int_S \frac{v_{ib}\cdot x_{ib}}{r^2+\epsilon h_i^2}\,\nabla_iW\,dV
 \end{aligned}
 $$
 
-The sampled projected branch uses $\epsilon=10^{-14}$. The continuum projected profile with $\epsilon=0$ has tensor weight $(W_r/r)\hat y\hat y^T$. Keep the selected denominator when matching a particular operator. With constant material data the viscosity and density factors multiply these integrals. An approach-only switch restricts $J_P$ to $v_{ib}\cdot x_{ib}<0$. The naive kernel-Laplacian model, when selected, instead weights a velocity difference by $\Delta_i W=W_{rr}+(d-1)W_r/r$. A fixed-normal quadratic wall extension adds weights $1,\ell,\ell^2$ with $\ell=\ell_0+n\cdot y$. Morris then needs spatial degrees through two. The projected tensor already contains two factors of $y$ and needs degrees through four against its scalar profile. [Velocity diffusion pair law](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Morris moments](../../parked/docs/derivations/fluxbridge-morris-viscosity.md) · [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
+The sampled projected branch uses $\epsilon=10^{-14}$. The continuum projected profile with $\epsilon=0$ has tensor weight $(W_r/r)\hat y\hat y^T$. Keep the selected denominator when matching a particular operator. With constant material data the viscosity and density factors multiply these integrals. An approach-only switch restricts $J_P$ to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic wall extension adds weights $1,\ell,\ell^2$ with $\ell=\ell_0+n\cdot y$. Morris then needs spatial degrees through two. The projected tensor already contains two factors of $y$ and needs degrees through four against its scalar profile. [Velocity diffusion pair law](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Morris moments](../../parked/docs/derivations/fluxbridge-morris-viscosity.md) · [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
+
+### Density diffusion
 
 For the gradient-corrected delta-SPH density diffusion branch, let $f_i,f_b$ be the diffused scalar and $g_i,g_b$ its reconstructed gradients. Before the scheme's diffusivity multiplier the solid contribution is
 
