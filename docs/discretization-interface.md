@@ -48,10 +48,10 @@ operation's storage and lifetime requirements.
 
 For a reaction load, the interaction identifies the element's body row and
 the lever from the body's centre of mass to the query, both in the body's own
-transform chart. The operation reports signed force and torque about that
-centre, and the scheme supplies the time weighting. warpSPH uses its existing
-load accumulator and pose integrator. A density-only operation needs only
-particle output.
+transform chart. The operation adds signed force and torque about that centre
+into its channel of the evaluation's [body load](#body-loads), and the
+integrator weights the resulting body acceleration like any other rate. A
+density-only operation needs only particle output.
 
 ### Boundary adjacency
 
@@ -180,7 +180,7 @@ period and are outside the first qualification pass.
 | warpSPHCore | Particle search, adjacency and its sizing conventions, pair operators, kernel definitions and point evaluation, lattice factors, linear algebra, precision, periodic arithmetic and device status conventions. Fluid and sampled-wall neighbours share the existing particle operation. |
 | `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions. Formulas stay in their geometry subfolders, with geometry dispatch behind `evaluate`. |
 | Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Density, pressure, dissipation and other numerical policies stay with their existing owners. |
-| warpSPH runner and rigid-body code | Stage lifetime, acceptance, reaction-load accumulation, integrator weighting and body motion. |
+| warpSPH runner and rigid-body code | Stage lifetime, acceptance, the per-stage body load, integrator weighting and body motion. |
 
 Each operation contract records its call site, evaluation frequency and
 dependencies, inputs and outputs with units, which representation owns each
@@ -209,7 +209,7 @@ and is reported as unsupported.
 | warpSPH | `modules/momentum/elementWall.py`: `continuityWallRate(boundary, state, domain, kernel)` reads the state's `bodyVelocities` |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `runner._requireElementBodies` checks `requireContinuityWall` for the roster before any step |
-| warpSPH | `deltaSPH_step` region 01 runs the boundary search beside the particle search; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate)` |
+| warpSPH | `deltaSPH_step` region 01 runs the boundary search beside the particle search; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate, bodyLoads)`; the step returns the last three with rigid bodies, the two element entries `None` without element bodies |
 
 **Call site.** Region 13 of `_deltaSPH_rhs`, beside the particle
 `computeMomentum` call.
@@ -408,16 +408,48 @@ The kernel reads per-body poses from `InteractionRows.poses`, which
 `evaluate`. This adds no host read. The
 boundary library stores no body state.
 
+### Body loads
+
+Each right-hand-side evaluation of a scheme that supplies body loads owns one
+`(B, C, 3)` array, from `newStageBodyLoads(state)` in warpSPH
+`rigidBody/loads.py`: force x and y in N and torque about the body centre in
+N m, for the channels `BodyLoadChannel.pressure`, `viscous` and `gravity`.
+It starts at zero. Operation modules receive it as `bodyLoads` and add into
+their channel with `accumulateBodyLoads` or device atomics.
+`bodyRates(state, bodyLoads)` sums the channels and gives a dynamic body
+`dv/dt = F / m` and `dω/dt = τ / I`; a prescribed body has no acceleration.
+The load is a step return, so a rejected evaluation discards it with its
+update, and nothing keeps it between evaluations. It adds no host read.
+
+Only the δ⁺-SPH step supplies a load. Its one contribution is gravity:
+`computeGravity(..., bodyLoads=...)` adds each dynamic body's weight `m g`,
+with no torque about the centre of mass, under uniform directional gravity. A
+prescribed body takes no weight and need not carry a mass. Dynamic bodies
+under point-source or potential-field gravity are rejected. The pressure and
+viscous channels have no contributions; those operations take the load with
+their first wall term.
+ACSPH, IISPH and DFSPH supply no load. The runner rejects dynamic bodies
+there, before the first step.
+
+Until reaction terms exist, a dynamic body feels no force from the fluid. The
+wall rows of a sampled dynamic body carry only the centripetal part of the
+body's acceleration, which the default `english2025` mDBC density reads.
+
+[`tests/test_body_loads.py`](../tests/test_body_loads.py) runs
+`movingObstacle` and `obstaclePair` with dynamic bodies and gravity on CPU and
+CUDA in FP32 and FP64, and compares every accepted pose, velocity and stage
+load with the exact constant-acceleration solution of
+[`maple/29_body_trajectory.mpl`](../maple/29_body_trajectory.mpl).
+
 ### Reactions
 
-Wall reactions and two-way coupling are outside the current plan. They stay
-possible in either of two ways, accumulated into warpSPH's `(B, 2, 3)` stage
-loads:
+Wall reaction terms and two-way coupling are not implemented. An element
+operation can add into the pressure or viscous channel of the stage load in
+either of two ways:
 
 - device atomics per body row in the operation kernel; or
 - an element-to-particle CSR, with loads accumulated per element and then
   reduced over the body.
 
 Both stay within the storage rules. `accumulateBodyLoads` (per-contribution
-`(N, 2)` forces and levers) is not the path for element operations. Its
-docstring still mentions "the image selected by the interaction".
+`(N, 2)` forces and levers) is not the path for element operations.

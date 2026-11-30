@@ -1,0 +1,170 @@
+"""Dynamic rigid bodies under their weight in registered delta-SPH cases.
+
+The cases run through warpSPH's runner with directional gravity. The test only
+observes the stage loads the delta-SPH step returns and the accepted states,
+and compares body motion and weight against Maple's exact solution
+(`maple/29_body_trajectory.mpl`) on the same representable inputs.
+"""
+
+from dataclasses import replace
+from fractions import Fraction
+from importlib import import_module
+from pathlib import Path
+import subprocess
+
+import pytest
+import torch
+
+from test_registered_geometry import _maple_literal, _obstacle_body, maple  # noqa: F401
+
+GRAVITY = {"gravity": True, "gravityType": "Directional", "gravityMagnitude": 9.81}
+STEPS = 60
+
+
+def _bodies(ctx, state, case_name):
+    """Make roster bodies dynamic, add an element body and set start velocities.
+
+    movingObstacle: the spinning sampled obstacle falls. obstaclePair: the
+    sampled disc falls, the sampled box keeps a prescribed velocity, and an
+    added element body of another mass falls beside them.
+    """
+    bodies = list(state.rigidBodies)
+    velocities = state.bodyVelocities.clone()
+    poses = state.bodyPoses
+    bodies[0] = replace(bodies[0], dynamic=True)
+    velocities[0, :2] = velocities.new_tensor([0.125, 0.0625])
+    if case_name == "obstaclePair":
+        velocities[0, 2] = 0.5
+        velocities[1] = velocities.new_tensor([-0.0625, 0.03125, 0.25])
+        half = ctx.spec.L / 16
+        probe, pose, _ = _obstacle_body(state, 1, "polygons", (half, half), (ctx.spec.L / 4, 0.0))
+        probe.bodyID = len(bodies)
+        probe.mass = velocities.new_tensor(2.0)
+        probe.inertia = velocities.new_tensor(0.5)
+        probe.dynamic = True
+        bodies.append(probe)
+        poses = torch.cat((poses, pose[None]))
+        velocities = torch.cat((velocities, velocities.new_tensor([[0.0, 0.25, -1.0]])))
+    return replace(state, rigidBodies=tuple(bodies), bodyPoses=poses, bodyVelocities=velocities)
+
+
+def _run(case_name, tensor, monkeypatch):
+    from warpSPH.cases import importCase
+    from warpSPH.runner import RunConfiguration, run
+
+    like = tensor(0)
+    case = importCase(case_name)
+    params = dict(GRAVITY)
+    if case_name == "obstaclePair":
+        variant = RunConfiguration(case=case.name, variant="circleBox")
+        params = dict(variant.resolve(case).params, **GRAVITY)
+    observed = {"loads": [], "states": []}
+    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
+    original = delta._deltaSPH_rhs
+
+    def rhs(*args, **kwargs):
+        result = original(*args, **kwargs)
+        observed["loads"].append(result[5].detach().cpu().clone())
+        return result
+
+    def initial_conditions(ctx, system):
+        case.initialConditions(ctx, system)
+        system.state = _bodies(ctx, system.state, case_name)
+        state = system.state
+        gravity = ctx.schemeConfig.gravityConfig
+        assert gravity.active
+        observed.update(
+            dt=ctx.config.dt,
+            poses=state.bodyPoses.tolist(), velocities=state.bodyVelocities.tolist(),
+            masses=[body.mass.item() for body in state.rigidBodies],
+            inertias=[body.inertia.item() for body in state.rigidBodies],
+            dynamic=[bool(body.dynamic) for body in state.rigidBodies],
+            gravity=[Fraction(float(component)) * Fraction(float(gravity.magnitude))
+                     for component in gravity.direction],
+        )
+
+    def accepted(ctx, state, step):
+        assert ctx.config.dt == observed["dt"]
+        particles = state.state
+        centroids = {}
+        for row, body in enumerate(particles.rigidBodies):
+            if body.discretization is None:
+                wall = particles.positions[body.particleIndices]
+                weight = body.particleMasses[:, None]
+                centroids[row] = ((weight * wall).sum(0) / weight.sum()).cpu()
+        observed["states"].append((step, particles.bodyPoses.cpu().clone(),
+                                   particles.bodyVelocities.cpu().clone(), centroids))
+
+    monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
+    result = run(replace(case, initialConditions=initial_conditions, acceptedStep=accepted),
+                 device=str(like.device), precision=str(like.dtype).rsplit(".", 1)[-1],
+                 nSteps=STEPS, cudaGraph=False, plot=False, video=False, store=False,
+                 show=False, progress=True, quiet=True, params=params)
+    assert not result.diverged and [state[0] for state in observed["states"]] == list(range(1, STEPS + 1))
+    return observed
+
+
+def _exact(maple, observed):
+    """Maple's pose, velocity and weight for every body at every accepted step."""
+    root = Path(__file__).resolve().parents[1] / "maple"
+    times = [Fraction(float(observed["dt"])) * step for step in range(1, STEPS + 1)]
+    arguments = [_maple_literal(observed[name]) for name in ("poses", "velocities", "masses", "inertias")]
+    arguments.append("[" + ",".join(map(str, observed["gravity"])) + "]")
+    arguments.append(_maple_literal(observed["dynamic"]))
+    arguments.append("[" + ",".join(map(str, times)) + "]")
+    source = f'read "{root / "29_body_trajectory.mpl"}":\ncheckBodies({",".join(arguments)}):\nquit:\n'
+    output = subprocess.run([maple, "-q"], input=source, text=True, capture_output=True,
+                            check=True, timeout=300)
+    assert not output.stderr, output.stderr
+    assert output.stdout.endswith("bodies-complete\n"), output.stdout[-2000:]
+    count = len(observed["masses"])
+    states = torch.full((STEPS, count, 3, 2), float("nan"), dtype=torch.float64)
+    weights = torch.full((count, 3), float("nan"), dtype=torch.float64)
+    for line in output.stdout.splitlines():
+        fields = line.split(",")
+        if fields[0] == "state":
+            step, body, component = map(int, fields[1:4])
+            states[step, body, component] = torch.tensor(list(map(float, fields[4:])), dtype=torch.float64)
+        elif fields[0] == "weight":
+            weights[int(fields[1])] = torch.tensor(list(map(float, fields[2:])), dtype=torch.float64)
+    assert torch.isfinite(states).all() and torch.isfinite(weights).all()
+    return states, weights, float(times[-1])
+
+
+@pytest.mark.parametrize("case_name", ["movingObstacle", "obstaclePair"])
+def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case_name):
+    observed = _run(case_name, tensor, monkeypatch)
+    states, weights, duration = _exact(maple, observed)
+    eps = torch.finfo(tensor(0).dtype).eps
+    dynamic = torch.tensor(observed["dynamic"])
+    assert dynamic.any() and (case_name != "obstaclePair" or not dynamic.all())
+
+    # Every stage's load holds the dynamic bodies' weights and nothing else.
+    assert len(observed["loads"]) == 2 * STEPS
+    for load in observed["loads"]:
+        load = load.double()
+        assert load.shape == (len(dynamic), 3, 3)
+        assert (load[:, :2] == 0).all(), "A reaction channel is switched on"
+        assert (load[:, 2, 2] == 0).all(), "Weight has no torque about the centre of mass"
+        assert ((load[dynamic, 2] - weights[dynamic]).abs() <= 4 * eps * weights[dynamic].abs()).all()
+        assert (load[~dynamic] == 0).all(), "A prescribed body takes no load yet"
+
+    # Rounding of STEPS accepted updates, each a few additions on the pose
+    # and velocity.
+    velocity_tolerance = 4 * STEPS * eps * states[..., 1].abs().amax(dim=0)
+    pose_tolerance = (4 * STEPS * eps * states[..., 0].abs().amax(dim=0)
+                      + duration * velocity_tolerance)
+    gravity = torch.tensor([float(value) for value in observed["gravity"]], dtype=torch.float64)
+    fall = 0.5 * gravity.abs().max() * duration ** 2
+    assert fall > 100 * pose_tolerance[dynamic, :2].max()
+
+    for step, poses, velocities, centroids in observed["states"]:
+        expected = states[step - 1]
+        assert ((poses.double() - expected[..., 0]).abs() <= pose_tolerance).all(), (step, poses, expected[..., 0])
+        assert ((velocities.double() - expected[..., 1]).abs() <= velocity_tolerance).all(), (
+            step, velocities, expected[..., 1])
+        # The sampled wall particles move with their body.
+        for row, centroid in centroids.items():
+            wall_tolerance = pose_tolerance[row, :2] + 64 * eps * states[..., :2, 0].abs().max()
+            assert ((centroid.double() - expected[row, :2, 0]).abs() <= wall_tolerance).all(), (
+                step, row, centroid, expected[row, :2, 0])
