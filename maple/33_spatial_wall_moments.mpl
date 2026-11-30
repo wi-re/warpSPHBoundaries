@@ -75,6 +75,14 @@ for row in [[0,0,0,0],[1,1,0,2],[1,0,2,4]] do
     check("hexahedral skin against Cartesian volume",boundary-direct);
     check("tetrahedra against oriented skin",cells-boundary);
 end do:
+# Integrate the signed solid-angle density on one cube face from the centre.
+rectangleOmega := arctan(x*y/(a*sqrt(a^2+x^2+y^2))):
+check("signed face solid-angle density",diff(rectangleOmega,x,y)
+      -a/(a^2+x^2+y^2)^(3/2)):
+corner := unapply(subs(a=1,rectangleOmega),x,y):
+faceOmega := corner(1,1)-corner(-1,1)-corner(1,-1)+corner(-1,-1):
+check("outward cube winding",6*faceOmega/(4*Pi)-1):
+check("open cube generalized winding",5*faceOmega/(4*Pi)-5/6):
 # Tet x,y,z>=0, x+y+z<=2h: unit-direction support is a full octant,
 # because its opposite face is at 2h/sqrt(3)>h. G_x from angular volume
 # versus the exposed quadrant of the planar x=0 face.

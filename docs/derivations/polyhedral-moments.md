@@ -43,6 +43,23 @@ This regular flux uses **whole faces**, including the exterior tail $B_m(h)/r^{m
 
 A tetrahedron supplies four faces. Shared faces cancel for equal field traces, coefficients and tests. Preserve the two weighted contributions when these differ. Closed meshes may be nonconvex and may enclose cavities if oriented consistently. A boundary trace by itself does not specify an interior polynomial. Planar polygon faces may be subdivided without changing the sum. A warped bilinear hexahedral face or a general trilinear isoparametric field needs its actual map. Triangulating a warped face chooses a different surface. These assumptions delimit reuse for hexahedra and polymeshes.
 
+### Local sidedness and solid winding
+
+Order the vertices $(a,b,c)$ of each boundary triangle so that $N_f=(b-a)\times(c-a)$ points **out of the material**, including into a cavity. For a nondegenerate face the signed predicate is $\sigma_f(x)=N_f\cdot(x-a)$. Positive is the outward side of the plane, negative the material side, and zero is coplanar. Local crossing through the relative interior of the triangle changes sides. Coplanarity alone does not put a point on the finite triangle. Keep this sign for one-sided surface laws and the outward orientation for signed fluxes; bulk flux assembly can require contributions from either side of a face.
+
+For a bounded solid with an embedded, closed, consistently oriented boundary, a point off the boundary has material indicator
+
+$$
+\chi_E(x)=\frac{1}{4\pi}\sum_f\Omega_f(x),\qquad
+\Omega_f(x)=\int_f\frac{(s-x)\cdot n_f}{\lVert s-x\rVert^3}\,dA.
+$$
+
+This winding is one in material and zero in the exterior or a cavity. The sum defines the classification; it does not prescribe a full mesh traversal per interaction. In the compact flux formula only support-intersecting faces contribute flux, while the query's material membership supplies the full or empty directional correction. A support ball entirely inside a large solid and one entirely outside can both have an empty face list. At a point on the boundary use the occupied directions $D_x$ of the incident surface: a hemisphere in a face interior and the material tangent cone at an edge or vertex. A scalar solid angle suffices for a constant angular weight; higher moments integrate $P(e)$ over those directions.
+
+For an indexed manifold mesh, a boundary edge with one incident face identifies an open seam at any geometric scale. Two incident faces traverse a shared edge in opposite directions on an oriented manifold. This incidence test concerns connectivity; coincident coordinates with distinct vertex IDs can still form a seam in the supplied topology. A closed tunnel or cavity has no such boundary edge. An open patch still defines oriented surface terms. Its generalized winding can be fractional away from the patch. Choosing a region such as $w>1/2$ defines an additional volume model whose boundary can include surfaces absent from the input; integrating flux only on the supplied faces would omit those contributions. [Jacobson, Kavan and Sorkine-Hornung, generalized winding numbers](https://igl.ethz.ch/projects/winding-number/)
+
+For example, each outward cube face subtends $4\pi/6$ at its centre. Removing one face gives $w=5/6$ there even in exact arithmetic. Roundoff in a nearly coplanar orientation test is a separate issue from this change of domain; a geometric distance tolerance cannot establish mesh connectivity. [Maple cube check](../../maple/33_spatial_wall_moments.mpl)
+
 ## One face integral, including the exceptional radial power
 
 Write $y=a n+q$ in a face, with $q$ tangential, $\rho=\lVert q\rVert$, and $r^2=a^2+\rho^2$. For a volume flux the face profile is $f_m$; for an actual surface load it is its supplied profile. On each radial layer both reduce here to sums of powers of $r$. Split the polynomial in the face into finite angular modes using $q_1\pm i q_2=\rho e^{\pm i\theta}$. For a mode $P_l$ with $l\ne0$, let $J$ be rotation through $+\pi/2$ in the oriented face. Then
