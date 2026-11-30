@@ -51,6 +51,8 @@ $$
 \boxed{I_\alpha[K]=\int_S y^\alpha K(r)\,dV.}
 $$
 
+The zero multi-index $\alpha=(0,\ldots,0)$ gives $y^\alpha=1$, so evaluating the family at zero gives $I_0[K]=\int_S K(r)\,dV$. Constant contact pressure also uses a member of this family at a different index. The factor $y_j$ in the kernel gradient gives $\textcolor{#AD651E}{G_j=I_{e_j}[K_1]}$ even when the pressure is constant.
+
 The displacement has components $y_j=s_j-(x_i)_j$ and length $r$. For $r>0$, the **direction** $\hat y=y/r$ has components $\hat y_j=y_j/r$. In 2D, writing $y=(X,Y)$ gives
 
 $$
@@ -489,22 +491,13 @@ The deferred wall request is the single vector $T$, with units $L^{-4d-1}$. The 
 
 ## Summary of the core moment integrals
 
-### Constant contact
+### Spatial moment families
 
-| Moment | Scalar integral on $S$ |
-| --- | --- |
-| Occupancy | $\textcolor{#3979B8}{I_0[W]=\int_S W\,dV}$ |
-| Gradient component $j$ | $\textcolor{#AD651E}{I_{e_j}[K_1]=\int_S y_j(-W_r/r)\,dV}$ |
-| Direct Laplacian, gradient-factor input | $\textcolor{#AD651E}{I_0[K_1]=\int_S(-W_r/r)\,dV}$ |
-| Direct Laplacian, second-derivative input | $\textcolor{#B45471}{I_0[W_{rr}]=\int_S W_{rr}\,dV}$ |
-
-### Spatial moments for fields, material and distributed loads
-
-| Scalar integral on $S$ | Required indices |
-| --- | --- |
-| $\textcolor{#3979B8}{I_\alpha[W]=\int_S y^\alpha W\,dV}$ | $e_a$ for $\textcolor{#18816E}{(m_1)_a}$, $e_a+e_b$ for affine trial and test products. For material force, nodal load, gradient load and work, use the nonzero product indices from [section 5](#5-permeable-bulk-material), through degrees $q+p$, $q+p+t$, $q+p+1$ and $q+2p$, respectively. |
-| $\textcolor{#AD651E}{I_\alpha[K_1]=\int_S y^\alpha(-W_r/r)\,dV}$ | $e_j+e_a$ for $\textcolor{#8565B0}{C_{ja}}$. For a field monomial $y^\beta$, use $\beta$ for Morris viscosity or a density difference and $\beta+e_j$ for a gradient component. |
-| $\textcolor{#B45471}{I_\alpha[W_{rr}]=\int_S y^\alpha W_{rr}\,dV}$ | $e_j$ for affine viscosity or constant-velocity torque, $e_j+e_a$ for affine-velocity torque. Pair with $\textcolor{#AD651E}{I_\alpha[K_1]}$ at the same index. |
+| Scalar integral on $S$ | Indices $\alpha$ for constant contact | Indices $\alpha$ for fields, material and distributed loads |
+| --- | --- | --- |
+| $\textcolor{#3979B8}{I_\alpha[W]=\int_S y^\alpha W\,dV}$ | $0$ for occupancy $\textcolor{#3979B8}{\lambda}$. | $e_a$ for $\textcolor{#18816E}{(m_1)_a}$, $e_a+e_b$ for affine trial and test products. Material force, nodal load, gradient load and work use the nonzero product indices through degrees $q+p$, $q+p+t$, $q+p+1$ and $q+2p$, respectively. [Section 5](#5-permeable-bulk-material) |
+| $\textcolor{#AD651E}{I_\alpha[K_1]=\int_S y^\alpha(-W_r/r)\,dV}$ | $0$ for the direct Laplacian, $e_j$ for the pressure and rate component $\textcolor{#AD651E}{G_j}$. | $e_j+e_a$ for $\textcolor{#8565B0}{C_{ja}}$. For a field monomial $y^\beta$, use $\beta$ for Morris viscosity or a density difference and $\beta+e_j$ for a gradient component. |
+| $\textcolor{#B45471}{I_\alpha[W_{rr}]=\int_S y^\alpha W_{rr}\,dV}$ | $0$ for the direct Laplacian, paired with $\textcolor{#AD651E}{I_0[K_1]}$. | $e_j$ for affine viscosity or constant-velocity torque, $e_j+e_a$ for affine-velocity torque. Pair with $\textcolor{#AD651E}{I_\alpha[K_1]}$ at the same index. |
 
 ### Additional moments for specific operators
 
