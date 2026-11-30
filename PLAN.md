@@ -24,19 +24,21 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   See the [interaction contract](docs/discretization-interface.md).
   Integrals, forces, fields, materials, wall laws and closures remain parked.
 - Steps 6b and 6b′ are accepted apart from the points recorded in 6b′.
-  The independent boundary search of 6b″ is implemented and awaits review;
-  per-stage body loads follow. Rigid bodies live in the integrated particle
+  The independent boundary search and the per-stage body loads of 6b″ are
+  implemented and await review; the wall acceleration of dynamic bodies
+  (6b‴) is next. Rigid bodies live in the integrated particle
   state of every scheme that has them, advanced per Runge–Kutta stage.
   Element lists are a typed `BoundaryAdjacency` carried beside the particle
   adjacency, with their own search. The δ⁺-SPH step returns the continuity
-  rate after its update, adjacency and state. Sampled particle walls, mDBC
-  ghosts, prescribed rigid-body motion and sampled pressure operators stay
-  active.
+  rate and the stage body load after its update, adjacency and state.
+  Sampled particle walls, mDBC ghosts, prescribed rigid-body motion and
+  sampled pressure operators stay active.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
-- The frontend carries the discretization on `RigidBody`. Registered
-  solver paths advance prescribed bodies; dynamic bodies need per-stage
-  loads and are rejected.
+- The frontend carries the discretization on `RigidBody`. The δ⁺-SPH step
+  advances dynamic bodies under their weight; no fluid reaction acts on them
+  yet. The other solver paths advance prescribed bodies and reject dynamic
+  ones.
 - The shared runner checks boundary adjacency status in eager and replayed
   steps before accepting results.
 - Registered channel, spinning-obstacle and driven-body probes compare
@@ -289,10 +291,54 @@ experimental), and the graph-captured δ⁺ step with element bodies is not run
    Qualify with a real physical load and an independent reference: a
    dynamic body's weight under gravity against the analytic constant-
    acceleration trajectory, on CPU and CUDA in FP32 and FP64.
+   Decided by the user on 30 November 2026: only the δ⁺-SPH step supplies
+   loads for now. ACSPH, IISPH and DFSPH supply none and keep rejecting
+   dynamic bodies until their time maps and walls support them. Gravity is
+   the only contribution; pressure and viscous operations take the load
+   together with their first wall term.
 
 **Review gate.** Region 01's particle search is unchanged; the boundary
 search owns its lifecycle and reads only its own flag. One load interface
-that every scheme with bodies uses, with no reaction terms switched on.
+that every scheme with bodies uses, with no reaction terms switched on
+(for now supplied by δ⁺-SPH only, per the decision above).
+
+### 6b‴. Wall acceleration of dynamic bodies
+
+Decided by the user on 30 November 2026: handle this now, and check it on the
+sampled particle–particle wall interface before building anything on the
+decision. Nothing is chosen or implemented yet.
+
+**Gap.** The default `english2025` mDBC wall density extends the fluid value
+to a wall row as `P_b = P_g + ρ0 (g − a_b)·r`, with `a_b` from
+`boundaryAccelerations` (warpSPH `modules/mdbc/english2025.py`).
+`placeRows` (`rigidBody/update.py`) writes only the centripetal
+`−ω² (x − c)`; the body's linear and angular acceleration are missing. A
+freely falling body should have `a_b = g` and no hydrostatic correction.
+Before warpSPH `c65f16c2`, `rigidBody/stages.py` passed a dynamic body's
+acceleration from the accepted step's loads to its wall rows. Prescribed
+bodies that change velocity (`drivenSquare`) also lack the linear part.
+The size of the effect has not been measured.
+
+**Order of evaluation.** Wall density is region 03 of the δ⁺ RHS; the stage
+load is filled later (gravity in region 18), and a pressure reaction will
+depend on that wall density.
+
+**Candidates.**
+- Evaluate the weight before region 03: exact only while gravity is the sole
+  load.
+- Use the previous stage's or step's acceleration: works with any load, lags,
+  and needs a value carried in the state.
+- Reject dynamic sampled bodies until reactions are designed.
+
+**First step.** Measure the gap on sampled walls in a registered case at its
+configured resolution against an independent reference, and report before
+choosing. A candidate reference to agree with the user: fluid and a dynamic
+body released together under uniform gravity translate uniformly, so wall
+rows must keep the fluid's density; the case's forcing and initial motion
+must permit that.
+
+**Review gate.** The user approves the approach from the measured effect
+before it is implemented, and before reaction terms are built on it.
 
 ### 6c. Qualify additional geometries and operations
 
