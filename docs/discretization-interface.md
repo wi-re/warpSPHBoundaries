@@ -75,8 +75,11 @@ validity flags. The boundary search places the elements at the state's body
 poses and returns the boundary adjacency, reusing each prior list that still
 covers the stage. Eagerly it reads the validity flags of its own lists, one
 host read per call with a prior adjacency, rejects invalid input and
-rebuilds the stale lists. The runner combines the lists' eager build status
-with its existing time and speed read before publishing the integrator result
+rebuilds the stale lists. Each list built eagerly calls Core's
+`buildCSROffsets` to read its total candidate edge count on the host.
+Core's capacity policy uses that count and the prior capacity to size the
+column buffer. Reusing a valid list skips the count read. The runner combines
+the lists' eager build status with its existing time and speed read before publishing the integrator result
 or calling case hooks. During graph capture it keeps the lists and submits
 the flags through warpSPH's `StepDecision`; a stale result reruns the step
 eagerly. `boundaryGraphKey` joins the right-hand-side graph key, so a new
