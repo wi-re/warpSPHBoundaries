@@ -2,6 +2,8 @@
 
 **An uncapped cylinder reduces exactly to a disc with an axially integrated 3D kernel.** The projected kernel contains square roots and, for odd radial powers, logarithms. Thus the two Legendre endpoint values that suffice for a 2D polynomial disc have not been shown sufficient here. Below is a finite list of remaining one-dimensional integrals for the ungated inventory. It is an upper bound on the number of families, with further simplification open. The formulas apply for every positive cylinder radius. [Finite cylinder, cap traces and one-sided moments](capped-cylinder-and-one-sided-moments.md) · [2D disc comparison](disc-moments.md) · [3D moment definitions and planar solids](polyhedral-moments.md)
 
+For the ungated infinite cylinder the actual endpoint limits reduce all three weighted values below to the standard Appell $F_3$ function, and the ordinary elliptic integrals are complete. On the cylinder side both angle weights disappear from the physical moments. [Closed endpoint formulas, special cases and Maple reference](infinite-cylinder-endpoints.md)
+
 ## Status by term
 
 | Request | Exact reduction and open work |
@@ -110,7 +112,7 @@ $$
 \partial_H\mathcal T_{H,j}=\frac{1}{H}\int\frac{u^j\,du}{Y_H}.
 $$
 
-Both weights vanish at $u=H^2$. These relations identify what must be evaluated beyond the ordinary elliptic part. They do not establish a minimal basis or a bounded-cost numerical algorithm for the weighted integrals.
+Both weights vanish at $u=H^2$. For the whole physical half-arc these derivative identities and the zero-length initial condition give the [Appell reduction](infinite-cylinder-endpoints.md#2-all-three-weighted-values-in-terms-of-appell-f3). Minimality and bounded-cost numerical evaluation remain open.
 
 For $d=0$, $u=R^2$ on the side and the azimuthal integration is elementary. If the support misses the side, the compact formula gives the full or empty support moment. At $a=0$ assemble the original weighted axial integral and take its one-sided limit at the axis before splitting singular terms. At repeated roots ($H^2=a$ or $b$) use the original interval or its limit. Grazing and narrow intervals remain numerical conditioning problems.
 

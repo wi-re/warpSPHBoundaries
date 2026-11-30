@@ -86,6 +86,8 @@ Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_m
 
 Run `bash maple/verify_scripts.sh 34_unit_support_and_cuts` for dimensional restoration, finite cap and side traces, offset rim moments and a one-sided projected force under affine strain. The [finite-cylinder reference](../maple/cylinder_reference.mpl) evaluates a complete coaxial bulk moment per kernel power and knot interval. The [derivation and worked call](derivations/capped-cylinder-and-one-sided-moments.md#maple-reference-and-checked-scope) distinguish these values from the remaining angular integrals on general offset or clipped geometries.
 
+Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole-arc Appell reduction](derivations/infinite-cylinder-endpoints.md). Load `maple/cylinder_reference.mpl`, set `Digits := 50`, and call `CylinderReference:-InfiniteWeight("log",2,1,2)` for the logarithmic weight at offset 2, radius 1 and knot radius 2. The same reference provides `"angle0"` and `"angle1"`. The suite checks partially and fully covered rings against independent moment expansions, and compares an assembled Wendland gradient with its spherical-volume integral.
+
 ## Evidence
 
 Store generated measurements, JSON receipts, logs and snapshots in

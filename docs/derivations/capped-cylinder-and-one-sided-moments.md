@@ -72,6 +72,8 @@ For physical pressure $p_0+g\cdot(s-x_i)$ let $g_u=h g$. On its zero plane with 
 
 ### A finite basis at an offset rim without field-dependent cuts
 
+The [Appell formulas for an infinite cylinder](infinite-cylinder-endpoints.md) use the entire half-arc from the nearest side point to the support sphere or farthest point. A fixed cap can partition that arc, leaving endpoint differences on shorter intervals. The following bound also covers those intervals.
+
 Equation (1) gives a direct reference reduction. To bound how many different functions an ungated implementation needs, apply the regular radial divergence flux to the **whole side and both whole caps**, carrying its exterior power-law tail. This avoids a separate solid-angle correction at the rim. On the side, split the axial interval at its intersections with each knot sphere. An endpoint is then either a signed sphere height or a fixed cap height $c$. The sphere endpoints already have the [uncapped endpoint basis](cylinder-moments.md#3-what-remains-after-axial-integration). The following list gives a sufficient basis for the fixed-height endpoints.
 
 Write $a=(d-R)^2$, $b=(d+R)^2$, $D=(u-a)(b-u)$, $Y_c^2=D(u)(u+c^2)$ and $Y_0^2=uD(u)$. Pair the reflected halves of the rim. Odd transverse powers cancel and even powers give a polynomial in $u$ times $du/\sqrt D$. The signed axial recurrence at $z=c$ adds rational expressions in $u$ and $\sqrt{u+c^2}$ and at most three functions:

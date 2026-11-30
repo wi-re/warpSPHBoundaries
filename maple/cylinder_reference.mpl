@@ -2,8 +2,8 @@
 # Geometry and knot positions supplied to CoaxialMoment are exact numbers.
 CylinderReference := module()
 option package;
-export CoaxialMoment, AxialPrimitive, AngularMoment, ApproachInterval;
-local powerPrimitive, evenAxial, ordered;
+export CoaxialMoment, AxialPrimitive, AngularMoment, ApproachInterval, InfiniteWeight;
+local powerPrimitive, evenAxial, ordered, appellPrimitive;
 powerPrimitive := (exponent, radius) ->
     `if`(exponent=0, ln(radius), radius^exponent/exponent);
 
@@ -38,6 +38,47 @@ AngularMoment := proc(i::nonnegint,j::nonnegint,theta)
     return add((-1)^n*binomial(l,n)*cosMoment[i+2*n],n=0..l);
 end proc;
 ordered := (a,b) -> is(a<b);
+
+# Complete physical half-arc only. Maple's numeric AppellF3 continues across
+# x=1; dispatch at Digits precision also avoids premature symbolic rewrites.
+appellPrimitive := proc(nu,p,x,A)
+    return x/(A+x)^p*Re(AppellF3(1/2,p,nu,1,2,evalf(x),evalf(x/(A+x))));
+end proc;
+InfiniteWeight := proc(kind::string,offset,radius,height)
+    local a,b,s,gap,x,A,k,m;
+    if not member(kind,{"log","angle0","angle1"}) then error "unknown cylinder weight" end if;
+    if not type([offset,radius,height],list(realcons)) or
+       indets([offset,radius,height],float)<>{} then error "expected exact real lengths" end if;
+    if not (is(offset>=0) and is(radius>0) and is(height>=0)) then error "invalid cylinder or knot" end if;
+    a:=(offset-radius)^2; b:=(offset+radius)^2; s:=height^2;
+    if is(s<=a) then return 0 end if;
+    if is(offset=0) then
+        if kind="log" then return Pi*arccosh(height/radius) end if;
+        if kind="angle0" then return Pi*arccos(radius/height)/radius end if;
+        return Pi*radius*arccos(radius/height);
+    end if;
+    if is(a=0) then
+        k:=height/sqrt(b);
+        if kind="angle0" then return infinity end if; # divergent bare seed
+        if kind="log" then
+            if is(k=1) then return 4*Catalan end if;
+            if is(k<1) then return Pi*k*hypergeom([1/2,1/2,1/2],[1,3/2],k^2) end if;
+            return Pi*(ln(4*k)-hypergeom([1,1,3/2,3/2],[2,2,2],1/k^2)/(8*k^2));
+        end if;
+        if is(k=1) then return sqrt(b)*(Pi-2) end if;
+        if is(k<1) then return sqrt(b)*(Pi-2*EllipticE(k)) end if;
+        m:=1/k^2;
+        return Pi*sqrt(b)-2*height*(EllipticE(1/k)-(1-m)*EllipticK(1/k));
+    end if;
+    if kind="log" and is(s=b) then
+        return 4*Im(polylog(2,I*sqrt(min(offset,radius)/max(offset,radius))));
+    end if;
+    gap:=b-a; A:=a/gap; x:=(s-a)/gap;
+    if kind="log" then return Pi/2*appellPrimitive(1/2,1/2,x,A) end if;
+    if kind="angle0" then return Pi/(2*sqrt(gap))*appellPrimitive(1/2,1,x,A) end if;
+    return Pi/(2*sqrt(gap))*(b*appellPrimitive(1/2,1,x,A)-gap*appellPrimitive(-1/2,1,x,A));
+end proc;
+
 # Intersect [lo,hi] with A-r*B>0 for positive radius. Empty list means
 # no positive-length interval. Equality only at an endpoint has zero measure.
 ApproachInterval := proc(lo,hi,A,B)
