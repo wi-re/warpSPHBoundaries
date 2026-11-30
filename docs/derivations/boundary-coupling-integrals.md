@@ -217,15 +217,15 @@ J_P=\int_S\frac{v_{ib}\cdot x_{ib}}{r^2}\nabla_i W\,dV
 =-\int_S K_1(r)\,\hat y\hat y^T v_{ib}\,dV .
 $$
 
-For a monomial $y^\alpha$ of velocity component $a$, output component $j$ uses the scalar entry
+For a monomial $y^\alpha$ of velocity component $k$, output component $j$ uses the scalar entry
 
 $$
-I_{\alpha+e_j+e_a}[K_P]
-=-\int_S y^\alpha K_1(r)\,\hat y_j\hat y_a\,dV,
+I_{\alpha+e_j+e_k}[K_P]
+=-\int_S y^\alpha K_1(r)\,\hat y_j\hat y_k\,dV,
 \qquad K_P(r)=\frac{W_r}{r^3}.
 $$
 
-The two coordinate factors belong inside the integral. With bounded $K_1$, the weighted integrand stays bounded as $r\to0$, although the projector generally has a direction-dependent limit. The single point $r=0$ has zero bulk measure. These angular moments need their own reduction. Their trace reuses the Morris moment because $\sum_j\hat y_j^2=1$. An approach-only closure restricts the domain to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic velocity extension needs spatial degrees through two for Morris and through four against $K_P$ for the projected law. [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
+The two coordinate factors belong inside the integral. With bounded $K_1$, the weighted integrand stays bounded as $r\to0$, although the projector generally has a direction-dependent limit. The single point $r=0$ has zero bulk measure. The componentwise Hessian split in section 4 uses these same angular moments on the same domain. Their trace reuses the Morris moment because $\sum_j\hat y_j^2=1$. An approach-only closure restricts the domain to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic velocity extension needs spatial degrees through two for Morris and through four against $K_P$ for the projected law. [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
 
 ### Density diffusion
 
@@ -338,6 +338,19 @@ $$
 
 For each requested Hessian entry, the $K_2$ moment carries index $\alpha+e_j+e_k$. Only a diagonal entry also needs $\textcolor{#AD651E}{I_\alpha[K_1]}$, which the decomposed Laplacian of the same index shares. If the full diagonal of this weighted Hessian is already available, its trace supplies $\textcolor{#B45471}{I_\alpha[K_\Delta]}$ with no further integration.
 
+**Shared term with projected viscosity.** Use $j$ for the output axis and $k$ for the input axis in both operators. Expanding the radial Hessian separates the two weights within $K_2$. With $\delta_{jk}=1$ for equal axes and zero otherwise,
+
+$$
+\begin{aligned}
+\int_S y^\alpha\,\partial_{x_{i,j}}\partial_{x_{i,k}}W\,dV
+={}&\int_S y^\alpha\frac{y_jy_k}{r^2} W_{rr}\,dV
+-\underbrace{\int_S y^\alpha\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV}_{I_{\alpha+e_j+e_k}[K_P]}
+-\delta_{jk}\textcolor{#AD651E}{I_\alpha[K_1]} .
+\end{aligned}
+$$
+
+The underbraced integral is exactly the projected-viscosity entry. When both operators use the same kernel, monomial and integration domain, this split evaluates it once. The Hessian also needs the angular $W_{rr}$ moment and, on the diagonal, the scalar gradient-factor moment. A Hessian evaluated directly with the combined $K_2$ weight gives only the difference of the two angular moments. Applying an approach-only restriction to viscosity changes its domain and hence its integral.
+
 For $N_A=n_A+b_A\cdot y$, the actual interpolation and gradient weights are $n_A\textcolor{#3979B8}{\lambda}+b_A\cdot \textcolor{#18816E}{m_1}$ and $n_A \textcolor{#AD651E}{G}+\textcolor{#8565B0}{C} b_A$. A product $N_A N_B$ is expanded before integration. For example its value weight is
 
 $$
@@ -436,12 +449,12 @@ $$
 r=\sqrt{X^2+Y^2},\qquad \hat y_1=X/r,\qquad \hat y_2=Y/r.
 $$
 
-The letters $j,k,a$ select coordinate axes. Each integral below is for one fixed choice of axes. The field factor $y^\beta$ is a single polynomial term, such as $1$, $X$ or $XY$. In a moment index, adding $e_j$ multiplies the integrand by $y_j$. For example, $I_{\beta+e_1+e_2}[K]=\int_S y^\beta XY K(r)\,dA$ in 2D. The radial derivatives are $W_r=dW/dr$ and $W_{rr}=d^2W/dr^2$.
+The indices $j$ and $k$ select coordinate axes. Each integral below is for one fixed choice of axes. The field factor $y^\beta$ is a single polynomial term, such as $1$, $X$ or $XY$. In a moment index, adding $e_j$ multiplies the integrand by $y_j$. For example, $I_{\beta+e_1+e_2}[K]=\int_S y^\beta XY K(r)\,dA$ in 2D. The radial derivatives are $W_r=dW/dr$ and $W_{rr}=d^2W/dr^2$.
 
 | Requested component | Scalar integral to evaluate | How it enters the operator |
 | --- | --- | --- |
-| Kernel Hessian, derivative along axes $j$ and $k$ | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}\left(W_{rr}-\frac{W_r}{r}\right)dV$ | This is $I_{\beta+e_j+e_k}[K_2]$. For $j=k$, subtract $\textcolor{#AD651E}{I_\beta[K_1]}$ to obtain the full diagonal component. |
-| Projected viscosity, input velocity along $a$, output along $j$ | $\displaystyle\int_S y^\beta\frac{y_jy_a}{r^2}\frac{W_r}{r}\,dV$ | This is $I_{\beta+e_j+e_a}[K_P]$. Multiply it by the coefficient of $y^\beta$ in relative velocity component $a$, then sum the contributions to component $j$. An approach-only law integrates over the approaching subset of $S$. |
+| Projected viscosity, input axis $k$, output axis $j$ | $\displaystyle I_{\beta+e_j+e_k}[K_P]=\int_S y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ | Multiply by the coefficient of $y^\beta$ in relative velocity component $k$ and sum over $k$ for output $j$. An approach-only law uses the approaching subset of $S$. |
+| Kernel Hessian, axes $j$ and $k$, using the split in section 4 | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}W_{rr}\,dV$ | Subtract the projected-viscosity entry above on the Hessian domain. For $j=k$, also subtract $\textcolor{#AD651E}{I_\beta[K_1]}$. |
 | Fifth-power shifting, axis $j$ | $\displaystyle\int_S y_j W(r)^4\left(-\frac{W_r}{r}\right)dV$ | This is component $j$ of the integral of $W^4\nabla_iW$. The ordinary gradient contribution uses $\textcolor{#AD651E}{G_j}$. |
 | Cone gradient, axis $j$ in 2D | $\displaystyle\int_S y_j\left(-\frac{W_{c,r}}{r}\right)dA$ | $W_c$ is the cone kernel and $W_{c,r}=dW_c/dr$. |
 | Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
