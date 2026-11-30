@@ -1,6 +1,6 @@
 # Exact integrals for particle–boundary coupling
 
-A constant contact pressure, a linear wall field and a porous material weight the same particle support in different ways. This note gives the continuum integral for each request and shows how it follows from the consuming operator. The five sections describe mathematical requirements. In WCSPH, region 13 currently returns the element continuity rate as a read-only comparison. Other equations below describe their stated closures, including research targets. [Continuity implementation](../../../warpSPH/src/warpSPH/modules/momentum/elementWall.py) · [Disc continuity derivation](circle-boundary.md) · [Historical inventory of consumer terms and units](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests)
+A constant contact pressure, a linear wall field and a porous material weight the same particle support in different ways. Sections 1–5 reduce each coupling law to its scalar moments. The final [integral inventory](#summary-of-the-core-moment-integrals) collects the targets for a geometry-specific derivation. In WCSPH, region 13 currently returns the element continuity rate as a read-only comparison. Other equations below describe their stated closures, including research targets. [Continuity implementation](../../../warpSPH/src/warpSPH/modules/momentum/elementWall.py) · [Disc continuity derivation](circle-boundary.md) · [Historical inventory of consumer terms and units](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests)
 
 ## Domain, measure and moment convention
 
@@ -50,6 +50,14 @@ Fix a particle, an element set and its clipped domain $S$. Write $e_j$ for a Car
 $$
 \boxed{I_\alpha[K]=\int_S y^\alpha K(r)\,dV.}
 $$
+
+The displacement has components $y_j=s_j-(x_i)_j$ and length $r$. For $r>0$, the **direction** $\hat y=y/r$ has components $\hat y_j=y_j/r$. In 2D, writing $y=(X,Y)$ gives
+
+$$
+r=\sqrt{X^2+Y^2},\qquad \hat y_1=X/r,\qquad \hat y_2=Y/r.
+$$
+
+The indices $j$ and $k$ select coordinate axes. The field factor $y^\beta$ is a single polynomial term, such as $1$, $X$ or $XY$. In a moment index, adding $e_j$ multiplies the integrand by $y_j$. For example, $I_{\beta+e_1+e_2}[K]=\int_S y^\beta XY K(r)\,dA$ in 2D. The radial derivatives are $W_r=dW/dr$ and $W_{rr}=d^2W/dr^2$.
 
 For the ordinary gradient, Hessian and Laplacian the needed weights, for $r>0$, are
 
@@ -227,6 +235,16 @@ $$
 
 The two coordinate factors belong inside the integral. With bounded $K_1$, the weighted integrand stays bounded as $r\to0$, although the projector generally has a direction-dependent limit. The single point $r=0$ has zero bulk measure. The componentwise Hessian split in section 4 uses these same angular moments on the same domain. Their trace reuses the Morris moment because $\sum_j\hat y_j^2=1$. An approach-only closure restricts the domain to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic velocity extension needs spatial degrees through two for Morris and through four against $K_P$ for the projected law. [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
 
+**Example of projected viscosity in 2D.** Take constant relative velocity with components $v_X,v_Y$. The projection onto the line from the particle to $s$ has horizontal component $(X^2 v_X+XY v_Y)/r^2$. The horizontal viscous contribution therefore uses two scalar moments:
+
+$$
+(J_P)_1
+=v_X\int_S \frac{X^2}{r^2}\frac{W_r}{r}\,dA
++v_Y\int_S \frac{XY}{r^2}\frac{W_r}{r}\,dA .
+$$
+
+Here $XY/r^2$ is exactly $\hat y_1\hat y_2$. It describes how much vertical velocity contributes to the horizontal projection at this integration point. At $r=0$ the direction is undefined, but that single point has zero area.
+
 ### Density diffusion
 
 For the gradient-corrected delta-SPH density diffusion branch, let $f_i,f_b$ be the diffused scalar and $g_i,g_b$ its reconstructed gradients. Before the scheme's diffusivity multiplier the solid contribution is
@@ -307,7 +325,7 @@ A constant wall velocity drops the last sum. For rigid rotation in 2D it becomes
 
 For a rigid body the received power is $v_b\cdot F_b+\omega_b\cdot\tau_b$ (scalar angular product in 2D). A projection delivers the reaction to the accepted pressure increment, with the same timestep or stage weight as its fluid impulse. If the body responds **inside** the projection, its pressure-induced translation and rotation must enter $D$ through the relative wall motion. A prescribed body needs only the load reporting part. [Body-load and reaction convention](../discretization-interface.md#reactions) · [Pressure contraction and physical levers](../../parked/docs/derivations/fluxbridge-pressure-contraction.md)
 
-A continuum surface traction specified independently of particle-pair forces is a different physical input. With $n_b$ outward from the solid and fluid stress $\sigma_f$, its load on a wetted boundary $\Gamma_b$ is $\int_{\Gamma_b}\sigma_f n_b\,dS$, and its torque uses the same surface integrand times the lever. Select one physical load definition when balancing fluid and solid.
+A continuum surface traction specified independently of particle-pair forces is a different physical input. For a wetted surface $\Gamma_b$ with outward body normal $n_b$ and fluid stress $\sigma_f$, write $t_k=(\sigma_f n_b)_k$ for traction component $k$. Its force contribution is $\int_{\Gamma_b}t_k\,dS$. Torque about body centre $c_b$ uses the surviving lever moments $\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ in the cross product. Select one physical load definition when balancing fluid and solid.
 
 ## 4. Linear element fields and their loads
 
@@ -395,7 +413,7 @@ The gradient load matters for rotational work and the transpose of the reconstru
 
 With resistance degree $q$, relative-velocity degree $p$ and test degree $t$, the respective maximum spatial degrees are $q+p$ for net force, $q+p+t$ for nodal force, $q+p+1$ for gradient load, and $q+2p$ for dissipation. Constant resistance and skeleton need only occupancy for point drag. All-linear material, relative velocity and tests need up to cubic moments for force distribution and work. Three cubic factors can reach degree nine.
 
-Bulk drag specifies momentum exchange. A volume-averaged porosity model additionally needs the chosen solid-fraction field and its weighting, e.g. $\int_S\phi_s W\,dV$ and $\int_S\phi_s\nabla_i W\,dV$ for smoothed fraction and gradient. If linear drag is stepped implicitly with frozen $A_i$, the point velocity response to forcing is multiplied by $B_i=(I+\Delta t A_i)^{-1}$. A projection using that update has the corresponding action $D(BP(q))$ and its matching diagonal. Porosity-dependent pressure and continuity laws also depend on the definition of fluid velocity and porosity. A thin permeable membrane instead needs a surface law for normal flux, for example a supplied $j_n$ in $\int_\Gamma N_A j_n\,dS$. Bulk permeability alone specifies neither that flux law nor its units of surface conductance. [Bulk and membrane distinction](../../parked/plan-porous-coupling.md#operator-and-material-contract)
+Bulk drag specifies momentum exchange. A volume-averaged porosity model additionally needs the chosen solid-fraction field and its weighting, e.g. $\int_S\phi_s W\,dV$ and $\int_S\phi_s\nabla_i W\,dV$ for smoothed fraction and gradient. If linear drag is stepped implicitly with frozen $A_i$, the point velocity response to forcing is multiplied by $B_i=(I+\Delta t A_i)^{-1}$. A projection using that update has the corresponding action $D(BP(q))$ and its matching diagonal. Porosity-dependent pressure and continuity laws also depend on the definition of fluid velocity and porosity. A thin permeable membrane instead needs a surface law for normal flux, with $j_n$ the prescribed normal flux and $N_A$ the nodal test weight in $\int_\Gamma N_A j_n\,dS$. Bulk permeability alone specifies neither that flux law nor its units of surface conductance. [Bulk and membrane distinction](../../parked/plan-porous-coupling.md#operator-and-material-contract)
 
 ## Additional complexity at fixed field degree
 
@@ -416,49 +434,39 @@ $$
 =\frac{1}{\lVert a\rVert}\int_{S\cap\{p_b=0\}}\nabla_i W\,dS .
 $$
 
-This extension belongs to a pressure-dependent constitutive law. Constant contact pressure in sections 1 and 2 has no internal pressure interface. Component $j$ of the fifth-power term integrates $I_{e_j}[-W^4W_r/r]$. The cone gradient integrates $I_{e_j}[-W_{c,r}/r]$; the two counts use $I_0[1]$ on the whole overlap or its wedge. On the positive-pressure subdomain the affine pressure force uses $p_0 \textcolor{#AD651E}{G}+\textcolor{#8565B0}{C} a$ with both moments evaluated on that subdomain. The fifth-power gradient has units $L^{-4d-1}$ in bulk. Thresholds, reference-kernel normalizations and particle shifting coefficients belong to the consuming scheme. Taken together, the five coupling problems are a useful physical split. The quantities that govern integration difficulty are the **measure and domain, radial profile, spatial degree, and kernel derivative order**. Solver composition can increase coupling between particles and bodies while leaving all four unchanged. [Shifting pair equation](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Cone and sector derivation](../../parked/docs/derivations/fluxbridge-disc-scalar.md#barecasco-cone-gradient-and-sector-area) · [Characteristic-speed definition](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests) · [Pressure-active domain](../../parked/docs/derivations/fluxbridge-ac-pressure-coupling.md)
+For clipped affine pressure the force uses $p_0\textcolor{#AD651E}{G}+\textcolor{#8565B0}{C}a$ evaluated on the positive-pressure subdomain. Its moving interface introduces the surface measure in the second identity. [Pressure-active domain](../../parked/docs/derivations/fluxbridge-ac-pressure-coupling.md) · [Characteristic-speed definition](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests)
 
-## Summary of the core moment integrals
+### Cone coverage and directional count
 
-For one particle and one element set, let $S=E\cap B_{h_i}(x_i)$, $y=s-x_i$ and $r=\lVert y\rVert$. The five coupling problems use three bulk radial profiles in the direct Laplacian formulation. Each row gives the scalar integral to derive. The last column identifies the indices to evaluate when the corresponding output is requested.
+For physical distance $r=\lVert s-x_i\rVert$ and particle support radius $h_i>0$,
 
-| Profile | Scalar moment integral | Required indices and uses |
-| --- | --- | --- |
-| Kernel value | $\textcolor{#3979B8}{I_\alpha[W]=\int_S y^\alpha W(r)\,dV}$ | $0$ gives occupancy $\textcolor{#3979B8}{\lambda}$. $e_a$ gives the affine value correction $\textcolor{#18816E}{(m_1)_a}$. A product of two affine basis functions also uses $e_a+e_b$. Permeable material uses the monomial indices of its force, test and work products. |
-| Radial gradient factor | $\textcolor{#AD651E}{I_\alpha[K_1]=\int_S y^\alpha\left(-\frac{W_r(r)}{r}\right)dV}$ | $0$ enters the constant-velocity Laplacian. $e_j$ gives $\textcolor{#AD651E}{G_j}$ for rigid continuity, pressure and contact projection. $e_j+e_a$ gives $\textcolor{#8565B0}{C_{ja}}$ for an affine field gradient. A source monomial $y^\beta$ needs $\beta+e_j$ for gradient component $j$. |
-| Radial second derivative | $\textcolor{#B45471}{I_\alpha[W_{rr}]=\int_S y^\alpha W_{rr}(r)\,dV}$ | $0$ for constant contact viscosity, $e_j$ for affine viscosity or the lever on a constant-direction viscous force, and $e_j+e_a$ for distributed torque with affine velocity. Each uses the $K_1$ moment of the same index. |
+$$
+W_c(r)=
+\begin{cases}
+\dfrac{3}{\pi h_i^2}\left(1-\dfrac{r}{h_i}\right), & 0\le r<h_i,\\
+0, & r\ge h_i .
+\end{cases}
+$$
+
+The peak is $3/(\pi h_i^2)$ and the value decreases linearly to zero at the support radius. The prefactor gives unit area integral, $2\pi\int_0^{h_i}rW_c(r)\,dr=1$. Inside the support $W_{c,r}=-3/(\pi h_i^3)$, and outside it $W_{c,r}=0$. With $y=s-x_i$, the query gradient inside is $\nabla_iW_c=3y/(\pi h_i^3r)$ for $r>0$. The centre and the support circle have zero area, so the gradient moment needs no pointwise convention there.
+
+The coverage vector integrates this gradient on $S$. The counts use the unweighted areas of $S$ and $S\cap\mathcal W$, where $\mathcal W$ is the selected angular wedge. [Cone and sector derivation](../../parked/docs/derivations/fluxbridge-disc-scalar.md#barecasco-cone-gradient-and-sector-area)
+
+### Particle shifting at a wall
 
 **Shifting in the first pass.** Start the $\delta$-SPH comparison with particle shifting disabled. The existing mDBC no-penetration correction acts on relative velocity using contact geometry and has no kernel moment of its own. When explicit particle shifting is enabled, first try projecting the fluid particle's proposed displacement against the wall geometry. Both stages add **zero shifting-specific boundary moments**. Compare the first-layer spacing and wall penetration under repeated shifts. Revisit solid support completion only if a practical case shows that the projected fluid shift is inadequate. [mDBC no-penetration correction](../../../warpSPH/src/warpSPH/modules/mdbc/_warp_nopenshift.py)
 
-The constant-contact case makes the distinction between a profile and a moment explicit. Density, rigid continuity, contact pressure, projection and direct viscosity together use just
+**Constraining an explicit shift at a solid wall.** A fixed wall has zero artificial displacement. It can still contribute to a neighbouring fluid particle's concentration sum. The implicit shifter has wall particle rows whose right-hand side and initial guess are zeroed. An explicit fluid-only shifter can instead constrain its proposed displacement $s_0$ directly. As a precedent for tangential shifting, Sun et al. treat fluid particles closest to the solid analogously to free-surface particles in their water-entry study. [Implicit shifting rows](../../../warpSPH/src/warpSPH/modules/shifting/implicitShifting.py) · [Sun et al., section 2.2](https://iris.cnr.it/retrieve/26db5a56-4a1a-4c82-bb4a-c3d6ee3f5f7d/prod_411684-doc_184240.pdf)
+
+For one flat wall at its current stage pose, let the unit normal $n$ point from solid into fluid and let $g\ge0$ be the current perpendicular gap. Nonpenetration of the artificial displacement $s$ requires $g+n\cdot s\ge0$. The closest admissible displacement to $s_0$ is
 
 $$
-\textcolor{#3979B8}{I_0[W]},\qquad
-\textcolor{#AD651E}{I_{e_j}[K_1]}\quad (j=1,\ldots,d),\qquad
-\textcolor{#AD651E}{I_0[K_1]},\qquad
-\textcolor{#B45471}{I_0[W_{rr}]}.
+s=s_0+\max(0,-g-n\cdot s_0)n .
 $$
 
-The last two assemble $\textcolor{#B45471}{L_0}=\textcolor{#B45471}{I_0[W_{rr}]}-(d-1)\textcolor{#AD651E}{I_0[K_1]}$. The same identity at $e_j$ and $e_j+e_a$ gives $\textcolor{#B45471}{L_j}$ and $\textcolor{#B45471}{L_{ja}}$. A reaction force and its central pressure torque reuse the force moments. A surviving source lever in a noncentral torque raises the corresponding index by $e_j$. For permeable material with resistance, relative velocity and test degrees $q,p,t$, the $W$ moments reach degree $q+p$ for force, $q+p+t$ for nodal loads, $q+p+1$ for gradient loads and $q+2p$ for dissipation. Only monomials with a surviving coefficient contribute.
+This keeps the tangential displacement and allows motion toward the wall up to the available gap. Tangent-only shifting, $s=s_0-(n\cdot s_0)n$, preserves the current flat-wall gap in both directions. It is a different near-wall spacing condition. On a smooth disc the normal at the closest point is radial. At a corner or between solids, an average normal can allow a shift through one face. In a fluid region bounded by intersecting planar half-spaces, each bounding face imposes its own gap inequality. For a general solid or curved wall the finite shift can instead be shortened to where its segment first enters the solid. This requires intersection with the exposed geometry and shortens the tangential motion as well.
 
-Morris viscosity and gradient-corrected density diffusion also use this basis. For a monomial $y^\beta$, Morris uses $-\textcolor{#AD651E}{I_\beta[K_1]}$. The scalar difference in density diffusion uses $2\textcolor{#AD651E}{I_\beta[K_1]}$ and the gradient sum uses $-\textcolor{#AD651E}{I_{\beta+e_j}[K_1]}$.
-
-### Additional moments for specific operators
-
-The integration point is $s$ and the particle position is $x_i$. The **displacement** $y=s-x_i$ has components $y_j=s_j-(x_i)_j$ and length $r$. For $r>0$, the **direction** $\hat y=y/r$ has components $\hat y_j=y_j/r$. In 2D, writing $y=(X,Y)$ gives
-
-$$
-r=\sqrt{X^2+Y^2},\qquad \hat y_1=X/r,\qquad \hat y_2=Y/r.
-$$
-
-The indices $j$ and $k$ select coordinate axes. Each integral below is for one fixed choice of axes. The field factor $y^\beta$ is a single polynomial term, such as $1$, $X$ or $XY$. In a moment index, adding $e_j$ multiplies the integrand by $y_j$. For example, $I_{\beta+e_1+e_2}[K]=\int_S y^\beta XY K(r)\,dA$ in 2D. The radial derivatives are $W_r=dW/dr$ and $W_{rr}=d^2W/dr^2$.
-
-| Requested component | Scalar integral to evaluate | How it enters the operator |
-| --- | --- | --- |
-| Projected viscosity, input axis $k$, output axis $j$ | $\displaystyle I_{\beta+e_j+e_k}[K_P]=\int_S y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ | Multiply by the coefficient of $y^\beta$ in relative velocity component $k$ and sum over $k$ for output $j$. An approach-only law uses the approaching subset of $S$. |
-| Kernel Hessian, axes $j$ and $k$, using the split in section 4 | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}W_{rr}\,dV$ | Subtract the projected-viscosity entry above on the Hessian domain. For $j=k$, also subtract $\textcolor{#AD651E}{I_\beta[K_1]}$. |
-| Cone gradient, axis $j$ in 2D | $\displaystyle\frac{3}{\pi h_i^3}\int_S \frac{y_j}{r}\,dA$ | The cone has constant radial slope inside the support. The integrand is proportional to the direction from the particle to each source point. |
-| Directional count in 2D | $\displaystyle\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ | The first is the whole overlap area. The second is the overlap area inside the selected angular wedge $\mathcal W$. |
+A geometric constraint supplies admissibility of the shift. Restoring the concentration gradient lost to truncated kernel support is a separate purpose of wall neighbours. For uniformly spaced fluid beside a planar wall, the fluid-only sum can drive the first layer toward the wall even when its proposed endpoint is still admissible. The near-wall equilibrium spacing under repeated shifts is therefore a relevant comparison between these closures. The geometric condition here is a candidate for that comparison.
 
 **Deferred alternative for shifting.** A fifth-power **wall** integral arises when the solid supplies the missing part of the Sun/Michel tensile shifting sum. For a reference value $W_0>0$ and tensile coefficient $R$ held constant on the element set, the geometric part of the shift is
 
@@ -477,42 +485,35 @@ $$
 T=-\frac15\int_{\partial E\cap B_{h_i}(x_i)} W^5 n_E\,dS .
 $$
 
-Thus the extra derivation for this law is one vector integral of the powered profile. The ordinary moment degrees for density, continuity, pressure, viscosity, loads, linear fields and porous coupling stay those listed above. A scheme can retain the tensile correction between fluid particles and choose a geometric wall condition. That choice requires no powered wall integral. [Sun shift](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Michel shift](../../../warpSPH/src/warpSPH/modules/shifting/michel.py)
+The deferred wall request is the single vector $T$, with units $L^{-4d-1}$. The scheme supplies the reference normalization and the shifting coefficient. [Sun shift](../../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Michel shift](../../../warpSPH/src/warpSPH/modules/shifting/michel.py)
 
-**Constraining an explicit shift at a solid wall.** A fixed wall has zero artificial displacement. It can still contribute to a neighbouring fluid particle's concentration sum. The implicit shifter has wall particle rows whose right-hand side and initial guess are zeroed. An explicit fluid-only shifter can instead constrain its proposed displacement $s_0$ directly. As a precedent for tangential shifting, Sun et al. treat fluid particles closest to the solid analogously to free-surface particles in their water-entry study. [Implicit shifting rows](../../../warpSPH/src/warpSPH/modules/shifting/implicitShifting.py) · [Sun et al., section 2.2](https://iris.cnr.it/retrieve/26db5a56-4a1a-4c82-bb4a-c3d6ee3f5f7d/prod_411684-doc_184240.pdf)
+## Summary of the core moment integrals
 
-For one flat wall at its current stage pose, let the unit normal $n$ point from solid into fluid and let $g\ge0$ be the current perpendicular gap. Nonpenetration of the artificial displacement $s$ requires $g+n\cdot s\ge0$. The closest admissible displacement to $s_0$ is
+### Constant contact
 
-$$
-s=s_0+\max(0,-g-n\cdot s_0)n .
-$$
+| Moment | Scalar integral on $S$ |
+| --- | --- |
+| Occupancy | $\textcolor{#3979B8}{I_0[W]=\int_S W\,dV}$ |
+| Gradient component $j$ | $\textcolor{#AD651E}{I_{e_j}[K_1]=\int_S y_j(-W_r/r)\,dV}$ |
+| Direct Laplacian, gradient-factor input | $\textcolor{#AD651E}{I_0[K_1]=\int_S(-W_r/r)\,dV}$ |
+| Direct Laplacian, second-derivative input | $\textcolor{#B45471}{I_0[W_{rr}]=\int_S W_{rr}\,dV}$ |
 
-This keeps the tangential displacement and allows motion toward the wall up to the available gap. Tangent-only shifting, $s=s_0-(n\cdot s_0)n$, preserves the current flat-wall gap in both directions. It is a different near-wall spacing condition. On a smooth disc the normal at the closest point is radial. At a corner or between solids, an average normal can allow a shift through one face. In a fluid region bounded by intersecting planar half-spaces, each bounding face imposes its own gap inequality. For a general solid or curved wall the finite shift can instead be shortened to where its segment first enters the solid. This requires intersection with the exposed geometry and shortens the tangential motion as well.
+### Spatial moments for fields, material and distributed loads
 
-A geometric constraint supplies admissibility of the shift. Restoring the concentration gradient lost to truncated kernel support is a separate purpose of wall neighbours. For uniformly spaced fluid beside a planar wall, the fluid-only sum can drive the first layer toward the wall even when its proposed endpoint is still admissible. The near-wall equilibrium spacing under repeated shifts is therefore a relevant comparison between these closures. The geometric condition here is a candidate for that comparison.
+| Scalar integral on $S$ | Required indices |
+| --- | --- |
+| $\textcolor{#3979B8}{I_\alpha[W]=\int_S y^\alpha W\,dV}$ | $e_a$ for $\textcolor{#18816E}{(m_1)_a}$, $e_a+e_b$ for affine trial and test products. For material force, nodal load, gradient load and work, use the nonzero product indices from [section 5](#5-permeable-bulk-material), through degrees $q+p$, $q+p+t$, $q+p+1$ and $q+2p$, respectively. |
+| $\textcolor{#AD651E}{I_\alpha[K_1]=\int_S y^\alpha(-W_r/r)\,dV}$ | $e_j+e_a$ for $\textcolor{#8565B0}{C_{ja}}$. For a field monomial $y^\beta$, use $\beta$ for Morris viscosity or a density difference and $\beta+e_j$ for a gradient component. |
+| $\textcolor{#B45471}{I_\alpha[W_{rr}]=\int_S y^\alpha W_{rr}\,dV}$ | $e_j$ for affine viscosity or constant-velocity torque, $e_j+e_a$ for affine-velocity torque. Pair with $\textcolor{#AD651E}{I_\alpha[K_1]}$ at the same index. |
 
-**Definition of the 2D cone kernel.** For physical distance $r=\lVert s-x_i\rVert$ and particle support radius $h_i>0$,
+### Additional moments for specific operators
 
-$$
-W_c(r)=
-\begin{cases}
-\dfrac{3}{\pi h_i^2}\left(1-\dfrac{r}{h_i}\right), & 0\le r<h_i,\\
-0, & r\ge h_i .
-\end{cases}
-$$
-
-The peak is $3/(\pi h_i^2)$ and the value decreases linearly to zero at the support radius. The prefactor gives unit area integral, $2\pi\int_0^{h_i}rW_c(r)\,dr=1$. Inside the support $W_{c,r}=-3/(\pi h_i^3)$, and outside it $W_{c,r}=0$. With $y=s-x_i$, the query gradient inside is $\nabla_iW_c=3y/(\pi h_i^3r)$ for $r>0$. The centre and the support circle have zero area, so the gradient moment needs no pointwise convention there.
-
-**Example of projected viscosity in 2D.** Take constant relative velocity with components $v_X,v_Y$. The projection onto the line from the particle to $s$ has horizontal component $(X^2 v_X+XY v_Y)/r^2$. The horizontal viscous contribution therefore uses two scalar moments:
-
-$$
-(J_P)_1
-=v_X\int_S \frac{X^2}{r^2}\frac{W_r}{r}\,dA
-+v_Y\int_S \frac{XY}{r^2}\frac{W_r}{r}\,dA .
-$$
-
-Here $XY/r^2$ is exactly $\hat y_1\hat y_2$. It describes how much vertical velocity contributes to the horizontal projection at this integration point. At $r=0$ the direction is undefined, but that single point has zero area.
-
-**Changes of domain or measure.** Clipped affine pressure uses the same $\textcolor{#AD651E}{G_j}$ and $\textcolor{#8565B0}{C_{ja}}$ integrands over the part of $S$ where $p_b>0$. Differentiating the moving cutoff introduces $\int_{S\cap\{p_b=0\}} y_jK_1\,dS$ on the zero-pressure interface.
-
-For a membrane surface $\Gamma$, nodal weight $N_A$ and prescribed normal flux $j_n$, the tested flux is $\int_\Gamma N_A j_n\,dS$. For a wetted surface $\Gamma_b$ with outward body normal $n_b$ and fluid stress $\sigma_f$, write $t_k=(\sigma_f n_b)_k$ for traction component $k$. Its force contribution is $\int_{\Gamma_b}t_k\,dS$. Torque about body centre $c_b$ uses the surviving lever moments $\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ in the cross product.
+| Request | Scalar integral and domain |
+| --- | --- |
+| Projected viscosity and shared Hessian term, axes $j,k$ | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ |
+| Second-derivative input to the split Hessian, axes $j,k$ | $\displaystyle\int_S y^\beta\frac{y_jy_k}{r^2}W_{rr}\,dV$ |
+| Cone gradient and directional coverage in 2D | $\displaystyle\frac{3}{\pi h_i^3}\int_S\frac{y_j}{r}\,dA,\qquad\int_S 1\,dA,\qquad\int_{S\cap\mathcal W}1\,dA$ |
+| Approach-only projected viscosity | $\displaystyle\int_{S\cap\{v_{ib}\cdot x_{ib}<0\}}y^\beta\frac{y_jy_k}{r^2}\frac{W_r}{r}\,dV$ |
+| Positive-pressure region and moving cutoff | $\displaystyle\int_{S\cap\{p_b>0\}} y^\alpha K_1\,dV\quad(\alpha=e_j,\ e_j+e_a),\qquad\int_{S\cap\{p_b=0\}} y_jK_1\,dS$ |
+| Surface traction and torque | $\displaystyle\int_{\Gamma_b}t_k\,dS,\qquad\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ |
+| Prescribed membrane flux | $\displaystyle\int_\Gamma N_A j_n\,dS$ |
