@@ -249,9 +249,9 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
 
     `make_bodies(ctx, state)` returns element bodies `(body, pose, source)`.
     A body with a source row follows that sampled body's prescribed
-    velocity. The roster is the case's own state, so the runner builds the
-    the delta-SPH step prepares its boundary adjacency. The test only
-    observes each boundary adjacency the scheme prepares.
+    velocity. The roster is the case's own state, so the delta-SPH step
+    runs its boundary search on it. The test only observes each boundary
+    adjacency that search returns.
     """
     from warpSPH.runner import run
 
@@ -261,10 +261,10 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
     accepted_steps = []
     context = {}
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    prepare = delta.prepareBoundaryAdjacency
+    search = delta.buildBoundaryAdjacency
 
-    def observe(state, domain, particleSearch, prior=None, **kwargs):
-        particle, boundary = prepare(state, domain, particleSearch, prior, **kwargs)
+    def observe(state, domain, priorAdjacency=None, **kwargs):
+        boundary = search(state, domain, priorAdjacency, **kwargs)
         ctx = context["ctx"]
         extra_rows = select_rows(ctx, state) if select_rows is not None else None
         data, counts = _snapshot(boundary, state, domain, extra_rows)
@@ -273,9 +273,9 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
         shared_results.append((counts, extra_rows))
         if on_stage is not None:
             on_stage(ctx, state, boundary, domain)
-        return particle, boundary
+        return boundary
 
-    monkeypatch.setattr(delta, "prepareBoundaryAdjacency", observe)
+    monkeypatch.setattr(delta, "buildBoundaryAdjacency", observe)
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)

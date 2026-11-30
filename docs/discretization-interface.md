@@ -67,17 +67,20 @@ carried to the next stage and step the same way; Core's `AdjacencyList`
 is unchanged. Schemes without a boundary adjacency reject such a roster
 before the first step.
 
-warpSPH's `prepareBoundaryAdjacency(state, domain, particleSearch, prior)`
-runs in the δ⁺-SPH search region. It places the elements at the state's
-body poses, takes the scheme's existing Core particle search (a callable
-that accepts `forceRebuild`) and returns the particle list and the boundary
-adjacency. Eager reuse packs the element flags into the usual particle
-validity read. Graph capture submits the flags through warpSPH's
-`StepDecision`, and a stale result reruns the step eagerly. The runner
-combines eager build status with its existing time and speed read before
-publishing the integrator result or calling case hooks. `boundaryGraphKey`
-joins the existing graph key, so a new element buffer or particle order
-triggers recapture.
+warpSPH's `buildBoundaryAdjacency(state, domain, priorAdjacency,
+verletScale=...)` is the boundary search. The δ⁺-SPH step calls it in its
+search region, beside Core's `buildVerletList`, which is called the same way
+with or without element bodies. Neither search takes the other's lists or
+validity flags. The boundary search places the elements at the state's body
+poses and returns the boundary adjacency, reusing each prior list that still
+covers the stage. Eagerly it reads the validity flags of its own lists, one
+host read per call with a prior adjacency, rejects invalid input and
+rebuilds the stale lists. The runner combines the lists' eager build status
+with its existing time and speed read before publishing the integrator result
+or calling case hooks. During graph capture it keeps the lists and submits
+the flags through warpSPH's `StepDecision`; a stale result reruns the step
+eagerly. `boundaryGraphKey` joins the right-hand-side graph key, so a new
+element buffer or particle order triggers recapture.
 
 The scheme passes the boundary operation's Warp kernels by discretization
 to `BoundaryAdjacency.evaluate` with the stage's positions, supports and
@@ -119,16 +122,18 @@ positions, supports and element poses. Reuse the list while that margin
 still covers particle displacement, support growth, and element motion.
 The element bound includes rotation as well as translation. A roster,
 element topology, query ordering or domain change invalidates the affected
-list. Follow the existing Core rebuild boundary, capacity policy and
-in-place ownership rules. A captured graph requires stable buffer addresses
-until the normal rebuild and recapture boundary. Reuse the existing deferred
-step decision for list validity. The implementation must account for both
-geometry and particle motion within every stage that consumes the list.
+list. Each list has its own rebuild boundary, set by its validity check;
+capacity and in-place ownership follow Core's rules. A captured graph
+requires stable buffer addresses until a rebuild and recapture. Under capture
+the validity decision is deferred to the runner's step check. The
+implementation must account for both geometry and particle motion within
+every stage that consumes the list.
 
 `build_adjacency(groups[kind], positions, supports, domain, ...)` returns a
-Core CSR in `result.csr`. Build outside graph capture at the particle-search
-rebuild boundary. `verlet_scale` multiplies the per-query radii at build
-time and defaults to one. `capacity` uses Core's `CapacityPolicy`; pass
+Core CSR in `result.csr`. Build outside graph capture, when no prior list
+exists or its validity check fails. `verlet_scale` multiplies the per-query
+radii at build time and defaults to one. `capacity` uses Core's
+`CapacityPolicy`; pass
 `None` for an exactly sized column array. Pass the preceding result as
 `prior` to reuse its capacity. With `inPlace=True` and unchanged row and
 column capacities the result overwrites the prior CSR and its snapshots.
@@ -204,7 +209,7 @@ and is reported as unsupported.
 | warpSPH | `modules/momentum/elementWall.py`: `continuityWallRate(boundary, state, domain, kernel)` reads the state's `bodyVelocities` |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `runner._requireElementBodies` checks `requireContinuityWall` for the roster before any step |
-| warpSPH | `deltaSPH_step` region 01 prepares the boundary adjacency; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate)` |
+| warpSPH | `deltaSPH_step` region 01 runs the boundary search beside the particle search; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate)` |
 
 **Call site.** Region 13 of `_deltaSPH_rhs`, beside the particle
 `computeMomentum` call.
@@ -397,7 +402,7 @@ and carries the weight exactly.
 ### Body-velocity input
 
 The kernel reads per-body poses from `InteractionRows.poses`, which
-`prepareBoundaryAdjacency` fills with the transforms of the state's
+`buildBoundaryAdjacency` fills with the transforms of the state's
 `bodyPoses` rows. The velocities are the state's `(B, 3)` integrated
 `bodyVelocities = (v_x, v_y, ω)`, passed directly as an operation input to
 `evaluate`. This adds no host read. The
