@@ -22,10 +22,10 @@ The examples use a common support or gather kernel. A rest-volume sum uses rest-
 | Color | Integral to follow |
 | --- | --- |
 | Blue | $\textcolor{#3979B8}{\lambda}$ (occupancy) and general $\textcolor{#3979B8}{I_\alpha[W]}$ value moments |
-| Orange | $\textcolor{#AD651E}{G}$ (integrated kernel gradient) and general $\textcolor{#AD651E}{I_{\alpha+e_j}[K_1]}$ gradient moments |
+| Orange | $\textcolor{#AD651E}{I_\alpha[K_1]}$ moments, including the integrated kernel gradient $\textcolor{#AD651E}{G}$ |
 | Teal | $\textcolor{#18816E}{m_1}$, the first spatial moment of the kernel value |
 | Violet | $\textcolor{#8565B0}{C}$, the first spatial moment of the kernel gradient |
-| Rose | $\textcolor{#B45471}{L_0}$, $\textcolor{#B45471}{L_j}$ and $\textcolor{#B45471}{L_{ja}}$, the direct Laplacian and its spatial moments |
+| Rose | $\textcolor{#B45471}{L_0}$, $\textcolor{#B45471}{L_j}$ and $\textcolor{#B45471}{L_{ja}}$, assembled Laplacian moments. Their radial second-derivative input is $\textcolor{#B45471}{I_\alpha[W_{rr}]}$. |
 
 In each reduction, follow the colored integral past the equals sign to see which particle or field coefficient multiplies it. Subscripts identify components and moment orders.
 
@@ -56,18 +56,29 @@ For the ordinary gradient, Hessian and Laplacian the needed weights, for $r>0$, 
 $$
 K_1=-\frac{W_r}{r},\qquad
 K_2=\frac{W_{rr}-W_r/r}{r^2},\qquad
-K_\Delta=W_{rr}+(d-1)\frac{W_r}{r}.
+K_\Delta=W_{rr}+(d-1)\frac{W_r}{r}=W_{rr}-(d-1)K_1.
 $$
 
-Use the integrable **weighted** expressions at the origin or their continuous limits where they exist. In particular, the Hessian uses $y_jy_k K_2$. Each row below lists the scalar quantities left after expanding the physical fields. Repeated or symmetric components are integrated once.
+Use the integrable **weighted** expressions at the origin or their continuous limits where they exist. In particular, the Hessian uses $y_jy_k K_2$. Linearity in the radial weight gives the same decomposition for every spatial index:
 
-| Physical request | Scalar integrals for one particle and element set |
-| --- | --- |
-| Constant density, contact pressure, rigid continuity and contact projection | $\textcolor{#3979B8}{\lambda}=\textcolor{#3979B8}{I_0[W]}$ for density. $\textcolor{#AD651E}{G_j}=\textcolor{#AD651E}{I_{e_j}[K_1]}$ for pressure and rate. |
-| Direct viscosity with constant contact velocity | $\textcolor{#B45471}{L_0}=\textcolor{#B45471}{I_0[K_\Delta]}$. An affine velocity adds $\textcolor{#B45471}{L_j}=\textcolor{#B45471}{I_{e_j}[K_\Delta]}$. |
-| Force and distributed torque | Reuse the force components. If a noncentral force component uses $I_\alpha[K]$, its source lever adds $I_{\alpha+e_j}[K]$. Central pressure torque uses the query lever alone. |
-| Linear element value and gradient | Add $\textcolor{#18816E}{(m_1)_a}=\textcolor{#18816E}{I_{e_a}[W]}$ and $\textcolor{#8565B0}{C_{ja}}=\textcolor{#8565B0}{I_{e_j+e_a}[K_1]}$. In 2D, $\textcolor{#8565B0}{C}$ has three independent components. |
-| Polynomial material force, work and nodal loads | Only $\textcolor{#3979B8}{I_\alpha[W]}$. Multiply the resistance, velocity and test polynomials to find the required indices, as in section 5. |
+$$
+\boxed{\textcolor{#B45471}{I_\alpha[K_\Delta]}
+=\textcolor{#B45471}{I_\alpha[W_{rr}]}-(d-1)\textcolor{#AD651E}{I_\alpha[K_1]}.}
+$$
+
+### Which scalar moments does a request add?
+
+For the same query, support, integration domain, measure and coordinate frame, a scalar entry is identified by **both** its radial weight $K$ and its multi-index $\alpha$. The table starts with constant density, contact pressure and rigid continuity as the baseline. Each additional row states what it uses from that baseline and which entries to obtain if the other requested terms have not already supplied them. Symmetric index pairs refer to one entry. The Laplacian rows use the decomposition above.
+
+| Physical request | Moments already available or reused | Additional scalar entries |
+| --- | --- | --- |
+| Constant density, contact pressure and rigid continuity | Contact pressure and continuity share $\textcolor{#AD651E}{G_j}$. | Start with $\textcolor{#3979B8}{I_0[W]}=\textcolor{#3979B8}{\lambda}$ for density and $\textcolor{#AD651E}{I_{e_j}[K_1]}=\textcolor{#AD651E}{G_j}$ for pressure or rate. |
+| Contact projection | The pressure and rate rows use the same $\textcolor{#AD651E}{G_j}$ for matched volume weights. | None for their composition or a change in trial pressure. |
+| Direct viscosity, constant contact velocity | The radial weight $K_1$ occurs in $\textcolor{#AD651E}{G_j}$ at index $e_j$. | Both $\textcolor{#B45471}{I_0[W_{rr}]}$ and $\textcolor{#AD651E}{I_0[K_1]}$ are new relative to the baseline. A diagonal Hessian evaluated in the scalar basis of section 4 already uses the latter. |
+| Direct viscosity, affine velocity | Use the constant-velocity result $\textcolor{#B45471}{L_0}$ and the existing $\textcolor{#AD651E}{G_j}$. | Add $\textcolor{#B45471}{I_{e_j}[W_{rr}]}$ for each required $\textcolor{#B45471}{L_j}$. |
+| Linear element value and gradient | Reuse $\textcolor{#3979B8}{\lambda}$ for value and $\textcolor{#AD651E}{G_j}$ for gradient. | Value adds $\textcolor{#18816E}{(m_1)_a}=\textcolor{#18816E}{I_{e_a}[W]}$. Gradient adds $\textcolor{#8565B0}{C_{ja}}=\textcolor{#8565B0}{I_{e_j+e_a}[K_1]}$. |
+| Reaction force and torque | Force reuses particle acceleration. Central pressure torque reuses this force. | For distributed noncentral torque, a surviving source lever on $I_\alpha[K]$ requests $I_{\alpha+e_j}[K]$. For direct viscosity, section 3 gives the required indices after the cross product. |
+| Permeable material force, work and nodal loads | Reuse $\textcolor{#3979B8}{\lambda}$ and any available value moments, including $\textcolor{#18816E}{m_1}$ for affine velocity. | Obtain $\textcolor{#3979B8}{I_\alpha[W]}$ for each additional monomial with a nonzero coefficient in the products in section 5. The same index can supply force, work and load. |
 
 For example, the pressure-gradient components in 2D integrate $y_1K_1$ and $y_2K_1$. The affine correction integrates $y_1^2K_1$, $y_1y_2K_1$ and $y_2^2K_1$. These are scalar integrands. A curved geometry can still give an elliptic antiderivative.
 
@@ -151,7 +162,14 @@ An empty interval contributes zero. At $D=0$ the vector is zero by symmetry. Equ
 
 ### Initial viscosity basis: the direct kernel Laplacian
 
-Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction,
+Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction. In the scalar moment basis it is
+
+$$
+\boxed{\textcolor{#B45471}{L_0}
+=\textcolor{#B45471}{I_0[W_{rr}]}-(d-1)\textcolor{#AD651E}{I_0[K_1]}.}
+$$
+
+Here $\textcolor{#AD651E}{I_0[K_1]}=\textcolor{#AD651E}{\int_S K_1\,dV}$, while the pressure gradient uses $\textcolor{#AD651E}{G_j}=\textcolor{#AD651E}{\int_S y_j K_1\,dV}$. On a domain symmetric about the query, every $\textcolor{#AD651E}{G_j}$ vanishes by oddness while $\textcolor{#AD651E}{I_0[K_1]}$ can be nonzero. If the geometry evaluates the combined profile or its boundary flux directly, that single scalar already supplies the full viscous coefficient:
 
 $$
 \textcolor{#B45471}{L_0}=\textcolor{#B45471}{\int_S\Delta_i W\,dV}
@@ -170,7 +188,7 @@ $$
  +\int_S W\Delta_s P\,dV .
 $$
 
-For $u_b(s)=u_0+B y$ the reduced acceleration is $a_{iE}^\nu=\nu[(u_0-v_i)\textcolor{#B45471}{L_0}+B \textcolor{#B45471}{L}]$, with $\textcolor{#B45471}{L_j}=\textcolor{#B45471}{I_{e_j}[K_\Delta]}$. The boundary integrands for these entries follow by setting $P=y_j$ and writing $\Gamma=\partial E\cap B_{h_i}(x_i)$:
+For $u_b(s)=u_0+B y$ the reduced acceleration is $a_{iE}^\nu=\nu[(u_0-v_i)\textcolor{#B45471}{L_0}+B \textcolor{#B45471}{L}]$, with $\textcolor{#B45471}{L_j}=\textcolor{#B45471}{I_{e_j}[W_{rr}]}-(d-1)\textcolor{#AD651E}{G_j}$. The boundary integrands for these entries follow by setting $P=y_j$ and writing $\Gamma=\partial E\cap B_{h_i}(x_i)$:
 
 $$
 \textcolor{#B45471}{L_j}=\textcolor{#B45471}{\int_\Gamma \left[y_j\,\frac{W_r}{r}(y\cdot n_E)-W(n_E)_j\right]dS} .
@@ -199,6 +217,8 @@ $$
 & K_P(r)&=\frac{W_r}{r(r^2+\epsilon h_i^2)} .
 \end{aligned}
 $$
+
+For these pair laws the additional scalar entries have profile $K_M$ or $K_P$ at the indices displayed above. A velocity coefficient or a second velocity component using the same entry requires only another multiplication. Applying an approach-only switch changes the integration domain and requires the moments on that clipped domain.
 
 The sampled projected branch uses $\epsilon=10^{-14}$. The continuum projected profile with $\epsilon=0$ has tensor weight $(W_r/r)\hat y\hat y^T$. Keep the selected denominator when matching a particular operator. With constant material data the viscosity and density factors multiply these integrals. An approach-only switch restricts $J_P$ to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic wall extension adds weights $1,\ell,\ell^2$ with $\ell=\ell_0+n\cdot y$. Morris then needs spatial degrees through two. The projected tensor already contains two factors of $y$ and needs degrees through four against its scalar profile. [Velocity diffusion pair law](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Morris moments](../../parked/docs/derivations/fluxbridge-morris-viscosity.md) · [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
 
@@ -261,7 +281,7 @@ $$
 
 In 2D the cross product gives the scalar out-of-plane torque. For central pressure forces $f_{iE}(s)\parallel y$, the extra lever $y$ vanishes in the cross product, even for a varying scalar pressure. Each torque is exactly $(x_i-c_b)\times(-m_i a_{iE})$. A normal projection or a tensor correction that rotates the force requires checking centrality again. For a noncentral force the additional integral is $-\int_S y\times f_{iE}(s)\,dV$. Even a constant-direction Morris force can need a first spatial moment. A body total loses the individual particle levers. Perform the torque contraction while they are known.
 
-**Distributed viscous torque in 2D.** Write $\ell=x_i-c_b$ and $u_b(s)-v_i=b+B y$. For the direct viscosity law set $\textcolor{#B45471}{L}=(\textcolor{#B45471}{L_1},\textcolor{#B45471}{L_2})$ and $\textcolor{#B45471}{L_{ja}}=\textcolor{#B45471}{I_{e_j+e_a}[K_\Delta]}$. If $F_{b,iE}=-m_i\nu(b\textcolor{#B45471}{L_0}+B \textcolor{#B45471}{L})$ is the reaction from this pair, expansion of $y_1 f_2-y_2 f_1$ gives
+**Distributed viscous torque in 2D.** Write $\ell=x_i-c_b$ and $u_b(s)-v_i=b+B y$. For the direct viscosity law set $\textcolor{#B45471}{L}=(\textcolor{#B45471}{L_1},\textcolor{#B45471}{L_2})$ and $\textcolor{#B45471}{L_{ja}}=\textcolor{#B45471}{I_{e_j+e_a}[W_{rr}]}-(d-1)\textcolor{#8565B0}{C_{ja}}$. For each surviving index pair, an affine gradient request already supplies $\textcolor{#8565B0}{C_{ja}}$. Otherwise its $K_1$ moment is also needed in this decomposition. If $F_{b,iE}=-m_i\nu(b\textcolor{#B45471}{L_0}+B \textcolor{#B45471}{L})$ is the reaction from this pair, expansion of $y_1 f_2-y_2 f_1$ gives
 
 $$
 \tau_{b,iE}=\ell\times F_{b,iE}
@@ -301,6 +321,8 @@ $$
 \int_S y^\alpha\,\partial_{x_{i,j}}\partial_{x_{i,k}}W\,dV
 =-\delta_{jk} \textcolor{#AD651E}{I_\alpha[K_1]}+I_{\alpha+e_j+e_k}[K_2].
 $$
+
+For each requested Hessian entry, the $K_2$ moment carries index $\alpha+e_j+e_k$. Only a diagonal entry also needs $\textcolor{#AD651E}{I_\alpha[K_1]}$, which the decomposed Laplacian of the same index shares. If the full diagonal of this weighted Hessian is already available, its trace supplies $\textcolor{#B45471}{I_\alpha[K_\Delta]}$ with no further integration.
 
 For $N_A=n_A+b_A\cdot y$, the actual interpolation and gradient weights are $n_A\textcolor{#3979B8}{\lambda}+b_A\cdot \textcolor{#18816E}{m_1}$ and $n_A \textcolor{#AD651E}{G}+\textcolor{#8565B0}{C} b_A$. A product $N_A N_B$ is expanded before integration. For example its value weight is
 
