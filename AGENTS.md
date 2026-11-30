@@ -202,10 +202,12 @@
   (wall status, step time and the non-finite check) are the only ones. A
   non-particle boundary search may read its own validity flag at an eager
   rebuild, as Core's particle search does for its Verlet list; under graph
-  capture it defers that decision to the runner's step check. No other wall
-  code adds a host read to a step. Calling a read "explicit" or "one boolean"
-  does not make it allowed. Wall code must not remove CUDA-graph eligibility
-  from a scheme or case that has it. SciPy, CPU
+  capture it defers that decision to the runner's step check. When such an
+  eager rebuild builds a list, it may also read that list's entry count
+  through Core's `buildCSROffsets` to size it, as Core's particle search
+  does. No other wall code adds a host read to a step. Calling a read
+  "explicit" or "one boolean" does not make it allowed. Wall code must not
+  remove CUDA-graph eligibility from a scheme or case that has it. SciPy, CPU
   Torch, compatibility shims and indirect host numerical helpers are not
   substitutes or exceptions. Independent validation oracles remain outside
   runtime execution. Audit complete call paths; a device-only warmed kernel
