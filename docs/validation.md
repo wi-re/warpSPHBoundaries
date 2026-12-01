@@ -203,13 +203,9 @@ Run the same driver with `--enclosure --device cuda:0 --precision float32` to te
 
 Run with `--domain --device cuda:0 --precision float32` to compare both evaluators across an entire saved edge grid. Pass either `length-1.npz` or `length-8.npz` as `--fields`. Maple exports grouped elementary endpoint coefficients at the exact binary heights. The reference evaluates those primitives in mpmath and checks the worst absolute errors and the grazing controls against direct Maple values. The output directory contains maps of signed flux, absolute and relative error, adjacent error jumps and the omitted-term bound. The eight-term calculation runs across the entire support without a conditioning switch.
 
-The deflated primitive diagnostic compares the exact finite-distance formula on the same domain. It uses Maple coefficients for each height to test scalar evaluation separately from coefficient generation. The plots include the elementary remainder errors and the full-domain flux comparison. Outputs go to `results/straight-moments/occupancy-deflation/`.
+Run `bash maple/verify_scripts.sh 45_occupancy_interval` to verify the direct interval identity and measure cancellation between its three elementary contributions. The check forms the coefficients and contributions at high precision and compares the sum with the independent occupancy oracle.
 
-```bash
-bash maple/verify_scripts.sh 45_odd_remainders
-python scripts/plot_deflated_occupancy.py --device cuda:0 --precision float32 --maple maple \
-    --fields results/straight-moments/occupancy-cap/domain-cuda-0-float32-length-8/domain.npz
-```
+The rejected deflated diagnostic is reproducible from commit `6b8d816`. Its saved grids are in `results/straight-moments/occupancy-deflation/`.
 
 ### Plotting the Wendland6 occupancy failure
 

@@ -2,7 +2,7 @@
 # Callers supply already normalized line coordinates and a radial polynomial.
 OccupancyCap := module()
 option package;
-export Terms, PolynomialLimit, EndpointCoefficients, DeflatedEndpointCoefficients;
+export Terms, PolynomialLimit, EndpointCoefficients;
 local Fractions;
 
 Fractions := proc(a,H,r)
@@ -28,22 +28,6 @@ EndpointCoefficients := proc(a,H,r)
         pending := pending*(2*i-5)/(2*i-4);
     end do;
     return [b[1],b[2]+pending,op(convert(polynomial,list))];
-end proc:
-
-# Exact coefficients for the proof-of-conditioning experiment. The first m
-# terms of the whole primitive are extracted in the scaled squared angle.
-# The remaining rational powers use w=1/(1-t^2).
-DeflatedEndpointCoefficients := proc(a,H,r,m::posint)
-    local b,u,q,scaled,monomial,i,j,l,order,polynomial;
-    b := EndpointCoefficients(a,H,r);
-    q := (1-a)/(1+a);
-    scaled := normal(subs(r=a*(1+q*u)/(1-q*u),H)/((1-a)^m*(1+q*u)));
-    monomial := convert(series(scaled,u=0,m),polynom);
-    order := nops(b)-3;
-    polynomial := [seq(add(b[j+3]*binomial(m+j-l-1,j-l),j=l..order),l=1..order)];
-    return [b[1],b[2],
-            seq(add(coeff(monomial,u,j)*binomial(i,j)/(binomial(m-1,j)*(2*j+1)),j=0..i),i=0..m-1),
-            op(polynomial)];
 end proc:
 
 # Each returned term includes the signed half-angle Jacobian. Keep the

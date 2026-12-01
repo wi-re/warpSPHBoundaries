@@ -348,32 +348,28 @@ $$
 \int_{z_0}^{z_1}(1-z^2)^9\left(\frac{z}{z_1}\right)^{2N}\,dz.
 $$
 
-The same positive Bernstein calculation integrates every retained polynomial and the polynomial in the bound. The truncation bound holds in exact arithmetic and is separate from rounding in Warp. The eight-term diagnostic removes cancellation and quantifies truncation. A stable exact elementary evaluator at finite distance remains open. [Maple verification](../../maple/44_grazing_enclosure.mpl) · [Comparison procedure](../validation.md#checking-the-grazing-cap-and-partial-chord)
+The same positive Bernstein calculation integrates every retained polynomial and the polynomial in the bound. The truncation bound holds in exact arithmetic and is separate from rounding in Warp. The eight-term diagnostic isolates truncation from rounding. Its bound becomes loose away from grazing, where the polynomial is unsuitable as an evaluator. A stable exact elementary evaluator at finite distance remains open. [Maple verification](../../maple/44_grazing_enclosure.mpl) · [Comparison procedure](../validation.md#checking-the-grazing-cap-and-partial-chord)
 
-#### Evaluating the elementary endpoint remainder
+#### Direct elementary formula for the clipped interval
 
-Let $F_+(x)=\operatorname{atanh}x$ and $F_-(x)=\arctan x$. For $\sigma\in\{+1,-1\}$ define the normalized remainder
-
-$$
-L_\sigma(x)=\frac{F_\sigma(x)-P_\sigma(x)}{\sigma^9 x^{19}},\qquad
-P_\sigma(x)=\sum_{j=0}^{8}\frac{\sigma^j x^{2j+1}}{2j+1},\qquad L_\sigma(0)=\frac1{19}.
-$$
-
-For $x=2z/(1+\sigma z^2)$ the half-angle identity gives the exact update
+The half-angle substitution gives the primitive
+$F(t)=2[A\arctan t+B\operatorname{atanh}t+tP(w)]$ with $w=(1-t^2)^{-1}$ and $P(w)=\sum_k p_k w^k$. The coefficients follow from partial fractions of $2H_R(a(1+t^2)/(1-t^2))/(1+t^2)$ and the algebraic pole recurrence. In particular $A=H_R(0)$. For $-1<t_0<t_1<1$, let $D=t_1-t_0$ be the rationalized width above. The differences of the elementary functions can be evaluated directly on the interval.
 
 $$
-L_\sigma(x)=(1+\sigma z^2)^2 Q(\sigma z^2)+2(z/x)^{19}L_\sigma(z).
+\begin{aligned}
+\Delta\arctan &= \arctan\frac{D}{1+t_0t_1},\\
+\Delta\operatorname{atanh}
+ &= \frac12\log\left(1+\frac{2D}{(1-t_1)(1+t_0)}\right),\\
+\Delta(tP(w)) &= D\left[P(w_1)+t_0(t_1+t_0)w_0w_1
+    \sum_{k=1}^{\deg P}p_k\sum_{j=0}^{k-1}w_0^j w_1^{k-1-j}\right].
+\end{aligned}
 $$
 
-Here $Q$ is the degree-16 polynomial obtained by factoring $2P_\sigma(z)-P_\sigma(x)$ before evaluation. Maple verifies the factorization. After eight halvings, evaluating the terminal remainder at zero introduces at most $2.34\times10^{-23}$ absolute error for any binary64 input $0\le x<1$ in exact arithmetic. The same schedule is used in both Warp precisions. This is an elementary function evaluation with a bounded terminal error. The radial profile and its integral retain their exact analytical expression.
+The last line factors $w_1-w_0=D(t_1+t_0)w_0w_1$ out of each power difference. The signed flux is $2\operatorname{sgn}(d)[A\Delta\arctan+B\Delta\operatorname{atanh}+\Delta(tP(w))]$. The formula has no normalized remainder and avoids subtracting separately rounded endpoint primitives.
 
-For Wendland6 extract the first nine powers of $t^2$ from the full endpoint primitive in the scaled coordinate $u=t^2/q$. The primitive is exactly
+The three interval contributions still cancel. On a complete chord their angle term is proportional to $H_R(0)\sqrt q$ near grazing, while the flux is proportional to $\sqrt q\,\delta^m$. For a nonzero radial tail with $H_R(0)\ne0$, the ratio of the sum of the absolute contributions to the absolute flux grows at least as $\delta^{-m}$. On a one-sided interval approaching the rim at fixed $a$, the angle is proportional to $D$. The integrand $H_R(r)$ on that interval is of order at most $(R-r_0)^m$, so extracting $D$ alone leaves the same high-order cancellation in the rim deficit.
 
-$$
-2t\left[\delta^9 C(u)+t^{18}\left(-A L_-(t)+B L_+(t)+S\bigl((1-t^2)^{-1}\bigr)\right)\right].
-$$
-
-The low polynomial $C$ is evaluated in Bernstein form. $A,B$ are the two elementary coefficients and $S$ is the exact rational-part remainder written as a polynomial in $(1-t^2)^{-1}$. The diagnostic supplies these height-dependent coefficients from Maple to isolate the accuracy of the scalar evaluation. The same formula spans every complete chord in the grid. Partial chords still lose relative accuracy when subtracting two nearly equal endpoint values. Their direct interval reduction must factor the interval width and the rim deficit before the elementary contributions are combined. [Maple verification](../../maple/45_odd_remainders.mpl) · [Whole-grid diagnostic](../validation.md#checking-the-grazing-cap-and-partial-chord)
+For Wendland6 at $a=7/8$, Maple measures cancellation ratios of $2.50\times10^9$ on the full chord and $7.75\times10^9$ on the clipped interval from $s_0=1/8$ to the rim. The ratios are measured with high-precision coefficients, before allowing for coefficient generation in Warp. This elementary identity verifies the interval reduction and leaves stable evaluation open. [Maple verification](../../maple/45_occupancy_interval.mpl)
 
 ## 7. Restricted domains and prescribed surface fields
 
