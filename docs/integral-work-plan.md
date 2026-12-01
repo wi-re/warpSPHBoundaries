@@ -60,4 +60,32 @@ retain it. Solver assembly, CUDA and full-action throughput remain open. [Frozen
 
 ### Affine boundary trace
 
+For triangles and directed polygon loops, the dimensionless boundary term
+$B_{ja}=-\int_{\partial S} y_a W n_j\,d\ell$ combines with independently
+evaluated occupancy through $C_{ja}=B_{ja}+\delta_{ja}\lambda$. The Warp
+CPU candidate preserves triangle orientation and polygon loop winding.
+It retains the finite tangential endpoint contraction and evaluates the
+transverse trace in the interval-centered rational chart. A shared
+12-level Jacobi continued fraction evaluates the elementary remainder.
+For kernel degree $p$ the common-denominator contraction costs $O(p^2)$
+with $O(p)$ interaction-local storage. Wider spans use the live line
+recurrence.
+
+Independent Maple sweeps cover all seven kernels in FP32 and FP64,
+including six stage-0 `drivenSquare` rows. The centered chart recovers
+the original grazing trace. The worst registered relative errors in
+$B$ were $1.08\times10^{-5}$ and $1.87\times10^{-14}$ in FP32 and FP64,
+respectively. The corresponding assembled $C$ errors were
+$3.92\times10^{-5}$ and $3.67\times10^{-14}$ with the measured occupancy.
+The extreme offset cap still leaves a spurious FP32 subnormal. For the
+synthetic short edge with B7, rounding each Maple edge before summation
+already loses the off-diagonal signal in FP32.
+
+Test a factored difference of the paired edge fluxes in a shared local
+chart against both the exact tensor and the independently rounded edges.
+Check whether the change also improves resolved ordinary components.
+Evaluate complete-action throughput, CUDA register use, and local
+memory before selecting the chart or the experimental scale.
+[Frozen candidate, Maple checks and measurements](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/affine/README.md)
+
 ### Occupancy
