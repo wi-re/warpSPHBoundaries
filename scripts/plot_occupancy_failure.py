@@ -11,7 +11,7 @@ import subprocess
 from time import perf_counter
 
 from check_straight_moments import ROOT, load_adapter, normalized_geometry
-from plot_straight_edge_fields import residual_steps
+from plot_straight_edge_fields import largest_step, residual_steps
 
 
 KERNEL = "Wendland6"
@@ -103,15 +103,6 @@ def read_fields(args, suffix=""):
     if not np.isfinite(a).all() or not np.isfinite(b).all():
         raise RuntimeError("Nonfinite occupancy in the grid")
     return x, y, a, b
-
-
-def largest_step(diff):
-    import numpy as np
-
-    differences = [np.abs(np.diff(diff, axis=axis)) for axis in (0, 1)]
-    direction = int(differences[1].max() > differences[0].max())
-    p = np.unravel_index(np.argmax(differences[direction]), differences[direction].shape)
-    return p, (p[0] + (direction == 0), p[1] + (direction == 1))
 
 
 def plot(args, case):

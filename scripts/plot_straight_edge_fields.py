@@ -20,6 +20,7 @@ FIELDS = (
     *(("inner", k, f"{k} inner Laplacian") for k in INNER_RADII),
 )
 BERNSTEIN_FIELDS = tuple(("bernstein", k, f"{k} Bernstein trace") for k in KERNELS if k.startswith("Wendland"))
+OCCUPANCY_FIELDS = tuple(("occupancy", k, f"{k} occupancy flux") for k in KERNELS)
 
 
 def field_key(kind, kernel):
@@ -37,7 +38,8 @@ def measure(args):
 
     from straight_moments.affine_trace import tangent_kernel_trace, wendland_tangent_bernstein
     from straight_moments.laplacian import inner_spline_laplacian_flux
-    from warpSPHBoundaries.fluxbridge.edges.occupancy import signed_chord_angle
+    from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_interval, signed_chord_angle
+    from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
     @wp.func
     def line_coordinates(row: int, column: int, dx: scalar_t, dy: scalar_t,
@@ -52,6 +54,13 @@ def measure(args):
         row, column = wp.tid()
         height, lower, upper = line_coordinates(row, column, dx, dy, row_offset, length)
         out[row, column] = signed_chord_angle(height, lower, upper)
+
+    @wp.kernel(enable_backward=False)
+    def occupancy_grid(heights: wp.array(dtype=scalar_t), spans: wp.array(dtype=vec2), kernel: wp.int32,
+                       out: wp.array2d(dtype=scalar_t)):
+        row, column = wp.tid()
+        interval = spans[column]
+        out[row, column] = occupancy_interval(heights[row], interval[0], interval[1], kernel)
 
     @wp.kernel(enable_backward=False)
     def trace_grid(dx: scalar_t, dy: scalar_t, row_offset: scalar_t, length: scalar_t, kernel: wp.int32,
@@ -107,9 +116,22 @@ def measure(args):
         "y": (row_offset + np.arange(ny)) * dy,
         "length": args.length,
     }
+    fields = FIELDS + BERNSTEIN_FIELDS
+    if args.occupancy:
+        # Store binary FP32 chart inputs once. FP64 and Maple use the same heights
+        # and tangent endpoints, including the exact edge line and grid nodes.
+        x = np.linspace(-1, args.length + 1, nx, dtype=np.float32)
+        y = data["y"].astype(np.float32)
+        upper = (args.length - x.astype(np.float64)).astype(np.float32)
+        data.update(x=x, y=y, upper=upper)
+        dtype = np.float32 if args.precision == "float32" else np.float64
+        coordinates = [wp.array(y.astype(dtype), dtype=scalar_t, device=device),
+                       wp.array(np.column_stack((-x, upper)).astype(dtype), dtype=vec2, device=device)]
+        fields = OCCUPANCY_FIELDS
     timings = []
-    kernels = {"angle": angle_grid, "trace": trace_grid, "inner": inner_grid, "bernstein": bernstein_grid}
-    for kind, kernel, title in FIELDS + BERNSTEIN_FIELDS:
+    kernels = {"angle": angle_grid, "trace": trace_grid, "inner": inner_grid, "bernstein": bernstein_grid,
+               "occupancy": occupancy_grid}
+    for kind, kernel, title in fields:
         inputs = list(coordinates)
         kernel_func = kernels[kind]
         if kernel:
@@ -145,7 +167,7 @@ def measure(args):
             "cuda_event_ms": 1000 * median(events) if events else "",
             "million_per_second": nx * ny / wall_median / 1e6,
         })
-    for kernel, radius in INNER_RADII.items():
+    for kernel, radius in (() if args.occupancy else INNER_RADII.items()):
         # Both precisions evaluate the same FP32-representable query heights.
         knot = np.float32(radius)
         above, below = [], []
@@ -216,11 +238,22 @@ def residual_steps(a, b):
     return result
 
 
+def largest_step(diff):
+    import numpy as np
+
+    differences = [np.abs(np.diff(diff, axis=axis)) for axis in (0, 1)]
+    direction = int(differences[1].max() > differences[0].max())
+    p = np.unravel_index(np.argmax(differences[direction]), differences[direction].shape)
+    return p, (p[0] + (direction == 0), p[1] + (direction == 1))
+
+
 def maple_spots(records, folder, maple):
     """Check only the most prominent steps and their neighboring samples."""
     import numpy as np
 
     source = ['read "maple/40_straight_edge_fragments.mpl":', "Digits := 100:"]
+    if records[0]["kind"] == "occupancy":
+        source = ['read "maple/moment_reference.mpl":', "Digits := 180:"]
     for r in records:
         d, x, length = map(Fraction, (r["y"], r["x"], r["length"]))
         values = f"{d},{-x},{length-x}"
@@ -228,6 +261,9 @@ def maple_spots(records, folder, maple):
             expr = f"ChordAngle({values})"
         elif r["kind"] in ("trace", "bernstein"):
             expr = f'TangentTrace({values},"{r["kernel"]}")'
+        elif r["kind"] == "occupancy":
+            upper = Fraction(r["upper"])
+            expr = f'MomentReference:-OccupancyFlux({d},{-x},{upper},"{r["kernel"]}")'
         else:
             expr = f'InnerLaplacian({values},"{r["kernel"]}")'
         control = "0"
@@ -288,6 +324,135 @@ def compare_bernstein(low, high, folder, records):
         writer.writerows(summary)
 
 
+def plot_occupancy(args, low, high, folder):
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import BoundaryNorm, ListedColormap, LogNorm, SymLogNorm
+    import numpy as np
+
+    x, y, upper = low["x"], low["y"], low["upper"]
+    if not np.array_equal(upper, high["upper"]):
+        raise ValueError("The two precisions must use the same upper endpoints")
+    length = float(low["length"])
+    dx, dy = (x[1] - x[0]) / 2, (y[1] - y[0]) / 2
+    extent = (x[0] - dx, x[-1] + dx, y[0] - dy, y[-1] + dy)
+    # With nonnegative W the exact flux has the height's sign throughout
+    # the support footprint. This stays true when the FP64 recurrence errs.
+    closest = np.maximum(np.maximum(-x, -upper), 0).astype(np.float64)
+    active = (y[:, None].astype(np.float64)**2 + closest**2 < 1) & (y[:, None] != 0)
+    records, summary, focus, cuts = [], [], {}, {}
+    showcased = ("Wendland6", "B7")
+    overview, overview_axes = plt.subplots(2, 4, figsize=(15, 6), layout="constrained")
+    step_norm = LogNorm(1e-8, 1e-4)
+    sign_cmap = ListedColormap(["white", "#e3e8e9", "#af282f"])
+    sign_norm = BoundaryNorm([-0.5, 0.5, 1.5, 2.5], sign_cmap.N)
+
+    def record(sample, kernel, i, j, value, reference):
+        result = dict(sample=sample, ulps="", kind="occupancy", kernel=kernel, length=length,
+                      x=float(x[j]), y=float(y[i]), upper=float(upper[j]),
+                      fp32=float(value[i, j]), fp64=float(reference[i, j]))
+        records.append(result)
+        return result
+
+    def panel(ax, values, cmap, norm):
+        img = ax.imshow(values, origin="lower", extent=extent, interpolation="nearest",
+                        cmap=cmap, norm=norm, aspect="auto")
+        draw_boundary(ax, length, 1)
+        ax.plot([0, length], [0, 0], color="#168c87", lw=0.8)
+        ax.set(xlim=(x[0], x[-1]), ylim=(-1, 1), xlabel="$x/h$", ylabel="$y/h$")
+        return img
+
+    for ax, (kind, kernel, _) in zip(overview_axes.flat[:-1], OCCUPANCY_FIELDS, strict=True):
+        key = field_key(kind, kernel)
+        value, reference = low[key], high[key]
+        diff = value.astype(np.float64) - reference
+        steps = residual_steps(value, reference)
+        wrong = (np.sign(y[:, None]) * value < 0) & active
+        peak = np.unravel_index(np.argmax(np.abs(diff)), diff.shape)
+        jump = largest_step(diff)
+        record("peak-error", kernel, *peak, value, reference)
+        for point in jump:
+            record("peak-jump", kernel, *point, value, reference)
+        if np.any(wrong):
+            worst_sign = np.unravel_index(np.argmax(np.where(wrong, np.abs(value), 0)), wrong.shape)
+            record("peak-wrong-sign", kernel, *worst_sign, value, reference)
+        ax.set_title(kernel)
+        image = panel(ax, np.ma.masked_equal(steps, 0), "magma", step_norm)
+        summary.append(dict(kernel=kernel, max_absolute_difference=float(np.abs(diff[peak])),
+                            max_adjacent_jump=float(steps.max()), wrong_sign_queries=int(wrong.sum()),
+                            active_queries=int(active.sum())))
+        if kernel not in showcased:
+            continue
+        target_x = 6.625 if kernel == "Wendland6" and length == 8 else length / 2
+        column = int(np.argmin(abs(x - target_x)))
+        row = int(np.argmin(abs(y + 0.875)))
+        cut = [record("grazing-slice", kernel, i, column, value, reference)
+               for i in np.flatnonzero(y <= -0.65)]
+        control = next((entry for entry in cut if entry["y"] == float(y[row])), None)
+        if control and kernel == "Wendland6" and length == 8 and control["x"] == 6.625 and control["y"] == -0.875:
+            control["sample"] = "drivenSquare-13491"
+        cuts[kernel] = cut, control
+        focus[kernel] = (reference, diff, steps, wrong, (row, column))
+
+    overview_axes.flat[-1].set_axis_off()
+    overview.colorbar(image, ax=overview_axes, label="Largest adjacent jump in FP32 − FP64", shrink=0.75)
+    overview.suptitle(f"Signed occupancy flux · all seven kernels · L/h = {length:g} · {args.device}")
+    overview.savefig(folder / "occupancy-jumps.png", dpi=145)
+    plt.close(overview)
+
+    fig, axes = plt.subplots(2, 4, figsize=(17, 6.9), layout="constrained", sharex=True, sharey=True)
+    limit = max(max(abs(values[1]).max() for values in focus.values()), 1e-8)
+    for row, (kernel, (reference, diff, steps, wrong, control)) in enumerate(focus.items()):
+        images = [panel(axes[row, 0], reference, "RdBu_r", SymLogNorm(1e-7, vmin=-0.5, vmax=0.5)),
+                  panel(axes[row, 1], diff, "RdBu_r", SymLogNorm(1e-8, vmin=-limit, vmax=limit)),
+                  panel(axes[row, 2], np.ma.masked_equal(steps, 0), "magma", step_norm),
+                  panel(axes[row, 3], active.astype(np.uint8) + wrong, sign_cmap, sign_norm)]
+        titles = ("Signed flux · FP64", "Signed FP32 − FP64", "Adjacent jump in residual", "Wrong FP32 sign · red")
+        i, j = control
+        for ax, title in zip(axes[row], titles, strict=True):
+            ax.set_title(f"{kernel}\n{title}")
+            ax.plot(x[j], y[i], marker="D", ms=4, mfc="white", mec="#19292d", linestyle="none")
+    for column, img in enumerate(images[:3]):
+        ticks = [-1e-1, -1e-3, -1e-5, 0, 1e-5, 1e-3, 1e-1] if column == 0 else None
+        fig.colorbar(img, ax=axes[:, column], location="bottom", shrink=0.9, pad=0.045, ticks=ticks)
+    fig.suptitle(f"Signed occupancy flux on one edge · L/h = {length:g} · {args.device} · {len(x)} × {len(y)} queries\n"
+                 "Diamonds mark the grazing slices. Red marks a sign opposite to the exact flux.")
+    fig.savefig(folder / "occupancy-diagnostics.png", dpi=150)
+    plt.close(fig)
+
+    if args.maple:
+        maple_spots(records, folder, args.maple)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), layout="constrained")
+    for ax, (kernel, (cut, control)) in zip(axes, cuts.items(), strict=True):
+        if not cut:
+            continue
+        height = [entry["y"] for entry in cut]
+        reference = "maple" if args.maple else "fp64"
+        ax.plot(height, [entry[reference] for entry in cut], color="#183753", lw=2,
+                label="Maple" if args.maple else "Warp FP64")
+        ax.plot(height, [entry["fp32"] for entry in cut], color="#b64131", marker=".", ms=2, lw=0.8,
+                label="Warp FP32")
+        title = f"{kernel} · x/h = {cut[0]['x']:g}"
+        if control:
+            ax.axvline(control["y"], color="#687075", ls=":", lw=1)
+            ax.plot(control["y"], control["fp32"], "D", ms=4, mfc="white", mec="#b64131")
+            ax.plot(control["y"], control[reference], "D", ms=4, mfc="white", mec="#183753")
+            if control["sample"] == "drivenSquare-13491":
+                title += " · drivenSquare 13491"
+        ax.axhline(0, color="#798083", lw=0.7)
+        ax.set(title=title, xlabel="$y/h$", ylabel="Signed occupancy flux")
+        ax.set_yscale("symlog", linthresh=1e-10)
+        ax.grid(alpha=0.18)
+        ax.legend()
+    fig.suptitle(f"Grazing slices through the marked queries · L/h = {length:g} · {args.device}")
+    fig.savefig(folder / "occupancy-grazing-slices.png", dpi=150)
+    plt.close(fig)
+    for filename, rows in (("occupancy-summary.csv", summary), ("occupancy-spots.csv", records)):
+        with (folder / filename).open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+
 def plot(args):
     os.environ.setdefault("MPLCONFIGDIR", str(args.output.resolve() / "matplotlib-cache"))
     import numpy as np
@@ -306,6 +471,10 @@ def plot(args):
         raise ValueError("The two precision results must use the same grid")
     folder = args.output / f"plots-{prefix}-{name}"
     folder.mkdir(parents=True, exist_ok=True)
+    if args.occupancy:
+        plot_occupancy(args, low, high, folder)
+        print(folder)
+        return
     records = []
     for diagnostic in (False, True):
         fig, axes = plt.subplots(4, 3, figsize=(15, 11.5), layout="constrained")
@@ -407,9 +576,12 @@ def main():
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--precision", choices=("float32", "float64"))
+    parser.add_argument("--occupancy", action="store_true", help="Measure or plot the full signed occupancy flux")
     parser.add_argument("--maple", help="Maple executable for localized plot diagnostics")
-    parser.add_argument("--output", type=Path, default=ROOT / "results/straight-moments/fields")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.output is None:
+        args.output = ROOT / "results/straight-moments" / ("occupancy-fields" if args.occupancy else "fields")
     if (not math.isfinite(args.length) or args.length <= 0 or args.nx < 2 or args.ny < 2
             or args.repeats < 1 or (args.mode == "measure" and args.precision is None)):
         parser.error("Use positive dimensions and length, and supply a precision for measurement")

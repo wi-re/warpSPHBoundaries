@@ -169,7 +169,23 @@ python "$driver" plot --length 8 --device cuda:0 --maple maple
 
 The default 513-row grid samples both boundaries and the exact $y/h=0$ line. The centreline figure shows that row and the rows immediately above and below. An even `--ny` uses cell centres. The driver saves the raw fields, synchronized wall and CUDA event times, and figures under `results/straight-moments/fields/`. Timings use warmed launches and include grid coordinates and the field evaluation. Allocation, host transfer and plot rendering are outside the launch timings. The precision diagnostic compares neighboring values of the FP32 minus FP64 residual. Maple spot-checks the largest residual steps, the exact centreline near both endpoints and the midpoint, and the rounded inner knot with eight FP32 neighbors on either side. The knot figure compares the exact clipping radius and the exact binary value of the FP32 radius with the same inner polynomial. The signed angle has an expected jump along the edge. The inner contributions have a physical square-root onset at the clipping footprint.
 
-The Bernstein comparison uses the same grids and endpoint construction for both Wendland tangential contractions. The two columns show neighboring steps relative to the same FP64 truncated-power field. Maple also spot-checks the location of each contraction's largest absolute residual and largest residual step. Run `bash maple/verify_scripts.sh 41_wendland_bernstein_trace` for the exact positive coefficients and integration weights. The comparison covers the tangential trace. Occupancy and the normal trace require their own numerical experiments.
+The Bernstein comparison uses the same grids and endpoint construction for both Wendland tangential contractions. The two columns show neighboring steps relative to the same FP64 truncated-power field. Maple also spot-checks the location of each contraction's largest absolute residual and largest residual step. Run `bash maple/verify_scripts.sh 41_wendland_bernstein_trace` for the exact positive coefficients and integration weights. The normal trace requires its own numerical experiment.
+
+#### Full occupancy flux on a single edge
+
+Use `--occupancy` to plot the shared `occupancy_interval` for all seven kernels on an edge from $(0,0)$ to $(L/h,0)$. Both Warp precisions receive the same stored binary line inputs, and the odd height grid includes the exact $y/h=0$ row. The longer grid includes the configured `drivenSquare` query 13491 at $(x/h,y/h)=(6.625,-0.875)$ after aligning the edge. The B7 midpoint slice includes the wrong-sign chord at the same height.
+
+```bash
+driver=scripts/plot_straight_edge_fields.py
+for precision in float32 float64; do
+    python "$driver" measure --occupancy --length 1 --nx 513 --device cuda:0 --precision "$precision"
+    python "$driver" measure --occupancy --length 8 --nx 2561 --device cuda:0 --precision "$precision"
+done
+python "$driver" plot --occupancy --length 1 --device cuda:0 --maple maple
+python "$driver" plot --occupancy --length 8 --device cuda:0 --maple maple
+```
+
+The figures show the signed FP64 field, the FP32 minus FP64 residual, and the largest change in that residual between adjacent queries. The sign check uses nonnegativity of the kernel inside support. Maple checks the worst residual, both endpoints of the largest residual jump, the largest wrong-sign sample for each kernel, and every sample along the two grazing slices. Use `--device cpu` for the CPU comparison. All figures, exact input axes, spot checks and warmed timings are written to `results/straight-moments/occupancy-fields/`.
 
 ### Plotting the Wendland6 occupancy failure
 
