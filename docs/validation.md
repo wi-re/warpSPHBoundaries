@@ -169,6 +169,22 @@ The default 513-row grid samples both boundaries and the exact $y/h=0$ line. The
 
 The Bernstein comparison uses the same grids and endpoint construction for both Wendland tangential contractions. The two columns show neighboring steps relative to the same FP64 truncated-power field. Maple also spot-checks the location of each contraction's largest absolute residual and largest residual step. Run `bash maple/verify_scripts.sh 41_wendland_bernstein_trace` for the exact positive coefficients and integration weights. The comparison covers the tangential trace. Occupancy and the normal trace require their own numerical experiments.
 
+### Plotting the Wendland6 occupancy failure
+
+The diagnostic calls the archived rejected triangle evaluator on the original `oblique-28` triangle. The $513\times513$ query grid includes the exact archived point. Both precisions use identical input coordinates. The figure shows the FP64 field, the signed FP32 minus FP64 residual, and its largest change between adjacent queries. The diagnostic checks the archived query, the grid's peak error, and both ends of the largest residual change against Maple at 180 and 220 digits on the exact binary inputs.
+
+```bash
+archive=../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201
+driver=scripts/plot_occupancy_failure.py
+for precision in float32 float64; do
+    python "$driver" measure --reference "$archive/common/sweep-32.json" \
+        --candidate "$archive/occupancy/sweep_adapter.py" --precision "$precision"
+done
+python "$driver" plot --reference "$archive/common/sweep-32.json" --maple maple
+```
+
+The figure, arrays, warmed timings and Maple comparison are written to `results/straight-moments/occupancy-failure/`.
+
 ## 3D derivation checks
 
 Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.
