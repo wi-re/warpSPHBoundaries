@@ -18,6 +18,8 @@ Update the affected row when an experiment changes its status or next action. [G
 
 **Polygon scope.** The paired calculations use complete oriented loops. A polygon CSR entry supplies one edge. The [independent-edge control][independent] on the short B7 loop still loses the mixed affine component. Per-edge loads and fields need their own checks. Polygon occupancy takes the occupied angular fraction at the query as input.
 
+**Readiness.** Triangle $L_0$ is ready to port for a read-only consumer check when its caller is in place. The whole-loop $L_0$ result still needs verification through directed-edge adjacency. Production qualification includes the caller's physical output and complete CUDA operation. Single-threaded Warp CPU throughput is recorded for reference. [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
+
 **Cost per clipped kernel layer.** For polynomial degree $p$, the centred occupancy and affine contractions use $O(p^2)$ arithmetic and $O(p)$ local storage. The Laplacian's merged Bernstein contraction uses $O(p^3)$ arithmetic and $O(p^2)$ local storage. The [kernel timings and compiler storage figures][joint] cover both ordinary and close-pair paths.
 
 ### Next experiments
@@ -26,7 +28,7 @@ Update the affected row when an experiment changes its status or next action. [G
 | --- | --- | --- |
 | Occupancy | Carry the difference through the partial-chord Euler primitive. For a complete near-centre chord, combine its signed half contribution with winding before rounding. | Partially clipped Wendland6 triangle and the strip across the query. |
 | Affine trace and bulk | Compare candidate base lengths using factored differences of squared lengths. Evaluate the small bulk diagonal directly from $I_{2e_y}[K_1]$. | B7 near the half-support knot and Wendland4 across the query. |
-| Direct Laplacian | Isolate the remaining Wendland4 strip-triangle error and reduce the high-degree contraction cost. | Maple gives $h^2L_0=9.28\times10^{-8}$ on that triangle. Registered Wendland6 triangles run below 1 M/s on CPU. |
+| Direct Laplacian | Check the triangle contribution in physical units through the viscosity caller. For polygons, compare the directed-edge sum against the complete-loop reference. | Retain the thin Wendland4 triangle as a conditioning check. Its FP32 absolute error in $h^2L_0$ is $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
 
 ## Geometry and analytic complexity
 
