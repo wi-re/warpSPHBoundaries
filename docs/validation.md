@@ -57,8 +57,8 @@ geometry dispatches on the same fluid particles in the gap.
 read-only at the scheme's region-13 `computeMomentum` call in `openFlow`,
 `movingObstacle` and `drivenSquare`, and compares it against
 `maple/27_continuity_wall.mpl` on the same inputs. Throughput comes from
-`scripts/bench_continuity_wall.py`, run once per precision and device; its
-results go to the external archive.
+`scripts/bench_continuity_wall.py`, run once per precision and device.
+Write new results under `results/`.
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
@@ -99,10 +99,11 @@ Run `bash maple/verify_scripts.sh 32_moment_reference` to check assembled values
 
 The [comparison driver](../scripts/check_straight_moments.py) evaluates occupancy $\lambda$, the signed affine boundary matrix $B$, its assembly $C=B+\lambda I$, and the constant direct Laplacian $L$. Generate the reference once per precision. Reuse it when comparing successive formulations. Each case supplies world coordinates rounded to that precision. Maple then uses their exact rational differences to centre the query at the origin and set support to one. A candidate receives the original world coordinates, so the comparison exercises its own normalization. The reference quantities are dimensionless, including $h^2 L$.
 
-The deterministic cases cover both sides of every spline knot, the representable neighbours of tangency, full and partial chords, short edges, thin and degenerate triangles, both triangle windings, polygons with holes, queries on edges and vertices, and changes of scale and translation. Vary `--seed` and `--samples` for additional oblique triangles. Use repeated `--input` arguments to add captured consumer rows. Each capture is JSON with `precision`, `q`, `h`, and `triangles`. An optional directed `polygon` and its `polygon_base` add the same body's boundary-mesh evaluation. The base is the local occupied angle divided by $2\pi$. Choose an output directory outside the checkout.
+The deterministic cases cover both sides of every spline knot, the representable neighbours of tangency, full and partial chords, short edges, thin and degenerate triangles, both triangle windings, polygons with holes, queries on edges and vertices, and changes of scale and translation. Vary `--seed` and `--samples` for additional oblique triangles. Use repeated `--input` arguments to add captured consumer rows. Each capture is JSON with `precision`, `q`, `h`, and `triangles`. An optional directed `polygon` and its `polygon_base` add the same body's boundary-mesh evaluation. The base is the local occupied angle divided by $2\pi$.
 
 ```bash
-work=$(mktemp -d)
+work=results/straight-moments/sweep-float32
+mkdir -p "$work"
 driver=scripts/check_straight_moments.py
 python "$driver" reference --precision float32 --seed 2503 --samples 32 \
     --output "$work/ref.json"
@@ -133,6 +134,23 @@ python scripts/bench_straight_moments.py --reference "$work/ref.json" --adapter 
 
 The CSV reports warmed standalone launch times including synchronization, CUDA event times, compiler registers and local bytes per thread. One triangle counts as one query–element interaction. A directed loop counts each edge visited, including edges outside support. Select `--workload short-edge` to exercise the near-cancelling geometry independently of the registered workload. Kernel timing excludes allocation, adjacency search and physical assembly.
 
+## Checking the ported elementary edge fragments
+
+Run the [fragment checker](../scripts/check_straight_edge_fragments.py) from the checkout in the Warp environment. It evaluates normalized line inputs on the requested device and compares each returned value with the [Maple line reference](../maple/40_straight_edge_fragments.mpl). The Maple input is generated from the exact binary input values. Results go to `results/straight-moments/<device>-<precision>/`. The errors CSV records the input interval, the independent reference and both errors where defined.
+
+```bash
+python scripts/check_straight_edge_fragments.py --precision float32 --device cpu
+python scripts/check_straight_edge_fragments.py --precision float64 --device cuda:0
+```
+
+| Tracked Warp fragment | Output before physical kernel normalization |
+| --- | --- |
+| [Occupancy angle](../scripts/straight_moments/occupancy.py) | $\int_a^b d/(d^2+s^2)\,ds$ for a directed interval, with the contour case defined separately |
+| [Affine tangential trace](../scripts/straight_moments/affine_trace.py) | $\int_a^b s\,w(\sqrt{d^2+s^2})\,ds$ summed over the kernel layers |
+| [Inner spline Laplacian flux](../scripts/straight_moments/laplacian.py) | $d\int_a^b w'(r)/r\,ds$ on an interval supplied inside the innermost spline knot |
+
+The source reuses Core's scalar type and kernel IDs, and the library's kernel layers and signed asinh primitive. Core, warpSPH and warpSPHPlotting provide no corresponding straight-edge integrations. The fragments are numerical preparation for step 13. The checker measures each primitive independently of geometry dispatch. In particular, forming a grazing clipped interval at a rational knot needs separate verification. The first port trial that also rounded the clipping radius produced about 22% FP32 error in the isolated QuinticSpline inner contribution near $1/3$. That result is under `results/straight-moments/clipping-diagnostic/` in this checkout.
+
 ## 3D derivation checks
 
 Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.
@@ -143,9 +161,11 @@ Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole
 
 ## Evidence
 
-Store generated measurements, JSON receipts, logs and snapshots in
-`../warpSPHDevelopment/curvatureBoundaries/` or `WARPSPH_DEVELOPMENT_ROOT`,
-never in this checkout. The
+Store new measurements, JSON receipts, logs and profiler captures in the
+git-ignored `results/` directory. Keep derivations and runnable source
+tracked. Selected historical straight-moment receipts are under
+`results/straight-moments/historical/` in this checkout. The original
+development archive remains the source of historical provenance. The
 [survey](../../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md)
 records the configurations tested before the repository was parked. Earlier
 `scripts/bench/`, `legacy/` and `tests/fluxbridge/` paths are at tag
