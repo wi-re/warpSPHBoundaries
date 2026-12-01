@@ -75,11 +75,17 @@ Independent Maple sweeps cover all seven kernels in FP32 and FP64,
 including six stage-0 `drivenSquare` rows. The centered chart recovers
 the original grazing trace. The worst registered relative errors in
 $B$ were $1.08\times10^{-5}$ and $1.87\times10^{-14}$ in FP32 and FP64,
-respectively. The corresponding assembled $C$ errors were
-$3.92\times10^{-5}$ and $3.67\times10^{-14}$ with the measured occupancy.
+respectively. With the frozen occupancy candidate, the assembled $C$
+errors were $1.98\times10^{-5}$ and $7.11\times10^{-14}$.
+[Joint FP32 sweep](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/common/joint32.csv)
+· [Joint FP64 sweep](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/common/joint64.csv)
+
 The extreme offset cap still leaves a spurious FP32 subnormal. For the
 synthetic short edge with B7, rounding each Maple edge before summation
-already loses the off-diagonal signal in FP32.
+already loses the off-diagonal signal in FP32. Warmed standalone triangle
+rates fall below one million interactions per second for Wendland6 and
+B7 in both precisions and for QuinticSpline in FP64. The live recurrence
+control is appreciably faster on the same batch.
 
 Test a factored difference of the paired edge fluxes in a shared local
 chart against both the exact tensor and the independently rounded edges.
