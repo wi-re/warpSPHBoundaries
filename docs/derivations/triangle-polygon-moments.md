@@ -302,3 +302,24 @@ The live continuity term uses the gradient trace in section 1. The wider formula
 | $I^D_{e_j}[K_1]$, $I^D_{e_j+e_k}[K_1]$, $\int_{S\cap\{p=0\}}y_jK_1\,d\ell$ | [Clipped contours and pressure chord](#7-restricted-domains-and-prescribed-surface-fields) | Active chords, one-sided limits at degeneracy |
 | $I^{\rm approach}_{\beta+e_j+e_k}[W_r/r^3]$ | [Half-plane or rational-ray integral](#7-restricted-domains-and-prescribed-surface-fields) | General affine numerical evaluation and cost open |
 | $\int\tau\,d\ell$, $\int(s-c_b)\times\tau\,d\ell$, $\int N_A j_n\,d\ell$ | Segment moments $\mu_k$ and $\mu_{k+1}$. [Surface fields](#7-restricted-domains-and-prescribed-surface-fields) | Supplied traction or flux law and exposed intervals |
+
+### Direct bulk tensor on complete chords
+
+A thin strip crossing the query can have $C_{nn}=I_{2e_n}[K_1]$ smaller than one rounding unit of either term in $B_{nn}+\lambda$. A direct expression is available when an oriented edge spans a complete support chord. Use unit support, the outward normal $n$, tangent $t$, and signed height $d$. First take $0<d<R$ for one layer $W(r)=(R-r)^p_+$. The centred slab runs from $y_n=0$ to $y_n=d$. Define
+
+$$
+P(r)=\frac{1}{r^4}\int_0^r s^3 K_1(s)\,ds
+=\frac{\sum_{k=0}^{p-1}(k+1)(k+2)R^{p-1-k}(R-r)^k}
+ {r(p+1)(p+2)},\qquad K_1=-W_r/r .
+$$
+
+The field $y\,y_n^2 P(r)$ has divergence $y_n^2K_1(r)$. Its flux through the lower chord vanishes. On the upper chord it gives $d^3P$, and on the two circular arcs it gives $R^4P(R)\sin^2\phi\,d\phi$, with $\phi$ measured from the tangent. Thus for $s_*=\sqrt{(R-d)(R+d)}$ and $\theta=\arcsin(d/R)$ the slab's normal component is
+
+$$
+N(d)=d^3\int_{-s_*}^{s_*}P\bigl(\sqrt{s^2+d^2}\bigr)\,ds
++R^4P(R)(\theta-\sin\theta\cos\theta).
+$$
+
+The line integral uses the existing $U_k=\int(R-r)^k\,ds/r$. At small $d$, the arc factor also has an explicit cubic factor. For $z=\tan(\theta/2)$ it is $2z^3[(3+z^2)/(1+z^2)^2-(z-\arctan z)/z^3]$, with remainder limit $1/3$. Tangential integration by parts gives $T=\lambda_{\rm slab}$. Normal integration by parts gives $T-N=dJ$ for $J=\int_{-s_*}^{s_*}W\,ds$. The mixed component vanishes by reflection. The signed slab tensor is consequently $N I+dJ\,tt^\mathsf{T}$ with $N$ odd in $d$. At $d=0$ the slab vanishes. Beyond a layer's radius the slab saturates at its signed half-disc tensor.
+
+For a positive height the complementary cap instead has tensor $\lambda_{\rm cap} I+dJ\,nn^\mathsf{T}$. This form retains a small grazing cap. For a closed contour with complete intersecting chords, start with the occupied fraction at the query times the normalized full-disc tensor $I$. Each intersecting edge adds its signed slab tensor and subtracts $\operatorname{sgn}(d) I/2$, or equivalently subtracts the signed exterior-cap tensor. Tangent contacts have zero cap measure. For a chord through the query, the occupied fraction includes the appropriate half. The constant halves can be combined before adding the small slab contributions. Partial edge intervals lose the reflection symmetry used above. [Maple identities](../../maple/38_straight_bulk_chord.mpl)
