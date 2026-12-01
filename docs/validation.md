@@ -165,7 +165,7 @@ python "$driver" plot --length 1 --device cuda:0 --maple maple
 python "$driver" plot --length 8 --device cuda:0 --maple maple
 ```
 
-The driver saves the raw fields, synchronized wall and CUDA event times, and figures under `results/straight-moments/fields/`. Timings use warmed launches and include grid coordinates and the field evaluation. Allocation, host transfer and plot rendering are outside the launch timings. The precision diagnostic compares neighboring values of the FP32 minus FP64 residual. Maple checks the largest residual steps and the midpoint samples at the rounded knot and its eight FP32 neighbors on either side. The signed angle has an expected jump along the edge. The inner contributions have a physical square-root onset at the clipping footprint.
+The default 513-row grid samples both boundaries and the exact $y/h=0$ line. The centreline figure shows that row and the rows immediately above and below. An even `--ny` uses cell centres. The driver saves the raw fields, synchronized wall and CUDA event times, and figures under `results/straight-moments/fields/`. Timings use warmed launches and include grid coordinates and the field evaluation. Allocation, host transfer and plot rendering are outside the launch timings. The precision diagnostic compares neighboring values of the FP32 minus FP64 residual. Maple spot-checks the largest residual steps, the exact centreline near both endpoints and the midpoint, and the rounded inner knot with eight FP32 neighbors on either side. The signed angle has an expected jump along the edge. The inner contributions have a physical square-root onset at the clipping footprint.
 
 ## 3D derivation checks
 

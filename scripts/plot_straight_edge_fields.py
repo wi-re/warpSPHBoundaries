@@ -40,23 +40,23 @@ def measure(args):
 
     @wp.func
     def line_coordinates(row: int, column: int, dx: scalar_t, dy: scalar_t,
-                         length: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+                         row_offset: scalar_t, length: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
         x = (scalar_t(column) + scalar_t(0.5)) * dx - scalar_t(1)
-        y = (scalar_t(row) + scalar_t(0.5)) * dy - scalar_t(1)
+        y = (scalar_t(row) + row_offset) * dy
         return y, -x, length - x
 
     @wp.kernel(enable_backward=False)
-    def angle_grid(dx: scalar_t, dy: scalar_t, length: scalar_t,
+    def angle_grid(dx: scalar_t, dy: scalar_t, row_offset: scalar_t, length: scalar_t,
                    out: wp.array2d(dtype=scalar_t)):
         row, column = wp.tid()
-        height, lower, upper = line_coordinates(row, column, dx, dy, length)
+        height, lower, upper = line_coordinates(row, column, dx, dy, row_offset, length)
         out[row, column] = signed_chord_angle(height, lower, upper)
 
     @wp.kernel(enable_backward=False)
-    def trace_grid(dx: scalar_t, dy: scalar_t, length: scalar_t, kernel: wp.int32,
+    def trace_grid(dx: scalar_t, dy: scalar_t, row_offset: scalar_t, length: scalar_t, kernel: wp.int32,
                    out: wp.array2d(dtype=scalar_t)):
         row, column = wp.tid()
-        height, lower, upper = line_coordinates(row, column, dx, dy, length)
+        height, lower, upper = line_coordinates(row, column, dx, dy, row_offset, length)
         out[row, column] = tangent_kernel_trace(height, lower, upper, kernel)
 
     @wp.func
@@ -71,10 +71,10 @@ def measure(args):
         )
 
     @wp.kernel(enable_backward=False)
-    def inner_grid(dx: scalar_t, dy: scalar_t, length: scalar_t, kernel: wp.int32,
+    def inner_grid(dx: scalar_t, dy: scalar_t, row_offset: scalar_t, length: scalar_t, kernel: wp.int32,
                    radius: scalar_t, out: wp.array2d(dtype=scalar_t)):
         row, column = wp.tid()
-        height, lower, upper = line_coordinates(row, column, dx, dy, length)
+        height, lower, upper = line_coordinates(row, column, dx, dy, row_offset, length)
         out[row, column] = clipped_inner_flux(height, lower, upper, kernel, radius)
 
     @wp.kernel(enable_backward=False)
@@ -87,12 +87,16 @@ def measure(args):
     folder = args.output / f"{args.device.replace(':', '-')}-{args.precision}"
     folder.mkdir(parents=True, exist_ok=True)
     nx, ny = args.nx, args.ny
-    dx, dy = (args.length + 2) / nx, 2 / ny
+    dx = (args.length + 2) / nx
+    # An odd grid includes both boundaries and the exact y = 0 row.
+    # An even grid places samples at cell centers.
+    dy = 2 / (ny - ny % 2)
+    row_offset = -(ny - 1) / 2
     out = wp.empty((ny, nx), dtype=scalar_t, device=device)
-    coordinates = [dx, dy, args.length]
+    coordinates = [dx, dy, row_offset, args.length]
     data = {
         "x": -1 + (np.arange(nx) + 0.5) * dx,
-        "y": -1 + (np.arange(ny) + 0.5) * dy,
+        "y": (row_offset + np.arange(ny)) * dy,
         "length": args.length,
     }
     timings = []
@@ -175,7 +179,10 @@ def draw_panel(fig, ax, data, field, title, vmin, vmax, diagnostic):
     kind, kernel, _ = field
     length = float(data["length"])
     cmap = "magma" if diagnostic else "RdBu_r"
-    img = ax.imshow(data[field_key(kind, kernel)], origin="lower", extent=(-1, length + 1, -1, 1),
+    y = data["y"]
+    half_row = (y[1] - y[0]) / 2
+    img = ax.imshow(data[field_key(kind, kernel)], origin="lower",
+                    extent=(-1, length + 1, y[0] - half_row, y[-1] + half_row),
                     vmin=vmin, vmax=vmax, cmap=cmap, aspect="auto", interpolation="nearest")
     if kind != "angle":
         radius = float(INNER_RADII[kernel]) if kind == "inner" else 1
@@ -280,6 +287,16 @@ def plot(args):
                 heights, low[f"knot-values-{kernel}"], high[f"knot-values-{kernel}"], strict=True), start=-8):
             records.append(dict(sample="knot", ulps=ulps, kind="inner", kernel=kernel, length=args.length,
                                 x=args.length / 2, y=float(height), fp32=float(fp32), fp64=float(fp64)))
+    on_line = np.flatnonzero(y == 0)
+    if len(on_line):
+        row = int(on_line[0])
+        columns = [int(np.argmin(abs(x - location))) for location in (0, args.length / 2, args.length)]
+        for kind, kernel, _ in FIELDS:
+            key = field_key(kind, kernel)
+            for col in columns:
+                records.append(dict(sample="centreline", ulps="", kind=kind, kernel=kernel,
+                                    length=args.length, x=float(x[col]), y=0.0,
+                                    fp32=float(low[key][row,col]), fp64=float(high[key][row,col])))
     if args.maple:
         maple_spots(records, folder, args.maple)
     fig, axes = plt.subplots(2, 2, figsize=(10, 6.8), layout="constrained")
@@ -297,6 +314,24 @@ def plot(args):
                  "Sixteen representable neighbors plus the rounded knot", fontsize=14)
     fig.savefig(folder / "knot-slices.png", dpi=150)
     plt.close(fig)
+    if len(on_line):
+        row = int(on_line[0])
+        fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
+        for ax, (key, title) in zip(axes, (
+            ("angle", "Occupancy angle"),
+            ("trace-Wendland6", "Wendland6 tangential trace"),
+            ("inner-QuinticSpline", "QuinticSpline inner Laplacian"),
+        ), strict=True):
+            for i, color, style in ((row - 1, "#244d7d", "-"), (row + 1, "#b7422d", "-"),
+                                    (row, "#24322d", "--")):
+                ax.plot(x, low[key][i], linestyle=style, color=color, label=f"y/h = {y[i]:.6g}")
+            ax.axvline(0, color="#696969", linestyle=":", linewidth=0.8)
+            ax.axvline(args.length, color="#696969", linestyle=":", linewidth=0.8)
+            ax.set(title=title, xlabel="$x/h$")
+        axes[0].legend()
+        fig.suptitle(f"Exact centreline and neighboring rows · {args.device} FP32 · L/h = {args.length:g}")
+        fig.savefig(folder / "centreline.png", dpi=150)
+        plt.close(fig)
     with (folder / "diagnostic-spots.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(records[0]))
         writer.writeheader()
@@ -309,7 +344,7 @@ def main():
     parser.add_argument("mode", choices=("measure", "plot"))
     parser.add_argument("--length", type=float, required=True)
     parser.add_argument("--nx", type=int, default=512)
-    parser.add_argument("--ny", type=int, default=512)
+    parser.add_argument("--ny", type=int, default=513)
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--precision", choices=("float32", "float64"))
