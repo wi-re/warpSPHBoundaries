@@ -31,7 +31,7 @@ $$
 =-\frac{C_2}{h}\sum_{\rm edges}n\int_{u_0}^{u_1} w(q)\,du .
 $$
 
-The minus sign follows from $\nabla_x W=-\nabla_s W$. The circular support boundary contributes zero because $W(h)=0$. The triangle kernel corrects for the sign of its vertex ordering. Directed polygon edges take their orientation from the supplied contour. [Shared Warp line primitive](../../src/warpSPHBoundaries/fluxbridge/edges/integrals.py) · [Independent Maple reduction of the gradient](../../maple/27_continuity_wall.mpl)
+The minus sign follows from $\nabla_x W=-\nabla_s W$. The circular support boundary contributes zero because $W(h)=0$. The triangle kernel corrects for the sign of its vertex ordering. Directed polygon edges take their orientation from the supplied contour. [Shared Warp line primitive](../../src/warpSPHBoundaries/fluxbridge/edges/kernel_trace.py) · [Independent Maple reduction of the gradient](../../maple/27_continuity_wall.mpl)
 
 For a profile written in truncated powers $(R-q)^m_+$, define $T_m=\int(R-q)^m\,du$ and $U_m=\int(R-q)^m/q\,du$ over the clipped interval. Differentiating $u(R-q)^m$ and using $u^2=q^2-b^2$ gives
 
@@ -40,7 +40,7 @@ T_m=\frac{[u(R-q)^m]_{u_0}^{u_1}+m R T_{m-1}-m b^2 U_{m-1}}{m+1},
 \qquad U_m=R U_{m-1}-T_{m-1}.
 $$
 
-The seeds are $T_0=u_1-u_0$ and, for $b\ne0$, $U_0=[\operatorname{asinh}(u/|b|)]_{u_0}^{u_1}$. At $b=0$ the recurrence needs only the zero product $b^2U_{m-1}$. Each knot clips its own interval. The live primitive forms $R-q=(R^2-b^2-u^2)/(R+q)$ with a factored numerator near the chord endpoints. This avoids reconstructing a small positive tail by subtracting large radial moments. Weighted traces also contain powers of $u$ from the field. The parked triangle reduction collects those powers before endpoint evaluation. [Line primitive](../../src/warpSPHBoundaries/fluxbridge/edges/integrals.py) · [Parked endpoint algebra](../../parked/src/warpSPHBoundaries/fluxbridge/triangle_plan.py) · [Maple edge primitives](../../maple/10_edge_primitives.mpl)
+The seeds are $T_0=u_1-u_0$ and, for $b\ne0$, $U_0=[\operatorname{asinh}(u/|b|)]_{u_0}^{u_1}$. At $b=0$ the recurrence needs only the zero product $b^2U_{m-1}$. Each knot clips its own interval. The live primitive forms $R-q=(R^2-b^2-u^2)/(R+q)$ with a factored numerator near the chord endpoints. This avoids reconstructing a small positive tail by subtracting large radial moments. Weighted traces also contain powers of $u$ from the field. The parked triangle reduction collects those powers before endpoint evaluation. [Line primitive](../../src/warpSPHBoundaries/fluxbridge/edges/line_moments.py) · [Parked endpoint algebra](../../parked/src/warpSPHBoundaries/fluxbridge/triangle_plan.py) · [Maple edge primitives](../../maple/10_edge_primitives.mpl)
 
 ## 2. Recovering area and first moments
 

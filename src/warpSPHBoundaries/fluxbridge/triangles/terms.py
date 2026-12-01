@@ -4,7 +4,7 @@ import warp as wp
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
-from ..edges.integrals import segment_kernel_flux
+from ..edges.kernel_trace import segment_kernel_flux
 from ..types.geometry import vec2
 from .search import cross
 

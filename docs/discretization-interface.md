@@ -106,7 +106,15 @@ truncated-power table of the simulation kernels, live in `fluxbridge/math/`,
 and boundary records and Warp layouts live in `fluxbridge/types/`.
 Shape-specific integrals live in their geometry's subfolder
 (`triangles/`, `polygons/`, `discs/`). The straight-edge integrals that
-triangles and polygons share live in `fluxbridge/edges/`.
+triangles and polygons share live in `fluxbridge/edges/`. Give each
+integral family one module and keep all its spatial components and orders
+together. The live scalar kernel trace and its normal flux share
+[kernel_trace.py](../src/warpSPHBoundaries/fluxbridge/edges/kernel_trace.py).
+The clipped-layer recurrence they use lives in
+[line_moments.py](../src/warpSPHBoundaries/fluxbridge/edges/line_moments.py).
+As evaluators are adopted, place occupancy in `occupancy.py`, affine
+boundary traces in `affine_trace.py` and Laplacian fluxes in `laplacian.py`.
+Triangle and polygon evaluators import the same edge functions.
 
 The host takes Core's `DomainDescription`. Warp search and interactions use
 Core's `domainData` and minimum-image displacement. Bounds, point
