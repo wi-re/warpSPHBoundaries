@@ -21,12 +21,12 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 ## Where we are (1 Dec 2026)
 
-- Steps 1–6 are done; step 6 awaits review. Bodies live in the integrated
-  state, element bodies have their own search and a read-only continuity
-  rate, and δ⁺-SPH measures pressure loads on sampled bodies and gives wall
-  rows their body's full acceleration.
-- Steps 7 (finalization against the accepted pose) and 8 (sampled-body
-  setup built once) await review; step 9 is next.
+- Steps 1–5 and 8 are done. Bodies live in the integrated state, element
+  bodies have their own search and a read-only continuity rate, and the
+  roster is built once.
+- Steps 6 and 7 are reopened by the review of 1 December 2026: the accepted
+  state's wall acceleration, pressure reporting, the load reduction and the
+  finalize Dirichlet restore. Close them before step 9.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -55,9 +55,14 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   observe the real step's calls and returns; they do not patch the scheme's
   search or operations or move bodies outside the roster.
 - Loads measure; they never move a body. Each evaluation stores the load on
-  each body `(B, C, 3)` and on each primitive per channel: a force per
-  sampled wall row `(P, C, d)`; a force `(E, C, d)` and a torque about the
-  body centre `(E, C)` per element. warpSPH reduces them by body. A reaction
+  each body (force with $d$ components and torque about the centre, scalar in
+  2D and three components in 3D, per channel; the current `(B, C, 3)` array is
+  the planar packing) and on each primitive for the channels that produce it:
+  a force per sampled wall row; a force and a torque about the body centre
+  per element. Row ownership is fixed with the roster, not rebuilt per
+  stage. warpSPH reduces them by body deterministically. An operation that
+  cannot evaluate its reaction leaves the channel unmeasured; it does not
+  reject the fluid solve. A reaction
   derives from the same interaction the fluid uses. Dynamic bodies move
   under their weight alone; two-way coupling and body–body interactions are
   out of scope.
@@ -91,9 +96,9 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 3 | Independent particle–element adjacency per discretization | Done |
 | 4 | Interaction pipeline: read-only continuity rate in the δ⁺ step | Done |
 | 5 | Consistency across 2D geometries and registered cases | Done |
-| 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Awaiting review |
-| 7 | Finalization against the accepted pose | Awaiting review |
-| 8 | Sampled-body setup built once | Awaiting review |
+| 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Reopened |
+| 7 | Finalization against the accepted pose | Reopened |
+| 8 | Sampled-body setup built once | Done |
 | 9 | Whole-step CUDA graph replay with bodies | Open |
 | 10 | Term interface from the derivations | Open |
 | 11 | Capability contract and setup rejection | Open |
@@ -103,17 +108,33 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 
 ### 6. Bodies, loads and wall acceleration
 
-Done in warpSPH `c65f16c2`…`ce2f4d0a`. The state carries the roster and the
+Built in warpSPH `c65f16c2`…`ce2f4d0a`. The state carries the roster and the
 body kinematics; δ⁺-SPH returns `StageLoads` with the measured pressure load
 per sampled wall row and per body; `setBodyAccelerations` sets each stage's
 body acceleration (weight, or a prescribed `a(t)`), placement gives wall rows
 a + α J r − ω² r, and `drivenSquare` prescribes its swing.
-**Acceptance (met):** dynamic trajectories match the exact constant-
-acceleration solution; the measured pressure load equals minus the force the
-fluid receives from each body (Newton's third law); wall rows carry the
-closed-form rigid acceleration for a falling body with and without spin and
-for `drivenSquare`, whose motion follows A cos(ω t) within the truncation
-bound. [Interaction contract](docs/discretization-interface.md)
+**Acceptance:** dynamic trajectories match the exact constant-acceleration
+solution; the measured pressure load equals minus the force the fluid
+receives from each body (Newton's third law); wall rows carry the closed-form
+rigid acceleration for a falling body with and without spin and for
+`drivenSquare`, whose motion follows A cos(ω t) within the truncation bound.
+[Interaction contract](docs/discretization-interface.md)
+
+Open findings (review, 1 December 2026):
+- The accepted state places wall rows with the acceleration inherited from
+  the start of the step: in `drivenSquare` its body and wall acceleration
+  read zero instead of about −1.234 in x. Check the accepted state, not only
+  the stages.
+- Attaching a sampled body makes pressure reporting mandatory: `symmetric`
+  and renormalized pressure forces are rejected at setup. The pressure
+  operation owns the reaction and its capability; an unsupported form leaves
+  the channel unmeasured.
+- The body reduction uses floating-point CUDA `index_add_`, which differs
+  between graph replay and eager evaluation. Wall rows are grouped by body;
+  use warpSPH's deterministic `segment_sum`.
+- Row ownership is concatenated in every stage and primitive outputs are
+  allocated for every channel. Fix ownership with the roster and allocate
+  outputs for the channels that produce them.
 
 ### 7. Finalization against the accepted pose
 
@@ -131,6 +152,12 @@ velocity prescribed on body rows survives placement; cases whose walls are at
 rest are bitwise unchanged. ACSPH's finalize has the same order and stays out
 of scope.
 
+Open finding (review, 1 December 2026): restoring prescribed wall velocities
+reapplies every Dirichlet condition at the accepted time, which can overwrite
+fluid fields and adds a boolean-indexing synchronization. Restore only the
+prescribed velocities of body rows, through the standard Dirichlet interface
+with the scope of the update preserved.
+
 ### 8. Sampled-body setup built once
 
 Build the sampled descriptions and row mapping once with the existing
@@ -147,10 +174,18 @@ Include the live boundary adjacency in the step's graph key using the
 existing boundary key. Wall rows are integer scatter rows, so the boolean
 scatter that blocked capture is gone; confirm it.
 [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log)
-**Acceptance:** actual CUDA replays on a registered moving-body case;
-state, update, stage loads and boundary adjacency are bitwise equal to eager
-execution through reuse, an element-only rebuild (which recaptures) and
-invalid-input rejection.
+Blockers (review, 1 December 2026): `drivenSquare`'s prescribed acceleration
+evaluates `math.cos` on a device stage time, so whole-step capture fails;
+whole-step replay returns one stage with `aux=None` and validates only the
+last update and accepted state; the production weakly compressible system
+has no boundary graph key (the passing replay test supplies one on a
+test-only system with a stand-in integrator).
+**Acceptance:** through the real runner, with prescribed sampled motion
+(`drivenSquare`) and an element-only rebuild: actual CUDA captures and
+replays; every stage's returned loads, the update, the accepted state and the
+boundary adjacency bitwise equal to eager execution through reuse; an
+element-only rebuild recaptures; invalid input leaves the previously accepted
+pose intact.
 
 ### 10. Term interface from the derivations
 
@@ -171,7 +206,10 @@ request beside the existing continuity term, consistent with the
 [integral work log](docs/integral-work-plan.md).
 **Acceptance:** the user reviews the contract; G from a triangle and a
 directed polygon traces through the continuity and pressure call sites with
-the fluid sum and the reaction's ownership identified.
+the fluid sum and the reaction's ownership identified; the same request
+traces through a tetrahedral volume mesh and an oriented triangle boundary
+mesh with dimension-appropriate force and torque (three-component torque in
+3D) at the same solver call site. This review needs no 3D evaluator.
 
 ### 11. Capability contract and setup rejection
 
