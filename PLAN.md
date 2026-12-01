@@ -154,9 +154,9 @@ dependencies, and the following parts of the contract.
   with a live consumer. A rejected stage discards its contributions and
   reaction loads through the existing step decision path. Preserve the
   existing host-read and CUDA graph rules.
-- **Reactions.** Wall reaction terms and two-way coupling are not
-  implemented yet. The per-stage load interface they feed is built first
-  (step 6b″), so they can be designed against it. Contracts keep them possible:
+- **Reactions.** Wall reaction terms measure the loads on bodies; two-way
+  coupling is out of scope. The per-stage load interface they feed is built
+  first (step 6b″), so they can be designed against it. Contracts keep them possible:
   a reaction derives from the same interaction used on the fluid, with
   torque about the body centre (exactly (x_i − c) × F for central pair
   forces, an analytic traction moment for non-central terms). Each
@@ -322,10 +322,19 @@ boundary primitive stores the load applied to it directly.
 6. **Cost.** Loads are stored per primitive and channel, never per
    interaction. The body reduction is their consumer and one evaluation is
    their lifetime. Report the bytes per primitive on the registered cases.
+7. **Measurement, not coupling.** Decided by the user on 1 December 2026.
+   The pressure and viscous channels measure the force and torque the fluid
+   exerts on each body. They never move a body: `bodyRates` uses only the
+   applied weight in the gravity channel. Two-way coupling, reaction-
+   dependent acceleration and body–body interactions are out of scope.
 
-This step builds the storage, the row mapping and the reduction. No
-operation writes a fluid reaction yet. Agree the physical load that
-qualifies the reduction at the review.
+This step builds the storage, the row mapping and the reduction. Qualify it
+with the pressure force that the existing operation already computes on
+sampled wall rows: store it in the pressure channel and compare each body's
+force and torque about its centre in `movingObstacle` and `obstaclePair`
+with Maple's sum of the same pair forces on the same representable inputs,
+on CPU and CUDA in FP32 and FP64. Check the individual contributions where
+the net load nearly cancels.
 
 #### Sampled-wall acceleration of dynamic bodies
 
@@ -353,11 +362,9 @@ The gravity trajectory can still pass. [mDBC evidence](../warpSPHDevelopment/cur
    exact cancellation and a resolved nonzero correction. The forced,
    spinning obstacle exposes the missing translation. A co-accelerating
    free-fall reference requires matching fluid and body motion and forcing.
-3. **Keep reaction-dependent acceleration a separate decision.** Pressure
-   depends on wall acceleration and the pressure reaction changes that
-   acceleration. Specify the coupled stage equation before enabling that
-   feedback. Lagged acceleration changes the numerical method and requires
-   its own consistency and stability evidence.
+3. **No reaction-dependent acceleration.** Measured reactions never move a
+   body (per-primitive loads, item 7), so a dynamic body's acceleration is
+   its weight alone and the wall acceleration needs nothing else.
 
 **Acceleration review.** Review the measured effect and proposed
 gravity-only approach before implementation. Qualify the sampled-wall
