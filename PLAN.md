@@ -24,8 +24,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - Steps 1–5 and 8 are done. Bodies live in the integrated state, element
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
-- Steps 6 and 7 address the review of 1 December 2026 and await review;
-  step 9 (whole-step replay with bodies) is next.
+- Steps 6 and 7 address the review of 1 December 2026 and await review.
+  Step 9 (simulation time as a device tensor) is next, then step 10
+  (whole-step replay with bodies).
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -98,12 +99,13 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Awaiting review |
 | 7 | Finalization against the accepted pose | Awaiting review |
 | 8 | Sampled-body setup built once | Done |
-| 9 | Whole-step CUDA graph replay with bodies | Open |
-| 10 | Term interface from the derivations | Open |
-| 11 | Capability contract and setup rejection | Open |
-| 12 | Read-only term callers in the warpSPH operations | Open |
-| 13 | Geometry evaluators behind the callers | Open (numerics in parallel) |
-| 14 | Activation in a solver | Open |
+| 9 | Simulation time as a device tensor | Open |
+| 10 | Whole-step CUDA graph replay with bodies | Open |
+| 11 | Term interface from the derivations | Open |
+| 12 | Capability contract and setup rejection | Open |
+| 13 | Read-only term callers in the warpSPH operations | Open |
+| 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
+| 15 | Activation in a solver | Open |
 
 ### 6. Bodies, loads and wall acceleration
 
@@ -158,7 +160,32 @@ device reads at setup size each body's wall rows and check the wall–ghost
 pairing; the layout tests hold; registered body cases are bitwise unchanged.
 Met in warpSPH `f7168260`.
 
-### 9. Whole-step CUDA graph replay with bodies
+### 9. Simulation time as a device tensor
+
+Decided by the user on 1 December 2026. While a simulation runs, its time `t`
+is a device tensor at Core's `scalar_t`, like `dt`, in eager and graph
+execution alike. Today eager δ⁺ steps carry host time (a Python `float`,
+then a NumPy `float64` at the second stage), while graph runs and adaptive
+steps keep stage times as tensors (`deferHostTime`); consumers such as
+`drivenSquare`'s `math.cos` work in one mode and force a host read in the
+other. Make the change consistently across warpSPH, warpSPHCore and
+warpSPHIntegrators (the user's instruction for this step overrides "Core is
+used as it is"; Core holds no simulation time today): the integrators
+advance `t` with tensor arithmetic and drop `hostTime`/`deferHostTime`, the
+runner initializes and restores `t` as a tensor and reads it inside its
+existing once-per-step read, and every consumer of `t` (boundary-condition,
+forcing and case functions, checkpoints, continuation, distributed runs)
+uses tensor operations. No float64 is introduced: FP32 runs accumulate time
+in FP32, as graph runs already do today.
+**Acceptance:** in eager and graph execution `t` and every stage time are
+device tensors at `scalar_t`; no consumer converts `t` to a Python number
+inside a step; eager and graph runs of the same case give identical time
+sequences; time-dependent registered cases (`drivenSquare`, ldc, the
+compressible cases with analytic boundaries) run and agree with their
+previous results within the time rounding of their precision; the runner's
+per-step host reads are unchanged.
+
+### 10. Whole-step CUDA graph replay with bodies
 
 Include the live boundary adjacency in the step's graph key using the
 existing boundary key. Wall rows are integer scatter rows, so the boolean
@@ -177,7 +204,7 @@ boundary adjacency bitwise equal to eager execution through reuse; an
 element-only rebuild recaptures; invalid input leaves the previously accepted
 pose intact.
 
-### 10. Term interface from the derivations
+### 11. Term interface from the derivations
 
 Specify the quantities shared by WCSPH, projection, body loads, linear fields
 and permeable boundaries from the
@@ -201,7 +228,7 @@ traces through a tetrahedral volume mesh and an oriented triangle boundary
 mesh with dimension-appropriate force and torque (three-component torque in
 3D) at the same solver call site. This review needs no 3D evaluator.
 
-### 11. Capability contract and setup rejection
+### 12. Capability contract and setup rejection
 
 Each discretization declares which terms, kernels and radius ranges it
 supports; the runner rejects unsupported requests before the first step, and
@@ -210,19 +237,19 @@ a live violation goes through the existing device status and step decision.
 rejected at setup (today its read-only rate is NaN on 156 fluid rows and the
 step is accepted). [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
 
-### 12. Read-only term callers in the warpSPH operations
+### 13. Read-only term callers in the warpSPH operations
 
 Each operation that will consume a boundary term gets its caller now, in its
 own module, declaring the terms it needs and assembling them read-only beside
 the sampled output; requests a geometry cannot serve are rejected at setup
-(step 11). Start with constant-contact pressure in the δ⁺ pressure-force
+(step 12). Start with constant-contact pressure in the δ⁺ pressure-force
 module and its element reaction, which uses the existing G; add the element
 load section (force and torque per element) with it.
 **Acceptance:** element pressure reactions satisfy Newton's third law against
 the fluid-side element term per body (force and torque); sampled-body results
 are bitwise unchanged; unsupported geometry/term pairs fail at setup.
 
-### 13. Geometry evaluators behind the callers
+### 14. Geometry evaluators behind the callers
 
 Implement each requested Warp term in geometry order (table below), behind
 the shared entry point. Numerical preparation for triangles and directed
@@ -233,10 +260,10 @@ Track coverage separately from qualification and measure complete operation
 throughput on CUDA in FP32 and FP64.
 **Acceptance per term and geometry:** the analytic term matches independent
 Maple references on the same representable inputs, and the caller's
-physical output passes its step 12 check. Review the straight-sided path
+physical output passes its step 13 check. Review the straight-sided path
 before the exact disc evaluator.
 
-### 14. Activation in a solver
+### 15. Activation in a solver
 
 **Acceptance:** for a body made authoritative in its non-particle
 representation, every wall dependency the solver step uses is covered, and

@@ -496,7 +496,7 @@ time: the weight `g` of a dynamic body, the `prescribedAcceleration(t)` of a
 prescribed body that carries one, zero otherwise. It reads nothing from the
 device. It runs before the right-hand side, outside its graph, but inside a
 whole-step graph, where `drivenSquare`'s host `math.cos` of the stage time
-still blocks capture (step 9). Placement then gives each sampled wall and
+still blocks capture (PLAN steps 9 and 10). Placement then gives each sampled wall and
 ghost row its body's acceleration `a + α J r − ω² r`, which the default
 `english2025` mDBC density reads, and `bodyRates` advances a prescribed body
 with the same `a`. Finalization sets the accepted state's accelerations at
