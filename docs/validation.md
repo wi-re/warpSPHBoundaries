@@ -199,6 +199,8 @@ python scripts/plot_grazing_occupancy.py \
 
 The figure and per-query comparison are written to `results/straight-moments/occupancy-cap/`.
 
+Run the same driver with `--enclosure --device cuda:0 --precision float32` to test the positive Bernstein evaluation and the fixed eight-term finite-distance enclosure. Use `float64` and `--device cpu` for the other runs. The CSV separates rounding of the exact limit polynomial, measured finite-distance error and the exact-arithmetic bound on omitted terms. Run `bash maple/verify_scripts.sh 44_grazing_enclosure` to check the coefficients and bounds. The experiment uses the original kernel and line inputs. It adds no solver path or dispatch threshold.
+
 ### Plotting the Wendland6 occupancy failure
 
 The diagnostic calls the archived rejected triangle evaluator on the original `oblique-28` triangle. The $513\times513$ query grid includes the exact archived point. Both precisions use identical input coordinates. The figure shows the FP64 field, the signed FP32 minus FP64 residual, and its largest change between adjacent queries. The diagnostic checks the archived query, the grid's peak error, and both ends of the largest residual change against Maple at 180 and 220 digits on the exact binary inputs.

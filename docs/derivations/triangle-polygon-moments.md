@@ -325,6 +325,31 @@ The same endpoint difference with $s_1=c$ gives $\alpha=(\sqrt q-t_0)/\sqrt q$. 
 
 The scaled integral is rational in $z$ and has an elementary primitive. The straightforward partial-fraction sum still cancels large terms. In the diagnostic, even forming those terms exactly in Maple and rounding only before the FP32 sum loses the signal on both chord cuts. A stable scalar evaluation of the scaled rational integral is open. [Maple checks](../../maple/43_grazing_occupancy.mpl) · [Matched slices](../validation.md#checking-the-grazing-cap-and-partial-chord)
 
+#### Positive integration of the limit and a finite-distance enclosure
+
+On a reflected interval $0\le z_0<z_1\le1$, write $z=z_0(1-t)+z_1t$. The factors $1-z$, $1+z$ and $z$ are linear with nonnegative endpoint coefficients. Their products can be kept in Bernstein form. If $b_i$ are the coefficients of a degree-$n$ polynomial, multiplying by $A(1-t)+Bt$ gives
+
+$$
+b'_i=\frac{n+1-i}{n+1}A b_i+\frac{i}{n+1}B b_{i-1}.
+$$
+
+Use zero for unavailable coefficients. Each degree-$n$ basis function integrates to $1/(n+1)$ on $[0,1]$. This integrates the grazing-limit polynomial exactly, including short intervals at the rim. Extract the interval width and the largest endpoint value of each linear factor before the product.
+
+For Wendland6, let $v=qz^2$ and $P(r)=\sum_{j=0}^4 p_jr^j$. The radial multiplier in the scaled integral has the positive expansion
+
+$$
+g(v)=\sum_{j=0}^4 p_ja^j\frac{(1+v)^j}{(1-v)^{8+j}(1-v^2)}.
+$$
+
+Keeping powers $0$ through $N-1$ of $v$ gives a lower polynomial. With $B_k=\binom{k+12}{12}$ the coefficient of $v^k$ is at most $16P(a)B_k$. This follows by replacing $(1-v^2)^{-1}$ with its coefficientwise majorant $(1-v)^{-1}$ and bounding the finite numerator by the sum of its nonnegative coefficients. Also $B_{N+k}\le B_N B_k$. Therefore on the clipped interval, with $v_{\max}=qz_1^2$, the integrated amount omitted from the scaled flux is at most
+
+$$
+\frac{16P(a)B_N v_{\max}^N}{(1-v_{\max})^{13}}
+\int_{z_0}^{z_1}(1-z^2)^9\left(\frac{z}{z_1}\right)^{2N}\,dz.
+$$
+
+The same positive Bernstein calculation integrates every retained polynomial and the polynomial in the bound. The truncation bound holds in exact arithmetic and is separate from rounding in Warp. The eight-term diagnostic removes cancellation and quantifies truncation. A stable exact elementary evaluator at finite distance remains open. [Maple verification](../../maple/44_grazing_enclosure.mpl) · [Comparison procedure](../validation.md#checking-the-grazing-cap-and-partial-chord)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are
