@@ -29,9 +29,10 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   loads per body and per sampled wall row and advances dynamic bodies under
   gravity alone. The gravity trajectory and the measured pressure load on
   sampled bodies are qualified (6b‴ per-primitive loads, awaiting review);
-  the pressure load by Newton's third law.
-  Sampled-wall acceleration and finalization still need to be checked
-  against the body pose and load at the time each operation runs.
+  the pressure load by Newton's third law. Sampled wall rows carry their
+  body's full acceleration at each stage, and `drivenSquare` prescribes its
+  swing as an acceleration (6b‴, awaiting review). Finalization still needs
+  to be checked against the body pose at the time each operation runs.
 - The sampled-wall, setup, unsupported-disc and replay findings remain open.
   Step 6b‴ starts with per-primitive loads, then the wall acceleration of
   dynamic bodies, and defines the moment interface around the
