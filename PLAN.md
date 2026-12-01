@@ -124,8 +124,11 @@ Place body wall and ghost rows at the accepted pose before both.
 normals and velocities seen by shifting and no-penetration equal the rigid
 placement at the accepted pose in closed form; the correction computed with
 finalize's reused adjacency equals the same operator with an adjacency built
-at those positions; static-wall cases are bitwise unchanged. ACSPH's
-finalize has the same order and stays out of scope.
+at those positions; static boundary rows are at their start positions (in
+`ldc` the Dirichlet lid rows drift by dt v / 2 inside the step); a Dirichlet
+velocity prescribed on body rows survives placement; cases whose walls are at
+rest are bitwise unchanged. ACSPH's finalize has the same order and stays out
+of scope.
 
 ### 8. Sampled-body setup built once
 
