@@ -269,6 +269,23 @@ The archived prototype evaluated a continued fraction on pieces with Euler step 
 
 On a complete chord near the query, subtract the signed half-support mass analytically from the outward deficit. The remaining outward deficit is $-(dJ+N(d))$ by the normal integration-by-parts identity in the preceding section. The correction $N(d)$ carries its cubic height factor through the calculation. This avoids computing a small mass from two rounded half-support contributions.
 
+#### Positive Wendland6 radial tail
+
+In unit support, write the unnormalized profile as $w(r)=(1-r)^8(1+8r+25r^2+32r^3)$. The compact occupancy flux uses the radial **tail** $H(r)=\int_r^1 q\,w(q)\,dq$. Substitute $q=(1-t)+rt$ and integrate the polynomial in $t$. Its nonnegative Bernstein factors give
+
+$$
+H(r)=\frac{(1-r)^9}{156}\left(7+63r+237r^2+453r^3+384r^4\right).
+$$
+
+For a clipped edge with signed height $d$, let $u=1-r$ and define $T_j=\int u^j\,ds$, $U_j=\int u^j/r\,ds$ and $V_j=d\int u^j/r^2\,ds$. The signed tail integral used in the occupancy diagnostic is
+
+$$
+d\int\frac{H(r)}{r^2}\,ds
+=\frac{7V_9+d\left[63U_9+237T_9+453(T_9-T_{10})+384(T_9-2T_{10}+T_{11})\right]}{156}.
+$$
+
+The last two differences are the moments of $u^9r$ and $u^9r^2$. They still round in finite precision. This contraction uses the same recurrence as the archived middle interval. The original contraction combines $V_9,\ldots,V_{13}$ as $\sum_{k=8}^{11}c_k(V_{k+1}/(k+1)-V_{k+2}/(k+2))$, with $(c_8,c_9,c_{10},c_{11})=(66,-154,121,-32)$. The positive radial tail removes that alternating contraction. [Maple verification](../../maple/42_wendland_bernstein_occupancy.mpl) · [Matched grid and diagnostic scope](../validation.md#plotting-the-wendland6-occupancy-failure)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are

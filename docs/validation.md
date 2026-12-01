@@ -185,6 +185,10 @@ python "$driver" plot --reference "$archive/common/sweep-32.json" --maple maple
 
 The figure, arrays, warmed timings and Maple comparison are written to `results/straight-moments/occupancy-failure/`.
 
+Repeat both measurements and the plot command with `--bernstein` for the matched basis comparison. The driver substitutes the positive radial-tail contraction in the archived middle recurrence. It uses the archived triangle assembly and the original paths on other intervals. The two error fields use one FP64 baseline and a common color scale. Maple checks the peak error and both ends of the largest error jump for each contraction. Verify the algebra with `bash maple/verify_scripts.sh 42_wendland_bernstein_occupancy`.
+
+To distinguish propagated moment error from rounding in the original contraction, record $V_9$ through $V_{13}$ inside its FP32 loop. Compute each moment independently in Maple on the exact binary line chart by expanding $(1-r)^j/r^2$ and applying the elementary line primitives at both endpoints. Evaluate the original contraction in high precision first with the captured moments and then with the Maple moments, using the same FP32 kernel normalization. Their difference is the moment error propagated through the old weights. The difference between the actual runtime edge result and the high-precision contraction of the captured moments is contraction rounding, including the subtraction within each weighted term.
+
 ## 3D derivation checks
 
 Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.
