@@ -479,11 +479,11 @@ load with the exact constant-acceleration solution of
 [`maple/29_body_trajectory.mpl`](../maple/29_body_trajectory.mpl), and checks
 that the measured pressure impulse would have left that trajectory if it moved
 a body. [`tests/test_pressure_loads.py`](../tests/test_pressure_loads.py)
-compares the pressure force on every wall row and each body's force and torque
-in the registered cases with the exact fluid-side pair sums of
-[`maple/36_pressure_loads.mpl`](../maple/36_pressure_loads.mpl) on the same
-representable inputs. The cases' supports are uniform, so the check does not
-distinguish how a pair with two supports averages its gradient.
+checks Newton's third law in the registered cases on CPU and CUDA in FP32 and
+FP64: at each body, the measured force and torque about its centre equal minus
+the force the fluid receives from that body's wall rows, which the existing
+pressure operator gives when it is evaluated at the fluid particles with only
+those wall rows as boundary neighbours.
 
 ### Reactions
 
