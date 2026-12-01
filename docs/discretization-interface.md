@@ -469,8 +469,19 @@ Only the δ⁺-SPH step supplies loads:
 ACSPH, IISPH and DFSPH supply no load. The runner rejects dynamic bodies
 there, before the first step.
 
-The wall rows of a sampled dynamic body carry only the centripetal part of the
-body's acceleration, which the default `english2025` mDBC density reads.
+Before each δ⁺-SPH stage, `setBodyAccelerations(state, gravityConfig, t)`
+sets the state's `(B, 3)` `bodyAccelerations` `(a_x, a_y, α)` at the stage
+time: the weight `g` of a dynamic body, the `prescribedAcceleration(t)` of a
+prescribed body that carries one, zero otherwise. It reads nothing from the
+device and runs outside a captured graph. Placement then gives each sampled
+wall and ghost row its body's acceleration `a + α J r − ω² r`, which the
+default `english2025` mDBC density reads, and `bodyRates` advances a prescribed
+body with the same `a`. `drivenSquare` prescribes its swing this way. The other
+schemes do not set the field and reject accelerating bodies.
+[`tests/test_wall_acceleration.py`](../tests/test_wall_acceleration.py)
+checks the wall rows against these rigid kinematics in closed form for a
+falling body with and without spin and for `drivenSquare`, whose accepted
+motion must also follow `A cos(ω t)` within the integrator's truncation error.
 
 [`tests/test_body_loads.py`](../tests/test_body_loads.py) runs
 `movingObstacle` and `obstaclePair` with dynamic bodies and gravity on CPU and
