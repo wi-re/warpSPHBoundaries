@@ -26,10 +26,11 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   mDBC ghosts and sampled pressure operators still drive the fluid step.
   See the [interaction contract](docs/discretization-interface.md).
 - Body kinematics live in the integrated state. δ⁺-SPH returns per-stage
-  loads and advances dynamic bodies under gravity alone. The gravity
-  trajectory is qualified. Sampled-wall acceleration and finalization
-  still need to be checked against the body pose and load at the time
-  each operation runs.
+  loads per body and per sampled wall row and advances dynamic bodies under
+  gravity alone. The gravity trajectory and the measured pressure load on
+  sampled bodies are qualified (6b‴ per-primitive loads, awaiting review).
+  Sampled-wall acceleration and finalization still need to be checked
+  against the body pose and load at the time each operation runs.
 - The sampled-wall, setup, unsupported-disc and replay findings remain open.
   Step 6b‴ starts with per-primitive loads, then the wall acceleration of
   dynamic bodies, and defines the moment interface around the
