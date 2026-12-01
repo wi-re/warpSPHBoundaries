@@ -205,6 +205,8 @@ Run with `--domain --device cuda:0 --precision float32` to compare both evaluato
 
 Run `bash maple/verify_scripts.sh 45_occupancy_interval` to verify the direct interval identity and measure cancellation between its three elementary contributions. The check forms the coefficients and contributions at high precision and compares the sum with the independent occupancy oracle.
 
+Run `bash maple/verify_scripts.sh 46_occupancy_backward` to check the scaled backward recurrence and the sensitivity of its starting moments to the angle term. The cases are the complete `drivenSquare` chord, a short partial chord to the rim, and a B7 knot crossing. Each recurrence starts from independent exact half-angle moments. The complete flux is checked against the area-derived occupancy reference.
+
 The rejected deflated diagnostic is reproducible from commit `6b8d816`. Its saved grids are in `results/straight-moments/occupancy-deflation/`.
 
 ### Plotting the Wendland6 occupancy failure

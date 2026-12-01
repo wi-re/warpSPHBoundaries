@@ -371,6 +371,38 @@ The three interval contributions still cancel. On a complete chord their angle t
 
 For Wendland6 at $a=7/8$, Maple measures cancellation ratios of $2.50\times10^9$ on the full chord and $7.75\times10^9$ on the clipped interval from $s_0=1/8$ to the rim. The ratios are measured with high-precision coefficients, before allowing for coefficient generation in Warp. This elementary identity verifies the interval reduction and leaves stable evaluation open. [Maple verification](../../maple/45_occupancy_interval.mpl)
 
+#### Backward recurrence in the radial deficit
+
+Reflect each one-sided interval to $0\le s_0<s_1$ after clipping. Write $r_i=\sqrt{a^2+s_i^2}$, $b=R-r_0$, and set
+
+$$
+x=\frac{R-r}{b},\qquad x_0=\frac{R-r_1}{b},\qquad
+p=\frac{b}{R-a},\qquad q=\frac{b}{R+a},\qquad
+\eta=\frac{b}{R},\qquad g(x)=(1-px)(1-qx).
+$$
+
+Then $s=\sqrt{R^2-a^2}\sqrt{g(x)}$ and the integration interval is $[x_0,1]$. The local scale $b$ can be much smaller than $R-a$ for a short interval near the rim. Define
+
+$$
+M_k=\int_{x_0}^1\frac{x^k}{\sqrt g}\,dx,\qquad
+N_k=\int_{x_0}^1\frac{x^k}{(1-\eta x)\sqrt g}\,dx,\qquad
+C=\frac{a b}{R\sqrt{R^2-a^2}} .
+$$
+
+The unsigned flux is $C b^m\sum_j P_j N_{m+j}$ with $P_R(R-bx)=\sum_j P_j x^j$. If comparing a complete chord, double the flux of its positive half. Differentiating $x^k\sqrt g$ gives
+
+$$
+[x^k\sqrt g]_{x_0}^1
+=kM_{k-1}-(k+\tfrac12)(p+q)M_k+(k+1)pqM_{k+1},
+\qquad M_k=N_k-\eta N_{k+1}.
+$$
+
+The forward recurrence divides by $pq$ for $M_{k+1}$ and by $\eta$ for $N_{k+1}$. Substituting the second equation into the first gives a backward recurrence for $N_{k-1}$ with divisor $k$ for $k\ge1$. It needs three upper moments. This is a finite identity for any kernel degree.
+
+Both a direct elementary evaluation of the upper moments and an exact recurrence closed with the usual low-order seeds inherit the angular term. Indeed, $C N_0=\Delta\theta$ and $M_k$ has only algebraic endpoint terms and an asinh seed. Holding these terms fixed, $\partial N_k/\partial N_0=\eta^{-k}$. Because $0\le x\le1$, the relative sensitivity of the $k$th moment to independent rounding of $N_0$ is at least $(R/b)^k$. In the final flux its coefficient collects to $R^m P_R(0)\Delta\theta=H_R(0)\Delta\theta$. Solving the same equations with the same seeds in the reverse direction leaves that sensitivity unchanged.
+
+Maple recovers the low-order seed from exact upper moments and matches the independent occupancy oracle on the complete `drivenSquare` chord, a short partial chord, and a B7 knot crossing. The largest upper-moment angle sensitivities are $2.19\times10^{12}$ on the complete chord, $1.91\times10^{42}$ on the short partial chord, and $2.10\times10^{58}$ for the grazing $3/7$ layer alone. These measure sensitivity to the angle, with the other terms held fixed. The backward identity is exact and still lacks an independently stable starting value. [Maple verification](../../maple/46_occupancy_backward.mpl)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are
