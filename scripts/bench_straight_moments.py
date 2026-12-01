@@ -15,9 +15,12 @@ def workload(cases, shape, name):
     key = "triangle" if shape == "triangle" else "loops"
     if name == "registered":
         chosen = [case for case in cases if key in case and case["id"].startswith("drivenSquare-")]
-    else:
+    elif name == "short-edge":
         label = "short-edge" if shape == "triangle" else "short-edge-loop"
         chosen = [case for case in cases if case["id"] == label]
+    else:
+        prefix = f"chord-strip-{name}-"
+        chosen = [case for case in cases if key in case and case["id"].startswith(prefix)]
     if not chosen:
         raise ValueError(f"Reference lacks {shape} cases for {name}")
     return chosen
@@ -71,7 +74,8 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--sizes", type=int, nargs="+", required=True)
     parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument("--workload", choices=["registered", "short-edge"], default="registered")
+    parser.add_argument("--workload", choices=["registered", "short-edge", "partial-grazing",
+                                                "below-knot", "across-origin"], default="registered")
     parser.add_argument("--kernels", nargs="+", choices=KERNELS, default=KERNELS)
     parser.add_argument("--shapes", nargs="+", choices=["triangle", "polygon"], default=["triangle", "polygon"])
     parser.add_argument("--output", type=Path, required=True)
