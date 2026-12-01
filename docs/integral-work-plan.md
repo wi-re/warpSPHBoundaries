@@ -1,12 +1,12 @@
 # Integral work plan
 
-**Current work covers 2D triangles and directed polygon loops.** Update the affected row when an experiment changes its status or next action. [Geometry milestones](../PLAN.md#geometry-milestones-for-the-warp-primal-sweep) · [Interaction contract](discretization-interface.md)
+Update the affected row when an experiment changes its status or next action. [Geometry milestones](../PLAN.md#geometry-milestones-for-the-warp-primal-sweep) · [Interaction contract](discretization-interface.md)
 
-## Current parallel numerical work
+## Term status for 2D triangles and directed polygon loops
 
 🟢 Live implementation or completed check · 🟡 Research candidate or partial measurement · 🔴 Known accuracy failure · ⚪ Pending
 
-| Term | Implementation | Accuracy on difficult inputs | Independent check | Registered max relative error (FP32 / FP64) |
+| Term | Implementation | Accuracy on triangle inputs | Independent check | Max relative error across both geometries (FP32 / FP64) |
 | --- | --- | --- | --- | ---: |
 | Continuity gradient $G_j$ | 🟢 Live, read-only | 🟢 Within registered-case tolerance | 🟢 Maple, CPU and CUDA rate and gradient | [Per-case tolerance][continuity] |
 | Occupancy $\lambda=I_0[W]$ | 🟡 CPU probe | 🔴 Negative mass on a short B7 triangle | 🟢 Maple, CPU | 2.09e−5 / 7.12e−14 |
@@ -15,7 +15,7 @@
 | Direct Laplacian $L_0$, centred interval | 🟡 CPU probe | 🔴 Short Wendland6 triangle gives the wrong sign | 🟢 Maple, CPU | 4.48e−6 / 1.15e−14 |
 | $L_0$, merged Bernstein trial | 🟡 CPU variant | 🟡 Same triangle's absolute error in $h^2L_0$ fell from 8.04e−6 to 1.27e−6 | 🟢 Maple, CPU | 2.58e−6 / 1.05e−14 |
 
-The research sweep covers 128 geometries × 7 kernels per precision. The last column uses the six stage-0 `drivenSquare` particle rows only. CUDA and solver verification are ⚪ pending for the research candidates. [Sweep procedure][sweep] · [Joint results][joint]
+The research sweep covers 128 geometries × 7 kernels per precision. Each reported error is the worst over the two individual triangles and the directed square loop, across six stage-0 `drivenSquare` particle rows and all seven kernels. CUDA and solver verification are ⚪ pending for the research candidates. [Sweep procedure][sweep] · [Joint results][joint]
 
 ### Next experiments
 
