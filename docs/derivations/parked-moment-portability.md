@@ -31,4 +31,26 @@ $$
 
 Here the sum is for one knot radius $R$ and $C_2$ is the kernel's 2D normalization. Sum the knot contributions for the edge. The live edge loop already advances $U_j$ to compute its $W$ trace. Accumulating the derivative coefficients needs one additional scalar sum and no additional endpoint logarithm. At $d=0$ the weighted flux has limit zero, even when the unweighted seed diverges. Relative errors in $U_j$ can be amplified by cancellation, so accuracy of the live gradient alone does not certify this contraction. Compare it with Maple first on existing triangle case inputs, then on their directed polygon boundary. Check per-element contributions at grazing and on long chords, dimensional scaling as $h^{-2}$, and physical outputs once a consumer exists. Apply the same procedure to $\lambda$ and $C$ when affine pressure is requested. Use Core's scalar type and the current shared edge implementation. The parked code generates precision-specific functions and includes geometry-dependent endpoint approximations. A literal transplant would carry those mechanisms along. Compare complete action rates and storage at matched accuracy, including register use and local-memory traffic if available. [Live continuity throughput](../../../warpSPHDevelopment/curvatureBoundaries/results/continuity-wall/README.md) · [Maple reference](../validation.md#maple-reference-for-2d-wall-integrals)
 
+## Parallel work on the straight-edge primitives
+
+Three calculations can be developed independently on the same oriented segment. Let $n$ be its outward unit normal, $\tau$ its unit tangent, and $y/h=d n+s\tau$. For a normalized radius $r=\sqrt{d^2+s^2}$ and one kernel layer $k_R(r)=\sum_j c_j(R-r)_+^j$, define the remaining radial mass
+
+$$
+Q_R(r)=\int_{\min(r,R)}^R v k_R(v)\,dv
+=\sum_j c_j\left(\frac{R u^{j+1}}{j+1}-\frac{u^{j+2}}{j+2}\right),
+\qquad u=(R-r)_+ .
+$$
+
+Use $k=\sum_R k_R$, $Q=\sum_R Q_R$, and $c$ for Core's 2D kernel normalization. Compute each endpoint in the same query-relative support units. The outputs meet at the following contractions.
+
+| Work that can proceed separately | Output consumed downstream |
+| --- | --- |
+| Occupancy | Each edge gives $d\int Q(r)/r^2\,ds$. Subtract $c$ times the signed sum from the local occupied angle fraction to get $\lambda$. Triangles determine that fraction from their vertices. For a directed polygon the numerical probe takes the winding or occupied fraction as input. |
+| Affine boundary trace | Compute $B_{ja}=-c\sum_e n_j\bigl(d n_a\int k(r)\,ds+\tau_a[Q(r_0)-Q(r_1)]\bigr)$ with $r_0,r_1$ the endpoint radii. The transverse part reuses the live unweighted trace. The tangential endpoint difference follows from $r\,dr=s\,ds$. Assemble $C_{ja}=B_{ja}+\delta_{ja}\lambda$. |
+| Constant scalar Laplacian | The signed derivative flux above only needs the $U_j$ recurrence. It can be evaluated and checked before either occupancy or affine assembly is available. |
+
+These same ingredients narrow the next work. For example, the first bulk moment is $(m_1)_a=-c h\sum_e n_a\int Q(r)\,ds$ by the divergence theorem. Its line integral uses the same remaining radial mass, although it has a different weight from occupancy. Higher Laplacian weights and distributed loads can then select the moments they actually consume.
+
+The three CPU research candidates were checked against independent Maple expressions, then the computed $B$ and $\lambda$ were combined in Warp at Core precision. The shared registered input was one corner particle from the first stage of the configured `drivenSquare` case. The comparison includes both individual triangles, the directed square contour and all seven kernels. An additional grazing cap isolates two failures. Its horizontal edge gives $C_{xx}=\lambda$ by symmetry, so the negative FP32 occupancy appears directly in a physically positive diagonal. The transverse $B_{yy}$ also loses accuracy with exact occupancy supplied. Both failures point back to conditioning of the line moments. Before using these candidates in a solver, compare a stable grazing evaluation on individual edges and on the assembled moments. GPU performance comparisons belong after that accuracy check. [Candidate source, CPU checks and joint results](../../../warpSPHDevelopment/curvatureBoundaries/results/parallel-straight-moments-20261201/README.md)
+
 **Later geometries.** The live disc gradient has direct evaluation on its approved model range. The parked disc dispatcher has local formulas for selected values, fields and tensor components with request-specific restrictions. For the exact disc backend, evaluating shared elliptic endpoints and controlling cancellation in the arc sum are still open numerical work. The parked public evaluator explicitly rejects 3D analytic integrals. Tetrahedra and oriented triangle meshes share the planar-face reduction. Infinite cylinders have the complete elliptic and Appell endpoint targets. These are derivation targets for their scheduled milestones. [Disc dispatcher](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_evaluate.py) · [Exact disc moments](disc-moments.md) · [3D evaluator scope](../../parked/src/warpSPHBoundaries/fluxbridge/evaluate.py) · [Planar faces](polyhedral-moments.md) · [Cylinder endpoints](infinite-cylinder-endpoints.md)
