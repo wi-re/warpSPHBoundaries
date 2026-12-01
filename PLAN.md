@@ -414,6 +414,13 @@ changes above.
 
 #### Define the moment interface before expanding the backends
 
+Numerical preparation for triangles and directed polygons can proceed on
+the existing geometry and Maple inputs during interface cleanup. The
+[parked moment inventory](docs/derivations/parked-moment-portability.md)
+identifies the direct primitives, their measured accuracy and port requirements.
+The first new numerical comparison is the unweighted scalar Laplacian from
+the live edge recurrence. Consumer integration follows the 6c review order.
+
 Use the [coupling inventory](docs/derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
 to specify the quantities shared by WCSPH, projection, body loads, linear
 fields and permeable boundaries. Record the proposal in the existing
