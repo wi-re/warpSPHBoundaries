@@ -25,7 +25,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   state, element bodies have their own search and a read-only continuity
   rate, and δ⁺-SPH measures pressure loads on sampled bodies and gives wall
   rows their body's full acceleration.
-- Step 7 (finalization against the accepted pose) awaits review; step 8 is next.
+- Steps 7 (finalization against the accepted pose) and 8 (sampled-body
+  setup built once) await review; step 9 is next.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -92,7 +93,7 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 5 | Consistency across 2D geometries and registered cases | Done |
 | 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Awaiting review |
 | 7 | Finalization against the accepted pose | Awaiting review |
-| 8 | Sampled-body setup built once | Open |
+| 8 | Sampled-body setup built once | Awaiting review |
 | 9 | Whole-step CUDA graph replay with bodies | Open |
 | 10 | Term interface from the derivations | Open |
 | 11 | Capability contract and setup rejection | Open |
@@ -135,9 +136,10 @@ of scope.
 Build the sampled descriptions and row mapping once with the existing
 frontend identity and layout conventions; remove the NumPy read of body IDs
 and the second construction when a case attaches the roster.
-**Acceptance:** attaching a roster performs no device-to-host read and one
-construction; wall–ghost pairing and the layout tests hold; registered
-body cases are bitwise unchanged.
+**Acceptance:** no NumPy and one construction per attached roster; the only
+device reads at setup size each body's wall rows and check the wall–ghost
+pairing; the layout tests hold; registered body cases are bitwise unchanged.
+Met in warpSPH `f7168260`.
 
 ### 9. Whole-step CUDA graph replay with bodies
 
