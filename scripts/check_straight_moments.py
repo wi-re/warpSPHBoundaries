@@ -115,6 +115,24 @@ def sweep_cases(precision, samples, seed):
     add("strip-triangle-b", [a, c, d])
     add("strip-loop", [[a, b, c, d]], base=0)
     add("strip-split-loop", [[a, (.375, .375), b, c, d]], base=0)
+
+    # Nearly equal chord fluxes can cancel at the outer rim, at an
+    # internal spline knot, or against the winding contribution near zero.
+    for label, left, right, height, width in (
+        ("grazing", -4, 4, 1-2**-8, 2**-20),
+        ("grazing-thinner", -4, 4, 1-2**-16, 2**-22),
+        ("partial-grazing", 2**-5, 2, 1-2**-8, 2**-19),
+        ("below-knot", -4, 4, .5-2**-12, 2**-16),
+        ("across-knot", -4, 4, .5-2**-20, 2**-17),
+        ("near-origin", -4, 4, 2**-12, 2**-22),
+        ("across-origin", -4, 4, -2**-21, 2**-18),
+    ):
+        a, b = (left, height), (right, height)
+        c, d = (right, height+width), (left, height+width)
+        add(f"chord-strip-{label}-loop", [[a, b, c, d]], base=int(height < 0 < height+width))
+        add(f"chord-strip-{label}-triangle-a", [a, b, c])
+        add(f"chord-strip-{label}-triangle-b", [a, c, d])
+
     add("collinear", [(0, .25), (.25, .5), (.5, .75)])
     add("repeated-vertex", [(0, .25), (0, .25), (.75, 0)])
 
