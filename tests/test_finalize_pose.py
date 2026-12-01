@@ -9,6 +9,12 @@ positions `R(θ) r + c`, normal offsets wall − ghost and velocities
 `v + ω J (x − c)`. The no-penetration correction computed with finalize's
 reused adjacency must equal the same operator with an adjacency built at
 those positions.
+
+The integrator's position update moves a wall row with its velocity, so in
+`ldc` the lid rows, which carry the Dirichlet lid speed, would drift by
+`dt v / 2` within the step. The corrections must see every static boundary
+row at its start position. A Dirichlet velocity prescribed on a body's wall
+rows must survive the placement at the accepted pose.
 """
 
 from dataclasses import replace
@@ -41,7 +47,7 @@ def _placement(state):
     return result
 
 
-def _checkPlacement(state, eps, where):
+def _checkPlacement(state, eps, where, prescribed=None):
     scale = float(state.positions.abs().max())
     positions = state.positions.double().cpu()
     offsets = state.ghostOffsets.double().cpu()
@@ -52,6 +58,8 @@ def _checkPlacement(state, eps, where):
         assert (positions[ghostRows] - ghost).abs().max() <= tolerance, where
         assert (offsets[wallRows] - (wall - ghost)).abs().max() <= 2 * tolerance, where
         assert (offsets[ghostRows] - (ghost - wall)).abs().max() <= 2 * tolerance, where
+        if prescribed is not None:
+            velocity = prescribed.expand_as(velocity)
         velocityTolerance = 8 * eps * (velocity.abs().max() + speed * scale)
         assert (velocities[wallRows] - velocity).abs().max() <= velocityTolerance, where
         assert (velocities[ghostRows] - velocity).abs().max() <= velocityTolerance, where
@@ -104,3 +112,93 @@ def test_finalize_corrections_see_walls_at_the_accepted_pose(tensor, monkeypatch
     assert configured["mode"] == "impulse", "The registered case corrects once per step in finalize"
     assert seen["shift"] == STEPS and seen["noPen"] == STEPS
     assert seen["active"] > 0, "No fluid row was corrected"
+
+
+def _observeFinalize(monkeypatch, check):
+    """Run `check(owner, where)` at the shifting and no-penetration calls of finalize."""
+    system = import_module("warpSPH.systems.weaklyCompressible")
+    shift, noPen = system.shiftTransport, system.noPenShift
+    seen = {"shift": 0, "noPen": 0}
+
+    def observedShift(owner, dt, config, schemeConfig):
+        check(owner, "shifting")
+        seen["shift"] += 1
+        return shift(owner, dt, config, schemeConfig)
+
+    def observedNoPen(owner, config, schemeConfig):
+        check(owner, "no-penetration")
+        seen["noPen"] += 1
+        return noPen(owner, config, schemeConfig)
+
+    monkeypatch.setattr(system, "shiftTransport", observedShift)
+    monkeypatch.setattr(system, "noPenShift", observedNoPen)
+    return seen
+
+
+def _run(case, like, initialConditions):
+    from warpSPH.runner import run
+
+    result = run(replace(case, initialConditions=initialConditions), device=str(like.device),
+                 precision=str(like.dtype).rsplit(".", 1)[-1], nSteps=STEPS, cudaGraph=False, plot=False,
+                 video=False, store=False, show=False, progress=True, quiet=True)
+    assert not result.diverged
+
+
+def test_finalize_corrections_see_static_walls_at_their_positions(tensor, monkeypatch):
+    from warpSPH.cases import importCase
+
+    like = tensor(0)
+    case = importCase("ldc")
+    start = {}
+
+    def check(owner, where):
+        state = owner.state
+        walls = state.kinds != 0
+        assert torch.equal(state.positions[walls], start["positions"][walls]), where
+        lid = walls & (start["positions"][:, 1] > start["lidHeight"])
+        assert lid.any() and (state.velocities[lid, 0] == start["lidVelocity"]).all(), where
+
+    seen = _observeFinalize(monkeypatch, check)
+
+    def initialConditions(ctx, system_):
+        case.initialConditions(ctx, system_)
+        start.update(positions=system_.state.positions.clone(), lidHeight=ctx.param("lidHeight"),
+                     lidVelocity=ctx.param("lidVelocity"))
+        assert not ctx.param("regularizeLid", False), "The check expects the uniform lid speed"
+
+    _run(case, like, initialConditions)
+    assert seen["shift"] == STEPS and seen["noPen"] == STEPS
+
+
+def test_prescribed_wall_velocity_survives_finalize_placement(tensor, monkeypatch):
+    from warpSPH.cases import importCase
+    from warpSPH.configurations.moduleConfigurations.boundaryConditions import (BoundaryCondition,
+                                                                                BoundaryConditionType)
+
+    like = tensor(0)
+    eps = torch.finfo(like.dtype).eps
+    case = importCase("movingObstacle")
+    prescribed = torch.tensor([0.25, -0.5], dtype=torch.float64)
+
+    def check(owner, where):
+        _checkPlacement(owner.state, eps, where, prescribed)
+
+    seen = _observeFinalize(monkeypatch, check)
+
+    def initialConditions(ctx, system_):
+        case.initialConditions(ctx, system_)
+        rows = system_.state.rigidBodies[0].particleIndices
+        ghosts = system_.state.rigidBodies[0].ghostParticleIndices
+
+        def wallVelocity(state, config, schemeConfig, positions, d, n, t, dt):
+            velocities = state.velocities.clone()
+            velocities[rows] = prescribed.to(velocities)
+            velocities[ghosts] = prescribed.to(velocities)
+            return velocities
+
+        everywhere = lambda p: (-torch.ones_like(p[:, 0]), torch.zeros_like(p))
+        ctx.schemeConfig.boundaryConditions = [*ctx.schemeConfig.boundaryConditions, BoundaryCondition(
+            type=BoundaryConditionType.dynamic, sdf=everywhere, dirichletFunctions={"velocities": wallVelocity})]
+
+    _run(case, like, initialConditions)
+    assert seen["shift"] == STEPS and seen["noPen"] == STEPS
