@@ -9,7 +9,7 @@ Update the affected row when an experiment changes its status or next action. [G
 | Term | Implementation | Accuracy on triangles and directed polygon loops | Registered CPU (FP32 / FP64) | Registered CUDA (FP32 / FP64) |
 | --- | --- | --- | ---: | ---: |
 | Continuity gradient $G_j$ | 🟢 Live directed-edge evaluator | 🟢 Registered rate and gradient verified against Maple | [Per-case tolerance][continuity] | [Per-case tolerance][continuity] |
-| [Occupancy $\lambda=I_0[W]$][mass] | 🟡 Paired Euler and shifted full-chord flux | 🔴 Partial grazing and across-query strips recovered. An oblique Wendland6 triangle still has 1.59% FP32 error. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Occupancy $\lambda=I_0[W]$][mass] | 🟡 Partitioned Euler and centred slab mass | 🟢 Standalone Maple budget met on triangles and complete loops. Worst FP32 relative error for $\lambda\ge10^{-20}$ was $9.29\times10^{-4}$. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
 | [Affine trace $B_{ja}$][affine] | 🟡 Factored projections and local loop closure | 🔴 B7 knot-strip error fell from 51% to about $10^{-6}$ relative. Near-origin strips and offset grazing caps still lose FP32 accuracy. | 1.08e−5 / 1.60e−14 | 1.06e−5 / 1.35e−14 |
 | Affine bulk $C=B+\lambda I$ | 🟡 Rounded component assembly | 🔴 Separate FP32 rounding erases a small diagonal even with exact inputs. The measured inputs lose additional accuracy. | 1.98e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
 | [Direct bulk $C$ on complete chords][bulk] | 🟡 Centred slab and complementary cap | 🟡 Recovers the positive Wendland4 diagonal $3.15\times10^{-17}$ to $2.07\times10^{-5}$ relative in FP32. 🔴 Nearly equal chords at a spline knot still cancel. | Complete chords only | Complete chords only |
@@ -19,7 +19,7 @@ Update the affected row when an experiment changes its status or next action. [G
 
 **Polygon scope.** The paired calculations use complete oriented loops. A polygon CSR entry supplies one edge. The [independent-edge control][independent] on the short B7 loop still loses the mixed affine component. Per-edge loads and fields need their own checks. Polygon occupancy takes the occupied angular fraction at the query as input.
 
-**Readiness.** Triangle $L_0$ is ready to port for a read-only consumer check when its caller is in place. The whole-loop $L_0$ result still needs verification through directed-edge adjacency. Production qualification includes the caller's physical output and complete CUDA operation. Single-threaded Warp CPU throughput is recorded for reference. [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
+**Readiness.** Triangle occupancy and $L_0$ are ready for read-only consumer checks when their callers are in place. The whole-loop results still need verification through directed-edge adjacency. Production qualification includes the caller's physical output and complete CUDA operation. Single-threaded Warp CPU throughput is recorded for reference. [Occupancy accuracy and CUDA throughput][mass] · [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
 
 **Cost per clipped kernel layer.** For polynomial degree $p$, the centred occupancy and affine contractions use $O(p^2)$ arithmetic and $O(p)$ local storage. The Laplacian's merged Bernstein contraction uses $O(p^3)$ arithmetic and $O(p^2)$ local storage. The [kernel timings and compiler storage figures][joint] cover both ordinary and close-pair paths.
 
@@ -27,7 +27,7 @@ Update the affected row when an experiment changes its status or next action. [G
 
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
-| Occupancy | Separate the error of each partial chord from the error of summing its contour. | Oblique triangle 9, Wendland6. Maple gives $2.56\times10^{-6}$ mass and FP32 absolute error is $4.07\times10^{-8}$ on CPU. |
+| Occupancy | Exercise the triangle caller and measure the directed polygon assembly on the same inputs. | The oblique Wendland6 error fell from 1.59% to $3.51\times10^{-7}$ relative in CPU FP32. The wide partial chord remains the most expensive CUDA path. |
 | Affine trace and bulk | Carry the difference of two bulk slab tensors before rounding. Track the clipped trace endpoint separately on offset caps. | Across-knot Wendland6 strip and the offset cap whose FP32 normal trace exceeds its Wendland2 reference by a factor of 122. |
 | Direct Laplacian | Check the triangle contribution in physical units through the viscosity caller. For polygons, compare the directed-edge sum against the complete-loop reference. | Retain the thin Wendland4 triangle as a conditioning check. Its FP32 absolute error in $h^2L_0$ is $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
 
@@ -57,7 +57,7 @@ Update the affected row when an experiment changes its status or next action. [G
 [continuity]: discretization-interface.md
 [sweep]: validation.md#sweeping-straight-sided-moment-candidates
 [joint]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/README.md
-[mass]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/occupancy/README.md
+[mass]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/README.md
 [affine]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/affine/README.md
 [bulk]: derivations/triangle-polygon-moments.md#direct-bulk-tensor-on-complete-chords
 [lap]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/laplacian/README.md
