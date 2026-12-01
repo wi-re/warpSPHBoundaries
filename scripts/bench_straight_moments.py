@@ -20,7 +20,9 @@ def workload(cases, shape, name):
         chosen = [case for case in cases if case["id"] == label]
     else:
         prefix = f"chord-strip-{name}-"
-        chosen = [case for case in cases if key in case and case["id"].startswith(prefix)]
+        components = ("triangle-a", "triangle-b") if shape == "triangle" else ("loop",)
+        labels = {prefix + component for component in components}
+        chosen = [case for case in cases if case["id"] in labels]
     if not chosen:
         raise ValueError(f"Reference lacks {shape} cases for {name}")
     return chosen

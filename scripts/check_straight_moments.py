@@ -132,6 +132,25 @@ def sweep_cases(precision, samples, seed):
         add(f"chord-strip-{label}-loop", [[a, b, c, d]], base=int(height < 0 < height+width))
         add(f"chord-strip-{label}-triangle-a", [a, b, c])
         add(f"chord-strip-{label}-triangle-b", [a, c, d])
+        if label in ("below-knot", "partial-grazing", "across-origin"):
+            # An oblique line through a narrow strip subtracts nearly equal
+            # products for its signed height. Transform exactly, then round
+            # each world vertex once at the requested Core precision.
+            for frame, co, si, scale, qx, qy in (
+                ("quarter", 0, 1, 2, 0, 0),
+                ("oblique", Fraction(3, 5), Fraction(4, 5), 1, 0, 0),
+                ("placed", Fraction(-4, 5), Fraction(3, 5), 4, Fraction(1, 2), -1),
+            ):
+                vertices = []
+                for x, y in (a, b, c, d):
+                    x, y = Fraction(x), Fraction(y)
+                    vertices.append((qx+scale*(co*x-si*y), qy+scale*(si*x+co*y)))
+                a1, b1, c1, d1 = vertices
+                prefix = f"chord-strip-{label}"
+                add(f"{prefix}-loop-{frame}", [vertices], (qx, qy), scale,
+                    base=int(height < 0 < height+width))
+                add(f"{prefix}-triangle-a-{frame}", [c1, b1, a1], (qx, qy), scale)
+                add(f"{prefix}-triangle-b-{frame}", [d1, c1, a1], (qx, qy), scale)
 
     add("collinear", [(0, .25), (.25, .5), (.5, .75)])
     add("repeated-vertex", [(0, .25), (0, .25), (.75, 0)])
