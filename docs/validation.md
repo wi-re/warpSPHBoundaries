@@ -120,6 +120,19 @@ Set the three adapter variables to the Python files for the candidates under tes
 
 Maple computes $C$ from bulk $K_1$ moments independently of the candidate's boundary traces. It evaluates $B_{jj}=C_{jj}-\lambda$ before printing. The CSV preserves every component, its absolute error and the change in its reference at two working precisions (180 and 220 digits by default, printed to 41 significant figures). Relative error is reported for nonzero references exceeding ten times that change. A separate classification identifies nonfinite values, out-of-range mass and resolved reference values that would round to zero in the target type. The precision difference is a convergence diagnostic. Report both absolute and relative errors, and distinguish registered cases from conditioning probes when interpreting the maxima.
 
+The short-edge triangle and the sliver also run as directed loops with identical vertices. A thin strip is represented by two triangles, by a four-edge contour and by the same contour with one edge split. Each representation has its own Maple evaluation.
+
+Pass `--device cuda:0` to `measure` to run an adapter on the active Warp GPU. The driver checks for kernel launches on that device for each geometry. The default is CPU. Compare measurements from the same device and reference.
+
+For a matched timing sweep, point the [benchmark driver](../scripts/bench_straight_moments.py) at the same adapter and reference. The adapter's `prepare_benchmark(cases, kernel)` prepares one row per query on the active device and returns the kernel, launch dimension, inputs and outputs. For example, with registered `drivenSquare` captures included in the reference:
+
+```bash
+python scripts/bench_straight_moments.py --reference "$work/ref.json" --adapter "$affine_adapter" \
+    --device cuda:0 --sizes 1 2048 32768 131072 --output "$work/affine-rates.csv"
+```
+
+The CSV reports warmed standalone launch times including synchronization, CUDA event times, compiler registers and local bytes per thread. One triangle counts as one query–element interaction. A directed loop counts each edge visited, including edges outside support. Select `--workload short-edge` to exercise the near-cancelling geometry independently of the registered workload. Kernel timing excludes allocation, adjacency search and physical assembly.
+
 ## 3D derivation checks
 
 Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.

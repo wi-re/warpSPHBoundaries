@@ -7,6 +7,7 @@ See docs/validation.md for adapter details.
 
 import argparse
 import csv
+from contextlib import contextmanager
 from decimal import Decimal, localcontext
 from fractions import Fraction
 import hashlib
@@ -97,8 +98,23 @@ def sweep_cases(precision, samples, seed):
     for h, shift in ((.37, 0), (.37, 1103.25), (3.7, -19.75)):
         loop = [[shift + h*x, -shift + h*y] for x, y in tri]
         add(f"translated-polygon-{shift}", [loop], (shift, -shift), h, 1)
-    add("short-edge", [(.25, .5), (.25+2**-19, .5), (-.375, .25)])
-    add("thin-sliver", [(0, .25), (.75, .5), (.75, .5+2**-16)])
+    # Both probes lie above the query. Give the polygon the same physical
+    # area as the triangle, with its outer loop in positive orientation.
+    short = [(.25, .5), (.25+2**-19, .5), (-.375, .25)]
+    sliver = [(0, .25), (.75, .5), (.75, .5+2**-16)]
+    add("short-edge", short)
+    add("short-edge-loop", [short[::-1]], base=0)
+    add("thin-sliver", sliver)
+    add("thin-sliver-loop", [sliver], base=0)
+
+    # A thin closed strip can be split either along its diagonal into two
+    # triangles or at the midpoint of one long edge in the directed loop.
+    a, b, c = sliver
+    d = (0, .25+2**-16)
+    add("strip-triangle-a", [a, b, c])
+    add("strip-triangle-b", [a, c, d])
+    add("strip-loop", [[a, b, c, d]], base=0)
+    add("strip-split-loop", [[a, (.375, .375), b, c, d]], base=0)
     add("collinear", [(0, .25), (.25, .5), (.5, .75)])
     add("repeated-vertex", [(0, .25), (0, .25), (.75, 0)])
 
@@ -204,7 +220,8 @@ def create_reference(args):
     print(f"{len(cases)} geometries, {len(KERNELS)} kernels, {len(cases)*len(KERNELS)} reference rows")
 
 
-def evaluate(path, cases):
+@contextmanager
+def load_adapter(path):
     # A candidate may import sibling Warp functions from its own folder.
     path = path.resolve()
     spec = importlib.util.spec_from_file_location(f"{path.parent.name.replace('-', '_')}_{path.stem}", path)
@@ -213,17 +230,27 @@ def evaluate(path, cases):
     sys.modules[spec.name] = mod
     try:
         spec.loader.exec_module(mod)
+        yield mod
+    finally:
+        sys.path.pop(0)
+
+
+def evaluate(path, cases, device):
+    import warp as wp
+
+    with load_adapter(path) as mod:
         result = {}
         for shape, fn in (("triangle", "evaluate"), ("loops", "evaluate_polygons")):
             subset = [case for case in cases if shape in case]
             if subset:
-                vals = getattr(mod, fn)(subset, list(KERNELS))
+                with wp.ScopedTimer(fn, print=False, cuda_filter=wp.TIMING_KERNEL if device.is_cuda else 0) as timer:
+                    vals = getattr(mod, fn)(subset, list(KERNELS))
+                if device.is_cuda and {str(event.device) for event in timer.timing_results} != {str(device)}:
+                    raise ValueError(f"{fn} must launch its Warp kernels on {device}")
                 if set(vals) != {(c["id"], k) for c in subset for k in KERNELS}:
                     raise ValueError(f"Incomplete {shape} candidate output in {path}")
                 result.update(vals)
         return result
-    finally:
-        sys.path.pop(0)
 
 
 WIDTH = {"occupancy": 1, "affine": 4, "laplacian": 1}
@@ -242,14 +269,18 @@ def measure(args):
 
     if scalar_t.__name__ != precision:
         raise ValueError(f"Core configured for {scalar_t}, expected {precision}")
-    observed = evaluate(args.adapter, data["cases"])
+    import warp as wp
+
+    device = wp.get_device(args.device)
+    with wp.ScopedDevice(device):
+        observed = evaluate(args.adapter, data["cases"], device)
     values = {}
     for (case, kernel), row in observed.items():
         if len(row) != WIDTH[args.family]:
             raise ValueError(f"Wrong {args.family} component count for {case}, {kernel}")
         # Strings retain nonfinite results without nonstandard JSON tokens.
         values.setdefault(case, {})[kernel] = [repr(float(x)) for x in row]
-    record = dict(family=args.family, inputs=signature(data), values=values)
+    record = dict(family=args.family, device=str(device), inputs=signature(data), values=values)
     args.output.write_text(json.dumps(record, allow_nan=False) + "\n")
 
 
@@ -257,6 +288,7 @@ def compare(args):
     data = json.loads(args.reference.read_text())
     precision = data["precision"]
     runs = {}
+    devices = set()
     for family in WIDTH:
         path = getattr(args, family)
         if path is None:
@@ -264,19 +296,24 @@ def compare(args):
         record = json.loads(path.read_text())
         if record["inputs"] != signature(data) or record["family"] != family:
             raise ValueError(f"Input corpus or term family mismatch for {path}")
+        devices.add(record.get("device", "cpu"))  # Earlier measurements were CPU-only.
         runs[family] = record["values"]
+    if len(devices) > 1:
+        raise ValueError(f"Cannot assemble measurements across devices: {sorted(devices)}")
     if not runs:
         raise ValueError("Supply at least one measurement")
 
+    device, = devices
     counts = {}
     worst = {}
     minimum = Decimal(2) ** (-149 if precision == "float32" else -1074)
     with args.output.open("w", newline="") as output:
         writer = csv.writer(output)
         writer.writerow(["case", "kernel", "term", "observed_unit", "maple_unit", "maple_delta",
-                         "abs_error_unit", "relative_error", "classification"])
+                         "abs_error_unit", "relative_error", "classification", "geometry", "device", "precision"])
         for case in data["cases"]:
             label = case["id"]
+            geometry = "triangle" if "triangle" in case else "polygon"
             h_squared = Decimal.from_float(case["h"]) ** 2
             for kernel in KERNELS:
                 reference = data["reference"][label][kernel]
@@ -314,7 +351,8 @@ def compare(args):
                     elif term == "mass" and not 0 <= value <= 1:
                         status = "out-of-range"
                     counts[status] = counts.get(status, 0) + 1
-                    writer.writerow([label, kernel, term, value, target, delta, error, relative, status])
+                    writer.writerow([label, kernel, term, value, target, delta, error, relative, status,
+                                     geometry, device, precision])
                     for metric, number in (("abs", error), ("rel", relative)):
                         if number is None or not number.is_finite() or status == "rounds-to-zero":
                             continue
@@ -339,6 +377,7 @@ def main():
     ref.add_argument("--output", type=Path, required=True)
     measured = commands.add_parser("measure", help="run one adapter in an isolated Core process")
     measured.add_argument("--reference", type=Path, required=True)
+    measured.add_argument("--device", default="cpu", help="Warp device used by the adapter, e.g. cuda:0")
     measured.add_argument("--family", choices=WIDTH, required=True)
     measured.add_argument("--adapter", type=Path, required=True)
     measured.add_argument("--output", type=Path, required=True)
