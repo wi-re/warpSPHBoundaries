@@ -187,6 +187,18 @@ python "$driver" plot --occupancy --length 8 --device cuda:0 --maple maple
 
 The figures show the signed FP64 field, the FP32 minus FP64 residual, and the largest change in that residual between adjacent queries. The sign check uses nonnegativity of the kernel inside support. Maple checks the worst residual, both endpoints of the largest residual jump, the largest wrong-sign sample for each kernel, and every sample along the two grazing slices. Use `--device cpu` for the CPU comparison. All figures, exact input axes, spot checks and warmed timings are written to `results/straight-moments/occupancy-fields/`.
 
+#### Checking the grazing cap and partial chord
+
+The same long-edge grid supplies the complete chord through `drivenSquare` query 13491 and a partial chord at $x/h=-1/8$. Maple verifies the factored half-angle cap against the original occupancy reference before reporting each partial-fraction term. The comparison plots the exact flux with its small factors divided out, alongside the grazing-limit polynomial. A separate rounding control forms the terms in Maple, rounds each to FP32 and sums them in Warp to expose cancellation in that particular elementary evaluation. This control uses the saved grid and introduces no dispatch threshold.
+
+```bash
+bash maple/verify_scripts.sh 43_grazing_occupancy
+python scripts/plot_grazing_occupancy.py \
+    --fields results/straight-moments/occupancy-fields/cuda-0-float32/length-8.npz --maple maple
+```
+
+The figure and per-query comparison are written to `results/straight-moments/occupancy-cap/`.
+
 ### Plotting the Wendland6 occupancy failure
 
 The diagnostic calls the archived rejected triangle evaluator on the original `oblique-28` triangle. The $513\times513$ query grid includes the exact archived point. Both precisions use identical input coordinates. The figure shows the FP64 field, the signed FP32 minus FP64 residual, and its largest change between adjacent queries. The diagnostic checks the archived query, the grid's peak error, and both ends of the largest residual change against Maple at 180 and 220 digits on the exact binary inputs.

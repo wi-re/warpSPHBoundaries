@@ -294,6 +294,37 @@ $$
 
 Before applying the layer coefficient and Core's planar normalization, its signed integral is $[R V_{p+1}+(p+1)d U_{p+1}]/[(p+1)(p+2)]$ with $u=R-r$. Clip the line to the layer radius and sum the layer contributions. Wendland uses one layer at $R=1$. Each starts with the exact seeds $T_0=[s]$, $U_0=[\operatorname{asinh}(s/|d|)]$ and $V_0=[\operatorname{atan}(s/d)]$. The trace recurrence in the shared line moments advances $T_j,U_j$ and the identity $V_{j+1}=R V_j-d U_j$ advances the third seed. These are finite algebraic updates fixed by the kernel degree. The grazing subtraction in the forward updates is ill-conditioned at Core precision, including a registered `drivenSquare` query. [Edge evaluator](../../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) · [Numerical findings](../integral-work-plan.md)
 
+#### Grazing factors for complete and partial chords
+
+Take $a=|d|>0$ and clip the line to the layer chord of half-width $c=\sqrt{(R-a)(R+a)}$. For one radial tail $H_R(r)=\int_r^R \rho w(\rho)\,d\rho$, the compact flux on the clipped edge $[s_0,s_1]$ is, before applying the planar normalization and any signed layer coefficient,
+
+$$
+\Phi_R=\operatorname{sgn}(d)\int_{\arctan(s_0/a)}^{\arctan(s_1/a)} H_R(a\sec\theta)\,d\theta.
+$$
+
+This integrates the outer portion of the support between the circle and the line on the rays hitting the clipped interval. On a complete chord, swapping the two integrals gives the signed complementary cap $2\operatorname{sgn}(d)\int_a^R r w(r)\arccos(a/r)\,dr$. The compact flux already represents this cap. The cubic height factor of the centred slab addresses the small-$a$ limit. The cap has its own small factor as $a\to R$.
+
+Set $\delta=R-a$, $q=\delta/(R+a)$ and $t=s/(r+a)=\sqrt q\,z$. For $H_R(r)=(R-r)^m P_R(r)$ this gives
+
+$$
+r=a\frac{1+q z^2}{1-q z^2},\qquad
+\frac{\Phi_R}{2\operatorname{sgn}(d)\sqrt q\,\delta^m}
+=\int_{z_0}^{z_1}\frac{(1-z^2)^m P_R(r)}{(1-qz^2)^m(1+qz^2)}\,dz.
+$$
+
+On the complete chord, $[z_0,z_1]=[-1,1]$. The scaled integral tends to $P_R(R)B(1/2,m+1)$, where $B(1/2,m+1)=\int_{-1}^1(1-z^2)^m\,dz$ is a rational polynomial integral for integer $m$. Thus the full cap scales as $\delta^{m+1/2}$. This is power $19/2$ for Wendland6 and $p+3/2$ for a spline layer of degree $p$.
+
+For a one-sided partial interval reflected to $0\le z_0<z_1\le1$, let $\ell=z_1-z_0$, $\alpha=1-z_0$, and $z=z_0+\ell v$ with $0\le v\le1$. Extract the additional factor $\ell[\alpha(1+z_0)]^m$ using
+
+$$
+1-z^2=\alpha(1+z_0)\bigl(1-(\ell/\alpha)v\bigr)\bigl(1+(\ell/(1+z_0))v\bigr),\qquad
+t_1-t_0=(1-t_1t_0)\frac{s_1-s_0}{r_1+r_0}.
+$$
+
+The same endpoint difference with $s_1=c$ gives $\alpha=(\sqrt q-t_0)/\sqrt q$. The factor covers short arcs that meet the rim even when $a/R$ is moderate. Opposite-side intervals add two one-sided contributions. The formula applies separately at each spline knot radius.
+
+The scaled integral is rational in $z$ and has an elementary primitive. The straightforward partial-fraction sum still cancels large terms. In the diagnostic, even forming those terms exactly in Maple and rounding only before the FP32 sum loses the signal on both chord cuts. A stable scalar evaluation of the scaled rational integral is open. [Maple checks](../../maple/43_grazing_occupancy.mpl) · [Matched slices](../validation.md#checking-the-grazing-cap-and-partial-chord)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are
