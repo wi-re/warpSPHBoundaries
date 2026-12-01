@@ -89,3 +89,40 @@ memory before selecting the chart or the experimental scale.
 [Frozen candidate, Maple checks and measurements](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/affine/README.md)
 
 ### Occupancy
+
+For area triangles and directed polygon loops, the dimensionless
+$\lambda=\int_S W\,dA$ is the occupied-angle fraction minus the
+oriented compact edge flux. A triangle supplies the fraction from its
+geometry. A polygon requires winding off the contour and the local
+occupied angle on it, including holes. The Warp CPU probe accepts
+that value as an input. The same-side Euler interval reduction factors
+out the deficit before integration. Maple verifies its finite rational
+contraction and the alternative finite angular reduction. The Euler
+contraction costs $O(p^2)$ for kernel degree $p$ after collecting the
+profile, with $O(p)$ local storage and two fixed-depth evaluations of
+elementary remainders. The remainder evaluations have separate
+exact-arithmetic termination bounds. Those bounds exclude cancellation
+and floating-point rounding in the assembled result.
+
+The 896 independent Maple comparisons per precision include all seven
+kernels and six stage-0 drivenSquare rows at nx=128. Maximum registered
+relative errors were $2.09\times10^{-5}$ in FP32 and $7.12\times10^{-14}$
+in FP64. For the partly clipped drivenSquare corner at row 14866, the
+errors were at most $1.75\times10^{-7}$ and $1.08\times10^{-15}$,
+respectively. The same-side interval reduction recovered the corner
+signal that was lost by subtracting angular endpoint primitives. The
+mixed evaluator rounded the full grazing C6 cap to its expected FP32
+subnormal.
+
+General qualification remains open. The synthetic short-edge B7
+triangle returned a negative FP32 mass. Rounding and summing the
+exact Maple edge fluxes gave 0.276% relative error, compared with
+116% in the numerical evaluator. The closed inner-polynomial trial
+restored the sign and reduced that error to 32.6%, while increasing
+the error on a resolved C6 polygon and on the registered sweep.
+Next, evaluate the difference of nearly coincident, oppositely
+oriented fluxes directly in a shared local chart and compare against
+both the independently rounded flux sum and the exact area integral.
+Measure individual edge errors on resolved oblique intervals as well.
+Filled-side classification, CUDA and full-action costs remain open.
+[Frozen candidate, Maple checks and measurements](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/occupancy/README.md)
