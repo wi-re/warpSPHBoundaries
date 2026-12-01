@@ -9,7 +9,7 @@ Update the affected row when an experiment changes its status or next action. [G
 | Term | Implementation review | Measured error on triangles and directed polygon loops | `drivenSquare` CPU (FP32 / FP64) | `drivenSquare` CUDA (FP32 / FP64) |
 | --- | --- | --- | ---: | ---: |
 | Continuity gradient $G_j$ | 🟢 Live directed-edge evaluator | 🟢 Registered rate and gradient verified against Maple | [Per-case tolerance][continuity] | [Per-case tolerance][continuity] |
-| [Occupancy $\lambda=I_0[W]$][mass] | 🔴 Rejected runtime continued fractions | Worst FP32 relative error for $\lambda\ge10^{-20}$ was $9.29\times10^{-4}$. On ordinary oblique-28, Wendland6 still differs by $2.46\times10^{-5}$ at $\lambda\approx0.1014$. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Occupancy $\lambda=I_0[W]$][occupancy] | 🔴 Elementary forward recurrence fails the grazing accuracy check | Wendland6 at `drivenSquare` query 13491 is $4.01\times10^{-8}$ in Maple. The elementary evaluator returns $2.17\times10^{-6}$ in CPU FP32 and $1.60\times10^{-6}$ in CUDA FP32. A standalone B7 grazing chord also gives the wrong FP32 sign. [Earlier rejected evaluator][mass] | 5.32e1 / 6.30e−8 | 3.88e1 / 7.85e−8 |
 | [Affine trace $B_{ja}$][affine] | 🔴 Rejected runtime Jacobi fraction | The B7 below-knot $B_{yy}$ error fell from 51% to about $10^{-6}$ relative. The small B7 across-knot $B_{xx}$ still differs by $2.50\times10^{-3}$ relative on CUDA FP32 ($1.42\times10^{-16}$ absolute). The offset-cap Wendland2 $B_{yy}$ is about 122 times its reference. | 1.08e−5 / 1.60e−14 | 1.06e−5 / 1.35e−14 |
 | Affine bulk $C=B+\lambda I$ | 🔴 Depends on rejected occupancy and trace | Separate FP32 rounding erases a small diagonal even with exact inputs. | 1.98e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
 | [Direct bulk $C$ on complete chords][bulk] | 🔴 Rejected runtime fractions in slab and cap paths | Recovers the positive Wendland4 diagonal $3.15\times10^{-17}$. Across-knot $C_{xx}$ errors reach 447% on CPU (Wendland6) and 100% on CUDA (B7) in FP32. | Complete chords only | Complete chords only |
@@ -21,9 +21,11 @@ Update the affected row when an experiment changes its status or next action. [G
 
 **Acceptance.** The archived evaluators in red are rejected for porting. The earlier FP32 occupancy budget $\min(3\times10^{-5},10^{-3}|\lambda|+2\times10^{-16})$ was chosen for the experiment by the implementer. It has no user approval. The oblique-28 error used 82% of that budget and a rotated strip used 84%. The reported errors remain measurement evidence. Port review requires elementary endpoint formulas and the checks in the active plan, including the caller's physical output. [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
 
-**Tracked numerical preparation.** The occupancy angle, affine tangential trace and inner-spline Laplacian contraction are in `scripts/straight_moments/`. The Maple checker runs on each fragment. Full occupancy assembly, the affine normal trace and the complete Laplacian still need elementary evaluators. New measurements go under `results/straight-moments/`. [Fragment scope and reproduction](validation.md#checking-the-ported-elementary-edge-fragments)
+**Tracked numerical preparation.** The shared occupancy edge evaluator uses one degree-bounded recurrence and exact radial-tail polynomials for all seven kernels. The checker calls it on normalized intervals, triangles and directed polygon loops. The grazing failure prevents qualification. The affine tangential trace and inner-spline Laplacian remain fragments in `scripts/straight_moments/`. [Derivation][occupancy] · [Fragment scope and reproduction](validation.md#checking-the-ported-elementary-edge-fragments)
 
 ### Runtime evaluation and cost
+
+These rows describe the rejected archived candidates.
 
 | Candidate | Approximation and domain selection | Measured CUDA resources per thread |
 | --- | --- | --- |
@@ -38,7 +40,7 @@ The occupancy angular fraction approximates $\,{}_2F_1(1,a;a+b;v)$ for two eleme
 
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
-| Occupancy | Derive a bounded elementary endpoint evaluation shared across the powers. | The Maple sweep includes oblique Wendland6, wide partial chords and the winding cancellation cases. |
+| Occupancy | Find a stable elementary evaluation of the grazing moments. | Match the resolved single-edge signal at `drivenSquare` query 13491 and retain accuracy on oblique, short and partial chords. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
 | Direct Laplacian | Verify the elementary derivative trace on thin triangles and through directed-edge polygon adjacency. | Retain the thin Wendland4 triangle. Its FP32 absolute error in $h^2L_0$ was $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
 
@@ -71,6 +73,7 @@ The exact basis column describes integration in real arithmetic. For the 2D occu
 [sweep]: validation.md#sweeping-straight-sided-moment-candidates
 [oracle]: ../maple/32_moment_reference.mpl
 [joint]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/README.md
+[occupancy]: derivations/triangle-polygon-moments.md#positive-radial-tails
 [mass]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/README.md
 [angular-code]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/occupancy/angular.py
 [paired-angle-code]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/occupancy/paired_angular.py
