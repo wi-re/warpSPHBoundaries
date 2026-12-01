@@ -80,6 +80,31 @@ The seven simulation kernels share one set of [exact radial profiles](../maple/k
 
 Run `bash maple/verify_scripts.sh 32_moment_reference` to check assembled values against independent analytic calculations. The registered continuity tests call the same directed-edge reference and compare the approved disc model with the analytic disc gradient on observed geometry. The current reference covers the ungated bulk families and directed-edge gradient. Field-dependent clipping, wedge-restricted counts and separately prescribed surface loads remain to be added.
 
+## Sweeping straight-sided moment candidates
+
+The [comparison driver](../scripts/check_straight_moments.py) evaluates occupancy $\lambda$, the signed affine boundary matrix $B$, its assembly $C=B+\lambda I$, and the constant direct Laplacian $L$. Generate the reference once per precision. Reuse it when comparing successive formulations. Each case supplies world coordinates rounded to that precision. Maple then uses their exact rational differences to centre the query at the origin and set support to one. A candidate receives the original world coordinates, so the comparison exercises its own normalization. The reference quantities are dimensionless, including $h^2 L$.
+
+The deterministic cases cover both sides of every spline knot, the representable neighbours of tangency, full and partial chords, short edges, thin and degenerate triangles, both triangle windings, polygons with holes, queries on edges and vertices, and changes of scale and translation. Vary `--seed` and `--samples` for additional oblique triangles. Use repeated `--input` arguments to add captured consumer rows. Each capture is JSON with `precision`, `q`, `h`, and `triangles`. An optional directed `polygon` and its `polygon_base` add the same body's boundary-mesh evaluation. The base is the local occupied angle divided by $2\pi$. Choose an output directory outside the checkout.
+
+```bash
+work=$(mktemp -d)
+driver=scripts/check_straight_moments.py
+python "$driver" reference --precision float32 --seed 2503 --samples 32 \
+    --output "$work/ref.json"
+python "$driver" measure --reference "$work/ref.json" --family occupancy \
+    --adapter "$occupancy_adapter" --output "$work/mass.json"
+python "$driver" measure --reference "$work/ref.json" --family affine \
+    --adapter "$affine_adapter" --output "$work/trace.json"
+python "$driver" measure --reference "$work/ref.json" --family laplacian \
+    --adapter "$laplacian_adapter" --output "$work/lap.json"
+python "$driver" compare --reference "$work/ref.json" --occupancy "$work/mass.json" \
+    --affine "$work/trace.json" --laplacian "$work/lap.json" --output "$work/errors.csv"
+```
+
+Set the three adapter variables to the Python files for the candidates under test. Each runs in its own process at Core's scalar type. Its `evaluate(cases, kernels)` handles triangles and `evaluate_polygons(cases, kernels)` handles directed loops. Both return a mapping from `(case_id, kernel_name)` to one physical scalar or the four row-major entries of $B$. Each case has `id`, `query`, `h` and either `triangle` or `loops` and `base`. An individual family can be measured and compared alone. Providing both occupancy and affine measurements also checks each entry of $C$ with the diagonal addition rounded to the target type.
+
+Maple computes $C$ from bulk $K_1$ moments independently of the candidate's boundary traces. It evaluates $B_{jj}=C_{jj}-\lambda$ before printing. The CSV preserves every component, its absolute error and the change in its reference at two working precisions (180 and 220 digits by default, printed to 41 significant figures). Relative error is reported for nonzero references exceeding ten times that change. A separate classification identifies nonfinite values, out-of-range mass and resolved reference values that would round to zero in the target type. The precision difference is a convergence diagnostic. Report both absolute and relative errors, and distinguish registered cases from conditioning probes when interpreting the maxima.
+
 ## 3D derivation checks
 
 Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.
