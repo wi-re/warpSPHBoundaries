@@ -151,6 +151,22 @@ python scripts/check_straight_edge_fragments.py --precision float64 --device cud
 
 The source reuses Core's scalar type and kernel IDs, and the library's kernel layers and signed asinh primitive. Core, warpSPH and warpSPHPlotting provide no corresponding straight-edge integrations. The fragments are numerical preparation for step 13. The checker measures each primitive independently of geometry dispatch. In particular, forming a grazing clipped interval at a rational knot needs separate verification. The first port trial that also rounded the clipping radius produced about 22% FP32 error in the isolated QuinticSpline inner contribution near $1/3$. That result is under `results/straight-moments/clipping-diagnostic/` in this checkout.
 
+### Dense straight-edge fields
+
+The [field driver](../scripts/plot_straight_edge_fields.py) evaluates an edge $(0,0)\to(\ell,0)$ in support units. It plots the signed occupancy angle, all seven tangential traces and the four inner-spline Laplacian contributions. The last group includes experimental clipping to the rounded inner knot. For the grids below every sample and tangent interval is shared exactly by FP32 and FP64. Use Matplotlib in the Warp environment to render the stored fields.
+
+```bash
+driver=scripts/plot_straight_edge_fields.py
+for precision in float32 float64; do
+    python "$driver" measure --length 1 --device cuda:0 --precision "$precision"
+    python "$driver" measure --length 8 --nx 2048 --device cuda:0 --precision "$precision"
+done
+python "$driver" plot --length 1 --device cuda:0 --maple maple
+python "$driver" plot --length 8 --device cuda:0 --maple maple
+```
+
+The driver saves the raw fields, synchronized wall and CUDA event times, and figures under `results/straight-moments/fields/`. Timings use warmed launches and include grid coordinates and the field evaluation. Allocation, host transfer and plot rendering are outside the launch timings. The precision diagnostic compares neighboring values of the FP32 minus FP64 residual. Maple checks the largest residual steps and the midpoint samples at the rounded knot and its eight FP32 neighbors on either side. The signed angle has an expected jump along the edge. The inner contributions have a physical square-root onset at the clipping footprint.
+
 ## 3D derivation checks
 
 Run `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments` to verify the face and radial identities and the exact 3D examples. The examples compare a hexahedral skin with six tetrahedra and a Cartesian integral, and compare coaxial and offset cylinders with support-ball sections. The [planar-face inventory](derivations/polyhedral-moments.md) and [uncapped cylinder inventory](derivations/cylinder-moments.md) identify which endpoint integrals remain open. The callable geometry reference above covers 2D.
