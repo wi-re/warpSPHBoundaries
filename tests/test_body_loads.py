@@ -3,7 +3,9 @@
 The cases run through warpSPH's runner with directional gravity. The test only
 observes the stage loads the delta-SPH step returns and the accepted states,
 and compares body motion and weight against Maple's exact solution
-(`maple/29_body_trajectory.mpl`) on the same representable inputs.
+(`maple/29_body_trajectory.mpl`) on the same representable inputs. The
+pressure channel measures the fluid's load (`test_pressure_loads.py`); the
+exact trajectories show that it never moves a body.
 """
 
 from dataclasses import replace
@@ -64,7 +66,7 @@ def _run(case_name, tensor, monkeypatch):
 
     def rhs(*args, **kwargs):
         result = original(*args, **kwargs)
-        observed["loads"].append(result[5].detach().cpu().clone())
+        observed["loads"].append(result[5].bodies.detach().cpu().clone())
         return result
 
     def initial_conditions(ctx, system):
@@ -79,6 +81,7 @@ def _run(case_name, tensor, monkeypatch):
             masses=[body.mass.item() for body in state.rigidBodies],
             inertias=[body.inertia.item() for body in state.rigidBodies],
             dynamic=[bool(body.dynamic) for body in state.rigidBodies],
+            sampled=[body.discretization is None for body in state.rigidBodies],
             gravity=[Fraction(float(component)) * Fraction(float(gravity.magnitude))
                      for component in gravity.direction],
         )
@@ -139,21 +142,28 @@ def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case
     dynamic = torch.tensor(observed["dynamic"])
     assert dynamic.any() and (case_name != "obstaclePair" or not dynamic.all())
 
-    # Every stage's load holds the dynamic bodies' weights and nothing else.
+    # Every stage's gravity channel holds the dynamic bodies' weights and nothing else.
     assert len(observed["loads"]) == 2 * STEPS
     for load in observed["loads"]:
         load = load.double()
         assert load.shape == (len(dynamic), 3, 3)
-        assert (load[:, :2] == 0).all(), "A reaction channel is switched on"
+        assert (load[:, 1] == 0).all(), "No viscous load is measured yet"
         assert (load[:, 2, 2] == 0).all(), "Weight has no torque about the centre of mass"
         assert ((load[dynamic, 2] - weights[dynamic]).abs() <= 4 * eps * weights[dynamic].abs()).all()
-        assert (load[~dynamic] == 0).all(), "A prescribed body takes no load yet"
+        assert (load[~dynamic, 2] == 0).all(), "A prescribed body takes no weight"
 
     # Rounding of STEPS accepted updates, each a few additions on the pose
     # and velocity.
     velocity_tolerance = 4 * STEPS * eps * states[..., 1].abs().amax(dim=0)
     pose_tolerance = (4 * STEPS * eps * states[..., 0].abs().amax(dim=0)
                       + duration * velocity_tolerance)
+    # The measured pressure impulse on each dynamic sampled body would leave
+    # the exact trajectory if it moved the body.
+    moving = dynamic & torch.tensor(observed["sampled"])
+    impulse = sum(load.double()[:, 0, :2] for load in observed["loads"][1::2]) * float(observed["dt"])
+    masses = torch.tensor(observed["masses"], dtype=torch.float64)
+    assert ((impulse[moving].abs().amax(dim=1) / masses[moving])
+            > 100 * velocity_tolerance[moving, :2].amax(dim=1)).all()
     gravity = torch.tensor([float(value) for value in observed["gravity"]], dtype=torch.float64)
     fall = 0.5 * gravity.abs().max() * duration ** 2
     assert fall > 100 * pose_tolerance[dynamic, :2].max()

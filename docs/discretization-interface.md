@@ -414,45 +414,81 @@ boundary library stores no body state.
 ### Body loads
 
 Each right-hand-side evaluation of a scheme that supplies body loads owns one
-`(B, C, 3)` array, from `newStageBodyLoads(state)` in warpSPH
-`rigidBody/loads.py`: force x and y in N and torque about the body centre in
-N m, for the channels `BodyLoadChannel.pressure`, `viscous` and `gravity`.
-It starts at zero. Operation modules receive it as `bodyLoads` and add into
-their channel with `accumulateBodyLoads` or device atomics.
-`bodyRates(state, bodyLoads)` sums the channels and gives a dynamic body
-`dv/dt = F / m` and `dω/dt = τ / I`; a prescribed body has no acceleration.
-The load is a step return, so a rejected evaluation discards it with its
-update, and nothing keeps it between evaluations. It adds no host read.
+`StageLoads`, from `newStageLoads(state)` in warpSPH `rigidBody/loads.py`,
+zeroed for that evaluation:
 
-Only the δ⁺-SPH step supplies a load. Its one contribution is gravity:
-`computeGravity(..., bodyLoads=...)` adds each dynamic body's weight `m g`,
-with no torque about the centre of mass, under uniform directional gravity. A
-prescribed body takes no weight and need not carry a mass. Dynamic bodies
-under point-source or potential-field gravity are rejected. The pressure and
-viscous channels have no contributions; those operations take the load with
-their first wall term.
+- `bodies`, `(B, C, 3)`: force x and y in N and torque about the body centre
+  in N m, per channel `BodyLoadChannel.pressure`, `viscous` and `gravity`
+  (per unit depth in 2D);
+- `wallForces`, `(P, C, d)`: the force on each sampled wall row, with its
+  particle row `wallRows` and body row `wallBodies`. The rows are each
+  sampled body's `particleIndices`, body after body in roster order. A
+  particle stores no torque of its own.
+
+Element bodies have no primitive section yet; it is added with the first
+element operation that writes a reaction, as a force `(E, C, d)` and a torque
+about the body centre `(E, C)` per element.
+
+Operation modules add into their channel of the primitives they act on.
+`reduceStageLoads(loads, state)` then sums the wall-row forces by body, with
+torque `(x_b − c) × F_b` from the lever `R(θ) r_b` of each sample's rest
+position. Pair forces are central, so applying a pair's reaction at the wall
+sample gives its exact torque. The loads are a step return: a rejected
+evaluation discards them with its update and nothing keeps them between
+evaluations. They add no host read.
+
+The pressure and viscous channels measure what the fluid exerts on a body;
+they never move it. `bodyRates(state, loads.bodies)` gives a dynamic body
+`dv/dt = F_g / m` and `dω/dt = τ_g / I` from the gravity channel alone, and a
+prescribed body has no acceleration. Two-way coupling, reaction-dependent
+acceleration and body–body interactions are out of scope.
+
+Only the δ⁺-SPH step supplies loads:
+
+- **Gravity.** `computeGravity(..., bodyLoads=loads.bodies)` adds each
+  dynamic body's weight `m g`, with no torque about the centre of mass, under
+  uniform directional gravity. A prescribed body takes no weight and need not
+  carry a mass. Dynamic bodies under point-source or potential-field gravity
+  are rejected.
+- **Pressure.** `computePressureForceSurfaceAware(..., stageLoads=loads)`
+  measures the force the fluid exerts on each sampled wall row. A fluid
+  particle `f` takes `a_f = −(1/ρ_f) Σ_b V_b p_fb ∇_f W_fb` from wall row `b`,
+  with the pair pressure `p_fb` of its own form; under the default `Antuono`
+  switch that is `P_b + s_f P_f`, with the fluid particle's switch `s_f`. The
+  wall row's own evaluation switches on the wall pressure instead, so it is not
+  the reaction. The force on `b` is the opposite of `m_f a_f`,
+  `F_b = −V_b Σ_f V_f p_fb ∇_b W_bf`: the existing operator evaluated at the
+  wall rows over their fluid neighbours (`FluidToBoundary`) in the
+  `nonConservative` form, with query pressures `P_b` and reference pressures
+  `s_f P_f`, times `m_b`. The `conservative`, `nonConservative`, `i` and `j`
+  forms map the same way. The `symmetric` form and a renormalized pressure
+  force have no wall-row pair pressure; the runner rejects them before the
+  first step when sampled bodies are present.
+- **Viscous.** No contribution yet.
+
 ACSPH, IISPH and DFSPH supply no load. The runner rejects dynamic bodies
 there, before the first step.
 
-Until reaction terms exist, a dynamic body feels no force from the fluid. The
-wall rows of a sampled dynamic body carry only the centripetal part of the
+The wall rows of a sampled dynamic body carry only the centripetal part of the
 body's acceleration, which the default `english2025` mDBC density reads.
 
 [`tests/test_body_loads.py`](../tests/test_body_loads.py) runs
 `movingObstacle` and `obstaclePair` with dynamic bodies and gravity on CPU and
-CUDA in FP32 and FP64, and compares every accepted pose, velocity and stage
+CUDA in FP32 and FP64. It compares every accepted pose, velocity and gravity
 load with the exact constant-acceleration solution of
-[`maple/29_body_trajectory.mpl`](../maple/29_body_trajectory.mpl).
+[`maple/29_body_trajectory.mpl`](../maple/29_body_trajectory.mpl), and checks
+that the measured pressure impulse would have left that trajectory if it moved
+a body. [`tests/test_pressure_loads.py`](../tests/test_pressure_loads.py)
+compares the pressure force on every wall row and each body's force and torque
+in the registered cases with the exact fluid-side pair sums of
+[`maple/36_pressure_loads.mpl`](../maple/36_pressure_loads.mpl) on the same
+representable inputs. The cases' supports are uniform, so the check does not
+distinguish how a pair with two supports averages its gradient.
 
 ### Reactions
 
-Wall reaction terms and two-way coupling are not implemented. An element
-operation can add into the pressure or viscous channel of the stage load in
-either of two ways:
-
-- device atomics per body row in the operation kernel; or
-- an element-to-particle CSR, with loads accumulated per element and then
-  reduced over the body.
-
-Both stay within the storage rules. `accumulateBodyLoads` (per-contribution
-`(N, 2)` forces and levers) is not the path for element operations.
+Wall reaction terms measure loads; two-way coupling is out of scope. A
+reaction derives from the same interaction used on the fluid and is added to
+the primitive that receives it. An element operation adds into its group's
+primitive section, by device atomics per element in the operation kernel or
+by an element-to-particle CSR; warpSPH reduces the section by body.
