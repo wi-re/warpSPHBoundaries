@@ -53,4 +53,44 @@ These same ingredients narrow the next work. For example, the first bulk moment 
 
 The three CPU research candidates were checked against independent Maple expressions, then the computed $B$ and $\lambda$ were combined in Warp at Core precision. The shared registered input was one corner particle from the first stage of the configured `drivenSquare` case. The comparison includes both individual triangles, the directed square contour and all seven kernels. An additional grazing cap isolates two failures. Its horizontal edge gives $C_{xx}=\lambda$ by symmetry, so the negative FP32 occupancy appears directly in a physically positive diagonal. The transverse $B_{yy}$ also loses accuracy with exact occupancy supplied. Both failures point back to conditioning of the line moments. Before using these candidates in a solver, compare a stable grazing evaluation on individual edges and on the assembled moments. GPU performance comparisons belong after that accuracy check. [Candidate source, CPU checks and joint results](../../../warpSPHDevelopment/curvatureBoundaries/results/parallel-straight-moments-20261201/README.md)
 
+### Centring the primitive on a clipped interval
+
+A knot can intersect the support near the middle of a long edge or close to just one endpoint. In the second case, even an accurate primitive measured from the perpendicular foot can lose most of the interval integral when its two endpoint values are subtracted. Translate by the query and divide by $h$ before constructing the edge chart. For a nonzero absolute line height $a=|d|$, set $s=a\sinh u$ and $r=a\cosh u$. Given the clipped endpoints $s_0<s_1$, define
+
+$$
+u_m=\tfrac12(u_0+u_1),\quad
+\eta=\frac{s_1-s_0}{r_0+r_1},\quad
+p=\frac{\eta}{1+\sqrt{1-\eta^2}},\quad q=p^2,\quad
+z=\frac{\tanh((u-u_m)/2)}{p}.
+$$
+
+Then $z$ runs from $-1$ to $1$. Write $r_m=a\cosh u_m$ and $s_m=a\sinh u_m$. For a layer of radius $R$, the following quadratic and differential are exact.
+
+$$
+D(z)=(R-r)(1-qz^2)
+    =(R-r_m)-2p s_m z-(R+r_m)qz^2,
+\qquad \frac{ds}{r}=\frac{2p\,dz}{1-qz^2}.
+$$
+
+In particular $U_j=2p\int_{-1}^1 D(z)^j(1-qz^2)^{-j-1}\,dz$. The degree follows from the kernel. Use endpoint deficits to construct the small coefficients, e.g. $R-r=(s_{\max}-|s|)(s_{\max}+|s|)/(R+r)$ with $s_{\max}=\sqrt{(R-a)(R+a)}$. Finite polynomial contractions and integration by parts reduce the even rational moments to a shared elementary remainder,
+
+$$
+A_m(q)=\int_0^1\frac{z^{2m}}{1-qz^2}\,dz
+=\frac{\operatorname{atanh}(\sqrt q)/\sqrt q-
+             \sum_{k=0}^{m-1}q^k/(2k+1)}{q^m},
+\qquad A_m(0)=\frac{1}{2m+1}.
+$$
+
+The displayed subtraction is ill-conditioned near $q=0$. For example, on the full Wendland6 grazing chord at $d=1-2^{-8}$, it gave $h^2 L=-2.60\times10^{-13}$ in FP64, against Maple's $+1.45\times10^{-15}$. The research evaluator uses a bounded continued fraction for the scalar remainder on $0\le q\le1/4$ and evaluates lower orders downwards via $A_j=1/(2j+1)+q A_{j+1}$. This approximates an elementary function in finite precision. The change of variables and polynomial reduction preserve the exact kernel and geometry. A bound on the numerical seed alone cannot certify the subsequent contractions or the sum around an element.
+
+For occupancy on a one-sided interval $0\le s_0<s_1=b$, let $A=(r_b+b)/2$, $B=(r_b-b)/2$ and $w=(r_b+b)/(r+s)$. Moving from $b$ towards $s_0$ increases $w$ from one. Then
+
+$$
+r=A/w+Bw,\qquad s=A/w-Bw,\qquad
+\frac{ds}{r^2}=-\frac{dw}{A+Bw^2},\qquad
+w(R-r)=(R-r_b)+(R-r_b+b)(w-1)-B(w-1)^2 .
+$$
+
+Consequently the occupancy flux $d\int Q(r)\,ds/r^2$ on that interval also reduces to a rational integral. The small interval width and the endpoint support deficit can be retained before raising the polynomial to a kernel power. This recovered the small positive mass of a partial corner overlap in the registered square case. Separate losses remain when opposite edge fluxes almost cancel around a thin triangle. The [Maple identity checks](../../maple/36_straight_interval_moments.mpl) verify both substitutions. The [integral work plan](../integral-work-plan.md#current-parallel-numerical-work) tracks the numerical scope of each term.
+
 **Later geometries.** The live disc gradient has direct evaluation on its approved model range. The parked disc dispatcher has local formulas for selected values, fields and tensor components with request-specific restrictions. For the exact disc backend, evaluating shared elliptic endpoints and controlling cancellation in the arc sum are still open numerical work. The parked public evaluator explicitly rejects 3D analytic integrals. Tetrahedra and oriented triangle meshes share the planar-face reduction. Infinite cylinders have the complete elliptic and Appell endpoint targets. These are derivation targets for their scheduled milestones. [Disc dispatcher](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_evaluate.py) · [Exact disc moments](disc-moments.md) · [3D evaluator scope](../../parked/src/warpSPHBoundaries/fluxbridge/evaluate.py) · [Planar faces](polyhedral-moments.md) · [Cylinder endpoints](infinite-cylinder-endpoints.md)
