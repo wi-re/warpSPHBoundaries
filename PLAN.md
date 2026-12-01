@@ -28,7 +28,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - Body kinematics live in the integrated state. δ⁺-SPH returns per-stage
   loads per body and per sampled wall row and advances dynamic bodies under
   gravity alone. The gravity trajectory and the measured pressure load on
-  sampled bodies are qualified (6b‴ per-primitive loads, awaiting review).
+  sampled bodies are qualified (6b‴ per-primitive loads, awaiting review);
+  the pressure load by Newton's third law.
   Sampled-wall acceleration and finalization still need to be checked
   against the body pose and load at the time each operation runs.
 - The sampled-wall, setup, unsupported-disc and replay findings remain open.
@@ -334,11 +335,11 @@ with the reaction to the pressure force that sampled wall rows exert on the
 fluid in the existing operation. Evaluate each pair with the fluid
 particle's own pressure form: under the default `Antuono` switch the wall
 row's own evaluation is not that reaction. Store it in the pressure channel
-and compare each body's
-force and torque about its centre in `movingObstacle` and `obstaclePair`
-with Maple's sum of the same pair forces on the same representable inputs,
-on CPU and CUDA in FP32 and FP64. Check the individual contributions where
-the net load nearly cancels.
+and check Newton's third law for each body's force and torque about its
+centre in `movingObstacle` and `obstaclePair` on CPU and CUDA in FP32 and
+FP64: they equal minus the force the fluid receives from that body's wall
+rows, evaluated with the existing operator at the fluid particles. Particle
+code gets no Maple reimplementation (user, 1 December 2026).
 
 #### Sampled-wall acceleration of dynamic bodies
 
@@ -357,22 +358,28 @@ The gravity trajectory can still pass. [mDBC evidence](../warpSPHDevelopment/cur
    $a_{\mathrm{wall}}=a_{\mathrm{COM}}+\alpha Jr-\omega^2r$,
    where $r$ is the wall sample relative to the centre of mass and $J$
    rotates counterclockwise by 90°. Free fall cancels the translational
-   gravity term. Rotation still contributes. For prescribed motion, specify
-   the acceleration at the same stage time as the pose and velocity.
-   `drivenSquare` currently assigns velocity once per accepted step.
-2. **Check the pressure extension at the actual wall.** Compare $P_b-P_g$
-   at each stage on wall–ghost pairs with fluid support against an
-   independent Maple calculation on the same representable inputs. Cover
-   exact cancellation and a resolved nonzero correction. The forced,
-   spinning obstacle exposes the missing translation. A co-accelerating
-   free-fall reference requires matching fluid and body motion and forcing.
-3. **No reaction-dependent acceleration.** Measured reactions never move a
+   gravity term. Rotation still contributes.
+2. **Prescribed motion at stage time.** Decided by the user on 1 December
+   2026. A prescribed body may carry its analytic acceleration as a function
+   of time. `bodyRates` returns it at the stage time, so the integrator
+   advances the body's velocity and pose as for a dynamic body, and wall
+   placement uses the same value. A prescribed body without one keeps zero
+   acceleration. `drivenSquare` supplies $-A\omega^2\cos(\omega t)$ along x
+   and drops its once-per-step velocity reset.
+3. **Check the changed input, not the closure.** The mDBC density is a
+   particle effect with no Maple reimplementation (user, 1 December 2026).
+   In the returned stage state, every sampled body's wall rows must carry
+   $a_{\mathrm{COM}}+\alpha Jr-\omega^2r$ from the body's pose, velocity
+   and acceleration, evaluated in closed form. Cover a falling body without
+   spin (translation cancels in the extension), a falling spinning body and
+   `drivenSquare`, whose trajectory must also follow $A\cos(\omega t)$
+   within the integrator's truncation error.
+4. **No reaction-dependent acceleration.** Measured reactions never move a
    body (per-primitive loads, item 7), so a dynamic body's acceleration is
    its weight alone and the wall acceleration needs nothing else.
 
-**Acceleration review.** Review the measured effect and proposed
-gravity-only approach before implementation. Qualify the sampled-wall
-pressure output before building reaction terms on this contract.
+**Acceleration review.** Approved by the user on 1 December 2026 with the
+changes above.
 
 #### Close the sampled-wall and execution findings
 
