@@ -24,9 +24,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - Steps 1–5 and 8 are done. Bodies live in the integrated state, element
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
-- Steps 6 and 7 are reopened by the review of 1 December 2026: the accepted
-  state's wall acceleration, pressure reporting, the load reduction and the
-  finalize Dirichlet restore. Close them before step 9.
+- Steps 6 and 7 address the review of 1 December 2026 and await review;
+  step 9 (whole-step replay with bodies) is next.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -96,8 +95,8 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 3 | Independent particle–element adjacency per discretization | Done |
 | 4 | Interaction pipeline: read-only continuity rate in the δ⁺ step | Done |
 | 5 | Consistency across 2D geometries and registered cases | Done |
-| 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Reopened |
-| 7 | Finalization against the accepted pose | Reopened |
+| 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Awaiting review |
+| 7 | Finalization against the accepted pose | Awaiting review |
 | 8 | Sampled-body setup built once | Done |
 | 9 | Whole-step CUDA graph replay with bodies | Open |
 | 10 | Term interface from the derivations | Open |
@@ -120,21 +119,13 @@ rigid acceleration for a falling body with and without spin and for
 `drivenSquare`, whose motion follows A cos(ω t) within the truncation bound.
 [Interaction contract](docs/discretization-interface.md)
 
-Open findings (review, 1 December 2026):
-- The accepted state places wall rows with the acceleration inherited from
-  the start of the step: in `drivenSquare` its body and wall acceleration
-  read zero instead of about −1.234 in x. Check the accepted state, not only
-  the stages.
-- Attaching a sampled body makes pressure reporting mandatory: `symmetric`
-  and renormalized pressure forces are rejected at setup. The pressure
-  operation owns the reaction and its capability; an unsupported form leaves
-  the channel unmeasured.
-- The body reduction uses floating-point CUDA `index_add_`, which differs
-  between graph replay and eager evaluation. Wall rows are grouped by body;
-  use warpSPH's deterministic `segment_sum`.
-- Row ownership is concatenated in every stage and primitive outputs are
-  allocated for every channel. Fix ownership with the roster and allocate
-  outputs for the channels that produce them.
+Review findings of 1 December 2026, addressed (warpSPH `fe80f021`,
+`6edc20ee`): the accepted state carries the body acceleration at the accepted
+time; the pressure operation owns its reaction and leaves unsupported forms
+unmeasured instead of rejecting the fluid solve; `StageLoads.measured` gives
+coverage per body and channel; row ownership (`SampledWallRows`) is built once
+with the roster (`withRoster`); the body reduction uses `segment_sum` over the
+prepared row counts.
 
 ### 7. Finalization against the accepted pose
 
@@ -152,11 +143,10 @@ velocity prescribed on body rows survives placement; cases whose walls are at
 rest are bitwise unchanged. ACSPH's finalize has the same order and stays out
 of scope.
 
-Open finding (review, 1 December 2026): restoring prescribed wall velocities
-reapplies every Dirichlet condition at the accepted time, which can overwrite
-fluid fields and adds a boolean-indexing synchronization. Restore only the
-prescribed velocities of body rows, through the standard Dirichlet interface
-with the scope of the update preserved.
+Review finding of 1 December 2026, addressed (warpSPH `6edc20ee`): restoring
+prescribed wall velocities uses `enforceDirichlet(..., fields=('velocities',),
+rows=...)` on the placed body rows only, written without boolean indexing, and
+only when a condition prescribes velocities.
 
 ### 8. Sampled-body setup built once
 
