@@ -31,8 +31,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   still need to be checked against the body pose and load at the time
   each operation runs.
 - The sampled-wall, setup, unsupported-disc and replay findings remain open.
-  Step 6b‴ defines the moment interface around the straight-sided 2D
-  consumers. The survey and Maple references guide the geometry milestones in 6c.
+  Step 6b‴ starts with per-primitive loads, then the wall acceleration of
+  dynamic bodies, and defines the moment interface around the
+  straight-sided 2D consumers. The survey and Maple references guide the geometry milestones in 6c.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -158,9 +159,11 @@ dependencies, and the following parts of the contract.
   (step 6b″), so they can be designed against it. Contracts keep them possible:
   a reaction derives from the same interaction used on the fluid, with
   torque about the body centre (exactly (x_i − c) × F for central pair
-  forces, an analytic traction moment for non-central terms). It is
-  reduced into the stage load by body from the interaction's existing
-  adjacency. Keep the load reduction in warpSPH and share the mathematical
+  forces, an analytic traction moment for non-central terms). Each
+  interaction adds its reaction to the boundary primitive that receives it,
+  from the interaction's existing adjacency, and warpSPH reduces the
+  primitive loads by body into the stage load (see the per-primitive loads
+  in 6b‴). Keep the load reduction in warpSPH and share the mathematical
   contraction in fluxbridge. Use one retained adjacency for the interaction
   relation.
 
@@ -287,6 +290,42 @@ stage-load interface supplied by δ⁺-SPH. Close the sampled-wall, capability
 and replay findings in 6b‴ before enabling additional wall operations.
 
 ### 6b‴. Interface cleanup for wall acceleration and boundary moments
+
+#### Per-primitive loads
+
+Decided by the user on 1 December 2026. Body acceleration comes from stored
+forces and torques that the integrator turns into the body update, and each
+boundary primitive stores the load applied to it directly.
+
+1. **Bodies.** Each body keeps its stage load for the integrator: the
+   existing `(B, C, 3)` force and torque about the body centre per channel
+   `C` (`BodyLoadChannel`). `bodyRates` sums the channels.
+2. **Primitives.** Every boundary primitive has a stage load per channel.
+   A sampled wall row stores a force, `(P, C, d)`. A particle has no torque
+   independent of its force; the reduction forms (x_i − c) × f_i in the
+   body's chart. An element (triangle, edge, disc) stores a force
+   `(E, C, d)` and a torque about its body's centre, `(E, C)` in 2D and three
+   components in 3D, because the moment of a distributed traction is not
+   lever × resultant.
+3. **Not through `dvdt`.** Primitive loads are separate from the particle
+   update. `maskFluidUpdate` keeps zeroing the wall rows of `dvdt`.
+4. **Ownership and lifetime.** warpSPH owns the storage. It is zeroed for
+   each right-hand-side evaluation, returned with the step and discarded
+   with a rejected stage, like the body load. Operation modules add to the
+   primitives they act on. fluxbridge evaluators receive their group's part
+   as an output and keep no load state. Sampled wall rows map to body rows
+   through a fixed integer mapping built once at setup from the state's
+   body IDs.
+5. **Reduction.** At the end of the evaluation, before `bodyRates`, warpSPH
+   sums each primitive section by body row into the body load. The weight
+   of a dynamic body stays a body-level entry in the gravity channel.
+6. **Cost.** Loads are stored per primitive and channel, never per
+   interaction. The body reduction is their consumer and one evaluation is
+   their lifetime. Report the bytes per primitive on the registered cases.
+
+This step builds the storage, the row mapping and the reduction. No
+operation writes a fluid reaction yet. Agree the physical load that
+qualifies the reduction at the review.
 
 #### Sampled-wall acceleration of dynamic bodies
 
