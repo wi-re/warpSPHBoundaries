@@ -239,6 +239,19 @@ The line integral uses the existing $U_k=\int(R-r)^k\,ds/r$. At small $d$, the a
 
 For a positive height the complementary cap instead has tensor $\lambda_{\rm cap} I+dJ\,nn^\mathsf{T}$. This form retains a small grazing cap. For a closed contour with complete intersecting chords, start with the occupied fraction at the query times the normalized full-disc tensor $I$. Each intersecting edge adds its signed slab tensor and subtracts $\operatorname{sgn}(d) I/2$, or equivalently subtracts the signed exterior-cap tensor. Tangent contacts have zero cap measure. For a chord through the query, the occupied fraction includes the appropriate half. The constant halves can be combined before adding the small slab contributions. Partial edge intervals lose the reflection symmetry used above. [Maple identities](../../maple/38_straight_bulk_chord.mpl)
 
+### Occupancy on partial and centred chords
+
+For a one-sided partial chord, reflect the tangent coordinate if needed so $0\le s_0<s_1$. In the Euler coordinate $e=r+s$ the inverse map is
+
+$$
+s=\frac{e-d^2/e}{2},\qquad r=\frac{e+d^2/e}{2},\qquad
+\frac{ds}{de}=\frac{r}{e}.
+$$
+
+Write $x=e_1/e_0-1$. The bounded rational evaluation used here covers $x\le1/4$. When the interval is wider, take $m=2$ or $4$ pieces with common ratio $(1+x)^{1/m}$. The largest covered step before partitioning is $(5/4)^4-1=369/256$. Rationalizing the half-step as $x/(1+\sqrt{1+x})$ retains small differences. The final piece ends at the original clipped endpoint. The same construction on two opposing chords carries their geometric difference through the partition and through each finite contraction. [Maple partition check](../../maple/39_occupancy_euler_partition.mpl)
+
+On a complete chord near the query, subtract the signed half-support mass analytically from the outward deficit. The remaining outward deficit is $-(dJ+N(d))$ by the normal integration-by-parts identity in the preceding section. The correction $N(d)$ carries its cubic height factor through the calculation. This avoids computing a small mass from two rounded half-support contributions.
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are
