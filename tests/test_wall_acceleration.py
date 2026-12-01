@@ -6,8 +6,9 @@ acceleration `a_COM + alpha J r - omega^2 r` at each stage. The test checks
 that input in the stage state the delta-SPH step returns, against the rigid
 kinematics evaluated here in closed form from the returned pose, velocity and
 the known body acceleration: the weight `g` of a falling body, or the analytic
-acceleration of `drivenSquare`'s prescribed swing. The density closure itself
-is particle code and is not reimplemented.
+acceleration of `drivenSquare`'s prescribed swing. The same holds for every
+accepted state at the accepted time: finalization places the walls again.
+The density closure itself is particle code and is not reimplemented.
 """
 
 from dataclasses import replace
@@ -28,7 +29,7 @@ def _run(case, tensor, monkeypatch, steps, params, initial=None):
     like = tensor(0)
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
     original = delta._deltaSPH_rhs
-    stages, accepted, setup = [], [], {}
+    stages, accepted, acceptedStates, setup = [], [], [], {}
 
     def rhs(system, dt, config, schemeConfig, *args, **kwargs):
         time = float(system.t)
@@ -52,6 +53,14 @@ def _run(case, tensor, monkeypatch, steps, params, initial=None):
     def acceptedStep(ctx, state, step):
         accepted.append((float(state.t), state.state.bodyPoses.cpu().double().clone(),
                          state.state.bodyVelocities.cpu().double().clone()))
+        particles = state.state
+        copy = lambda value: value.detach().cpu().double().clone()
+        acceptedStates.append(dict(
+            t=float(state.t), rows=[(body.particleIndices.cpu(), body.ghostParticleIndices.cpu())
+                                    for body in particles.rigidBodies],
+            positions=copy(particles.positions), poses=copy(particles.bodyPoses),
+            velocities=copy(particles.bodyVelocities), wall=copy(particles.boundaryAccelerations),
+            body=copy(particles.bodyAccelerations)))
 
     monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
     result = run(replace(case, initialConditions=initialConditions, acceptedStep=acceptedStep),
@@ -59,6 +68,7 @@ def _run(case, tensor, monkeypatch, steps, params, initial=None):
                  cudaGraph=False, plot=False, video=False, store=False, show=False, progress=True,
                  quiet=True, params=params)
     assert not result.diverged and len(stages) == 2 * steps and len(accepted) == steps
+    setup.update(acceptedStates=acceptedStates)
     return stages, accepted, setup
 
 
@@ -104,6 +114,10 @@ def test_falling_body_walls_carry_its_weight_acceleration(tensor, monkeypatch, o
     weight = torch.cat((g, g.new_zeros(1)))
     eps = torch.finfo(tensor(0).dtype).eps
     _checkWalls(stages, 0, lambda stage: weight, setup["domain"], eps)
+    # The accepted state carries the weight too, on the body and its walls.
+    _checkWalls(setup["acceptedStates"], 0, lambda stage: weight, setup["domain"], eps)
+    for state in setup["acceptedStates"]:
+        assert ((state["body"][0] - weight).abs() <= 4 * eps * weight.abs().max()).all(), state["t"]
     if omega == 0.0:
         # Free fall: the walls accelerate with the fluid's gravity, so the
         # extension's g - a_wall vanishes on every row.
@@ -126,6 +140,10 @@ def test_driven_square_moves_with_its_prescribed_acceleration(tensor, monkeypatc
     # Each stage: the wall rows and the body's rate carry a(t_stage).
     _checkWalls(stages, 0, lambda stage: swing(stage["t"]), setup["domain"], eps)
     peak = amplitude * omega ** 2
+    # Each accepted state: the body and its walls carry a(t) at the accepted time.
+    _checkWalls(setup["acceptedStates"], 0, lambda state: swing(state["t"]), setup["domain"], eps)
+    for state in setup["acceptedStates"]:
+        assert ((state["body"][0] - swing(state["t"])).abs() <= 4 * eps * peak).all(), state["t"]
     for stage in stages:
         assert ((stage["rate"][0] - swing(stage["t"])).abs() <= 4 * eps * peak).all(), stage["t"]
 
