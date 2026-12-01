@@ -329,8 +329,11 @@ boundary primitive stores the load applied to it directly.
    dependent acceleration and body–body interactions are out of scope.
 
 This step builds the storage, the row mapping and the reduction. Qualify it
-with the pressure force that the existing operation already computes on
-sampled wall rows: store it in the pressure channel and compare each body's
+with the reaction to the pressure force that sampled wall rows exert on the
+fluid in the existing operation. Evaluate each pair with the fluid
+particle's own pressure form: under the default `Antuono` switch the wall
+row's own evaluation is not that reaction. Store it in the pressure channel
+and compare each body's
 force and torque about its centre in `movingObstacle` and `obstaclePair`
 with Maple's sum of the same pair forces on the same representable inputs,
 on CPU and CUDA in FP32 and FP64. Check the individual contributions where
