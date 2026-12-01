@@ -29,6 +29,19 @@ edge := MomentReference:-EdgeGradient(V[1],V[2],query,h,k):
 check("oriented edge",edge[2],14/(3*Pi*h)):
 check("edge reversal",MomentReference:-EdgeGradient(V[2],V[1],query,h,k)[2],-edge[2]):
 
+# Outside the solid, only the bottom edge of this rectangle meets support.
+# The full-domain area moment gives an independent check on the compact sign
+# and on the lower and upper clipping bounds of the edge reference.
+capDomain := ["polygon",[[[-2,7/8],[2,7/8],[2,2],[-2,2]]]]:
+for kernel in kernelNames do
+    capFlux := MomentReference:-OccupancyFlux(-7/8,-2,2,kernel);
+    check("compact edge supplies outside cap",-capFlux,
+          MomentReference:-Moment(capDomain,[0,0],1,kernel,"W",[0,0]));
+    check("compact edge reflection",MomentReference:-OccupancyFlux(7/8,-2,2,kernel),-capFlux);
+    check("compact edge subdivision",MomentReference:-OccupancyFlux(-7/8,-2,1/10,kernel)
+          +MomentReference:-OccupancyFlux(-7/8,1/10,2,kernel),capFlux);
+end do:
+
 # Analytic cubic-spline mass using radial columns of angle 2*arccos(r).
 # The physical boundary passes through the query and crosses the kernel knot.
 cubicMass := 160/(7*Pi)*(int(arccos(r)*r*((1-r)^3-4*(1/2-r)^3),r=0..1/2)

@@ -145,9 +145,11 @@ python scripts/check_straight_edge_fragments.py --precision float64 --device cud
 
 | Tracked Warp fragment | Output before physical kernel normalization |
 | --- | --- |
-| [Occupancy angle](../scripts/straight_moments/occupancy.py) | $\int_a^b d/(d^2+s^2)\,ds$ for a directed interval, with the contour case defined separately |
+| [Occupancy angle](../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) | $\int_a^b d/(d^2+s^2)\,ds$ for a directed interval, with the contour case defined separately |
 | [Affine tangential trace](../scripts/straight_moments/affine_trace.py) | $\int_a^b s\,w(\sqrt{d^2+s^2})\,ds$ summed over the kernel layers |
 | [Inner spline Laplacian flux](../scripts/straight_moments/laplacian.py) | $d\int_a^b w'(r)/r\,ds$ on an interval supplied inside the innermost spline knot |
+
+The checker also records the normalized compact occupancy flux in `occupancy_flux`. Maple obtains it independently from the original kernel profiles with `MomentReference:-OccupancyFlux`. In the `grazing-0.875` case, the chord contains the same nonzero contribution as the configured `drivenSquare` query 13491. The geometry sweep uses `scripts/straight_moments/occupancy_adapter.py` with the existing `sweep-32.json` and `sweep-64.json` in the occupancy archive. The adapter calls the same edge evaluator as the fragment checker.
 
 The source reuses Core's scalar type and kernel IDs, and the library's kernel layers and signed asinh primitive. Core, warpSPH and warpSPHPlotting provide no corresponding straight-edge integrations. The fragments are numerical preparation for step 13. The checker measures each primitive independently of geometry dispatch. In particular, forming a grazing clipped interval at a rational knot needs separate verification. The first port trial that also rounded the clipping radius produced about 22% FP32 error in the isolated QuinticSpline inner contribution near $1/3$. That result is under `results/straight-moments/clipping-diagnostic/` in this checkout.
 
@@ -185,7 +187,7 @@ python "$driver" plot --reference "$archive/common/sweep-32.json" --maple maple
 
 The figure, arrays, warmed timings and Maple comparison are written to `results/straight-moments/occupancy-failure/`.
 
-Repeat both measurements and the plot command with `--bernstein` for the matched basis comparison. The driver substitutes the positive radial-tail contraction in the archived middle recurrence. It uses the archived triangle assembly and the original paths on other intervals. The two error fields use one FP64 baseline and a common color scale. Maple checks the peak error and both ends of the largest error jump for each contraction. Verify the algebra with `bash maple/verify_scripts.sh 42_wendland_bernstein_occupancy`.
+Run both measurements and the plot command with `--elementary` to compare the shared edge evaluator with the archived control. Omit `--candidate` when measuring the elementary evaluator. The two error fields use one FP64 baseline and a common color scale. Maple checks the peak error and both ends of the largest error jump for each evaluator. Verify the algebra with `bash maple/verify_scripts.sh 42_wendland_bernstein_occupancy`. The earlier matched contraction-only experiment is recorded in commit `60dc5eb`.
 
 To distinguish propagated moment error from rounding in the original contraction, record $V_9$ through $V_{13}$ inside its FP32 loop. Compute each moment independently in Maple on the exact binary line chart by expanding $(1-r)^j/r^2$ and applying the elementary line primitives at both endpoints. Evaluate the original contraction in high precision first with the captured moments and then with the Maple moments, using the same FP32 kernel normalization. Their difference is the moment error propagated through the old weights. The difference between the actual runtime edge result and the high-precision contraction of the captured moments is contraction rounding, including the subtraction within each weighted term.
 

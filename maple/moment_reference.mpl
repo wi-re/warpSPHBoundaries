@@ -5,7 +5,7 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 MomentReference := module()
 option package;
-export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient;
+export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, OccupancyFlux;
 local r, radialLayers, ballTrace, edgeTerm,
       sinePower, circlePower, discTerm, pointOK, checkInput;
 pointOK := p -> type(p,[rational,rational]):
@@ -80,6 +80,20 @@ edgeTerm := proc(a,b,alpha,layers,lineMeasure)
     end do;
     if lineMeasure then return (-total) *~ normal end if;
     return height*total;
+end proc:
+
+# The compact directed-edge share is subtracted from the occupied-angle fraction.
+OccupancyFlux := proc(d,lo,hi,kernel)
+    local layers, layer, tail, total, s;
+    if is(d=0) or is(abs(d)>=1) or is(lo>=hi) then return 0 end if;
+    layers := radialLayers(1,kernel,"W",0,false);
+    total := 0;
+    for layer in layers[1..-2] do
+        tail := expand(1/(2*Pi*r^2)-layer[3]);
+        total := total + ballTrace(layer[2],lo,hi,abs(d),1,s,tail)
+                       - ballTrace(layer[1],lo,hi,abs(d),1,s,tail);
+    end do;
+    return d*total;
 end proc:
 
 # Definite integral of sin(v)^p, used at the exact on-contour limit.

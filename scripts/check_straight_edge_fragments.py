@@ -42,6 +42,9 @@ def examples(precision):
         ("miss", 0.4, 1, 2),
         ("far-line", 1.01, -2, 2),
     ]
+    for height in (0.5, 0.625, 0.75, 0.875, 0.9375, 0.984375):
+        cases.extend([(f"grazing-{height:g}", height, -1, 1),
+                      (f"grazing-short-{height:g}", -height, 0.0625, 0.0625 + tiny)])
     for radius in (1 / 7, 1 / 5, 1 / 3, 1 / 2, 1):
         knot = typed(radius, precision)
         cases.extend([(f"knot-{radius:.3g}-below", adjacent(knot, -1, precision), -1, 1),
@@ -52,12 +55,13 @@ def examples(precision):
 
 
 def references(cases, maple, output):
-    source = ['read "maple/40_straight_edge_fragments.mpl":', 'Digits := 100:']
+    source = ['read "maple/moment_reference.mpl":', 'read "maple/40_straight_edge_fragments.mpl":', 'Digits := 180:']
     keys = []
     for label, height, lower, upper in cases:
         line = ",".join(str(Fraction(x)) for x in (height, lower, upper))
         for kernel in KERNELS:
-            fields = [f"ChordAngle({line})", f'TangentTrace({line},"{kernel}")']
+            fields = [f"ChordAngle({line})", f'TangentTrace({line},"{kernel}")',
+                      f'MomentReference:-OccupancyFlux({line},"{kernel}")']
             if in_inner_shell(height, lower, upper, kernel):
                 fields.append(f'InnerLaplacian({line},"{kernel}")')
             source.append('printf("ROW ' + " %.60e" * len(fields) + '\n",'
@@ -83,9 +87,10 @@ def measure(cases, device):
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
 
+    from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_interval, signed_chord_angle
+
     from straight_moments.affine_trace import tangent_kernel_trace
     from straight_moments.laplacian import inner_spline_laplacian_flux
-    from straight_moments.occupancy import signed_chord_angle
 
     @wp.kernel(enable_backward=False)
     def fragments(heights: wp.array(dtype=scalar_t), lowers: wp.array(dtype=scalar_t),
@@ -98,17 +103,18 @@ def measure(cases, device):
         kernel = kernels[row]
         out[row, 0] = signed_chord_angle(d, lower, upper)
         out[row, 1] = tangent_kernel_trace(d, lower, upper, kernel)
+        out[row, 2] = occupancy_interval(d, lower, upper, kernel)
         if splines[row]:
-            out[row, 2] = inner_spline_laplacian_flux(d, lower, upper, kernel)
+            out[row, 3] = inner_spline_laplacian_flux(d, lower, upper, kernel)
 
     rows = [(label, d, a, b, k) for label, d, a, b in cases for k in KERNELS]
     args = [wp.array([r[i] for r in rows], dtype=scalar_t, device=device) for i in range(1, 4)]
     args.append(wp.array([KernelFunctions[r[4]].value for r in rows], dtype=wp.int32, device=device))
     args.append(wp.array([in_inner_shell(*r[1:]) for r in rows], dtype=wp.bool, device=device))
-    out = wp.zeros((len(rows), 3), dtype=scalar_t, device=device)
+    out = wp.zeros((len(rows), 4), dtype=scalar_t, device=device)
     wp.launch(fragments, len(rows), inputs=args, outputs=[out], device=device)
     flat = out.list()
-    return {(r[0], r[4]): flat[3*i:3*i+3] for i, r in enumerate(rows)}
+    return {(r[0], r[4]): flat[4*i:4*i+4] for i, r in enumerate(rows)}
 
 
 def main():
@@ -125,7 +131,7 @@ def main():
     expected = references(cases, args.maple, output)
     observed = measure(cases, args.device)
     intervals = {label: (height, lower, upper) for label, height, lower, upper in cases}
-    labels = ("signed_angle", "tangent_trace", "inner_spline_laplacian")
+    labels = ("signed_angle", "tangent_trace", "occupancy_flux", "inner_spline_laplacian")
     errors = {label: Decimal(0) for label in labels}
     with (output / "errors.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)

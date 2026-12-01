@@ -269,7 +269,7 @@ The archived prototype evaluated a continued fraction on pieces with Euler step 
 
 On a complete chord near the query, subtract the signed half-support mass analytically from the outward deficit. The remaining outward deficit is $-(dJ+N(d))$ by the normal integration-by-parts identity in the preceding section. The correction $N(d)$ carries its cubic height factor through the calculation. This avoids computing a small mass from two rounded half-support contributions.
 
-#### Positive Wendland6 radial tail
+#### Positive radial tails
 
 In unit support, write the unnormalized profile as $w(r)=(1-r)^8(1+8r+25r^2+32r^3)$. The compact occupancy flux uses the radial **tail** $H(r)=\int_r^1 q\,w(q)\,dq$. Substitute $q=(1-t)+rt$ and integrate the polynomial in $t$. Its nonnegative Bernstein factors give
 
@@ -285,6 +285,14 @@ d\int\frac{H(r)}{r^2}\,ds
 $$
 
 The last two differences are the moments of $u^9r$ and $u^9r^2$. They still round in finite precision. This contraction uses the same recurrence as the archived middle interval. The original contraction combines $V_9,\ldots,V_{13}$ as $\sum_{k=8}^{11}c_k(V_{k+1}/(k+1)-V_{k+2}/(k+2))$, with $(c_8,c_9,c_{10},c_{11})=(66,-154,121,-32)$. The positive radial tail removes that alternating contraction. [Maple verification](../../maple/42_wendland_bernstein_occupancy.mpl) · [Matched grid and diagnostic scope](../validation.md#plotting-the-wendland6-occupancy-failure)
+
+The same integration gives $H(r)=(1-r)^5(1+5r+8r^2)/14$ for Wendland2 and $H(r)=(1-r)^7(1+7r+19r^2+21r^3)/18$ for Wendland4. A spline layer of degree $p$ and radius $R$ has the tail
+
+$$
+H_{p,R}(r)=\frac{(R-r)^{p+1}[R+(p+1)r]}{(p+1)(p+2)},\qquad r\le R.
+$$
+
+Before applying the layer coefficient and Core's planar normalization, its signed integral is $[R V_{p+1}+(p+1)d U_{p+1}]/[(p+1)(p+2)]$ with $u=R-r$. Clip the line to the layer radius and sum the layer contributions. Wendland uses one layer at $R=1$. Each starts with the exact seeds $T_0=[s]$, $U_0=[\operatorname{asinh}(s/|d|)]$ and $V_0=[\operatorname{atan}(s/d)]$. The trace recurrence in the shared line moments advances $T_j,U_j$ and the identity $V_{j+1}=R V_j-d U_j$ advances the third seed. These are finite algebraic updates fixed by the kernel degree. The grazing subtraction in the forward updates is ill-conditioned at Core precision, including a registered `drivenSquare` query. [Edge evaluator](../../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) · [Numerical findings](../integral-work-plan.md)
 
 ## 7. Restricted domains and prescribed surface fields
 

@@ -37,7 +37,7 @@ def measure(args):
 
     from straight_moments.affine_trace import tangent_kernel_trace, wendland_tangent_bernstein
     from straight_moments.laplacian import inner_spline_laplacian_flux
-    from straight_moments.occupancy import signed_chord_angle
+    from warpSPHBoundaries.fluxbridge.edges.occupancy import signed_chord_angle
 
     @wp.func
     def line_coordinates(row: int, column: int, dx: scalar_t, dy: scalar_t,

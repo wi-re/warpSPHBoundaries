@@ -1,7 +1,6 @@
-"""Map the rejected Wendland6 occupancy evaluator on the oblique-28 sweep triangle."""
+"""Compare Wendland6 occupancy on the oblique-28 sweep triangle."""
 
 import argparse
-from contextlib import contextmanager
 import csv
 from decimal import Decimal
 import json
@@ -9,7 +8,6 @@ import os
 from pathlib import Path
 from statistics import median
 import subprocess
-import sys
 from time import perf_counter
 
 from check_straight_moments import ROOT, load_adapter, normalized_geometry
@@ -19,47 +17,6 @@ from plot_straight_edge_fields import residual_steps
 KERNEL = "Wendland6"
 CASE = "oblique-28"
 OUTPUT = ROOT / "results/straight-moments/occupancy-failure"
-
-
-@contextmanager
-def load_bernstein_adapter(candidate, output):
-    """Replace only the contraction inside the archived middle recurrence."""
-    directory = candidate.resolve().parent
-    source = (directory / "occupancy.py").read_text()
-    contraction = ("        total = total + coefficients[k] * (\n"
-                   "            radius * weighted_next / scalar_t(k + 1) - weighted_after / scalar_t(k + 2)\n"
-                   "        )")
-    if source.count(contraction) != 1:
-        raise ValueError("Cannot locate the archived middle contraction")
-    # This grid requests Wendland6 only. Keep the archived geometry dispatch,
-    # clipping, moment updates, normalization, other intervals and assembly.
-    source = source.replace("from angular import", "from straight_moments.occupancy import wendland6_bernstein_deficit\n\nfrom angular import", 1)
-    start = source.index("    total = scalar_t(0)\n", source.index("    weighted_next ="))
-    end = source.index("    return normalization * total\n", start)
-    initial = "".join(f"    {name} = scalar_t(0)\n" for name in ("v9", "u9", "t9", "t10", "t11"))
-    middle = source[start:end].replace("    total = scalar_t(0)\n", initial, 1)
-    middle = middle.replace(contraction, """        if k == 8:
-            v9 = weighted_next
-            u9 = inverse_next
-            t9 = trace_next
-        elif k == 9:
-            t10 = trace_next
-        elif k == 10:
-            t11 = trace_next""")
-    source = (source[:start] + middle
-              + "    return normalization * wendland6_bernstein_deficit(height, v9, u9, t9, t10, t11)\n"
-              + source[end + len("    return normalization * total\n"):])
-    generated = output / "occupancy_bernstein.py"
-    generated.write_text(source)
-    sys.path.insert(0, str(directory))
-    try:
-        with load_adapter(generated) as replacement:
-            sys.modules["occupancy"] = replacement
-            with load_adapter(candidate) as archive:
-                yield archive
-    finally:
-        sys.modules.pop("occupancy", None)
-        sys.path.pop(0)
 
 
 def measure(args, case):
@@ -84,22 +41,25 @@ def measure(args, case):
     supports = wp.full(count, case["h"], dtype=scalar_t, device=device)
     kernels = wp.full(count, KernelFunctions[KERNEL].value, dtype=wp.int32, device=device)
     out = wp.empty(count, dtype=scalar_t, device=device)
-    inputs = (load_bernstein_adapter(args.candidate, args.output) if args.bernstein
-              else load_adapter(args.candidate))
-    with inputs as archive:
-        launch = dict(kernel=archive.probe_triangles_paired, dim=count,
-                      inputs=[points, queries, supports, kernels], outputs=[out], device=device)
+    if args.elementary:
+        from straight_moments.occupancy_adapter import triangles
+        operation = triangles
+    else:
+        with load_adapter(args.candidate) as archive:
+            operation = archive.probe_triangles_paired
+    launch = dict(kernel=operation, dim=count,
+                  inputs=[points, queries, supports, kernels], outputs=[out], device=device)
+    wp.launch(**launch)
+    wp.synchronize_device(device)
+    times = []
+    for _ in range(3):
+        start = perf_counter()
         wp.launch(**launch)
         wp.synchronize_device(device)
-        times = []
-        for _ in range(3):
-            start = perf_counter()
-            wp.launch(**launch)
-            wp.synchronize_device(device)
-            times.append(perf_counter() - start)
+        times.append(perf_counter() - start)
     field = out.numpy().reshape(len(y), len(x))
     seconds = median(times)
-    suffix = "-bernstein" if args.bernstein else ""
+    suffix = "-elementary" if args.elementary else ""
     np.savez_compressed(args.output / f"{args.device.replace(':', '-')}-{args.precision}{suffix}.npz",
                         x=x, y=y, occupancy=field, seconds=seconds)
     print(f"{args.device} {args.precision}: {count:,} triangle queries in {seconds*1000:.2f} ms warmed")
@@ -113,7 +73,7 @@ def maple_occupancy(args, case, records):
             geom = normalized_geometry(dict(case, query=[record["x"], record["y"]]))
             lines.append('printf("ROW %.50e\\n",evalf(MomentReference:-Moment('
                          f'{geom},[0,0],1,"{KERNEL}","W",[0,0]))):')
-    prefix = "bernstein-" if args.bernstein else ""
+    prefix = "elementary-" if args.elementary else ""
     program = args.output / f"{prefix}reference.mpl"
     program.write_text("\n".join([*lines, "quit:"]) + "\n")
     result = subprocess.run([args.maple, "-q", str(program.resolve())], cwd=ROOT,
@@ -162,7 +122,7 @@ def plot(args, case):
     from matplotlib.colors import LogNorm, SymLogNorm
     import numpy as np
 
-    if args.bernstein:
+    if args.elementary:
         plot_comparison(args, case)
         return
     x, y, a, b = read_fields(args)
@@ -213,10 +173,10 @@ def plot_comparison(args, case):
     import numpy as np
 
     x, y, original, ref = read_fields(args)
-    bx, by, bernstein, bernstein_ref = read_fields(args, "-bernstein")
+    bx, by, elementary, elementary_ref = read_fields(args, "-elementary")
     if not np.array_equal(x, bx) or not np.array_equal(y, by):
         raise ValueError("Both contractions must use the same grid")
-    variants = [("Archived contraction", original), ("Positive Bernstein contraction", bernstein)]
+    variants = [("Archived evaluator", original), ("Elementary recurrence", elementary)]
     residuals = [(np.abs(field.astype(np.float64) - ref), residual_steps(field, ref)) for _, field in variants]
     fig, axes = plt.subplots(2, 2, figsize=(10.3, 9), layout="constrained")
     fig.suptitle(f"Wendland6 occupancy · oblique-28 triangle · {args.device.upper()} · {len(x)} × {len(y)} queries")
@@ -245,16 +205,16 @@ def plot_comparison(args, case):
         j = np.where(x == record["x"])[0].item()
         i = np.where(y == record["y"])[0].item()
         record.update(fp32=float(original[i, j]), fp64=float(ref[i, j]),
-                      bernstein_fp32=float(bernstein[i, j]), bernstein_fp64=float(bernstein_ref[i, j]))
+                      elementary_fp32=float(elementary[i, j]), elementary_fp64=float(elementary_ref[i, j]))
     maple_occupancy(args, case, records)
-    with (args.output / "bernstein-spots.csv").open("w", newline="") as f:
+    with (args.output / "elementary-spots.csv").open("w", newline="") as f:
         for record in records:
-            record["bernstein_fp32_error"] = float(Decimal(record["bernstein_fp32"]) - record["maple"])
-            record["bernstein_fp64_error"] = float(Decimal(record["bernstein_fp64"]) - record["maple"])
+            record["elementary_fp32_error"] = float(Decimal(record["elementary_fp32"]) - record["maple"])
+            record["elementary_fp64_error"] = float(Decimal(record["elementary_fp64"]) - record["maple"])
         writer = csv.DictWriter(f, fieldnames=list(records[0]))
         writer.writeheader()
         writer.writerows(records)
-    image = args.output / "wendland6-occupancy-basis-comparison.png"
+    image = args.output / "wendland6-elementary-occupancy-comparison.png"
     fig.savefig(image, dpi=160)
     plt.close(fig)
     print(image)
@@ -266,13 +226,13 @@ def main():
     parser.add_argument("--reference", type=Path, required=True, help="Archived sweep-32.json")
     parser.add_argument("--candidate", type=Path, help="Archived occupancy/sweep_adapter.py")
     parser.add_argument("--precision", choices=("float32", "float64"))
-    parser.add_argument("--bernstein", action="store_true", help="Use the positive Wendland6 middle contraction")
+    parser.add_argument("--elementary", action="store_true", help="Measure or compare the shared elementary evaluator")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--maple", default=str(Path.home() / "maple2026/bin/maple"))
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
-    if args.mode == "measure" and (args.candidate is None or args.precision is None):
-        parser.error("Measurement needs --candidate and --precision")
+    if args.mode == "measure" and (args.precision is None or (args.candidate is None and not args.elementary)):
+        parser.error("Measurement needs --precision and either --elementary or an archived --candidate")
     archive = json.loads(args.reference.read_text())
     case = next(case for case in archive["cases"] if case["id"] == CASE)
     args.output.mkdir(parents=True, exist_ok=True)
