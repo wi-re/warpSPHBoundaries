@@ -48,15 +48,25 @@ $1.15\times10^{-14}$ in FP64. Literal elementary evaluation of the remainder
 failed at grazing, including FP32 NaNs. The bounded evaluator recovered
 both full grazing chords and the partially clipped registered corner.
 
-In the synthetic Wendland6 short triangle, the FP32 normalized absolute
-error was $8.04\times10^{-6}$. Rounding the exact Maple edges first and
-summing all six orders gave errors from $7.71\times10^{-8}$ to
-$8.53\times10^{-8}$. Edge evaluation therefore contributes more error in
-that case than edge summation alone. Derive a finite contraction in a
-Bernstein basis over the clipped interval to reduce cancellation from the
-alternating monomial coefficients. Compare the individual edge errors and
-the element residuals on the frozen corpus before deciding whether to
-retain it. Solver assembly, CUDA and full-action throughput remain open. [Frozen candidate, Maple proofs and measurements](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/laplacian/README.md)
+The merged Wendland Bernstein numerator reduced FP32 normalized absolute
+error on the synthetic Wendland6 short triangle from $8.04\times10^{-6}$ to
+$1.27\times10^{-6}$. The larger individual edge error fell from
+$1.00\times10^{-5}$ to $8.40\times10^{-7}$. Summing independently rounded
+Maple edges in all six orders gives $7.71\times10^{-8}$ to $8.53\times10^{-8}$
+error. Changing the moment basis without merging the radial factor
+increased the triangle error to $1.69\times10^{-5}$. The merged trial's
+full-corpus FP32 normalized absolute maximum was $3.29\times10^{-5}$ and its
+registered relative maximum was $2.58\times10^{-6}$.
+[Comparison and Maple proofs](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/iterations/bernstein/README.md)
+
+The merged beta-weight moment table costs $O(p^3)$ work and $O(p^2)$ local
+storage with the shared terminal evaluation. Compare its CPU and CUDA
+cost with the centered recurrence on matched workloads before adopting
+the table. To locate the residual edge error, give Maple the same
+representable tangent endpoints and height as the Warp edge calculation,
+then compare with the exact world-input reference and the separately
+rounded edge sum. Solver assembly remains open.
+[Frozen centered candidate and rounded-edge control](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/laplacian/README.md)
 
 ### Affine boundary trace
 
