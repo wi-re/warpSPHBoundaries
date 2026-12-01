@@ -6,41 +6,46 @@ Update the affected row when an experiment changes its status or next action. [G
 
 🟢 Live implementation or completed check · 🟡 Research candidate or partial measurement · 🔴 Failed accuracy or rules check · ⚪ Pending
 
-| Term | Implementation | Accuracy on triangles and directed polygon loops | Registered CPU (FP32 / FP64) | Registered CUDA (FP32 / FP64) |
+| Term | Implementation review | Measured error on triangles and directed polygon loops | `drivenSquare` CPU (FP32 / FP64) | `drivenSquare` CUDA (FP32 / FP64) |
 | --- | --- | --- | ---: | ---: |
 | Continuity gradient $G_j$ | 🟢 Live directed-edge evaluator | 🟢 Registered rate and gradient verified against Maple | [Per-case tolerance][continuity] | [Per-case tolerance][continuity] |
-| [Occupancy $\lambda=I_0[W]$][mass] | 🔴 Rejected runtime continued fractions | 🟢 Standalone Maple budget met on triangles and complete loops. Worst FP32 relative error for $\lambda\ge10^{-20}$ was $9.29\times10^{-4}$. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
-| [Affine trace $B_{ja}$][affine] | 🟡 Factored projections and local loop closure | 🔴 B7 knot-strip error fell from 51% to about $10^{-6}$ relative. Near-origin strips and offset grazing caps still lose FP32 accuracy. | 1.08e−5 / 1.60e−14 | 1.06e−5 / 1.35e−14 |
-| Affine bulk $C=B+\lambda I$ | 🟡 Rounded component assembly | 🔴 Separate FP32 rounding erases a small diagonal even with exact inputs. The measured inputs lose additional accuracy. | 1.98e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
-| [Direct bulk $C$ on complete chords][bulk] | 🟡 Centred slab and complementary cap | 🟡 Recovers the positive Wendland4 diagonal $3.15\times10^{-17}$ to $2.07\times10^{-5}$ relative in FP32. 🔴 Nearly equal chords at a spline knot still cancel. | Complete chords only | Complete chords only |
-| [Direct Laplacian $L_0$][lap] | 🟡 Paired derivative flux | 🟡 Short triangle and loop recovered. Largest resolved FP32 relative error on the common CPU sweep is 0.31% on a thin triangle. | 6.17e−7 / 1.90e−15 | 5.07e−7 / 1.76e−15 |
+| [Occupancy $\lambda=I_0[W]$][mass] | 🔴 Rejected runtime continued fractions | Worst FP32 relative error for $\lambda\ge10^{-20}$ was $9.29\times10^{-4}$. On ordinary oblique-28, Wendland6 still differs by $2.46\times10^{-5}$ at $\lambda\approx0.1014$. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Affine trace $B_{ja}$][affine] | 🔴 Rejected runtime Jacobi fraction | The B7 below-knot $B_{yy}$ error fell from 51% to about $10^{-6}$ relative. The small B7 across-knot $B_{xx}$ still differs by $2.50\times10^{-3}$ relative on CUDA FP32 ($1.42\times10^{-16}$ absolute). The offset-cap Wendland2 $B_{yy}$ is about 122 times its reference. | 1.08e−5 / 1.60e−14 | 1.06e−5 / 1.35e−14 |
+| Affine bulk $C=B+\lambda I$ | 🔴 Depends on rejected occupancy and trace | Separate FP32 rounding erases a small diagonal even with exact inputs. | 1.98e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Direct bulk $C$ on complete chords][bulk] | 🔴 Rejected runtime fractions in slab and cap paths | Recovers the positive Wendland4 diagonal $3.15\times10^{-17}$. Across-knot $C_{xx}$ errors reach 447% on CPU (Wendland6) and 100% on CUDA (B7) in FP32. | Complete chords only | Complete chords only |
+| [Direct Laplacian $L_0$][lap] | 🔴 Rejected runtime Jacobi fraction | Largest resolved FP32 relative error on the CPU sweep was 0.31% on a thin triangle. Absolute error in $h^2L_0$ was $2.88\times10^{-10}$ on that input. | 6.17e−7 / 1.90e−15 | 5.07e−7 / 1.76e−15 |
 
-🟢 **Independent verification.** The last two columns give maximum component-relative error over six stage-0 `drivenSquare` particle rows, each evaluated on both triangles and the directed square loop, across seven kernels. The occupancy and affine sweep covers 155 geometries plus 27 rotated or translated cases. Occupancy also has 49 edge and vertex cases. The Laplacian used the original 155. All use independent Maple values in both precisions on CPU and CUDA. For $C=B+\lambda I$ the checker rounds the sum of device outputs at Core precision. The independent full-chord candidate computes $C$ directly. Both are compared with the Maple bulk integral. Solver qualification is ⚪ pending. [Per-geometry errors, throughput and GPU resources][joint] · [Sweep procedure][sweep]
+**Measurement scope.** The last two columns are maxima over six captured stage-0 `drivenSquare` queries, two triangles and the directed square loop per query, and seven kernels. The square sides are axis-aligned and the triangulation includes a diagonal. For occupancy, query 15059 has zero signal. Three queries have maxima below $9\times10^{-5}$ and two reach $0.031$ and $0.334$. The wider sweeps include oblique, rotated, translated and thin-strip inputs. The Laplacian data cover 155 geometries including the 21 chord strips. Maple evaluates the exact binary inputs at two working precisions. The independent review reproduced occupancy on CPU and Laplacian on CPU and CUDA. [Maple oracle checks][oracle] · [Per-geometry measurements][joint] · [Sweep procedure][sweep]
 
 **Polygon scope.** The paired calculations use complete oriented loops. A polygon CSR entry supplies one edge. The [independent-edge control][independent] on the short B7 loop still loses the mixed affine component. Per-edge loads and fields need their own checks. Polygon occupancy takes the occupied angular fraction at the query as input.
 
-**Readiness.** Occupancy requires a different numerical evaluator before porting. Triangle $L_0$ has numerical evidence for a read-only consumer check and still requires a rules review. Polygon integration requires verification through directed-edge adjacency. Production qualification includes the caller's physical output and complete CUDA operation. [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
+**Acceptance.** The archived evaluators in red are rejected for porting. The earlier FP32 occupancy budget $\min(3\times10^{-5},10^{-3}|\lambda|+2\times10^{-16})$ was chosen for the experiment by the implementer. It has no user approval. The oblique-28 error used 82% of that budget and a rotated strip used 84%. The reported errors remain measurement evidence. Port review requires elementary endpoint formulas and the checks in the active plan, including the caller's physical output. [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
 
-### Occupancy rules review
+### Runtime evaluation and cost
 
-The [angular fraction][angular-code] evaluates a finite continued fraction for the normalized beta integral $\int_0^1 (1-vu)^{-1}u^{a-1}(1-u)^{b-1}\,du/B(a,b)$. Its two parameter choices evaluate scaled remainders of the elementary angular primitives. The [earlier derivation][fraction-bound] bounds the exact-arithmetic termination error at 36 stages. Each nonzero endpoint can evaluate this fraction twice per radial layer. An asymmetric clipped chord can therefore execute 144 stages in one layer. The [opposing chord][paired-angle-code] evaluates two 36-stage fractions per layer. The [paired Euler path][paired-euler-code] evaluates real and complex 24-stage fractions again on each subdivision. These repeated evaluations fail the bounded shared evaluation requirement in [AGENTS.md](../AGENTS.md). The Maple comparisons support the arithmetic results of the experiment.
+| Candidate | Approximation and domain selection | Measured CUDA resources per thread |
+| --- | --- | --- |
+| Occupancy | Two 36-stage [angular fractions][angular-code] per nonzero endpoint per layer. The grazing branch $\lvert d\rvert\ge R/2$ keeps $v\le3/4$. The [opposing chord][paired-angle-code] uses two per layer. The [Euler path][paired-euler-code] repeats real and complex 24-stage fractions per subdivision. Its local step is $x\le1/4$. Wider outer intervals with $r_{\mathrm{lo}}\ge0.7$ in layer units and $x\le369/256$ use two or four pieces. | 242–255 registers, 2,904–6,792 B local |
+| Affine trace | [12-stage Jacobi fraction][affine-jacobi] on centred intervals with $\eta\le4/5$. The paired path may subdivide to reach that domain. | 254–255 registers, 1,616–3,808 B local |
+| Direct bulk on complete chords | [Finite angular continued fraction for a half-angle tangent $t\le1/4$ and complementary cap using the archived occupancy and affine primitives][bulk-code]. | 193–255 registers, 464–1,032 B local |
+| Direct Laplacian | [12-stage Jacobi fraction][lap-jacobi] in the centred path with $\eta\le4/5$. The archived 36-stage beta helper is present in the source bundle. The measured Laplacian reaches its multiply-add helper only. | 255 registers, 2,744–6,456 B local |
 
-**Cost per clipped kernel layer.** For polynomial degree $p$, the centred occupancy and affine contractions use $O(p^2)$ arithmetic and $O(p)$ local storage. The Laplacian's merged Bernstein contraction uses $O(p^3)$ arithmetic and $O(p^2)$ local storage. The [kernel timings and compiler storage figures][joint] cover both ordinary and close-pair paths.
+The occupancy angular fraction approximates $\,{}_2F_1(1,a;a+b;v)$ for two elementary remainders. Its [termination bound][fraction-bound] applies inside the selected domain. The repeated approximations in these evaluators fail the elementary endpoint and shared bounded evaluation requirements. On 131,072 CUDA FP64 triangle queries, occupancy reached 0.362–2.35 M interactions/s on wide partial chords and 1.23–3.15 M/s on partial grazing chords. Repeated Euler contractions dominate the wide case. Cold FP32 CUDA compilation took about four minutes. The measured local storage is compiler-reported. [Repository rules](../AGENTS.md) · [Occupancy timings][mass] · [Affine and bulk timings][joint] · [Laplacian timings][lap-timings]
 
 ### Next experiments
 
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
 | Occupancy | Derive a bounded elementary endpoint evaluation shared across the powers. | The Maple sweep includes oblique Wendland6, wide partial chords and the winding cancellation cases. |
-| Affine trace and bulk | Carry the difference of two bulk slab tensors before rounding. Track the clipped trace endpoint separately on offset caps. | Across-knot Wendland6 strip and the offset cap whose FP32 normal trace exceeds its Wendland2 reference by a factor of 122. |
-| Direct Laplacian | Check the triangle contribution in physical units through the viscosity caller. For polygons, compare the directed-edge sum against the complete-loop reference. | Retain the thin Wendland4 triangle as a conditioning check. Its FP32 absolute error in $h^2L_0$ is $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
+| Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
+| Direct Laplacian | Verify the elementary derivative trace on thin triangles and through directed-edge polygon adjacency. | Retain the thin Wendland4 triangle. Its FP32 absolute error in $h^2L_0$ was $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
 
 ## Geometry and analytic complexity
 
 | Geometry | Current implementation | Exact basis for ordinary moments | Additional difficulty |
 | --- | --- | --- | --- |
-| [2D triangles][edges] | 🟢 $G$ · 🟡 Candidates above | Elementary clipped-edge integrals | General affine approach cutoff |
-| [Directed 2D polygons][edges] | 🟢 $G$ · 🟡 Whole-loop candidates above | Same directed edges | Winding, holes and on-contour angles |
+| [2D triangles][edges] | 🟢 $G$ · 🔴 Rejected evaluators above | Elementary clipped-edge integrals | General affine approach cutoff |
+| [Directed 2D polygons][edges] | 🟢 $G$ · 🔴 Rejected whole-loop evaluators above | Same directed edges | Winding, holes and on-contour angles |
 | [2D discs][discs] | 🟢 Model $G$ for $R/h\ge2$ · ⚪ Exact backend | At most two elliptic values $F,E$ via $R_F,R_D$ | Endpoint cancellation and cost |
 | [3D tetrahedra][faces] | ⚪ Backend pending | Planar faces to elementary edges, including the combined Hessian | Separate angular tensors can need a dilogarithm. General affine quadric cutoff remains open. |
 | [Oriented 3D triangle meshes][faces] | ⚪ Backend pending | Same planar faces, also reusable for planar-faced polyhedra | Solid winding and exposed-face assembly |
@@ -60,6 +65,7 @@ The [angular fraction][angular-code] evaluates a finite continued fraction for t
 
 [continuity]: discretization-interface.md
 [sweep]: validation.md#sweeping-straight-sided-moment-candidates
+[oracle]: ../maple/32_moment_reference.mpl
 [joint]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/README.md
 [mass]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/README.md
 [angular-code]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/occupancy/angular.py
@@ -67,8 +73,12 @@ The [angular fraction][angular-code] evaluates a finite continued fraction for t
 [paired-euler-code]: ../../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/occupancy/paired_euler.py
 [fraction-bound]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/occupancy/README.md#bounds-on-numerical-evaluation-of-the-elementary-remainders
 [affine]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/affine/README.md
+[affine-jacobi]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/affine/jacobi.py
 [bulk]: derivations/triangle-polygon-moments.md#direct-bulk-tensor-on-complete-chords
+[bulk-code]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/bulk/bulk_chord.py
 [lap]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/laplacian/README.md
+[lap-jacobi]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/laplacian/centered_pair.py
+[lap-timings]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/README.md#throughput-and-resources
 [independent]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/controls/affine/README.md
 [edges]: derivations/triangle-polygon-moments.md#straight-sided-moment-inventory
 [discs]: derivations/disc-moments.md#status-by-term
