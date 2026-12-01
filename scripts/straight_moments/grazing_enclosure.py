@@ -41,10 +41,9 @@ def integral(coeff: bernstein_t, degree: int) -> scalar_t:
 
 
 @wp.func
-def pow9(value: scalar_t) -> scalar_t:
-    square = value * value
-    fourth = square * square
-    return fourth * fourth * value
+def scale_ninth(value: scalar_t, base: scalar_t) -> scalar_t:
+    cube = base * base * base
+    return (value * cube) * (cube * cube)
 
 
 @wp.func
@@ -73,7 +72,7 @@ def positive_interval(a: scalar_t, s0: scalar_t, s1: scalar_t, chord: scalar_t, 
 
     # z(v)=z0*(1-v)+z1*v. Factor the largest endpoint of each linear
     # polynomial before evaluating its positive Bernstein coefficients.
-    factor = width * pow9(alpha * (one+z1))
+    endpoint = alpha * (one+z1)
     rho = beta / alpha
     sigma = (one + z0) / (one + z1)
     gamma = t0 / t1
@@ -84,7 +83,7 @@ def positive_interval(a: scalar_t, s0: scalar_t, s1: scalar_t, chord: scalar_t, 
         coeff = multiply_linear(coeff, 2*k+1, sigma, one)
     degree = int(18)
     moment = integral(coeff, degree)
-    limit = factor * moment * (scalar_t(22)/scalar_t(3))
+    limit = scale_ninth(width*moment*(scalar_t(22)/scalar_t(3)), endpoint)
 
     p0 = scalar_t(7)/scalar_t(156)
     p1 = scalar_t(63)*a/scalar_t(156)
@@ -105,26 +104,47 @@ def positive_interval(a: scalar_t, s0: scalar_t, s1: scalar_t, chord: scalar_t, 
         power *= vmax
 
     complement = one - vmax
-    denominator = pow9(complement) * (complement*complement) * (complement*complement)
-    omitted = scalar_t(wp.static(TAIL_MAJORANT))*(p0+p1+p2+p3+p4)*power*moment / denominator
-    return limit, factor*lower, factor*omitted
+    square = complement*complement
+    tail = width*scalar_t(wp.static(TAIL_MAJORANT))*(p0+p1+p2+p3+p4)*power*moment / (square*square)
+    # Combine the endpoint power with the denominator before raising it
+    # to the ninth power. Each can be tiny near a clipped endpoint.
+    return limit, scale_ninth(width*lower, endpoint), scale_ninth(tail, endpoint/complement)
+
+
+@wp.func
+def enclosure_on_line(height: scalar_t, lower: scalar_t, upper: scalar_t,
+                      radial: wp.array2d(dtype=wp.int32)) -> tuple[scalar_t, scalar_t, scalar_t]:
+    one = scalar_t(1)
+    zero = scalar_t(0)
+    a = wp.abs(height)
+    if a == zero or a >= one:
+        return zero, zero, zero
+    delta = one - a
+    chord = wp.sqrt(delta*(one+a))
+    root_q = chord/(one+a)
+    s0 = wp.max(lower, -chord)
+    s1 = wp.min(upper, chord)
+    p0, l0, b0 = positive_interval(a, wp.max(s0, zero), s1, chord, root_q, radial)
+    p1, l1, b1 = positive_interval(a, wp.max(-s1, zero), -s0, chord, root_q, radial)
+    scale = scale_ninth(scalar_t(2)*root_q*eval_C_d(2, wp.static(KernelFunctions.Wendland6.value)), delta)
+    return scale*(p0+p1), scale*(l0+l1), scale*(b0+b1)
 
 
 @wp.kernel(enable_backward=False)
 def grazing_enclosure(charts: wp.array2d(dtype=scalar_t), radial: wp.array2d(dtype=wp.int32),
                       out: wp.array2d(dtype=scalar_t)):
     i = wp.tid()
-    one = scalar_t(1)
-    a = wp.abs(charts[i, 0])
-    delta = one - a
-    chord = wp.sqrt(delta*(one+a))
-    root_q = chord/(one+a)
-    s0 = wp.max(charts[i, 1], -chord)
-    s1 = wp.min(charts[i, 2], chord)
-    zero = scalar_t(0)
-    p0, l0, b0 = positive_interval(a, wp.max(s0, zero), s1, chord, root_q, radial)
-    p1, l1, b1 = positive_interval(a, wp.max(-s1, zero), -s0, chord, root_q, radial)
-    scale = scalar_t(2)*root_q*pow9(delta)*eval_C_d(2, wp.static(KernelFunctions.Wendland6.value))
-    out[i, 0] = scale*(p0+p1)
-    out[i, 1] = scale*(l0+l1)
-    out[i, 2] = scale*(b0+b1)
+    limit, lower, tail = enclosure_on_line(charts[i, 0], charts[i, 1], charts[i, 2], radial)
+    out[i, 0] = limit
+    out[i, 1] = lower
+    out[i, 2] = tail
+
+
+@wp.kernel(enable_backward=False)
+def enclosure_grid(x: wp.array(dtype=scalar_t), y: wp.array(dtype=scalar_t),
+                   upper: wp.array(dtype=scalar_t), radial: wp.array2d(dtype=wp.int32),
+                   flux: wp.array2d(dtype=scalar_t), bound: wp.array2d(dtype=scalar_t)):
+    row, column = wp.tid()
+    limit, lower, tail = enclosure_on_line(y[row], -x[column], upper[column], radial)
+    flux[row, column] = wp.sign(y[row])*lower
+    bound[row, column] = tail

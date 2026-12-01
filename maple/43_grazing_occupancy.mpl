@@ -29,6 +29,10 @@ end do:
 
 Digits := 150:
 H6 := (1-r)^9*(7+63*r+237*r^2+453*r^3+384*r^4)/156:
+b := OccupancyCap:-EndpointCoefficients(7/8,H6,r):
+endpoint := 2*(b[1]*arctan(t)+b[2]*arctanh(t)+t*add(b[j+3]/(1-t^2)^j,j=0..nops(b)-3)):
+check("grouped endpoint primitive",diff(endpoint,t)
+      -2*subs(r=eval(rt,a=7/8),H6)/(1+t^2)):
 for sample in [[-7/8,-53/8,11/8],[7/8,1/8,8],[31/32,-1,9/64],[-255/256,-8,8]] do
     terms := OccupancyCap:-Terms(op(sample),1,H6,r);
     computed := profiles["Wendland6"][1]*add(v,v in terms);
