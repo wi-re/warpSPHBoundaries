@@ -30,6 +30,8 @@ from test_registered_geometry import (_channel_bodies, _maple_literal, _obstacle
 
 from warpSPHBoundaries.fluxbridge.discs.terms import RHO_MIN, TUBE_ORDER
 
+pytestmark = pytest.mark.registered_case
+
 # Core's simulation kernels in 2D: normalization C (W = C/h^2 k(q)), the
 # highest truncated power, and the sum of |c| over their truncated powers
 # c (R - q)^n, which bound the rounding of the edge integral.

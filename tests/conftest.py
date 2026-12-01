@@ -15,3 +15,16 @@ def tensor(request):
         return torch.tensor(values, device=device, dtype=dtype)
 
     return make
+
+
+def pytest_collection_modifyitems(items):
+    """CPU runs of registered cases are long: mark them slow.
+
+    Per step: `-m "not slow"` plus the test files that touch the change.
+    At a review gate: the whole suite.
+    """
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        if (item.get_closest_marker("registered_case") and callspec is not None
+                and callspec.params.get("tensor") == "cpu"):
+            item.add_marker(pytest.mark.slow)

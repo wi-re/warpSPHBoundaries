@@ -17,6 +17,8 @@ from importlib import import_module
 import pytest
 import torch
 
+pytestmark = pytest.mark.registered_case
+
 STEPS = 30
 PRESSURE = 0
 

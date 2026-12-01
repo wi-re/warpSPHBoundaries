@@ -35,4 +35,5 @@ include = ["warpSPHBoundaries*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: builds / installs / long runs; deselect with -m \"not slow\""]
+markers = ["slow: builds / installs / long runs; deselect with -m \"not slow\"",
+           "registered_case: runs registered warpSPH cases; its CPU variants are also marked slow"]

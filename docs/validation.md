@@ -14,6 +14,21 @@ warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider
 maple -q maple/25_element_adjacency.mpl
 ```
 
+CPU runs of registered cases take minutes each, single-threaded on Warp's
+CPU backend, and are marked `slow` (modules marked `registered_case`). During a
+step, run the rest in both precisions in parallel, plus the test files that
+touch the change in full; at a review gate, run everything:
+
+```bash
+# per step
+warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider -n 4 -m "not slow" &
+warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider -n 4 -m "not slow" &
+wait
+# review gate: drop -m "not slow"
+```
+
+Maple-referenced tests skip without Maple, as in CI.
+
 The Maple script evaluates the exact rational overlap expectations in
 `tests/test_adjacency.py`. The integral and wall-law suites remain under
 [parked/](../parked/).

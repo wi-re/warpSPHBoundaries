@@ -19,6 +19,8 @@ import torch
 
 from test_registered_geometry import _maple_literal, _obstacle_body, maple  # noqa: F401
 
+pytestmark = pytest.mark.registered_case
+
 GRAVITY = {"gravity": True, "gravityType": "Directional", "gravityMagnitude": 9.81}
 STEPS = 60
 

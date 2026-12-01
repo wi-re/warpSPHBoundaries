@@ -24,6 +24,8 @@ import math
 import pytest
 import torch
 
+pytestmark = pytest.mark.registered_case
+
 STEPS = 10
 
 

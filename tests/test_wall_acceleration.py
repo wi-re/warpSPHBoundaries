@@ -17,6 +17,8 @@ import math
 import pytest
 import torch
 
+pytestmark = pytest.mark.registered_case
+
 GRAVITY = {"gravity": True, "gravityType": "Directional", "gravityMagnitude": 9.81}
 
 

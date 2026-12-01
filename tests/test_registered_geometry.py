@@ -18,6 +18,8 @@ import warp as wp
 from warpSPHBoundaries import fluxbridge as fb
 from warpSPHCore.wp_type_config import scalar_t
 
+pytestmark = pytest.mark.registered_case
+
 
 class ReferenceInputs(NamedTuple):
     queries: list
