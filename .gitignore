@@ -209,7 +209,7 @@ tempCodeRunnerFile.py
 # Scratch / intermediate files
 .tmp/
 
-# Generated results belong in the external development archive (docs/validation.md).
+# Local generated results (docs/validation.md).
 # Keep fixtures and shipped symbolic/kernel data tracked; do not ignore JSON globally.
 /results/
 /docs/evidence/

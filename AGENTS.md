@@ -1,13 +1,13 @@
 # Repository hygiene
 
-- Keep generated evidence, JSON receipts, profiler output, test logs, source
-  snapshots and experiment reports outside this checkout. Use
-  `../warpSPHDevelopment/curvatureBoundaries/` or `WARPSPH_DEVELOPMENT_ROOT`;
-  see `docs/validation.md`. Do not create another `docs/evidence/` or work-log tree.
+- Put generated validation and benchmark results in the git-ignored
+  `results/` directory at the checkout root. Historical results can stay in
+  `../warpSPHDevelopment/curvatureBoundaries/`. Keep derivations and
+  reproducible source in version control. See `docs/validation.md`.
 - Keep the status section of `PLAN.md` short and current: replace superseded status instead of
   appending work history, benchmark tables or test-count logs. Keep API contracts,
   mathematical derivations, tests and reproducible benchmark drivers in the repo;
-  link to the external archive for detailed measurements and experiment history.
+  link to detailed measurements and experiment history.
 - Do not blanket-ignore JSON, CSV or text files to hide generated artifacts.
 - Delete host NumPy/Torch implementations, generated fixtures and dev data
   rather than preserving them; nothing in this repository is shipped yet.
