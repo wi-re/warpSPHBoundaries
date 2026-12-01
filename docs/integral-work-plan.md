@@ -21,6 +21,8 @@ Update the affected row when an experiment changes its status or next action. [G
 
 **Acceptance.** The archived evaluators in red are rejected for porting. The earlier FP32 occupancy budget $\min(3\times10^{-5},10^{-3}|\lambda|+2\times10^{-16})$ was chosen for the experiment by the implementer. It has no user approval. The oblique-28 error used 82% of that budget and a rotated strip used 84%. The reported errors remain measurement evidence. Port review requires elementary endpoint formulas and the checks in the active plan, including the caller's physical output. [Step 13 acceptance](../PLAN.md#13-geometry-evaluators-behind-the-callers)
 
+**Tracked numerical preparation.** The occupancy angle, affine tangential trace and inner-spline Laplacian contraction are in `scripts/straight_moments/`. The Maple checker runs on each fragment. Full occupancy assembly, the affine normal trace and the complete Laplacian still need elementary evaluators. New measurements go under `results/straight-moments/`. [Fragment scope and reproduction](validation.md#checking-the-ported-elementary-edge-fragments)
+
 ### Runtime evaluation and cost
 
 | Candidate | Approximation and domain selection | Measured CUDA resources per thread |
