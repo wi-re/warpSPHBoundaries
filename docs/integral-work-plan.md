@@ -32,6 +32,32 @@ Each worker updates its term subsection in a focused commit when an iteration ch
 
 ### Direct Laplacian
 
+For constant fields, $L[1]=\int_S\Delta W\,dA$ is the sum of the signed
+edge fluxes on area triangles and directed polygon loops, including holes.
+The Warp CPU candidate uses Core's scalar type and normalization for all
+seven kernel profiles. The interval-centered chart factors out the deficit
+on the clipped interval. For maximum kernel degree $p$, the finite moment
+contraction costs $O(p^2)$ per clipped layer with $O(p)$ interaction-local
+storage and one fixed 12-level continued fraction for the elementary atanh
+remainder. Wider intervals use the linear-cost line recurrence.
+
+The frozen candidate was checked against 896 independent Maple terms per
+precision, including six registered `drivenSquare` rows at `nx=128`.
+Maximum registered relative errors were $4.48\times10^{-6}$ in FP32 and
+$1.15\times10^{-14}$ in FP64. Literal elementary evaluation of the remainder
+failed at grazing, including FP32 NaNs. The bounded evaluator recovered
+both full grazing chords and the partially clipped registered corner.
+
+In the synthetic Wendland6 short triangle, the FP32 normalized absolute
+error was $8.04\times10^{-6}$. Rounding the exact Maple edges first and
+summing all six orders gave errors from $7.71\times10^{-8}$ to
+$8.53\times10^{-8}$. Edge evaluation therefore contributes more error in
+that case than edge summation alone. Derive a finite contraction in a
+Bernstein basis over the clipped interval to reduce cancellation from the
+alternating monomial coefficients. Compare the individual edge errors and
+the element residuals on the frozen corpus before deciding whether to
+retain it. Solver assembly, CUDA and full-action throughput remain open. [Frozen candidate, Maple proofs and measurements](../../warpSPHDevelopment/curvatureBoundaries/results/straight-moment-iterations-20261201/laplacian/README.md)
+
 ### Affine boundary trace
 
 ### Occupancy
