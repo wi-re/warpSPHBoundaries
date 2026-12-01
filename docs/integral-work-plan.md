@@ -9,12 +9,13 @@ Update the affected row when an experiment changes its status or next action. [G
 | Term | Implementation | Accuracy on triangles and directed polygon loops | Registered CPU (FP32 / FP64) | Registered CUDA (FP32 / FP64) |
 | --- | --- | --- | ---: | ---: |
 | Continuity gradient $G_j$ | 🟢 Live directed-edge evaluator | 🟢 Registered rate and gradient verified against Maple | [Per-case tolerance][continuity] | [Per-case tolerance][continuity] |
-| [Occupancy $\lambda=I_0[W]$][mass] | 🟡 Paired signed edge flux | 🔴 Short B7 mass recovered. Partial grazing chords and strips spanning the query still lose accuracy. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
-| [Affine trace $B_{ja}$][affine] | 🟡 Triangle secants and local loop closure | 🔴 Short B7 mixed component recovered on both. An FP32 edge-length tie loses 51% of a resolved trace. | 1.08e−5 / 1.60e−14 | 1.51e−5 / 1.35e−14 |
-| Affine bulk $C=B+\lambda I$ | 🟡 Rounded component assembly | 🔴 Across-query Wendland4 triangle gives $C_{yy}=-2.52\times10^{-6}$ on CPU. Direct Maple gives $+3.15\times10^{-17}$. | 1.98e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Occupancy $\lambda=I_0[W]$][mass] | 🟡 Paired Euler and shifted full-chord flux | 🔴 Partial grazing and across-query strips recovered. An oblique Wendland6 triangle still has 1.59% FP32 error. | 2.09e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Affine trace $B_{ja}$][affine] | 🟡 Factored projections and local loop closure | 🔴 B7 knot-strip error fell from 51% to about $10^{-6}$ relative. Near-origin strips and offset grazing caps still lose FP32 accuracy. | 1.08e−5 / 1.60e−14 | 1.06e−5 / 1.35e−14 |
+| Affine bulk $C=B+\lambda I$ | 🟡 Rounded component assembly | 🔴 Separate FP32 rounding erases a small diagonal even with exact inputs. The measured inputs lose additional accuracy. | 1.98e−5 / 7.11e−14 | 1.95e−5 / 1.04e−13 |
+| [Direct bulk $C$ on complete chords][bulk] | 🟡 Centred slab and complementary cap | 🟡 Recovers the positive Wendland4 diagonal $3.15\times10^{-17}$ to $2.07\times10^{-5}$ relative in FP32. 🔴 Nearly equal chords at a spline knot still cancel. | Complete chords only | Complete chords only |
 | [Direct Laplacian $L_0$][lap] | 🟡 Paired derivative flux | 🟡 Short triangle and loop recovered. Largest resolved FP32 relative error on the common CPU sweep is 0.31% on a thin triangle. | 6.17e−7 / 1.90e−15 | 5.07e−7 / 1.76e−15 |
 
-🟢 **Independent verification.** The last two columns give maximum component-relative error over six stage-0 `drivenSquare` particle rows, each evaluated on both triangles and the directed square loop, across seven kernels. The research sweep compared 134 geometries plus 21 additional thin-strip cases with Maple on CPU and CUDA. For $C$ the checker rounds the assembly of device outputs at Core precision and compares it with the direct Maple bulk integral. Solver qualification is ⚪ pending. [Per-geometry errors, throughput and GPU resources][joint] · [Sweep procedure][sweep]
+🟢 **Independent verification.** The last two columns give maximum component-relative error over six stage-0 `drivenSquare` particle rows, each evaluated on both triangles and the directed square loop, across seven kernels. The occupancy and affine sweep covers 155 geometries plus 27 rotated or translated cases. Occupancy also has 49 edge and vertex cases. The Laplacian used the original 155. All use independent Maple values in both precisions on CPU and CUDA. For $C=B+\lambda I$ the checker rounds the sum of device outputs at Core precision. The independent full-chord candidate computes $C$ directly. Both are compared with the Maple bulk integral. Solver qualification is ⚪ pending. [Per-geometry errors, throughput and GPU resources][joint] · [Sweep procedure][sweep]
 
 **Polygon scope.** The paired calculations use complete oriented loops. A polygon CSR entry supplies one edge. The [independent-edge control][independent] on the short B7 loop still loses the mixed affine component. Per-edge loads and fields need their own checks. Polygon occupancy takes the occupied angular fraction at the query as input.
 
@@ -26,8 +27,8 @@ Update the affected row when an experiment changes its status or next action. [G
 
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
-| Occupancy | Carry the difference through the partial-chord Euler primitive. For a complete near-centre chord, combine its signed half contribution with winding before rounding. | Partially clipped Wendland6 triangle and the strip across the query. |
-| Affine trace and bulk | Compare candidate base lengths using factored differences of squared lengths. Evaluate the small bulk diagonal directly from $I_{2e_y}[K_1]$. | B7 near the half-support knot and Wendland4 across the query. |
+| Occupancy | Separate the error of each partial chord from the error of summing its contour. | Oblique triangle 9, Wendland6. Maple gives $2.56\times10^{-6}$ mass and FP32 absolute error is $4.07\times10^{-8}$ on CPU. |
+| Affine trace and bulk | Carry the difference of two bulk slab tensors before rounding. Track the clipped trace endpoint separately on offset caps. | Across-knot Wendland6 strip and the offset cap whose FP32 normal trace exceeds its Wendland2 reference by a factor of 122. |
 | Direct Laplacian | Check the triangle contribution in physical units through the viscosity caller. For polygons, compare the directed-edge sum against the complete-loop reference. | Retain the thin Wendland4 triangle as a conditioning check. Its FP32 absolute error in $h^2L_0$ is $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
 
 ## Geometry and analytic complexity
@@ -55,9 +56,10 @@ Update the affected row when an experiment changes its status or next action. [G
 
 [continuity]: discretization-interface.md
 [sweep]: validation.md#sweeping-straight-sided-moment-candidates
-[joint]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/README.md
-[mass]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/occupancy/README.md
-[affine]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/affine/README.md
+[joint]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/README.md
+[mass]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/occupancy/README.md
+[affine]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-chord-moments-20261201/affine/README.md
+[bulk]: derivations/triangle-polygon-moments.md#direct-bulk-tensor-on-complete-chords
 [lap]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/laplacian/README.md
 [independent]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/controls/affine/README.md
 [edges]: derivations/triangle-polygon-moments.md#straight-sided-moment-inventory
