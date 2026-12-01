@@ -30,11 +30,12 @@ TangentTrace := proc(d, lo, hi, kernel)
     return total;
 end proc:
 
-InnerLaplacian := proc(d, lo, hi, kernel)
+InnerLaplacian := proc(d, lo, hi, kernel, clip := 0)
     local spec, radius, piece;
     if d=0 then return 0 end if;
     spec := profiles[kernel];
     radius := spec[2][1];
     piece := expand(diff(spec[3](r,radius/2),r)/r);
+    if clip<>0 then radius := clip end if;
     return d*PowerTrace(d,lo,hi,radius,piece,0);
 end proc:

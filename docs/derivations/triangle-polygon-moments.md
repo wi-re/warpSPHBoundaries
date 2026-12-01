@@ -220,6 +220,21 @@ $$
 
 Use the recurrence towards positive orders starting at $0,-1$, or solve it for $E_{\ell-2}$ towards negative orders starting at $-1,-2$. Take endpoint differences on each piece. For a **line measure** through the query, split at $u=0$ and integrate the complete weighted expression with $r=|u|$. The radial flux's zero-height rule applies only to an edge multiplied by $d_e$. These primitives are exact in real arithmetic. In particular, the factors $d_e^{-2}$ in a downward recurrence and cancellation of $B_m-M_m$ near support still require a conditioning study before using these expressions at Core precision.
 
+### Positive Wendland tangential trace
+
+The tangential part of the affine edge trace is $\int s\,w(r)\,ds$. In support units its primitive uses $s\,ds=r\,dr$. Let $[a,b]$ be the increasing interval between the two endpoint radii clipped at 1. Multiply its integral by the sign of the original radial difference. For the Wendland profiles write $r w(r)=(1-r)^m P(r)$, where $P(r)=r+c_2r^2+c_3r^3+c_4r^4$ has nonnegative coefficients and $m=4,6,8$.
+
+Set $r=a+(b-a)t$ and $P(r)=\sum_j p_jt^j$. The binomial identity gives
+
+$$
+\int_a^b (1-r)^m P(r)\,dr
+=(b-a)\sum_{k=0}^m (1-a)^{m-k}(1-b)^k
+\sum_{j=0}^4 p_j\,b_{kj},\qquad
+b_{kj}=\int_0^1 \binom{m}{k}t^{k+j}(1-t)^{m-k}\,dt.
+$$
+
+The weights are rational and satisfy $b_{k0}=1/(m+1)$ and $b_{k,j+1}=b_{kj}(k+j+1)/(m+j+2)$. The contraction uses only nonnegative terms before restoring the direction sign. In the comparison driver both contractions share the original radial endpoint construction. [Maple verification](../../maple/41_wendland_bernstein_trace.mpl) · [Field diagnostics](../validation.md#dense-straight-edge-fields)
+
 ### Direct bulk tensor on complete chords
 
 A thin strip crossing the query can have $C_{nn}=I_{2e_n}[K_1]$ smaller than one rounding unit of either term in $B_{nn}+\lambda$. A direct expression is available when an oriented edge spans a complete support chord. Use unit support, the outward normal $n$, tangent $t$, and signed height $d$. First take $0<d<R$ for one layer $W(r)=(R-r)^p_+$. The centred slab runs from $y_n=0$ to $y_n=d$. Define

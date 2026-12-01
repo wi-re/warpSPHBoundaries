@@ -1,20 +1,22 @@
 """Elementary tangential first moment of the kernel on a straight edge."""
 
 import warp as wp
+from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 
 
 @wp.func
-def tangent_layer(height: scalar_t, lower: scalar_t, upper: scalar_t,
-                  radius: scalar_t, degree: int, coefficients: moments_t) -> scalar_t:
+def radial_interval(height: scalar_t, lower: scalar_t, upper: scalar_t,
+                    radius: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t, scalar_t]:
     # Substitution s ds = r dr leaves a radial endpoint difference.
     # The truncated profile gives identical endpoint primitives outside
     # the layer, even when the segment crosses its perpendicular foot.
     distance = wp.abs(height)
     if distance >= radius or lower >= upper:
-        return scalar_t(0)
+        zero = scalar_t(0)
+        return zero, zero, zero, zero
     chord = wp.sqrt((radius - distance) * (radius + distance))
     r0 = wp.sqrt(height * height + lower * lower)
     r1 = wp.sqrt(height * height + upper * upper)
@@ -23,12 +25,16 @@ def tangent_layer(height: scalar_t, lower: scalar_t, upper: scalar_t,
     delta = u0 - u1
     if u0 > scalar_t(0) and u1 > scalar_t(0):
         delta = (upper - lower) * (upper + lower) / (r1 + r0)
+    return delta, wp.min(r0, r1), wp.min(u0, u1), wp.max(u0, u1)
+
+
+@wp.func
+def tangent_layer(height: scalar_t, lower: scalar_t, upper: scalar_t,
+                  radius: scalar_t, degree: int, coefficients: moments_t) -> scalar_t:
+    delta, radial_min, small, large = radial_interval(height, lower, upper, radius)
     if delta == scalar_t(0):
         return scalar_t(0)
 
-    small = wp.min(u0, u1)
-    large = wp.max(u0, u1)
-    radial_min = wp.min(r0, r1)
     homogeneous_sum = scalar_t(0)
     weighted_sum = scalar_t(0)
     power = scalar_t(1)
@@ -56,3 +62,60 @@ def tangent_kernel_trace(height: scalar_t, lower: scalar_t, upper: scalar_t,
         total += tangent_layer(height, lower, upper, layers.radii[layer],
                                layers.degree, layers.coefficients[layer])
     return total
+
+
+@wp.func
+def wendland_tangent_bernstein(height: scalar_t, lower: scalar_t, upper: scalar_t,
+                              kernel: wp.int32) -> scalar_t:
+    """Integrate the positive Wendland factorization over the radial interval."""
+    one = scalar_t(1)
+    exponent = int(0)
+    c2 = scalar_t(0)
+    c3 = scalar_t(0)
+    c4 = scalar_t(0)
+    if kernel == wp.static(KernelFunctions.Wendland2.value):
+        exponent = 4
+        c2 = scalar_t(4)
+    elif kernel == wp.static(KernelFunctions.Wendland4.value):
+        exponent = 6
+        c2 = scalar_t(6)
+        c3 = scalar_t(35) / scalar_t(3)
+    elif kernel == wp.static(KernelFunctions.Wendland6.value):
+        exponent = 8
+        c2 = scalar_t(8)
+        c3 = scalar_t(25)
+        c4 = scalar_t(32)
+    else:
+        return scalar_t(wp.nan)
+
+    delta, a, ub, ua = radial_interval(height, lower, upper, one)
+    if delta == scalar_t(0):
+        return scalar_t(0)
+    width = wp.abs(delta)
+
+    # P(a + width*t), where P(r) = r + c2*r^2 + c3*r^3 + c4*r^4.
+    p0 = a * (one + a * (c2 + a * (c3 + a * c4)))
+    p1 = width * (one + a * (scalar_t(2) * c2 + a * (scalar_t(3) * c3 + a * scalar_t(4) * c4)))
+    p2 = width * width * (c2 + a * (scalar_t(3) * c3 + a * scalar_t(6) * c4))
+    p3 = width * width * width * (c3 + a * scalar_t(4) * c4)
+    p4 = width * width * width * width * c4
+
+    # Every degree-m Bernstein basis function integrates to 1/(m+1).
+    # Multiplying by t^j advances the weight by (k+j)/(m+j+1).
+    ua_power = ua * ua
+    ua_power = ua_power * ua_power
+    if exponent >= 6:
+        ua_power *= ua * ua
+    if exponent == 8:
+        ua_power *= ua * ua
+    endpoint_ratio = ub / ua
+    weight = one
+    total = scalar_t(0)
+    for k in range(exponent + 1):
+        f1 = scalar_t(k + 1) / scalar_t(exponent + 2)
+        f2 = scalar_t(k + 2) / scalar_t(exponent + 3)
+        f3 = scalar_t(k + 3) / scalar_t(exponent + 4)
+        f4 = scalar_t(k + 4) / scalar_t(exponent + 5)
+        total += weight * (p0 + f1 * (p1 + f2 * (p2 + f3 * (p3 + f4 * p4))))
+        weight *= endpoint_ratio
+    return (delta * ua_power) * (total / scalar_t(exponent + 1))

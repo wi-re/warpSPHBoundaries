@@ -19,6 +19,7 @@ FIELDS = (
     *(("trace", k, f"{k} tangential trace") for k in KERNELS),
     *(("inner", k, f"{k} inner Laplacian") for k in INNER_RADII),
 )
+BERNSTEIN_FIELDS = tuple(("bernstein", k, f"{k} Bernstein trace") for k in KERNELS if k.startswith("Wendland"))
 
 
 def field_key(kind, kernel):
@@ -34,7 +35,7 @@ def measure(args):
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
 
-    from straight_moments.affine_trace import tangent_kernel_trace
+    from straight_moments.affine_trace import tangent_kernel_trace, wendland_tangent_bernstein
     from straight_moments.laplacian import inner_spline_laplacian_flux
     from straight_moments.occupancy import signed_chord_angle
 
@@ -58,6 +59,13 @@ def measure(args):
         row, column = wp.tid()
         height, lower, upper = line_coordinates(row, column, dx, dy, row_offset, length)
         out[row, column] = tangent_kernel_trace(height, lower, upper, kernel)
+
+    @wp.kernel(enable_backward=False)
+    def bernstein_grid(dx: scalar_t, dy: scalar_t, row_offset: scalar_t, length: scalar_t, kernel: wp.int32,
+                       out: wp.array2d(dtype=scalar_t)):
+        row, column = wp.tid()
+        height, lower, upper = line_coordinates(row, column, dx, dy, row_offset, length)
+        out[row, column] = wendland_tangent_bernstein(height, lower, upper, kernel)
 
     @wp.func
     def clipped_inner_flux(height: scalar_t, lower: scalar_t, upper: scalar_t,
@@ -100,9 +108,10 @@ def measure(args):
         "length": args.length,
     }
     timings = []
-    for kind, kernel, title in FIELDS:
+    kernels = {"angle": angle_grid, "trace": trace_grid, "inner": inner_grid, "bernstein": bernstein_grid}
+    for kind, kernel, title in FIELDS + BERNSTEIN_FIELDS:
         inputs = list(coordinates)
-        kernel_func = {"angle": angle_grid, "trace": trace_grid, "inner": inner_grid}[kind]
+        kernel_func = kernels[kind]
         if kernel:
             inputs.append(KernelFunctions[kernel].value)
         if kind == "inner":
@@ -209,28 +218,74 @@ def residual_steps(a, b):
 
 def maple_spots(records, folder, maple):
     """Check only the most prominent steps and their neighboring samples."""
+    import numpy as np
+
     source = ['read "maple/40_straight_edge_fragments.mpl":', "Digits := 100:"]
     for r in records:
         d, x, length = map(Fraction, (r["y"], r["x"], r["length"]))
         values = f"{d},{-x},{length-x}"
         if r["kind"] == "angle":
             expr = f"ChordAngle({values})"
-        elif r["kind"] == "trace":
+        elif r["kind"] in ("trace", "bernstein"):
             expr = f'TangentTrace({values},"{r["kernel"]}")'
         else:
             expr = f'InnerLaplacian({values},"{r["kernel"]}")'
-        source.append(f'printf("ROW %.55e\\n",evalf({expr})):')
+        control = "0"
+        if r["sample"] == "knot":
+            rounded_knot = Fraction(float(np.float32(INNER_RADII[r["kernel"]])))
+            control = f'InnerLaplacian({values},"{r["kernel"]}",{rounded_knot})'
+        source.append(f'printf("ROW %.55e %.55e\\n",evalf({expr}),evalf({control})):')
     program = folder / "maple-spots.mpl"
     program.write_text("\n".join(source + ["quit:"]) + "\n")
     p = subprocess.run([maple, "-q", str(program.resolve())], cwd=ROOT,
                        capture_output=True, text=True, check=True)
     (folder / "maple-spots.log").write_text(p.stdout + p.stderr)
-    values = [float(r.split()[1]) for r in p.stdout.splitlines() if r.startswith("ROW ")]
+    values = [tuple(map(float, r.split()[1:])) for r in p.stdout.splitlines() if r.startswith("ROW ")]
     if "Error," in p.stdout + p.stderr or len(values) != len(records):
         raise RuntimeError("Incomplete Maple spot check")
-    for r, value in zip(records, values, strict=True):
+    for r, (value, rounded) in zip(records, values, strict=True):
         r.update(maple=value, fp32_abs_error=abs(r["fp32"] - value),
                  fp64_abs_error=abs(r["fp64"] - value))
+        r["maple_rounded_knot"] = rounded if r["sample"] == "knot" else ""
+        r["fp32_rounded_knot_abs_error"] = abs(r["fp32"] - rounded) if r["sample"] == "knot" else ""
+
+
+def compare_bernstein(low, high, folder, records):
+    """Compare both contractions on the same axes and against the same FP64 field."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    x, y, length = low["x"], low["y"], float(low["length"])
+    fig, axes = plt.subplots(3, 2, figsize=(11, 8.6), layout="constrained")
+    summary = []
+    for (kind, kernel, title), pair in zip(BERNSTEIN_FIELDS, axes, strict=True):
+        ref = high[field_key("trace", kernel)]
+        scale = np.max(np.abs(ref))
+        for contraction, ax in zip(("trace", kind), pair, strict=True):
+            field = field_key(contraction, kernel)
+            value = low[field]
+            steps = residual_steps(value, ref)
+            absolute = np.abs(value.astype(np.float64) - ref)
+            axis = {"x": x, "y": y, "length": length, field: np.log10(np.maximum(steps / scale, 1e-9))}
+            basis = "Truncated powers" if contraction == "trace" else "Positive Bernstein contraction"
+            draw_panel(fig, ax, axis, (contraction, kernel, title), f"{kernel} · {basis}", -9, -4, True)
+            summary.append(dict(kernel=kernel, contraction=contraction,
+                                max_abs_difference=float(absolute.max()),
+                                max_neighbor_step=float(steps.max()),
+                                neighbor_step_over_peak=float(steps.max()/scale)))
+            for sample, data in (("trace-peak-error", absolute), ("trace-peak-step", steps)):
+                row, col = np.unravel_index(np.argmax(data), data.shape)
+                records.append(dict(sample=sample, ulps="", kind=contraction, kernel=kernel,
+                                    length=length, x=float(x[col]), y=float(y[row]),
+                                    fp32=float(value[row, col]), fp64=float(high[field][row, col])))
+    fig.suptitle(f"Wendland tangential trace · L/h = {length:g}\n"
+                 "Neighbor jumps of FP32 − FP64 truncated-power reference, log₁₀(panel peak units)")
+    fig.savefig(folder / "bernstein-comparison.png", dpi=135)
+    plt.close(fig)
+    with (folder / "bernstein-comparison.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(summary[0]))
+        writer.writeheader()
+        writer.writerows(summary)
 
 
 def plot(args):
@@ -297,6 +352,7 @@ def plot(args):
                 records.append(dict(sample="centreline", ulps="", kind=kind, kernel=kernel,
                                     length=args.length, x=float(x[col]), y=0.0,
                                     fp32=float(low[key][row,col]), fp64=float(high[key][row,col])))
+    compare_bernstein(low, high, folder, records)
     if args.maple:
         maple_spots(records, folder, args.maple)
     fig, axes = plt.subplots(2, 2, figsize=(10, 6.8), layout="constrained")
@@ -306,6 +362,9 @@ def plot(args):
         ax.plot(offsets, [r.get("maple", r["fp64"]) for r in rows], "o-", ms=3, color="#233a52",
                 label="Maple" if args.maple else "FP64")
         ax.plot(offsets, [r["fp32"] for r in rows], "x", ms=6, color="#bb412e", label="Warp FP32")
+        if args.maple:
+            ax.plot(offsets, [r["maple_rounded_knot"] for r in rows], "+", ms=7, color="#19877f",
+                    label="Maple · rounded knot")
         ax.axvline(0, linewidth=0.8, linestyle=":", color="#626c74")
         ax.set(title=kernel, xlabel="FP32 steps from rounded knot", ylabel="Inner Laplacian flux")
         ax.grid(alpha=0.15)
