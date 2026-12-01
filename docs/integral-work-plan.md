@@ -42,6 +42,8 @@ The occupancy angular fraction approximates $\,{}_2F_1(1,a;a+b;v)$ for two eleme
 
 ## Geometry and analytic complexity
 
+The exact basis column describes integration in real arithmetic. For the 2D occupancy, affine and Laplacian terms it means a finite combination of algebraic operations and elementary endpoint functions after clipping at kernel knots. Finite-precision stability and rules compliance are tracked in the implementation table above. [Elementary straight-edge primitives][elementary-edges]
+
 | Geometry | Current implementation | Exact basis for ordinary moments | Additional difficulty |
 | --- | --- | --- | --- |
 | [2D triangles][edges] | 🟢 $G$ · 🔴 Rejected evaluators above | Elementary clipped-edge integrals | General affine approach cutoff |
@@ -81,6 +83,7 @@ The occupancy angular fraction approximates $\,{}_2F_1(1,a;a+b;v)$ for two eleme
 [lap-timings]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/README.md#throughput-and-resources
 [independent]: ../../warpSPHDevelopment/curvatureBoundaries/results/straight-flux-differences-20261201/controls/affine/README.md
 [edges]: derivations/triangle-polygon-moments.md#straight-sided-moment-inventory
+[elementary-edges]: derivations/triangle-polygon-moments.md#what-the-line-primitive-actually-integrates
 [discs]: derivations/disc-moments.md#status-by-term
 [faces]: derivations/polyhedral-moments.md#status-by-term
 [cylinders]: derivations/infinite-cylinder-endpoints.md

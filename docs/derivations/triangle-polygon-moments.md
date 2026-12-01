@@ -4,6 +4,8 @@
 
 **Derived and elementary.** Every specified integral in the table has an elementary solution for 2D triangles and straight-sided polygons, with the piecewise-polynomial simulation kernels and polynomial fields assumed here. Ordinary wall coupling uses three moment families, $\textcolor{#3979B8}{I_\alpha[W]}$, $\textcolor{#AD651E}{I_\alpha[K_1]}$ and $\textcolor{#B45471}{I_\alpha[W_{rr}]}$. Here $I_\alpha[K]$ integrates a coordinate monomial times $K$ over the occupied support, and $K_1=-W_r/r$. Constant, linear and distributed loads select different monomials from the same families. [Equations by term](#straight-sided-moment-inventory) · [Maple checks](#8-what-maple-checked)
 
+The ordinary moments reduce to finite combinations of powers, square roots, logarithms and inverse trigonometric functions. The Maple endpoint formulas establish the reduction in real arithmetic. The archived Warp prototypes evaluated some of those endpoint expressions with finite continued fractions to mitigate cancellation. Their runtime evaluation paths were rejected. [Elementary line primitives](#what-the-line-primitive-actually-integrates) · [Implementation review](../integral-work-plan.md#runtime-evaluation-and-cost)
+
 | Term a solver needs | What has actually been implemented |
 | --- | --- |
 | Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the continuity calculation. Constant-pressure forces and contact projection require the same vector. |
@@ -248,7 +250,7 @@ s=\frac{e-d^2/e}{2},\qquad r=\frac{e+d^2/e}{2},\qquad
 \frac{ds}{de}=\frac{r}{e}.
 $$
 
-Write $x=e_1/e_0-1$. The bounded rational evaluation used here covers $x\le1/4$. When the interval is wider, take $m=2$ or $4$ pieces with common ratio $(1+x)^{1/m}$. The largest covered step before partitioning is $(5/4)^4-1=369/256$. Rationalizing the half-step as $x/(1+\sqrt{1+x})$ retains small differences. The final piece ends at the original clipped endpoint. The same construction on two opposing chords carries their geometric difference through the partition and through each finite contraction. [Maple partition check](../../maple/39_occupancy_euler_partition.mpl)
+The archived prototype evaluated a continued fraction on pieces with Euler step $x=e_1/e_0-1\le1/4$. It split wider intervals into $m=2$ or $4$ pieces with common ratio $(1+x)^{1/m}$. This gave the prototype its bound $(5/4)^4-1=369/256$. Rationalizing the half-step as $x/(1+\sqrt{1+x})$ retains small differences. Maple verifies that the exact integrals on the pieces add to the original integral. The step bounds come from the prototype's approximation domain. [Maple partition check](../../maple/39_occupancy_euler_partition.mpl) · [Implementation review](../integral-work-plan.md#runtime-evaluation-and-cost)
 
 On a complete chord near the query, subtract the signed half-support mass analytically from the outward deficit. The remaining outward deficit is $-(dJ+N(d))$ by the normal integration-by-parts identity in the preceding section. The correction $N(d)$ carries its cubic height factor through the calculation. This avoids computing a small mass from two rounded half-support contributions.
 
