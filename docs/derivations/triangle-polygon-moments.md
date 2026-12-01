@@ -350,6 +350,31 @@ $$
 
 The same positive Bernstein calculation integrates every retained polynomial and the polynomial in the bound. The truncation bound holds in exact arithmetic and is separate from rounding in Warp. The eight-term diagnostic removes cancellation and quantifies truncation. A stable exact elementary evaluator at finite distance remains open. [Maple verification](../../maple/44_grazing_enclosure.mpl) · [Comparison procedure](../validation.md#checking-the-grazing-cap-and-partial-chord)
 
+#### Evaluating the elementary endpoint remainder
+
+Let $F_+(x)=\operatorname{atanh}x$ and $F_-(x)=\arctan x$. For $\sigma\in\{+1,-1\}$ define the normalized remainder
+
+$$
+L_\sigma(x)=\frac{F_\sigma(x)-P_\sigma(x)}{\sigma^9 x^{19}},\qquad
+P_\sigma(x)=\sum_{j=0}^{8}\frac{\sigma^j x^{2j+1}}{2j+1},\qquad L_\sigma(0)=\frac1{19}.
+$$
+
+For $x=2z/(1+\sigma z^2)$ the half-angle identity gives the exact update
+
+$$
+L_\sigma(x)=(1+\sigma z^2)^2 Q(\sigma z^2)+2(z/x)^{19}L_\sigma(z).
+$$
+
+Here $Q$ is the degree-16 polynomial obtained by factoring $2P_\sigma(z)-P_\sigma(x)$ before evaluation. Maple verifies the factorization. After eight halvings, evaluating the terminal remainder at zero introduces at most $2.34\times10^{-23}$ absolute error for any binary64 input $0\le x<1$ in exact arithmetic. The same schedule is used in both Warp precisions. This is an elementary function evaluation with a bounded terminal error. The radial profile and its integral retain their exact analytical expression.
+
+For Wendland6 extract the first nine powers of $t^2$ from the full endpoint primitive in the scaled coordinate $u=t^2/q$. The primitive is exactly
+
+$$
+2t\left[\delta^9 C(u)+t^{18}\left(-A L_-(t)+B L_+(t)+S\bigl((1-t^2)^{-1}\bigr)\right)\right].
+$$
+
+The low polynomial $C$ is evaluated in Bernstein form. $A,B$ are the two elementary coefficients and $S$ is the exact rational-part remainder written as a polynomial in $(1-t^2)^{-1}$. The diagnostic supplies these height-dependent coefficients from Maple to isolate the accuracy of the scalar evaluation. The same formula spans every complete chord in the grid. Partial chords still lose relative accuracy when subtracting two nearly equal endpoint values. Their direct interval reduction must factor the interval width and the rim deficit before the elementary contributions are combined. [Maple verification](../../maple/45_odd_remainders.mpl) · [Whole-grid diagnostic](../validation.md#checking-the-grazing-cap-and-partial-chord)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are

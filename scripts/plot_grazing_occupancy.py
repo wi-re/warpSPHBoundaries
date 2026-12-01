@@ -174,7 +174,8 @@ def check_domain_spots(x, y, upper, reference, old, new, length, args):
         writer.writerows(rows)
 
 
-def plot_domain(x, y, length, reference, old, new, bound, args):
+def plot_domain(x, y, length, reference, old, new, bound, args, *, label=None, subtitle=None,
+                filename="domain-comparison.png"):
     os.environ.setdefault("MPLCONFIGDIR", str(args.output.resolve() / "matplotlib-cache"))
     import matplotlib
     matplotlib.use("Agg")
@@ -199,23 +200,25 @@ def plot_domain(x, y, length, reference, old, new, bound, args):
         return image
 
     fig, axes = plt.subplots(2, 4, figsize=(16.6, 6.9), layout="constrained", sharex=True, sharey=True)
-    for row, (label, value) in enumerate(((f"Forward recurrence · {old.dtype}", old),
-                                         (f"Eight-term polynomial · {args.precision}", new))):
+    candidate = label or f"Eight-term polynomial · {args.precision}"
+    for row, (method, value) in enumerate(((f"Forward recurrence · {old.dtype}", old), (candidate, new))):
         error = abs(value.astype(np.float64) - reference)
-        images = [panel(axes[row, 0], value, f"{label}\nSigned flux", "RdBu_r",
+        images = [panel(axes[row, 0], value, f"{method}\nSigned flux", "RdBu_r",
                         SymLogNorm(1e-6, vmin=-0.5, vmax=0.5)),
-                  panel(axes[row, 1], np.ma.masked_equal(error, 0), f"{label}\nAbsolute error", "magma",
+                  panel(axes[row, 1], np.ma.masked_equal(error, 0), f"{method}\nAbsolute error", "magma",
                         LogNorm(1e-18, 1)),
-                  panel(axes[row, 2], error/magnitude, f"{label}\nRelative error", "magma", relative_norm),
+                  panel(axes[row, 2], error/magnitude, f"{method}\nRelative error", "magma", relative_norm),
                   panel(axes[row, 3], np.ma.masked_equal(residual_steps(value, reference), 0),
-                        f"{label}\nAdjacent jump in error", "magma", LogNorm(1e-18, 1))]
+                        f"{method}\nAdjacent jump in error", "magma", LogNorm(1e-18, 1))]
     for j, image in enumerate(images):
         ticks = [-1e-1, -1e-3, -1e-5, 0, 1e-5, 1e-3, 1e-1] if j == 0 else None
         fig.colorbar(image, ax=axes[:, j], location="bottom", shrink=0.9, pad=0.045, ticks=ticks)
-    fig.suptitle(f"Wendland6 signed occupancy flux · one edge · L/h = {length:g} · {len(x)} × {len(y)}\n"
-                 "Errors use Maple’s elementary primitive evaluated at high precision across the grid")
-    fig.savefig(args.output / "domain-comparison.png", dpi=155)
+    detail = subtitle or "Errors use Maple’s elementary primitive evaluated at high precision across the grid"
+    fig.suptitle(f"Wendland6 signed occupancy flux · one edge · L/h = {length:g} · {len(x)} × {len(y)}\n{detail}")
+    fig.savefig(args.output / filename, dpi=155)
     plt.close(fig)
+    if bound is None:
+        return
 
     fig, ax = plt.subplots(figsize=(8.5, 4.3), layout="constrained")
     image = panel(ax, bound/magnitude, "Eight-term occupancy · omitted-term bound relative to exact flux",

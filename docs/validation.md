@@ -203,6 +203,14 @@ Run the same driver with `--enclosure --device cuda:0 --precision float32` to te
 
 Run with `--domain --device cuda:0 --precision float32` to compare both evaluators across an entire saved edge grid. Pass either `length-1.npz` or `length-8.npz` as `--fields`. Maple exports grouped elementary endpoint coefficients at the exact binary heights. The reference evaluates those primitives in mpmath and checks the worst absolute errors and the grazing controls against direct Maple values. The output directory contains maps of signed flux, absolute and relative error, adjacent error jumps and the omitted-term bound. The eight-term calculation runs across the entire support without a conditioning switch.
 
+The deflated primitive diagnostic compares the exact finite-distance formula on the same domain. It uses Maple coefficients for each height to test scalar evaluation separately from coefficient generation. The plots include the elementary remainder errors and the full-domain flux comparison. Outputs go to `results/straight-moments/occupancy-deflation/`.
+
+```bash
+bash maple/verify_scripts.sh 45_odd_remainders
+python scripts/plot_deflated_occupancy.py --device cuda:0 --precision float32 --maple maple \
+    --fields results/straight-moments/occupancy-cap/domain-cuda-0-float32-length-8/domain.npz
+```
+
 ### Plotting the Wendland6 occupancy failure
 
 The diagnostic calls the archived rejected triangle evaluator on the original `oblique-28` triangle. The $513\times513$ query grid includes the exact archived point. Both precisions use identical input coordinates. The figure shows the FP64 field, the signed FP32 minus FP64 residual, and its largest change between adjacent queries. The diagnostic checks the archived query, the grid's peak error, and both ends of the largest residual change against Maple at 180 and 220 digits on the exact binary inputs.
