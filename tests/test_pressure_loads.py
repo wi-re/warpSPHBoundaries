@@ -9,6 +9,12 @@ ghosts, which the operator skips), gives the acceleration the fluid takes from
 that body. The body's measured force must be minus the sum of `m_f a_f`. Pair
 forces are central, so its torque about the body centre is the same sum of
 `(x_f - c) x (-m_f a_f)`.
+
+A pressure force whose reaction has no wall-row evaluation (`symmetric`) runs
+with sampled bodies and leaves the pressure load unmeasured. (A renormalized
+pressure force has none either, but `movingObstacle`'s surface detection
+provides no renormalization state, so it does not run there with or without
+bodies.)
 """
 
 from dataclasses import replace
@@ -54,7 +60,7 @@ def _fluidReaction(state, adjacency, config, schemeConfig):
     return results
 
 
-def _run(case_name, tensor, monkeypatch):
+def _run(case_name, tensor, monkeypatch, configure=None, steps=STEPS):
     from warpSPH.cases import importCase
     from warpSPH.runner import RunConfiguration, run
 
@@ -70,19 +76,27 @@ def _run(case_name, tensor, monkeypatch):
     def rhs(system, dt, config, schemeConfig, *args, **kwargs):
         result = original(system, dt, config, schemeConfig, *args, **kwargs)
         calls[0] += 1
-        if calls[0] > 2 * (STEPS - 1):
+        if calls[0] > 2 * (steps - 1):
             adjacency, state, loads = result[1], result[2], result[5]
-            assert schemeConfig.pressureForceTerm.name == "Antuono"
-            stages.append(dict(
-                fluid=_fluidReaction(state, adjacency, config, schemeConfig),
-                bodies=loads.bodies.detach().cpu().double(),
-                wallForces=loads.wallForces.detach().cpu().double(),
-                scale=float(state.positions.abs().max() / state.supports.min())))
+            stage = dict(bodies=loads.bodies.detach().cpu().double(), measured=loads.measured.detach().cpu(),
+                         walls={channel: forces.detach().cpu().double() for channel, forces in loads.walls.items()})
+            if configure is None:
+                assert schemeConfig.pressureForceTerm.name == "Antuono"
+                stage.update(fluid=_fluidReaction(state, adjacency, config, schemeConfig),
+                             scale=float(state.positions.abs().max() / state.supports.min()))
+            stages.append(stage)
         return result
 
     monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
+    if configure is not None:
+        registered = case.initialConditions
+
+        def initialConditions(ctx, system):
+            registered(ctx, system)
+            configure(ctx.schemeConfig)
+        case = replace(case, initialConditions=initialConditions)
     result = run(case, device=str(like.device), precision=str(like.dtype).rsplit(".", 1)[-1],
-                 nSteps=STEPS, cudaGraph=False, plot=False, video=False, store=False,
+                 nSteps=steps, cudaGraph=False, plot=False, video=False, store=False,
                  show=False, progress=True, quiet=True, params=params)
     assert not result.diverged and len(stages) == 2
     return stages
@@ -94,7 +108,8 @@ def test_pressure_loads_balance_the_force_the_fluid_receives(tensor, monkeypatch
     eps = torch.finfo(tensor(0).dtype).eps
     for stage in stages:
         assert stage["fluid"], "The case has no sampled body"
-        assert (stage["wallForces"][:, 1:] == 0).all(), "Only the pressure channel is measured"
+        assert stage["measured"][:, PRESSURE].all() and not stage["measured"][:, PRESSURE + 1:].any()
+        assert set(stage["walls"]) == {PRESSURE}, "Only pressure is measured"
         loads = stage["bodies"]
         assert (loads[:, 1:] == 0).all(), "Viscous and gravity channels carry no load here"
         # Both sides sum the same pair terms in another order; displacements
@@ -106,3 +121,15 @@ def test_pressure_loads_balance_the_force_the_fluid_receives(tensor, monkeypatch
             assert abs(measured[2] - torque) <= factor * torqueScale, (row, measured, torque, torqueScale)
             # The load is resolved well above that rounding.
             assert force.abs().max() > 100 * factor * forceScale.max(), (row, force, forceScale)
+
+
+def test_pressure_form_without_a_wall_reaction_leaves_the_load_unmeasured(tensor, monkeypatch):
+    from warpSPH.enumTypes import PressureForceScheme
+
+    def configure(schemeConfig):
+        schemeConfig.pressureForceTerm = PressureForceScheme.symmetric
+
+    stages = _run("movingObstacle", tensor, monkeypatch, configure, steps=2)
+    for stage in stages:
+        assert not stage["measured"].any() and not stage["walls"], "An unmeasured channel must not look measured"
+        assert (stage["bodies"] == 0).all()

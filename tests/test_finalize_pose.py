@@ -14,7 +14,9 @@ The integrator's position update moves a wall row with its velocity, so in
 `ldc` the lid rows, which carry the Dirichlet lid speed, would drift by
 `dt v / 2` within the step. The corrections must see every static boundary
 row at its start position. A Dirichlet velocity prescribed on a body's wall
-rows must survive the placement at the accepted pose.
+rows must survive the placement at the accepted pose, and restoring it must
+stay in its scope: a Dirichlet velocity and density on the fluid rows stay out
+of the accepted fluid state.
 """
 
 from dataclasses import replace
@@ -182,8 +184,15 @@ def test_prescribed_wall_velocity_survives_finalize_placement(tensor, monkeypatc
     case = importCase("movingObstacle")
     prescribed = torch.tensor([0.25, -0.5], dtype=torch.float64)
 
+    fixed = {}
+
     def check(owner, where):
         _checkPlacement(owner.state, eps, where, prescribed)
+        # The fluid velocities and densities are integrated, not the Dirichlet values again.
+        fluid = owner.state.kinds == 0
+        assert not (owner.state.densities[fluid] == fixed["density"]).all(), where
+        assert not (owner.state.velocities[fluid] == fixed["fluid"].to(owner.state.velocities)).all(dim=1).any(), where
+        fixed["checked"] = fixed.get("checked", 0) + 1
 
     seen = _observeFinalize(monkeypatch, check)
 
@@ -192,15 +201,26 @@ def test_prescribed_wall_velocity_survives_finalize_placement(tensor, monkeypatc
         rows = system_.state.rigidBodies[0].particleIndices
         ghosts = system_.state.rigidBodies[0].ghostParticleIndices
 
+        fluidVelocity = torch.tensor([0.125, 0.0], dtype=torch.float64)
+        fixed.update(fluid=fluidVelocity.to(system_.state.velocities.device))
+
         def wallVelocity(state, config, schemeConfig, positions, d, n, t, dt):
             velocities = state.velocities.clone()
+            velocities[state.kinds == 0] = fluidVelocity.to(velocities)
             velocities[rows] = prescribed.to(velocities)
             velocities[ghosts] = prescribed.to(velocities)
             return velocities
 
+        density = float(ctx.schemeConfig.fluid.restDensity)
+        fixed.update(density=density)
+
+        def restDensity(state, config, schemeConfig, positions, d, n, t, dt):
+            return torch.full_like(state.densities, density)
+
         everywhere = lambda p: (-torch.ones_like(p[:, 0]), torch.zeros_like(p))
         ctx.schemeConfig.boundaryConditions = [*ctx.schemeConfig.boundaryConditions, BoundaryCondition(
-            type=BoundaryConditionType.dynamic, sdf=everywhere, dirichletFunctions={"velocities": wallVelocity})]
+            type=BoundaryConditionType.dynamic, sdf=everywhere,
+            dirichletFunctions={"velocities": wallVelocity, "densities": restDensity})]
 
     _run(case, like, initialConditions)
-    assert seen["shift"] == STEPS and seen["noPen"] == STEPS
+    assert seen["shift"] == STEPS and seen["noPen"] == STEPS and fixed["checked"] == 2 * STEPS

@@ -297,8 +297,10 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
         if roster:
             poses = torch.cat((state.bodyPoses, poses))
             velocities = torch.cat((state.bodyVelocities, velocities))
-        system.state = replace(state, rigidBodies=(*state.rigidBodies, *bodies),
-                               bodyPoses=poses, bodyVelocities=velocities)
+        from warpSPH.rigidBody import withRoster
+
+        system.state = withRoster(state, (*state.rigidBodies, *bodies), bodyPoses=poses, bodyVelocities=velocities,
+                                  bodyAccelerations=torch.zeros_like(poses))
 
     def post_step(ctx, state, step):
         if case.postStep is not None:

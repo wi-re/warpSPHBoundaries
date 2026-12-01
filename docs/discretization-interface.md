@@ -427,21 +427,33 @@ zeroed for that evaluation:
 
 - `bodies`, `(B, C, 3)`: force x and y in N and torque about the body centre
   in N m, per channel `BodyLoadChannel.pressure`, `viscous` and `gravity`
-  (per unit depth in 2D);
-- `wallForces`, `(P, C, d)`: the force on each sampled wall row, with its
-  particle row `wallRows` and body row `wallBodies`. The rows are each
-  sampled body's `particleIndices`, body after body in roster order. A
-  particle stores no torque of its own.
+  (per unit depth in 2D; the planar packing of a `d`-component force and a
+  torque);
+- `measured`, `(B, C)`: whether some operation evaluated that body's
+  channel. An unmeasured zero is not a load: in a mixed roster the pressure
+  of an element body stays unmeasured while the sampled bodies' is measured;
+- `walls`: for each channel an operation measures on sampled wall rows, the
+  `(P, d)` force on each row, allocated by `wallForces(loads, state, channel)`
+  on first use, in the order of the roster's `SampledWallRows`. A particle
+  stores no torque of its own.
+
+`withRoster(state, bodies, ...)` sets a roster together with its
+`SampledWallRows`: the wall, ghost and placed rows of the sampled bodies body
+after body, the owner of each row, each body's row count (zero for element
+bodies), the rest levers and the sampled bodies' roster rows. It is built
+once; attach, layout permutation and restore go through it, and a roster set
+without it is rejected at the first evaluation.
 
 Element bodies have no primitive section yet; it is added with the first
-element operation that writes a reaction, as a force `(E, C, d)` and a torque
-about the body centre `(E, C)` per element.
+element operation that writes a reaction, as a force and a torque about the
+body centre per element, for the channels it produces.
 
-Operation modules add into their channel of the primitives they act on.
-`reduceStageLoads(loads, state)` then sums the wall-row forces by body, with
-torque `(x_b − c) × F_b` from the lever `R(θ) r_b` of each sample's rest
-position. Pair forces are central, so applying a pair's reaction at the wall
-sample gives its exact torque. The loads are a step return: a rejected
+`reduceStageLoads(loads, state)` sums the rows of each body into its load
+with warpSPH's `segment_sum` over the prepared row counts, force and torque
+`(x_b − c) × F_b` from the lever `R(θ) r_b` of each sample's rest position. The
+sums are run-to-run deterministic, so a replayed graph reproduces them
+bitwise. Pair forces are central, so applying a pair's reaction at the
+wall sample gives its exact torque. The loads are a step return: a rejected
 evaluation discards them with its update and nothing keeps them between
 evaluations. They add no host read.
 
@@ -470,8 +482,9 @@ Only the δ⁺-SPH step supplies loads:
   `nonConservative` form, with query pressures `P_b` and reference pressures
   `s_f P_f`, times `m_b`. The `conservative`, `nonConservative`, `i` and `j`
   forms map the same way. The `symmetric` form and a renormalized pressure
-  force have no wall-row pair pressure; the runner rejects them before the
-  first step when sampled bodies are present.
+  force have no wall-row pair pressure (`pressureReactionAvailable`); with
+  them the pressure channel stays unmeasured and the fluid solve runs as
+  without bodies.
 - **Viscous.** No contribution yet.
 
 ACSPH, IISPH and DFSPH supply no load. The runner rejects dynamic bodies
@@ -481,15 +494,22 @@ Before each δ⁺-SPH stage, `setBodyAccelerations(state, gravityConfig, t)`
 sets the state's `(B, 3)` `bodyAccelerations` `(a_x, a_y, α)` at the stage
 time: the weight `g` of a dynamic body, the `prescribedAcceleration(t)` of a
 prescribed body that carries one, zero otherwise. It reads nothing from the
-device and runs outside a captured graph. Placement then gives each sampled
-wall and ghost row its body's acceleration `a + α J r − ω² r`, which the
-default `english2025` mDBC density reads, and `bodyRates` advances a prescribed
-body with the same `a`. `drivenSquare` prescribes its swing this way. The other
-schemes do not set the field and reject accelerating bodies.
+device. It runs before the right-hand side, outside its graph, but inside a
+whole-step graph, where `drivenSquare`'s host `math.cos` of the stage time
+still blocks capture (step 9). Placement then gives each sampled wall and
+ghost row its body's acceleration `a + α J r − ω² r`, which the default
+`english2025` mDBC density reads, and `bodyRates` advances a prescribed body
+with the same `a`. Finalization sets the accepted state's accelerations at
+the accepted time before placing its walls, and then applies prescribed
+Dirichlet velocities again on the placed wall and ghost rows only
+(`enforceDirichlet(..., fields=('velocities',), rows=...)`). `drivenSquare`
+prescribes its swing this way. The other schemes do not set the field and
+reject accelerating bodies.
 [`tests/test_wall_acceleration.py`](../tests/test_wall_acceleration.py)
 checks the wall rows against these rigid kinematics in closed form for a
-falling body with and without spin and for `drivenSquare`, whose accepted
-motion must also follow `A cos(ω t)` within the integrator's truncation error.
+falling body with and without spin and for `drivenSquare`, at every stage and
+in every accepted state; `drivenSquare`'s accepted motion must also follow
+`A cos(ω t)` within the integrator's truncation error.
 
 [`tests/test_body_loads.py`](../tests/test_body_loads.py) runs
 `movingObstacle` and `obstaclePair` with dynamic bodies and gravity on CPU and
