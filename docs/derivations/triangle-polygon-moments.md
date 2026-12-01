@@ -218,6 +218,27 @@ $$
 
 Use the recurrence towards positive orders starting at $0,-1$, or solve it for $E_{\ell-2}$ towards negative orders starting at $-1,-2$. Take endpoint differences on each piece. For a **line measure** through the query, split at $u=0$ and integrate the complete weighted expression with $r=|u|$. The radial flux's zero-height rule applies only to an edge multiplied by $d_e$. These primitives are exact in real arithmetic. In particular, the factors $d_e^{-2}$ in a downward recurrence and cancellation of $B_m-M_m$ near support still require a conditioning study before using these expressions at Core precision.
 
+### Direct bulk tensor on complete chords
+
+A thin strip crossing the query can have $C_{nn}=I_{2e_n}[K_1]$ smaller than one rounding unit of either term in $B_{nn}+\lambda$. A direct expression is available when an oriented edge spans a complete support chord. Use unit support, the outward normal $n$, tangent $t$, and signed height $d$. First take $0<d<R$ for one layer $W(r)=(R-r)^p_+$. The centred slab runs from $y_n=0$ to $y_n=d$. Define
+
+$$
+P(r)=\frac{1}{r^4}\int_0^r s^3 K_1(s)\,ds
+=\frac{\sum_{k=0}^{p-1}(k+1)(k+2)R^{p-1-k}(R-r)^k}
+ {r(p+1)(p+2)},\qquad K_1=-W_r/r .
+$$
+
+The field $y\,y_n^2 P(r)$ has divergence $y_n^2K_1(r)$. Its flux through the lower chord vanishes. On the upper chord it gives $d^3P$, and on the two circular arcs it gives $R^4P(R)\sin^2\phi\,d\phi$, with $\phi$ measured from the tangent. Thus for $s_*=\sqrt{(R-d)(R+d)}$ and $\theta=\arcsin(d/R)$ the slab's normal component is
+
+$$
+N(d)=d^3\int_{-s_*}^{s_*}P\bigl(\sqrt{s^2+d^2}\bigr)\,ds
++R^4P(R)(\theta-\sin\theta\cos\theta).
+$$
+
+The line integral uses the existing $U_k=\int(R-r)^k\,ds/r$. At small $d$, the arc factor also has an explicit cubic factor. For $z=\tan(\theta/2)$ it is $2z^3[(3+z^2)/(1+z^2)^2-(z-\arctan z)/z^3]$, with remainder limit $1/3$. Tangential integration by parts gives $T=\lambda_{\rm slab}$. Normal integration by parts gives $T-N=dJ$ for $J=\int_{-s_*}^{s_*}W\,ds$. The mixed component vanishes by reflection. The signed slab tensor is consequently $N I+dJ\,tt^\mathsf{T}$ with $N$ odd in $d$. At $d=0$ the slab vanishes. Beyond a layer's radius the slab saturates at its signed half-disc tensor.
+
+For a positive height the complementary cap instead has tensor $\lambda_{\rm cap} I+dJ\,nn^\mathsf{T}$. This form retains a small grazing cap. For a closed contour with complete intersecting chords, start with the occupied fraction at the query times the normalized full-disc tensor $I$. Each intersecting edge adds its signed slab tensor and subtracts $\operatorname{sgn}(d) I/2$, or equivalently subtracts the signed exterior-cap tensor. Tangent contacts have zero cap measure. For a chord through the query, the occupied fraction includes the appropriate half. The constant halves can be combined before adding the small slab contributions. Partial edge intervals lose the reflection symmetry used above. [Maple identities](../../maple/38_straight_bulk_chord.mpl)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are
@@ -295,31 +316,10 @@ The live continuity term uses the gradient trace in section 1. The wider formula
 | Integral to evaluate | Equation to use | Remaining dependency |
 | --- | --- | --- |
 | $\textcolor{#3979B8}{I_\alpha[W]}$, including $\alpha=0$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 1 and the regular or compact edge sum | Requested field, material and test indices |
-| $\textcolor{#AD651E}{I_\alpha[K_1]}$, including $0$ and $e_j$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 2. For $G$, section 1 gives the live edge trace | Matched support and measure for reuse in pressure, projection and Morris |
+| $\textcolor{#AD651E}{I_\alpha[K_1]}$, including $0$ and $e_j$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 2. [Direct second moment on complete chords](#direct-bulk-tensor-on-complete-chords). For $G$, section 1 gives the live edge trace | Matched support and measure for reuse in pressure, projection and Morris |
 | $\textcolor{#B45471}{I_\alpha[W_{rr}]}$ and $L[y^\alpha]=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), row 3. Section 4 evaluates the assembled Laplacian directly | Stable weighted evaluation across the requested kernels and degrees |
 | $I_{\beta+e_j+e_k}[W_r/r^3]$, $I_{\beta+e_j+e_k}[W_{rr}/r^2]$ | [Radial reduction](#6-one-edge-formula-for-the-bulk-inventory), rows 4–5. Section 3 assembles the Hessian | Parked projected request limited to total degrees 2–4 |
 | $3I_{e_j}[1/r]/(\pi h^3)$, $I_0[1]$, $I_0^{\mathcal W}[1]$ | Sections 6–7, cone normalization and wedge flux | Occupied angles and physical edges |
 | $I^D_{e_j}[K_1]$, $I^D_{e_j+e_k}[K_1]$, $\int_{S\cap\{p=0\}}y_jK_1\,d\ell$ | [Clipped contours and pressure chord](#7-restricted-domains-and-prescribed-surface-fields) | Active chords, one-sided limits at degeneracy |
 | $I^{\rm approach}_{\beta+e_j+e_k}[W_r/r^3]$ | [Half-plane or rational-ray integral](#7-restricted-domains-and-prescribed-surface-fields) | General affine numerical evaluation and cost open |
 | $\int\tau\,d\ell$, $\int(s-c_b)\times\tau\,d\ell$, $\int N_A j_n\,d\ell$ | Segment moments $\mu_k$ and $\mu_{k+1}$. [Surface fields](#7-restricted-domains-and-prescribed-surface-fields) | Supplied traction or flux law and exposed intervals |
-
-### Direct bulk tensor on complete chords
-
-A thin strip crossing the query can have $C_{nn}=I_{2e_n}[K_1]$ smaller than one rounding unit of either term in $B_{nn}+\lambda$. A direct expression is available when an oriented edge spans a complete support chord. Use unit support, the outward normal $n$, tangent $t$, and signed height $d$. First take $0<d<R$ for one layer $W(r)=(R-r)^p_+$. The centred slab runs from $y_n=0$ to $y_n=d$. Define
-
-$$
-P(r)=\frac{1}{r^4}\int_0^r s^3 K_1(s)\,ds
-=\frac{\sum_{k=0}^{p-1}(k+1)(k+2)R^{p-1-k}(R-r)^k}
- {r(p+1)(p+2)},\qquad K_1=-W_r/r .
-$$
-
-The field $y\,y_n^2 P(r)$ has divergence $y_n^2K_1(r)$. Its flux through the lower chord vanishes. On the upper chord it gives $d^3P$, and on the two circular arcs it gives $R^4P(R)\sin^2\phi\,d\phi$, with $\phi$ measured from the tangent. Thus for $s_*=\sqrt{(R-d)(R+d)}$ and $\theta=\arcsin(d/R)$ the slab's normal component is
-
-$$
-N(d)=d^3\int_{-s_*}^{s_*}P\bigl(\sqrt{s^2+d^2}\bigr)\,ds
-+R^4P(R)(\theta-\sin\theta\cos\theta).
-$$
-
-The line integral uses the existing $U_k=\int(R-r)^k\,ds/r$. At small $d$, the arc factor also has an explicit cubic factor. For $z=\tan(\theta/2)$ it is $2z^3[(3+z^2)/(1+z^2)^2-(z-\arctan z)/z^3]$, with remainder limit $1/3$. Tangential integration by parts gives $T=\lambda_{\rm slab}$. Normal integration by parts gives $T-N=dJ$ for $J=\int_{-s_*}^{s_*}W\,ds$. The mixed component vanishes by reflection. The signed slab tensor is consequently $N I+dJ\,tt^\mathsf{T}$ with $N$ odd in $d$. At $d=0$ the slab vanishes. Beyond a layer's radius the slab saturates at its signed half-disc tensor.
-
-For a positive height the complementary cap instead has tensor $\lambda_{\rm cap} I+dJ\,nn^\mathsf{T}$. This form retains a small grazing cap. For a closed contour with complete intersecting chords, start with the occupied fraction at the query times the normalized full-disc tensor $I$. Each intersecting edge adds its signed slab tensor and subtracts $\operatorname{sgn}(d) I/2$, or equivalently subtracts the signed exterior-cap tensor. Tangent contacts have zero cap measure. For a chord through the query, the occupied fraction includes the appropriate half. The constant halves can be combined before adding the small slab contributions. Partial edge intervals lose the reflection symmetry used above. [Maple identities](../../maple/38_straight_bulk_chord.mpl)
