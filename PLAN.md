@@ -25,8 +25,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
 - Steps 6 and 7 address the review of 1 December 2026 and await review.
-  Step 9 (simulation time as a device tensor) is next, then step 10
-  (whole-step replay with bodies).
+  Step 9 (simulation time as a device tensor) awaits review; step 10
+  (whole-step replay with bodies) is next.
 - warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
   is not used.
 
@@ -99,7 +99,7 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Awaiting review |
 | 7 | Finalization against the accepted pose | Awaiting review |
 | 8 | Sampled-body setup built once | Done |
-| 9 | Simulation time as a device tensor | Open |
+| 9 | Simulation time as a device tensor | Awaiting review |
 | 10 | Whole-step CUDA graph replay with bodies | Open |
 | 11 | Term interface from the derivations | Open |
 | 12 | Capability contract and setup rejection | Open |
@@ -184,6 +184,13 @@ sequences; time-dependent registered cases (`drivenSquare`, ldc, the
 compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
+Done in warpSPHIntegrators `cca743e`, warpSPHCore `a2c260b` (a 0-d device
+tolerance for `runStationary`) and warpSPH `0adb2441` (branches
+`device-time-tensor` in the integrators and Core). Beyond the plan: the
+whole-step graph now takes `t` as a static input (it baked in the capture-time
+time before), and `tLimit` is represented at the run's precision so FP32
+time-limited runs end on it instead of stalling. The multistep history
+bookkeeping keeps host times for its host-side coefficients.
 
 ### 10. Whole-step CUDA graph replay with bodies
 
