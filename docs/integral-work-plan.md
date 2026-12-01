@@ -1,0 +1,37 @@
+# Integral terms across boundary geometries
+
+Use this document to coordinate parallel derivation and numerical work within the milestones in [PLAN.md](../PLAN.md#geometry-milestones-for-the-warp-primal-sweep). The current work is CPU FP32/FP64 numerical preparation for 2D triangles and directed polygons. Solver integration, GPU qualification and the order of geometry reviews follow the main plan. [Interaction contract](discretization-interface.md)
+
+## Term families and dependencies
+
+Write $y=s-x_i$, $r=|y|$ and $I_\alpha[f]=\int_S y^\alpha f(r)\,dV$. The index $\alpha=0$ supplies constant contact. Increasing the field, test or torque-lever degree selects additional polynomial moments of the same family. The scalar kernel, integration measure and any domain clipping determine which new primitive is needed. [Exact coupling inventory and index ranges](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
+
+| Terms to track | Consumer and numerical dependency |
+| --- | --- |
+| $\lambda=I_0[W]$, $I_\alpha[W]$ | Occupancy, linear fields, tested loads and bulk permeable drag. Advance the weighted mass moments after the constant mass and its signed contour sum are understood. |
+| $G_j=I_{e_j}[K_1]$, $C_{ja}=I_{e_j+e_a}[K_1]$, $K_1=-W_r/r$ | Constant pressure, continuity and projection use $G$. Affine coupling uses $C$. The straight-edge evaluation of $C$ needs both $B$ and $\lambda$. Check the two contributions and the assembled tensor. |
+| $L_\alpha=I_\alpha[W_{rr}]-(d-1)I_\alpha[K_1]$ | Begin viscosity with the direct $L_0$. In the bulk basis $W_{rr}$ is an additional profile. An equivalent flux can compute $L_0$ directly. Unregularized Morris uses $I_\alpha[K_1]$. |
+| Angular moments of $W_r/r$ and $W_{rr}$ | Projected viscosity can request one angular term on its own. The combined Hessian can have a simpler primitive than its two independent angular parts. |
+| Active pressure or approach region, support and directional coverage | Clipping adds endpoints, faces or conic intersections. Track the moving-interface integral separately. |
+| Surface load, torque and prescribed membrane flux | These use the exposed boundary measure. Geometry, field/test degree and lever determine the surface moments. Integrated wall shifting remains deferred in the coupling inventory. |
+
+## Geometry and analytic complexity
+
+| Geometry | Unrestricted mass, gradient, viscosity and field moments | Additional complexity and current scope |
+| --- | --- | --- |
+| 2D triangles | Finite sums of elementary straight-edge integrals. Each support knot clips at most one interval per edge. | Continuity gradient is live. The three research terms below are measured standalone. The derived general affine approach cutoff needs stable interval handling. [Triangle reductions](derivations/triangle-polygon-moments.md#straight-sided-moment-inventory) |
+| Directed 2D polygons | Same local edge integrals as triangles, summed over the oriented contour. | Continuity gradient is live. Winding, holes and occupied angle matter for mass. Test per-edge, per-loop and assembled results. [Edge reuse and its limits](derivations/triangle-polygon-moments.md#5-limits-that-affect-reuse) |
+| 2D discs | Elementary arc terms plus up to two incomplete elliptic values $F,E$, obtainable from Carlson $R_F,R_D$. | The live gradient uses the approved tube model on its stated domain. The exact backend needs conditioning and cost checks near arc endpoints. [Disc term inventory](derivations/disc-moments.md#status-by-term) |
+| 3D tetrahedra | Closed polyhedron to oriented planar faces to elementary edge terms for the ordinary moments and assembled Hessian. | Separate angular tensors can introduce a dilogarithm. General affine approach clipping adds a quadric with an open shared basis. [Polyhedral reductions](derivations/polyhedral-moments.md#status-by-term) |
+| Oriented 3D triangle meshes | Same planar-face evaluator and ordinary elementary basis, applicable to planar hexahedral and polygonal faces. | Oriented surface contributions, winding and exposed-face loads have different assembly from a sum of tetrahedral volumes. Numerical backend work is pending for both. [Sidedness and winding](derivations/polyhedral-moments.md#local-sidedness-and-solid-winding) |
+| Infinite cylinders | Generic off-axis ungated moments use complete elliptics as needed and one real Appell $F_3$ value per knot. On-axis ungated terms are elementary. | Separate angular tensors can require two more $F_3$ values. Stable bounded-cost evaluation is open. Caps and oblique cuts change the endpoints. [Cylinder endpoint basis](derivations/infinite-cylinder-endpoints.md) |
+
+## Current parallel numerical work
+
+Each worker updates its term subsection in a focused commit when an iteration changes the evidence or the next calculation. Record the geometry, exact reduction, measured precision, unresolved counterexample and next experiment. Keep source snapshots, full error tables and rejected trials in the external evidence archive. Compare each candidate against independent Maple on the same rounded world inputs, with the query at the origin and unit support in the reference. Preserve exact profiles and geometry throughout. [Sweep and adapter instructions](validation.md#sweeping-straight-sided-moment-candidates)
+
+### Direct Laplacian
+
+### Affine boundary trace
+
+### Occupancy
