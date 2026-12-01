@@ -48,15 +48,15 @@ The rejected deflated diagnostic applied eight half-angle reductions with a degr
 | Partial chords, opposite sign among 410,692 nonzero references | 11,688 | 1,536 |
 | Partial chords, computed zero among the same references | 9,316 | 1,072 |
 
-These are diagnostic measurements. The last two `drivenSquare` columns in the term table report the earlier forward recurrence. Maple also verified a direct interval formula using the elementary functions alone. Factoring the interval width removes endpoint subtraction, yet the three contributions still cancel by up to $7.75\times10^9$ on the two $a=7/8$ controls. Occupancy remains rejected. [Direct interval derivation](derivations/triangle-polygon-moments.md#direct-elementary-formula-for-the-clipped-interval)
+These are diagnostic measurements. The last two `drivenSquare` columns in the term table report the earlier forward recurrence. The exact interval formula removes endpoint subtraction and still has a cancellation ratio of $7.75\times10^9$ on the partial $a=7/8$ control. A scaled backward recurrence also matches the Maple oracle when supplied with exact upper moments. The direct elementary formulas for those starting moments amplify relative angle error by up to $2.19\times10^{12}$ on the complete `drivenSquare` chord. Closing with the usual low-order seeds leaves the same angle coefficient as the direct interval formula, with a flux sensitivity of $4.01\times10^6$ on this chord. A stable occupancy evaluator remains open. [Direct interval](derivations/triangle-polygon-moments.md#direct-elementary-formula-for-the-clipped-interval) · [Backward recurrence](derivations/triangle-polygon-moments.md#backward-recurrence-in-the-radial-deficit)
 
 ### Next experiments
 
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
-| Occupancy | Find an elementary interval form that retains the rim deficit through the final contraction and computes its coefficients in Core precision. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
+| Occupancy | Open. Find an elementary formulation that preserves the rim deficit when combining the angular and algebraic contributions. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
-| Direct Laplacian | Verify the elementary derivative trace on thin triangles and through directed-edge polygon adjacency. | Retain the thin Wendland4 triangle. Its FP32 absolute error in $h^2L_0$ was $2.88\times10^{-10}$ on CPU and $2.58\times10^{-10}$ on CUDA. |
+| Direct Laplacian | Stabilize the nonpolynomial knot pieces of the elementary derivative trace. The exact formula has one asinh seed, with a sensitivity ratio of $2.83\times10^7$ on the complete grazing Wendland6 chord. [Maple analysis](derivations/triangle-polygon-moments.md#elementary-seed-for-the-constant-laplacian-flux) | Check the complete and short partial chords, then retain the thin Wendland4 triangle and directed-edge polygon. |
 
 ## Geometry and analytic complexity
 
