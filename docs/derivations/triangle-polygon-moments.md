@@ -114,6 +114,19 @@ $$
 
 At $P=1$ the only trace is $d_e W_r/r$. At $P=y_j$ the second trace is $-W(n_e)_j$. At $P=y_jy_a$ the remaining volume term is $2\delta_{ja}\lambda$. These are exact straight-edge targets for the three degrees. The parked direct triangle path included a specialized FP32 Laplacian for fully supported, non-thin Wendland C2 triangles and a Hessian trace for other configurations. The weighted flux identity alone does not establish a dedicated evaluator for every degree or kernel. [Triangle direct Laplacian](../../parked/docs/fluxbridge-direct-triangles.md) · [Triangle derivative primitives](../../parked/src/warpSPHBoundaries/fluxbridge/_triangle_direct_jets.py)
 
+### Elementary seed for the constant Laplacian flux
+
+In support units let $a=|d|>0$, $r=\sqrt{a^2+s^2}$, and write the merged kernel profile $w'(r)/r=\sum_{j\ge-1}c_j r^j$ on a knot interval. The constant flux on that interval is $C_2 d/h^2$ times the corresponding sum of line primitives. For $F_j' = r^j$, the identity $(s r^j)'=(j+1)r^j-j a^2 r^{j-2}$ gives
+
+$$
+F_{-1}=\operatorname{asinh}(s/a),\qquad F_0=s,\qquad
+F_j=\frac{s r^j+j a^2 F_{j-2}}{j+1}\quad(j\ge1).
+$$
+
+The only transcendental term is $\operatorname{asinh}(s/a)$, with coefficient $A(a)=\sum_j c_j A_j(a)$, where $A_{-1}=1$, $A_0=0$, and $A_j=j a^2 A_{j-2}/(j+1)$. The even nonnegative powers integrate as polynomials in $s$. Maple finds precisely two knot intervals with $A(a)$ identically zero among the seven kernels. They are the innermost quartic spline and B7 pieces, which are already represented in the inner-spline fragment.
+
+The outer pieces can still have severe cancellation. In Wendland6 the magnitude of the asinh contribution alone divided by the magnitude of the trace is $2.83\times10^7$ on the complete chord at $a=7/8$ and $9.21\times10^{21}$ on the short partial chord at $a=1/2$ from $s=443/512$ to the rim. The constant Laplacian uses fewer elementary seeds than occupancy. Its outer trace still requires a stable evaluation before it can be used at Core precision. [Maple verification](../../maple/47_laplacian_log_seed.mpl) · [Inner-spline fragment](../../scripts/straight_moments/laplacian.py)
+
 ## 5. Limits that affect reuse
 
 - **Kernels and conditioning.** The current gradient uses Core's simulation-kernel layers. The four-kernel parked contract has narrower kernel coverage even where its spatial degree range is wider. In physical units $I_\alpha[W]$ scales as $h^{|\alpha|}$ and $I_\alpha[K_1]$ and $I_\alpha[W_{rr}]$ as $h^{|\alpha|-2}$. Clip cubic pieces at $r=h/2$. Near grazing, a knot, a vertex or a thin rotated triangle, endpoint differences and polynomial translations can cancel. Preserve local support deficits and compare individual edge or element contributions when symmetry cancels the total. [Current kernel contract](../discretization-interface.md) · [Triangle conditioning analysis](../../parked/docs/derivations/fluxbridge-edge-interval.md)

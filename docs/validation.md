@@ -153,6 +153,8 @@ The checker also records the normalized compact occupancy flux in `occupancy_flu
 
 The source reuses Core's scalar type and kernel IDs, and the library's kernel layers and signed asinh primitive. Core, warpSPH and warpSPHPlotting provide no corresponding straight-edge integrations. The fragments are numerical preparation for step 13. The checker measures each primitive independently of geometry dispatch. In particular, forming a grazing clipped interval at a rational knot needs separate verification. The first port trial that also rounded the clipping radius produced about 22% FP32 error in the isolated QuinticSpline inner contribution near $1/3$. That result is under `results/straight-moments/clipping-diagnostic/` in this checkout.
 
+Run `bash maple/verify_scripts.sh 47_laplacian_log_seed` to check the constant Laplacian's line primitives, identify the knot pieces that reduce to polynomials in the tangent coordinate, and measure sensitivity to the asinh seed. The direct boundary calculation is checked against the independent area moment on a wall rectangle and a short partial-chord triangle.
+
 ### Dense straight-edge fields
 
 The [field driver](../scripts/plot_straight_edge_fields.py) evaluates an edge $(0,0)\to(\ell,0)$ in support units. It plots the signed occupancy angle, all seven tangential traces and the four inner-spline Laplacian contributions. The last group includes experimental clipping to the rounded inner knot. For the grids below every sample and tangent interval is shared exactly by FP32 and FP64. Use Matplotlib in the Warp environment to render the stored fields.
