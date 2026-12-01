@@ -93,4 +93,23 @@ $$
 
 Consequently the occupancy flux $d\int Q(r)\,ds/r^2$ on that interval also reduces to a rational integral. The small interval width and the endpoint support deficit can be retained before raising the polynomial to a kernel power. This recovered the small positive mass of a partial corner overlap in the registered square case. Separate losses remain when opposite edge fluxes almost cancel around a thin triangle. The [Maple identity checks](../../maple/36_straight_interval_moments.mpl) verify both substitutions. The [integral work plan](../integral-work-plan.md#term-status-for-2d-triangles-and-directed-polygon-loops) tracks the numerical scope of each term.
 
+### Differences of fluxes on two edges
+
+For a thin area element, projecting each edge accurately can still leave a bulk moment smaller than the rounding error of either edge flux. For two available, nearly coincident segments, orient both tangent coordinates in the same direction. The signed sum in the original loop is then a difference. For any scalar expression $f$ let $\delta f=f_1-f_0$ denote its change between these two physical segments. Products satisfy $\delta(fg)=g_0\,\delta f+f_1\,\delta g$. This identity lets the evaluator carry the geometric difference from endpoint displacements through the finite recurrence.
+
+For a clipped interval in support units, define $T_k,U_k,V_k$ as the integrals of $(R-r)^k$ against $ds$, $ds/r$ and $ds/r^2$, respectively. Let $E_k=[s(R-r)^k]_{s_0}^{s_1}$ denote the endpoint term for **one** edge. Subtracting the two edge recurrences gives
+
+$$
+\begin{aligned}
+\delta U_{k+1} &= R\,\delta U_k-\delta T_k, &
+\delta V_{k+1} &= R\,\delta V_k-\delta U_k,\\
+(k+2)\,\delta T_{k+1} &= \delta E_{k+1}+
+(k+1)\bigl(R\,\delta T_k-(d_1+d_0)\,\delta d\;U_{k,0}-d_1^2\,\delta U_k\bigr).
+\end{aligned}
+$$
+
+For a monomial $(R-r)^k$, the direct Laplacian uses the signed factor $-k d U_{k-1}$. The occupancy deficit uses $d(RV_{k+1}/(k+1)-V_{k+2}/(k+2))$. Apply the same product identity to $d$ and restore the kernel normalization and physical scale after contraction. Evaluate contact limits before using individual singular seeds. When the two edges intersect different layers, clip each edge to its own interval.
+
+For the affine trace, the off-diagonal difference on one edge is $B_{xy}-B_{yx}=-\int rW(r)\,dr$. The endpoint terms telescope around each closed contour. Symmetry therefore supplies a check on the assembled tensor. Per-edge forces can retain distinct off-diagonals. Likewise, evaluating a difference jointly requires both edges at the point of evaluation. An independently dispatched polygon CSR entry supplies one edge. [Maple checks against analytic monomial integrals](../../maple/37_straight_flux_differences.mpl)
+
 **Later geometries.** The live disc gradient has direct evaluation on its approved model range. The parked disc dispatcher has local formulas for selected values, fields and tensor components with request-specific restrictions. For the exact disc backend, evaluating shared elliptic endpoints and controlling cancellation in the arc sum are still open numerical work. The parked public evaluator explicitly rejects 3D analytic integrals. Tetrahedra and oriented triangle meshes share the planar-face reduction. Infinite cylinders have the complete elliptic and Appell endpoint targets. These are derivation targets for their scheduled milestones. [Disc dispatcher](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_evaluate.py) · [Exact disc moments](disc-moments.md) · [3D evaluator scope](../../parked/src/warpSPHBoundaries/fluxbridge/evaluate.py) · [Planar faces](polyhedral-moments.md) · [Cylinder endpoints](infinite-cylinder-endpoints.md)
