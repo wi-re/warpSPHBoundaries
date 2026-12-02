@@ -14,7 +14,7 @@ Update the affected row when an experiment changes its status or next action. [G
 | Angular moments | Tangential diagonal of projected viscosity and the radial Hessian contribution, including a half-plane approach cut | Complete tensor and general affine approach cuts |
 | Surface, cutoff and coverage | Exposed linear surface moment, tangential cutoff trace, area share, cone trace and half-disk area share | Exposed-interval selection, winding and contributions from new cut edges |
 
-[CUDA plots and timings](../results/straight-moments/inventory/plots-cuda-0-length-1/index.md) · [CPU plots and timings](../results/straight-moments/inventory/plots-cpu-length-1/index.md) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
+[Interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1.html) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
 
 ## Assembled term status for 2D triangles and directed polygon loops
 
