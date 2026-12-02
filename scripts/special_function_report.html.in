@@ -166,7 +166,15 @@ const diverging = [[39,103,159],[229,233,239],[166,45,93]];
 const infinityColor = "#d94b18", undefinedColor = "#667681", failureColor = "#b92146";
 const precisionLabel = run => run.meta.precision === "float32" ? "FP32" : "FP64";
 const deviceType = run => run.meta.device.startsWith("cuda") ? "cuda" : "cpu";
-const runLabel = run => (deviceType(run) === "cuda" ? "CUDA" : "CPU") + " · " + precisionLabel(run);
+const variantLabel = run => [precisionLabel(run),run.meta.label].filter(Boolean).join(" · ");
+const runLabel = run => (deviceType(run) === "cuda" ? "CUDA" : "CPU") + " · " + variantLabel(run);
+const comparisonLabels = [...new Set(runs.map(run=>run.meta.label).filter(Boolean))];
+const seriesColor = run => {
+  const variant = comparisonLabels.indexOf(run.meta.label);
+  if(variant<1)return seriesColors[deviceType(run)+"-"+run.meta.precision];
+  const alternate = run.meta.precision==="float32" ? [24,205,338] : [348,35,198];
+  return "hsl("+alternate[(variant-1)%alternate.length]+" 60% 36%)";
+};
 const fmt = (value, sig=5) => {
   if (value === null || value === undefined) return "—";
   const v = Number(value);
@@ -653,7 +661,7 @@ function drawScaling(id) {
   label(ctx,"Evaluations per launch · log₂",(left+right)/2,bottom+35);
   label(ctx,id==="rate"?"Million evaluations / s · log₁₀":"Elapsed time (ms) · log₁₀",left,9,"left");
   for(const r of data) {
-    const color=seriesColors[deviceType(r)+"-"+r.meta.precision], dashed=r.meta.precision==="float64";
+    const color=seriesColor(r), dashed=r.meta.precision==="float64";
     const series=scaledSeries(r).scaling.map(row=>({row,value:id==="rate"?rate(row):timed(row)})).filter(p=>p.value>0);
     ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.setLineDash(dashed?[5,3]:[]);
     series.forEach((p,i)=>{const x=X(p.row[0]),y=Y(p.value);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
@@ -675,7 +683,7 @@ function scaling() {
   for(const r of data){
     const line=document.createElement("span"),swatch=document.createElement("span");
     swatch.className="swatch"+(r.meta.precision==="float64"?" dashed":"");
-    swatch.style.setProperty("--swatch",seriesColors[deviceType(r)+"-"+r.meta.precision]);
+    swatch.style.setProperty("--swatch",seriesColor(r));
     line.append(swatch,runLabel(r));legend.append(line);
   }
   const sizes=data.flatMap(r=>scaledSeries(r).scaling.map(row=>row[0]));
@@ -707,7 +715,7 @@ function scaling() {
   $("resource-note").textContent=gpu.length
     ? gpu[0].meta.device_name+". "+outputs+" The driver reports allocated memory and theoretical occupancy."
     : "CUDA resource measurements are unavailable.";
-  table("resources",["Attribute",...gpu.map(precisionLabel)],[
+  table("resources",["Attribute",...gpu.map(variantLabel)],[
     ["Registers / thread","registers_per_thread"],["Local bytes / thread","local_bytes_per_thread"],
     ["Static shared bytes / block","static_shared_bytes"],["Threads / block","block_dim"],
     ["Theoretical occupancy (%)","theoretical_occupancy_percent"],
@@ -737,7 +745,7 @@ function chooseFunction(name) {
   $("run").replaceChildren();
   indices.forEach(i=>select("run",runLabel(runs[i]),i));
   $("run").value=indices.find(i=>runs[i].meta.device===previous?.device &&
-    runs[i].meta.precision===previous?.precision)??indices[0];
+    runs[i].meta.precision===previous?.precision && runs[i].meta.label===previous?.label)??indices[0];
   changeRun(); scaling();
 }
 function changeRun() {

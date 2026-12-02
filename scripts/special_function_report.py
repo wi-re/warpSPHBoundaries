@@ -210,23 +210,32 @@ def read_run(folder, output):
 def main(default_inputs=None, default_output=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", action="append", type=Path, help="Directory containing run subdirectories; repeatable")
+    parser.add_argument("--compare", action="append", nargs=2, metavar=("LABEL", "DIRECTORY"),
+                        help="Label a directory of runs for comparison; repeatable")
     parser.add_argument("--output", type=Path, default=default_output or RESULTS / "special-functions" / "index.html")
     args = parser.parse_args()
-    inputs = args.input or default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
-                                             RESULTS / "carlson-third", RESULTS / "appell-cylinder")
+    inputs = [(path, None) for path in args.input or ()]
+    inputs.extend((Path(path), label) for label, path in args.compare or ())
+    if not inputs:
+        inputs = [(path, None) for path in default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
+                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder")]
     folders = {
-        path.parent for base in inputs
+        path.parent: label for base, label in inputs
         for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))
     }
     if not folders:
         parser.error("No run.json files found. Run the standalone evaluators or supply --input.")
-    runs = [read_run(folder, args.output) for folder in sorted(folders)]
+    runs = []
+    for folder, label in sorted(folders.items()):
+        run = read_run(folder, args.output)
+        run["meta"]["label"] = label
+        runs.append(run)
     definitions = {
         name: FUNCTIONS.get(name, {"name": name, "title": name, "formula": ""})
         for name in dict.fromkeys([*FUNCTIONS, *(name for run in runs for name in run["functions"])])
         if any(name in run["functions"] for run in runs)
     }
-    initial = next(iter(definitions)) if default_inputs else next(reversed(definitions))
+    initial = next(iter(definitions)) if default_inputs or args.compare else next(reversed(definitions))
     payload = {"runs": runs, "functions": definitions, "columns": SAMPLE_COLUMNS, "initial": initial}
     data = json.dumps(payload, allow_nan=False, separators=(",", ":")).encode()
     encoded = base64.b64encode(zlib.compress(data, level=3)).decode("ascii")
