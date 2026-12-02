@@ -195,7 +195,21 @@ def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case
                 step, row, centroid, expected[row, :2, 0])
 
 
+def _bits(value):
+    return value.contiguous().view(torch.uint8)
+
+
 def test_sampled_body_state_checkpoint_matches_uninterrupted_run(tensor, tmp_path):
+    """Restart restores the accepted state exactly and continues the run.
+
+    The restored state must equal the checkpointed one bitwise: that is what
+    restart owns. After the next step, time and body kinematics (weight or a
+    prescribed motion, independent of fluid sums) stay bitwise. Restart
+    rebuilds the neighbour list, so fluid sums run in another order; that
+    changes each field by about (neighbour count) * eps of its peak. The fluid
+    bound sqrt(eps) of the peak sits far above that and far below the O(1)
+    relative error of a broken restore (missing wall rows, bodies or fields).
+    """
     from warpSPH.cases import importCase
     from warpSPH.runner import run
 
@@ -206,15 +220,27 @@ def test_sampled_body_state_checkpoint_matches_uninterrupted_run(tensor, tmp_pat
                    show=False, progress=False, quiet=True)
     first = run(case, nSteps=1, store=True, storeMode="states", exportRoot=str(tmp_path), **options)
     checkpoint = Path(first.exportPath) / "trajectory" / "finalState.h5"
+    restored = run(case, nSteps=0, store=False, resumeFrom=str(checkpoint), **options)
     resumed = run(case, nSteps=1, store=False, resumeFrom=str(checkpoint), **options)
     uninterrupted = run(case, nSteps=2, store=False, **options)
 
     assert not first.diverged and not resumed.diverged and not uninterrupted.diverged
+    bodies = ("bodyPoses", "bodyVelocities", "bodyAccelerations")
+    fluid = ("positions", "velocities", "densities", "pressures")
+    assert torch.equal(restored.state.t, first.state.t)
+    for field in bodies + fluid:
+        actual, expected = (getattr(r.state.state, field) for r in (restored, first))
+        assert torch.equal(_bits(actual), _bits(expected)), field
+
     assert resumed.state.t > first.state.t
     assert torch.equal(resumed.state.t, uninterrupted.state.t)
-    for field in ("bodyPoses", "bodyVelocities", "bodyAccelerations",
-                  "positions", "velocities", "densities", "pressures"):
-        actual = getattr(resumed.state.state, field)
-        expected = getattr(uninterrupted.state.state, field)
-        assert torch.equal(actual.contiguous().view(torch.uint8), expected.contiguous().view(torch.uint8)), field
+    for field in bodies:
+        actual, expected = (getattr(r.state.state, field) for r in (resumed, uninterrupted))
+        assert torch.equal(_bits(actual), _bits(expected)), field
+    bound = torch.finfo(like.dtype).eps ** 0.5
+    for field in fluid:
+        actual, expected = (getattr(r.state.state, field) for r in (resumed, uninterrupted))
+        peak = expected.abs().max()
+        assert peak > 0, field
+        assert (actual - expected).abs().max() <= bound * peak, field
     assert not torch.equal(first.state.state.bodyPoses, uninterrupted.state.state.bodyPoses)
