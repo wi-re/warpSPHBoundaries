@@ -26,5 +26,6 @@ sweep when a device is available. Generate the interactive evaluation from
 raw measurements with `python scripts/special_function_report.py`. Review
 each row before starting the next.
 
-**Current step.** The [imaginary dilogarithm on the closed unit disk](derivations/dilogarithm.md)
-is ready for review. [Interactive evaluation](../results/special-functions/index.html#imli2)
+**Current step.** The [real Carlson third-kind cylinder and cap endpoints](derivations/carlson-third.md)
+and their circular reduction are ready for review.
+[Interactive evaluation](../results/special-functions/index.html#rjcylinder)
