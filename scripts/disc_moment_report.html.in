@@ -10,7 +10,7 @@
 <label>Precision<select id="prec"><option value="float32">FP32</option><option value="float64">FP64</option></select></label>
 <label>Flux<select id="term"><option value="0">Radial gradient</option><option value="1" selected>Direct Laplacian</option></select></label>
 <h2>Kernel comparison</h2>
-<p>This normalized disc sweep measures the radial gradient and direct Laplacian together. Occupancy, affine and higher moments, separate viscosity tensors, and restricted or surface terms still lack comparable disc fields.</p>
+<p>This normalized disc sweep measures the radial gradient and direct Laplacian together. The <a href="../disc-inventory/disc-inventory.html">full disc inventory</a> includes the volume moments, separate viscosity tensors, through-query half-plane restrictions and exposed or cutoff traces.</p>
 <label>Maple probes for comparison<select id="sample"><option value="all">All sampled for each kernel</option><option value="common">Locations shared by all seven kernels</option></select></label>
 <p>Each error is the maximum absolute error divided by that term’s largest sampled |Maple| for the same kernel. Darker cells mark larger errors on a logarithmic scale within this comparison. Outward gradients are counted on the full grid of 127,360 geometries.</p>
 <div class="scroll"><table><thead><tr><th rowspan="2">Kernel</th><th rowspan="2">Probes</th><th colspan="2">Error (% of sampled peak)</th><th rowspan="2">Outward gradients</th><th rowspan="2">Batch size</th><th colspan="2">Joint M interactions/s</th></tr>
