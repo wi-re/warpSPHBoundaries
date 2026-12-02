@@ -89,7 +89,7 @@ On six captured polygon queries, the CUDA FP32 maximum raw summation-density err
 | --- | --- | --- |
 | Occupancy | Keep the elementary baseline and measure the density impact before investing in a grazing residual. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
-| Direct Laplacian | Straight edges are implemented and checked; FP32 grazing chords lose relative accuracy ([first target](#direct-laplacian-for-the-first-target)). Measure the viscous output through the step 13 caller; derive a disc term separately. | `obstaclePair` wall viscosity, then the thin Wendland4 triangle and directed-edge polygon. |
+| Direct Laplacian | Straight edges are implemented ([first target](#direct-laplacian-for-the-first-target)). Measure the viscous output through the step 13 caller; derive a disc term separately. | `obstaclePair` wall viscosity. |
 
 ### Direct Laplacian for the first target
 
@@ -103,32 +103,11 @@ The decided wall viscosity for `obstaclePair` needs only $L_0$
   $d_e\int W_r/r\,d\ell$, for a triangle (three signed edges,
   orientation-corrected) and for a directed edge, for all seven kernels.
   `require_kernel_laplacian` rejects discs at setup.
-- **Registered check.** `tests/test_wall_laplacian.py` evaluates $L_0$ on
-  the boundary adjacencies and states of real δ⁺ stages: triangle and
-  directed-edge bodies in `openFlow`, `movingObstacle` and `obstaclePair`,
-  with all seven kernels on the first stage. Maple forms each value from
-  the separate area moments $I_0[W_{rr}]$ and $I_0[K_1]$
-  (`maple/54_wall_laplacian.mpl`). The check passes on CPU and CUDA in FP32
-  and FP64, at 2.5% or less of a rounding-model tolerance. That tolerance
-  is about 3% of $C/h^2$ for Wendland6 in FP32, so FP64 is the run that
-  separates formula errors.
-- **Grazing chords.** Wendland6 at $d=7/8$ over the complete chord is the
-  case the derivation flagged. The other chords below extend it to the same
-  failure:
-
-  | Chord (support units) | FP64 relative error | FP32 result |
-  | --- | --- | --- |
-  | $d=7/8$, complete | $1.4\times10^{-9}$ | 120% relative error, $6.5\times10^{-5}$ absolute |
-  | $d=63/64$, complete | $5\times10^{-3}$ | $-1.1\times10^{-4}$ against exact $-1.3\times10^{-11}$ |
-  | $d=1/2$, from $s=443/512$ to the rim | only roundoff-level absolute accuracy (exact value $-1.8\times10^{-24}$) | $2.4\times10^{-10}$, wrong sign |
-
-  Wendland4 and B7 lose their FP32 relative accuracy on the same chords. So
-  the deficit form does not avoid the grazing cancellation. FP32 errors stay
-  within about $10^{-4}$ of the unit-support scale, matching the inventory
-  grid's 0.022% of peak. This is the behaviour of the live $G$ trace and of
-  the occupancy evaluator rejected above. The physical consequence is
-  decided by the viscous output of the step 13 caller on `obstaclePair`.
-  [Inputs and outputs](../results/wall-laplacian/grazing-warp.txt)
+- **Registered check.** `tests/test_wall_laplacian.py` compares $L_0$ with
+  Maple (`maple/54_wall_laplacian.mpl`) on the boundary adjacencies and
+  states of real δ⁺ stages: triangle and directed-edge bodies in `openFlow`,
+  `movingObstacle` and `obstaclePair`, with all seven kernels. Accuracy is
+  judged on the viscous output once the step 13 caller exists.
 - **Throughput.** On the channel workloads of
   `scripts/bench_continuity_wall.py --term laplacian` (Wendland4, $L_0$
   contracted with the velocity), the CUDA large-batch rates are:

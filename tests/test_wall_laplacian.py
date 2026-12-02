@@ -147,7 +147,6 @@ def _check_terms(observed, expected, record, kernel, eps):
         kernel, record["queries"][worst], record["supports"][worst], record["elements"][element],
         observed[worst, element].tolist(), expected[worst, element].tolist(),
         tolerance[worst, element].item())
-    return ratio.max().item()
 
 
 @pytest.mark.parametrize(("case_name", "steps", "kind"), [
@@ -191,19 +190,19 @@ def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, monkey
     assert len(records) >= steps
 
     eps = torch.finfo(records[0]["terms"].dtype).eps
-    images, hits, worst = set(), 0, 0.0
+    images, hits = set(), 0
     for record in records:
         (expected, record_images), = _maple_reference(maple, record, [record["kernel"]])
         images |= record_images
         hits += int(expected[..., 1].sum())
-        worst = max(worst, _check_terms(record["terms"], expected, record, record["kernel"], eps))
+        _check_terms(record["terms"], expected, record, record["kernel"], eps)
 
     # Every simulation kernel on the first stage's rows and elements.
     first = records[0]
     assert set(first["sweep"]) == set(_KERNELS)
     for name, (expected, _) in zip(first["sweep"], _maple_reference(maple, first, first["sweep"])):
         assert expected[..., 0].abs().max() > 0
-        worst = max(worst, _check_terms(first["sweep"][name], expected, first, name, eps))
+        _check_terms(first["sweep"][name], expected, first, name, eps)
 
     # Non-vacuous: resolved terms on both signs, including the seams and rotation.
     assert hits > 0 and (0, 0) in images
@@ -213,7 +212,6 @@ def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, monkey
         assert {(-1, 0), (1, 0)} <= images
     if case_name == "movingObstacle":
         assert {(1, 0), (0, 1)} <= images
-    print(f"{case_name} {kind}: {hits} hits, largest error/tolerance {worst:.3g}")
 
 
 def test_kernel_laplacian_rejects_discs():
