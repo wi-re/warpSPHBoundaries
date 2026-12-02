@@ -3,6 +3,7 @@ import base64
 import csv
 from html import escape
 from pathlib import Path
+import shutil
 import zlib
 import json
 
@@ -35,15 +36,22 @@ def resource_section(args):
     reason = "Hardware counters were not collected."
     if denial.exists() and "ERR_NVGPUCTRPERM" in denial.read_text():
         reason = "Nsight Compute reported ERR_NVGPUCTRPERM. This account cannot read achieved occupancy or local-memory traffic."
-    return f"""<section id="resources"><h2>CUDA resources</h2><p>{escape(captures[0].get('device_name', 'CUDA device'))}.
-    All fields select branches of one compiled grid kernel per precision. The CUDA driver reports its allocations and occupancy ceiling.
+    return f"""<section id="resources"><h2>Shared grid kernel resources</h2><p>{escape(captures[0].get('device_name', 'CUDA device'))}.
+    The field plots and grid-size timing sweep use one runtime-dispatched kernel per precision. The CUDA driver reports its allocations and occupancy ceiling.
     Scratch counts explicit temporary global arrays and excludes inputs and output. Spill counts come from offline ptxas on the loaded PTX.</p>
     <table class="numbers"><thead><tr><th>Resource</th><th>FP32</th><th>FP64</th></tr></thead>
     <tbody>{''.join(rows)}</tbody></table><p>{reason} Local allocation measures capacity. Executed loads and stores depend on the branch.</p></section>"""
 
 
 def packed(array):
-    return base64.b64encode(zlib.compress(array.tobytes(), level=1)).decode("ascii")
+    """Losslessly predict mirror and neighbor bit patterns, then deflate byte planes."""
+    words = array.view(f"<u{array.itemsize}").copy()
+    h, w = words.shape
+    words[(h + 1)//2:] ^= words[:h//2][::-1]
+    words[:, (w + 1)//2:] ^= words[:, :w//2][:, ::-1]
+    words[:, 1:] ^= words[:, :-1].copy()
+    planes = words.view("u1").reshape(-1, array.itemsize).T.tobytes()
+    return base64.b64encode(zlib.compress(planes, level=3)).decode("ascii")
 
 
 def write_html(folder, args, context, maps, spots, summary, timings):
@@ -87,24 +95,28 @@ def write_html(folder, args, context, maps, spots, summary, timings):
         sizes.setdefault((first["nx"], first["ny"]), {})[precision] = timings[precision]
 
     fields = {}
-    chunks = folder / "full-fields"
-    chunks.mkdir(exist_ok=True)
-    with np.load(prefixes["float32"] / f"{length}.npz") as low, np.load(prefixes["float64"] / f"{length}.npz") as high:
+    grids = folder / "embedded-grids.html"
+    temporary = grids.with_suffix(".tmp")
+    with temporary.open("w") as blocks, np.load(prefixes["float32"] / f"{length}.npz") as low, np.load(prefixes["float64"] / f"{length}.npz") as high:
         x, y = low["x"], low["y"]
         if not all(np.array_equal(low[k], high[k]) for k in ("x", "y", "upper")):
             raise ValueError("The report requires identical chart inputs at both precisions")
-        # Keep the exact edge row and both ends even on unevenly divisible grids.
-        stride = 2 ** max(0, int(np.ceil(np.log2(max(len(x), len(y)) / 110))))
-        def preview_axis(axis, targets):
-            indices = np.arange(0, len(axis), stride)
-            return np.unique(np.r_[indices, len(axis)-1, [abs(axis-target).argmin() for target in targets]])
-        xi, yi = preview_axis(x, [0, args.length]), preview_axis(y, [0])
         for kernel in (*KERNELS, ""):
             for i, (kind, label) in enumerate(PROFILES if kernel else GEOMETRY):
                 key = field_key(kind, kernel)
                 arrays = [low[key].astype("<f4", copy=False), high[key].astype("<f8", copy=False)]
-                full = [packed(a) for a in arrays]
-                (chunks / f"{key}.js").write_text("window.edgeFull(" + json.dumps([device, key, full]) + ");")
+                resources = {}
+                for precision, array in zip(prefixes, arrays, strict=True):
+                    blob_id = f"{device}-{key}-{precision}"
+                    blocks.write(f'<script type="application/octet-stream" id="{blob_id}">{packed(array)}</script>\n')
+                    resource_path = prefixes[precision] / "field-resources" / key / "inventory-resources.json"
+                    if resource_path.exists():
+                        capture = json.loads(resource_path.read_text())
+                        resources[precision] = {name: capture.get(name) for name in (
+                            "registers_per_thread", "local_bytes_per_thread", "static_shared_bytes",
+                            "dynamic_shared_bytes", "global_scratch_bytes", "theoretical_occupancy_percent",
+                            "offline_ptxas", "million_per_second", "max_absolute_change_from_shared_grid", "grid")}
+                iy, ix = np.unravel_index(np.abs(arrays[0].astype(np.float64) - arrays[1]).argmax(), arrays[0].shape)
                 speeds = []
                 for (nx, ny), pair in sorted(sizes.items(), key=lambda item: int(item[0][0])*int(item[0][1])):
                     if set(pair) == {"float32", "float64"}:
@@ -114,14 +126,35 @@ def write_html(folder, args, context, maps, spots, summary, timings):
                                        a["cuda_event_ms"] or None, b["cuda_event_ms"] or None])
                 fields[key] = dict(label=label, kernel=kernel, page=f"{kernel or 'geometry'}-{1+i//5}.png",
                                    peak=float(field_summary[key]["peak_fp64"]), timings=speeds, samples=samples.get(key, []),
-                                   preview=[packed(a[np.ix_(yi, xi)]) for a in arrays])
+                                   gap_point=[int(ix), int(iy)], resources=resources)
+    temporary.replace(grids)
     payload = dict(device=args.device, context=context, length=args.length, folder=folder.name, metrics=metrics,
                    palettes={p:[to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("viridis","magma")},
                    profiles=PROFILES, geometry=GEOMETRY, kernels=KERNELS, resources=resource_section(args),
-                   fields=fields, x=x.tolist(), y=y.tolist(), xi=xi.tolist(), yi=yi.tolist())
+                   fields=fields, x=x.tolist(), y=y.tolist())
     (folder / "report-data.json").write_text(json.dumps(payload, separators=(",", ":"), allow_nan=False))
-    devices = [p.read_text() for p in sorted(args.output.glob(f"plots-*-{length}/report-data.json"))]
-    template = Path(__file__).with_name("edge_report.html").read_text()
-    target = f"edge-report-{length}.html"
-    (args.output / target).write_text(template.replace("{{DATA}}", "[" + ",".join(devices) + "]"))
-    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target}#{device}">Open the interactive edge report</a>')
+    target = publish_report(args.output, length)
+    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target.name}#{device}">Open the interactive edge report</a>')
+
+
+def publish_report(output, length):
+    from filelock import FileLock
+
+    # CPU and CUDA overviews may finish together. Enumerate complete fragments
+    # and replace the shared report under the same publication lock.
+    with FileLock(output / f".edge-report-{length}.lock"):
+        directories = sorted(p.parent for p in output.glob(f"plots-*-{length}/embedded-grids.html")
+                             if (p.parent / "report-data.json").exists())
+        devices = [(p / "report-data.json").read_text() for p in directories]
+        template = Path(__file__).with_name("edge_report.html").read_text()
+        head, tail = template.replace("{{DATA}}", "[" + ",".join(devices) + "]").split("{{GRIDS}}")
+        target = output / f"edge-report-{length}.html"
+        staged = target.with_suffix(".tmp")
+        with staged.open("wb") as report:
+            report.write(head.encode())
+            for directory in directories:
+                with (directory / "embedded-grids.html").open("rb") as fragment:
+                    shutil.copyfileobj(fragment, report)
+            report.write(tail.encode())
+        staged.replace(target)
+        return target
