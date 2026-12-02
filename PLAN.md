@@ -182,7 +182,7 @@ previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
 Review the boundary work on warpSPH `codex/analytic-boundary-ad` at
 `37219c4f` and the standalone `main` port on `codex/device-time-main` at
-`a789006e`. Both use warpSPHIntegrators `device-time-tensor` at `0b1962a`
+`12c60a5c`. Both use warpSPHIntegrators `device-time-tensor` at `0b1962a`
 and warpSPHCore `main` at `74035f2`. The standalone port must land with the
 Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
 Runner-managed diagnostics, output, distributed and multistep paths reuse
