@@ -24,7 +24,8 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - Steps 1–5 and 8 are done. Bodies live in the integrated state, element
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
-- Step 6 sampled-body restart also matches the uninterrupted fluid state.
+- Step 6 sampled-body restart restores the checkpointed state bitwise and
+  rebuilds the neighbour list; fluid continuation agrees within rounding.
   Step 7 fixed the lid's in-step drift. Its stationary-lid control matches
   the pre-change fields bitwise.
 - The standalone Step 9 port keeps sampled-body finalization eager as
@@ -187,7 +188,7 @@ compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
 Review the boundary work on warpSPH `codex/analytic-boundary-ad` at
-`fcf42e7a` and the standalone `main` port on `codex/device-time-main` at
+`6d34a3ec` and the standalone `main` port on `codex/device-time-main` at
 `2348571e`. Both use warpSPHIntegrators `device-time-tensor` at `103ecf7`
 and warpSPHCore `main` at `74035f2`. The standalone port must land with the
 Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
