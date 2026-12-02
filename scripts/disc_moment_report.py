@@ -59,6 +59,36 @@ def plot_grid(name, device, grids, bounds):
     return buf.getvalue()
 
 
+def compare_fields(previous, current, name, device):
+    fig, axes = plt.subplots(2, 2, figsize=(9.6, 6.7), sharex=True, sharey=True, layout="constrained")
+    for k, label in enumerate(("Radial gradient hG", "Direct Laplacian h²L₀")):
+        gaps = [abs(low[:,:,k].astype(float)-high[:,:,k]) for low,high in (previous,current)]
+        top = max(1e-6, *(np.nanmax(gap) for gap in gaps))
+        scale = SymLogNorm(linthresh=1e-6, vmin=0, vmax=top)
+        for col,(ax,values) in enumerate(zip(axes[k],gaps)):
+            image = ax.pcolormesh(GAPS,RADII,values,cmap="magma",norm=scale,shading="nearest")
+            ax.set_facecolor("#dce0e2")
+            ax.axvline(0,color="silver",lw=.6)
+            ax.plot(GAPS,(1-GAPS)/2,"--",color="silver",lw=.7)
+            ax.set_yscale("log",base=2)
+            ax.set_yticks([1/16,1/4,1,4,8],["1/16","1/4","1","4","8"])
+            ax.set(xlim=(-1,1),ylim=(RADII[0],RADII[-1]))
+            if name=="Wendland6":
+                rho,d = ((4.8125,4.40625),(.9375,.046875))[k]
+                ax.plot(d-rho,rho,marker="o",ms=6,mfc="none",mec="white",mew=1.1)
+            ax.set_title(label + (" · forward powers" if col==0 else " · Carlson coefficients"),fontsize=11)
+            if col==0:
+                ax.set_ylabel("Disc radius R/h")
+            if k==1:
+                ax.set_xlabel("Signed gap / h")
+        fig.colorbar(image,ax=axes[k].tolist(),label="|FP32 − FP64|")
+    fig.suptitle(f"{name} · {'CUDA' if device=='cuda-0' else 'CPU'} · same scale within each row")
+    buf = io.BytesIO()
+    fig.savefig(buf,format="png",dpi=140)
+    plt.close(fig)
+    return buf.getvalue()
+
+
 def scalar(value):
     return float(value) if np.isfinite(value) else None
 
@@ -70,8 +100,13 @@ def build():
     physical = RADII[:,None]+GAPS>=0
     for dev in DEVICES:
         for name in KERNELS:
-            with (OUT/f"reference-{name}.csv").open() as f:
-                refs = {(float(r),float(d)):[float(g),float(l)] for r,d,g,l in list(csv.reader(f))[1:]}
+            refs = {}
+            for suffix in ("","-new-extrema"):
+                path = OUT/f"reference-{name}{suffix}.csv"
+                if suffix and not path.exists():
+                    continue
+                with path.open() as f:
+                    refs.update({(float(r),float(d)):[float(g),float(l)] for r,d,g,l in list(csv.reader(f))[1:]})
             entry = {}
             grids = []
             for p in PRECISIONS:
@@ -103,7 +138,11 @@ def build():
                                for r in csv.DictReader(f)]
                 with (folder/"elliptic-seeds.csv").open() as f:
                     seed_error = max(float(r["relative_error"]) for r in csv.DictReader(f))
-                entry[p] = dict(rows=rows,moments=moments,seed_error=seed_error,rate=timing,registers=hw.get("registers_per_thread"),
+                with (folder/"wendland6-contraction.csv").open() as f:
+                    contraction = [[row["flux"],*[float(row[key]) for key in
+                                    ("rho","d","maple","from_warp_moments","warp_flux","sum_abs_over_abs_sum")]]
+                                   for row in csv.DictReader(f)]
+                entry[p] = dict(rows=rows,moments=moments,contraction=contraction,seed_error=seed_error,rate=timing,registers=hw.get("registers_per_thread"),
                                 local=hw.get("local_bytes_per_thread"),spill=hw.get("offline_ptxas"),
                                 occupancy=hw.get("theoretical_occupancy_percent"),
                                 nonfinite=int(np.sum(~np.isfinite(grid[physical]))),
@@ -115,6 +154,17 @@ def build():
             entry["image"] = len(images)
             entry["bounds"] = bounds[name]
             images.append(base64.b64encode(png).decode())
+            baseline = OUT.parent/"disc-forward-baseline"/dev
+            if all((baseline/p/f"{name}.npz").exists() for p in PRECISIONS):
+                previous = []
+                for p in PRECISIONS:
+                    with np.load(baseline/p/f"{name}.npz") as ds:
+                        previous.append(ds["fields"])
+                comparison = compare_fields(previous,grids,name,dev)
+                entry["comparison"] = len(images)
+                images.append(base64.b64encode(comparison).decode())
+                if dev=="cuda-0" and name=="Wendland6":
+                    (OUT/"wendland6-errors.png").write_bytes(comparison)
             data[dev+"/"+name] = entry
     template = Path(__file__).with_suffix(".html.in").read_text()
     (OUT/"disc-fields.html").write_text(template.replace("{{DATA}}",json.dumps(data,allow_nan=False,separators=(",",":")))

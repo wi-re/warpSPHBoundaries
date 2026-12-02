@@ -363,6 +363,10 @@ python scripts/disc_moment_report.py
 python scripts/check_disc_moments.py verify
 ```
 
+The optional before/after view uses the original forward-recurrence fields from commit `9738ba5` under `results/disc-forward-baseline/{cpu,cuda-0}`, with the same precision and grid layout. When using the original Maple probe CSVs, run `python scripts/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
+
+The joint gradient and Laplacian at 1,048,576 interactions measured 505–1,602 M/s on CUDA FP32 and 21–81 M/s on CUDA FP64. Single-thread CPU was below 1 M/s for every profile (FP32 0.249–0.630, FP64 0.128–0.333). CPU rates were similar at 65,536 and 1,048,576 interactions. Each non-contact endpoint propagates up to eight coefficients for each parity through 14 or 22 duplication rounds. The measurement covers the complete joint evaluator and does not isolate individual instructions.
+
 The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The final `verify` command **returns failure on the present candidate**. It records sign, magnitude, nonfinite results and exact misses in [bounds-check.csv](../results/disc-moments/bounds-check.csv). These are mathematical constraints on the individual contributions. [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
 
 ## Evidence

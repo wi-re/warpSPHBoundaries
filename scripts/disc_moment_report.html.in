@@ -3,7 +3,7 @@
 <style>
 *{box-sizing:border-box}body{max-width:1230px;margin:auto;padding:1.3rem;font:16px/1.45 system-ui,sans-serif;color:#163239;background:#fafbf9}h1,h2{line-height:1.15}h1{margin-bottom:.35rem}h2{font-size:1.24rem;margin:1.1rem 0 .4rem}p{margin:.45rem 0 .8rem}label{display:inline-grid;gap:.15rem;margin:0 .75rem .4rem 0}select{font:inherit;padding:.25rem}.figure{width:100%;height:auto;display:block}table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:.28rem .6rem;border-bottom:1px solid #d6dce0}th:first-child,td:first-child{text-align:left}.scroll{overflow:auto}button{cursor:pointer;color:inherit;background:transparent;border:0;font:inherit;text-decoration:underline}.details{padding:.65rem;background:#edf3f2}.note{font-size:.93rem}summary{cursor:pointer}code{white-space:nowrap}
 </style><h1>Disc arc fluxes at unit support</h1>
-<p><b>The forward power recurrence fails at ordinary contact.</b> At R/h = 4 the Wendland4 FP32 Laplacian is −18.14 against −0.21248 in Maple. This contact uses elementary seeds. The individual moments below show where the accuracy is lost.</p>
+<p><b>The higher moments recover their correct sign and scale.</b> At R/h = 4 the Wendland6 CUDA FP32 contact Laplacian changes from +31,772 to −0.23562. Maple gives −0.23670. The largest remaining differences are visible in the spatial comparison. The Maple table checks individual fluxes independently.</p>
 <p>The two coordinates are disc radius R/h and signed query gap (centre distance − radius) / h. The grid spans R/h = 1/32 to 8 and gaps from −1 to 1. The solid line is contact. Below the dashed line the entire circumference lies within support wherever the query distance is nonnegative. Gray marks negative distances.</p>
 <label>Device<select id="dev"><option value="cuda-0">CUDA</option><option>cpu</option></select></label>
 <label>Kernel<select id="kernel"></select></label>
@@ -13,8 +13,9 @@
 <p>Contact is measured at R/h = 4. The peak error column divides the largest absolute error among the selected probes by the largest reference magnitude in those probes, across all sampled radii. The bound column counts violations over all 127,360 grid points. Select a kernel to view its fields.</p>
 <div class="scroll"><table><thead><tr><th>Kernel</th><th>Contact value</th><th>Maple contact</th><th>Error (% of sampled peak)</th><th>Grid values above bound</th><th>M interactions/s (1M)</th></tr></thead><tbody id="overview"></tbody></table></div>
 <h2 id="fieldtitle"></h2>
+<label>Spatial view<select id="view"><option value="comparison">Precision difference before and after</option><option value="image">Current fields in both precisions</option></select></label>
 <img class="figure" id="field" alt="Normalized gradient and direct Laplacian, FP32, FP64 and absolute difference">
-<p class="note">Each field uses the same scale for both precisions. Colors are linear through the mathematical magnitude bound and logarithmic beyond it. The difference uses absolute normalized units and a linear band up to 10⁻⁶.</p>
+<p class="note">Each field uses the same scale for both precisions. Colors are linear through the mathematical magnitude bound and logarithmic beyond it. The difference uses absolute normalized units and a linear band up to 10⁻⁶. White rings in the Wendland6 comparison mark the two locations in the kernel-sum table.</p>
 <h2>Errors against Maple</h2>
 <p id="bound"></p><p>Each row marks the largest sampled absolute error at that radius. Peak is the largest sampled |Maple| at the same radius. Select a radius to inspect its probes, including knot neighbours and exact contact.</p>
 <div class="scroll"><table><thead><tr><th>R/h</th><th>Signed gap</th><th>Computed</th><th>Maple</th><th>Absolute error</th><th>% of peak</th><th>% of local |Maple|</th></tr></thead><tbody id="worst"></tbody></table></div>
@@ -23,12 +24,15 @@
 <p>At centre distance / h = R/h = 4 the arc has r = 8 sin(u) and ends at r = 1. Every Mₙ = ∫ rⁿ du must be positive. Maple integrates the sine powers exactly.</p>
 <p id="seed"></p>
 <table><thead><tr><th>Power n</th><th>Computed Mₙ</th><th>Maple Mₙ</th><th>Local error (%)</th></tr></thead><tbody id="moments"></tbody></table></details>
+<section id="contractions"><h2>Wendland6 kernel sum</h2>
+<p>At the two largest CUDA FP32 precision differences, recompute the sum using the actual Warp moments and high-precision Maple weights. The last column compares the sum of absolute contributions with the absolute total.</p>
+<div class="scroll"><table><thead><tr><th>R/h</th><th>Centre distance / h</th><th>Maple</th><th>From Warp moments</th><th>Warp output</th><th>Cancellation factor</th></tr></thead><tbody id="sums"></tbody></table></div></section>
 <h2>Cost per disc interaction</h2><p id="cost"></p><p id="hw"></p>
 <script>
 const db={{DATA}}, images={{IMAGES}};
 const $=s=>document.getElementById(s);
 for(const name of Object.keys(db).filter(k=>k.startsWith('cuda-0/')).map(k=>k.split('/')[1]))$('kernel').add(new Option(name,name));
-$('kernel').value='Wendland4';
+$('kernel').value='Wendland6';
 let radius=4;
 const fmt=v=>v==null?'—':v===0?'0':Math.abs(v)<.001||Math.abs(v)>=1e4?v.toExponential(3):Number(v.toPrecision(5)).toString();
 function cells(row,values){for(const v of values)row.insertCell().textContent=v}
@@ -49,7 +53,8 @@ for(const opt of $('kernel').options){
  tr.cells[4].style.background=color(run.exceed[k]?Math.log10(run.exceed[k]):0);
  if(opt.selected)btn.style.fontWeight='bold';
 }
-if($('field').dataset.idx!==String(e.image)){$('field').src='data:image/png;base64,'+images[e.image];$('field').dataset.idx=e.image}
+const compare=$('view').options[0];compare.disabled=e.comparison==null;if(compare.disabled)$('view').value='image';
+const img=e[$('view').value];if($('field').dataset.idx!==String(img)){$('field').src='data:image/png;base64,'+images[img];$('field').dataset.idx=img}
 $('bound').textContent='Mathematical upper bound on magnitude '+fmt(e.bounds[k])+'. '+p.exceed[k].toLocaleString()+' valid grid values exceed it. Outward radial gradients: '+p.outward.toLocaleString()+'. Nonfinite outputs across both fields: '+p.nonfinite+'.';
 const table=$('worst');table.replaceChildren();
 const err=r=>r[2+k]==null?Infinity:Math.abs(r[2+k]-r[4+k]);
@@ -60,9 +65,11 @@ cells(tr,[w[1]-rho,w[2+k],w[4+k],err(w),peak?100*err(w)/peak:null,w[4+k]?100*err
 }
 $('sub').textContent='Probes at R/h = '+fmt(radius);$('points').replaceChildren();
 for(const r of p.rows.filter(r=>r[0]===radius))cells($('points').insertRow(),[r[1].toPrecision(17),fmt(r[1]-radius),fmt(r[2+k]),fmt(r[4+k]),fmt(err(r))]);
-$('seed').textContent='Off contact, the maximum relative error among 15 seed checks (M₋₁, M₀ and M₁ at five normalized arcs) is '+fmt(100*p.seed_error)+'%.';
+$('seed').textContent='Off contact, the maximum relative error among 21 seed checks (M₋₁, M₀ and M₁ at seven normalized arcs) is '+fmt(100*p.seed_error)+'%.';
 $('moments').replaceChildren();
 for(const [r,n,value,ref] of p.moments.filter(row=>row[0]===4))cells($('moments').insertRow(),[n,fmt(value),fmt(ref),fmt(100*Math.abs(value-ref)/ref)]);
+$('contractions').hidden=$('kernel').value!=='Wendland6';$('sums').replaceChildren();
+for(const [name,...values] of p.contraction)if(name===['gradient','laplacian'][k])cells($('sums').insertRow(),values.map(fmt));
 $('cost').textContent='Joint gradient and Laplacian, warmed M interactions/s at 4,096 / 65,536 / 1,048,576 queries: '+p.rate.map(fmt).join(' / ')+'.';
 $('hw').textContent=p.registers==null?'CPU measurements use one thread.':'Shared compiled entry for the seven profiles: '+p.registers+' registers/thread, '+p.local+' local bytes/thread, theoretical occupancy '+fmt(p.occupancy)+'%, offline spill load/store '+(p.spill?p.spill.spill_load_bytes+'/'+p.spill.spill_store_bytes:'—')+' bytes, zero global scratch. Achieved occupancy and runtime spill traffic were not measured.';
 }
