@@ -585,7 +585,7 @@ def plot(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("measure", "plot"))
+    parser.add_argument("mode", choices=("measure", "plot", "overview"))
     parser.add_argument("--length", type=float, required=True)
     parser.add_argument("--nx", type=int, default=512)
     parser.add_argument("--ny", type=int, default=513)
@@ -606,7 +606,13 @@ def main():
     if (not math.isfinite(args.length) or args.length <= 0 or args.nx < 2 or args.ny < 2
             or args.repeats < 1 or (args.mode == "measure" and args.precision is None)):
         parser.error("Use positive dimensions and length, and supply a precision for measurement")
-    (measure if args.mode == "measure" else plot)(args)
+    if args.mode == "overview":
+        if not args.inventory:
+            parser.error("overview requires --inventory")
+        from straight_moments.edge_heatmaps import render_overview
+        render_overview(args)
+    else:
+        (measure if args.mode == "measure" else plot)(args)
 
 
 if __name__ == "__main__":

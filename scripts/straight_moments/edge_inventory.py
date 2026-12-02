@@ -172,31 +172,5 @@ def plot_inventory(args, low, high, folder):
         writer.writeheader()
         writer.writerows(records)
 
-    write_index(args, folder, len(x), len(y), dict((row[0], row[3]) for row in summary), records)
-
-
-def write_index(args, folder, nx, ny, peak_differences, records):
-    import csv
-    from plot_straight_edge_fields import field_key
-
-    def rates(precision):
-        directory = args.output/f"{args.device.replace(':','-')}-{precision}"
-        with (directory/f"length-{args.length:g}-timing.csv").open() as stream:
-            return {r["field"]: float(r["million_per_second"]) for r in csv.DictReader(stream)}
-
-    rate32, rate64 = rates("float32"), rates("float64")
-    report = [f"# Straight-edge baselines on {args.device}", "",
-              f"Matched {nx} × {ny} grid with edge length {args.length:g} in support units.",
-              "Peak-relative differences use the largest FP64 magnitude of each field. "
-              "Maple errors cover sampled points. Rates count query-edge evaluations, including support misses.", "",
-              "| Term | Kernel | Maximum difference / peak | Maximum sampled FP32 error vs Maple | FP32 M/s | FP64 M/s |",
-              "| --- | --- | ---: | ---: | ---: | ---: |"]
-    for kind, kernel, title in FIELDS:
-        kinds = PROFILES if kernel else GEOMETRY
-        page = 1 + [k for k,_ in kinds].index(kind)//5
-        key = field_key(kind, kernel)
-        checked = [r["fp32_error"] for r in records if r["kind"]==kind and r["kernel"]==kernel and "fp32_error" in r]
-        error = f"{max(checked):.3g}" if checked else "pending"
-        report.append(f"| [{title}]({kernel or 'geometry'}-{page}.png) | {kernel or 'geometry'} | "
-                      f"{peak_differences[key]:.3g} | {error} | {rate32[key]:.3g} | {rate64[key]:.3g} |")
-    (folder/"index.md").write_text("\n".join(report)+"\n")
+    from straight_moments.edge_heatmaps import render_overview
+    render_overview(args)
