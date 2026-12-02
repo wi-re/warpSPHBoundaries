@@ -1,0 +1,251 @@
+"""Measure exact-form circular arc fluxes in the normalized (rho, d) plane."""
+import argparse
+import csv
+from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import numpy as np
+
+from plot_polyhedral_face import KERNELS, ROOT
+
+OUT = ROOT / "results/disc-moments"
+RADII = np.arange(1,257)/32
+GAPS = np.arange(-256,257)/256
+KNOTS = {"QuarticSpline":(1/5,3/5), "QuinticSpline":(1/3,2/3),
+         "CubicSpline":(.5,), "B7":(1/7,3/7,5/7)}
+
+
+def probes(kernel, dtype):
+    points = set()
+    for rho in (1/8,1/2,1,2,4,8):
+        for gap in (-1,-.75,-.5,-.25,0,.25,.5,.75,1):
+            if rho+gap>=0:
+                points.add((rho,rho+gap))
+        points.update((rho,d) for d in (0,2**-20,2**-10))
+        # Near/far knot contact and the support rim on their representable neighbours.
+        for event in [rho, *(d for k in (*KNOTS.get(kernel,()),1)
+                              for d in (rho+k,rho-k,k-rho))]:
+            if event>0:
+                x = dtype(event)
+                points.update((rho,float(d)) for d in
+                              (np.nextafter(x,dtype(0)),x,np.nextafter(x,dtype(np.inf))))
+    return sorted(points)
+
+
+def measure(device):
+    import warp as wp
+    from warpSPHCore.enumTypes import KernelFunctions
+    from warpSPHCore.wp_type_config import scalar_t
+    from benchmark_special_functions import time_evaluations
+    from straight_moments.edge_resources import capture
+    from disc_moments.arc import measure_arc
+
+    precision = scalar_t.__name__
+    dtype = np.dtype(precision).type
+    root = OUT/device.replace(':','-')/precision
+    root.mkdir(parents=True,exist_ok=True)
+    dev = wp.get_device(device)
+    rho, gap = np.meshgrid(RADII,GAPS,indexing="ij")
+    d = rho+gap
+    mask = d>=0
+    with wp.ScopedDevice(dev):
+        for name in KERNELS:
+            k = KernelFunctions[name].value
+            tests = np.array(probes(name,dtype),dtype=dtype)
+            coords = np.vstack([np.column_stack([rho[mask],d[mask]]),tests])
+            chart = np.column_stack([coords,np.full(len(coords),k)]).astype(dtype)
+            inputs = wp.array(chart,dtype=scalar_t)
+            output = wp.empty((len(chart),2),dtype=scalar_t)
+            wp.launch(measure_arc,len(chart),inputs=[inputs,output],device=dev)
+            rows = output.numpy()
+            fields = np.full((*rho.shape,2),np.nan,dtype=dtype)
+            fields[mask] = rows[:mask.sum()]
+            np.savez_compressed(root/f"{name}.npz",fields=fields,tests=tests,values=rows[mask.sum():])
+            bench = root/name
+            bench.mkdir(exist_ok=True)
+            # Repeated draws from valid interacting geometries. Exclude exact zero-flux
+            # misses and randomize chart order to populate all warp lanes.
+            pool = chart[:mask.sum()][abs(gap[mask])<1]
+            ids = np.random.default_rng(3921).integers(len(pool),size=1048576)
+            time_evaluations(wp.array(pool[ids],dtype=scalar_t),dev,[4096,65536,1048576],5,
+                             bench,[("disc_gradient_laplacian",measure_arc,2)])
+        if dev.is_cuda:
+            capture(measure_arc,dev,256,root,shutil.which("ptxas"))
+
+
+def primitive_checks(device):
+    import warp as wp
+    from warpSPHCore.wp_type_config import scalar_t
+    from disc_moments.arc import interval_powers
+
+    @wp.kernel(enable_backward=False)
+    def evaluate(coords: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t)):
+        i = wp.tid()
+        rho = coords[i,0]
+        d = coords[i,1]
+        q = coords[i,2]
+        moments = interval_powers(wp.abs(rho-d),rho+d,scalar_t(4)*rho*d,q,11)
+        for slot in range(15):
+            out[i,slot] = moments[slot]
+
+    # CONTACT records contain M0 through M13. SEED records contain M-1, M0, M1.
+    contact, seeds = {}, {}
+    for line in (OUT/"maple-identities.log").read_text().splitlines():
+        if line.startswith("CONTACT "):
+            _,r,n,v = line.split()
+            contact[(float(r),float(r),1.0),int(n)] = float(v)
+        elif line.startswith("SEED "):
+            _,r,d,q,n,v = line.split()
+            seeds[(float(r),float(d),float(q)),int(n)] = float(v)
+    if len(contact)!=70 or len(seeds)!=15:
+        raise ValueError("Run the Maple normalized primitive checks first")
+    coords = sorted({pt for pt,n in contact.keys() | seeds.keys()})
+    with wp.ScopedDevice(device):
+        out = wp.empty((len(coords),15),dtype=scalar_t)
+        wp.launch(evaluate,len(coords),inputs=[wp.array(coords,dtype=scalar_t),out])
+        values = dict(zip(coords,out.numpy()))
+    folder = OUT/device.replace(':','-')/scalar_t.__name__
+    for filename,reference in [("contact-moments",contact),("elliptic-seeds",seeds)]:
+        with (folder/f"{filename}.csv").open("w") as f:
+            writer = csv.writer(f)
+            writer.writerow(["rho","d","q","power","computed","maple","relative_error"])
+            for (pt,n),ref in reference.items():
+                value = float(values[pt][n+1])
+                writer.writerow([*pt,n,value,ref,abs(value-ref)/ref])
+
+
+def reference_points(name):
+    points = set()
+    for dev in ("cpu","cuda-0"):
+        paths = [OUT/dev/p/f"{name}.npz" for p in ("float32","float64")]
+        with np.load(paths[0]) as low, np.load(paths[1]) as high:
+            points.update(map(tuple,low["tests"]))
+            points.update(map(tuple,high["tests"]))
+            diff = abs(low["fields"].astype(float)-high["fields"])
+            for radius in (.125,.5,1,2,4,8):
+                i = int(32*radius)-1
+                for k in range(2):
+                    j = np.nanargmax(diff[i,:,k])
+                    points.add((radius,radius+GAPS[j]))
+            for k in range(2):
+                i,j = np.unravel_index(np.nanargmax(diff[:,:,k]),diff.shape[:2])
+                points.add((RADII[i],RADII[i]+GAPS[j]))
+    return sorted((float(r),float(d)) for r,d in points)
+
+
+def area_reference(name, indexed_points, digits, suffix):
+    maple = os.environ.get("MAPLE") or shutil.which("maple") or str(Path.home()/"maple2026/bin/maple")
+    lines = ['read "maple/moment_reference.mpl":']
+    low, high = digits
+    for i,(r,d) in indexed_points:
+        args = f'["disc",[0,0],{Fraction(r)}],[{Fraction(d)},0],1,"{name}"'
+        lines.extend([f'g:=MomentReference:-Gradient({args})[1]:',
+                      f'l:=MomentReference:-Laplacian({args}):',
+                      f'printf("ROW {i} %.26e %.26e %.26e %.26e\\n",evalf[{low}](g),evalf[{low}](l),evalf[{high}](g),evalf[{high}](l)):'])
+    script = OUT/f"reference-{name}{suffix}.mpl"
+    script.write_text("\n".join(lines+["quit:"]))
+    proc = subprocess.run([maple,"-q",str(script)],cwd=ROOT,text=True,capture_output=True,check=True)
+    log = proc.stdout+proc.stderr
+    (OUT/f"maple-{name}{suffix}.log").write_text(log)
+    return reference_rows(log, indexed_points)
+
+
+def reference_rows(log, indexed_points):
+    rows = {int(fields[1]):fields[2:] for line in log.splitlines() if line.startswith("ROW ")
+            for fields in [line.split()]}
+    if "Error," in log or set(rows)!=set(i for i,_ in indexed_points):
+        raise ValueError("Incomplete Maple area reference")
+    return rows
+
+
+def reference_agrees(row):
+    g1,l1,g2,l2 = map(Decimal,row)
+    return all(abs(a-b)<=abs(b)*Decimal("1e-22")+Decimal("1e-145")
+               for a,b in ((g1,g2),(l1,l2)))
+
+
+def save_reference(name, points, rows):
+    # At the nearest binary64 grazing neighbours the exact flux can be 1e-126.
+    # Increase the oracle precision only for points whose two evaluations disagree.
+    unresolved = [(i,pt) for i,pt in enumerate(points) if not reference_agrees(rows[i])]
+    if unresolved:
+        rows.update(area_reference(name,unresolved,(215,265),"-grazing"))
+    for i,pt in enumerate(points):
+        if not reference_agrees(rows[i]):
+            raise ValueError(f"Reference precisions disagree at {name} {pt}")
+    with (OUT/f"reference-{name}.csv").open("w") as f:
+        writer = csv.writer(f)
+        writer.writerow(["rho","d","gradient","laplacian"])
+        for i,pt in enumerate(points):
+            writer.writerow([*pt,*rows[i][2:]])
+    print(name,len(points),flush=True)
+
+
+def reference_kernel(name):
+    points = reference_points(name)
+    rows = area_reference(name,list(enumerate(points)),(165,215),"")
+    save_reference(name,points,rows)
+
+
+def physical_bounds():
+    bounds = {}
+    for line in (OUT/"maple-identities.log").read_text().splitlines():
+        if line.startswith("BOUND "):
+            _,name,g,l = line.split()
+            bounds[name] = [float(g),float(l)]
+    if set(bounds)!=set(KERNELS):
+        raise ValueError("Run maple/55_disc_arc_flux.mpl to obtain all seven flux bounds")
+    return bounds
+
+
+def boundary_outside_support(rho, distance):
+    """Compare exact copies of the represented inputs at internal and external tangency."""
+    return abs(Fraction(float(rho)) - Fraction(float(distance))) >= 1
+
+
+def check_fields():
+    """Falsify the arc candidate on normalized physical outputs, independently of FP64."""
+    bounds = physical_bounds()
+    valid = RADII[:,None]+GAPS>=0
+    failed = False
+    with (OUT/"bounds-check.csv").open("w") as f:
+        writer = csv.writer(f)
+        writer.writerow(["device","precision","kernel","valid_queries","nonfinite","outward_gradient",
+                         "gradient_above_bound","laplacian_above_bound","nonzero_miss_or_tangency"])
+        for device in ("cpu","cuda-0"):
+            for precision in ("float32","float64"):
+                for name in KERNELS:
+                    with np.load(OUT/device/precision/f"{name}.npz") as ds:
+                        fields = ds["fields"][valid]
+                        pair = ds["tests"]
+                        disjoint = [boundary_outside_support(rho,d) for rho,d in pair]
+                        misses = np.count_nonzero(ds["values"][disjoint])
+                    counts = [np.count_nonzero(~np.isfinite(fields)),np.count_nonzero(fields[:,0]>0),
+                              *np.sum(abs(fields)>bounds[name],axis=0),misses]
+                    writer.writerow([device,precision,name,len(fields),*counts])
+                    failed |= any(counts)
+    print(OUT/"bounds-check.csv")
+    if failed:
+        raise SystemExit("The disc candidate violates a normalized physical condition; see bounds-check.csv")
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action",choices=["measure","reference","verify","primitives"])
+    parser.add_argument("--kernels",nargs="+",choices=KERNELS,default=KERNELS,help="Reference profiles to run")
+    parser.add_argument("--device",default="cuda:0")
+    args = parser.parse_args()
+    if args.action=="measure":
+        measure(args.device)
+    elif args.action=="primitives":
+        primitive_checks(args.device)
+    elif args.action=="verify":
+        check_fields()
+    else:
+        with ThreadPoolExecutor(max_workers=3) as workers:
+            list(workers.map(reference_kernel,args.kernels))

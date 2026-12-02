@@ -2,6 +2,8 @@
 
 **Two elliptic integrals suffice for the disc inventory.** They are the incomplete elliptic integrals of the first and second kinds, $F$ and $E$, at the endpoints of the occupied disc arcs. All terms for the same particle and disc share the same elliptic modulus. A kernel knot or pressure cutoff can introduce a new endpoint. Raising the kernel or field degree changes only the finite algebra multiplying those values.
 
+**Measured result for $G$ and $L_0$.** At contact with $R/h=4$, the exact-form forward recurrence produces a negative value for a strictly positive eighth moment in FP32. This happens before the kernel contraction, on an arc with purely elementary seeds. The candidate fails the flux bounds. [Normalized field report](../../results/disc-moments/disc-fields.html) · [Recurrence and contact test](#normalized-gradient-and-direct-laplacian-experiment)
+
 ## Status by term
 
 Here $I_\alpha[K]=\int_S y^\alpha K(r)\,dA$ on the occupied support, $y$ points from query to source, $r=\lVert y\rVert$, and $K_1=-W_r/r$. **Elliptic** in the table means elementary terms plus at most $F,E$ for an off-centre disc. Each row has an exact reduction for the indicated law.
@@ -246,3 +248,37 @@ For values on a specific geometry, use the [callable Maple reference and worked 
 Run `bash maple/verify_scripts.sh 31_disc_moment_basis` from the checkout root. Maple checks the flux, the circle geometry, the Laurent recurrence, both Legendre seeds and reductions from $J_{-3}$ through $J_7$. For an off-centre clipped lens, it also checks the reconstructed **area integral** of $r$ by differentiating it as the support grows. Its derivative is the independent circular-shell value $2h^2\theta$, with $2\theta$ the occupied angle, and its integration constant is fixed by external tangency. For the normalized cubic spline it compares the two sides of the internal knot and the disc arcs with independent radial-shell integration at $d=R=h/2$. Separate checks cover an affine conic flux, a mixed tensor component against independent Cartesian slices on a half-disc, and a one-sided moment for a particle exactly on the disc. [Reproducible Maple checks](../../maple/31_disc_moment_basis.mpl)
 
 The recurrence proves which integrals suffice. It can amplify roundoff, especially when reconstructing small support deficits or subtracting nearly equal endpoint values. The exact classification gives a target for finite-precision evaluation. It assumes no curvature expansion, truncation order or radius-dependent modeling error.
+
+## Normalized gradient and direct Laplacian experiment
+
+[Disc field report](../../results/disc-moments/disc-fields.html) · [Warp diagnostic](../../scripts/disc_moments/arc.py) · [Normalized Maple checks](../../maple/55_disc_arc_flux.mpl)
+
+**The forward radial-power recurrence fails in ordinary precision.** At exact contact with $R/h=4$, the Wendland4 CUDA FP32 direct Laplacian is $-18.14$ against $-0.21248$ from the independent area moments. Both endpoint seeds on that line are elementary.
+
+Write $d=\lVert x-c\rVert/h$, $\rho=R/h$, $a=|d-\rho|$, $b=d+\rho$, $B=4d\rho$, and $\delta=(\rho-d)b$. On the half-angle $u$, $r^2=a^2+B\sin^2u$. Each truncated kernel layer ends at $q=\min(b,\text{knot})$ and shares its two reflected arcs. Define $M_p=\int_0^{u_q}r^p\,du$. For a layer $k(r)=\sum c_n r^n$, the two dimensionless outputs are
+
+$$
+h G_{\rm out}=-\frac{2C_2}{d}\sum_n c_n[(\rho^2+d^2)M_n-M_{n+2}],
+\qquad h^2 L_0=2C_2\sum_{n\ge1} n c_n[M_n+\delta M_{n-2}].
+$$
+
+Here $G_{\rm out}$ is the component along the direction from disc centre to query. A concentric query has $G=0$ and $h^2L_0=2\pi C_2\rho k'(\rho)$ inside support. A boundary at minimum distance $a\ge1$ gives zero flux for both operators, whether the support lies inside or outside the disc.
+
+For $a>0$ let $s=\sin u_q$, $c=\cos u_q$, $z=(a/q)^2$, $x=zc^2$. Carlson homogeneity applied at the **near end** gives a single joint evaluation $F=R_F(x,1,z)$, $D=z R_D(x,1,z)$. Then
+
+$$
+M_{-1}=sF/q,\qquad M_0=\operatorname{atan2}(s,c),\qquad
+M_1=sq[zF+(1-z)D/3].
+$$
+
+For $a=0$ the product $\delta M_{-1}$ vanishes in the flux limit and $M_1=bs^2/(1+c)$. The other powers follow from differentiating $B\sin u\cos u\,r^p$,
+
+$$
+(p+2)M_{p+2}=(p+1)(a^2+b^2)M_p-p a^2 b^2 M_{p-2}-Bsc\,q^p.
+$$
+
+On five off-contact arcs, Maple evaluates $M_{-1},M_0,M_1$ independently from the far turning point using the Legendre forms. Across those 15 checks the maximum relative error is $1.82\times10^{-7}$ on CUDA FP32 and $2.69\times10^{-16}$ on CUDA FP64. The probes include a whole circumference, near contact and near knot tangency.
+
+On the contact example, CUDA FP32 gives $M_0,M_1$ to relative errors below $6\times10^{-8}$. The relative error reaches 2.7% at $M_6$ and $M_8$ has the wrong sign. The kernel coefficients have yet to enter the calculation. Replacing Carlson or rearranging the final dot product alone cannot fix this recurrence.
+
+Two checks use the sign and magnitude of the physical outputs. On a partial shell the occupied angle has half-width $\theta$ toward the centre. Since $W$ decreases, $0\le-hG_{\rm out}\le 2C_2\int_0^1 k(r)\,dr$ follows by bounding $\sin\theta$ by one. For the direct Laplacian the full-ball integral vanishes, so any occupied subset has $|h^2L_0|\le\pi C_2\int_0^1 |(rk')'|\,dr$. Maple encloses the last integral on each knot interval by integrating the absolute Bernstein coefficients. These bounds can reject a measured field without using FP64 as its reference.
