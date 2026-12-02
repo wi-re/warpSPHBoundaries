@@ -17,6 +17,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 .matrix .group th{padding:9px 5px 1px;color:#24535a}.matrix tbody th[scope=row]{padding-left:10px;min-width:135px}
 .matrix td{padding:0;background:#eef1f0;color:#697a7c;border-radius:4px}
 .matrix button{width:100%;padding:7px 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:600 13px/1.2 ui-monospace,monospace}
+.matrix button small{display:block;font:11px/1.4 system-ui,sans-serif}
 .matrix button:hover,.matrix button:focus-visible{outline:2px solid #194f59;outline-offset:1px}
 #scaleBar{display:inline-block;width:100px;height:8px;border-radius:4px}.scale-key{display:flex;align-items:center;gap:8px;margin:8px 0;color:#476167;font-size:12px}
 #overview summary{font-weight:600}#hardware{min-width:620px}
@@ -33,7 +34,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <p class="accent"><b>All six wall requests in step 11 have elementary reductions.</b> Extending the interface to projected viscosity requires a dilogarithm for individual tensor components. The combined Hessian cancels it. <button class="link" id="proofLink">See the counterexample</button></p>
 <section id="overview" class="card"><h2 id="matrixCaption">Edge fields × kernel</h2>
 <div class="tools"><label>Geometry<select id="matrixGeometry"></select></label><label>Device<select id="matrixDevice"></select></label><label>Metric<select id="matrixMetric">
-<optgroup label="Error at Maple probes"><option value="peak">Error / slice peak (%)</option><option value="ordinary">Error / ordinary-height peak (%)</option><option value="local">Error / local Maple value (%)</option><option value="absolute">Absolute error</option></optgroup>
+<optgroup label="Error at Maple probes"><option value="peak">Error / slice peak (%)</option><option selected value="ordinary">Error / ordinary-height peak (%)</option><option value="local">Error / local Maple value (%)</option><option value="absolute">Absolute error</option></optgroup>
 <optgroup label="Full grid"><option value="gap">FP32–FP64 difference / slice peak (%)</option><option value="sign">Wrong-sign FP32 queries (%)</option></optgroup>
 <optgroup label="Execution"><option value="rate">Throughput (M interactions/s)</option><option value="ratio">FP32 / FP64 speed ratio</option></optgroup></select></label>
 <label>Precision<select id="matrixPrecision"><option>FP32</option><option>FP64</option></select></label><label>Query plane<select id="matrixPlane"></select></label></div>
@@ -46,8 +47,10 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <p class="legend" id="inspectScale"></p></div>
 <canvas id="thumb" width="470" height="405" aria-label="Selected field with its measured probe marked"></canvas>
 <div><dl id="inspectValues"></dl><button id="openField">Open full field</button></div></aside></div>
-<details id="edgeAccuracy" hidden><summary>Wendland6 at the grazing edge</summary>
-<p>At z/h = 0.875 and (x/h, y/h) = (0.375, −0.2421875), CUDA FP32 differs from Maple by 5.30×10⁻⁵ in the kernel trace and 5.82×10⁻⁴ in the derivative trace. If the individual basis moments were correctly rounded, the final weighted sums could contribute at most 1.68×10⁻¹² and 1.11×10⁻¹⁰, respectively. The error is already in the evaluated moments. This comparison leaves clipping, elementary seeds and recurrence propagation to be distinguished.</p></details>
+<div id="edgeAccuracy" hidden><p>As the support grazes the edge, the trace shrinks for every kernel. Compare the error at the marked point with both its local Maple value and the same kernel’s ordinary-height peak. <button class="link" id="showGrazing">Compare at z/h = 0.875</button></p>
+<details><summary>How the edge error enters a wall interaction</summary><p>For fixed nonzero contact pressure and density, the pressure acceleration contribution is proportional to the kernel trace Tₑ. Its ordinary-height percentage carries through. For constant slip and viscosity, the viscous contribution is proportional to signed face height times the derivative trace Uₑ. Between heights 0.25 and 0.875 the corresponding percentage is 3.5 times the Uₑ percentage. Total force also depends on signed sums, the actual coefficients and the distribution of wall contacts.</p></details>
+<details><summary>Wendland6 rounding at one grazing probe</summary>
+<p>At z/h = 0.875 and (x/h, y/h) = (0.375, −0.2421875), CUDA FP32 differs from Maple by 5.30×10⁻⁵ in the kernel trace and 5.82×10⁻⁴ in the derivative trace. Those errors are 0.0212% and 0.0104% of their respective ordinary-height edge peaks. If the individual basis moments were correctly rounded, the final weighted sums could contribute at most 1.68×10⁻¹² and 1.11×10⁻¹⁰, respectively. The error is already in the evaluated moments. This comparison leaves clipping, elementary seeds and recurrence propagation to be distinguished.</p></details></div>
 <section id="edgeBench" hidden><h2>Edge throughput</h2>
 <p class="sub" id="benchScope"></p><div class="tools"><label>Queries per launch<select id="benchBatch"></select></label></div>
 <div class="matrix-wrap"><table id="benchTable"></table></div>
@@ -121,9 +124,9 @@ function selectField(probe=0){
  const info=terms[current.g][mode];$('fieldName').textContent=info[0];$('eq').textContent=info[1];$('explain').textContent=info[2];
  const pos=current.z===0?'on the element plane':current.g==='Face'?'above the face':current.g==='Edge'?'above the directed edge':current.z<0?'below the base':current.z>.75?'above the apex':'through the cell';
  $('pos').textContent='Plane z/h = '+current.z+' · '+pos+'. Orange shows the plane near the element. Drag to rotate.';
- $('peakPct').textContent=field.peak?fmt(100*field.gap/field.peak)+'% of slice peak':'Zero reference field';
+ $('peakPct').textContent=reference?.peak?fmt(100*field.gap/reference.peak)+'% of ordinary-height peak':'Ordinary-height scale unavailable';
  $('absolute').textContent='Absolute difference '+fmt(field.gap)+' · FP64 peak '+fmt(field.peak);
- $('comparison').textContent=reference?.peak&&current.z!==.25?'At z/h = 0.25 the peak is '+fmt(reference.peak)+'; the same difference is '+fmt(100*field.gap/reference.peak)+'% of that peak.':'';
+ $('comparison').textContent=field.peak?'On this slice the same difference is '+fmt(100*field.gap/field.peak)+'% of its peak.':'Slice peak is zero.';
  $('sign').textContent=current.g==='Face'&&field.negatives?'FP32 is negative at '+field.negatives.toLocaleString()+' of '+(current.n**2).toLocaleString()+' points; minimum '+fmt(field.minimum)+'. The exact trace is nonnegative.':'';
  if(current.g==='Edge')$('sign').textContent='FP32 has the opposite sign to the signed edge flux at '+field.wrong_edge_sign.toLocaleString()+' of '+(current.n**2).toLocaleString()+' queries.';
  const refOpt=$('metric').options[1];refOpt.disabled=!reference?.peak;if(refOpt.selected&&refOpt.disabled)$('metric').value='slice';

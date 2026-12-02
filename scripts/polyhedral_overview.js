@@ -2,7 +2,7 @@
 const geometryOrder = ['Edge','Face','Tetrahedron'];
 const notes = {
   peak: 'Largest sampled absolute error against Maple, divided by this slice’s FP64 field peak.',
-  ordinary: 'Largest sampled absolute error against Maple, divided by the same field’s FP64 peak at z/h = 0.25 on the 513² grid.',
+  ordinary: 'Color and top number show the largest sampled absolute error against Maple as a percentage of the same field’s FP64 peak at z/h = 0.25. The second number uses |Maple| at that same probe.',
   local: 'Largest sampled relative error against a nonzero Maple value. A grazing tail can have a small absolute error here.',
   absolute: 'Largest absolute error at a Maple probe, in the units of the selected field at h = 1.',
   gap: 'Largest FP32–FP64 difference across the entire grid, divided by this slice’s FP64 field peak.',
@@ -65,6 +65,11 @@ function initOverview(){
   $('matrixDevice').onchange = ()=>{listOverviewPlanes();saveView(true)};
   $('inspectMap').onchange=()=>{drawThumbnail();saveView(true)};
   for(const id of ['matrixMetric','matrixPrecision','matrixPlane']) $(id).onchange = ()=>{drawOverview();saveView(true)};
+  $('showGrazing').onclick=()=>{
+    $('matrixMetric').value='ordinary';
+    $('matrixPlane').value='0.875/513';
+    drawOverview();saveView(true);
+  };
   listOverviewPlanes();
 }
 
@@ -145,6 +150,15 @@ function drawOverview(){
       const info=g+' · '+label+' · '+kernel+' · z/h = '+s.z+' · '+s.n+'²';
       const displayed=value==null?'÷0':fmt(value,3);
       button.textContent=displayed;button.title=info;button.setAttribute('aria-label',info+' · '+displayed);
+      const p=s.terms[component].samples[probe];
+      const absolute=p[4]==null?null:Math.abs(p[precision==='FP32'?2:3]-p[4]);
+      const local=absolute!=null && p[4]!==0?100*absolute/Math.abs(p[4]):null;
+      if(metric==='ordinary'){
+        const secondary=document.createElement('small');
+        secondary.textContent=local==null?'local —':fmt(local,3)+'% local';
+        button.append(secondary);
+        button.setAttribute('aria-label',info+' · '+displayed+'% of ordinary-height peak · '+secondary.textContent);
+      }
       const key=[g,component,kernel].join('/');
       function inspect(){
         selectedCell=key;
@@ -157,9 +171,13 @@ function drawOverview(){
         $('inspectTitle').textContent=g+' · '+terms[g][component][0];
         $('inspectSlice').textContent=kernel+' · '+device+' · z/h = '+s.z+' · '+s.n+'²';
         $('inspectScale').textContent='Difference scale: '+$('metric').selectedOptions[0].textContent;
-        const p=s.terms[component].samples[probe];
         const readings=[[$('matrixMetric').selectedOptions[0].textContent,value==null?'Undefined (zero denominator)':fmt(value,6)],
           ['Probe (x/h, y/h)',fmt(p[0],7)+', '+fmt(p[1],7)],['FP32',fmt(p[2],8)],['FP64',fmt(p[3],10)],['Maple',fmt(p[4],10)]];
+        if(metric==='ordinary'){
+          readings.splice(1,0,['Absolute error vs Maple',fmt(absolute,7)],['% of local |Maple|',fmt(local,6)]);
+          if(g==='Edge' && component===1 && value!=null)
+            readings.push(['% of ordinary |height × derivative trace|',fmt(Math.abs(s.z)/0.25*value,6)]);
+        }
         $('inspectValues').replaceChildren(...readings.flatMap(([label,val])=>{
           const dt=document.createElement('dt'),dd=document.createElement('dd');
           dt.textContent=label;dd.textContent=val;return [dt,dd];
