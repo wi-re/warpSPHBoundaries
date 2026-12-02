@@ -209,9 +209,8 @@ the shared entry point. Numerical preparation for triangles and directed
 polygons proceeds in parallel on the existing geometry and Maple inputs; see
 the [integral work log](docs/integral-work-plan.md) and the
 [parked moment inventory](docs/derivations/parked-moment-portability.md).
-Track coverage separately from qualification. Report complete operation
-throughput in millions of query-element interactions per second, separately
-for FP32 and FP64 on CPU and CUDA, with a large-batch CUDA scaling sweep.
+Track coverage separately from qualification and measure complete operation
+throughput on CUDA in FP32 and FP64.
 **Acceptance per term and geometry:** the analytic term matches independent
 Maple references on the same representable inputs, and the caller's
 physical output passes its step 13 check. Review the straight-sided path
