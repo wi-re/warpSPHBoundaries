@@ -21,16 +21,21 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 ## Where we are (2 Dec 2026)
 
-- Steps 1–10 are done (6, 7, 9 and 10 accepted by the user on
-  2 December 2026). Bodies live in the integrated state with stage and
-  per-primitive loads, finalization sees the accepted pose, simulation time
-  is a device tensor, and whole-step replay covers sampled and element
-  bodies. Step 11 (term interface) is next.
-- The device-time port landed on 2 December 2026: warpSPH `main` at
-  `4663dbd6` and warpSPHIntegrators `main` at `103ecf7` (0.8.0.dev0), both
-  local. It keeps sampled-body finalization eager, as approved. The
-  boundary branch contains that `main` and merges into it without conflicts.
-- Use warpSPHCore `main`. The tensor-tolerance experiment was reverted.
+- Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
+  **Resume at step 11** (term interface). Step 14's numerical preparation
+  runs in parallel ([integral work log](docs/integral-work-plan.md)) and
+  gates only step 14.
+- Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
+  port), warpSPHIntegrators `main` `103ecf7`, warpSPHCore `main` `74035f2`
+  (unchanged). Boundary work in warpSPH continues on
+  `codex/analytic-boundary-ad` (`f358d7b9`), which contains `main` and merges
+  into it without conflicts.
+- On warpSPH `main`, sampled bodies use RHS-only graph replay with eager
+  finalization (user-approved 2 December 2026: stock `main` made no
+  successful whole-step replay of `drivenSquare`). The boundary branch's
+  integrated body state captures them in the whole-step graph.
+- Open from step 9: warpSPHIntegrators `main`
+  `scripts/validate_consumers.py` still imports the removed `deferHostTime`.
 
 ## Decisions
 
@@ -84,7 +89,7 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - No host NumPy/Torch implementations, no compliance harness, no per-case,
   per-solver or per-fixture guard or code path.
 - Work stays on `codex/fluxbridge-frontend`; warpSPH is edited directly on
-  its working branch.
+  `codex/analytic-boundary-ad`.
 
 ## Order of work
 
@@ -109,117 +114,45 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
 | 15 | Activation in a solver | Open |
 
-### 6. Bodies, loads and wall acceleration
+### 6–10. Done
 
-Built in warpSPH `c65f16c2`…`ce2f4d0a`. The state carries the roster and the
-body kinematics; δ⁺-SPH returns `StageLoads` with the measured pressure load
-per sampled wall row and per body; `setBodyAccelerations` sets each stage's
-body acceleration (weight, or a prescribed `a(t)`), placement gives wall rows
-a + α J r − ω² r, and `drivenSquare` prescribes its swing.
-**Acceptance:** dynamic trajectories match the exact constant-acceleration
-solution; the measured pressure load equals minus the force the fluid
-receives from each body (Newton's third law); wall rows carry the closed-form
-rigid acceleration for a falling body with and without spin and for
-`drivenSquare`, whose motion follows A cos(ω t) within the truncation bound.
-[Interaction contract](docs/discretization-interface.md)
+These steps are accepted. The [interaction contract](docs/discretization-interface.md)
+holds the resulting interfaces, and the linked reviews hold the evidence.
 
-Review findings of 1 December 2026, addressed (warpSPH `fe80f021`,
-`6edc20ee`): the accepted state carries the body acceleration at the accepted
-time; the pressure operation owns its reaction and leaves unsupported forms
-unmeasured instead of rejecting the fluid solve; `StageLoads.measured` gives
-coverage per body and channel; row ownership (`SampledWallRows`) is built once
-with the roster (`withRoster`); the body reduction uses `segment_sum` over the
-prepared row counts.
-
-### 7. Finalization against the accepted pose
-
-δ⁺-SPH's `finalize` computes shifting and the no-penetration correction
-against wall rows still at the previous pose and places them afterwards.
-Place body wall and ghost rows at the accepted pose before both.
-[Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/finalize.log)
-**Acceptance:** in a registered moving-body case, the wall rows' positions,
-normals and velocities seen by shifting and no-penetration equal the rigid
-placement at the accepted pose in closed form; the correction computed with
-finalize's reused adjacency equals the same operator with an adjacency built
-at those positions; static boundary rows are at their start positions (in
-`ldc` the Dirichlet lid rows drift by dt v / 2 inside the step); a Dirichlet
-velocity prescribed on body rows survives placement; cases whose walls are at
-rest are bitwise unchanged. ACSPH's finalize has the same order and stays out
-of scope.
-
-Review finding of 1 December 2026, addressed (warpSPH `6edc20ee`): restoring
-prescribed wall velocities uses `enforceDirichlet(..., fields=('velocities',),
-rows=...)` on the placed body rows only, written without boolean indexing, and
-only when a condition prescribes velocities. The default `ldc` comparison
-shows that shifting no longer sees the lid displaced by dt v / 2. This
-changes fluid results. Setting the lid velocity to zero gives bitwise
-agreement in the CPU FP64 comparison.
-[Follow-up evidence](results/steps6-10-followup/review.md)
-
-### 8. Sampled-body setup built once
-
-Build the sampled descriptions and row mapping once with the existing
-frontend identity and layout conventions; remove the NumPy read of body IDs
-and the second construction when a case attaches the roster.
-**Acceptance:** no NumPy and one construction per attached roster; the only
-device reads at setup size each body's wall rows and check the wall–ghost
-pairing; the layout tests hold; registered body cases are bitwise unchanged.
-Met in warpSPH `f7168260`.
-
-### 9. Simulation time as a device tensor
-
-Decided by the user on 1 December 2026. While a simulation runs, its time `t`
-is a device tensor at Core's `scalar_t`, like `dt`, in eager and graph
-execution alike. In warpSPHIntegrators, advance `t` with tensor arithmetic
-and remove `hostTime`/`deferHostTime`. In warpSPH, the
-runner initializes and restores `t` as a tensor and reads it inside its
-existing once-per-step read, and every consumer of `t` (boundary-condition,
-forcing and case functions, checkpoints, continuation, distributed runs)
-uses tensor operations. No float64 is introduced: FP32 runs accumulate time
-in FP32, as graph runs already do today.
-**Acceptance:** in eager and graph execution `t` and every stage time are
-device tensors at `scalar_t`; no consumer converts `t` to a Python number
-inside a step; eager and graph runs of the same case give identical time
-sequences; time-dependent registered cases (`drivenSquare`, ldc, the
-compressible cases with analytic boundaries) run and agree with their
-previous results within the time rounding of their precision; the runner's
-per-step host reads are unchanged.
-The standalone port `codex/device-time-main` at `4663dbd6` landed on warpSPH
-`main` together with warpSPHIntegrators `main` at `103ecf7`, on warpSPHCore
-`main` at `74035f2`. Its full suite matched stock `main` apart from three
-port issues, which were fixed; the targeted reruns add no failures over stock
-`main` ([merge preparation](results/time-port-merge-prep/README.md)). The
-boundary branch `codex/analytic-boundary-ad` at `f358d7b9` contains it. DFSPH uses the existing Core scalar-tolerance API.
-Runner-managed diagnostics, output, distributed and multistep paths reuse
-the accepted clock read. The autonomous endpoint stamp and the Integrators'
-step validation no longer extract a separate scalar clock.
-On 2 December 2026 the user approved RHS-only replay for sampled bodies in
-the standalone time port. Stock `main` made zero successful whole-step
-replays for `drivenSquare`; the failed capture left shared body kinematics
-modified before the eager retry. The boundary branch's integrated body
-state owns sampled-body whole-step capture.
-[Follow-up evidence](results/steps6-10-followup/review.md)
-
-### 10. Whole-step CUDA graph replay with bodies
-
-Include the live boundary adjacency in the step's graph key using the
-existing boundary key. Wall rows are integer scatter rows, so the boolean
-scatter that blocked capture is gone; confirm it.
-[Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log)
-On the boundary branch, the replay validator compares every stage update
-and each returned `StageLoads` bitwise. Sampled `drivenSquare` also
-compares accepted times, final poses and fluid fields. The production
-weakly compressible system includes the existing boundary key. The
-registered runner test adds a polygon to the `drivenSquare` roster and
-observes a rebuild of its element list, recapture, and matching accepted
-fields. A separate invalid replay leaves the preceding accepted pose
-and fields intact.
-**Acceptance:** through the real runner, with prescribed sampled motion
-(`drivenSquare`) and an element-only rebuild: actual CUDA captures and
-replays; every stage's returned loads, the update, the accepted state and the
-boundary adjacency bitwise equal to eager execution through reuse; an
-element-only rebuild recaptures; invalid input leaves the previously accepted
-pose intact.
+- **6. Bodies, loads and wall acceleration** (warpSPH `c65f16c2`…`6edc20ee`).
+  The integrated state carries the roster, poses, velocities and stage
+  accelerations. δ⁺-SPH returns `StageLoads` with the pressure load per
+  sampled wall row and per body, and per-channel coverage in `measured`.
+  Row ownership (`SampledWallRows`) is built once with `withRoster`.
+  `setBodyAccelerations` gives wall rows a + α J r − ω² r, and
+  `drivenSquare` prescribes its swing.
+  Checks: exact constant-acceleration trajectories, Newton's third law per
+  body, and closed-form rigid wall-row kinematics.
+  [Contract](docs/discretization-interface.md#body-loads)
+- **7. Finalization against the accepted pose** (warpSPH `fe80f021`,
+  `6edc20ee`). Shifting and no-penetration see body wall and ghost rows at
+  the accepted pose. Prescribed Dirichlet velocities are restored on the
+  placed rows only. `ldc`'s fluid results change because shifting no longer
+  sees the lid displaced by dt v / 2. ACSPH's finalize has the same order and
+  is out of scope.
+  [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/finalize.log) ·
+  [follow-up](results/steps6-10-followup/review.md)
+- **8. Sampled-body setup built once** (warpSPH `f7168260`). There is one
+  construction per attached roster and no NumPy read of body IDs.
+- **9. Simulation time as a device tensor.** `t` and `dt` are
+  device tensors at `scalar_t` in eager and graph execution, read only in the
+  runner's existing per-step read. `tLimit` is rounded to the run's
+  precision. `hostTime` and
+  `deferHostTime` are removed, and no float64 is introduced.
+  [Merge preparation](results/time-port-merge-prep/README.md)
+- **10. Whole-step CUDA graph replay with bodies** (boundary branch). The
+  boundary key joins the step's graph key. Through the real runner,
+  `drivenSquare` with sampled motion and an element-only rebuild capture
+  and replay. Stage updates, `StageLoads`, the accepted state and the
+  boundary adjacency equal eager execution bitwise. An element rebuild
+  recaptures, and invalid input keeps the accepted pose.
+  [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log) ·
+  [follow-up](results/steps6-10-followup/review.md)
 
 ### 11. Term interface from the derivations
 
@@ -250,6 +183,9 @@ mesh with dimension-appropriate force and torque (three-component torque in
 Each discretization declares which terms, kernels and radius ranges it
 supports; the runner rejects unsupported requests before the first step, and
 a live violation goes through the existing device status and step decision.
+Extend the existing setup check (`fluxbridge.require_kernel_gradient`,
+reached from warpSPH's `requireContinuityWall` in
+`runner._requireElementBodies`) instead of adding a second one.
 **Acceptance:** the `openFlow` disc outside the live model's radius range is
 rejected at setup (today its read-only rate is NaN on 156 fluid rows and the
 step is accepted). [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
@@ -273,8 +209,9 @@ the shared entry point. Numerical preparation for triangles and directed
 polygons proceeds in parallel on the existing geometry and Maple inputs; see
 the [integral work log](docs/integral-work-plan.md) and the
 [parked moment inventory](docs/derivations/parked-moment-portability.md).
-Track coverage separately from qualification and measure complete operation
-throughput on CUDA in FP32 and FP64.
+Track coverage separately from qualification. Report complete operation
+throughput in millions of query-element interactions per second, separately
+for FP32 and FP64 on CPU and CUDA, with a large-batch CUDA scaling sweep.
 **Acceptance per term and geometry:** the analytic term matches independent
 Maple references on the same representable inputs, and the caller's
 physical output passes its step 13 check. Review the straight-sided path
@@ -290,10 +227,10 @@ the case's physical outputs are reviewed against the sampled baseline.
 
 | Owner | Responsibility |
 | --- | --- |
-| warpSPHCore | Particle search and pair operators, kernel definitions and point evaluation, precision, and periodic arithmetic. Fluid and sampled-wall neighbours share the existing particle operation. |
-| `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions and reductions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
+| warpSPHCore | Particle search, adjacency and its sizing conventions, pair operators, kernel definitions and point evaluation, lattice factors, linear algebra, precision, periodic arithmetic and device status conventions. Fluid and sampled-wall neighbours share the existing particle operation. |
+| `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
 | Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Keep the density, pressure, dissipation, and other numerical policies in their existing owners. |
-| warpSPH runner and rigid-body code | Own stage lifetime, acceptance, load reduction, integrator weighting, and body motion. |
+| warpSPH runner and rigid-body code | Own stage lifetime, acceptance, load reductions by body, integrator weighting, and body motion. |
 
 For each operation the contract records its call site, evaluation frequency
 and dependencies; inputs and outputs with units; representation ownership,
