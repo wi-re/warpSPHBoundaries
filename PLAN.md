@@ -25,9 +25,11 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
 - Steps 6 and 7 passed the focused body and finalization sweep, including
-  sampled-body checkpoint continuation. Step 9 remains at the review gate.
-- Sampled-body whole-step replay preserves its stage loads. Step 10 still
-  needs the registered element-only rebuild and rejected-step checks.
+  sampled-body checkpoint continuation and the fresh-adjacency comparison.
+- The boundary branch and standalone warpSPH `main` port have separate
+  Step 9 review heads. Step 9 remains at the review gate.
+- The sampled `drivenSquare` comparison passes. Step 10 still needs the
+  registered element-only rebuild and rejected-step checks.
 - Use warpSPHCore `main`. The tensor-tolerance experiment was reverted.
 
 ## Decisions
@@ -178,12 +180,16 @@ sequences; time-dependent registered cases (`drivenSquare`, ldc, the
 compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
-warpSPHIntegrators `13f8017` and warpSPH `3bba7342` are the repaired
-branch heads for this review. DFSPH uses the existing Core scalar-tolerance
-API. The standalone candidate for warpSPH `main` is `2fd60251`.
-It must land with the Integrators API change. Host coefficient construction
-and the retained-derivative stamp still read time.
-[Focused sweep](results/plan-679-review/sweep.md)
+Review the boundary work on warpSPH `codex/analytic-boundary-ad` at
+`37219c4f` and the standalone `main` port on `codex/device-time-main` at
+`a789006e`. Both use warpSPHIntegrators `device-time-tensor` at `0b1962a`
+and warpSPHCore `main` at `74035f2`. The standalone port must land with the
+Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
+Runner-managed diagnostics, output, distributed and multistep paths reuse
+the accepted clock read. The autonomous endpoint stamp no longer reads
+time. The standalone port preserves sampled-body graph eligibility and
+captures the registered `drivenSquare` whole step.
+[Branch comparisons and checks](results/step9-branch-review/review.md)
 
 ### 10. Whole-step CUDA graph replay with bodies
 
@@ -191,10 +197,13 @@ Include the live boundary adjacency in the step's graph key using the
 existing boundary key. Wall rows are integer scatter rows, so the boolean
 scatter that blocked capture is gone; confirm it.
 [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log)
-The sampled `drivenSquare` path captures and replays with identical accepted
-times, poses and every stage load in FP32 and FP64. The production weakly
-compressible system still needs the boundary graph key for element-only
-rebuilds. The existing element replay test supplies it on a test system.
+On the boundary branch, the sampled `drivenSquare` test compares accepted
+times, final poses and each returned stage load bitwise in FP32 and FP64.
+Replay returns all stages when `StageLoads` is present. Other cases return
+the last update with `aux=None`. The replay validator compares the last
+update. The production weakly compressible system still needs the boundary
+graph key for element-only rebuilds. The existing element replay test
+supplies it on a test system.
 **Acceptance:** through the real runner, with prescribed sampled motion
 (`drivenSquare`) and an element-only rebuild: actual CUDA captures and
 replays; every stage's returned loads, the update, the accepted state and the
