@@ -139,6 +139,62 @@ $$
 
 Distinct arc endpoints can require distinct evaluations. All monomials, components, kernel pieces and reflected arcs ending at the same $z$ can reuse the pair for that particle and disc. [NIST definitions of $F,E$](https://dlmf.nist.gov/19.2#ii) · [NIST conversion to symmetric integrals](https://dlmf.nist.gov/19.25#i)
 
+### Standalone Warp elliptic endpoints
+
+The [Warp functions](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
+take the normalized chart $0\le X\le Y\le1$. They share the square roots
+and shifts in Carlson's duplication and use the degree-five terminal
+polynomials. The relative spread $(\max-\min)/\max$ falls below $2^{-5}$
+in FP32 or $2^{-10}$ in FP64 before evaluating those polynomials. The
+normalized deviations about both Carlson means are at most
+$\delta=\text{spread}/(1-\text{spread})$. The larger of the two
+tail bounds, $4\delta^6$, is below $4.6\times10^{-9}$ in FP32 and
+$3.6\times10^{-18}$ in FP64. These are duplication truncation bounds.
+[Carlson's algorithm, equations (9)–(14) and (34)–(41)](https://arxiv.org/abs/math/9409227)
+
+For the iteration bound let $r$ be the middle argument divided by the
+largest. One duplication raises $r$ to at least $\sqrt r$, since its
+shift is at least the geometric mean of those two arguments. Starting
+with a positive representable middle argument, eight FP32 or eleven FP64
+rounds suffice to reach $r\ge1/2$. The next round brings the smallest
+argument above $0.4$ times the largest. The relative spread then falls
+by at least a factor two per round. Five more FP32 or ten more FP64
+rounds suffice, giving caps of 14 and 22. Typical endpoints stop earlier.
+
+For $Y\ge1/2$, the usual difference for $E$ above is well-conditioned
+because $R_F-(1-Y)R_D/3\ge YR_F$, by the integral definitions.
+For $0<Y<1/2$ use a nonnegative representation with $m'=(Y-X)/(1-X)$,
+where $m'$ is the complementary parameter:
+
+$$
+E=s\left[m'R_F(X,Y,1) + (1-m')
+          \left(\frac{Y-X}{3}R_D(X,1,Y)+\sqrt{X/Y}\right)\right].
+$$
+
+The second-kind term is accumulated with the prefactor $Y-X$ already
+included in the duplication, so a separately unrepresentable $R_D(X,1,Y)$
+does not have to be formed. This uses the same duplication as the first
+kind, with the second-kind index switched. At $X=Y=0$, the bare $R_F$ and
+$R_D(X,Y,1)$ diverge and the physical endpoint has $E=1$.
+[Nonnegative Legendre form](https://dlmf.nist.gov/19.25.E10)
+
+Run the standalone [checker](../../scripts/check_carlson.py) in the Warp
+environment with Core's precision set before startup. It compares both
+returned pairs with the [Maple Legendre reference](../../maple/carlson_reference.mpl)
+on the exact rational input values. The accuracy sweep includes complete
+and incomplete endpoints, subnormal complementary arguments and the
+singular complete limit. The timing sweep repeats the regular argument
+grid and reports endpoint pairs per second. Each pair is a single
+invocation of the shared duplication.
+
+```bash
+warpSPHCore_PRECISION=float32 python scripts/check_carlson.py --device cpu --maple ~/maple2026/bin/maple
+warpSPHCore_PRECISION=float64 python scripts/check_carlson.py --device cuda:0 --maple ~/maple2026/bin/maple
+```
+
+Run each device at both precisions. CSVs, Maple output and CUDA resource
+reports go to the ignored `results/carlson/` directory.
+
 **Why keep both?** Already at $P=1$, physical arc terms with $p=-1$ and $p=1$ give, up to constant factors, $J_1+\delta J_0$ and $J_2+\delta J_1$. Substituting the recurrence at $k=0$ gives coefficient rows $(\delta,1)$ and $(-ab/3,\,2(a+b)/3+\delta)$ in $(J_0,J_1)$ after extracting the elementary endpoint term. Their determinant is $8\delta R^2/3$, generically nonzero. A single fixed combination of the two would lose information across requests.
 
 ## 4. What clipping and degeneracy change
