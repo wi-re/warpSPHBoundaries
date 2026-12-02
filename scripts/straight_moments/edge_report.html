@@ -31,6 +31,7 @@ main{max-width:1600px}
 <h2>Maple checks</h2><p id="denom"></p><div class="scroll" id="samples"></div>
 <h2>Timing by grid size</h2><p>Median warmed wall rates include support misses. CUDA event times cover the device launch interval.</p><div class="scroll" id="timings"></div>
 <div id="isolated"></div></section><div id="resourcesBox"></div></main>
+{{INITIAL_GRIDS}}
 <script type="application/json" id="payload">{{DATA}}</script>
 <script>
 "use strict";
@@ -62,7 +63,7 @@ function chooseDevice() {
         o.disabled = (o.value.startsWith("maple") && !d.metrics[o.value]) || (o.value === "registers" && !Object.values(d.fields).some(f => f.resources.float32));
     if (el("metric").selectedOptions[0].disabled)
         el("metric").value = "throughput";
-    chooseField(field);
+    chooseField(d.fields[field] ? field : Object.keys(d.fields)[0]);
 }
 function chosenMetric() {
     const m = el("metric").value, p = el("precision").value;
@@ -116,7 +117,15 @@ function details() {
             [label,...["float32","float64"].map(p=>fmt(f.resources[p]?.[key] ?? f.resources[p]?.offline_ptxas?.[key]))]));
     }
 }
-function loadFieldPair(device, key) {
+async function loadFieldPair(device, key) {
+    if (el("inline-grids")) {
+        const id = "grid-" + device + "-" + key;
+        // On a streaming open, a script element exists before its text is complete.
+        if (!el(id)?.nextElementSibling && document.readyState === "loading") {
+            await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, {once:true}));
+        }
+        return JSON.parse(el(id).textContent);
+    }
     return new Promise((resolve,reject) => {
         // Local script assets also work in a browser opened from the file system.
         const script = document.createElement("script");
@@ -355,4 +364,6 @@ el("precision").onchange = () => { heatmap(); details(); aim(); draw(); };
 el("quantity").onchange = draw;
 el("field").onchange = e => chooseField(e.target.value);
 chooseDevice();
-</script></html>
+</script>
+{{OTHER_GRIDS}}
+</html>

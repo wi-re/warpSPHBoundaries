@@ -137,7 +137,50 @@ def write_html(folder, args, context, maps, spots, summary, timings):
                    fields=fields, x=x.tolist(), y=y.tolist())
     (folder / "report-data.json").write_text(json.dumps(payload, separators=(",", ":"), allow_nan=False))
     target = publish_report(args.output, length)
-    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target.parent.name}/{target.name}#{device}">Open the interactive edge report</a>')
+    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target.name}#{device}">Open the interactive edge report</a>')
+
+
+def standalone_report(bundle, template, devices, kernel=None):
+    """Stream measured grids into a portable HTML, with the opening field first."""
+    initial, remaining = [], []
+    views = []
+    for device in devices:
+        fields = {key: field for key, field in device["fields"].items()
+                  if kernel is None or field["kernel"] in (kernel, "")}
+        view = dict(device, fields=fields)
+        if kernel is not None:
+            view.update(kernels=[kernel], context=f"{device['context']} · {kernel} and geometry")
+        views.append(view)
+        first = "weighted-Wendland6" if "weighted-Wendland6" in fields else next(iter(fields))
+        device_id = device["device"].replace(":", "-")
+        for key in fields:
+            (initial if key == first else remaining).append((device_id, key))
+
+    def write_fields(stream, pairs):
+        for device_id, key in pairs:
+            asset = (bundle / "fields" / device_id / f"{key}.js").read_text()
+            prefix = "document.currentScript.fieldData="
+            if not asset.startswith(prefix) or not asset.endswith(";"):
+                raise ValueError(f"Unexpected field asset for {device_id}/{key}")
+            stream.write(f'<script type="application/json" id="grid-{device_id}-{key}">')
+            stream.write(asset[len(prefix):-1])
+            stream.write("</script>\n")
+
+    document = template.replace("{{DATA}}", json.dumps(views, separators=(",", ":"), allow_nan=False))
+    head, body = document.split("{{INITIAL_GRIDS}}")
+    ui, end = body.split("{{OTHER_GRIDS}}")
+    suffix = f"-{kernel}" if kernel is not None else ""
+    path = bundle.parent / f"{bundle.name}{suffix}-portable.html"
+    staged = path.with_suffix(".tmp")
+    with staged.open("w") as stream:
+        stream.write(head)
+        stream.write('<span hidden id="inline-grids"></span>\n')
+        write_fields(stream, initial)
+        stream.write(ui)
+        write_fields(stream, remaining)
+        stream.write(end)
+    staged.replace(path)
+    return path
 
 
 def publish_report(output, length):
@@ -161,7 +204,8 @@ def publish_report(output, length):
         template = Path(__file__).with_name("edge_report.html").read_text()
         entry = bundle / "index.html"
         staged = entry.with_suffix(".tmp")
-        staged.write_text(template.replace("{{DATA}}", json.dumps(devices, separators=(",", ":"), allow_nan=False)))
+        local_template = template.replace("{{INITIAL_GRIDS}}", "").replace("{{OTHER_GRIDS}}", "")
+        staged.write_text(local_template.replace("{{DATA}}", json.dumps(devices, separators=(",", ":"), allow_nan=False)))
         staged.replace(entry)
         archive = bundle.parent / (bundle.name + ".zip")
         staged = archive.with_suffix(".tmp")
@@ -169,4 +213,6 @@ def publish_report(output, length):
             for path in [entry, *assets]:
                 package.write(path, path.relative_to(output))
         staged.replace(archive)
-        return entry
+        for kernel in devices[0]["kernels"]:
+            standalone_report(bundle, template, devices, kernel)
+        return standalone_report(bundle, template, devices)
