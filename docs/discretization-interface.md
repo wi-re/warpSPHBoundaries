@@ -337,7 +337,7 @@ PLAN steps 13 and 15 work through the rows.
 | 02–06 density, mDBC, Dirichlet, EOS | density, velocity and pressure of the wall rows | none: no wall rows; `λ` only where a summation density is used | `λ` added to the summation density | none for continuity density. Wall pressure becomes the contact pressure (region 14) |
 | 08 free surface and `L_i` | wall rows fill the support in the Barecasco cone count, neighbour count and covariance | cone-weighted gradient, clipped support area and sector area; `C` added to the fluid covariance before the pseudo-inverse | openMaelstrom: boundary value and gradient in surface detection | cone coverage and clipped areas ([derivation](derivations/boundary-coupling-integrals.md#cone-coverage-and-directional-count)) and `C`. Open: required, or fluid-only detection |
 | 09–11 ∇ρ, density diffusion | wall rows in the pair sums | uses the wall-completed `L_i`; no wall term in density diffusion | — | `L_i` row above. No diffusion term needed for parity with the parked consumer |
-| 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | `L_0` and the contact normal. Open: wall viscosity law |
+| 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
 | 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
 | 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | closest point, normal and distance (step 13 adds the closest point); shifting in stages (decided, below). The parked wakes' `T = ∫W⁴∇W` and wall `U_char` are not needed for these stages |
@@ -367,6 +367,39 @@ What remains:
 The earlier working wakes (the parked `cylinderWake`, disc and square at 5%
 blockage) ran with Michel shifting and its wall terms. They are the
 comparison for this target.
+
+**Wall viscosity (decided 2 December 2026).** Use the parked mirror closure
+that produced the wake vortex streets and drag values (parked
+`fluxbridgeDevice.py`, kernels `viscosity` and `morris_viscosity`). The
+wall acts as a mirror ghost. With no slip, the ghost velocity mirrors the
+relative velocity `v_i − u_b(x_i)`, which doubles it. With free slip, only
+the component along the contact normal `n_ib` is mirrored. The wall term
+follows the case's fluid viscosity law:
+
+- *Artificial viscosity* (`obstaclePair`, `alpha = 0.01`; the earlier
+  α/mirror wakes):
+
+      a_i = −2 (ρ_0 ν_α / ρ_i) L_0 (v_i − u_b(x_i)),   ν_α = α c h_i / (8 ξ),
+
+  with `ξ` Core's kernel constant (`sphKernel_xi`). It needs only `L_0`,
+  i.e. the scalar entries `(W_rr, 0)` and `(K_1, 0)`.
+- *Morris viscosity* (the later Morris/mirror wakes):
+
+      a_i = 4 ν M_i (v_i − u_b(x_i)),   M_i = ∫_S x_ib · ∇_i W / (r² + η² h_i²) dV.
+
+  The factor 4 is the doubled ghost velocity times Morris's density ratio
+  `(ρ_i + ρ_j)/ρ_i = 2`. The parked integral kept the sampled operator's
+  regularization `η² = 0.0025`, which brings in logarithms, arctangents and
+  dilogarithms. Without it, `M_i = −I_0[K_1]` is elementary
+  ([close separations](derivations/boundary-coupling-integrals.md#close-separations-in-a-boundary-element)).
+  The parked runs also divided the fluid `ν` by a static Morris lattice
+  factor (W2, `n_h = 4`). Which regularization and calibration to adopt is
+  decided when a case with Morris viscosity is targeted.
+
+The reaction is the opposite of `m_i a_i` per element. The term is not
+central, so its exact torque needs the first moments `L_j` (or the Morris
+equivalent) of [Reactions](#reactions); the first target measures it with
+`ℓ × F` only if that is reported as an approximation.
 
 **Shifting at an element wall (decided 2 December 2026).** Two stages, each
 the same operation for every fluid particle:
