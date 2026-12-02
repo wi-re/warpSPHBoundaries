@@ -124,12 +124,11 @@ The decided wall viscosity for `obstaclePair` needs only $L_0$
 
   These match the live continuity operation measured in the same run.
   [Benchmark log](../results/wall-laplacian/bench-cuda.log)
-- **Disc $L_0$ remains open for both obstacle layouts.** Carlson duplication
-  recovers the higher arc powers. At Wendland6 contact with $R/h=4$, CUDA
-  FP32 now gives $-0.23562$ against $-0.23670$ in Maple. The same kernel
-  still gives $+0.14561$ against $-0.00034733$ near the centre of a smaller
-  disc. The live model supplies only $G$.
-  [Spatial comparison and kernel sums](../results/disc-moments/disc-fields.html)
+- **Disc $L_0$ still needs a frontend implementation.** The Wendland6 diagnostic
+  keeps the kernel tail factored. At the former CUDA FP32 sign failure it gives
+  $-0.00034732639$ against $-0.00034732625$ in Maple. Both precisions pass
+  the normalized sign and magnitude checks on CPU and CUDA.
+  [Spatial comparison and timings](../results/disc-moments/disc-fields.html)
 
 ## Geometry and analytic complexity
 
@@ -139,7 +138,7 @@ The exact basis column describes integration in real arithmetic. For the 2D occu
 | --- | --- | --- | --- |
 | [2D triangles][edges] | 🟢 Read-only continuity $G$ · 🟡 Closed-element diagnostics above | Elementary clipped-edge integrals | General affine approach cutoff |
 | [Directed 2D polygons][edges] | 🟢 Read-only continuity $G$ · 🟡 Simple-loop diagnostics above | Same directed edges | Winding, holes and on-contour angles |
-| [2D discs][discs] | 🟢 Model $G$ for $R/h\ge2$ · 🔴 Exact-form $G,L_0$ still fails the field checks | At most two elliptic values $F,E$ via $R_F,R_D$ | Wendland6 radial-power contraction amplifies moment errors. [Measured loss](derivations/disc-moments.md#higher-powers-from-carlson-duplication) |
+| [2D discs][discs] | 🟢 Model $G$ for $R/h\ge2$ · 🟡 Exact-form Wendland6 $G,L_0$ checked on normalized fields; other profiles use radial powers | At most two elliptic values $F,E$ via $R_F,R_D$ | The Wendland6 diagnostic generates centred moments with one moving Carlson pole. [Accuracy and cost](derivations/disc-wendland6.md#checks-and-cost) |
 | [3D tetrahedra][faces] | 🟡 Coplanar Wendland6 CUDA FP32 error is 0.0516% of the [isolated edge field peak](../results/polyhedral-face/edge-fields.html) and 0.0454% of the [assembled first moment’s vector peak](../results/polyhedral-face/tet-moments.html). The grazing tail loses local accuracy. | [Seven edge integrals](derivations/polyhedral-moments.md#seven-edge-integrals-for-the-wall-requests) cover density, affine fields and direct viscosity through quadratic torque. Measured tet outputs are $G,L_0,m_1$. Physical loads remain unmeasured. | Circular volume count is elementary. Separate projected viscosity uses the dilogarithm. [Axial slab cut verified, general affine cutoff open](derivations/polyhedral-moments.md#affine-approach-with-axial-symmetry). |
 | [Oriented 3D triangle meshes][faces] | ⚪ Backend pending | Same planar faces, also reusable for planar-faced polyhedra | Solid winding and exposed-face assembly |
 | [Infinite cylinders][cylinders] | ⚪ Backend pending | Off-axis complete elliptics and one Appell $F_3$ per knot. Elementary on axis. | Separate angular terms can need two more $F_3$ values. Caps and oblique cuts change endpoints. |
