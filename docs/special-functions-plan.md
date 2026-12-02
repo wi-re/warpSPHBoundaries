@@ -22,8 +22,9 @@ Use the [derived domains](derivations/boundary-coupling-integrals.md#special-fun
 and the [bounded cylinder formulas](derivations/infinite-cylinder-endpoints.md#5-a-bounded-real-approximation-of-the-three-cylinder-weights).
 For each row, compare results on the same representable inputs in FP32 and
 FP64 on CPU and CUDA. Record standalone throughput with a large-batch CUDA
-sweep when a device is available. Review each row before starting the next.
+sweep when a device is available. Generate the interactive evaluation from
+raw measurements with `python scripts/special_function_report.py`. Review
+each row before starting the next.
 
 **Current step.** The [imaginary dilogarithm on the closed unit disk](derivations/dilogarithm.md)
-passed the standalone CPU and CUDA sweeps in FP32 and FP64 and is ready
-for review. [Accuracy and throughput](../results/dilogarithm/README.md)
+is ready for review. [Interactive evaluation](../results/special-functions/index.html#imli2)
