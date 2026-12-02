@@ -396,10 +396,11 @@ follows the case's fluid viscosity law:
   factor (W2, `n_h = 4`). Which regularization and calibration to adopt is
   decided when a case with Morris viscosity is targeted.
 
-The reaction is the opposite of `m_i a_i` per element. The term is not
-central, so its exact torque needs the first moments `L_j` (or the Morris
-equivalent) of [Reactions](#reactions); the first target measures it with
-`ℓ × F` only if that is reported as an approximation.
+The reaction force is the opposite of `m_i a_i` per element, which is all
+the drag comparison needs. The term is not central, so its exact torque
+needs the first moments `L_j` (or the Morris equivalent; see
+[Reactions](#reactions)). Until those are evaluated, the viscous torque is
+not reported.
 
 **Shifting at an element wall (decided 2 December 2026).** Two stages, each
 the same operation for every fluid particle:
