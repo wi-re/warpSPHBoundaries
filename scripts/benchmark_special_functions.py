@@ -11,7 +11,9 @@ from check_straight_moments import ROOT
 
 
 def time_evaluations(inputs, device, sizes, repeats, output, evaluations):
-    rows = ["function,endpoint_evaluations,wall_ms,million_endpoints_per_s,cuda_event_ms"]
+    rows = ["function,endpoint_evaluations,wall_ms,million_endpoints_per_s,cuda_event_ms,"
+            "wall_min_ms,wall_max_ms,cuda_event_min_ms,cuda_event_max_ms"]
+    trials = ["function,endpoint_evaluations,repeat,wall_ms,cuda_event_ms"]
     block = 256
     if device.is_cuda:
         start_event = wp.Event(device, enable_timing=True)
@@ -39,8 +41,14 @@ def time_evaluations(inputs, device, sizes, repeats, output, evaluations):
                     device_times.append(wp.get_event_elapsed_time(start_event, end_event))
             seconds = statistics.median(elapsed)
             event_ms = f"{statistics.median(device_times):.6f}" if device_times else ""
-            rows.append(f"{label},{count},{1000*seconds:.6f},{count/seconds/1e6:.4f},{event_ms}")
+            event_extrema = f"{min(device_times):.6f},{max(device_times):.6f}" if device_times else ","
+            rows.append(f"{label},{count},{1000*seconds:.6f},{count/seconds/1e6:.4f},{event_ms},"
+                        f"{1000*min(elapsed):.6f},{1000*max(elapsed):.6f},{event_extrema}")
+            for repeat, wall in enumerate(elapsed):
+                event = f"{device_times[repeat]:.6f}" if device_times else ""
+                trials.append(f"{label},{count},{repeat+1},{1000*wall:.6f},{event}")
     (output / "throughput.csv").write_text("\n".join(rows) + "\n")
+    (output / "timing-trials.csv").write_text("\n".join(trials) + "\n")
     if device.is_cuda:
         sys.path.insert(0, str(ROOT.parent / "warpSPH" / "scripts" / "bench"))
         from chain_resources import resources

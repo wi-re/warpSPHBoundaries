@@ -19,6 +19,7 @@ from warpSPHBoundaries.fluxbridge.math.dilogarithm import _SMALL_IMAG, _TERMS, d
 
 from benchmark_special_functions import time_evaluations
 from check_straight_moments import ROOT, adjacent, typed
+from special_function_metrics import binary_format, error_ratio, ulp_width
 
 
 @wp.kernel(enable_backward=False)
@@ -60,6 +61,32 @@ def validation_inputs(precision, divisions):
     # Independent reference controls used in the cylinder tangency formula.
     cases.extend((0, math.sqrt(ratio)) for ratio in (1/16, 1/4, 1/2, 1))
     return list(dict.fromkeys(disk_input(x, y, precision) for x, y in cases))
+
+
+def evaluation_grid(precision, divisions):
+    """Index plotting grids and additional endpoint probes into one set of evaluations."""
+    cases = {point: index for index, point in enumerate(validation_inputs(precision, divisions))}
+
+    def add(x, y):
+        point = disk_input(x, y, precision)
+        return cases.setdefault(point, len(cases))
+
+    lanes = max(2, (divisions + 1) // 2)
+    linear = [i / lanes for i in range(-lanes, lanes + 1)]
+    rim = [math.sqrt((1-x)*(1+x)) for x in linear]
+    min_exponent = -24 if precision == "float32" else -53
+    exponents = sorted({min_exponent, *range(-1, min_exponent, -2)})
+    levels = [2.0**n for n in exponents]
+    charts = {
+        "disk": {"label": "Full disk · x, y", "shape": "disk", "x": linear, "y": linear,
+                 "vertices": [[add(x, lane*radius) for x, radius in zip(linear, rim)] for lane in linear]},
+        "origin": {"label": "Near 0 · log₂ x, y", "shape": "log", "x": levels, "y": levels,
+                   "vertices": [[add(x, y) for x in levels] for y in levels]},
+        "branch": {"label": "Near 1 · log₂ (1 − x), y", "shape": "log", "x": levels, "y": levels,
+                   "reflect_x": True, "vertices": [
+                       [add(1-gap, y) if y*y <= gap*(2-gap) else None for gap in levels] for y in levels]},
+    }
+    return list(cases), charts
 
 
 def maple_reference(cases, maple, folder):
@@ -111,37 +138,39 @@ def accuracy(cases, expected, device, folder, precision):
     out = wp.empty((len(cases), 1), dtype=scalar_t, device=device)
     wp.launch(evaluate, len(cases), inputs=[inputs], outputs=[out], device=device)
     measured = out.list()
-    mantissa, normal_exp = (23, -126) if precision == "float32" else (52, -1022)
+    mantissa, normal_exp = binary_format(precision)
     normal_min = Fraction(2)**normal_exp
     half_subnormal = Fraction(2)**(normal_exp-mantissa-1)
-    max_ulp, max_normal_rel = 0., 0.
+    max_ulp, max_normal_rel, failures = 0., 0., 0
     with (folder / "accuracy.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(("x", "y", "actual", "maple", "absolute_error", "relative_error", "ulp_error",
-                         "estimated_ops", "logs", "atan2", "divisions"))
+                         "estimated_ops", "logs", "atan2", "divisions", "status"))
         for (x, y), got, reference in zip(cases, measured, expected, strict=True):
+            if not math.isfinite(got):
+                writer.writerow((x, y, got, reference, None, None, None, *source_work(x, y), "nonfinite output"))
+                failures += 1
+                continue
             ref = Fraction(reference)
-            if not math.isfinite(got) or (ref == 0 and got != 0):
-                raise AssertionError(f"Incorrect real-axis or nonfinite result at {(x, y)}: {got}")
             magnitude = abs(ref)
-            if magnitude > half_subnormal and (got == 0 or (got < 0) != (ref < 0)):
-                raise AssertionError(f"Lost the sign of a nonzero imaginary part at {(x, y)}: {got}")
             absolute = abs(Fraction.from_float(got) - ref)
-            relative = float(absolute/magnitude) if ref else None
-            exponent = normal_exp
-            if magnitude >= normal_min:
-                exponent = magnitude.numerator.bit_length() - magnitude.denominator.bit_length()
-                if magnitude < Fraction(2)**exponent:
-                    exponent -= 1
-            ulps = float(absolute/(Fraction(2)**(exponent-mantissa)))
+            relative = error_ratio(absolute, magnitude) if ref else None
+            ulps = error_ratio(absolute, ulp_width(magnitude, mantissa, normal_exp))
             max_ulp = max(max_ulp, ulps)
             if magnitude >= normal_min:
                 max_normal_rel = max(max_normal_rel, relative)
             absolute_decimal = Decimal(absolute.numerator) / Decimal(absolute.denominator)
-            writer.writerow((x, y, got, reference, absolute_decimal, relative, ulps, *source_work(x, y)))
+            status = "pass"
+            if ref == 0 and got != 0:
+                status = "nonzero on real axis"
+            elif magnitude > half_subnormal and (got == 0 or (got < 0) != (ref < 0)):
+                status = "wrong sign or lost nonzero result"
+            elif ulps > 8:
+                status = "over ULP limit"
+            failures += status != "pass"
+            writer.writerow((x, y, got, reference, absolute_decimal, relative, ulps, *source_work(x, y), status))
     print(f"{len(cases)} inputs, max error {max_ulp:.4f} ULP, max relative error on normal results {max_normal_rel:.4g}")
-    if max_ulp > 8:
-        raise AssertionError(f"Imaginary dilogarithm exceeded 8 ULP. See {folder / 'accuracy.csv'}")
+    return failures
 
 
 def random_disk(count, precision):
@@ -170,10 +199,17 @@ def main():
     device = wp.get_device(args.device)
     folder = args.output or ROOT/"results"/"dilogarithm"/f"{str(device).replace(':','-')}-{precision}"
     folder.mkdir(parents=True, exist_ok=True)
-    cases = validation_inputs(precision, args.divisions)
+    cases, charts = evaluation_grid(precision, args.divisions)
     expected = load_reference(cases, args.reference) if args.reference else maple_reference(cases, args.maple, folder)
+    (folder / "run.json").write_text(json.dumps({
+        "device": str(device), "device_name": device.name, "precision": precision,
+        "repeats": args.repeats, "warp": wp.__version__, "charts": charts,
+        "accuracy_limit": {"metric": "ulp", "value": 8},
+        "random_seed": 104729,
+        "workload": "Uniform random x, y on the unit disk",
+    }, separators=(",", ":")) + "\n")
     with wp.ScopedDevice(device):
-        accuracy(cases, expected, device, folder, precision)
+        failures = accuracy(cases, expected, device, folder, precision)
         workload = random_disk(max(args.sizes), precision)
         count = min(len(workload), 65536)
         work = [source_work(x, y) for x, y in workload[:count]]
@@ -185,6 +221,8 @@ def main():
         inputs = wp.array(workload, dtype=scalar_t, device=device)
         del workload
         time_evaluations(inputs, device, args.sizes, args.repeats, folder, (("ImLi2", evaluate, 1),))
+    if failures:
+        raise SystemExit(f"{failures} accuracy violations in {folder / 'accuracy.csv'}")
 
 
 if __name__ == "__main__":

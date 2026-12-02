@@ -1,11 +1,13 @@
 """Compare standalone Warp elliptic endpoints with Maple and time both pairs."""
 
 import argparse
+import csv
 from decimal import Decimal
 from fractions import Fraction
 import json
 import math
 import os
+from pathlib import Path
 import random
 import statistics
 import subprocess
@@ -160,6 +162,24 @@ def maple_references(chart, maple, output):
     return rows
 
 
+def saved_maple_references(chart, file):
+    """Reuse Maple columns from a sweep on the same exact chart."""
+    expected = []
+    with file.open(newline="") as source:
+        rows = csv.DictReader(source)
+        for point in chart:
+            reference = []
+            for name in FUNCTIONS:
+                row = next(rows, None)
+                if row is None or row["function"] != name or tuple(float(row[k]) for k in ("x", "y", "sine")) != point:
+                    raise ValueError(f"Maple references in {file} do not match the typed chart")
+                reference.append(Decimal(row["maple"]))
+            expected.append(tuple(reference))
+        if next(rows, None) is not None:
+            raise ValueError(f"Maple references in {file} contain extra points")
+    return expected
+
+
 def source_work(name, y, rounds):
     """Count scalar formula operations with the other output eliminated."""
     if y == 0:
@@ -211,8 +231,7 @@ def check_accuracy(chart, expected, device, output, epsilon, evaluations=PAIRS):
     (output / "accuracy.csv").write_text("\n".join(rows) + "\n")
     for name, error in zip(FUNCTIONS, maxima, strict=True):
         print(f"{name} max relative error on {len(chart)} charts: {error:.4g}")
-    if any(error > 12 * epsilon for error in maxima):
-        raise SystemExit(f"Elliptic endpoint accuracy exceeded 12 machine epsilons. See {output / 'accuracy.csv'}")
+    return all(error <= 12 * epsilon for error in maxima)
 
 
 def random_chart(count):
@@ -252,6 +271,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--maple", default=os.getenv("MAPLE_BIN", "maple"))
+    parser.add_argument("--reference", type=Path, help="Reuse Maple columns from an accuracy CSV on the same chart")
     parser.add_argument("--isolated", action="store_true", help="Measure four one-output kernels")
     parser.add_argument("--divisions", type=int, help="Subdivisions of each axis of the reference chart")
     parser.add_argument("--sizes", type=int, nargs="+")
@@ -277,12 +297,16 @@ def main():
         "linear_levels": [typed(i/divisions, precision) for i in range(divisions+1)],
         "log_levels": log_levels,
         "repeats": args.repeats, "isolated": args.isolated, "warp": wp.__version__,
+        "accuracy_limit": {"metric": "relative", "value": 12 * 2**-bits}, "random_seed": 104729,
     }, indent=2) + "\n")
-    expected = maple_references(chart, args.maple, output)
+    expected = (saved_maple_references(chart, args.reference) if args.reference
+                else maple_references(chart, args.maple, output))
     evaluations = ISOLATED if args.isolated else PAIRS
     with wp.ScopedDevice(device):
-        check_accuracy(chart, expected, device, output, Decimal(2) ** -bits, evaluations)
+        accepted = check_accuracy(chart, expected, device, output, Decimal(2) ** -bits, evaluations)
         benchmark(grid, device, sizes, args.repeats, output, evaluations)
+    if not accepted:
+        raise SystemExit(f"Elliptic endpoint accuracy exceeded 12 machine epsilons. See {output / 'accuracy.csv'}")
 
 
 if __name__ == "__main__":
