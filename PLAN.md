@@ -26,9 +26,10 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   per-primitive loads, finalization sees the accepted pose, simulation time
   is a device tensor, and whole-step replay covers sampled and element
   bodies. Step 11 (term interface) is next.
-- The standalone time port (`codex/device-time-main`) lands on warpSPH
-  `main` with Integrators `device-time-tensor`; it keeps sampled-body
-  finalization eager, as approved. The boundary branch follows it.
+- The device-time port landed on 2 December 2026: warpSPH `main` at
+  `4663dbd6` and warpSPHIntegrators `main` at `103ecf7` (0.8.0.dev0), both
+  local. It keeps sampled-body finalization eager, as approved. The
+  boundary branch contains that `main` and merges into it without conflicts.
 - Use warpSPHCore `main`. The tensor-tolerance experiment was reverted.
 
 ## Decisions
@@ -183,13 +184,12 @@ sequences; time-dependent registered cases (`drivenSquare`, ldc, the
 compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
-The standalone `main` port is `codex/device-time-main` at `4663dbd6`; its
-full suite matches stock `main` apart from three port issues, which are
-fixed ([merge preparation](results/time-port-merge-prep/README.md)). The
-boundary branch `codex/analytic-boundary-ad` at `f358d7b9` has the port
-merged in and follows it without conflicts. Both use warpSPHIntegrators `device-time-tensor` at `103ecf7`
-and warpSPHCore `main` at `74035f2`. The standalone port must land with the
-Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
+The standalone port `codex/device-time-main` at `4663dbd6` landed on warpSPH
+`main` together with warpSPHIntegrators `main` at `103ecf7`, on warpSPHCore
+`main` at `74035f2`. Its full suite matched stock `main` apart from three
+port issues, which were fixed; the targeted reruns add no failures over stock
+`main` ([merge preparation](results/time-port-merge-prep/README.md)). The
+boundary branch `codex/analytic-boundary-ad` at `f358d7b9` contains it. DFSPH uses the existing Core scalar-tolerance API.
 Runner-managed diagnostics, output, distributed and multistep paths reuse
 the accepted clock read. The autonomous endpoint stamp and the Integrators'
 step validation no longer extract a separate scalar clock.
