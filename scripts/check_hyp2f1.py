@@ -63,6 +63,13 @@ def validation_grid(precision, stress_near_one=False):
         "parameters": {"a": .75, "c": 2.5},
         "vertices": [[add(.75,b,2.5,1-gap) for gap in gaps] for b in b_levels],
     }
+    b_levels = [1.75+n/128 for n in range(-16, 17)]
+    charts["near-zero-gap"] = {
+        "label": "Near zero balance · log₂ (1 − z), b · a = ¾, c = 5/2",
+        "shape": "rect", "x_log": True, "reflect_x": True, "x": gaps, "y": b_levels,
+        "parameters": {"a": .75, "c": 2.5},
+        "vertices": [[add(.75,b,2.5,1-gap) for gap in gaps] for b in b_levels],
+    }
     controls = {
         add(a,b,c,z) for a,b,c in ((.5,.5,1.), (-.5,.5,1.), (1.,1.,2.), (.5,1.,1.5),
                                   (.5,.5,1.5), (1.,1.,1.5), (.5,1.5,.5))
@@ -80,6 +87,11 @@ def validation_grid(precision, stress_near_one=False):
         (.75, 1.75, adjacent(2.5,1,precision), 1.), (.75, 1.75, adjacent(2.5,-1,precision), 1.),
         (-2.75, 2.5, adjacent(.5,1,precision), 1.),
     ))
+    for b in (-.25, .75, 1.75, 2.75):
+        for c in (adjacent(2.5,-1,precision), 2.5, adjacent(2.5,1,precision)):
+            controls.add(add(.75,b,c,adjacent(1.,-1,precision)))
+    controls.update(add(.75,b,2.5,.984375) for b in (1.75-2.**-8, 1.75, 1.75+2.**-8))
+    controls.update(add(.75,b,2.5,1-2.**-11) for b in (1.625, 1.875))
     c_above_one = adjacent(1.,1,precision)
     controls.add(add(1.,(c_above_one-1)/2,c_above_one,1.))
     for point in ((1.,1.,0.,.5), (-2.,3.,-1.,.5), (1.,-.5,2.,1.25), (1.,1.,-1.,0.),
@@ -100,6 +112,19 @@ def validation_grid(precision, stress_near_one=False):
                 b = c-a-rng.randint(-5, 7)-rng.uniform(-.3, .3)
             z = 1-2**-rng.uniform(3, last_exponent-1)
             add(a,b,c,1. if i % 4 == 3 else z)
+        for i in range(256):
+            order = rng.randrange(-5, 7)
+            # Dyadic numerators make the exact integer and one-ULP offsets unambiguous.
+            floor = max(12, 32-order*32)
+            a, b = rng.randrange(floor, 256)/64, rng.randrange(floor, 256)/64
+            c = a+b+order
+            mode = i % 4
+            if mode in (1, 2):
+                c = adjacent(c, 1 if mode == 1 else -1, precision)
+            elif mode == 3:
+                c += rng.choice((-1,1))*2.**-rng.randrange(4, last_exponent-2)
+            z = 1-2**-rng.uniform(3, last_exponent-1)
+            add(a,b,c,z)
     return list(indices), charts, controls
 
 
@@ -202,7 +227,8 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--maple", default=os.getenv("MAPLE_BIN","maple"))
     parser.add_argument("--reference", type=Path)
-    parser.add_argument("--stress-near-one", action="store_true", help="Add randomized near-one and endpoint checks")
+    parser.add_argument("--stress-near-one", action="store_true",
+                        help="Add randomized near-one, endpoint and integer-gap checks")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sizes", type=int, nargs="+", default=tuple(2**n for n in range(21)))
     parser.add_argument("--repeats", type=int, default=7)

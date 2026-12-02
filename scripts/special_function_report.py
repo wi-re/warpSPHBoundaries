@@ -238,7 +238,7 @@ def main(default_inputs=None, default_output=None):
                                                               RESULTS / "carlson-third", RESULTS / "appell-cylinder")]
         if default_inputs is None:
             gauss = RESULTS / "gauss-hypergeometric"
-            for directory in ("gauss-near-one-coverage", "gauss-matched-coverage"):
+            for directory in ("gauss-integer-gap-coverage", "gauss-near-one-coverage", "gauss-matched-coverage"):
                 matched = RESULTS / directory
                 if not all(any((matched / variant).glob("cuda-*/run.json")) for variant in ("baseline", "current")):
                     continue

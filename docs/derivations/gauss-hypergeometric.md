@@ -13,7 +13,7 @@ special function for analytic endpoints.
 | Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$, Euler can reduce numerator magnitudes, and the $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. The transformed value is checked before rescaling. |
 | Unit numerator | $F(1,b;c;z)$ for $0<b<c$ where the finite Gauss fraction bracket closes. Symmetry also covers $F(a,1;c;z)$. The $z=1$ limit is known in this family. |
 | Rational continuation | For negative arguments with $a<c$, $b<c$, and $\max(a,b)>0$, use Luke's rational recurrence where its conditioning and agreement checks succeed. For $0<z<1$, Pfaff maps to the same chart when the transformed parameters satisfy those conditions. |
-| Near-one continuation | For $7/8\le z<1$, $c>0$, and a gap $c-a-b$ separated from the integers, expand the two Frobenius branches in $1-z$. For $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the positive divergent limit when $a,b>0$ and $c-a-b\le0$. The continuation uses bounded gamma arguments. |
+| Near-one continuation | For $7/8\le z<1$ and $c>0$, expand the two Frobenius branches in $1-z$. Within $1/8$ of an integral gap $c-a-b$, advance the coinciding coefficients together. At $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the positive divergent limit when $a,b>0$ and $c-a-b\le0$. The continuation uses bounded gamma arguments. |
 | Exact reductions | $z=0$, a zero numerator, matching numerator and denominator, the real logarithm, inverse sine and inverse hyperbolic tangent families, and the complete elliptic $K,E$ families. |
 
 [Transformations](https://dlmf.nist.gov/15.8) ·
@@ -106,8 +106,8 @@ weighted branch when $w^d$ alone is outside the normal range.
 
 For each reciprocal gamma argument, use the gamma recurrence to reduce
 to $G(1+t)$ with $t=x-\operatorname{round}(x)$ in $[-1/2,1/2]$. Evaluate
-$G(1+t)$ as $1+tP(t)$. The 9 FP32 and 15 FP64 Horner coefficients are
-reproducible with `mpmath.chebyfit(f, [-0.5, 0.5], n)` at 85 decimal
+$G(1+t)$ as $1+tP(t)$. The 10 FP32 and 17 FP64 Horner coefficients are
+reproducible with `mpmath.chebyfit(f, [-9/16, 9/16], n)` at 85 decimal
 digits, with $f(t)=(G(1+t)-1)/t$ and $f(0)$ equal to Euler's constant.
 TwoSum carries the subtraction residuals for $c-a$, $c-b$ and $d$ into
 the reduced argument and the recurrence factors. Near a gamma pole
@@ -119,12 +119,69 @@ uses the same rounding correction for its exponent.
 [Gauss limit](https://dlmf.nist.gov/15.4.E20) ·
 [Gamma recurrence](https://dlmf.nist.gov/5.5.E1)
 
+#### Integral and nearly integral gaps
+
+Write $d=m+e$ with $m$ the nearest integer and $|e|\le1/8$. Both charts
+can be used at $|e|=1/8$. Apply Euler's
+transformation and the power $w^d$ when $m<0$ to work with a nonnegative
+order. Put $x=a+m$, $y=b+m$ in the resulting chart. Keep the first $m$
+regular terms. Starting with the term at order $m$ in the regular series
+and order zero in the second series, pair their coefficients through the
+reflection identity for gamma.
+
+After extracting the common factor
+$(-1)^m w^m G(a)G(b)G(1+m)/G(c)$ and the multiplier
+$\pi e/\sin(\pi e)$, start the paired sum with $D_0=(A_0-B_0)/e$, where
+
+$$
+A_0=\frac{G(x+e)}{G(x)}\frac{G(y+e)}{G(y)}G(1-e),
+\qquad
+B_0=w^e\frac{G(1+m+e)}{G(1+m)}.
+$$
+
+Evaluate the increments from one with divided differences of the
+reciprocal gamma polynomial and its recurrence factors. Choose the
+reduction integer for both gamma arguments by rounding their midpoint,
+so their two reduced coordinates lie in $[-9/16,9/16]$. Require
+$x,y,x+e,y+e\ge1/8$ to keep the ratios on the positive side of the gamma
+pole. The normalized power increment is $\log(w)(\exp(e\log w)-1)/(e\log w)$.
+Its relative-exponential factor is evaluated as $(s-1)/\log s$ for
+$s=\exp(e\log w)$, with limit one at $s=1$.
+
+At term $k$ let $r_A$ and $r_B$ be the recurrence ratios of the regular
+and second series:
+
+$$
+r_A=w\frac{(x+k)(y+k)}{(1+m+k)(1-e+k)},\qquad
+r_B=w\frac{(x+e+k)(y+e+k)}{(1+m+e+k)(1+k)}.
+$$
+
+Advance $B_{k+1}=r_B B_k$ and
+$D_{k+1}=r_A D_k + ((r_A-r_B)/e) B_k$. Compute the difference of
+the two ratios algebraically by subtracting their affine factors
+pairwise. All increments have an analytic limit at $e=0$, giving the
+logarithmic continuation with the same recurrence. After the fixed
+FP32 or FP64 degree $N$, let $q$ bound both absolute step ratios
+and $r$ bound the magnitude of their divided difference. Each bound
+uses the affine ratios at $N$ and their limits. For $q<1$ the paired
+remainder is bounded by
+
+$$
+\frac{q|D_N|}{1-q}+\frac{r|B_N|}{(1-q)^2}.
+$$
+
+Require the weighted remainder to lie within unit roundoff times the
+computed result magnitude. The term-mass screen includes cancellation
+in the seed, the finite prefix, and the paired sum.
+
+[Logarithmic limit](https://dlmf.nist.gov/15.8.E10) ·
+[Michel and Stoitsov on paired continuation](https://arxiv.org/abs/0708.0116)
+
 The half-angle Gauss seeds in the [cylinder evaluator](cylinder-appell-evaluator.md)
 are a fixed negative-parameter family with a wider certified interval
-from their paired coefficient polynomials. The logarithmic limit at integral
-$d$, stable evaluation in its neighborhood,
-nonterminating real boundary values on the cut, and complex arguments
-remain open.
+from their paired coefficient polynomials. Near-one inputs outside the
+bounded charts, nonterminating real boundary values on the cut, and
+complex arguments remain open.
 
 ## Reproducing the checks
 
@@ -133,7 +190,10 @@ The displayed slices hold $a,c$ fixed while varying $b,z$, with a logarithmic
 view in $1-z$ up to the nearest representable argument below one.
 Additional inputs cover exact limits, transformations, poles, and
 randomized parameters. Pass `--stress-near-one` on CPU and CUDA to add
-4,096 randomized checks concentrated near $z=1$ and at the endpoint.
+4,096 randomized checks concentrated near $z=1$ and at the endpoint, plus
+256 for exact gaps and signed offsets including one representable step
+in $c$. Write those runs to a separate output directory and pass the CPU
+stress reference file to CUDA.
 Coverage and error are reported separately.
 The CUDA scaling workload mixes unit-numerator, general, quadratic,
 and terminating inputs. Its throughput counts all calls and the
@@ -143,9 +203,9 @@ report also gives the fraction returning values on a randomized prefix.
 for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
         --device cpu --maple ~/maple2026/bin/maple \
-        --output "results/gauss-near-one-coverage/current/cpu-$precision"
+        --output "results/gauss-integer-gap-coverage/current/cpu-$precision"
     warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
-        --device cuda:0 --reference "results/gauss-near-one-coverage/current/cpu-$precision/maple-values.csv"
+        --device cuda:0 --reference "results/gauss-integer-gap-coverage/current/cpu-$precision/maple-values.csv"
 done
 python scripts/special_function_report.py --input results/gauss-hypergeometric \
     --output results/gauss-hypergeometric/index.html
@@ -171,12 +231,12 @@ generating the CPU Maple values above.
 ```bash
 for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python scripts/benchmark_hyp2f1_coverage.py \
-        --baseline 1d11b22 --reference "results/gauss-near-one-coverage/current/cpu-$precision/maple-values.csv" \
-        --pool-limit 24000000 --sizes $(awk 'BEGIN { for (i=0; i<=17; i++) printf "%d ", 2^i }') \
-        --output results/gauss-near-one-coverage
+        --baseline edb3764 --reference "results/gauss-integer-gap-coverage/current/cpu-$precision/maple-values.csv" \
+        --pool-limit 48000000 --sizes $(awk 'BEGIN { for (i=0; i<=17; i++) printf "%d ", 2^i }') \
+        --output results/gauss-integer-gap-coverage
 done
 python scripts/special_function_report.py \
-    --compare Baseline results/gauss-near-one-coverage/baseline \
-    --compare Current results/gauss-near-one-coverage/current \
+    --compare Baseline results/gauss-integer-gap-coverage/baseline \
+    --compare Current results/gauss-integer-gap-coverage/current \
     --output results/gauss-hypergeometric/index.html
 ```

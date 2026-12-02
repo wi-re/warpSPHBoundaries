@@ -15,17 +15,19 @@ _UNIT_ROUNDOFF = 2.0**(-24 if scalar_t == wp.float32 else -53)
 _MIN_NORMAL = 2.0**(-126 if scalar_t == wp.float32 else -1022)
 _TWO_OVER_PI = 0.63661977236758134308
 _GAMMA_LIMIT = 16
-# Chebyshev fits to (1/Gamma(1+t)-1)/t for |t| <= 1/2, in Horner order.
+_PI = 3.14159265358979323846
+# Chebyshev fits to (1/Gamma(1+t)-1)/t for |t| <= 9/16, in Horner order.
 _RECIPROCAL_GAMMA = (
-    -0.00022632814702695893, -0.0010934166928485804, 0.0072210078198478054,
-    -0.0096354080751216394, -0.042197877506859278, 0.16653954397092618,
-    -0.042002632356683754, -0.65587808900277576, 0.57721566490153286,
+    0.00012697836278256091, -0.00023070686574017422, -0.0011648635598738925,
+    0.0072231840870564215, -0.0096220062512160548, -0.042198211713074389,
+    0.16653861276218456, -0.042002616199125609, -0.65587807152899392, 0.57721566478238740,
 ) if scalar_t == wp.float32 else (
-    5.0128719425055457e-9, -2.0089029426546425e-7, 1.1334404156830635e-6,
-    -1.2522789061953960e-6, -0.000020134933638703093, 0.00012805062395872253,
-    -0.00021524166605274467, -0.0011651676268270008, 0.0072189432462399209,
-    -0.0096219715260400882, -0.042197734555534542, 0.16653861138224896,
-    -0.042002635034095301, -0.65587807152025360, 0.57721566490153286,
+    -1.1702705323792286e-9, 5.1383747927111553e-9, 6.1099042969794832e-9,
+    -2.0570863078050259e-7, 1.1330290648263272e-6, -1.2504716115516631e-6,
+    -0.000020134855088813284, 0.00012805027873836605,
+    -0.00021524167408563471, -0.0011651675915132005, 0.0072189432466616214,
+    -0.0096219715278943654, -0.042197734555544303, 0.16653861138229188,
+    -0.042002635034095236, -0.65587807152025388, 0.57721566490153286,
 )
 
 
@@ -146,14 +148,19 @@ def _chart(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t, degree: int) -> s
 
 
 @wp.func
+def _reciprocal_gamma_polynomial(t: scalar_t) -> scalar_t:
+    polynomial = wp.static(scalar_t(_RECIPROCAL_GAMMA[0]))
+    for i in range(1, wp.static(len(_RECIPROCAL_GAMMA))):
+        polynomial = t*polynomial+wp.static(scalar_t(_RECIPROCAL_GAMMA[i]))
+    return polynomial
+
+
+@wp.func
 def _reciprocal_gamma(x: scalar_t, error: scalar_t) -> scalar_t:
     """Reciprocal gamma on the bounded interval used by the connection formula."""
     nearest = wp.round(x)
     t = (x-nearest)+error
-    polynomial = wp.static(scalar_t(_RECIPROCAL_GAMMA[0]))
-    for i in range(1, wp.static(len(_RECIPROCAL_GAMMA))):
-        polynomial = t*polynomial+wp.static(scalar_t(_RECIPROCAL_GAMMA[i]))
-    value = scalar_t(1)+t*polynomial
+    value = scalar_t(1)+t*_reciprocal_gamma_polynomial(t)
     shift = int(nearest)-1
     correction = scalar_t(0)
     if shift > 0:
@@ -181,6 +188,134 @@ def _addition_error(a: scalar_t, b: scalar_t, total: scalar_t) -> scalar_t:
 
 
 @wp.func
+def _reciprocal_gamma_ratio_increment(x: scalar_t, error: scalar_t, e: scalar_t) -> scalar_t:
+    """Return (G(x+e)/G(x)-1)/e for positive x, including e=0."""
+    one = scalar_t(1)
+    nearest = wp.round(x+(error+scalar_t(0.5)*e))
+    t = (x-nearest)+error
+    u = t+e
+    p = wp.static(scalar_t(_RECIPROCAL_GAMMA[0]))
+    divided = scalar_t(0)
+    for i in range(1, wp.static(len(_RECIPROCAL_GAMMA))):
+        divided = u*divided+p
+        p = t*p+wp.static(scalar_t(_RECIPROCAL_GAMMA[i]))
+    q = (u*divided+p)/(one+t*p)
+    if nearest == scalar_t(0):
+        return q+(one+e*q)/(x+error)
+    for i in range(1, int(nearest)):
+        q -= (one+e*q)/((x-scalar_t(i))+(error+e))
+    return q
+
+
+@wp.func
+def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
+                 c: scalar_t, w: scalar_t, order: int, e: scalar_t) -> scalar_t:
+    """Pair the two Frobenius series for c-a-b near a nonnegative integer."""
+    zero, one = scalar_t(0), scalar_t(1)
+    bad = scalar_t(wp.nan)
+    m = scalar_t(order)
+    x, y = a+m, b+m
+    x_error = a_error+_addition_error(a, m, x)
+    y_error = b_error+_addition_error(b, m, y)
+    if wp.min(x, x+e) < scalar_t(0.125) or wp.min(y, y+e) < scalar_t(0.125):
+        return bad
+
+    # First m terms of the regular branch, before pairing begins.
+    prefix = scalar_t(0)
+    weight = scalar_t(1)
+    g = _reciprocal_gamma(c, zero)
+    prefix_mass = scalar_t(0)
+    if order > 0:
+        xe, ye, me = x+(x_error+e), y+(y_error+e), m+e
+        coefficient = _reciprocal_gamma(xe, _addition_error(x, x_error+e, xe))
+        coefficient *= _reciprocal_gamma(ye, _addition_error(y, y_error+e, ye))
+        coefficient /= g*_reciprocal_gamma(me, _addition_error(m, e, me))
+        term = coefficient
+        prefix += coefficient
+        prefix_mass += wp.abs(coefficient)
+        weight = w
+        for i in range(1, order):
+            n = scalar_t(i)
+            previous = n-one
+            term *= (w*((a+previous)+a_error)/((n-m)-e))*(((b+previous)+b_error)/n)
+            prefix += term
+            prefix_mass += wp.abs(term)
+            weight *= w/(n+one)
+
+    # A and B both start at one when e=0. Compose their increments
+    # before subtraction, keeping the removable singularity analytic.
+    qa = _reciprocal_gamma_ratio_increment(x, x_error, e)
+    qb = _reciprocal_gamma_ratio_increment(y, y_error, e)
+    qa += (one+e*qa)*qb
+    qa -= (one+e*qa)*_reciprocal_gamma_polynomial(-e)
+    qm = _reciprocal_gamma_ratio_increment(m+one, zero, e)
+    log_w = wp.log(w)
+    power = wp.exp(e*log_w)
+    qw = log_w
+    if power != one:
+        qw *= (power-one)/wp.log(power)
+    qb = qw+power*qm
+    ordinary = power*(one+e*qm)
+    difference = qa-qb
+    scale = weight*(_reciprocal_gamma(a, a_error)*_reciprocal_gamma(b, b_error)/g)
+    angle = scalar_t(wp.static(_PI))*e
+    if e != zero:
+        scale *= angle/wp.sin(angle)
+    if order % 2 != 0:
+        scale = -scale
+
+    # Include cancellation in the seed when screening the combined sum.
+    mass = wp.abs(qa)+wp.abs(qw)+wp.abs(power*qm)
+    total = difference
+    compensation = scalar_t(0)
+    for i in range(wp.static(_DEGREE)):
+        n = scalar_t(i)
+        lower, upper = n+one, n+one+m
+        ax = ((x+n)+x_error)/upper
+        ay = ((y+n)+y_error)/(lower-e)
+        bx = ((x+n)+(x_error+e))/(upper+e)
+        by = ((y+n)+(y_error+e))/lower
+        dx = ((a-one)+a_error)/(upper*(upper+e))
+        dy = ((y-one)+(y_error+e))/((lower-e)*lower)
+        difference = (w*(ax*ay))*difference+(w*(dx*ay+bx*dy))*ordinary
+        ordinary *= w*(bx*by)
+        mass += wp.abs(difference)
+        corrected = difference-compensation
+        following = total+corrected
+        compensation = (following-total)-corrected
+        total = following
+
+    n = scalar_t(wp.static(_DEGREE))
+    lower, upper = n+one, n+one+m
+    ax = wp.max(one, ((x+n)+x_error)/upper)
+    ay = wp.max(one, ((y+n)+y_error)/(lower-e))
+    bx = wp.max(one, ((x+n)+(x_error+e))/(upper+e))
+    by = wp.max(one, ((y+n)+(y_error+e))/lower)
+    q = w*wp.max(ax*ay, bx*by)
+    if q >= one:
+        return bad
+    r = w*(wp.abs((a-one)+a_error)*ay/(upper*(upper+e))
+           +bx*wp.abs((y-one)+(y_error+e))/((lower-e)*lower))
+    tail = (wp.abs(difference)*q+r*wp.abs(ordinary)/(one-q))/(one-q)
+    value = prefix+scale*total
+    if (not wp.isfinite(value) or prefix_mass+wp.abs(scale)*mass > scalar_t(2)*wp.abs(value)
+            or wp.abs(scale)*tail > scalar_t(wp.static(_UNIT_ROUNDOFF))*wp.abs(value)):
+        return bad
+    return value
+
+
+@wp.func
+def _scale_gap_power(value: scalar_t, w: scalar_t, gap: scalar_t, error: scalar_t) -> scalar_t:
+    # Splitting the power retains a normal product when w**gap alone
+    # underflows or overflows.
+    half_power = wp.pow(w, scalar_t(0.5)*gap)
+    value = (value*half_power)*half_power
+    if error != scalar_t(0):
+        value += value*(error*wp.log(w))
+    return value
+
+
+@wp.func
 def _near_one(a: scalar_t, b: scalar_t, c: scalar_t, w: scalar_t) -> scalar_t:
     zero, one = scalar_t(0), scalar_t(1)
     bad = scalar_t(wp.nan)
@@ -204,9 +339,21 @@ def _near_one(a: scalar_t, b: scalar_t, c: scalar_t, w: scalar_t) -> scalar_t:
         numerator = _reciprocal_gamma(left, left_error)*_reciprocal_gamma(right, right_error)
         value = numerator/(_reciprocal_gamma(c, zero)*_reciprocal_gamma(gap, shift))
         return wp.where(wp.isfinite(value), value, bad)
-    # The two branches have singular coefficients at integral gaps.
-    if wp.abs(gap-wp.round(gap)) < scalar_t(0.125):
-        return bad
+    nearest = wp.round(gap)
+    e = (d-nearest)+error
+    distance = wp.abs(e)
+    overlap = scalar_t(0.125)
+    if distance <= overlap:
+        flip = nearest < zero
+        value = _integer_gap(wp.where(flip, right, a), wp.where(flip, right_error, zero),
+                             wp.where(flip, left, b), wp.where(flip, left_error, zero),
+                             c, w, int(wp.abs(nearest)), wp.where(flip, -e, e))
+        if flip:
+            value = _scale_gap_power(value, w, gap, shift)
+        if wp.isfinite(value):
+            return value
+        if distance < overlap:
+            return bad
     first = _local_polynomial(a, b, one-gap, w, wp.min(_terminating_degree(a), _terminating_degree(b)))
     second = _local_polynomial(left, right, one+gap, w, wp.min(_terminating_degree(left), _terminating_degree(right)))
     if wp.isnan(first) or wp.isnan(second):
@@ -216,12 +363,7 @@ def _near_one(a: scalar_t, b: scalar_t, c: scalar_t, w: scalar_t) -> scalar_t:
                      /(g*_reciprocal_gamma(gap, shift)))
     singular = second*((_reciprocal_gamma(a, zero)*_reciprocal_gamma(b, zero))
                        /(g*_reciprocal_gamma(-gap, -shift)))
-    scale = wp.pow(w, scalar_t(0.5)*gap)
-    # Splitting the power retains a normal product when w**gap alone
-    # underflows or overflows.
-    singular = (singular*scale)*scale
-    if shift != zero:
-        singular += singular*(shift*wp.log(w))
+    singular = _scale_gap_power(singular, w, gap, shift)
     value = regular+singular
     if not wp.isfinite(value) or wp.abs(regular)+wp.abs(singular) > scalar_t(2)*wp.abs(value):
         return bad
