@@ -21,11 +21,11 @@ qualification.
 Use the [derived domains](derivations/boundary-coupling-integrals.md#special-function-domains-in-unit-support)
 and the [bounded cylinder formulas](derivations/infinite-cylinder-endpoints.md#5-a-bounded-real-approximation-of-the-three-cylinder-weights).
 For each row, compare results on the same representable inputs in FP32 and
-FP64 on CPU and CUDA. Record standalone throughput with a large-batch CUDA
-sweep when a device is available. Generate the interactive evaluation from
+FP64 on CPU and CUDA. Record standalone throughput on CUDA with a large-batch
+sweep. Generate the interactive evaluation from
 raw measurements with `python scripts/special_function_report.py`. Review
 each row before starting the next.
 
-**Current step.** The [real Carlson third-kind cylinder and cap endpoints](derivations/carlson-third.md)
-and their circular reduction are ready for review.
-[Interactive evaluation](../results/special-functions/index.html#rjcylinder)
+**Current step.** The [three normalized infinite-cylinder Appell weights](derivations/cylinder-appell-evaluator.md)
+are ready for standalone review.
+[Interactive evaluation](../results/special-functions/index.html#appelllogwhole)
