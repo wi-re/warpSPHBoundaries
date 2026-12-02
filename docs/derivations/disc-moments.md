@@ -198,6 +198,9 @@ reports go to the ignored `results/carlson/` directory.
 The [interactive report](../../results/carlson/elliptic-report.html) uses
 a separate one-output kernel for each function. It plots the measured
 samples in the normalized triangle and in the small-complement chart.
+The full-domain color scale uses the regular grid by default. Finite
+probes outside that range retain their values in the inspector.
+Infinite values have a separate marker and never set the color limits.
 Each visit to a scaling point shows the corresponding synchronous wall
 and CUDA event times. The register and memory figures are per compiled
 entry at 256 threads per block. CUDA reports theoretical occupancy.
