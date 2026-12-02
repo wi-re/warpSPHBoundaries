@@ -89,7 +89,53 @@ On six captured polygon queries, the CUDA FP32 maximum raw summation-density err
 | --- | --- | --- |
 | Occupancy | Keep the elementary baseline and measure the density impact before investing in a grazing residual. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
-| Direct Laplacian | Stabilize the nonpolynomial knot pieces of the elementary derivative trace. The exact formula has one asinh seed, with a sensitivity ratio of $2.83\times10^7$ on the complete grazing Wendland6 chord. [Maple analysis](derivations/triangle-polygon-moments.md#elementary-seed-for-the-constant-laplacian-flux) | Check the complete and short partial chords, then retain the thin Wendland4 triangle and directed-edge polygon. |
+| Direct Laplacian | Assemble the existing edge flux for triangles and directed polygons, check it against Maple on the complete grazing and short partial Wendland6 chords, and derive a disc term. See [the first-target section](#direct-laplacian-for-the-first-target). | `obstaclePair` wall viscosity (both obstacles), then the thin Wendland4 triangle and directed-edge polygon. |
+
+### Direct Laplacian for the first target
+
+The decided wall viscosity for `obstaclePair` needs only $L_0$
+([contract](discretization-interface.md#δ-wall-dependencies)). State on
+2 December 2026:
+
+- **Straight edges: an evaluator exists, but nothing calls it.**
+  [`edges/laplacian.py`](../src/warpSPHBoundaries/fluxbridge/edges/laplacian.py)
+  `laplacian_flux` gives one edge's constant flux $d_e\int W_r/r\,d\ell$ in
+  support units, before $C_2/h^2$, for all seven kernels. The Wendland
+  branches use the deficit moments of `line_moments.tail_moments`, the
+  recurrence of the live $G$ trace; the splines use the shared kernel
+  layers. On the length-one edge inventory grid (769 × 513, CPU and CUDA),
+  the FP32 error against Maple at the worst sampled point, divided by the
+  FP64 field peak, is:
+
+  | Kernel | W2 | W4 | W6 | splines and B7 |
+  | --- | ---: | ---: | ---: | ---: |
+  | FP32 error / field peak | 0.00034% | 0.0028% | 0.022% | ≤ 0.0023% |
+
+  The live $G$ trace reaches 0.010% for Wendland6 on the same grid. In FP64
+  every kernel is within $1.8\times10^{-11}$% of its peak. Relative to the
+  local value the FP32 error is large where the flux nearly vanishes:
+  47 times the Maple value for Wendland6 at the worst sample, as for the $G$
+  trace. The physical check is the assembled viscous output.
+  [Edge inventory](validation.md#baseline-inventory-of-straight-edge-terms)
+- **Not checked yet.** The derivation's $2.83\times10^7$ sensitivity on the
+  complete grazing Wendland6 chord was computed for the monomial expansion
+  with one asinh seed
+  ([derivation](derivations/triangle-polygon-moments.md#elementary-seed-for-the-constant-laplacian-flux)).
+  Whether it affects the deficit form at that chord and on the short
+  partial chord needs a direct Maple check.
+- **Missing for triangles and polygons:**
+  1. assembly behind the shared entry point: a triangle sums its three
+     signed edges and a directed polygon edge supplies one, as for $G$;
+  2. a Maple reference for the assembled $L_0$ on registered inputs, the
+     counterpart of `maple/27_continuity_wall.mpl`;
+  3. the physical check through the step 13 viscosity caller.
+- **Discs: derivation work.** The exact reduction is elliptic
+  ([disc moments](derivations/disc-moments.md#status-by-term)) and has no
+  evaluator. The live tube-map placeholder covers only $G$. A disc $L_0$
+  needs either a placeholder of the same kind with its own Maple reference,
+  applying the tube-map weighting to the arc flux $(y\cdot n)W_r/r$, or the
+  exact reduction from the special-function work. Both obstacle layouts of
+  `obstaclePair` contain a circle.
 
 ## Geometry and analytic complexity
 
