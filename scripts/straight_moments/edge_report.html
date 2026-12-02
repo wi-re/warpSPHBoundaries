@@ -32,7 +32,6 @@ main{max-width:1600px}
 <h2>Timing by grid size</h2><p>Median warmed wall rates include support misses. CUDA event times cover the device launch interval.</p><div class="scroll" id="timings"></div>
 <div id="isolated"></div></section><div id="resourcesBox"></div></main>
 <script type="application/json" id="payload">{{DATA}}</script>
-{{GRIDS}}
 <script>
 "use strict";
 const devices = JSON.parse(document.querySelector("#payload").textContent), el = id => document.getElementById(id);
@@ -117,8 +116,17 @@ function details() {
             [label,...["float32","float64"].map(p=>fmt(f.resources[p]?.[key] ?? f.resources[p]?.offline_ptxas?.[key]))]));
     }
 }
-async function unpack(id, Type, w, h) {
-    const encoded = el(id).textContent;
+function loadFieldPair(device, key) {
+    return new Promise((resolve,reject) => {
+        // Local script assets also work in a browser opened from the file system.
+        const script = document.createElement("script");
+        script.src = "fields/" + encodeURIComponent(device) + "/" + encodeURIComponent(key) + ".js";
+        script.onload = () => { const pair = script.fieldData; script.remove(); resolve(pair); };
+        script.onerror = () => { script.remove(); reject(new Error("Extract the complete report ZIP and open index.html beside the fields folder.")); };
+        document.head.append(script);
+    });
+}
+async function unpack(encoded, Type, w, h) {
     const bytes = typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(encoded) :
         Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     const planes = new Uint8Array(await new Response(new Blob([bytes]).stream()
@@ -167,11 +175,13 @@ async function chooseField(k) {
     current=null; point=null;
     for (const item of el("inspect").querySelectorAll("dd")) item.textContent="—";
     el("location").textContent="";
-    const t=++token, prefix=deviceCode()+"-"+k+"-";
-    el("resolution").textContent="Opening embedded field…";
+    const t=++token;
+    el("resolution").textContent="Opening full-resolution field…";
     try {
-        const [a,b]=await Promise.all([unpack(prefix+"float32",Float32Array,d.x.length,d.y.length),
-                                      unpack(prefix+"float64",Float64Array,d.x.length,d.y.length)]);
+        const [low,high] = await loadFieldPair(deviceCode(), k);
+        if(t!==token)return;
+        const [a,b]=await Promise.all([unpack(low,Float32Array,d.x.length,d.y.length),
+                                      unpack(high,Float64Array,d.x.length,d.y.length)]);
         if(t!==token)return;
         const references = new Map();
         for (const r of d.fields[k].samples) {
@@ -184,7 +194,7 @@ async function chooseField(k) {
         el("resolution").textContent="Measured grid · "+d.x.length+" × "+d.y.length+" · dashed edge from (0, 0) to ("+d.length+", 0).";
         aim(); draw();
     } catch (err) {
-        if(t===token) el("resolution").textContent="The embedded field could not be decoded. "+err.message;
+        if(t===token) el("resolution").textContent="Could not open this field. "+err.message;
     }
 }
 function nearest(axis, value) {

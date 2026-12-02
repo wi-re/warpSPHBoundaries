@@ -3,7 +3,7 @@ import base64
 import csv
 from html import escape
 from pathlib import Path
-import shutil
+import zipfile
 import zlib
 import json
 
@@ -95,9 +95,10 @@ def write_html(folder, args, context, maps, spots, summary, timings):
         sizes.setdefault((first["nx"], first["ny"]), {})[precision] = timings[precision]
 
     fields = {}
-    grids = folder / "embedded-grids.html"
-    temporary = grids.with_suffix(".tmp")
-    with temporary.open("w") as blocks, np.load(prefixes["float32"] / f"{length}.npz") as low, np.load(prefixes["float64"] / f"{length}.npz") as high:
+    bundle = args.output / f"edge-report-{length}"
+    asset_dir = bundle / "fields" / device
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    with np.load(prefixes["float32"] / f"{length}.npz") as low, np.load(prefixes["float64"] / f"{length}.npz") as high:
         x, y = low["x"], low["y"]
         if not all(np.array_equal(low[k], high[k]) for k in ("x", "y", "upper")):
             raise ValueError("The report requires identical chart inputs at both precisions")
@@ -106,9 +107,12 @@ def write_html(folder, args, context, maps, spots, summary, timings):
                 key = field_key(kind, kernel)
                 arrays = [low[key].astype("<f4", copy=False), high[key].astype("<f8", copy=False)]
                 resources = {}
-                for precision, array in zip(prefixes, arrays, strict=True):
-                    blob_id = f"{device}-{key}-{precision}"
-                    blocks.write(f'<script type="application/octet-stream" id="{blob_id}">{packed(array)}</script>\n')
+                asset = asset_dir / f"{key}.js"
+                staged = asset.with_suffix(".tmp")
+                pair = [packed(array) for array in arrays]
+                staged.write_text("document.currentScript.fieldData=" + json.dumps(pair) + ";")
+                staged.replace(asset)
+                for precision in prefixes:
                     resource_path = prefixes[precision] / "field-resources" / key / "inventory-resources.json"
                     if resource_path.exists():
                         capture = json.loads(resource_path.read_text())
@@ -127,14 +131,13 @@ def write_html(folder, args, context, maps, spots, summary, timings):
                 fields[key] = dict(label=label, kernel=kernel, page=f"{kernel or 'geometry'}-{1+i//5}.png",
                                    peak=float(field_summary[key]["peak_fp64"]), timings=speeds, samples=samples.get(key, []),
                                    gap_point=[int(ix), int(iy)], resources=resources)
-    temporary.replace(grids)
     payload = dict(device=args.device, context=context, length=args.length, folder=folder.name, metrics=metrics,
                    palettes={p:[to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("viridis","magma")},
                    profiles=PROFILES, geometry=GEOMETRY, kernels=KERNELS, resources=resource_section(args),
                    fields=fields, x=x.tolist(), y=y.tolist())
     (folder / "report-data.json").write_text(json.dumps(payload, separators=(",", ":"), allow_nan=False))
     target = publish_report(args.output, length)
-    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target.name}#{device}">Open the interactive edge report</a>')
+    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target.parent.name}/{target.name}#{device}">Open the interactive edge report</a>')
 
 
 def publish_report(output, length):
@@ -143,18 +146,27 @@ def publish_report(output, length):
     # CPU and CUDA overviews may finish together. Enumerate complete fragments
     # and replace the shared report under the same publication lock.
     with FileLock(output / f".edge-report-{length}.lock"):
-        directories = sorted(p.parent for p in output.glob(f"plots-*-{length}/embedded-grids.html")
-                             if (p.parent / "report-data.json").exists())
-        devices = [(p / "report-data.json").read_text() for p in directories]
+        bundle = output / f"edge-report-{length}"
+        devices = []
+        assets = []
+        for path in sorted(output.glob(f"plots-*-{length}/report-data.json")):
+            device = json.loads(path.read_text())
+            folder = bundle / "fields" / device["device"].replace(":", "-")
+            paths = [folder / f"{key}.js" for key in device["fields"]]
+            if all(p.is_file() for p in paths):
+                assets.extend(paths)
+                devices.append(device)
+        if not devices:
+            raise ValueError("No measured devices have a complete set of field files")
         template = Path(__file__).with_name("edge_report.html").read_text()
-        head, tail = template.replace("{{DATA}}", "[" + ",".join(devices) + "]").split("{{GRIDS}}")
-        target = output / f"edge-report-{length}.html"
-        staged = target.with_suffix(".tmp")
-        with staged.open("wb") as report:
-            report.write(head.encode())
-            for directory in directories:
-                with (directory / "embedded-grids.html").open("rb") as fragment:
-                    shutil.copyfileobj(fragment, report)
-            report.write(tail.encode())
-        staged.replace(target)
-        return target
+        entry = bundle / "index.html"
+        staged = entry.with_suffix(".tmp")
+        staged.write_text(template.replace("{{DATA}}", json.dumps(devices, separators=(",", ":"), allow_nan=False)))
+        staged.replace(entry)
+        archive = bundle.parent / (bundle.name + ".zip")
+        staged = archive.with_suffix(".tmp")
+        with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as package:
+            for path in [entry, *assets]:
+                package.write(path, path.relative_to(output))
+        staged.replace(archive)
+        return entry
