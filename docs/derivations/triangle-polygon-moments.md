@@ -44,6 +44,8 @@ $$
 
 The seeds are $T_0=u_1-u_0$ and, for $b\ne0$, $U_0=[\operatorname{asinh}(u/|b|)]_{u_0}^{u_1}$. At $b=0$ the recurrence needs only the zero product $b^2U_{m-1}$. Each knot clips its own interval. The live primitive forms $R-q=(R^2-b^2-u^2)/(R+q)$ with a factored numerator near the chord endpoints. This avoids reconstructing a small positive tail by subtracting large radial moments. Weighted traces also contain powers of $u$ from the field. The parked triangle reduction collects those powers before endpoint evaluation. [Line primitive](../../src/warpSPHBoundaries/fluxbridge/edges/line_moments.py) · [Parked endpoint algebra](../../parked/src/warpSPHBoundaries/fluxbridge/triangle_plan.py) · [Maple edge primitives](../../maple/10_edge_primitives.mpl)
 
+Each knot radius evaluates its endpoint quantities once, including one logarithm per endpoint; the degree is at most 11 (Wendland6). Against Core's point evaluation along test segments, these shifted moments reach about $5\times10^{-12}$ in FP64 (the sampling limit) and between $10^{-7}$ and $5\times10^{-6}$ in FP32, worst for Wendland6. Expanding $(R-q)^m$ binomially in moments of $q$ instead cost up to $10^{-3}$ relative in FP32 for Wendland6, so the live primitive does not use it.
+
 ## 2. Recovering area and first moments
 
 The gradient needs only intersecting edges. Occupancy $\textcolor{#3979B8}{\lambda}=\int_S W\,dA$ also needs to distinguish a support wholly inside the solid from one wholly outside. In physical coordinates let $Q(r)=\int_r^h vW(v)\,dv$ inside support, extended by zero outside. For $0<r<h$ the vector field $F(y)=-yQ(r)/r^2$ has divergence $W(r)$. Its flux on a small circle about the origin tends to $-2\pi Q(0)=-1$ for a normalized kernel. For a query off the contour this gives

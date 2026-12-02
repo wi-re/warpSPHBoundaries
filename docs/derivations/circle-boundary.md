@@ -13,8 +13,17 @@ an alternative for every disc radius, with a bound relative to each
 individual query. It is a proposed model. Section 8 sets out its precision,
 cost and the options for a decision.
 
-The runtime domain is recorded in the
-[interface contract](../discretization-interface.md#disc-term-approved-tube-map-model).
+**Live placeholder.** On 29 November 2026 the user approved the tube-map
+expansion of order `N = 5` (section 5) as the live disc gradient, for discs of
+radius at least two supports, because no exact, well-conditioned form was
+feasible then. Its acceptance reference is Maple's derivation of the same
+expansion (the disc branch of `tubeGradient` in
+[`maple/27_continuity_wall.mpl`](../../maple/27_continuity_wall.mpl)). FP32 is
+qualified best effort against it, because the FP32 thresholds for exact terms
+do not all apply to a model term. Smaller discs return NaN. The model is a
+placeholder behind the
+[disc swap point](../discretization-interface.md#disc-terms); the exact
+reduction in [disc-moments.md](disc-moments.md) is the working direction.
 The sampled measurements come from the diagnostics archived in
 [circle-derivation-20261129](../../../warpSPHDevelopment/curvatureBoundaries/results/circle-derivation-20261129/README.md).
 Their mpmath references use numerical integration, so they are diagnostics,
