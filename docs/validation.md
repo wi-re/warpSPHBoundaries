@@ -187,6 +187,12 @@ Repeat the command with `field-resources` in place of `resources` to collect iso
 
 All values use unit support. Occupancy includes Core's planar normalization and uses the positive-deficit sign for positive height. Other radial bulk fields show the **additive compact edge share** before kernel normalization. Completing an area moment requires the occupied-direction moment at the query. Surface fields use supplied exposed intervals, and the plot clips them to support. The example approach gate and half-disk sector use the half-plane $s>0$. A translated pressure cutoff can introduce new edges, and a general affine approach gate can introduce a conic arc. Those domain constructions belong to a separate comparison.
 
+### Interactive triangle and polygon fields
+
+Open the [triangle and polygon notebook](../notebooks/triangle_polygon_fields.ipynb) in a live Jupyter session using the Warp environment with `ipympl` and `ipywidgets`. Drag a vertex or enter its coordinates to recompute the closed-element fields. The notebook compares occupancy, gradient components, the scalar Laplacian and the first spatial moments of the Laplacian. The two first-moment formulas can be compared at a fixed probe. Seven presets include the archived oblique triangle and a concave polygon. The triangle readout gives the minimum angle and longest-edge to shortest-altitude ratio.
+
+The CPU or CUDA workers evaluate the same representable vertices and grid points at unit support in FP32 and FP64. Both field panels share a color scale. The third panel shows absolute disagreement or its percentage of the local FP64 magnitude or FP64 grid peak. **Check point in Maple** evaluates the selected query against the independent closed-domain reference, including at a vertex or edge. This diagnostic measures the assembled field of one element. Physical qualification uses the registered consumer case.
+
 ### Dense straight-edge fields
 
 The [field driver](../scripts/plot_straight_edge_fields.py) evaluates an edge $(0,0)\to(\ell,0)$ in support units. It plots the signed occupancy angle, all seven tangential traces and the four inner-spline Laplacian contributions. The last group includes experimental clipping to the rounded inner knot. For the grids below every sample and tangent interval is shared exactly by FP32 and FP64. Use Matplotlib in the Warp environment to render the stored fields.
