@@ -38,30 +38,35 @@ def probes(kernel, dtype):
 
 
 def measure(device):
+    from disc_moments.arc import measure_arc
+    measure_fields(device, OUT, KERNELS, measure_arc, "disc_gradient_laplacian",
+                   [4096,65536,1048576],5)
+
+
+def measure_fields(device, destination, kernels, entry, label, batch_sizes, repeats, probe_points=probes):
     import warp as wp
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
     from benchmark_special_functions import time_evaluations
     from straight_moments.edge_resources import capture
-    from disc_moments.arc import measure_arc
 
     precision = scalar_t.__name__
     dtype = np.dtype(precision).type
-    root = OUT/device.replace(':','-')/precision
+    root = destination/device.replace(':','-')/precision
     root.mkdir(parents=True,exist_ok=True)
     dev = wp.get_device(device)
     rho, gap = np.meshgrid(RADII,GAPS,indexing="ij")
     d = rho+gap
     mask = d>=0
     with wp.ScopedDevice(dev):
-        for name in KERNELS:
+        for name in kernels:
             k = KernelFunctions[name].value
-            tests = np.array(probes(name,dtype),dtype=dtype)
+            tests = np.array(probe_points(name,dtype),dtype=dtype)
             coords = np.vstack([np.column_stack([rho[mask],d[mask]]),tests])
             chart = np.column_stack([coords,np.full(len(coords),k)]).astype(dtype)
             inputs = wp.array(chart,dtype=scalar_t)
             output = wp.empty((len(chart),2),dtype=scalar_t)
-            wp.launch(measure_arc,len(chart),inputs=[inputs,output],device=dev)
+            wp.launch(entry,len(chart),inputs=[inputs,output],device=dev)
             rows = output.numpy()
             fields = np.full((*rho.shape,2),np.nan,dtype=dtype)
             fields[mask] = rows[:mask.sum()]
@@ -71,11 +76,11 @@ def measure(device):
             # Repeated draws from valid interacting geometries. Exclude exact zero-flux
             # misses and randomize chart order to populate all warp lanes.
             pool = chart[:mask.sum()][abs(gap[mask])<1]
-            ids = np.random.default_rng(3921).integers(len(pool),size=1048576)
-            time_evaluations(wp.array(pool[ids],dtype=scalar_t),dev,[4096,65536,1048576],5,
-                             bench,[("disc_gradient_laplacian",measure_arc,2)])
+            ids = np.random.default_rng(3921).integers(len(pool),size=max(batch_sizes))
+            time_evaluations(wp.array(pool[ids],dtype=scalar_t),dev,batch_sizes,repeats,
+                             bench,[(label,entry,2)])
         if dev.is_cuda:
-            capture(measure_arc,dev,256,root,shutil.which("ptxas"))
+            capture(entry,dev,256,root,shutil.which("ptxas"))
 
 
 def primitive_checks(device):
@@ -163,10 +168,10 @@ def wendland_contraction(folder):
                 writer.writerow([rho,d,name,*sums,repr(float(output)),condition])
 
 
-def reference_points(name):
+def reference_points(name, output=OUT):
     points = set()
     for dev in ("cpu","cuda-0"):
-        paths = [OUT/dev/p/f"{name}.npz" for p in ("float32","float64")]
+        paths = [output/dev/p/f"{name}.npz" for p in ("float32","float64")]
         with np.load(paths[0]) as low, np.load(paths[1]) as high:
             points.update(map(tuple,low["tests"]))
             points.update(map(tuple,high["tests"]))
@@ -182,7 +187,7 @@ def reference_points(name):
     return sorted((float(r),float(d)) for r,d in points)
 
 
-def area_reference(name, indexed_points, digits, suffix):
+def area_reference(name, indexed_points, digits, suffix, output=OUT):
     maple = os.environ.get("MAPLE") or shutil.which("maple") or str(Path.home()/"maple2026/bin/maple")
     lines = ['read "maple/moment_reference.mpl":']
     low, high = digits
@@ -191,11 +196,11 @@ def area_reference(name, indexed_points, digits, suffix):
         lines.extend([f'g:=MomentReference:-Gradient({args})[1]:',
                       f'l:=MomentReference:-Laplacian({args}):',
                       f'printf("ROW {i} %.26e %.26e %.26e %.26e\\n",evalf[{low}](g),evalf[{low}](l),evalf[{high}](g),evalf[{high}](l)):'])
-    script = OUT/f"reference-{name}{suffix}.mpl"
+    script = output/f"reference-{name}{suffix}.mpl"
     script.write_text("\n".join(lines+["quit:"]))
     proc = subprocess.run([maple,"-q",str(script)],cwd=ROOT,text=True,capture_output=True,check=True)
     log = proc.stdout+proc.stderr
-    (OUT/f"maple-{name}{suffix}.log").write_text(log)
+    (output/f"maple-{name}{suffix}.log").write_text(log)
     return reference_rows(log, indexed_points)
 
 
@@ -213,16 +218,16 @@ def reference_agrees(row):
                for a,b in ((g1,g2),(l1,l2)))
 
 
-def save_reference(name, points, rows, suffix=""):
+def save_reference(name, points, rows, suffix="", output=OUT):
     # At the nearest binary64 grazing neighbours the exact flux can be 1e-126.
     # Increase the oracle precision only for points whose two evaluations disagree.
     unresolved = [(i,pt) for i,pt in enumerate(points) if not reference_agrees(rows[i])]
     if unresolved:
-        rows.update(area_reference(name,unresolved,(215,265),suffix+"-grazing"))
+        rows.update(area_reference(name,unresolved,(215,265),suffix+"-grazing",output))
     for i,pt in enumerate(points):
         if not reference_agrees(rows[i]):
             raise ValueError(f"Reference precisions disagree at {name} {pt}")
-    with (OUT/f"reference-{name}{suffix}.csv").open("w") as f:
+    with (output/f"reference-{name}{suffix}.csv").open("w") as f:
         writer = csv.writer(f)
         writer.writerow(["rho","d","gradient","laplacian"])
         for i,pt in enumerate(points):

@@ -2,7 +2,7 @@
 
 **Two elliptic integrals suffice for the disc inventory.** They are the incomplete elliptic integrals of the first and second kinds, $F$ and $E$, at the endpoints of the occupied disc arcs. All terms for the same particle and disc share the same elliptic modulus. A kernel knot or pressure cutoff can introduce a new endpoint. Raising the kernel or field degree changes only the finite algebra multiplying those values.
 
-**Measured result for $G$ and $L_0$.** Carrying the radial powers through Carlson duplication recovers the contact moments. At $R/h=4$ the Wendland6 CUDA FP32 Laplacian changes from $+31{,}772$ to $-0.23562$ against $-0.23670$ in Maple. The remaining Wendland6 error comes largely from contracting slightly perturbed moments in a poorly conditioned polynomial basis. [Before and after fields](../../results/disc-moments/disc-fields.html) · [Normalized derivation](#higher-powers-from-carlson-duplication)
+**Measured result for $G$ and $L_0$.** The factored Wendland6 disc integral recovers the signed Laplacian at the former failure and has no outward gradient or magnitude-bound violations on the CPU/CUDA grid in either precision. The other six profiles use the radial-power evaluator. [Factored kernel derivation](disc-wendland6.md) · [Fields and Maple probes](../../results/disc-moments/disc-fields.html)
 
 ## Status by term
 
@@ -309,7 +309,7 @@ $$
 
 The same finite moments supply this angular weight. At $d=0$ the gradient is exactly zero. For near-centre queries the new expression retains the factor $d$ explicitly.
 
-**Remaining loss in the kernel sum.** The table uses CUDA FP32 and Wendland6. The middle column combines the measured moments with Maple coefficients in high precision. At the second point the Laplacian contributions have absolute sum about $1.14\times 10^9$ times the magnitude of their total. Improving only the arithmetic in the final sum would leave most of the error.
+**Loss in the earlier radial-power sum.** The table records CUDA FP32 Wendland6 before the [factored radial integral](disc-wendland6.md). The middle column combines the measured moments with Maple coefficients in high precision. At the second point the Laplacian contributions have absolute sum about $1.14\times 10^9$ times the magnitude of their total. Improving only the arithmetic in the final sum would leave most of the error.
 
 | $(R/h,d)$ and flux | Independent Maple | From measured moments | Warp output |
 | --- | ---: | ---: | ---: |

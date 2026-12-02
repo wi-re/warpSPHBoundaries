@@ -64,6 +64,25 @@ for K in kernelNames do
     printf("BOUND %s %.19e %.19e\n",K,evalf[30](gb),evalf[30](lb));
 end do:
 
+# Convert independent arc powers to moments of the centred linear radius.
+# High precision is essential when q-a is small; this subtraction is oracle-only.
+emitCentred := proc(rho,d,q,a,s,raw)
+    local n,k,r,v,P,lo,j,pref,U,V,low,high;
+    v := (r-a)/(q-a); lo := `if`(a=0,1,0);
+    pref := (q+a)/(2*s);
+    for k from lo to 14 do
+        U[k] := evalf[225](raw[k-1]);
+        V[k] := evalf[265](raw[k-1]);
+    end do;
+    for j from 0 to 13 do
+        P := expand(v*(2*v-1)^j);
+        low := evalf[225](pref*add(coeff(P,r,k)*U[k],k=lo..j+1));
+        high := evalf[265](pref*add(coeff(P,r,k)*V[k],k=lo..j+1));
+        check(low,high);
+        printf("CENTRED %.16f %.16f %.16f %d %.26e\n",
+               evalf[24](rho),evalf[24](d),evalf[24](q),j,high);
+    end do;
+end proc:
 # At surface contact the arc powers are elementary. Compute each from the
 # sine-power integral independently of the off-contour Carlson seed.
 for rho in [1/2,1,2,4,8] do
@@ -74,8 +93,10 @@ for rho in [1/2,1,2,4,8] do
         sineIntegral[n] := ((n-1)*sineIntegral[n-2]-sin(upper)^(n-1)*cos(upper))/n;
     end do;
     for n from 0 to 13 do
+        rawContact[n] := (2*rho)^n*sineIntegral[n];
         printf("CONTACT %.8f %d %.26e\n",evalf(rho),n,evalf[90]((2*rho)^n*sineIntegral[n]));
     end do;
+    emitCentred(rho,rho,1,0,1/(2*rho),rawContact);
 end do:
 
 # Isolate the lowest three moments off contact using Legendre functions measured
@@ -105,6 +126,7 @@ for pt in [[1/4,1/8,3/8],[1,1+2^(-18),1],[4,17/4,1/2],
         printf("POWER %.16f %.16f %.16f %d %.26e\n",
                evalf(rho),evalf[24](d),evalf[24](q),n,evalf[160](powers[n]));
     end do;
+    emitCentred(rho,d,q,a,s,powers);
     H := q^2-a^2;
     for n from -1 to 9 do
         v := (powers[n+2]-a^2*powers[n])/H
@@ -140,3 +162,28 @@ for n from 0 to 7 do
                    -binomial(2*n,n)/(4^n*(T+1)^n)),0);
 end do:
 printf("PASS coefficient measures, angular gradient by parts and higher arc references\n"):
+
+# v=(r-a)/(q-a), T=A*(1-v)/v. Squaring verifies the Jacobian on the
+# positive real interval without asking Maple to choose root signs.
+unassign('r','a','b','q','s','v','H','k','rho','d','t'):
+H := q-a: A0 := 2*a/(q+a): r := a+H*v:
+T := A0*(1-v)/v: Y := (b-q)/(b-a): Z := (b+q)/(b+a):
+check(normal((diff(r,v)^2/((r^2-a^2)*(b^2-r^2))) /
+    (H/((q+a)*(b^2-a^2))*diff(T,v)^2/((T+A0*Y)*(T+A0*Z)*(T+1)))),1):
+check(normal(v/(1-t*(2*v-1)) - A0/((1+t)*(T+A0*(1-t)/(1+t)))),0):
+check(normal((r^2-a^2)*(b^2-r^2)/(b^2-a^2)
+    -H*v*(r+a)*(1-H*v/(b-a))*(1+H*v/(b+a))),0):
+W := (1-t)^8*(1+8*t+25*t^2+32*t^3):
+check(normal(diff(W,t)/t+22*(1-t)^7*(1+7*t+16*t^2)),0):
+printf("PASS factored Wendland6 kernel derivative, Jacobian, pole and angular weight\n"):
+# The former positive-Laplacian failure is a whole arc with rho>d. Positive
+# factors bound both signed outputs without any sampled integration.
+rho := 15/16: d := 3/64: a := rho-d: b := rho+d: delta := a*b:
+P := x -> 1+7*x+16*x^2:
+Fmin := (1-b)^7*P(a): Fmax := (1-a)^7*P(b):
+C2 := profiles["Wendland6"][1]:
+gscale := 88*C2*rho^2*d*Pi/4:
+lscale := 44*C2*Pi/2:
+printf("ENCLOSED %.8f %.8f %.24e %.24e %.24e %.24e\n",
+       evalf(rho),evalf(d),evalf[50](-gscale*Fmax),evalf[50](-gscale*Fmin),
+       evalf[50](-lscale*(b^2+delta)*Fmax),evalf[50](-lscale*(a^2+delta)*Fmin)):
