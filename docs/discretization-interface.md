@@ -202,6 +202,130 @@ separation between the query and the wall point) has torque
 `(x_i − c) × F` exactly. A non-central term supplies the analytic first
 moment of its traction, and its contract says so.
 
+### Term requests (PLAN step 11)
+
+Status: contract for review. Only `G` exists (`kernel_gradient`, 2D). The
+request type and its setup check are added in step 12; callers in step 13.
+
+An operation requests analytic terms by name. A request is the set of
+contractions the operation applies. The geometry evaluates the scalar moments
+those contractions need once per interaction, shares them between the
+requested contractions, and returns only the requested components. The
+derivations are in the
+[coupling inventory](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals).
+
+**Conventions for every term.**
+
+| Item | Value |
+| --- | --- |
+| Query and frame | Query `x_i = hit.query`, Core's minimum-image position in the element's chart, the same chart as `hit.centre`. Components are along the world axes. `y = s − x_i` points from the query to the source point `s`, and `r = |y|`. |
+| Dimension | `d` from Core's domain, fixed per discretization (`_ELEMENT_LAYOUTS`). |
+| Kernel and support | The case's simulation kernel `W(r) = C_d h_i^{-d} k(r/h_i)` at the query support `h_i` (gather): Wendland2/4/6 and the cubic, quartic, quintic and B7 splines. With equal wall and fluid supports this is the sampled `SuperSymmetric` pair. |
+| Radial profiles | `W`, `K_1 = −W_r/r` and `W_rr`. `K_1 ≥ 0` for these kernels. |
+| Domain and measure | `S = E ∩ B(x_i, h_i)` with geometric area (2D) or volume (3D). This is the sampled wall volume `m_j/ρ_j` at rest density. Triangles, tetrahedra and discs are filled elements. A directed polygon edge or an oriented mesh face supplies its piece of the solid's boundary reduction, so only a closed loop or shell sums to a volume integral. |
+| Moment | `I_α[K] = ∫_S y^α K(r) dV` for a multi-index `α`. |
+| Unit support | `I_α[K] = h_i^{|α|−ℓ} Î_α[K]`, with `ℓ = 0` for `W` and `ℓ = 2` for `K_1` and `W_rr`. Evaluators work at unit support and restore the power. |
+
+**Contractions.** Units are those of the restored physical value. "Raw
+entries" are the `(profile, index)` moments a geometry must provide.
+
+| Request | Definition | Units | Components | Raw entries |
+| --- | --- | --- | --- | --- |
+| `G`, gradient (exists) | `G_j = I_{e_j}[K_1] = ∫_S ∇_i W dV = −∫_{∂E∩B} W n_E dS` | L⁻¹ | `d` | `(K_1, e_j)` |
+| `λ`, occupancy | `I_0[W]` | 1 | 1 | `(W, 0)` |
+| `m_1`, first value moment | `(m_1)_a = I_{e_a}[W]` | L | `d` | `(W, e_a)` |
+| `C`, affine gradient | `C_ja = I_{e_j+e_a}[K_1]`, symmetric | 1 | `d(d+1)/2` | `(K_1, e_j+e_a)` |
+| `L_0`, direct Laplacian | `I_0[W_rr] − (d−1) I_0[K_1] = ∫_S Δ_i W dV` | L⁻² | 1 | `(W_rr, 0)`, `(K_1, 0)` |
+| `L_j`, first Laplacian moment | `I_{e_j}[W_rr] − (d−1) G_j` | L⁻¹ | `d` | `(W_rr, e_j)`, `(K_1, e_j)` |
+
+`G` points from the query into the solid. Requesting `L_j` with `G`
+evaluates `(K_1, e_j)` once.
+
+**Consumers.** Each consumer applies its coefficient per interaction while the
+element's body is known. It sums the fluid contribution per particle into its
+operation's existing output.
+
+| Consumer | Request | Per-interaction contribution | Reaction |
+| --- | --- | --- | --- |
+| δ⁺ continuity, region 13 | `G` | `dρ_i/dt += ρ_i (v_i − u_b(x_i)) · G`, with `u_b(x_i) = v_b + ω_b × ℓ` and `ℓ = x_i − c_b` | none (mass rate) |
+| δ⁺ pressure force, region 14 | `G` | `a_i += −(1/ρ_i) p_iE G` | per element, pressure channel, central (below) |
+| Projection (IISPH/DFSPH) | `G` | `−(q_i/d_i² + q^c_iE) G` in the pressure action, `v_i · G` in the rate, at each operator application | per element, at the accepted pressure |
+| Affine (hydrostatic) pressure | `G`, `C` | `−(1/ρ_i)(p_iE G + C g_p)` | per element, central |
+| Direct viscosity | `L_0`, `L_j` | `a_i += ν[(u_0 − v_i) L_0 + B L]` | per element; the torque is non-central and needs the first moments ([section 3](derivations/boundary-coupling-integrals.md#3-boundary-force-torque-and-work-in-either-scheme)) |
+| Summation density, linear fields, drag | `λ`, `m_1`, `C` | `ρ_b λ`; affine field weights; `−m_i D_b(w_0 λ + B m_1)` | drag: per element |
+
+**Trace of `G` through the δ⁺ pressure force.** The sampled operator in
+`modules/pressure/_warp_surfaceAware.py` gives
+`a_i = −(1/ρ_i) Σ_j (m_j/ρ_j) p_ij ∇_i W_ij`. With the sum over wall rows
+replaced by the element integral and a contact pressure `P^c_iE` constant on
+each body for this query, an element adds `a_iE = −(1/ρ_i) p_iE G_iE`. The
+pair pressure `p_iE` takes the same `pressureForceTerm` form with
+`P_j → P^c_iE`:
+
+| Form | `p_iE` |
+| --- | --- |
+| `conservative` | `P^c_iE − P_i` |
+| `nonConservative` | `P^c_iE + P_i` |
+| `Antuono` | `P^c_iE + P_i` if `P_i ≥ 0` or `i` is on the surface, else `P^c_iE − P_i` |
+| `i` / `j` | `P_i` / `P^c_iE` |
+| `symmetric` | needs a contact density `ρ^c`; no element form |
+
+The `symmetric` form and a renormalized force (`L_i G`) leave the element
+pressure channel unmeasured, exactly as `pressureReactionAvailable` does for
+sampled rows. Whether the fluid term is offered for them is a step 12
+capability. The fluid contribution is added in region 14 next to
+`computePressureForceSurfaceAware`. Until step 15 it stays read-only beside
+`dvdt_pressure`.
+
+**Reaction and ownership.** The element's load from query `i` is the negative
+of the fluid's term, `F_iE = −m_i a_iE = (m_i/ρ_i) p_iE G_iE`. With `p_iE`
+constant on the element and `∇_i W ∥ y`, every contribution acts along a
+line through `x_i`. The torque about the body centre is therefore exactly
+`τ_iE = ℓ × F_iE`, a scalar in 2D and three components in 3D. The element adds
+`F_iE` and `τ_iE` into its row of the operation's element load section
+(pressure channel). Inside each kind, element rows are contiguous per body in
+roster order (`ElementGroups`). warpSPH reduces the section by body with a
+segment sum over the host-known element counts per body, as it does for
+`SampledWallRows`. For a filled triangle or tetrahedron, `F_iE` is the exact
+force on that element's volume. For a directed edge or mesh face, it is that
+piece's share of the boundary reduction. Its body sum is exact, but the piece
+value is not a local surface traction.
+
+**Open decisions for the user** (needed before step 13):
+
+1. *Contact pressure `P^c_iE`.* This is a physical model choice. Candidates
+   are the query's own pressure (zero normal gradient), or that plus the
+   hydrostatic increment `ρ_i g · (x^c − x_i)` at a contact point `x^c`.
+   The contact point is a geometric contact quantity this library would
+   provide. The sampled wall pressure from mDBC belongs to sampled rows and
+   has no element analogue.
+2. *Determinism of element loads.* The CSR is particle-major, so adding into
+   an element from several particles uses atomics. Atomic sums are not
+   run-to-run deterministic, and step 10 compares `StageLoads` bitwise in
+   graph replay. One option is atomics, with element and body pressure loads
+   compared within rounding in replay. Any other route needs an approved
+   design; copying the list into an element-major one is excluded by the
+   storage rules.
+
+**Same request in 3D (no evaluator yet).** The request, the call sites and
+the contributions above are unchanged; only the component counts follow `d`.
+
+- *Tetrahedral volume mesh* (four points per element): `G_E` is a 3-vector
+  over the clipped tetrahedron, reduced to oriented faces and then edges
+  ([polyhedral derivation](derivations/polyhedral-moments.md)).
+  `F_iE` has three components, and `τ_iE = ℓ × F_iE` has three.
+- *Oriented triangle boundary mesh* (three 3D points per face):
+  `G_face = −∫_{face∩B} W n dS`. A closed outward-oriented shell defines the
+  solid by winding ([local sidedness](derivations/polyhedral-moments.md#local-sidedness-and-solid-winding)).
+  Per-face loads are boundary-reduction pieces, as for directed edges.
+- *Continuity*: `u_b(x_i) = v_b + ω_b × ℓ` with a three-component `ω_b`.
+- *Outside this library*: the roster state is planar today: `(B, 3)` poses
+  and velocities, 3 × 3 homogeneous transforms and `(B, C, 3)` loads. In 3D
+  the same contract needs `(B, 6)` velocities, 4 × 4 transforms and
+  `(B, C, 6)` loads (force and torque). `ElementGroups` already sizes
+  transforms as `d + 1`. These state shapes come with the Body→Geometry
+  builder, not with a new body abstraction.
+
 ### First operation: δ⁺-SPH continuity wall term
 
 Status: implemented for 2D triangles, directed polygon edges and discs
