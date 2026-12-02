@@ -15,7 +15,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 ROOT = Path(__file__).resolve().parents[1]
 ANGLES = ((3/5,4/5),(-3/5,-4/5),(-5/13,12/13),
-          (0,1),(0,-1),(1,0),(-1,0),(0,0))
+          (0,1),(0,-1),(1,0),(-1,0),(0,0),(3,4))
 
 
 def scalar(value):
@@ -61,6 +61,8 @@ def compare(rows, expected, device, folder):
     wp.launch(measure_tensor,len(rows),inputs=[chart],outputs=[out],device=device)
     values = out.list()
     actual = [tuple(values[i+j] for j in (0,1,2,6,7,8)) for i in range(0,len(values),9)]
+    # Diagnostic checks on a signal of order one detect a swapped gate or sign.
+    # Solver acceptance requires the physical output of a registered consumer.
     tolerance = 3e-5 if scalar_t==wp.float32 else 3e-13
     worst = 0.0
     with (folder/"comparison.csv").open("w",newline="") as file:
@@ -80,7 +82,7 @@ def compare(rows, expected, device, folder):
     # This exterior disc has no point with x>0. A zero normal retains no point.
     assert all(v==0 for v in actual[5][3:]+actual[7][3:])
     assert abs(expected[0][5])>0.1, "The tilted cut needs a resolved mixed component"
-    print(f"PASS {len(rows)} oriented disc controls, max absolute error {worst:.3e}")
+    print(f"{len(rows)} oriented disc controls, max absolute error {worst:.3e}")
 
 
 if __name__ == "__main__":

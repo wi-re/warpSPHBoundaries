@@ -109,12 +109,14 @@ clippedArc := proc(R,d,kernel,profile,i,j,bulk,gate,philo,phihi)
     return total;
 end proc:
 Bulk := proc(R,d,k,p,i,j,gate:=[0,0])
+    local unit;
     if gate=[0,0] then
         return MomentReference:-Moment(["disc",[0,0],R],[d,0],1,k,p,[i,j]);
     end if;
     if d>=R+1 then return 0 end if;
-    if R>=d+1 then return clippedArc(1,0,k,p,i,j,true,gate,-Pi,Pi) end if;
-    return clippedArc(R,d,k,p,i,j,true,gate,-Pi,Pi);
+    unit := gate /~ sqrt(gate[1]^2+gate[2]^2);
+    if R>=d+1 then return clippedArc(1,0,k,p,i,j,true,unit,-Pi,Pi) end if;
+    return clippedArc(R,d,k,p,i,j,true,unit,-Pi,Pi);
 end proc:
 Arc := proc(R,d,k,p,i,j,philo,phihi)
     return clippedArc(R,d,k,p,i,j,false,[0,0],philo,phihi);
