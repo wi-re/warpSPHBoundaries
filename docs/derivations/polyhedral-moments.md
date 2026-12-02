@@ -19,6 +19,41 @@ $y=s-x_i$, $r=\lVert y\rVert$, $S=E\cap B_h(x_i)$ and $I_\alpha[K]=\int_S y^\alp
 
 The parked work describes a tetrahedral/triangle-face analytic reference, FEM contractions and a separate tetrahedral quadrature implementation. The current shared Warp frontend is planar. The projected-tensor and clipping reductions below extend the inventory of the older face derivation. [Parked face reduction](../../parked/docs/derivations/tet-face-edge-chain.md) · [Parked surface and field coverage](../../parked/docs/derivations/tri-mesh-surfaces-3d.md) · [Historical implementation matrix](../../parked/docs/fluxbridge-coverage.md)
 
+## Scope of a tetrahedral evaluation and visualization pass
+
+The smallest useful comparison is one triangular face and its contribution to one tetrahedron. At unit support put the query at the origin, take the outward unit normal $n_f$, and write $a_f=y\cdot n_f$. Define two face moments on the support-clipped face,
+
+$$
+T_f[P]=\int_{f\cap B_1} P W\,dA,\qquad
+U_f[P]=\int_{f\cap B_1} P K_1\,dA,\qquad K_1=-W_r/r .
+$$
+
+Let $I[P]=\int_S P W\,dV$. Integration by parts, using $W=W_r=0$ at the support rim, gives a short list of elementary targets for the surveyed callers.
+
+| Consumer output | What must be evaluated |
+| --- | --- |
+| Rigid continuity, constant-contact pressure and contact projection | $G_j=-\sum_f n_{f,j} T_f[1]$. One scalar per face yields all three components. Central pressure reaction reuses the force and particle lever. |
+| Density, linear fields and polynomial permeable drag | $I[P]$ by the regular volume flux below. Occupancy is $I[1]$. Linear interpolation adds $I[y_k]$. For products use the monomials actually present in resistance, velocity, tests and work. |
+| Affine pressure or gradient correction | $C_{jk}=\delta_{jk}I[1]-\sum_f n_{f,j}T_f[y_k]$. This also gives an independent assembly to compare with the bulk $K_1$ moments. |
+| Direct viscosity and its distributed torque | $L[P]=-\sum_f(a_f U_f[P]+T_f[\partial_nP])+I[\Delta P]$. For $P=1$ only $U_f[1]$ enters. For $P=y_j$ add $U_f[y_j]$ and $n_{f,j}T_f[1]$. For the quadratic lever $P=y_jy_k$, the volume contribution is $2\delta_{jk}I[1]$. |
+| Density diffusion and unregularized Morris | Use bulk $I_\alpha[K_1]$ at the degrees of the supplied wall extensions. In particular, the scalar Morris weight requires its degree-zero bulk moment. |
+| Prescribed traction, normal membrane flux and surface loads | Integrate the supplied polynomial on the exposed face with its specified area measure and physical footprint. Torque adds one spatial factor. Internal tet faces cancel in bulk sums with matching traces and carry no exposed-surface traction. |
+
+A direct-viscosity consumer and one that requests the full projected-viscosity tensor are different physical laws. For the combined Hessian, cancel the quadratic kernel coefficient algebraically as shown below. For the separate tensor, an ungated component can already require a dilogarithm. A rigid approach-only gate adds a plane cut. General affine strain adds a quadric whose remaining one-dimensional integral has no established evaluator here. Affine positive-pressure release requires a new planar face and is elementary. A circular directional coverage cone requires a specified 3D aperture and treatment of conic intersections. These extensions have different prerequisites from the ordinary pressure and direct-viscosity slice.
+
+### Existing evidence and the reference still needed
+
+- The existing Maple scripts verify elementary endpoint derivatives, 306 compact moment identities, 630 radial Laplacian identities, an independently integrated translated box against its six tets, and normalized Wendland2 octant occupancy and gradient. They also check the exceptional projected tetrahedron and the Hessian cancellation. Reproduce from the repository root with `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments 34_unit_support_and_cuts`. [Face primitives](../../maple/22_mesh3d.mpl) · [Radial derivatives](../../maple/23_radial_terms_3d.mpl) · [Polyhedral checks](../../maple/33_spatial_wall_moments.mpl) · [Unit restoration](../../maple/34_unit_support_and_cuts.mpl)
+- At tag `pre-cleanup-20261128`, `src/warpSPHBoundaries/mesh3d/reference.py` contains arbitrary-precision face, tetrahedron and closed-surface formulas for cubic and three Wendland profiles. The old slice study plots true plane sections. Its companion `mesh3d/oracle.py` uses adaptive quadrature. The native and quadrature performance records measure different implementations. [Historical analytic scope](../../parked/docs/derivations/tet-face-edge-chain.md)
+- The current callable Maple moment oracle accepts two-coordinate queries. A 3D counterpart needs face and tet queries, signed face contributions, and values on exact rational copies of the device inputs at two working precisions. Cross-check against Cartesian polynomial simplex moments, full-ball normalization, plane caps and the octant, then against differently assembled face and volume identities. The seven simulation profiles share their planar/3D polynomial shapes in Core but require their **3D** constants. Check $4\pi\int_0^1 r^2 W(r)\,dr=1$ and rational knot locations for each. The public Warp term interface currently accepts dimension two. [Current oracle](../../maple/moment_reference.mpl) · [Core kernel definitions](../../../warpSPHCore/src/warpSPHCore/kernels/kernelFunctions) · [Live term interface](../../src/warpSPHBoundaries/fluxbridge/terms.py)
+
+### Proposed measurements when the numerical track reaches 3D
+
+1. **Face first.** Place the face at $(0,0,0),(\ell,0,0),(u,v,0)$ in support units. Sample the two query coordinates in the plane at a selectable signed height. Start with $T_f[1]$ and $U_f[1]$, including a support disk wholly inside a large face, where clipping away all three exterior edge intervals would silently lose the integral. Exercise exact coplanarity and tangency at both support and interior knots. Compare one-sided limits and the exact point.
+2. **Then assemble the tet.** Add a fourth vertex $(p,q,z)$ and sum its four outward faces. Keep all four for the regular occupancy flux, including its exterior tail. Test vertex permutations, rotations, full containment, misses, and exact face, edge and vertex queries. Compare an oblique tet, a right tet and a moderately flattened tet with the same viewer. Display longest edge / shortest altitude and minimum dihedral angle. A pair of tets sharing a face tests cancellation; unequal material traces test that the two weighted contributions survive. A box skin and its tetrahedral partition exercise planar polygon reuse.
+3. **Inspect the field.** Extend the [planar notebook workflow](../../notebooks/triangle_polygon_fields.ipynb) with movable vertices, true tet cross-sections, a slice offset and exact feature-aligned cuts. Start with a dense odd-sized slice such as $513^2$; add depth sweeps for features missed by a single plane. Select an edge contribution, a face sum or the whole tet at the same probe. Show matched-input FP32/FP64 fields, absolute difference, percentages of field peak and local magnitude, nonfinite counts, and independent Maple spot checks. Record ordinary mesh quality separately from degeneracy diagnostics.
+4. **Measure actual cost and physical effect.** Record warmed face and whole-tet interactions/s separately for CPU/CUDA and FP32/FP64, with a CUDA batch-size sweep, registers, spills, local and scratch bytes, occupancy and launch time. A regular tet evaluation visits four faces and twelve directed face-edge incidences. Measure that whole operation before extrapolating an edge rate. For solver qualification, identify a registered 3D element-wall consumer with its configured mesh, units and load scale. The current 2D frontend and analytic fixtures supply no such measurement.
+
 ## One volume integral for all closed polyhedra
 
 Face heights, edge distances and radial knots can all be expressed in units of the query support. Restore the requested bulk or surface moment with the [unit-support scaling rule](boundary-coupling-integrals.md#evaluate-the-moments-at-unit-support).
