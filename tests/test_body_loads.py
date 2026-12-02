@@ -193,3 +193,25 @@ def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case
             wall_tolerance = pose_tolerance[row, :2] + 64 * eps * states[..., :2, 0].abs().max()
             assert ((centroid.double() - expected[row, :2, 0]).abs() <= wall_tolerance).all(), (
                 step, row, centroid, expected[row, :2, 0])
+
+
+def test_sampled_body_state_checkpoint_matches_uninterrupted_run(tensor, tmp_path):
+    from warpSPH.cases import importCase
+    from warpSPH.runner import run
+
+    like = tensor(0)
+    case = importCase("movingObstacle")
+    options = dict(device=str(like.device), precision=str(like.dtype).rsplit(".", 1)[-1],
+                   cudaGraph=False, plot=False, video=False,
+                   show=False, progress=False, quiet=True)
+    first = run(case, nSteps=1, store=True, storeMode="states", exportRoot=str(tmp_path), **options)
+    checkpoint = Path(first.exportPath) / "trajectory" / "finalState.h5"
+    resumed = run(case, nSteps=1, store=False, resumeFrom=str(checkpoint), **options)
+    uninterrupted = run(case, nSteps=2, store=False, **options)
+
+    assert not first.diverged and not resumed.diverged and not uninterrupted.diverged
+    assert resumed.state.t > first.state.t
+    assert torch.equal(resumed.state.t, uninterrupted.state.t)
+    for field in ("bodyPoses", "bodyVelocities", "bodyAccelerations"):
+        assert torch.equal(getattr(resumed.state.state, field), getattr(uninterrupted.state.state, field))
+    assert not torch.equal(first.state.state.bodyPoses, uninterrupted.state.state.bodyPoses)

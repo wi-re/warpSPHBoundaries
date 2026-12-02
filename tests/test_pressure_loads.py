@@ -133,3 +133,67 @@ def test_pressure_form_without_a_wall_reaction_leaves_the_load_unmeasured(tensor
     for stage in stages:
         assert not stage["measured"].any() and not stage["walls"], "An unmeasured channel must not look measured"
         assert (stage["bodies"] == 0).all()
+
+
+def test_driven_square_cuda_replay_preserves_every_stage_load(tensor, monkeypatch):
+    from warpSPH.cases import importCase
+    from warpSPH.rigidBody.loads import StageLoads
+    from warpSPH.runner import run
+    from warpSPH.utils.cudaGraph import GraphedIntegratorStep
+
+    like = tensor(0)
+    if not like.is_cuda:
+        pytest.skip("CUDA replay")
+
+    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
+    rhs = delta._deltaSPH_rhs
+    finish = GraphedIntegratorStep.finish
+    eager_loads, graph_loads = [], []
+    eager_times, graph_times = [], []
+
+    def observe_rhs(*args, **kwargs):
+        result = rhs(*args, **kwargs)
+        eager_loads.append(result[-1].clone())
+        return result
+
+    def observe_finish(self, handle):
+        result = finish(self, handle)
+        for stage in result.stages:
+            load = stage.aux[-1]
+            assert isinstance(load, StageLoads)
+            graph_loads.append(load.clone())
+        return result
+
+    def run_case(use_graph, times):
+        case = importCase("drivenSquare")
+
+        def observe_time(ctx, system, step):
+            if case.postStep is not None:
+                case.postStep(ctx, system, step)
+            assert system.t.ndim == 0 and system.t.device == like.device and system.t.dtype == like.dtype
+            times.append(system.t.clone())
+
+        return run(replace(case, postStep=observe_time), nSteps=8,
+                   device=str(like.device), precision=str(like.dtype).rsplit(".", 1)[-1],
+                   cudaGraph=use_graph, plot=False, video=False, store=False,
+                   show=False, progress=False, quiet=True)
+
+    with monkeypatch.context() as observe:
+        observe.setattr(delta, "_deltaSPH_rhs", observe_rhs)
+        eager = run_case(False, eager_times)
+    with monkeypatch.context() as observe:
+        observe.setattr(GraphedIntegratorStep, "finish", observe_finish)
+        graph = run_case(True, graph_times)
+
+    assert not eager.diverged and not graph.diverged
+    assert graph.ctx.scratch["stepGraph"].replays > 0
+    assert len(eager_loads) == len(graph_loads) == 2 * len(eager_times) == 16
+    assert any(load.walls[PRESSURE].abs().max() > 0 for load in eager_loads)
+    assert torch.equal(torch.stack(eager_times), torch.stack(graph_times))
+    assert torch.equal(eager.state.state.bodyPoses, graph.state.state.bodyPoses)
+    for expected, replayed in zip(eager_loads, graph_loads):
+        assert torch.equal(replayed.bodies, expected.bodies)
+        assert torch.equal(replayed.measured, expected.measured)
+        assert replayed.walls.keys() == expected.walls.keys()
+        for channel in expected.walls:
+            assert torch.equal(replayed.walls[channel], expected.walls[channel])
