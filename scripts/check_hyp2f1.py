@@ -64,6 +64,7 @@ def validation_grid(precision):
         (1., .25, 2., 1.), (1., 2., 3., 1.), (-3., .5, 1.5, -1.),
         (-2., 3., -3., 1.5), (.2, .7, 1.3, .01), (.75, 1.25, 1.5, -.75),
     ))
+    controls.update(add(.75,b,2.5,z) for b,z in ((-.5,-2.), (.25,-3.), (.5,.5), (-.25,.75)))
     c_above_one = adjacent(1.,1,precision)
     controls.add(add(1.,(c_above_one-1)/2,c_above_one,1.))
     for point in ((1.,1.,0.,.5), (-2.,3.,-1.,.5), (1.,-.5,2.,1.25), (1.,1.,-1.,0.),

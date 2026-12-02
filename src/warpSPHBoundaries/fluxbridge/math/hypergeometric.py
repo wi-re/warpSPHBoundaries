@@ -9,6 +9,8 @@ from .elliptic import legendre_fe
 
 _DEGREE = 9 if scalar_t == wp.float32 else 13
 _FRACTION_PAIRS = 8 if scalar_t == wp.float32 else 12
+_RATIONAL_ORDER = 13 if scalar_t == wp.float32 else 26
+_RATIONAL_FIRST_CHECK = 8 if scalar_t == wp.float32 else 12
 _UNIT_ROUNDOFF = 2.0**(-24 if scalar_t == wp.float32 else -53)
 _MIN_NORMAL = 2.0**(-126 if scalar_t == wp.float32 else -1022)
 _TWO_OVER_PI = 0.63661977236758134308
@@ -131,6 +133,69 @@ def _chart(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t, degree: int) -> s
 
 
 @wp.func
+def _negative_rational(a: scalar_t, b: scalar_t, c: scalar_t, u: scalar_t, v: scalar_t) -> scalar_t:
+    # Luke's four-term recurrence for the rational approximants at -u/v.
+    # Both polynomials at order n carry the common scale v**n.
+    zero, one, two = scalar_t(0), scalar_t(1), scalar_t(2)
+    bad = scalar_t(wp.nan)
+    if a >= c or b >= c or wp.max(a, b) <= zero:
+        return bad
+    product = a*b
+    numerator_sum = a+b
+    linear = u*(product/c)
+    first = u*((a+one)*(b+one)/(two*c))
+    second = u*((a+two)*(b+two)/(two*(c+one)))
+    oldest_denominator = scalar_t(1)
+    previous_denominator = v+first
+    denominator = v*v+second*(v+first/scalar_t(3))
+    oldest_ratio = scalar_t(1)
+    first_change = linear/previous_denominator
+    second_change = linear*(first*(c/(c+one))-v-second)/denominator
+    previous_ratio = one-first_change
+    value = one+second_change
+    if (one+wp.abs(first_change) > scalar_t(6)*wp.abs(previous_ratio)
+            or one+wp.abs(second_change) > scalar_t(6)*wp.abs(value)):
+        return bad
+    root = wp.sqrt(v)
+    tolerance = scalar_t(wp.static(6*_UNIT_ROUNDOFF))*((two*root)/(one+root))
+    for order in range(3, wp.static(_RATIONAL_ORDER+1)):
+        n = scalar_t(order)
+        k = n-one
+        p = (a+k)*(b+k)
+        d = c+k
+        m = two*k-one
+        leading = n*(scalar_t(3)*n-scalar_t(6))+two-product
+        scale = (scalar_t(0.5)*u)/(m*d)
+        shifted = scale*p/(d-one)
+        f1 = v+scale*(leading+numerator_sum*(n-two))
+        f2 = -shifted*((k-c)*v+scalar_t(0.5)*u*(leading-n*numerator_sum)/(m+two))
+        f3 = (scalar_t(0.25)*u*u)*shifted*((a+k-one)*(b+k-one))*((k-one-a)*(k-one-b))/(m*(m-two)*(d-two))
+        left, middle, right = f1*denominator, f2*previous_denominator, f3*oldest_denominator
+        next_denominator = left+middle+right
+        if (not wp.isfinite(next_denominator) or next_denominator == zero
+                or wp.abs(left)+wp.abs(middle)+wp.abs(right) > scalar_t(3)*wp.abs(next_denominator)):
+            return bad
+        # Subtract the current ratio before forming the correction. This
+        # avoids rounding both polynomial sequences independently after
+        # their ratio has converged.
+        middle *= previous_ratio-value
+        right *= oldest_ratio-value
+        inverse = one/next_denominator
+        next_value = value+(middle+right)*inverse
+        mass = wp.abs(value)+(wp.abs(middle)+wp.abs(right))*wp.abs(inverse)
+        if not wp.isfinite(next_value) or mass > scalar_t(3)*wp.abs(next_value):
+            return bad
+        if order >= wp.static(_RATIONAL_FIRST_CHECK):
+            low = wp.min(wp.min(oldest_ratio, previous_ratio), wp.min(value, next_value))
+            high = wp.max(wp.max(oldest_ratio, previous_ratio), wp.max(value, next_value))
+            if low > zero and high-low <= tolerance*next_value:
+                return next_value
+        oldest_denominator, previous_denominator, denominator = previous_denominator, denominator, next_denominator
+        oldest_ratio, previous_ratio, value = previous_ratio, value, next_value
+    return bad
+
+
+@wp.func
 def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
     """Return principal real 2F1 at Core precision.
 
@@ -205,15 +270,23 @@ def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
     if z < zero:
         # Pfaff. Prefer the orientation that retains the unit numerator
         # parameter for Gauss's fraction. Otherwise retain the smaller exponent.
-        if b == one or (a != one and wp.abs(b) < wp.abs(a)):
-            a, b = b, a
-        difference = c-b
-        value = _chart(a, difference, c, z/(z-one), wp.min(_terminating_degree(a), _terminating_degree(difference)))
-        return _transform_value(value, -a, z)
+        swap = b == one or (a != one and wp.abs(b) < wp.abs(a))
+        retained = wp.where(swap, b, a)
+        difference = c-wp.where(swap, a, b)
+        degree = wp.min(_terminating_degree(retained), _terminating_degree(difference))
+        value = _transform_value(_chart(retained, difference, c, z/(z-one), degree), -retained, z)
+        if not wp.isnan(value):
+            return value
+        complement = one/(one-z)
+        return _negative_rational(a, b, c, (-z)*complement, complement)
     # Euler's form is useful when it reduces the numerator magnitudes.
     left, right = c-a, c-b
     new_degree = wp.min(_terminating_degree(left), _terminating_degree(right))
     if new_degree <= wp.static(_DEGREE) or wp.max(wp.abs(left), wp.abs(right)) < wp.max(wp.abs(a), wp.abs(b)):
         value = _chart(left, right, c, z, new_degree)
-        return _transform_value(value, (c-a)-b, z)
-    return bad
+        if not wp.isnan(value):
+            return _transform_value(value, (c-a)-b, z)
+    if wp.abs(b) < wp.abs(a):
+        a, b = b, a
+    value = _negative_rational(a, c-b, c, z, one-z)
+    return _transform_value(value, -a, z)

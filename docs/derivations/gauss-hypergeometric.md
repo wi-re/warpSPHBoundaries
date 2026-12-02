@@ -12,6 +12,7 @@ special function for analytic endpoints.
 | Local | Real $a,b,c$ and $|z|<1$, with $c>-N$ and no denominator pole. A degree-$N$ polynomial is used only when the tail and cancellation checks succeed. |
 | Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$, Euler can reduce numerator magnitudes, and the $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. The transformed value is checked before rescaling. |
 | Unit numerator | $F(1,b;c;z)$ for $0<b<c$ where the finite Gauss fraction bracket closes. Symmetry also covers $F(a,1;c;z)$. The $z=1$ limit is known in this family. |
+| Rational continuation | For negative arguments with $a<c$, $b<c$, and $\max(a,b)>0$, use Luke's rational recurrence where its conditioning and agreement checks succeed. For $0<z<1$, Pfaff maps to the same chart when the transformed parameters satisfy those conditions. |
 | Exact reductions | $z=0$, a zero numerator, matching numerator and denominator, the real logarithm, inverse sine and inverse hyperbolic tangent families, and the complete elliptic $K,E$ families. |
 
 [Transformations](https://dlmf.nist.gov/15.8) ·
@@ -48,6 +49,34 @@ tail is amplified by $|s/(1-s)|=|f-1|$. The evaluator propagates a
 roundoff screening estimate through both bracket endpoints. This
 declines a numerically sensitive fraction even when its two rounded
 endpoints coincide.
+
+### Rational continuation
+
+The Euler integral is positive on the rational chart because at least
+one numerator lies strictly between zero and $c$. Luke's four-term
+recurrence supplies the approximants at $-u/v$ with $u+v=1$ and
+$v>0$. Scale both order-$n$ polynomials by $v^n$. If $P_n/Q_n$
+is the order-$n$ quotient and $w_1,w_2,w_3$ are the three weighted
+denominators in the recurrence, advance the quotient directly as
+
+$$
+\frac{P_n}{Q_n}
+=r_{n-1}+\frac{w_2(r_{n-2}-r_{n-1})+w_3(r_{n-3}-r_{n-1})}{Q_n},
+\qquad r_j=P_j/Q_j,\quad Q_n=w_1+w_2+w_3.
+$$
+
+This form reduces arithmetic error once neighboring approximants
+nearly agree. Screen cancellation in the initial quotients, the
+denominator, and the quotient update. Four consecutive positive
+quotients must agree by the order cap of 13 in FP32 or 26 in
+FP64. The limiting characteristic roots of the scaled recurrence are
+$(1+\sqrt v)^2/4$, $u/4$, and $(1-\sqrt v)^2/4$. Their first two give
+the ratio $q=(1-\sqrt v)/(1+\sqrt v)$. Scale the agreement tolerance
+by $1-q$ as the transformed argument moves away from zero. This is
+a convergence screen. Accuracy is evaluated against the independent
+reference. For positive $z$ the Pfaff argument is $-z/(1-z)$, so the
+negative chart receives $u=z$ and $v=1-z$ directly.
+[Luke, Algorithms for the Computation of Mathematical Functions, Chapter 13, equations 6–7](https://search.worldcat.org/title/3002958)
 
 The half-angle Gauss seeds in the [cylinder evaluator](cylinder-appell-evaluator.md)
 are a fixed negative-parameter family with a wider certified interval
