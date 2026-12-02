@@ -24,12 +24,14 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - Steps 1–5 and 8 are done. Bodies live in the integrated state, element
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
-- Steps 6 and 7 passed the focused body and finalization sweep, including
-  sampled-body checkpoint continuation and the fresh-adjacency comparison.
-- The boundary branch and standalone warpSPH `main` port have separate
-  Step 9 review heads. Step 9 remains at the review gate.
-- The sampled `drivenSquare` comparison passes. Step 10 still needs the
-  registered element-only rebuild and rejected-step checks.
+- Step 6 sampled-body restart also matches the uninterrupted fluid state.
+  Step 7 fixed the lid's in-step drift. Its stationary-lid control matches
+  the pre-change fields bitwise.
+- The standalone Step 9 port keeps sampled-body finalization eager as
+  approved on 2 December. The boundary branch has a separate review head.
+- Step 10 passes the sampled replay comparison and real-runner tests for
+  element-only rebuild and rejected pose publication. The element tests
+  add a polygon to the registered `drivenSquare` roster.
 - Use warpSPHCore `main`. The tensor-tolerance experiment was reverted.
 
 ## Decisions
@@ -102,7 +104,7 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 7 | Finalization against the accepted pose | Awaiting review |
 | 8 | Sampled-body setup built once | Done |
 | 9 | Simulation time as a device tensor | Awaiting review |
-| 10 | Whole-step CUDA graph replay with bodies | Open |
+| 10 | Whole-step CUDA graph replay with bodies | Awaiting review |
 | 11 | Term interface from the derivations | Open |
 | 12 | Capability contract and setup rejection | Open |
 | 13 | Read-only term callers in the warpSPH operations | Open |
@@ -150,7 +152,11 @@ of scope.
 Review finding of 1 December 2026, addressed (warpSPH `6edc20ee`): restoring
 prescribed wall velocities uses `enforceDirichlet(..., fields=('velocities',),
 rows=...)` on the placed body rows only, written without boolean indexing, and
-only when a condition prescribes velocities.
+only when a condition prescribes velocities. The default `ldc` comparison
+shows that shifting no longer sees the lid displaced by dt v / 2. This
+changes fluid results. Setting the lid velocity to zero gives bitwise
+agreement in the CPU FP64 comparison.
+[Follow-up evidence](results/steps6-10-followup/review.md)
 
 ### 8. Sampled-body setup built once
 
@@ -181,15 +187,19 @@ compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
 Review the boundary work on warpSPH `codex/analytic-boundary-ad` at
-`37219c4f` and the standalone `main` port on `codex/device-time-main` at
-`12c60a5c`. Both use warpSPHIntegrators `device-time-tensor` at `0b1962a`
+`3bbb4cfb` and the standalone `main` port on `codex/device-time-main` at
+`2348571e`. Both use warpSPHIntegrators `device-time-tensor` at `103ecf7`
 and warpSPHCore `main` at `74035f2`. The standalone port must land with the
 Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
 Runner-managed diagnostics, output, distributed and multistep paths reuse
-the accepted clock read. The autonomous endpoint stamp no longer reads
-time. The standalone port preserves sampled-body graph eligibility and
-captures the registered `drivenSquare` whole step.
-[Branch comparisons and checks](results/step9-branch-review/review.md)
+the accepted clock read. The autonomous endpoint stamp and the Integrators'
+step validation no longer extract a separate scalar clock.
+On 2 December 2026 the user approved RHS-only replay for sampled bodies in
+the standalone time port. Stock `main` made zero successful whole-step
+replays for `drivenSquare`; the failed capture left shared body kinematics
+modified before the eager retry. The boundary branch's integrated body
+state owns sampled-body whole-step capture.
+[Follow-up evidence](results/steps6-10-followup/review.md)
 
 ### 10. Whole-step CUDA graph replay with bodies
 
@@ -197,13 +207,14 @@ Include the live boundary adjacency in the step's graph key using the
 existing boundary key. Wall rows are integer scatter rows, so the boolean
 scatter that blocked capture is gone; confirm it.
 [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log)
-On the boundary branch, the sampled `drivenSquare` test compares accepted
-times, final poses and each returned stage load bitwise in FP32 and FP64.
-Replay returns all stages when `StageLoads` is present. Other cases return
-the last update with `aux=None`. The replay validator compares the last
-update. The production weakly compressible system still needs the boundary
-graph key for element-only rebuilds. The existing element replay test
-supplies it on a test system.
+On the boundary branch, the replay validator compares every stage update
+and each returned `StageLoads` bitwise. Sampled `drivenSquare` also
+compares accepted times, final poses and fluid fields. The production
+weakly compressible system includes the existing boundary key. The
+registered runner test adds a polygon to the `drivenSquare` roster and
+observes a rebuild of its element list, recapture, and matching accepted
+fields. A separate invalid replay leaves the preceding accepted pose
+and fields intact.
 **Acceptance:** through the real runner, with prescribed sampled motion
 (`drivenSquare`) and an element-only rebuild: actual CUDA captures and
 replays; every stage's returned loads, the update, the accepted state and the
