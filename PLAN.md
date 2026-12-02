@@ -190,15 +190,15 @@ mesh with dimension-appropriate force and torque (three-component torque in
 
 Each discretization declares which requested terms, dimensions, kernels
 and applicable geometry/support domains it supports. The runner rejects
-unsupported requests before the first step. Route a live domain violation
-through the existing device status and runner step decision, preserving
-CUDA graph eligibility and the host-read rules in `AGENTS.md`.
+unsupported requests before the first step. Bodies are rigid, disc radii
+are fixed and δ⁺-SPH keeps supports constant, so every current domain is
+decided at setup. Once a term is active, the step's existing non-finite
+check covers its output.
 Extend the existing setup chain from `runner._requireElementBodies`
 through `requireContinuityWall` to `fluxbridge.require_kernel_gradient`.
 **Acceptance:** the `openFlow` disc outside the live model's radius range
 fails at setup. The recorded probe accepts one step despite a NaN read-only
-rate on 156 fluid rows. A violation that first arises during a run is
-reported before the attempted step is published.
+rate on 156 fluid rows.
 [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
 
 ### 13. Read-only term callers in the warpSPH operations
@@ -211,9 +211,14 @@ module and its element reaction, which uses the existing G; add the element
 load section (force and torque per element) with it. Use the contact
 pressure and atomic load accumulation recorded in the
 [term requests](docs/discretization-interface.md#term-requests-plan-step-11).
-**Acceptance:** compare the element pressure contributions to an independent
-physical reference on a registered case. Per body, the reaction force and
-torque about the body centre equal the opposite fluid force and torque
+The contact pressure needs each body's closest point to the query, a
+geometric contact quantity of this library: add its evaluator for triangles,
+directed polygon edges and discs with the caller.
+**Acceptance:** on registered cases, the closest point matches its exact
+closed form for every geometry. Each element's `G` matches Maple on the
+same representable inputs, and the step's contribution equals that `G`
+contracted with the step's own pair pressure. Per body, the reaction force
+and torque about the body centre equal the opposite fluid force and torque
 about that centre. For balanced results, check the individual contributions
 and the absolute residual against the physical load scale. Sampled-body
 results are bitwise unchanged. Element and body loads agree between replay
@@ -265,7 +270,7 @@ matched inputs.
 | Owner | Responsibility |
 | --- | --- |
 | warpSPHCore | Particle search, adjacency and its sizing conventions, pair operators, kernel definitions and point evaluation, lattice factors, linear algebra, precision, periodic arithmetic and device status conventions. Fluid and sampled-wall neighbours share the existing particle operation. |
-| `warpSPHBoundaries.fluxbridge` | Place world elements from the consumer's poses, search particles against elements, evaluate requested analytic terms and perform shared polynomial and material contractions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
+| `warpSPHBoundaries.fluxbridge` | Place world elements from the consumer's poses, search particles against elements, evaluate requested analytic terms and geometric contact quantities, and perform shared polynomial and material contractions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
 | Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Keep the density, pressure, dissipation, and other numerical policies in their existing owners. |
 | warpSPH runner and rigid-body code | Own stage lifetime, acceptance, load reductions by body, integrator weighting, and body motion. |
 
