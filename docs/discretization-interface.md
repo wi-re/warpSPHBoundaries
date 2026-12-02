@@ -258,7 +258,7 @@ operation's existing output.
 `modules/pressure/_warp_surfaceAware.py` gives
 `a_i = −(1/ρ_i) Σ_j (m_j/ρ_j) p_ij ∇_i W_ij`. With the sum over wall rows
 replaced by the element integral and a contact pressure `P^c_iE` constant on
-each body for this query, an element adds `a_iE = −(1/ρ_i) p_iE G_iE`. The
+each body for this query (below), an element adds `a_iE = −(1/ρ_i) p_iE G_iE`. The
 pair pressure `p_iE` takes the same `pressureForceTerm` form with
 `P_j → P^c_iE`:
 
@@ -291,21 +291,41 @@ force on that element's volume. For a directed edge or mesh face, it is that
 piece's share of the boundary reduction. Its body sum is exact, but the piece
 value is not a local surface traction.
 
-**Open decisions for the user** (needed before step 13):
+**Contact pressure (decided 2 December 2026).** One contact point and one
+extrapolated pressure per particle and body:
 
-1. *Contact pressure `P^c_iE`.* This is a physical model choice. Candidates
-   are the query's own pressure (zero normal gradient), or that plus the
-   hydrostatic increment `ρ_i g · (x^c − x_i)` at a contact point `x^c`.
-   The contact point is a geometric contact quantity this library would
-   provide. The sampled wall pressure from mDBC belongs to sampled rows and
-   has no element analogue.
-2. *Determinism of element loads.* The CSR is particle-major, so adding into
-   an element from several particles uses atomics. Atomic sums are not
-   run-to-run deterministic, and step 10 compares `StageLoads` bitwise in
-   graph replay. One option is atomics, with element and body pressure loads
-   compared within rounding in replay. Any other route needs an approved
-   design; copying the list into an element-major one is excluded by the
-   storage rules.
+    x^c_ib = closest point of body b to x_i,
+    P^c_ib = P_i + ∇P_i · (x^c_ib − x_i).
+
+- *Contact point.* It is the minimum over the body's elements in the
+  particle's CSR row. Any element of the body within the support puts the
+  body's closest point within the support too, so the row's elements
+  suffice. A query inside the solid has `x^c_ib = x_i`. The closest point is
+  a geometric contact quantity of this library, evaluated over the existing
+  boundary adjacency without a new search or global per-interaction storage.
+- *Gradient.* `∇P_i` is warpSPH's renormalized gradient
+  `computeGradRhoL(..., L, field=pressures)` over the particle adjacency,
+  with the matrix `L_i` that region 08 already computes. This is one inverse
+  per particle, shared by every body the particle touches.
+- *Use.* `P^c_ib` is the `P^c_iE` of every element of body `b` for this
+  query. A common coefficient keeps interior triangle edges and split
+  polygon edges cancelling, so the result does not depend on how the body is
+  divided into elements.
+- *Model.* This follows the earlier omniSPH and openMaelstrom approach.
+  Concave bodies and bodies with holes have their own tradeoffs, as every
+  closure does. The exact integral of the same affine field,
+  `P_i G + C ∇P_i`, needs no contact point. It becomes available once `C`
+  is qualified.
+
+**Element load accumulation (decided 2 December 2026).** The CSR is
+particle-major. Fluid sums run along a particle's row and stay deterministic.
+Reactions sum over the particles touching an element, which is the transposed
+direction. They are added into the element load section with device atomics,
+with no transposed list. Atomic sums are not run-to-run deterministic.
+Element and body loads are therefore compared within a summation-order
+tolerance, of order `n ε Σ|F_iE|` for `n` contributions, in replay and eager
+comparisons. Fluid outputs and sampled-row loads stay bitwise. Loads only
+measure, so the variation never reaches the simulated state.
 
 **Same request in 3D (no evaluator yet).** The request, the call sites and
 the contributions above are unchanged; only the component counts follow `d`.
