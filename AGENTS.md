@@ -191,7 +191,9 @@
   within each interaction/radius, then use finite algebraic contractions.
   Bounded recomputation follows the storage rule below.
 - Report achieved throughput in millions of query-element interactions/second
-  for every implemented operator, FP32/FP64 and CPU/CUDA separately. Flag rates
+  for every implemented operator on CUDA, FP32/FP64 separately. Warp CPU code
+  is single-threaded and unoptimized, so its timings are not a basis for
+  performance decisions; report CPU throughput only for native code. Flag rates
   below one million/s as suspicious and explain the measured bottleneck. GPU
   throughput references require a large-batch scaling sweep; small batches are
   latency evidence. Keep missing/rejected operators visible in the baseline.
@@ -230,7 +232,7 @@
   A small local-storage slowdown is a tradeoff, not evidence that global scratch
   is required. The measured scratch alternatives remain prototypes until adopted.
 - Measure retained intermediates against register-local evaluation and bounded
-  recomputation on matched-accuracy FP32/FP64 CPU/CUDA workloads. Report complete
+  recomputation on matched-accuracy FP32/FP64 CUDA workloads. Report complete
   action throughput, storage/bytes per interaction, register use, occupancy,
   spills/local-memory traffic and launch cost where applicable. A local array
   is not proof of register residency. Choose from measurements; preserve guards
