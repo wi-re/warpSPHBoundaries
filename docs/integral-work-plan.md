@@ -2,6 +2,21 @@
 
 Update the affected row when an experiment changes its status or next action. [Geometry milestones](../PLAN.md#geometry-milestones-for-the-warp-primal-sweep) · [Interaction contract](discretization-interface.md)
 
+## Implementation status for 2D triangles and directed polygons
+
+All specified integrals for the surveyed polynomial wall laws have elementary reductions on straight edges. Disabling wall shifting or projecting the proposed shift adds no powered-kernel integral. A projected shift still needs contact geometry. [Derivation by consumer](derivations/boundary-coupling-integrals.md) · [Straight-sided integral inventory][edges]
+
+| Level | What exists today |
+| --- | --- |
+| Solver call | 🟢 The integrated gradient $G$ runs for both geometries in the read-only δ⁺ continuity calculation. Constant-contact pressure, its central reaction and contact pressure projection reuse $G$. Their solver calls and physical checks are pending. |
+| Closed-element diagnostics | 🟡 The [interactive notebook](../notebooks/triangle_polygon_fields.ipynb) assembles occupancy, both gradient components, the direct Laplacian and its two first spatial moments on a triangle or simple polygon loop. It compares radial moments and Green’s identity for the first Laplacian moments. |
+| Individual edge diagnostics | 🟡 The 95 plotted fields cover 13 representative quantities on seven kernels plus four geometry-only quantities. The family table below identifies the components and domains exercised. |
+| Remaining evaluator work | ⚪ Complete and check the requested tensor components and higher moments for affine fields, viscous torque and polynomial permeable loads. Restricted laws also need active and exposed intervals, including new cut edges, hole boundaries and the general affine approach cut. |
+
+The numerical work tracked here supplies geometry evaluators. The main rewrite owns the request interface, capability checks, warpSPH callers and physical qualification. Its first pressure caller can use the existing $G$ independently of the higher-moment work. Projection still needs its contact weights and a consistent pressure action, source and diagonal. [Steps 11–15](../PLAN.md#order-of-work)
+
+On the notebook’s 513 × 513 CUDA grid for the oblique-28 triangle, Wendland6 and the Green form of the first Laplacian moment in $x$, all 263,169 queries were finite in both precisions. The maximum absolute FP32–FP64 difference was 0.059% of the FP64 field peak. At that query Maple gave 0.592118 and FP32 gave 0.590907, a 0.20% local error. This measurement applies to that component and geometry. [Reproduction and controls](validation.md#interactive-triangle-and-polygon-fields)
+
 ## Single directed edge shared by 2D triangles and polygon loops
 
 🟡 Each row has an elementary Warp baseline, a field plot and sampled Maple comparisons. The plots exercise representative components at unit support and edge length one. Solver qualification is a separate milestone.
@@ -18,7 +33,7 @@ Across 95 fields on the unit-length grid, six exceed 0.05% of field peak in the 
 
 [Interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1-portable.html) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
 
-## Assembled term status for 2D triangles and directed polygon loops
+## Earlier assembled evaluations on triangles and directed polygon loops
 
 🟢 Live implementation or completed check · 🟡 Research candidate or partial measurement · 🔴 Failed accuracy or rules check · ⚪ Pending
 
@@ -82,8 +97,8 @@ The exact basis column describes integration in real arithmetic. For the 2D occu
 
 | Geometry | Current implementation | Exact basis for ordinary moments | Additional difficulty |
 | --- | --- | --- | --- |
-| [2D triangles][edges] | 🟢 $G$ · 🔴 Rejected evaluators above | Elementary clipped-edge integrals | General affine approach cutoff |
-| [Directed 2D polygons][edges] | 🟢 $G$ · 🔴 Rejected whole-loop evaluators above | Same directed edges | Winding, holes and on-contour angles |
+| [2D triangles][edges] | 🟢 Read-only continuity $G$ · 🟡 Closed-element diagnostics above | Elementary clipped-edge integrals | General affine approach cutoff |
+| [Directed 2D polygons][edges] | 🟢 Read-only continuity $G$ · 🟡 Simple-loop diagnostics above | Same directed edges | Winding, holes and on-contour angles |
 | [2D discs][discs] | 🟢 Model $G$ for $R/h\ge2$ · ⚪ Exact backend | At most two elliptic values $F,E$ via $R_F,R_D$ | Endpoint cancellation and cost |
 | [3D tetrahedra][faces] | ⚪ Backend pending | Planar faces to elementary edges, including the combined Hessian | Separate angular tensors can need a dilogarithm. General affine quadric cutoff remains open. |
 | [Oriented 3D triangle meshes][faces] | ⚪ Backend pending | Same planar faces, also reusable for planar-faced polyhedra | Solid winding and exposed-face assembly |
