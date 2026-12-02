@@ -21,18 +21,14 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 
 ## Where we are (2 Dec 2026)
 
-- Steps 1–5 and 8 are done. Bodies live in the integrated state, element
-  bodies have their own search and a read-only continuity rate, and the
-  roster is built once.
-- Step 6 sampled-body restart restores the checkpointed state bitwise and
-  rebuilds the neighbour list; fluid continuation agrees within rounding.
-  Step 7 fixed the lid's in-step drift. Its stationary-lid control matches
-  the pre-change fields bitwise.
-- The standalone Step 9 port keeps sampled-body finalization eager as
-  approved on 2 December. The boundary branch has a separate review head.
-- Step 10 passes the sampled replay comparison and real-runner tests for
-  element-only rebuild and rejected pose publication. The element tests
-  add a polygon to the registered `drivenSquare` roster.
+- Steps 1–10 are done (6, 7, 9 and 10 accepted by the user on
+  2 December 2026). Bodies live in the integrated state with stage and
+  per-primitive loads, finalization sees the accepted pose, simulation time
+  is a device tensor, and whole-step replay covers sampled and element
+  bodies. Step 11 (term interface) is next.
+- The standalone time port (`codex/device-time-main`) lands on warpSPH
+  `main` with Integrators `device-time-tensor`; it keeps sampled-body
+  finalization eager, as approved. The boundary branch follows it.
 - Use warpSPHCore `main`. The tensor-tolerance experiment was reverted.
 
 ## Decisions
@@ -101,11 +97,11 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 3 | Independent particle–element adjacency per discretization | Done |
 | 4 | Interaction pipeline: read-only continuity rate in the δ⁺ step | Done |
 | 5 | Consistency across 2D geometries and registered cases | Done |
-| 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Awaiting review |
-| 7 | Finalization against the accepted pose | Awaiting review |
+| 6 | Bodies in the state, stage loads, per-primitive loads, wall acceleration | Done |
+| 7 | Finalization against the accepted pose | Done |
 | 8 | Sampled-body setup built once | Done |
-| 9 | Simulation time as a device tensor | Awaiting review |
-| 10 | Whole-step CUDA graph replay with bodies | Awaiting review |
+| 9 | Simulation time as a device tensor | Done |
+| 10 | Whole-step CUDA graph replay with bodies | Done |
 | 11 | Term interface from the derivations | Open |
 | 12 | Capability contract and setup rejection | Open |
 | 13 | Read-only term callers in the warpSPH operations | Open |
