@@ -19,12 +19,21 @@ def interval_powers(near: scalar_t, far: scalar_t, span: scalar_t, q: scalar_t, 
     if q < far:
         sine = wp.sqrt(wp.min(one,(q-near)*(q+near)/span))
         cosine = wp.sqrt(wp.min(one,(far-q)*(far+q)/span))
+    ratio = near/q
+    complement = ((q-near)/q)*(one+ratio)
+    return moments_at_endpoint(near,q,sine,cosine,complement,degree)
+
+
+@wp.func
+def moments_at_endpoint(near: scalar_t, q: scalar_t, sine: scalar_t, cosine: scalar_t,
+                        complement: scalar_t, degree: int):
+    """Radial and normalized angular moments at a specified half-angle endpoint."""
+    one = scalar_t(1)
     m = arc_powers()
     angular = arc_powers()
     sine_squared = sine*sine
     ratio = near/q
     z = ratio*ratio
-    complement = ((q-near)/q)*(one+ratio)
     even_degree = (degree+2)//2
     odd_degree = (degree+3)//2
     even = carlson_coefficients(cosine*cosine, one, one, 1, even_degree)
