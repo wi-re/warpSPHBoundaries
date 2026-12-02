@@ -52,6 +52,8 @@ These are diagnostic measurements. The last two `drivenSquare` columns in the te
 
 ### Next experiments
 
+On six captured polygon queries, the CUDA FP32 maximum raw summation-density error was 0.293 ppm of rest density for the configured Wendland4 kernel and 1.56 ppm for Wendland6, assuming $\rho_b=\rho_0$. Using the archived FP64 evaluation and rounding its output to FP32 gave 0.00757 and 0.00458 ppm respectively. The direct Wendland6 interval residual gave 0.651 ppm with FP32 contractions and high-precision Appell seeds. It retained the sign of the short rim flux, at the cost of up to 27 complex special functions per side. Ideal two-word arithmetic also loses relative accuracy on sufficiently short chords. These are raw closure diagnostics. Mixed-precision Warp throughput and time-integrated physical effects remain unmeasured. [Method and outputs](validation.md#occupancy-precision-and-density-scale)
+
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
 | Occupancy | Open. Find an elementary formulation that preserves the rim deficit when combining the angular and algebraic contributions. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
