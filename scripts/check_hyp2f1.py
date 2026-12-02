@@ -125,15 +125,15 @@ end proc:
     return checked
 
 
-def measure(points, device):
+def measure(points, device, kernel=evaluate):
     inputs = wp.array(points, dtype=scalar_t, device=device)
     results = wp.empty((len(points),1), dtype=scalar_t, device=device)
-    wp.launch(evaluate, len(points), inputs=[inputs], outputs=[results], device=device)
+    wp.launch(kernel, len(points), inputs=[inputs], outputs=[results], device=device)
     return results.list()
 
 
-def validate(points, expected, controls, device, precision, output):
-    result = measure(points, device)
+def validate(points, expected, controls, device, precision, output, kernel=evaluate):
+    result = measure(points, device, kernel)
     binary = binary_format(precision)
     failures = accepted = 0
     errors = []
@@ -163,6 +163,14 @@ def validate(points, expected, controls, device, precision, output):
     return failures
 
 
+def load_reference(points, path):
+    with path.open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    if [tuple(float(row[key]) for key in ("a","b","c","z")) for row in rows] != points:
+        raise ValueError("The saved Maple reference has different representable inputs")
+    return [Decimal(row["maple"]) for row in rows]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
@@ -180,11 +188,7 @@ def main():
     output.mkdir(parents=True,exist_ok=True)
     points, charts, controls = validation_grid(precision)
     if args.reference:
-        with args.reference.open(newline="") as file:
-            rows = list(csv.DictReader(file))
-        if [tuple(float(row[key]) for key in ("a","b","c","z")) for row in rows] != points:
-            raise ValueError("The saved Maple reference has different representable inputs")
-        expected = [Decimal(row["maple"]) for row in rows]
+        expected = load_reference(points, args.reference)
     else:
         expected = maple_reference(points,args.maple,output)
     failures = validate(points,expected,controls,device,precision,output)

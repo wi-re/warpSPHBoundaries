@@ -104,3 +104,31 @@ done
 python scripts/special_function_report.py --input results/gauss-hypergeometric \
     --output results/gauss-hypergeometric/index.html
 ```
+
+## Comparing coverage revisions
+
+The matched CUDA benchmark evaluates both revisions on one seeded
+stream of representable inputs. The same ordered prefix of inputs
+returning finite values in both revisions feeds both scaling sweeps.
+The current revision also has a sweep over the prefix returning
+finite values only in that revision. Both groups use the same batch
+sizes and repetitions. Input classification and buffer preparation
+occur outside the timed launches. The accuracy grid still uses Maple.
+The pool receipt records all four possible finite-return outcomes,
+including inputs that only the baseline evaluated.
+
+The benchmark loads the baseline evaluator and its mathematical
+dependencies from Git. It compiles both using the same installed
+Core scalar type and standalone kernel interface. Run it after
+generating the CPU Maple values above.
+
+```bash
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" python scripts/benchmark_hyp2f1_coverage.py \
+        --reference "results/gauss-hypergeometric/cpu-$precision/maple-values.csv"
+done
+python scripts/special_function_report.py \
+    --compare Baseline results/gauss-matched-coverage/baseline \
+    --compare Current results/gauss-matched-coverage/current \
+    --output results/gauss-hypergeometric/index.html
+```
