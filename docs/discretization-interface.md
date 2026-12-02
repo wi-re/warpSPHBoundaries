@@ -315,6 +315,39 @@ counts follow `d`. No 3D evaluator exists yet.
 
 ## Operations
 
+### δ⁺ wall dependencies
+
+An element body can own a δ⁺-SPH step only when every place where sampled wall
+rows take part has an element counterpart. The table lists those places and what
+earlier working implementations used for them:
+
+- the parked analytic δ⁺ consumer (warpSPH tag `pre-park-20261129`,
+  [`parked/warpSPH-consumer`](../parked/warpSPH-consumer/README.md)). It ran
+  the periodic channel, the fixed disc and square wakes, the rolling tank,
+  polygon-walled dam breaks and compact moving bodies, with C2 kernels;
+- omniSPH (triangle walls, `simulation/fluidMechanics.cpp`);
+- openMaelstrom (signed-distance volume boundaries,
+  `utility/SPH/boundaryFunctions.h`).
+
+PLAN steps 13 and 15 work through the rows.
+
+| δ⁺ region | Sampled wall rows provide | Parked analytic δ⁺ | omniSPH / openMaelstrom | Element counterpart |
+| --- | --- | --- | --- | --- |
+| 01 search | wall rows in Core's adjacency | boundary search | triangle lists per cell | `BoundaryAdjacency` (live) |
+| 02–06 density, mDBC, Dirichlet, EOS | density, velocity and pressure of the wall rows | none: no wall rows; `λ` only where a summation density is used | `λ` added to the summation density | none for continuity density. Wall pressure becomes the contact pressure (region 14) |
+| 08 free surface and `L_i` | wall rows fill the support in the Barecasco cone count, neighbour count and covariance | cone-weighted gradient, clipped support area and sector area; `C` added to the fluid covariance before the pseudo-inverse | openMaelstrom: boundary value and gradient in surface detection | cone coverage and clipped areas ([derivation](derivations/boundary-coupling-integrals.md#cone-coverage-and-directional-count)) and `C`. Open: required, or fluid-only detection |
+| 09–11 ∇ρ, density diffusion | wall rows in the pair sums | uses the wall-completed `L_i`; no wall term in density diffusion | — | `L_i` row above. No diffusion term needed for parity with the parked consumer |
+| 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | `L_0` and the contact normal. Open: wall viscosity law |
+| 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
+| 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
+| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | closest point, normal and distance (step 13 adds the closest point); `T = ∫W⁴∇W` for tensile shifting ([deferred](derivations/boundary-coupling-integrals.md#particle-shifting-at-a-wall)). Open: shifting law at an element wall |
+| loads | per wall row | separate pressure and viscous body loads | per-body atomic sums | element load section (step 13) |
+
+Beyond `G`, the working implementations needed `λ`, `C`, `L_0`, the cone
+coverage and clipped areas, and the contact geometry (closest point,
+normal, distance). Tensile shifting also needs `T`. `m_1` and the Laplacian
+moments only appear for affine fields, drag and distributed torque.
+
 ### δ⁺ continuity (live, read-only)
 
 | Owner | Entry point |
@@ -418,7 +451,11 @@ extrapolated pressure per particle and body:
 - *Use.* `P^c_ib` is the contact pressure of every element of body `b` for
   this query. The common coefficient keeps interior triangle edges and split
   polygon edges cancelling for the selected contact pressure.
-- *Model.* This follows the earlier omniSPH and openMaelstrom approach.
+- *Model.* This is a per-body variant of omniSPH's contact pressure. omniSPH fits an
+  MLS plane at each triangle's contact point from the fluid around that
+  point, with one 2 × 2 pseudo-inverse per particle–triangle pair. Here the
+  particle's existing renormalized gradient replaces that fit, so there is
+  no search around the contact point.
   Concave bodies and holes have their own tradeoffs, as every closure does.
   The exact integral of the same affine field, `P_i G + C ∇P_i`, needs no
   contact point. It becomes available once `C` is qualified.
