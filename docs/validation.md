@@ -343,6 +343,28 @@ At $z/h=0$, the largest CUDA FP32 vector error against Maple is 0.0454% of that 
 
 On the coplanar Wendland6 grid (263,169 queries, including misses), the joint $G,L_0,m_1$ entry measured 1,418 M tet queries/s on CUDA FP32 and 81.9 M/s on CUDA FP64. The single-thread CPU entry was below 1 M/s in both precisions (0.463 and 0.313 M/s). Its rates were already within 2% of these at 4,096 queries. Each interacting tetrahedron visits four faces and up to twelve directed edges, so the CPU measurement includes repeated edge integration. The timing does not isolate individual instructions or the incremental cost of $m_1$.
 
+### Exact disc gradient and direct Laplacian
+
+[Open the standalone normalized disc fields](../results/disc-moments/disc-fields.html). Each row of the grid fixes the radius $R/h$ and each column fixes the signed gap $(\lVert x-c\rVert-R)/h$. The dyadic grid covers 127,360 physical geometries, including exact contact. The two measured quantities are the signed radial gradient $hG$ and direct Laplacian $h^2L_0$. Both use the same arc moments. The broad fields compare precisions. The probe table measures error against independent Maple area integrals at the exact represented inputs. Its peak percentage uses the largest sampled reference magnitude at the same radius. A vanishing local reference leaves the local percentage undefined.
+
+Reproduce from the checkout root with the Warp environment active and Maple available. Make CUDA's `ptxas` available on the path for the offline spill measurement.
+
+```bash
+mkdir -p results/disc-moments
+bash maple/verify_scripts.sh 55_disc_arc_flux > results/disc-moments/maple-identities.log 2>&1
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_moments.py measure --device "$device"
+        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_moments.py primitives --device "$device"
+    done
+done
+python scripts/check_disc_moments.py reference
+python scripts/disc_moment_report.py
+python scripts/check_disc_moments.py verify
+```
+
+The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The final `verify` command **returns failure on the present candidate**. It records sign, magnitude, nonfinite results and exact misses in [bounds-check.csv](../results/disc-moments/bounds-check.csv). These are mathematical constraints on the individual contributions. [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
+
 ## Evidence
 
 Store new measurements, JSON receipts, logs and profiler captures in the
