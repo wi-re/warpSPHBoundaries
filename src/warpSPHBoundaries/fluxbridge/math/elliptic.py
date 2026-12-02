@@ -9,6 +9,25 @@ _RELATIVE_SPREAD = 2.0**-5 if scalar_t == wp.float32 else 2.0**-10
 
 
 @wp.func
+def _duplication_done(x: scalar_t, y: scalar_t, z: scalar_t) -> bool:
+    largest = wp.max(y, z)
+    return largest - x <= scalar_t(wp.static(_RELATIVE_SPREAD)) * largest
+
+
+@wp.func
+def _duplication_step(
+    x: scalar_t, y: scalar_t, z: scalar_t,
+) -> tuple[scalar_t, scalar_t, scalar_t, scalar_t, scalar_t]:
+    root_x = wp.sqrt(x)
+    root_y = wp.sqrt(y)
+    root_z = wp.sqrt(z)
+    shift = root_x * (root_y + root_z) + root_y * root_z
+    shifted_z = z + shift
+    return ((x + shift) * scalar_t(0.25), (y + shift) * scalar_t(0.25),
+            shifted_z * scalar_t(0.25), root_z, shifted_z)
+
+
+@wp.func
 def _rf_weighted_rd(x: scalar_t, y: scalar_t, z: scalar_t,
                     weight: scalar_t) -> tuple[scalar_t, scalar_t]:
     """Return RF(x,y,z) and weight*RD(x,y,z) with one duplication."""
@@ -17,18 +36,11 @@ def _rf_weighted_rd(x: scalar_t, y: scalar_t, z: scalar_t,
     scale = scalar_t(1)
     correction = scalar_t(0)
     for step in range(wp.static(_DUPLICATION_LIMIT)):
-        largest = wp.max(y, z)
-        if largest - x <= scalar_t(wp.static(_RELATIVE_SPREAD)) * largest:
+        if _duplication_done(x, y, z):
             break
-        root_x = wp.sqrt(x)
-        root_y = wp.sqrt(y)
-        root_z = wp.sqrt(z)
-        shift = root_x * (root_y + root_z) + root_y * root_z
+        x, y, z, root_z, shifted_z = _duplication_step(x, y, z)
         # Divide the prefactor first when the distinguished argument is tiny.
-        correction += scale * ((weight / root_z) / (z + shift))
-        x = (x + shift) * scalar_t(0.25)
-        y = (y + shift) * scalar_t(0.25)
-        z = (z + shift) * scalar_t(0.25)
+        correction += scale * ((weight / root_z) / shifted_z)
         scale *= scalar_t(0.25)
 
     # Degree-five tails of Carlson (1995), equations (14) and (41).

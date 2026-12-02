@@ -15,7 +15,13 @@ import time
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from warpSPHBoundaries.fluxbridge.math.elliptic import carlson_rf_rd, legendre_fe
+from warpSPHBoundaries.fluxbridge.math.elliptic import (
+    _DUPLICATION_LIMIT,
+    _duplication_done,
+    _duplication_step,
+    carlson_rf_rd,
+    legendre_fe,
+)
 
 from check_straight_moments import ROOT, adjacent, typed
 
@@ -64,13 +70,48 @@ def legendre_second(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=sca
     out[row, 0] = e
 
 
+@wp.func
+def duplication_rounds(x: scalar_t, y: scalar_t, z: scalar_t) -> int:
+    rounds = int(0)
+    for _ in range(wp.static(_DUPLICATION_LIMIT)):
+        if _duplication_done(x, y, z):
+            break
+        x, y, z, _root_z, _shifted_z = _duplication_step(x, y, z)
+        rounds += 1
+    return rounds
+
+
+@wp.kernel(enable_backward=False)
+def count_rounds(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=wp.int32)):
+    row = wp.tid()
+    x, y = chart[row, 0], chart[row, 1]
+    if y == scalar_t(0):
+        out[row, 0] = 0
+        out[row, 1] = 0
+    elif y < scalar_t(0.5):
+        out[row, 0] = duplication_rounds(x, y, scalar_t(1))
+        out[row, 1] = duplication_rounds(x, scalar_t(1), y)
+    else:
+        rounds = duplication_rounds(x, y, scalar_t(1))
+        out[row, 0] = rounds
+        out[row, 1] = rounds
+
+
 FUNCTIONS = ("RF", "RD", "F", "E")
 PAIRS = (("carlson_pair", carlson_pair, 2), ("legendre_pair", legendre_pair, 2))
 ISOLATED = tuple((name, kernel, 1) for name, kernel in zip(
     FUNCTIONS, (carlson_first, carlson_second, legendre_first, legendre_second), strict=True))
 
 
-def charts(precision, divisions=16, dense_corner=False):
+def logarithmic_levels(precision):
+    exponents = [i / 2 for i in range(33)] + list(range(18, 34, 2)) + list(range(40, 65, 8))
+    exponents += list(range(80, 129, 16))
+    exponents += ([144, 149] if precision == "float32" else
+                  [160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 1022, 1074])
+    return sorted({typed(2.0 ** -exponent, precision) for exponent in exponents})
+
+
+def charts(precision, divisions=16, dense_corner=False, log_levels=()):
     grid = [(i/divisions, j/divisions) for j in range(1, divisions + 1) for i in range(j+1)]
     cases = grid + [(0.0, 0.0)]
     for y in (adjacent(0.5, -1, precision), adjacent(0.5, 1, precision),
@@ -85,6 +126,9 @@ def charts(precision, divisions=16, dense_corner=False):
     for exponent in exponents:
         y = math.ldexp(1.0, -exponent)
         cases.extend((ratio*y, y) for ratio in ratios)
+    for j, y in enumerate(log_levels):
+        cases.extend((x, y) for x in log_levels[:j+1])
+        cases.append((0, y))
     rounded = [(typed(x, precision), typed(y, precision)) for x, y in cases]
     results = [(x, y, typed(math.sqrt(1-x), precision)) for x, y in rounded]
     results.append((1, 1, math.ldexp(1.0, -20 if precision == "float32" else -40)))
@@ -94,8 +138,10 @@ def charts(precision, divisions=16, dense_corner=False):
 def maple_references(chart, maple, output):
     source = ['read "maple/carlson_reference.mpl":']
     for x, y, sine in chart:
-        # Resolve both the small complementary argument and F-E in Maple.
-        digits = 80 - math.floor(math.log10(y)) if y else 80
+        # Resolve both the distance from unit amplitude and the complement
+        # before Maple evaluates F, E and their difference.
+        smallest = min((value for value in (x, y) if value > 0), default=1.0)
+        digits = 80 - math.floor(math.log10(smallest))
         args = ",".join(str(Fraction(v)) for v in (x, y, sine))
         source.extend((
             f"Digits:={digits}:",
@@ -115,6 +161,28 @@ def maple_references(chart, maple, output):
     return rows
 
 
+def source_work(name, y, rounds):
+    """Count scalar formula operations with the other output eliminated."""
+    if y == 0:
+        return rounds, 0, 0, 0
+    # Two arithmetic operations for the spread check. Each step uses three
+    # square roots. The RD accumulation adds three operations and two divides.
+    checks = 2 * min(rounds + 1, _DUPLICATION_LIMIT)
+    if name in ("RF", "F"):
+        return rounds, checks + 13*rounds + 26 + (name == "F"), 8, 3*rounds + 1
+    if name == "RD":
+        return rounds, checks + 18*rounds + 49, 2*rounds + 12, 3*rounds + 1
+    e_work, e_divides, e_sqrts = (12, 3, 1) if y < 0.5 else (6, 1, 0)
+    return (rounds, checks + 18*rounds + 26 + 49 + e_work,
+            2*rounds + 8 + 12 + e_divides, 3*rounds + 2 + e_sqrts)
+
+
+def trace_rounds(inputs, count, device):
+    counts = wp.empty((count, 2), dtype=wp.int32, device=device)
+    wp.launch(count_rounds, count, inputs=[inputs], outputs=[counts], device=device)
+    return counts.list()
+
+
 def check_accuracy(chart, expected, device, output, epsilon, evaluations=PAIRS):
     inputs = wp.array(chart, dtype=scalar_t, device=device)
     columns = []
@@ -123,10 +191,14 @@ def check_accuracy(chart, expected, device, output, epsilon, evaluations=PAIRS):
         wp.launch(kernel, len(chart), inputs=[inputs], outputs=[out], device=device)
         values = out.list()
         columns.extend(values[index::width] for index in range(width))
+    rounds = trace_rounds(inputs, len(chart), device) if evaluations is ISOLATED else None
 
     maxima = [Decimal(0)] * 4
-    rows = ["x,y,sine,function,actual,maple,relative_error"]
-    for args, values, reference in zip(chart, zip(*columns, strict=True), expected, strict=True):
+    header = "x,y,sine,function,actual,maple,relative_error"
+    if rounds is not None:
+        header += ",rounds,estimated_ops,estimated_divides,estimated_sqrts"
+    rows = [header]
+    for i, (args, values, reference) in enumerate(zip(chart, zip(*columns, strict=True), expected, strict=True)):
         for index, (got, want) in enumerate(zip(values, reference, strict=True)):
             measured = Decimal.from_float(got)
             if not want.is_finite() or want.is_zero():
@@ -134,12 +206,25 @@ def check_accuracy(chart, expected, device, output, epsilon, evaluations=PAIRS):
             else:
                 error = abs(measured - want) / abs(want) if measured.is_finite() else Decimal("Infinity")
             maxima[index] = max(maxima[index], error)
-            rows.append(",".join(map(str, (*args, FUNCTIONS[index], got, want, error))))
+            name = FUNCTIONS[index]
+            work = source_work(name, args[1], rounds[2*i + index//2]) if rounds is not None else ()
+            rows.append(",".join(map(str, (*args, name, got, want, error, *work))))
     (output / "accuracy.csv").write_text("\n".join(rows) + "\n")
     for name, error in zip(FUNCTIONS, maxima, strict=True):
         print(f"{name} max relative error on {len(chart)} charts: {error:.4g}")
     if any(error > 12 * epsilon for error in maxima):
         raise SystemExit(f"Elliptic endpoint accuracy exceeded 12 machine epsilons. See {output / 'accuracy.csv'}")
+
+
+def random_chart(count):
+    rng = random.Random(104729)
+    precision = scalar_t.__name__
+    chart = []
+    for _ in range(count):
+        a, b = rng.random(), rng.random()
+        x, y = typed(min(a, b), precision), typed(max(a, b), precision)
+        chart.append((x, y, typed(math.sqrt(1-x), precision)))
+    return chart
 
 
 def benchmark(grid, device, sizes, repeats, output, evaluations=PAIRS):
@@ -149,8 +234,23 @@ def benchmark(grid, device, sizes, repeats, output, evaluations=PAIRS):
         start_event = wp.Event(device, enable_timing=True)
         end_event = wp.Event(device, enable_timing=True)
     capacity = max(sizes)
-    samples = (grid * ((capacity + len(grid) - 1) // len(grid)))[:capacity]
+    if evaluations is ISOLATED:
+        samples = random_chart(capacity)
+    else:
+        samples = (grid * ((capacity + len(grid) - 1) // len(grid)))[:capacity]
     inputs = wp.array(samples, dtype=scalar_t, device=device)
+    if evaluations is ISOLATED:
+        count = min(65536, capacity)
+        rounds = trace_rounds(inputs, count, device)
+        averages = {}
+        for index, name in enumerate(FUNCTIONS):
+            work = (source_work(name, row[1], rounds[2*i + index//2])
+                    for i, row in enumerate(samples[:count]))
+            averages[name] = [statistics.mean(column) for column in zip(*work, strict=True)]
+        (output / "benchmark-work.json").write_text(json.dumps({
+            "sample_count": count, "mean_work": averages,
+        }, indent=2) + "\n")
+    del samples
     for label, kernel, width in evaluations:
         out = wp.empty((capacity, width), dtype=scalar_t, device=device)
         for count in sizes:
@@ -195,7 +295,7 @@ def main():
     args = parser.parse_args()
     sizes = args.sizes or (tuple(2**n for n in range(22)) if args.isolated
                            else (1, 1024, 16384, 131072, 524288, 2097152))
-    divisions = args.divisions if args.divisions is not None else (48 if args.isolated else 16)
+    divisions = args.divisions if args.divisions is not None else (96 if args.isolated else 16)
     if min(sizes) < 1 or args.repeats < 1 or divisions < 1:
         parser.error("Batch sizes, repetitions, and chart subdivisions must be positive")
     precision, bits = {wp.float32: ("float32", 23), wp.float64: ("float64", 52)}[scalar_t]
@@ -205,12 +305,13 @@ def main():
         output = output / "isolated"
     output = output / f"{str(device).replace(':', '-')}-{precision}"
     output.mkdir(parents=True, exist_ok=True)
-    chart, grid = charts(precision, divisions, dense_corner=args.isolated)
-    if args.isolated:
-        random.Random(104729).shuffle(grid)
+    log_levels = logarithmic_levels(precision) if args.isolated else []
+    chart, grid = charts(precision, divisions, dense_corner=args.isolated, log_levels=log_levels)
     (output / "run.json").write_text(json.dumps({
         "device": str(device), "device_name": device.name, "precision": precision,
         "divisions": divisions, "regular_charts": len(grid), "accuracy_charts": len(chart),
+        "linear_levels": [typed(i/divisions, precision) for i in range(divisions+1)],
+        "log_levels": log_levels,
         "repeats": args.repeats, "isolated": args.isolated, "warp": wp.__version__,
     }, indent=2) + "\n")
     expected = maple_references(chart, args.maple, output)
