@@ -81,13 +81,16 @@ def measure(family, device, names):
         return sorted(set(reference_rows(name,name)) | set(probes(name,dtype)))
 
     sizes = [4096,65536,1048576] if device.startswith("cuda") else [4096,16384,65536]
-    if family=="volume":
-        from disc_moments.volume import measurement_kernel
+    if family in ("volume","tensor"):
+        if family=="volume":
+            from disc_moments.volume import measurement_kernel
+        else:
+            from disc_moments.tensor import measurement_kernel
         from warpSPHCore.wp_type_config import scalar_t
 
         folder = OUT/family/device.replace(':','-')/scalar_t.__name__
         for name in names:
-            measure_fields(device,OUT/family,[name],measurement_kernel(name),"disc_volume",
+            measure_fields(device,OUT/family,[name],measurement_kernel(name),"disc_"+family,
                            sizes,3,samples,width=len(FIELDS[family]))
             if device.startswith("cuda"):
                 for filename in ("inventory-resources.json", "inventory-grid.ptx",
@@ -96,10 +99,7 @@ def measure(family, device, names):
                     if receipt.exists():
                         receipt.replace(folder/name/filename)
         return
-    if family=="tensor":
-        from disc_moments.tensor import measure_tensor as entry
-    else:
-        from disc_moments.surface import measure_surface as entry
+    from disc_moments.surface import measure_surface as entry
 
     measure_fields(device,OUT/family,names,entry,"disc_"+family,sizes,3,
                    samples, width=len(FIELDS[family]))
