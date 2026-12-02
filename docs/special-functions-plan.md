@@ -24,4 +24,6 @@ For each row, compare results on the same representable inputs in FP32 and
 FP64 on CPU and CUDA. Record standalone throughput with a large-batch CUDA
 sweep when a device is available. Review each row before starting the next.
 
-**Current step.** Carlson \(R_F,R_D\) and Legendre \(F,E\) are in development.
+**Current step.** Carlson \(R_F,R_D\) and Legendre \(F,E\) passed the
+standalone CPU and CUDA sweeps in FP32 and FP64 and are ready for review.
+[Accuracy and throughput](../results/carlson/README.md)
