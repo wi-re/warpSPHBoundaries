@@ -2,6 +2,10 @@
 
 A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh use **one volume-to-face reduction**. Each planar face then uses the same face-to-edge integral, regardless of its number of sides. A single exposed triangle carrying traction uses that face calculation directly with surface measure. [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Infinite cylinders](cylinder-moments.md) · [Shared affine approach contraction and cut intervals](capped-cylinder-and-one-sided-moments.md#3-a-common-radial-cut-for-rigid-and-straining-walls)
 
+[Open the interactive 3D field report](../../results/polyhedral-face/tetrahedral-fields.html) for the measured slices, term formulas, reference frame and Maple probes. Rebuild it with `python scripts/polyhedral_report.py` after gathering the measurements.
+
+**One projected-viscosity component has no general elementary formula, even on a tetrahedron.** Its quadratic kernel term survives on a single edge and requires a dilogarithmic primitive in general. The assembled Hessian cancels that term. General affine approach-only clipping leaves a separate open integral. [Counterexample and proof](#a-projected-component-has-no-general-elementary-formula) · [Domain restrictions](#operators-domains-and-measures)
+
 ## Status by term
 
 $y=s-x_i$, $r=\lVert y\rVert$, $S=E\cap B_h(x_i)$ and $I_\alpha[K]=\int_S y^\alpha K(r)\,dV$. Use the **3D** kernel shape and normalization $W=C_3 h^{-3}w_3(r/h)$. The evidence below concerns real-arithmetic identities. Production 3D Warp evaluation and its finite-precision qualification are open.
@@ -134,7 +138,9 @@ $$
 
 The same result follows by slicing parallel to the base. Differentiating in $L$ gives an elementary upper-edge integral and the value at $L=0$ is zero. Thus a cancellation between different faces cannot be assumed for a separately requested tensor component.
 
-**Why a general elementary formula is impossible.** Call this tetrahedron moment $M$ and use the algebraic shape parameter $x=L/\sqrt{2+L^2}$, $0<x<1$. Differentiating under the integral and integrating the resulting rational function of $t$ gives
+### A projected component has no general elementary formula
+
+Call this tetrahedron moment $M$ and use the algebraic shape parameter $x=L/\sqrt{2+L^2}$, $0<x<1$. Differentiating under the integral and integrating the resulting rational function of $t$ gives
 
 $$
 \frac{dM}{dx}
