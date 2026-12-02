@@ -350,28 +350,28 @@ On the coplanar Wendland6 grid (263,169 queries, including misses), the joint $G
 Reproduce from the checkout root with the Warp environment active and Maple available. Make CUDA's `ptxas` available on the path for the offline spill measurement.
 
 ```bash
-mkdir -p results/disc-moments results/disc-wendland6
+mkdir -p results/disc-moments results/disc-factored
 bash maple/verify_scripts.sh 55_disc_arc_flux > results/disc-moments/maple-identities.log 2>&1
-cp results/disc-moments/maple-identities.log results/disc-wendland6/
+cp results/disc-moments/maple-identities.log results/disc-factored/
 for device in cpu cuda:0; do
     for precision in float32 float64; do
         env warpSPHCore_PRECISION="$precision" python scripts/check_disc_moments.py measure --device "$device"
         env warpSPHCore_PRECISION="$precision" python scripts/check_disc_moments.py primitives --device "$device"
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_wendland6.py measure --device "$device"
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_wendland6.py primitives --device "$device"
+        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_factored.py measure --device "$device"
+        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_factored.py primitives --device "$device"
     done
 done
 python scripts/check_disc_moments.py reference
-python scripts/check_disc_wendland6.py reference
-python scripts/check_disc_wendland6.py verify
+python scripts/check_disc_factored.py reference
+python scripts/check_disc_factored.py verify
 python scripts/disc_moment_report.py
 ```
 
-The optional before/after view uses the original forward-recurrence fields from commit `9738ba5` under `results/disc-forward-baseline/{cpu,cuda-0}`, with the same precision and grid layout. When using the original Maple probe CSVs, run `python scripts/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
+The before/after view uses the radial-power fields under `results/disc-moments/` and the factored fields under `results/disc-factored/<kernel>/`. Its percentages compare the two evaluators at the same represented Maple locations for each kernel. The overview also offers locations common to all seven kernels. When using the original Maple probe CSVs, run `python scripts/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
 
 For the earlier radial-power implementation, the joint gradient and Laplacian at 1,048,576 interactions measured 505–1,602 M/s on CUDA FP32 and 21–81 M/s on CUDA FP64. Single-thread CPU was below 1 M/s for every profile (FP32 0.249–0.630, FP64 0.128–0.333). CPU rates were similar at 65,536 and 1,048,576 interactions. Each non-contact endpoint propagates up to eight coefficients for each parity through 14 or 22 duplication rounds. The measurement covers the complete joint evaluator and does not isolate individual instructions.
 
-The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The factored Wendland6 verification checks both precisions on CPU and CUDA, including a strictly negative Maple enclosure for the small-disc Laplacian and gradient. All checks passed. The earlier radial-power implementation has its own command, `python scripts/check_disc_moments.py verify`, which reports its outstanding violations. [Factored Wendland6 results and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored checks](../results/disc-wendland6/bounds-check.csv) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
+The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The factored verification checks all seven kernels in both precisions on CPU and CUDA, including a strictly negative Maple enclosure for the small-disc Laplacian and gradient. All checks passed. The earlier radial-power implementation has its own command, `python scripts/check_disc_moments.py verify`, which reports its outstanding violations. [Derivation and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored per-kernel checks](../results/disc-factored/) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
 
 ## Evidence
 

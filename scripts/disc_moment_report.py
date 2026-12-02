@@ -12,7 +12,7 @@ from matplotlib.colors import SymLogNorm
 from matplotlib.ticker import FuncFormatter
 import numpy as np
 
-from check_disc_moments import GAPS, KERNELS, OUT, RADII, boundary_outside_support, physical_bounds
+from check_disc_moments import GAPS, KERNELS, KNOTS, OUT, RADII, boundary_outside_support, physical_bounds
 
 DEVICES = ("cuda-0","cpu")
 PRECISIONS = ("float32","float64")
@@ -93,6 +93,75 @@ def scalar(value):
     return float(value) if np.isfinite(value) else None
 
 
+def sampled_rows(refs, grid, measured):
+    rows = []
+    for (rho,d),ref in refs.items():
+        value = measured.get((rho,d))
+        if value is None:
+            i,j = int(rho*32)-1, round((d-rho+1)*256)
+            if 0<=i<len(RADII) and 0<=j<len(GAPS) and RADII[i]==rho and RADII[i]+GAPS[j]==d:
+                value = grid[i,j]
+        if value is not None:
+            rows.append([rho,d,*map(scalar,value),*ref])
+    return rows
+
+
+def knot_neighbours(name, rows, precision):
+    """Match the nearest representable value and its two neighbours at each interior knot."""
+    dtype = np.dtype(precision).type
+    selected = []
+    for row in rows:
+        rho,d = row[:2]
+        for knot in KNOTS.get(name,()):
+            events = [dtype(e) for e in (rho+knot,rho-knot,knot-rho) if e>0]
+            if any(d in (float(np.nextafter(e,dtype(0))),float(e),float(np.nextafter(e,dtype(np.inf))))
+                   for e in events):
+                selected.append(row)
+                break
+    if not selected:
+        return None
+    values = np.asarray(selected,dtype=float)
+    errors = np.abs(values[:,2:4]-values[:,4:])
+    peaks = errors.argmax(axis=0)
+    return dict(count=len(selected),error=errors.max(axis=0).tolist(),
+                reference=values[peaks,[4,5]].tolist())
+
+
+def matched_errors(old_rows, new_rows):
+    baseline = {tuple(r[:2]):r for r in old_rows}
+    current = [r for r in new_rows if tuple(r[:2]) in baseline]
+    previous = [baseline[tuple(r[:2])] for r in current]
+    peak = np.max(np.abs(np.array(current)[:,4:]),axis=0)
+    percentages = []
+    for rows in (previous,current):
+        values = np.array(rows,dtype=float)
+        error = np.abs(values[:,2:4]-values[:,4:])
+        percentages.append((100*error.max(axis=0)/peak).tolist())
+    return dict(count=len(current),previous=percentages[0],current=percentages[1])
+
+
+def plot_peak_errors(data):
+    fig, axes = plt.subplots(1,2,figsize=(10.4,4.3),sharex=True,sharey=True,layout="constrained")
+    for k,(ax,title) in enumerate(zip(axes,("Radial gradient","Direct Laplacian"))):
+        for y,name in enumerate(KERNELS):
+            matched = data["cuda-0/"+name]["float32"]["matched"]
+            before,after = matched["previous"][k],matched["current"][k]
+            ax.plot([after,before],[y,y],color="#81949a",linewidth=1.5)
+            ax.scatter(before,y,facecolors="white",edgecolors="#9a492c",s=48,
+                       label="Radial powers" if y==0 else None,zorder=2)
+            ax.scatter(after,y,color="#167674",s=38,label="Factored" if y==0 else None,zorder=3)
+        ax.set_xscale("log")
+        ax.grid(axis="x",alpha=0.22)
+        ax.set_title(title)
+        ax.set_xlabel("Maximum error (% of sampled Maple peak)")
+    axes[0].set_yticks(range(len(KERNELS)),KERNELS)
+    axes[0].invert_yaxis()
+    axes[0].legend(loc="upper left",bbox_to_anchor=(0,-0.22),ncol=2,frameon=False)
+    fig.suptitle("Disc fluxes · CUDA FP32 · matched locations for each kernel")
+    fig.savefig(OUT/"factored-peak-errors.png",dpi=150)
+    plt.close(fig)
+
+
 def build():
     bounds = physical_bounds()
     data = {}
@@ -100,32 +169,23 @@ def build():
     physical = RADII[:,None]+GAPS>=0
     for dev in DEVICES:
         for name in KERNELS:
-            factored = name=="Wendland6"
-            source = OUT.parent/"disc-wendland6" if factored else OUT
-            refs = {}
-            for suffix in (("",) if factored else ("","-new-extrema")):
-                path = source/f"reference-{name}{suffix}.csv"
-                if suffix and not path.exists():
-                    continue
-                with path.open() as f:
-                    refs.update({(float(r),float(d)):[float(g),float(l)] for r,d,g,l in list(csv.reader(f))[1:]})
+            source = OUT.parent/"disc-factored"/name
+            with (source/f"reference-{name}.csv").open() as f:
+                refs = {(float(r),float(d)):[float(g),float(l)] for r,d,g,l in list(csv.reader(f))[1:]}
             entry = {}
             grids = []
+            previous = []
             for p in PRECISIONS:
                 folder = source/dev/p
                 with np.load(folder/f"{name}.npz") as ds:
                     grid = ds["fields"]
                     measured = dict(zip(map(tuple,ds["tests"]),ds["values"]))
                 grids.append(grid)
-                rows = []
-                for (rho,d),ref in refs.items():
-                    value = measured.get((rho,d))
-                    if value is None:
-                        i,j = int(rho*32)-1, round((d-rho+1)*256)
-                        if 0<=i<len(RADII) and 0<=j<len(GAPS) and RADII[i]==rho and RADII[i]+GAPS[j]==d:
-                            value = grid[i,j]
-                    if value is not None:
-                        rows.append([rho,d,*map(scalar,value),*ref])
+                rows = sampled_rows(refs, grid, measured)
+                with np.load(OUT/dev/p/f"{name}.npz") as ds:
+                    previous.append(ds["fields"])
+                    old_rows = sampled_rows(refs,previous[-1],dict(zip(map(tuple,ds["tests"]),ds["values"])))
+                matched = matched_errors(old_rows,rows)
                 if any(refs[(rho,d)]!=[0,0] for rho,d in measured if boundary_outside_support(rho,d)):
                     raise ValueError("Support-disjoint reference flux must vanish")
                 if any(any(value!=0) for (rho,d),value in measured.items() if boundary_outside_support(rho,d)):
@@ -141,24 +201,21 @@ def build():
                 hw = {}
                 if dev=="cuda-0":
                     hw = json.loads((folder/"inventory-resources.json").read_text())
-                moments_file = "centred-moments.csv" if factored else "contact-moments.csv"
-                with (folder/moments_file).open() as f:
+                with (folder/"centred-moments.csv").open() as f:
                     checks = list(csv.DictReader(f))
                 moments = [[float(r[field]) for field in ("rho","power","computed","maple")]
-                           for r in checks if not factored or float(r["rho"])==float(r["d"])]
+                           for r in checks if float(r["rho"])==float(r["d"])]
+                seed_error = max(float(r["error_over_mass"]) for r in checks)
                 contraction = []
-                if factored:
-                    seed_error = max(float(r["error_over_mass"]) for r in checks)
+                if name=="Wendland6":
                     with (OUT/dev/p/"wendland6-contraction.csv").open() as f:
                         for row in csv.DictReader(f):
                             rho,d = float(row["rho"]),float(row["d"])
                             k = int(row["flux"]=="laplacian")
                             val = grid[int(32*rho)-1,round((d-rho+1)*256),k]
                             contraction.append([row["flux"],rho,d,float(row["maple"]),float(row["warp_flux"]),float(val)])
-                else:
-                    with (folder/"elliptic-seeds.csv").open() as f:
-                        seed_error = max(float(r["relative_error"]) for r in csv.DictReader(f))
                 entry[p] = dict(rows=rows,moments=moments,contraction=contraction,seed_error=seed_error,
+                                moment_count=len(checks),matched=matched,knot=knot_neighbours(name,rows,p),
                                 batches=batches,rate=timing,device_rate=device_rate,registers=hw.get("registers_per_thread"),
                                 local=hw.get("local_bytes_per_thread"),spill=hw.get("offline_ptxas"),
                                 occupancy=hw.get("theoretical_occupancy_percent"),
@@ -171,19 +228,13 @@ def build():
             entry["image"] = len(images)
             entry["bounds"] = bounds[name]
             images.append(base64.b64encode(png).decode())
-            baseline = OUT/dev if factored else OUT.parent/"disc-forward-baseline"/dev
-            labels = ("radial powers","factored kernel") if factored else ("forward powers","Carlson coefficients")
-            if all((baseline/p/f"{name}.npz").exists() for p in PRECISIONS):
-                previous = []
-                for p in PRECISIONS:
-                    with np.load(baseline/p/f"{name}.npz") as ds:
-                        previous.append(ds["fields"])
-                comparison = compare_fields(previous,grids,name,dev,labels)
-                entry["comparison"] = len(images)
-                images.append(base64.b64encode(comparison).decode())
-                if dev=="cuda-0" and name=="Wendland6":
-                    (OUT/"wendland6-errors.png").write_bytes(comparison)
+            comparison = compare_fields(previous,grids,name,dev,("radial powers","factored kernel"))
+            entry["comparison"] = len(images)
+            images.append(base64.b64encode(comparison).decode())
+            if dev=="cuda-0" and name=="Wendland6":
+                (OUT/"wendland6-errors.png").write_bytes(comparison)
             data[dev+"/"+name] = entry
+    plot_peak_errors(data)
     template = Path(__file__).with_suffix(".html.in").read_text()
     (OUT/"disc-fields.html").write_text(template.replace("{{DATA}}",json.dumps(data,allow_nan=False,separators=(",",":")))
                                       .replace("{{IMAGES}}",json.dumps(images)))
