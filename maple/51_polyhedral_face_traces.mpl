@@ -28,9 +28,15 @@ for profileName in kernelNames do
         check("whole disk W",traces[1],disk);
         check("whole disk K1",traces[2],2*Pi*weight);
         if height=0 then
-            oct := PolyhedralReference:-GradientLaplacian(octant,[0,0,0],1,profileName);
+            oct := PolyhedralReference:-TetMoments(octant,[0,0,0],1,profileName);
             for j to 3 do check("octant G",oct[1][j],disk/4) end do;
             check("octant L",oct[2],0);
+            lo := 0; radial := 0;
+            for hi in spec[2] do
+                radial := radial+int(C3[profileName]*r^3*spec[3](r,(lo+hi)/2),r=lo..hi);
+                lo := hi;
+            end do;
+            for j to 3 do check("octant first value moment",oct[3][j],Pi*radial/4) end do;
         end if;
     end do;
     printf("PASS disk, knots and tetrahedron octant: %s\n",profileName);
@@ -62,8 +68,9 @@ face := PolyhedralReference:-FaceTraces(vertices[1..3],query,h,"B7"):
 check("oblique face W",face[1],jacA*cartesianIntegral(W,2)):
 check("oblique face K1",face[2],jacA*cartesianIntegral(K1,2)):
 for cell in [vertices,[vertices[2],vertices[1],vertices[3],vertices[4]]] do
-    tet := PolyhedralReference:-GradientLaplacian(cell,query,h,"B7");
+    tet := PolyhedralReference:-TetMoments(cell,query,h,"B7");
     for j to 3 do check("oblique tet gradient",tet[1][j],-jacV*cartesianIntegral(diff(W,coords[j]),3)) end do;
+    for j to 3 do check("oblique tet first moment",tet[3][j],jacV*cartesianIntegral(coords[j]*W,3)) end do;
     check("oblique tet Laplacian",tet[2],jacV*cartesianIntegral(add(diff(W,coords[j]$2),j=1..3),3));
 end do:
 # Radius intersects the two legs of the right triangle. At an edge or

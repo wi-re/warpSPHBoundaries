@@ -26,9 +26,9 @@ GEOMETRY = {"edge":EDGE, "face":FACE, "tetrahedron":TET}
 TERMS = {
     "edge": ("W trace", "K1 trace", "Line W", "Line tangent W", "Line J", "Face J", "Occupancy"),
     "face": ("W trace", "K1 trace"),
-    "tetrahedron": ("Gx", "Gy", "Gz", "L0"),
+    "tetrahedron": ("Gx", "Gy", "Gz", "L0", "m1x", "m1y", "m1z"),
 }
-PREFIX = {"edge":"edge-wall-", "face":"", "tetrahedron":"tet-"}
+PREFIX = {"edge":"edge-wall-", "face":"", "tetrahedron":"tet-wall-"}
 
 def paths(args, precision):
     prefix = PREFIX[args.geometry]
@@ -40,7 +40,7 @@ def measure(args):
     from warpSPHCore.wp_type_config import scalar_t
     import warp as wp
     from polyhedral.face_traces import face_grid, vec2, vec3
-    from polyhedral.tetrahedron import tetrahedron_grid, vec4
+    from polyhedral.tetrahedron import tetrahedron_grid, tet_values
     from polyhedral.edge import edge_grid, edge_values
 
     entry = {"tetrahedron":tetrahedron_grid, "edge":edge_grid, "face":face_grid}[args.geometry]
@@ -53,7 +53,7 @@ def measure(args):
     with wp.ScopedDevice(args.device):
         vertices = wp.array(geometry.astype(precision),dtype=vec3)
         q = wp.array(queries.astype(precision),dtype=vec3)
-        value_type = {"tetrahedron":vec4, "edge":edge_values, "face":vec2}[args.geometry]
+        value_type = {"tetrahedron":tet_values, "edge":edge_values, "face":vec2}[args.geometry]
         out = wp.empty(len(queries),dtype=value_type)
         params = [vertices,q,KernelFunctions[args.kernel].value,out]
         wp.launch(entry,len(q),inputs=params)
@@ -151,8 +151,8 @@ def maple_probes(args, coords, points):
     for j,i in points:
         pos = xyz([coords[i],coords[j],np.float32(args.height)])
         if args.geometry == "tetrahedron":
-            source.extend([f'tet := PolyhedralReference:-GradientLaplacian({face},{pos},1,"{args.kernel}"):',
-                           'traces := [op(tet[1]),tet[2]]:'])
+            source.extend([f'tet := PolyhedralReference:-TetMoments({face},{pos},1,"{args.kernel}"):',
+                           'traces := [op(tet[1]),tet[2],op(tet[3])]:'])
         elif args.geometry == "edge":
             source.append(f'traces := PolyhedralReference:-EdgeInventory({pos},1,"{args.kernel}"):')
         else:
@@ -183,9 +183,12 @@ def plot(args, render=True):
     worst = [tuple(map(int,np.unravel_index(delta[:,:,k].argmax(),delta.shape[:2]))) for k in range(a.shape[2])]
     middle = len(coords)//2
     points = [*worst, (middle,middle)]
+    if args.geometry == "tetrahedron":
+        vector_gap = np.linalg.norm(a[:,:,4:].astype(float)-b[:,:,4:],axis=2)
+        points.append(tuple(map(int,np.unravel_index(vector_gap.argmax(),vector_gap.shape))))
     if args.geometry == "edge":
-        # Projection, end, partial chord and ray outside the support disk.
-        for x,y in [(0.5,0),(1,0),(0.5,0.125),(1.25,0.25),(0.5,1.5)]:
+        # Include the coplanar first-moment outlier on the same probe schedule across kernels.
+        for x,y in [(0.5,0),(1,0),(0.5,0.125),(1.25,0.25),(0.5,1.5),(29/64,-21/128)]:
             points.append((int(np.argmin(abs(coords-y))),int(np.argmin(abs(coords-x)))))
     for x,y,z in GEOMETRY[args.geometry]:
         if z == np.float32(args.height):
@@ -194,7 +197,7 @@ def plot(args, render=True):
             if cols.size and rows.size:
                 points.append((int(rows[0]), int(cols[0])))
     probes = maple_probes(args,coords,list(dict.fromkeys(points)))
-    nrows = 7 if args.geometry == "edge" else 2
+    nrows = {"edge":7,"tetrahedron":5,"face":2}[args.geometry]
     if render:
         fig,axes = plt.subplots(nrows,3,figsize=(12,4*nrows),layout="constrained",sharex=True,sharey=True)
     step = float(coords[1]-coords[0])
@@ -233,6 +236,9 @@ def plot(args, render=True):
             fig.colorbar(image,ax=ax,shrink=.78)
             if row==nrows-1: ax.set_xlabel("x/h")
             if col==0: ax.set_ylabel("y/h")
+    if args.geometry == "tetrahedron":
+        vector_peak = np.linalg.norm(b[:,:,4:],axis=2).max()
+        data["first_moment_vector"] = {"peak":float(vector_peak),"max_gap":float(vector_gap.max())}
     for (j,i),ref in probes.items():
         data["probes"].append({"xy":[float(coords[i]),float(coords[j])],"maple":ref,
                                "fp32":a[j,i].tolist(),"fp64":b[j,i].tolist()})
@@ -260,7 +266,7 @@ if __name__=="__main__":
     kind = parser.add_mutually_exclusive_group()
     parser.set_defaults(geometry="face")
     kind.add_argument("--edge",dest="geometry",action="store_const",const="edge",help="Measure one directed edge from x/h=0 to 1")
-    kind.add_argument("--tet",dest="geometry",action="store_const",const="tetrahedron",help="Assemble four faces and plot Gz and L0")
+    kind.add_argument("--tet",dest="geometry",action="store_const",const="tetrahedron",help="Assemble four faces and measure G, L0 and the first value moment")
     args = parser.parse_args()
     if args.size<3 or args.size%2!=1 or not np.isfinite(args.height):
         parser.error("use an odd grid side >= 3 and a finite height")
@@ -272,7 +278,7 @@ if __name__=="__main__":
             from warpSPHCore.wp_type_config import scalar_t
             import warp as wp
             precision = "float32" if scalar_t is wp.float32 else "float64"
-        for geometry in (["edge"] if args.geometry=="edge" else GEOMETRY):
+        for geometry in ([args.geometry] if args.geometry!="face" else GEOMETRY):
             for height,size in [(0.25,513),(0,513),(-0.875,513),(0.875,513),(0,65),(1,65)]:
                 for kernel in KERNELS:
                     case = copy(args)
@@ -284,6 +290,6 @@ if __name__=="__main__":
                         grid = paths(case,"float32")
                         receipt = grid.with_name("slice-"+grid.name.replace("-float32-","-")).with_suffix(".json")
                         if not receipt.is_file():
-                            plot(case,render=geometry!="edge")
+                            plot(case,render=geometry=="face")
     else:
         (measure if args.action=="measure" else plot)(args)

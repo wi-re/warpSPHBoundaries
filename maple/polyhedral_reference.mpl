@@ -4,7 +4,7 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 PolyhedralReference := module()
 option package;
-export EdgeInventory, EdgeTraces, FaceTraces, GradientLaplacian;
+export EdgeInventory, EdgeTraces, FaceTraces, GradientLaplacian, TetMoments;
 local dot, cross, shape, dividedPower, edgeIntegral, face, validate, inventoryProfiles, chordMoment;
 dot := (a,b) -> a[1]*b[1]+a[2]*b[2]+a[3]*b[3];
 cross := (a,b) -> [a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]];
@@ -41,8 +41,9 @@ dividedPower := proc(n,t,w,a)
 end proc;
 
 edgeIntegral := proc(w,a,start,finish,pieces)
-    local cuts,hi,t,c,upper,lower,atMid,base,H,k,j,n,tot,entry,primitive,r,cap;
-    if w=0 then return [0,0] end if;
+    local cuts,hi,t,c,upper,lower,atMid,base,H,k,j,n,tot,entry,primitive,r,cap,zeros,hp;
+    zeros := [0$(nops(pieces[1])-1)];
+    if w=0 then return zeros end if;
     cuts := [start,finish];
     for entry in pieces do
         cap := simplify(entry[1]^2-a^2-w^2);
@@ -52,23 +53,23 @@ edgeIntegral := proc(w,a,start,finish,pieces)
             end do;
         end if;
     end do;
-    cuts := sort(cuts,(x,y)->is(x<y)); tot := [0,0];
+    cuts := sort(cuts,(x,y)->is(x<y)); tot := zeros;
     for j to nops(cuts)-1 do
         lower := cuts[j]; upper := cuts[j+1];
         atMid := a^2+w^2+((lower+upper)/2)^2;
-        base := a; H := [0,0];
+        base := a; H := zeros;
         for entry in pieces do
             hi := entry[1];
             if is(hi<=a) then next end if;
             if is(atMid<hi^2) then t := r else t := hi end if;
-            H := [seq(expand(H[k]+entry[k+1](t)-entry[k+1](base)),k=1..2)];
+            H := [seq(expand(H[k]+entry[k+1](t)-entry[k+1](base)),k=1..nops(zeros))];
             if t=r then break end if;
             base := hi;
         end do;
         H := map(p->expand(r*p),H);
-        for n from -1 to max(degree(H[1],r),degree(H[2],r))-1 do
-            c := [seq(coeff(H[k],r,n+1),k=1..2)];
-            if c=[0,0] then next end if;
+        for n from -1 to max(seq(degree(hp,r),hp in H))-1 do
+            c := [seq(coeff(H[k],r,n+1),k=1..nops(zeros))];
+            if c=zeros then next end if;
             primitive := w*(dividedPower(n,upper,w,a)-dividedPower(n,lower,w,a));
             tot := tot +~ (primitive *~ c);
         end do;
@@ -83,13 +84,18 @@ validate := proc(query,h,kernel)
     if not member(kernel,kernelNames) then error "unknown simulation kernel %1",kernel end if;
 end proc;
 
-face := proc(v,kernel)
-    local N,len,n,a,w,d,i,j,e,lo,hi,pieces,C,result;
+face := proc(v,kernel,firstMoment := false)
+    local N,len,n,a,w,d,i,j,e,lo,hi,pieces,C,result,line,faces;
     N := cross(v[2]-~v[1],v[3]-~v[1]); len := sqrt(dot(N,N));
     if len=0 then error "triangle has zero area" end if;
     n := N /~ len; a := simplify(dot(v[1],n));
-    if is(a^2>=1) then return [0,0],n,a end if;
-    pieces,C := shape(kernel); result := [0,0];
+    result := `if`(firstMoment,[0,0,0],[0,0]);
+    if is(a^2>=1) then return result,n,a end if;
+    pieces,C := shape(kernel);
+    if firstMoment then
+        line,faces := inventoryProfiles(kernel);
+        pieces := [seq([op(pieces[i]),faces[i][2]],i=1..nops(pieces))];
+    end if;
     for i to 3 do
         j := irem(i,3)+1; e := v[j]-~v[i]; d := sqrt(dot(e,e));
         w := simplify(dot(v[i],cross(e,N))/(d*len));
@@ -170,19 +176,23 @@ FaceTraces := proc(vertices::list([rational,rational,rational]),query,h,kernel)
     return [traces[1]/h,traces[2]/h^3];
 end proc;
 
-GradientLaplacian := proc(vertices::list([rational,rational,rational]),query,h,kernel)
-    local v,det,orientation,traces,n,a,f,G,L;
+TetMoments := proc(vertices::list([rational,rational,rational]),query,h,kernel)
+    local v,det,orientation,traces,n,a,f,G,L,m;
     validate(query,h,kernel);
     if nops(vertices)<>4 then error "expected a tetrahedron" end if;
     v := map(p->(p-~query)/~h,vertices);
     det := dot(v[2]-~v[1],cross(v[3]-~v[1],v[4]-~v[1]));
     if det=0 then error "tetrahedron has zero volume" end if;
-    orientation := signum(det); G := [0,0,0]; L := 0;
+    orientation := signum(det); G := [0,0,0]; L := 0; m := [0,0,0];
     for f in [[1,3,2],[1,2,4],[1,4,3],[2,3,4]] do
-        traces,n,a := face(map(i->v[i],f),kernel);
+        traces,n,a := face(map(i->v[i],f),kernel,true);
+        m := m +~ ((orientation*h*traces[3]) *~ n);
         G := G -~ ((orientation*traces[1]/h) *~ n);
         L := L-orientation*a*traces[2]/h^2;
     end do;
-    return [G,L];
+    return [G,L,m];
+end proc;
+GradientLaplacian := proc(vertices,query,h,kernel)
+    return TetMoments(vertices,query,h,kernel)[1..2];
 end proc;
 end module:
