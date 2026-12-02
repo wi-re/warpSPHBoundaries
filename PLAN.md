@@ -187,7 +187,7 @@ compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
 Review the boundary work on warpSPH `codex/analytic-boundary-ad` at
-`3bbb4cfb` and the standalone `main` port on `codex/device-time-main` at
+`fcf42e7a` and the standalone `main` port on `codex/device-time-main` at
 `2348571e`. Both use warpSPHIntegrators `device-time-tensor` at `103ecf7`
 and warpSPHCore `main` at `74035f2`. The standalone port must land with the
 Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
