@@ -26,7 +26,7 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   runs in parallel ([integral work log](docs/integral-work-plan.md)) and
   gates only step 14.
 - Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
-  port), warpSPHIntegrators `main` `103ecf7`, warpSPHCore `main` `74035f2`
+  port), warpSPHIntegrators `main` `ae6e47d`, warpSPHCore `main` `74035f2`
   (unchanged). Boundary work in warpSPH continues on
   `codex/analytic-boundary-ad` (`f358d7b9`), which contains `main` and merges
   into it without conflicts.
@@ -34,8 +34,6 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   finalization (user-approved 2 December 2026: stock `main` made no
   successful whole-step replay of `drivenSquare`). The boundary branch's
   integrated body state captures them in the whole-step graph.
-- Open from step 9: warpSPHIntegrators `main`
-  `scripts/validate_consumers.py` still imports the removed `deferHostTime`.
 
 ## Decisions
 
