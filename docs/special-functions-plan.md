@@ -28,6 +28,7 @@ raw measurements with `python scripts/special_function_report.py`. Review
 each row before starting the next.
 
 **Current step.** The [real Gauss evaluator](derivations/gauss-hypergeometric.md)
-has a bounded nonintegral-gap continuation near unity and a Gauss endpoint
-chart. The logarithmic continuation near integral gaps is pending.
+has bounded continuation near unity, including integral gaps and nearby
+offsets, and a Gauss endpoint chart. The tail and conditioning checks still
+decline some inputs at the outer edge of the near-one chart.
 [Interactive evaluation](../results/gauss-hypergeometric/index.html)
