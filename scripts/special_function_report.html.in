@@ -428,6 +428,8 @@ function drawDomain() {
   const s=surface("domain");
   if(!s) return;
   const {ctx,width,height}=s, rows=samples(),mesh=currentMesh(),metric=$("metric").value;
+  $("color-mode").disabled=metric==="coverage";
+  $("color-range").disabled=metric==="coverage";
   const grid=[...new Set(mesh.vertices.flat().concat(mesh.zeroX).filter(i=>i!==null))];
   const scale=colorScale(grid.map(i=>rows[i]),metric);
   const value=i=>i===null||i===undefined ? null : scale.transformed(rows[i]);
@@ -512,7 +514,11 @@ function drawDomain() {
     ctx.setLineDash([]);
   }
   domainLegend(scale,positions,scale.log && grid.some(i=>value(i)===-Infinity));
-  $("domain-note").textContent=integer(grid.length)+" interpolated vertices · "+integer(rows.length)+" measured inputs overall."
+  const sliceCoverage=functions[state.fn].coverage
+    ?integer(grid.filter(i=>metricValue(rows[i],"coverage")===1).length)+" of "+integer(grid.length)+" slice samples returned a value. "
+    :"";
+  $("domain-note").textContent=sliceCoverage+integer(rows.length)+" measured inputs overall."
+    +(sliceCoverage?"":" "+integer(grid.length)+" interpolated vertices.")
     +(strip?" The left strip shows X = 0.":mesh.reflect_x?" Pale areas are inside the disk beyond the interpolated grid.":"")
     +(projected?" The dashed marker projects the selected input onto this slice.":"");
 }
@@ -764,6 +770,7 @@ function chooseFunction(name) {
   $("function-title").textContent=shortName+" · "+title;
   $("definition").textContent=formula+(usesAngle()?"   X = cos²φ, Y = 1 − m sin²φ":"");
   const previous=$("run").value===""?null:run().meta, indices=functionRuns().map(r=>runs.indexOf(r));
+  if(previous===null && functions[state.fn].coverage)$("metric").value="coverage";
   $("run").replaceChildren();
   indices.forEach(i=>select("run",runLabel(runs[i]),i));
   $("run").value=indices.find(i=>runs[i].meta.device===previous?.device &&
