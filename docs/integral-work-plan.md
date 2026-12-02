@@ -16,7 +16,7 @@ Update the affected row when an experiment changes its status or next action. [G
 
 Across 95 fields on the unit-length grid, six exceed 0.05% of field peak in the FP32–FP64 comparison on each device. Five use Wendland6. The sixth is the Wendland4 weighted Laplacian at 0.0516%. The local Maple percentage displayed per field is taken at the sample with the largest absolute error.
 
-[Interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1/index.html) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
+[Interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1-portable.html) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
 
 ## Assembled term status for 2D triangles and directed polygon loops
 
