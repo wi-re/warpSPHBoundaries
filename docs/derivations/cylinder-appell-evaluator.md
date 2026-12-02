@@ -103,3 +103,13 @@ python scripts/special_function_report.py
 The CUDA benchmark samples independent ratios on each chart. It records
 one-output timings and the shared three-output evaluation on the
 same inputs. The timing columns measure standalone endpoint work.
+
+The checker records estimated floating-point operations for each selected
+weight and for computing all three together. The estimates follow the active
+typed branches, include the complete Carlson duplication and dilogarithm
+work where used, and count shared seeds and recurrence work once in the
+three-output total. Each arithmetic operation, square root, logarithm, and
+atan2 counts once. CUDA workload means use the first 65,536 randomized
+benchmark inputs, or the entire largest batch if it is smaller. Compiler
+optimizations and the lowering of elementary calls can change instruction
+counts.

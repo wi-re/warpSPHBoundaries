@@ -18,6 +18,7 @@ from warpSPHBoundaries.fluxbridge.math.cylinder_appell import cylinder_appell_cl
 from benchmark_special_functions import time_evaluations
 from check_straight_moments import ROOT, adjacent, typed
 from cylinder_appell_reference import reference_moments
+from cylinder_appell_work import count_operations, mean_operations
 from special_function_metrics import binary_format, error_ratio, ulp_width
 
 
@@ -171,17 +172,19 @@ def load_reference(points, path):
     return [tuple(Decimal(row[key]) for key in ("log","angle0","angle1")) for row in rows]
 
 
-def check(points, reference, evaluations, shared, device, output, precision):
+def check(points, reference, evaluations, shared, device, output, precision, regime):
     count = len(points)
     data = wp.array(points, dtype=scalar_t, device=device)
     paired = wp.empty((count,3),dtype=scalar_t,device=device)
     wp.launch(shared,count,inputs=[data],outputs=[paired],device=device)
     shared_values=paired.list()
+    operations = count_operations(data, regime, count)
     mantissa, normal_exp = binary_format(precision)
     failures = 0
     with (output/"accuracy.csv").open("w",newline="") as file:
         writer=csv.writer(file)
-        writer.writerow(("function","x","y","actual","maple","relative_error","ulp_error","status"))
+        writer.writerow(("function","x","y","actual","maple","relative_error","ulp_error","status",
+                         "estimated_ops","shared_estimated_ops"))
         for col, (label,kernel,_) in enumerate(evaluations):
             result = wp.empty((count,1),dtype=scalar_t,device=device)
             wp.launch(kernel,count,inputs=[data],outputs=[result],device=device)
@@ -209,7 +212,7 @@ def check(points, reference, evaluations, shared, device, output, precision):
                     elif error_ratio(shared_error,unit) > ULP_LIMIT:
                         status="shared output over ULP limit"
                 failures+=status not in ("pass","expected singularity")
-                writer.writerow((label,*point,actual,ref,rel,ulps,status))
+                writer.writerow((label,*point,actual,ref,rel,ulps,status,operations[i][col],operations[i][3]))
             print(f"{label} · {count} inputs · max finite error {maximum:.4f} ULP")
     return failures
 
@@ -251,7 +254,7 @@ def main():
         save_reference(points,reference,output)
     *kernels,shared=KERNELS[args.regime]
     evaluations=tuple((name+args.regime.capitalize(),kernel,1) for name,kernel in zip(QUANTITIES,kernels,strict=True))
-    failures=check(points,reference,evaluations,shared,device,output,precision)
+    failures=check(points,reference,evaluations,shared,device,output,precision,args.regime)
     if device.is_cuda:
         rng=random.Random(SEED)
         count=max(args.sizes)
@@ -261,6 +264,8 @@ def main():
         shared_folder=output/"shared"
         shared_folder.mkdir(exist_ok=True)
         time_evaluations(inputs,device,args.sizes,args.repeats,shared_folder,(("AppellShared",shared,3),))
+        work = mean_operations(inputs, args.regime, min(count, 65_536), [name for name, _, _ in evaluations])
+        (output/"benchmark-work.json").write_text(json.dumps(work, separators=(",", ":"))+"\n")
     (output/"run.json").write_text(json.dumps({
         "device":str(device),"device_name":device.name,"precision":precision,"warp":wp.__version__,
         "repeats":args.repeats,"accuracy_limit":{"metric":"ulp","value":ULP_LIMIT},

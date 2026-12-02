@@ -46,6 +46,7 @@ ELLIPTIC_WORK = ("rounds", "ops", "divisions", "square roots")
 SAMPLE_COLUMNS = (
     "x", "y", "sine", "output", "reference", "signed", "relative", "rounds", "ops", "divisions",
     "square_roots", "ulp", "log_abs", "logs", "atan2", "status", "exact_signed", "normal_reference", "extra",
+    "shared_ops",
 )
 
 
@@ -115,6 +116,7 @@ def unpack_point(row, binary, normal_min, limit):
         optional_number(row.get("estimated_sqrts")), ulps, log_abs, optional_number(row.get("logs")),
         optional_number(row.get("atan2")), status, str(signed) if signed else ("0" if signed is not None else None),
         reference.is_finite() and reference.copy_abs() >= normal_min, optional_number(row.get("extra")),
+        optional_number(row.get("shared_estimated_ops")),
     ]
 
 
@@ -176,7 +178,7 @@ def read_run(folder, output):
         entries["charts"] = elliptic_charts(meta, entries["samples"]) if legacy else meta["charts"]
         means = (dict(zip(ELLIPTIC_WORK, work["mean_work"][name], strict=True)) if legacy else
                  work.get("mean_work", {}).get(name, work.get("mean", {})))
-        entries["work"] = {"sample_count": work["sample_count"], "mean": means}
+        entries["work"] = {"sample_count": work["sample_count"] if means else 0, "mean": means}
 
     raw = {"Accuracy CSV": "accuracy.csv", "Run metadata": "run.json",
            "Work estimates": "benchmark-work.json", "Reference values": "maple-values.csv"}
@@ -188,6 +190,9 @@ def read_run(folder, output):
         del raw["Work estimates"]
     combined = folder / "shared"
     shared = read_scaling(combined)["AppellShared"] if cuda and (combined / "throughput.csv").is_file() else None
+    if shared is not None:
+        means = work.get("shared_mean", {})
+        shared["work"] = {"sample_count": work["sample_count"] if means else 0, "mean": means}
     return {
         "meta": {key: meta[key] for key in ("device", "device_name", "precision", "repeats", "warp")},
         "limit": limit,

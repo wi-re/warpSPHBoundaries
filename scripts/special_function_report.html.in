@@ -86,6 +86,7 @@ tr.selected{background:var(--accent-light)}
         <option value="warp">Warp output</option>
         <option value="maple">Maple reference</option>
         <option value="ops">Estimated FP operations</option>
+        <option value="shared_ops">Estimated FP operations · all three weights</option>
         <option value="rounds">Duplication rounds</option>
         <option value="logs">Logarithm calls</option>
         <option value="atan2">atan2 calls</option>
@@ -401,7 +402,7 @@ function axisTicks(coords,log) {
   return values.map(v=>[v,v===0?"1":"2"+power(v)]);
 }
 
-let positions=[], plotArea, gridMean;
+let positions=[], plotArea, gridWork;
 function drawDomain() {
   const s=surface("domain");
   if(!s) return;
@@ -409,7 +410,10 @@ function drawDomain() {
   const grid=[...new Set(mesh.vertices.flat().concat(mesh.zeroX).filter(i=>i!==null))];
   const scale=colorScale(grid.map(i=>rows[i]),metric);
   const value=i=>i===null||i===undefined ? null : scale.transformed(rows[i]);
-  gridMean=grid.reduce((total,i)=>total+rows[i][col.ops],0)/grid.length;
+  gridWork=Object.fromEntries(["ops","shared_ops"].map(key=>{
+    const counts=grid.map(i=>rows[i][col[key]]).filter(value=>value!==null);
+    return [key,counts.length?counts.reduce((sum,value)=>sum+value,0)/counts.length:null];
+  }));
 
   const {log, zeroX}=mesh, strip=zeroX.length>0, triangle=mesh.shape==="triangle", disk=mesh.shape==="disk";
   const inset=strip?87:log?71:49, top=14, span=Math.min(width-inset-19,height-top-49);
@@ -505,7 +509,10 @@ function inspect() {
     ["Maple reference",r[col.reference].endsWith("Infinity")?fmt(r[col.reference]):r[col.reference]],
     ["Signed error",error??"—"],["Absolute error",error?.replace(/^-/,"")??"—"],
     ["Relative error",fmt(r[col.relative],8)],["Error in ULP",fmt(r[col.ulp],8)]);
-  for(const [key,label] of [["rounds","Duplication rounds"],["ops","Estimated FP ops"],["divisions","Divisions"],
+  const shared=r[col.shared_ops]!==null;
+  for(const [key,label] of [["rounds","Duplication rounds"],
+      ["ops",shared?"Estimated FP ops · selected weight":"Estimated FP ops"],
+      ["shared_ops","Estimated FP ops · all three weights"],["divisions","Divisions"],
       ["square_roots","Square roots"],["logs","Logarithm calls"],["atan2","atan2 calls"]]){
     if(r[col[key]]!==null)data.push([label,r[col[key]]]);
   }
@@ -516,9 +523,18 @@ function inspect() {
     +" · "+r[col.status];
   $("sample-status").classList.toggle("check-bad",isFailure(r));
   const work=run().functions[state.fn].work, mean=work.mean;
-  $("work-note").hidden=(mean.ops??mean.estimated_ops)===undefined;
-  $("work-note").textContent="Mean estimated FP ops: "+fmt(gridMean,5)+" on this grid, "
-    +fmt(mean.ops??mean.estimated_ops,5)+" over "+integer(work.sample_count)+" random inputs.";
+  $("work-note").hidden=gridWork.ops===null;
+  let note="";
+  if(gridWork.ops!==null){
+    note="Grid mean: "+fmt(gridWork.ops,5)+" estimated FP ops";
+    if(gridWork.shared_ops!==null){
+      note+=" for this weight and "+fmt(gridWork.shared_ops,5)+" for all three.";
+      note+=" Source estimates count each arithmetic operation, square root, logarithm, and atan2 once.";
+    }else if((mean.ops??mean.estimated_ops)!==undefined){
+      note+=", "+fmt(mean.ops??mean.estimated_ops,5)+" over "+integer(work.sample_count)+" random inputs.";
+    }else note+=".";
+  }
+  $("work-note").textContent=note;
 }
 function pick(index) {
   if(index<0)return;
@@ -672,8 +688,14 @@ function scaling() {
     const row=scaledSeries(r).scaling.find(s=>s[0]===state.batch);
     return row?[{key:i,values:[runLabel(r),r.meta.repeats,fmt(row[1],6),fmt(row[3],6),timingRange(row),fmt(rate(row),6)]}]:[];
   }));
-  const work=functionRuns().map(r=>({r,...r.functions[state.fn].work}));
-  const workLabels={ops:"FP ops",divisions:"Divisions",rounds:"Duplication rounds",
+  const work=functionRuns().flatMap(r=>{
+    const {sample_count,mean}=r.functions[state.fn].work;
+    if(!sample_count)return [];
+    return [{r,sample_count,mean:{...mean,shared_ops:r.shared?.work?.mean.ops}}];
+  });
+  const sharedWork=work.some(({mean})=>mean.shared_ops!==undefined);
+  const workLabels={ops:sharedWork?"Selected weight FP ops":"FP ops",shared_ops:"All three weights FP ops",
+    divisions:"Divisions",rounds:"Duplication rounds",
     "square roots":"Square roots",logs:"Logarithms",atan2:"atan2 calls"};
   const workKeys=Object.keys(workLabels).filter(key=>work.some(({mean})=>(key==="ops"?mean.ops??mean.estimated_ops:mean[key])!==undefined));
   $("benchmark-work-panel").hidden=workKeys.length===0;
@@ -725,6 +747,8 @@ function changeRun() {
   Object.entries(charts).forEach(([key,chart])=>select("view",chart.label,key));
   if(charts[previous])view.value=previous;
   const rows=samples(), metric=$("metric");
+  metric.querySelector('option[value="ops"]').textContent=rows.some(row=>row[col.shared_ops]!==null)
+    ?"Estimated FP operations · selected weight":"Estimated FP operations";
   for(const option of metric.options){
     option.hidden=!rows.some(row=>metricValue(row,option.value)!==null);
   }
