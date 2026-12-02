@@ -237,12 +237,17 @@ def main(default_inputs=None, default_output=None):
         inputs = [(path, None) for path in default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
                                                               RESULTS / "carlson-third", RESULTS / "appell-cylinder")]
         if default_inputs is None:
-            matched = RESULTS / "gauss-matched-coverage"
-            if all(any((matched / variant).glob("*/run.json")) for variant in ("baseline", "current")):
+            gauss = RESULTS / "gauss-hypergeometric"
+            for directory in ("gauss-near-one-coverage", "gauss-matched-coverage"):
+                matched = RESULTS / directory
+                if not all(any((matched / variant).glob("cuda-*/run.json")) for variant in ("baseline", "current")):
+                    continue
                 inputs.extend(((matched / "baseline", "Baseline"), (matched / "current", "Current")))
-                inputs.extend((folder, "Current") for folder in (RESULTS / "gauss-hypergeometric").glob("cpu-*") if folder.is_dir())
+                if directory == "gauss-matched-coverage":
+                    inputs.extend((folder, "Current") for folder in gauss.glob("cpu-*") if folder.is_dir())
+                break
             else:
-                inputs.append((RESULTS / "gauss-hypergeometric", None))
+                inputs.append((gauss, None))
     folders = {
         path.parent: label for base, label in inputs
         for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))

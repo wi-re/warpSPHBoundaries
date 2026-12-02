@@ -30,7 +30,7 @@ def evaluate(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t))
     out[i, 0] = hyp2f1(chart[i, 0], chart[i, 1], chart[i, 2], chart[i, 3])
 
 
-def validation_grid(precision):
+def validation_grid(precision, stress_near_one=False):
     indices = {}
 
     def add(a, b, c, z):
@@ -54,6 +54,15 @@ def validation_grid(precision):
             "parameters": {"a": a, "c": c},
             "vertices": [[add(a,b,c,z) for z in z_levels] for b in b_levels],
         }
+    last_exponent = 24 if precision == "float32" else 53
+    gaps = sorted({2.**-last_exponent, *(2.**-i for i in range(3, last_exponent, 2))})
+    b_levels = [n/8 for n in range(-12, 21)]
+    charts["near-one"] = {
+        "label": "Near 1 · log₂ (1 − z), b · a = ¾, c = 5/2",
+        "shape": "rect", "x_log": True, "reflect_x": True, "x": gaps, "y": b_levels,
+        "parameters": {"a": .75, "c": 2.5},
+        "vertices": [[add(.75,b,2.5,1-gap) for gap in gaps] for b in b_levels],
+    }
     controls = {
         add(a,b,c,z) for a,b,c in ((.5,.5,1.), (-.5,.5,1.), (1.,1.,2.), (.5,1.,1.5),
                                   (.5,.5,1.5), (1.,1.,1.5), (.5,1.5,.5))
@@ -65,6 +74,12 @@ def validation_grid(precision):
         (-2., 3., -3., 1.5), (.2, .7, 1.3, .01), (.75, 1.25, 1.5, -.75),
     ))
     controls.update(add(.75,b,2.5,z) for b,z in ((-.5,-2.), (.25,-3.), (.5,.5), (-.25,.75)))
+    controls.update(add(*point) for point in (
+        (.75, .5, 2.5, .984375), (.75, 2.25, 2.5, adjacent(1.,-1,precision)),
+        (.75, -.25, 2.5, 1.), (.75, 2.25, 2.5, 1.),
+        (.75, 1.75, adjacent(2.5,1,precision), 1.), (.75, 1.75, adjacent(2.5,-1,precision), 1.),
+        (-2.75, 2.5, adjacent(.5,1,precision), 1.),
+    ))
     c_above_one = adjacent(1.,1,precision)
     controls.add(add(1.,(c_above_one-1)/2,c_above_one,1.))
     for point in ((1.,1.,0.,.5), (-2.,3.,-1.,.5), (1.,-.5,2.,1.25), (1.,1.,-1.,0.),
@@ -74,6 +89,17 @@ def validation_grid(precision):
     rng = random.Random(SEED)
     for _ in range(500):
         add(*random_point(rng))
+    if stress_near_one:
+        rng = random.Random(34783)
+        for i in range(4096):
+            c = rng.uniform(.25, 16.)
+            a, b = rng.uniform(-4., 8.), rng.uniform(-4., 8.)
+            if i % 4 == 1:
+                a, b = rng.uniform(.0625, c), rng.uniform(.0625, c)
+            if i % 4 == 2:
+                b = c-a-rng.randint(-5, 7)-rng.uniform(-.3, .3)
+            z = 1-2**-rng.uniform(3, last_exponent-1)
+            add(a,b,c,1. if i % 4 == 3 else z)
     return list(indices), charts, controls
 
 
@@ -176,6 +202,7 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--maple", default=os.getenv("MAPLE_BIN","maple"))
     parser.add_argument("--reference", type=Path)
+    parser.add_argument("--stress-near-one", action="store_true", help="Add randomized near-one and endpoint checks")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sizes", type=int, nargs="+", default=tuple(2**n for n in range(21)))
     parser.add_argument("--repeats", type=int, default=7)
@@ -186,7 +213,7 @@ def main():
     precision = {wp.float32:"float32",wp.float64:"float64"}[scalar_t]
     output = args.output or ROOT/"results"/"gauss-hypergeometric"/f"{str(device).replace(':','-')}-{precision}"
     output.mkdir(parents=True,exist_ok=True)
-    points, charts, controls = validation_grid(precision)
+    points, charts, controls = validation_grid(precision, args.stress_near_one)
     if args.reference:
         expected = load_reference(points, args.reference)
     else:

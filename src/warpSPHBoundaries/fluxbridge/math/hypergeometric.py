@@ -14,6 +14,19 @@ _RATIONAL_FIRST_CHECK = 8 if scalar_t == wp.float32 else 12
 _UNIT_ROUNDOFF = 2.0**(-24 if scalar_t == wp.float32 else -53)
 _MIN_NORMAL = 2.0**(-126 if scalar_t == wp.float32 else -1022)
 _TWO_OVER_PI = 0.63661977236758134308
+_GAMMA_LIMIT = 16
+# Chebyshev fits to (1/Gamma(1+t)-1)/t for |t| <= 1/2, in Horner order.
+_RECIPROCAL_GAMMA = (
+    -0.00022632814702695893, -0.0010934166928485804, 0.0072210078198478054,
+    -0.0096354080751216394, -0.042197877506859278, 0.16653954397092618,
+    -0.042002632356683754, -0.65587808900277576, 0.57721566490153286,
+) if scalar_t == wp.float32 else (
+    5.0128719425055457e-9, -2.0089029426546425e-7, 1.1334404156830635e-6,
+    -1.2522789061953960e-6, -0.000020134933638703093, 0.00012805062395872253,
+    -0.00021524166605274467, -0.0011651676268270008, 0.0072189432462399209,
+    -0.0096219715260400882, -0.042197734555534542, 0.16653861138224896,
+    -0.042002635034095301, -0.65587807152025360, 0.57721566490153286,
+)
 
 
 @wp.func
@@ -130,6 +143,89 @@ def _chart(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t, degree: int) -> s
         if b == scalar_t(1) and scalar_t(0) < a and a < c:
             return _beta_fraction(a, c, z)
     return scalar_t(wp.nan)
+
+
+@wp.func
+def _reciprocal_gamma(x: scalar_t, error: scalar_t) -> scalar_t:
+    """Reciprocal gamma on the bounded interval used by the connection formula."""
+    nearest = wp.round(x)
+    t = (x-nearest)+error
+    polynomial = wp.static(scalar_t(_RECIPROCAL_GAMMA[0]))
+    for i in range(1, wp.static(len(_RECIPROCAL_GAMMA))):
+        polynomial = t*polynomial+wp.static(scalar_t(_RECIPROCAL_GAMMA[i]))
+    value = scalar_t(1)+t*polynomial
+    shift = int(nearest)-1
+    correction = scalar_t(0)
+    if shift > 0:
+        factor = scalar_t(1)
+        for i in range(1, shift+1):
+            distance = x-scalar_t(i)
+            factor *= distance
+            correction += error/distance
+        value /= factor
+        return value-value*correction
+    if shift < 0:
+        for i in range(-shift-1):
+            distance = x+scalar_t(i)
+            value *= distance
+            correction += error/distance
+        value *= t
+    return value+value*correction
+
+
+@wp.func
+def _addition_error(a: scalar_t, b: scalar_t, total: scalar_t) -> scalar_t:
+    # TwoSum: recover the residual of a+b without assuming an addend order.
+    part = total-a
+    return (a-(total-part))+(b-part)
+
+
+@wp.func
+def _near_one(a: scalar_t, b: scalar_t, c: scalar_t, w: scalar_t) -> scalar_t:
+    zero, one = scalar_t(0), scalar_t(1)
+    bad = scalar_t(wp.nan)
+    limit = scalar_t(wp.static(_GAMMA_LIMIT))
+    if c <= zero or c > limit or wp.max(wp.abs(a), wp.abs(b)) > limit or w > scalar_t(0.125):
+        return bad
+    left, right = c-a, c-b
+    right_error = _addition_error(c, -b, right)
+    d = right-a
+    error = right_error+_addition_error(right, -a, d)
+    gap = d+error
+    if w == zero and gap <= zero:
+        if a > zero and b > zero:
+            return scalar_t(wp.inf)
+        return bad
+    if wp.max(wp.abs(gap), wp.max(wp.abs(left), wp.abs(right))) > limit:
+        return bad
+    shift = (d-gap)+error
+    left_error = _addition_error(c, -a, left)
+    if w == zero:
+        numerator = _reciprocal_gamma(left, left_error)*_reciprocal_gamma(right, right_error)
+        value = numerator/(_reciprocal_gamma(c, zero)*_reciprocal_gamma(gap, shift))
+        return wp.where(wp.isfinite(value), value, bad)
+    # The two branches have singular coefficients at integral gaps.
+    if wp.abs(gap-wp.round(gap)) < scalar_t(0.125):
+        return bad
+    first = _local_polynomial(a, b, one-gap, w, wp.min(_terminating_degree(a), _terminating_degree(b)))
+    second = _local_polynomial(left, right, one+gap, w, wp.min(_terminating_degree(left), _terminating_degree(right)))
+    if wp.isnan(first) or wp.isnan(second):
+        return bad
+    g = _reciprocal_gamma(c, zero)
+    regular = first*((_reciprocal_gamma(left, left_error)*_reciprocal_gamma(right, right_error))
+                     /(g*_reciprocal_gamma(gap, shift)))
+    singular = second*((_reciprocal_gamma(a, zero)*_reciprocal_gamma(b, zero))
+                       /(g*_reciprocal_gamma(-gap, -shift)))
+    scale = wp.pow(w, scalar_t(0.5)*gap)
+    # Splitting the power retains a normal product when w**gap alone
+    # underflows or overflows.
+    singular = (singular*scale)*scale
+    if shift != zero:
+        singular += singular*(shift*wp.log(w))
+    value = regular+singular
+    if not wp.isfinite(value) or wp.abs(regular)+wp.abs(singular) > scalar_t(2)*wp.abs(value):
+        return bad
+    return value
 
 
 @wp.func
@@ -257,8 +353,10 @@ def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
                 return (c-one)/gap
 
     value = _chart(a, b, c, z, degree)
-    if not wp.isnan(value) or z >= one:
+    if not wp.isnan(value) or z > one:
         return value
+    if z == one:
+        return _near_one(a, b, c, zero)
     if c > zero and (c == scalar_t(2)*a or c == scalar_t(2)*b):
         other = wp.where(c == scalar_t(2)*a, b, a)
         left, right = half*other, half*other+half
@@ -285,8 +383,18 @@ def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
     if new_degree <= wp.static(_DEGREE) or wp.max(wp.abs(left), wp.abs(right)) < wp.max(wp.abs(a), wp.abs(b)):
         value = _chart(left, right, c, z, new_degree)
         if not wp.isnan(value):
-            return _transform_value(value, (c-a)-b, z)
+            exponent = left-b
+            error = _addition_error(c, -a, left)+_addition_error(left, -b, exponent)
+            rounded = exponent+error
+            value = _transform_value(value, rounded, z)
+            shift = (exponent-rounded)+error
+            if shift != zero:
+                value += value*(shift*log1p(-z))
+            return value
     if wp.abs(b) < wp.abs(a):
         a, b = b, a
     value = _negative_rational(a, c-b, c, z, one-z)
-    return _transform_value(value, -a, z)
+    value = _transform_value(value, -a, z)
+    if not wp.isnan(value):
+        return value
+    return _near_one(wp.min(a, b), wp.max(a, b), c, one-z)

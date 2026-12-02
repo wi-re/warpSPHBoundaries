@@ -44,18 +44,19 @@ def load_baseline(ref, directory):
     return evaluate_baseline
 
 
-def select_inputs(device, precision, baseline, capacity):
+def select_inputs(device, precision, baseline, capacity, pool_limit):
     rng = random.Random(SEED)
     common, new = [], []
     counts = dict.fromkeys(("neither", "new_only", "baseline_only", "common"), 0)
     block = min(65_536, capacity)
-    for _ in range((16*capacity + block - 1)//block):
-        points = [tuple(typed(value, precision) for value in random_point(rng)) for _ in range(block)]
+    for start in range(0, pool_limit, block):
+        batch = min(block, pool_limit-start)
+        points = [tuple(typed(value, precision) for value in random_point(rng)) for _ in range(batch)]
         inputs = wp.array(points, dtype=scalar_t, device=device)
-        old = wp.empty((block, 1), dtype=scalar_t, device=device)
+        old = wp.empty((batch, 1), dtype=scalar_t, device=device)
         current = wp.empty_like(old)
-        wp.launch(baseline, block, inputs=[inputs], outputs=[old], device=device)
-        wp.launch(evaluate, block, inputs=[inputs], outputs=[current], device=device)
+        wp.launch(baseline, batch, inputs=[inputs], outputs=[old], device=device)
+        wp.launch(evaluate, batch, inputs=[inputs], outputs=[current], device=device)
         for point, previous, revised in zip(points, old.list(), current.list(), strict=True):
             old_finite, new_finite = math.isfinite(previous), math.isfinite(revised)
             key = ("neither", "new_only", "baseline_only", "common")[2*old_finite + new_finite]
@@ -71,7 +72,7 @@ def select_inputs(device, precision, baseline, capacity):
 
 def write_runs(device, precision, args, baseline, baseline_hash):
     count = max(args.sizes)
-    common, new, counts = select_inputs(device, precision, baseline, count)
+    common, new, counts = select_inputs(device, precision, baseline, count, args.pool_limit or 16*count)
     inputs = wp.array(common, dtype=scalar_t, device=device)
     points, charts, controls = validation_grid(precision)
     reference = load_reference(points, args.reference)
@@ -105,10 +106,13 @@ def main():
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=ROOT/"results"/"gauss-matched-coverage")
     parser.add_argument("--sizes", type=int, nargs="+", default=tuple(2**n for n in range(21)))
+    parser.add_argument("--pool-limit", type=int, help="Maximum random inputs to classify (default: 16 times largest batch)")
     parser.add_argument("--repeats", type=int, default=7)
     args = parser.parse_args()
     if min(args.repeats, *args.sizes) < 1:
         parser.error("Repetitions and batch sizes must be positive")
+    if args.pool_limit is not None and args.pool_limit < max(args.sizes):
+        parser.error("The classification pool must be at least as large as the largest batch")
     device = wp.get_device(args.device)
     if not device.is_cuda:
         parser.error("The matched throughput benchmark requires CUDA")

@@ -13,6 +13,7 @@ special function for analytic endpoints.
 | Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$, Euler can reduce numerator magnitudes, and the $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. The transformed value is checked before rescaling. |
 | Unit numerator | $F(1,b;c;z)$ for $0<b<c$ where the finite Gauss fraction bracket closes. Symmetry also covers $F(a,1;c;z)$. The $z=1$ limit is known in this family. |
 | Rational continuation | For negative arguments with $a<c$, $b<c$, and $\max(a,b)>0$, use Luke's rational recurrence where its conditioning and agreement checks succeed. For $0<z<1$, Pfaff maps to the same chart when the transformed parameters satisfy those conditions. |
+| Near-one continuation | For $7/8\le z<1$, $c>0$, and a gap $c-a-b$ separated from the integers, expand the two Frobenius branches in $1-z$. For $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the positive divergent limit when $a,b>0$ and $c-a-b\le0$. The continuation uses bounded gamma arguments. |
 | Exact reductions | $z=0$, a zero numerator, matching numerator and denominator, the real logarithm, inverse sine and inverse hyperbolic tangent families, and the complete elliptic $K,E$ families. |
 
 [Transformations](https://dlmf.nist.gov/15.8) ·
@@ -78,18 +79,62 @@ reference. For positive $z$ the Pfaff argument is $-z/(1-z)$, so the
 negative chart receives $u=z$ and $v=1-z$ directly.
 [Luke, Algorithms for the Computation of Mathematical Functions, Chapter 13, equations 6–7](https://search.worldcat.org/title/3002958)
 
+### Near-one continuation
+
+Set $w=1-z$, $d=c-a-b$ and $G(x)=1/\Gamma(x)$. For noninteger $d$,
+
+$$
+F(a,b;c;z)=
+\frac{G(c-a)G(c-b)}{G(c)G(d)}F(a,b;1-d;w)+
+w^d\frac{G(a)G(b)}{G(c)G(-d)}F(c-a,c-b;1+d;w).
+$$
+
+At $z=1$ with $d>0$, the first coefficient is the Gauss limit, including
+zeros when $c-a$ or $c-b$ is a nonpositive integer. The reciprocal form
+keeps those zeros well defined. Code uses $|a|,|b|,c,|c-a|,|c-b|,|d|\le16$
+to bound the recurrence depth and keep the reciprocal gamma products
+within the exponent range away from their zeros.
+
+On $0<w\le1/8$, both local polynomials must pass the existing tail and
+term-mass checks. The gamma coefficients have poles at integral $d$.
+The combined chart requires distance at least $1/8$ from an integer
+to bound small denominator factors in both branches. It also bounds the sum
+of the magnitudes of the two branches by twice the result magnitude.
+These roundoff screens are checked against Maple.
+The power is applied as two factors $w^{d/2}$ to retain a representable
+weighted branch when $w^d$ alone is outside the normal range.
+
+For each reciprocal gamma argument, use the gamma recurrence to reduce
+to $G(1+t)$ with $t=x-\operatorname{round}(x)$ in $[-1/2,1/2]$. Evaluate
+$G(1+t)$ as $1+tP(t)$. The 9 FP32 and 15 FP64 Horner coefficients are
+reproducible with `mpmath.chebyfit(f, [-0.5, 0.5], n)` at 85 decimal
+digits, with $f(t)=(G(1+t)-1)/t$ and $f(0)$ equal to Euler's constant.
+TwoSum carries the subtraction residuals for $c-a$, $c-b$ and $d$ into
+the reduced argument and the recurrence factors. Near a gamma pole
+the final potentially vanishing factor uses the residual directly.
+The first-order power correction uses $\delta d\log w$. The Euler transform
+uses the same rounding correction for its exponent.
+
+[Connection formula](https://dlmf.nist.gov/15.8.E4) ·
+[Gauss limit](https://dlmf.nist.gov/15.4.E20) ·
+[Gamma recurrence](https://dlmf.nist.gov/5.5.E1)
+
 The half-angle Gauss seeds in the [cylinder evaluator](cylinder-appell-evaluator.md)
 are a fixed negative-parameter family with a wider certified interval
-from their paired coefficient polynomials. General near-one continuation,
+from their paired coefficient polynomials. The logarithmic limit at integral
+$d$, stable evaluation in its neighborhood,
 nonterminating real boundary values on the cut, and complex arguments
 remain open.
 
 ## Reproducing the checks
 
 The checker uses direct Maple values at the same representable inputs.
-Its four displayed slices hold $a,c$ fixed while varying $b,z$.
+The displayed slices hold $a,c$ fixed while varying $b,z$, with a logarithmic
+view in $1-z$ up to the nearest representable argument below one.
 Additional inputs cover exact limits, transformations, poles, and
-randomized parameters. Coverage and error are reported separately.
+randomized parameters. Pass `--stress-near-one` on CPU and CUDA to add
+4,096 randomized checks concentrated near $z=1$ and at the endpoint.
+Coverage and error are reported separately.
 The CUDA scaling workload mixes unit-numerator, general, quadratic,
 and terminating inputs. Its throughput counts all calls and the
 report also gives the fraction returning values on a randomized prefix.
@@ -97,9 +142,10 @@ report also gives the fraction returning values on a randomized prefix.
 ```bash
 for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
-        --device cpu --maple ~/maple2026/bin/maple
+        --device cpu --maple ~/maple2026/bin/maple \
+        --output "results/gauss-near-one-coverage/current/cpu-$precision"
     warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
-        --device cuda:0 --reference "results/gauss-hypergeometric/cpu-$precision/maple-values.csv"
+        --device cuda:0 --reference "results/gauss-near-one-coverage/current/cpu-$precision/maple-values.csv"
 done
 python scripts/special_function_report.py --input results/gauss-hypergeometric \
     --output results/gauss-hypergeometric/index.html
@@ -125,10 +171,12 @@ generating the CPU Maple values above.
 ```bash
 for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python scripts/benchmark_hyp2f1_coverage.py \
-        --reference "results/gauss-hypergeometric/cpu-$precision/maple-values.csv"
+        --baseline 1d11b22 --reference "results/gauss-near-one-coverage/current/cpu-$precision/maple-values.csv" \
+        --pool-limit 24000000 --sizes $(awk 'BEGIN { for (i=0; i<=17; i++) printf "%d ", 2^i }') \
+        --output results/gauss-near-one-coverage
 done
 python scripts/special_function_report.py \
-    --compare Baseline results/gauss-matched-coverage/baseline \
-    --compare Current results/gauss-matched-coverage/current \
+    --compare Baseline results/gauss-near-one-coverage/baseline \
+    --compare Current results/gauss-near-one-coverage/current \
     --output results/gauss-hypergeometric/index.html
 ```

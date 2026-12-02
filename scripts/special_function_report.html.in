@@ -329,15 +329,16 @@ function domainLegend(scale,markers,hasZero) {
 
 function currentMesh(mode=$("view").value) {
   const source=run().functions[state.fn].charts[mode];
-  const log=source.log || source.shape==="log", transform=log?Math.log2:v=>v;
-  const x=source.x.map(transform), y=source.y.map(transform);
-  return {...source, x, y, log, zeroX:source.zero_x??[]};
+  const log=source.log || source.shape==="log";
+  const xLog=log || source.x_log, yLog=log;
+  const x=source.x.map(xLog?Math.log2:v=>v), y=source.y.map(yLog?Math.log2:v=>v);
+  return {...source, x, y, xLog, yLog, zeroX:source.zero_x??[]};
 }
 
 function meshPoint(row,mesh) {
   const x=mesh.reflect_x?1-row[0]:row[0], y=row[1];
-  if(!mesh.log)return [x,y];
-  return [x===0 && mesh.zeroX.length?null:Math.log2(x),Math.log2(y)];
+  return [x===0 && mesh.zeroX.length ? null : mesh.xLog ? Math.log2(x) : x,
+    mesh.yLog ? Math.log2(y) : y];
 }
 
 function inViewBounds(row,mesh) {
@@ -439,8 +440,9 @@ function drawDomain() {
     return [key,counts.length?counts.reduce((sum,value)=>sum+value,0)/counts.length:null];
   }));
 
-  const {log, zeroX}=mesh, strip=zeroX.length>0, triangle=mesh.shape==="triangle", disk=mesh.shape==="disk";
-  const inset=strip?87:log?71:49, top=14, span=Math.min(width-inset-19,height-top-49);
+  const {xLog, yLog, zeroX}=mesh, strip=zeroX.length>0, triangle=mesh.shape==="triangle", disk=mesh.shape==="disk";
+  const diskRim=mesh.reflect_x && yLog;
+  const inset=strip?87:yLog?71:49, top=14, span=Math.min(width-inset-19,height-top-49);
   const left=Math.max(inset,(width-span)/2),far=left+span,bottom=top+span;
   const X=v=>left+span*(v-mesh.x[0])/(mesh.x.at(-1)-mesh.x[0]);
   const Y=v=>bottom-span*(v-mesh.y[0])/(mesh.y.at(-1)-mesh.y[0]);
@@ -449,7 +451,7 @@ function drawDomain() {
   ctx.beginPath();
   if(triangle){ctx.moveTo(left,top);ctx.lineTo(far,top);ctx.lineTo(left,bottom);ctx.closePath();}
   else if(disk) ctx.arc(left+span/2,top+span/2,span/2,0,2*Math.PI);
-  else if(mesh.reflect_x){
+  else if(diskRim){
     ctx.moveTo(left,bottom);
     for(let i=0;i<=128;i++){
       const position=mesh.x[0]+i*(mesh.x.at(-1)-mesh.x[0])/128, gap=2**position;
@@ -460,11 +462,11 @@ function drawDomain() {
   } else ctx.rect(left,top,span,span);
   ctx.fill();
   drawField(ctx,mesh,mesh.vertices.map(row=>row.map(value)),zeroX.map(value),scale,left,top,span,span);
-  for(const [v,text] of axisTicks(mesh.x,log)){
+  for(const [v,text] of axisTicks(mesh.x,xLog)){
     const x=X(v);
     line(ctx,x,top,x,bottom,"#edf3f58c");label(ctx,text,x,bottom+14);
   }
-  for(const [v,text] of axisTicks(mesh.y,log)){
+  for(const [v,text] of axisTicks(mesh.y,yLog)){
     const y=Y(v);
     line(ctx,left,y,far,y,"#edf3f58c");label(ctx,text,left-(strip?27:7),y,"right");
   }
@@ -475,9 +477,9 @@ function drawDomain() {
   }
   if(strip)label(ctx,"X=0",left-15,top-7);
   const [axisX,axisY]=axisNames(mesh);
-  label(ctx,(mesh.reflect_x?"1 − x":axisX)+(log?" · log₂ scale":""),(left+far)/2,bottom+37);
-  ctx.save();ctx.translate(left-(strip?72:log?54:37),(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(ctx,axisY+(log?" · log₂ scale":""),0,0);ctx.restore();
+  label(ctx,(mesh.reflect_x?"1 − "+axisX:axisX)+(xLog?" · log₂ scale":""),(left+far)/2,bottom+37);
+  ctx.save();ctx.translate(left-(strip?72:yLog?54:37),(top+bottom)/2);ctx.rotate(-Math.PI/2);
+  label(ctx,axisY+(yLog?" · log₂ scale":""),0,0);ctx.restore();
 
   const indices=new Set(grid);
   rows.forEach((row,i)=>{
@@ -520,7 +522,7 @@ function drawDomain() {
     :"";
   $("domain-note").textContent=sliceCoverage+integer(rows.length)+" measured inputs overall."
     +(sliceCoverage?"":" "+integer(grid.length)+" interpolated vertices.")
-    +(strip?" The left strip shows X = 0.":mesh.reflect_x?" Pale areas are inside the disk beyond the interpolated grid.":"")
+    +(strip?" The left strip shows X = 0.":diskRim?" Pale areas are inside the disk beyond the interpolated grid.":"")
     +(projected?" The dashed marker projects the selected input onto this slice.":"");
 }
 
