@@ -416,6 +416,25 @@ Both a direct elementary evaluation of the upper moments and an exact recurrence
 
 Maple recovers the low-order seed from exact upper moments and matches the independent occupancy oracle on the complete `drivenSquare` chord, a short partial chord, and a B7 knot crossing. The largest upper-moment angle sensitivities are $2.19\times10^{12}$ on the complete chord, $1.91\times10^{42}$ on the short partial chord, and $2.10\times10^{58}$ for the grazing $3/7$ layer alone. These measure sensitivity to the angle, with the other terms held fixed. The backward identity is exact and still lacks an independently stable starting value. [Maple verification](../../maple/46_occupancy_backward.mpl)
 
+#### Direct special-function evaluation on a finite interval
+
+For Wendland6 in unit support take one reflected, clipped interval $0\le s_n<s_f$ at height $a=|d|>0$. Set $e=r+s$, $e_\pm=1\pm\sqrt{1-a^2}$, $D=e_f-e_n$ and $e=e_f-Dv$. Two identities retain the rim zeros inside the integrand:
+
+$$
+1-r=\frac{(e_+-e)(e-e_-)}{2e},\qquad
+d\theta=\frac{2a}{e^2+a^2}\,de.
+$$
+
+Write $X=D/e_f$, $Y=D/(e_f+ia)$ and $H=(1-r)^9P(r)$ for the unnormalized Wendland6 tail above. Then $(1-Xv)^{13}H(r(v))$ is a polynomial of degree at most 26. The diagnostic constructs its coefficients $b_k$ in the basis $v^k(1-v)^{26-k}$ by multiplying the endpoint factors directly. The binomial coefficients are included in $b_k$. Euler's integral for Appell's $F_1$ gives the unsigned flux, before planar normalization,
+
+$$
+-2D\sum_{k=0}^{26}\frac{b_k}{27\binom{26}{k}}
+\operatorname{Im}\left(
+\frac{F_1(k+1;13,1;28;X,Y)}{e_f+ia}\right).
+$$
+
+The width and rim zeros appear before any special-function call. Each moment integrates over the actual clipped interval. The experiment uses up to 27 complex Appell values per side. It supplies each at high precision through a partial-fraction reduction to Gauss functions, rounds it to the tested precision, and measures the resulting contraction. This studies the conditioning attainable with a direct interval residual. The repeated special functions and high-precision backend preclude using this evaluator in Warp. [Maple identities](../../maple/48_occupancy_appell.mpl) · [Precision comparison](../validation.md#occupancy-precision-and-density-scale)
+
 ## 7. Restricted domains and prescribed surface fields
 
 **Affine positive pressure.** For $p=p_0+a\cdot y$, clip the occupied polygon by $p>0$ before applying section 6. Retain the new edges on $p=0$, including each disjoint chord of a nonconvex solid and the cuts at holes. For $a\ne0$ set $y_0=-p_0 a/\lVert a\rVert^2$ and let $t$ be a unit vector perpendicular to $a$. With $D=S\cap\{p>0\}$ and $I^D$ denoting moments over this set, the positive pressure, its offset derivative, and the derivative of the active moment are

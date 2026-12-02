@@ -211,6 +211,12 @@ Run `bash maple/verify_scripts.sh 46_occupancy_backward` to check the scaled bac
 
 The rejected deflated diagnostic is reproducible from commit `6b8d816`. Its saved grids are in `results/straight-moments/occupancy-deflation/`.
 
+### Occupancy precision and density scale
+
+Run `bash maple/verify_scripts.sh 48_occupancy_appell` and then `python scripts/check_occupancy_precision.py --cases ../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/common/sweep-32.json` in the Warp environment. The driver uses the saved CUDA elementary-occupancy sweeps, the length-eight FP64 edge field and its matched Maple domain reference. The registered geometry coordinates and supports coincide in the two precisions. Casting the saved FP64 output to FP32 measures widening the whole evaluation through final assembly. A local mixed-precision Warp operator would need a separate measurement.
+
+The ideal paired control rounds intermediate results to the sum of two FP32 or two FP64 words and supplies the transcendental seeds at that accuracy. The Appell control computes its polynomial coefficients at the target precision, with high-precision special-function values rounded before contraction. Both are diagnostic controls. Per-query results, individual grazing cuts, a whole-domain absolute error plot and the constant-density closure comparison are in `results/straight-moments/occupancy-precision/interval/`. For $\rho_b=\rho_0$, the raw density error in units of rest density is $|\Delta\lambda|$. These measurements precede density correction, pressure assembly and time integration.
+
 ### Plotting the Wendland6 occupancy failure
 
 The diagnostic calls the archived rejected triangle evaluator on the original `oblique-28` triangle. The $513\times513$ query grid includes the exact archived point. Both precisions use identical input coordinates. The figure shows the FP64 field, the signed FP32 minus FP64 residual, and its largest change between adjacent queries. The diagnostic checks the archived query, the grid's peak error, and both ends of the largest residual change against Maple at 180 and 220 digits on the exact binary inputs.
