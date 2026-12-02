@@ -41,7 +41,7 @@ and interprets:
   device at Core's precision;
 - `triangles`: three vertices per filled triangle;
 - `polygons`: start and end of each directed edge, with the solid on its
-  left, so closed solids run counter-clockwise;
+  left. Bounded solids have counter-clockwise outer loops and clockwise holes;
 - `discs`: one centre per disc and a separate vector of radii.
 
 `ElementGroups(bodies, device=...)` takes the roster
@@ -169,38 +169,51 @@ particle's row in the thread, which is deterministic.
 Status: contract for review. Only `G` exists (`kernel_gradient`, 2D). The
 request type and its setup check come in step 12, and callers in step 13.
 
-An operation requests analytic terms by name. A request is the set of
-contractions the operation applies. The geometry evaluates the scalar
-moments those contractions need once per interaction, shares them between
-the requested contractions, and returns only the requested components.
+An operation declares a set of typed bulk moment entries or named contractions
+from the table below. A scalar entry is `(profile, α)`. The profile selects
+`W`, `K_1`, `W_rr` or the assembled Laplacian `K_Δ` and `α` is a tuple
+of `d` non-negative Cartesian exponents. Named contractions select the
+vector, symmetric tensor or trace components specified below. The stage
+supplies the domain, query, support and kernel through the shared interface.
+Field and material coefficients use the same query-centred frame as the
+moments. A request selects the entries its contraction consumes. The
+evaluator can form an assembled term directly, shares analytic work for
+entries on the same interaction, and returns only requested components.
+Setup checks the requested profile, indices and integration domain for
+the discretization. Surface laws use a surface measure and require their
+own explicit term.
 [Coupling inventory](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
 
 **Conventions for every term.**
 
 | Item | Value |
 | --- | --- |
-| Query and frame | Query `x_i = hit.query`, in the element's chart, the same chart as `hit.centre`. Components are along the world axes. `y = s − x_i` points from the query to the source point `s`, and `r = |y|`. |
+| Query and frame | Query `x_i = hit.query`, in the element's chart, the same chart as `hit.centre`. Components are along the world axes. `y = s − x_i` points from the query to the source point `s`, and `r = ‖y‖`. |
 | Dimension | `d` from Core's domain, fixed per discretization (`_ELEMENT_LAYOUTS`). |
 | Kernel and support | The case's simulation kernel `W(r) = C_d h_i^{-d} k(r/h_i)` at the query support `h_i` (gather): Wendland2/4/6 and the cubic, quartic, quintic and B7 splines. Other Core kernels are rejected at setup. With equal wall and fluid supports this is the sampled `SuperSymmetric` pair. |
-| Radial profiles | `W`, `K_1 = −W_r/r` and `W_rr`. `K_1 ≥ 0` for these kernels. |
-| Domain and measure | `S = E ∩ B(x_i, h_i)` with geometric area (2D) or volume (3D). This corresponds to the sampled wall volume `m_j/ρ_j` at rest density. Triangles, tetrahedra and discs are filled elements. A directed polygon edge or an oriented mesh face supplies its piece of the solid's boundary reduction, so only a closed loop or shell sums to a volume integral. |
+| Radial profiles | `W`, `K_1 = −W_r/r`, `W_rr` and `K_Δ = W_rr − (d−1)K_1`. `K_1 ≥ 0` for these kernels. |
+| Domain and measure | `S = E ∩ B(x_i, h_i)` with geometric area (2D) or volume (3D). The geometric volume weight matches a sampled volume weight when the samples represent that same volume. Triangles, tetrahedra and discs are filled elements. For boundary-only geometries, volume moments are defined on the solid enclosed by the oriented loops or shell. |
 | Moment | `I_α[K] = ∫_S y^α K(r) dV` for a multi-index `α`. |
-| Unit support | `I_α[K] = h_i^{|α|−ℓ} Î_α[K]`, with `ℓ = 0` for `W` and `ℓ = 2` for `K_1` and `W_rr`. Evaluators work at unit support and restore the power. |
+| Unit support | `I_α[K] = h_i^{sum(α)−ℓ} Î_α[K]`, with `ℓ = 0` for `W` and `ℓ = 2` for `K_1`, `W_rr` and `K_Δ`. Evaluators work at unit support and restore the power. |
 
-**Contractions.** Units are those of the restored physical value. "Raw
-entries" are the `(profile, index)` moments a geometry must provide.
+**Contractions.** Units are those of the restored physical value. The last
+column gives the scalar entries in the definition. A direct evaluator for
+the contraction may use an equivalent analytic reduction.
 
-| Request | Definition | Units | Components | Raw entries |
+| Request | Definition | Units | Components | Scalar entries |
 | --- | --- | --- | --- | --- |
-| `G`, gradient (exists) | `G_j = I_{e_j}[K_1] = ∫_S ∇_i W dV = −∫_{∂E∩B} W n_E dS` | L⁻¹ | `d` | `(K_1, e_j)` |
+| `G`, gradient (exists) | `G = ∫_S ∇_i W dV = −∫_{∂E∩B} W n_E dS`, with `G_j = I_{e_j}[K_1]` | L⁻¹ | `d` | `(K_1, e_j)` |
 | `λ`, occupancy | `I_0[W]` | 1 | 1 | `(W, 0)` |
 | `m_1`, first value moment | `(m_1)_a = I_{e_a}[W]` | L | `d` | `(W, e_a)` |
 | `C`, affine gradient | `C_ja = I_{e_j+e_a}[K_1]`, symmetric | 1 | `d(d+1)/2` | `(K_1, e_j+e_a)` |
 | `L_0`, direct Laplacian | `I_0[W_rr] − (d−1) I_0[K_1] = ∫_S Δ_i W dV` | L⁻² | 1 | `(W_rr, 0)`, `(K_1, 0)` |
 | `L_j`, first Laplacian moment | `I_{e_j}[W_rr] − (d−1) G_j` | L⁻¹ | `d` | `(W_rr, e_j)`, `(K_1, e_j)` |
+| `L_ja`, second Laplacian moment | `I_{e_j+e_a}[K_Δ] = I_{e_j+e_a}[W_rr] − (d−1) C_ja`, symmetric | 1 | `d(d+1)/2` | `(W_rr, e_j+e_a)`, `(K_1, e_j+e_a)` |
+| `tr(L_ja)`, trace of second Laplacian moment | `∫_S r² K_Δ dV` | 1 | 1 | `(K_Δ, 2e_j)` summed over `j` |
 
-`G` points from the query into the solid. Requesting `L_j` with `G`
-evaluates `(K_1, e_j)` once.
+The sign of `G` uses the negative outward-normal flux. A shared scalar
+entry such as `(K_1, e_j)` for `G` and `L_j` needs at most one evaluation
+per interaction. A trace request returns one scalar.
 
 **Consumers.**
 
@@ -208,10 +221,76 @@ evaluates `(K_1, e_j)` once.
 | --- | --- | --- | --- |
 | δ⁺ continuity, region 13 | `G` | `dρ_i/dt += ρ_i (v_i − u_b(x_i)) · G`, with `u_b(x_i) = v_b + ω_b × ℓ` and `ℓ = x_i − c_b` | none (mass rate) |
 | δ⁺ pressure force, region 14 | `G` | `a_i += −(1/ρ_i) p_iE G` | per element, pressure channel, central |
-| Projection (IISPH/DFSPH) | `G` | `−(q_i/d_i² + q^c_iE) G` in the pressure action, `v_i · G` in the rate, at each operator application | per element, at the accepted pressure |
+| IISPH and ordinary DFSPH projection | `G` | The projection supplies the pressure and rate coefficients at each operator application | per element, at the accepted pressure if the scheme requests loads |
 | Affine (hydrostatic) pressure | `G`, `C` | `−(1/ρ_i)(p_iE G + C g_p)` | per element, central |
-| Direct viscosity | `L_0`, `L_j` | `a_i += ν[(u_0 − v_i) L_0 + B L]` | per element; the torque is non-central and needs the first moments ([section 3](derivations/boundary-coupling-integrals.md#3-boundary-force-torque-and-work-in-either-scheme)) |
-| Summation density, linear fields, drag | `λ`, `m_1`, `C` | `ρ_b λ`; affine field weights; `−m_i D_b(w_0 λ + B m_1)` | drag: per element |
+| Direct viscosity | `L_0` for constant velocity force. Add `L_j` for affine velocity force or constant velocity torque. Affine velocity torque also needs `L_ja` or its trace for planar rigid rotation. | `a_i += ν[(u_0 − v_i) L_0 + B L]`, with `L = (L_j)` | per element, non-central |
+| Summation density | `λ` for constant density | `ρ_b λ` | none |
+| Linear field and gradient | `λ`, `m_1`, `G`, `C` | For `f = f_0 + g·y`, value is `f_0 λ + g·m_1` and kernel gradient is `f_0 G + Cg` | keep element ownership for tested loads |
+| Bulk drag | `λ`, `m_1` for constant resistance and affine relative velocity | `−m_i D_b(w_0 λ + B m_1)` | distributed reaction and work can require higher indices |
+
+For direct viscosity, set `b = u_0 − v_i`. With reaction
+`F = −m_i ν(b L_0 + B L)`, its torque about the body centre is
+`ℓ × F − m_i ν[Σ_j (e_j × b)L_j + Σ_ja (e_j × B e_a)L_ja]`. Here
+`e_j` denotes the Cartesian basis vector. In 2D the cross product is a
+scalar and rigid rotation reduces the second sum to `ω_b tr(L_ja)`. In
+3D it is a vector and the rotation contribution is
+`tr(L_ja) ω_b − (L_ja) ω_b` with `(L_ja)` the second-moment tensor.
+[Distributed torque derivation](derivations/boundary-coupling-integrals.md#3-boundary-force-torque-and-work-in-either-scheme)
+
+For products of fields, add the exponents of the factors before requesting
+the value moment. Two affine trial and test factors can need
+`(W, e_j+e_a)`. In bulk drag, resistance degree `q`, relative-velocity
+degree `p` and test degree `t` require value moments through `q+p` for
+net force, `q+p+t` for tested load, `q+p+1` for gradient load and
+`q+2p` for dissipation. Request only the indices needed by the declared
+field and material layouts and contract them with the supplied coefficients.
+These are term definitions. Geometry and degree coverage are checked at setup.
+[Field products](derivations/boundary-coupling-integrals.md#4-linear-element-fields-and-their-loads) ·
+[Material products](derivations/boundary-coupling-integrals.md#5-permeable-bulk-material)
+
+### Volume moments on boundary-only geometry
+
+The directed-edge or oriented-face CSR supplies the boundary within the
+support. The compact trace for `G` needs only those pieces. Other volume
+moments can also need the integral of their angular weight over the solid
+directions at the query. For a strictly exterior query this correction is
+zero. If the support is wholly inside the solid, its boundary row can be
+empty while `λ = 1` and `C = I`. At the contour the correction uses the
+solid angle with the requested angular weight.
+
+Full-domain support for a boundary-only discretization therefore needs solid
+classification even for queries with an empty boundary row. A consumer
+that needs interior bulk moments can use a filled discretization, whose
+existing particle-to-element search tests overlap with the solid. A
+boundary-only evaluator would need the occupied directions from its geometry
+when applying the compact reduction, or the full oriented contour or shell
+for the regular reduction. Keep this dependency with the geometry evaluator.
+For the compact reduction, the evaluator would have to find a containing
+body even with an empty row and apply the correction once in the same
+moment accumulation. The correction has body ownership. A request
+for a physical per-volume-element load needs volume elements. The
+current boundary-only CSR cannot supply the correction on its own, so
+full-domain boundary-only bulk requests needing it remain unsupported.
+[Compact and regular fluxes](derivations/triangle-polygon-moments.md#from-the-radial-primitive-to-straight-edges)
+
+### Projection ownership
+
+Ordinary DFSPH already calls the IISPH pressure acceleration, rate and
+pressure operator. The common element input is the integrated gradient
+`G`, with the volume weight of the selected projection. For the fixed-wall
+IISPH contact closure the wall acceleration contribution is
+`−(q_i/d_i² + q^c_iE) G` and the normalized rate contribution is `v_i·G`,
+where `q_i = p_i/ρ_0` and `d_i = ρ_i/ρ_0`. The projection owns the trial
+contact pressure and any prescribed wall motion in the source. Compose the
+fluid and wall terms in the same pressure acceleration and rate, then use
+that operator for the diagonal and the accepted acceleration. The density
+and divergence solves retain their own source terms and timestep factors.
+
+The DFSPH Band pressure-boundary variant uses sampled wall rows as pressure
+unknowns in the solve. Non-particle element requests for that variant are
+unsupported. [Projection derivation](derivations/boundary-coupling-integrals.md#2-pressure-projection-with-a-contact-closure) ·
+[DFSPH solver](../../warpSPH/src/warpSPH/modules/dfsph/solver.py) ·
+[Band pressure-boundary geometry](../../warpSPH/src/warpSPH/modules/dfsph/pressureBoundaries.py)
 
 ### Same request in 3D
 
@@ -296,9 +375,9 @@ Throughput: `scripts/bench_continuity_wall.py`.
 
 **Trace of `G`.** The sampled operator in
 `modules/pressure/_warp_surfaceAware.py` gives
-`a_i = −(1/ρ_i) Σ_j (m_j/ρ_j) p_ij ∇_i W_ij`. Replace the sum over wall rows
-by the element integral, with a contact pressure `P^c_ib` per particle and
-body (below). An element then adds `a_iE = −(1/ρ_i) p_iE G_iE`. The pair
+`a_i = −(1/ρ_i) Σ_j (m_j/ρ_j) p_ij ∇_i W_ij`. The element closure uses
+geometric volume and a contact pressure `P^c_ib` per fluid particle and
+body (below). An element adds `a_iE = −(1/ρ_i) p_iE G_iE`. The pair
 pressure takes the same `pressureForceTerm` form with `P_j → P^c_ib`:
 
 | Form | `p_iE` |
@@ -322,20 +401,23 @@ extrapolated pressure per particle and body:
     x^c_ib = closest point of body b to x_i,
     P^c_ib = P_i + ∇P_i · (x^c_ib − x_i).
 
-- *Contact point.* It is the minimum over the body's elements in the
-  particle's CSR row. If any element of the body is within the support, the
-  body's closest point is too, so the row's elements suffice. A query inside
-  the solid has `x^c_ib = x_i`. The closest point is a geometric contact
-  quantity of this library, evaluated over the existing boundary adjacency.
-  It needs no new search and no global per-interaction storage.
+- *Contact point.* For an exterior query, if a body overlaps the support,
+  its closest point lies within the support. Find it over the body's
+  elements in the existing CSR row. Use the displacement from the query
+  in the selected element's periodic chart. Either minimizer is valid if
+  the computed distances tie at Core precision. For a filled element
+  containing the query, the closest point is the query itself. The
+  boundary-only baseline uses exterior and on-contour fluid queries.
+  Extending solid contact to interior queries on that representation
+  requires [solid classification](#volume-moments-on-boundary-only-geometry).
 - *Gradient.* `∇P_i` is warpSPH's renormalized gradient
   `computeGradRhoL(..., L, field=pressures)` over the particle adjacency. It
-  uses the matrix `L_i` that region 08 already computes: one inverse per
-  particle, shared by every body the particle touches.
+  uses the stage matrix when supplied. With `L=None`, the existing
+  operation computes covariance. The resulting gradient is shared by all
+  body contacts for that fluid particle in the stage.
 - *Use.* `P^c_ib` is the contact pressure of every element of body `b` for
   this query. The common coefficient keeps interior triangle edges and split
-  polygon edges cancelling, so the result does not depend on how the body is
-  divided into elements.
+  polygon edges cancelling for the selected contact pressure.
 - *Model.* This follows the earlier omniSPH and openMaelstrom approach.
   Concave bodies and holes have their own tradeoffs, as every closure does.
   The exact integral of the same affine field, `P_i G + C ∇P_i`, needs no
