@@ -139,6 +139,11 @@ A_0=\frac{G(x+e)}{G(x)}\frac{G(y+e)}{G(y)}G(1-e),
 B_0=w^e\frac{G(1+m+e)}{G(1+m)}.
 $$
 
+The multiplier uses the reciprocal of the even Taylor polynomial for
+$\sin(t)/t$ at $t=\pi e$, including the value at zero. With $|t|\le\pi/8$,
+the first omitted term is below $2\times10^{-9}$ for degree 6 in FP32
+and $2\times10^{-18}$ for degree 12 in FP64.
+
 Evaluate the increments from one with divided differences of the
 reciprocal gamma polynomial and its recurrence factors. Choose the
 reduction integer for both gamma arguments by rounding their midpoint,

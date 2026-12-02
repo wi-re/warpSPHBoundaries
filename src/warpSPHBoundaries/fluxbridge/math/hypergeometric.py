@@ -259,8 +259,16 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
     difference = qa-qb
     scale = weight*(_reciprocal_gamma(a, a_error)*_reciprocal_gamma(b, b_error)/g)
     angle = scalar_t(wp.static(_PI))*e
-    if e != zero:
-        scale *= angle/wp.sin(angle)
+    square = angle*angle
+    # sin(angle)/angle on [-pi/8, pi/8], including its value at zero.
+    sinc_tail = wp.static(scalar_t(-1.0/5040.0))
+    if wp.static(scalar_t == wp.float64):
+        sinc_tail += square*(wp.static(scalar_t(1.0/362880.0))
+                             +square*(wp.static(scalar_t(-1.0/39916800.0))
+                                      +square*wp.static(scalar_t(1.0/6227020800.0))))
+    sinc = one+square*(wp.static(scalar_t(-1.0/6.0))
+                       +square*(wp.static(scalar_t(1.0/120.0))+square*sinc_tail))
+    scale /= sinc
     if order % 2 != 0:
         scale = -scale
 
