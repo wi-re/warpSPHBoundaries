@@ -340,7 +340,7 @@ PLAN steps 13 and 15 work through the rows.
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
 | 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
-| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | closest point, normal and distance (step 13 adds the closest point); shifting in stages (decided, below). The parked wakes' `T = ∫W⁴∇W` and wall `U_char` are not needed for these stages |
+| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | the parked contact-normal impulse and staged shifting (both decided, below), from the closest point, normal and distance (step 13 adds the closest point). The parked wakes' `T = ∫W⁴∇W` and wall `U_char` are not needed for these stages |
 | loads | per wall row | separate pressure and viscous body loads | per-body atomic sums | element load section (step 13) |
 
 Beyond `G`, the working implementations needed `λ`, `C`, `L_0`, the cone
@@ -397,11 +397,36 @@ Neither variant carries a regularization or a lattice calibration (decided
 `n_h = 4`. Whether either is needed, and what further work follows, is
 decided from the runs.
 
+`L_0` has a measured straight-edge flux but no assembled evaluator, and
+discs need derivation work
+([integral work plan](integral-work-plan.md#direct-laplacian-for-the-first-target)).
+
 The reaction force is the opposite of `m_i a_i` per element, which is all
 the drag comparison needs. The term is not central, so its exact torque
 needs the first moments `L_j` (or the Morris equivalent; see
 [Reactions](#reactions)). Until those are evaluated, the viscous torque is
 not reported.
+
+**No-penetration at an element wall (decided 2 December 2026).** This is a
+geometric correction, not an integral. Use the parked contact-normal impulse
+in warpSPH's existing once-per-step `impulse` placement
+(`mdbcNoPenShiftMode`), which today acts only through sampled wall rows.
+For each body with signed distance `d_ib = (x_i − x^c_ib) · n_ib < Δx/4`:
+
+    Δv_i = −f(d_ib) min(0, (v_i − u_b(x^c_ib)) · n_ib) n_ib,
+    f(d) = 3 − 4 clamp(1/2 + d/Δx, 1/4, 1).
+
+This uses the same contact point and normal as the contact pressure and
+the same ramp as warpSPH's mDBC no-penetration kernel. It only removes an
+approaching normal velocity. The parked gate `λ > 10⁻⁹` is implied by
+`d_ib < Δx/4` within the support, so no occupancy integral is needed.
+
+**Representation of the target obstacles (decided 2 December 2026).** For
+step 15, `obstaclePair` builds its obstacles as element bodies in place of
+sampled wall rows. This is a case-level choice, made with the smallest
+change inside the case's existing setup. It adds no body, pose or
+kinematics abstraction beside the roster, and the Body→Geometry builder
+replaces it later.
 
 **Shifting at an element wall (decided 2 December 2026).** Two stages, each
 the same operation for every fluid particle:
