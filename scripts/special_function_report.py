@@ -23,11 +23,17 @@ FUNCTIONS = {
     "F": {"name": "F", "title": "Legendre first kind", "formula": "F(φ | m)", "angle": True},
     "E": {"name": "E", "title": "Legendre second kind", "formula": "E(φ | m)", "angle": True},
     "ImLi2": {"name": "Im Li₂", "title": "Imaginary dilogarithm", "formula": "Im Li₂(x + iy) · x² + y² ≤ 1"},
+    "RC": {"name": "R꜀", "title": "Carlson reduction", "formula": "R꜀(a², b²)", "axes": ["a", "b"],
+           "log_output": True},
+    "RJCap": {"name": "Rᴊ cap", "title": "Carlson third kind", "formula": "Rᴊ(X, Y, 1, P) · 0 ≤ X ≤ P ≤ Y ≤ 1",
+              "axes": ["P", "Y"], "extra": "X", "log_output": True},
+    "RJCylinder": {"name": "Rᴊ cylinder", "title": "Carlson third kind", "formula": "Rᴊ(0, rq, r, 1) · q = 1 − m, r = a/U",
+                   "axes": ["q", "r"], "log_output": True},
 }
 ELLIPTIC_WORK = ("rounds", "ops", "divisions", "square roots")
 SAMPLE_COLUMNS = (
     "x", "y", "sine", "output", "reference", "signed", "relative", "rounds", "ops", "divisions",
-    "square_roots", "ulp", "log_abs", "logs", "atan2", "status", "exact_signed", "normal_reference",
+    "square_roots", "ulp", "log_abs", "logs", "atan2", "status", "exact_signed", "normal_reference", "extra",
 )
 
 
@@ -83,6 +89,8 @@ def unpack_point(row, binary, normal_min, limit):
                 status = "incorrect zero limit"
         elif limit["metric"] == "relative" and Decimal(row["relative_error"]) > limit["value"]:
             status = "over relative error limit"
+    elif status == "expected overflow" and rounded == Decimal("Infinity") and reference.is_finite():
+        pass
     elif rounded != reference:
         status = "nonfinite mismatch"
     else:
@@ -94,7 +102,7 @@ def unpack_point(row, binary, normal_min, limit):
         optional_number(row.get("estimated_ops")), optional_number(row.get("divisions", row.get("estimated_divides"))),
         optional_number(row.get("estimated_sqrts")), ulps, log_abs, optional_number(row.get("logs")),
         optional_number(row.get("atan2")), status, str(signed) if signed else ("0" if signed is not None else None),
-        reference.is_finite() and reference.copy_abs() >= normal_min,
+        reference.is_finite() and reference.copy_abs() >= normal_min, optional_number(row.get("extra")),
     ]
 
 
@@ -141,7 +149,8 @@ def read_run(folder, output):
 
     raw = {"Accuracy CSV": "accuracy.csv", "Scaling CSV": "throughput.csv",
            "Timing trials": "timing-trials.csv", "Run metadata": "run.json",
-           "CUDA resources": "resources.json", "Work estimates": "benchmark-work.json"}
+           "CUDA resources": "resources.json", "Work estimates": "benchmark-work.json",
+           "Reference values": "maple-values.csv"}
     return {
         "meta": {key: meta[key] for key in ("device", "device_name", "precision", "repeats", "warp")},
         "limit": limit,
@@ -149,6 +158,7 @@ def read_run(folder, output):
                              "Uniform random x, y on the unit disk" if "ImLi2" in functions else
                              "Standalone endpoint inputs"),
         "seed": meta.get("random_seed", 104729),
+        "reference_method": meta.get("reference_method"),
         "files": {label: file_link(folder / name, output) for label, name in raw.items() if (folder / name).is_file()},
         "functions": functions,
     }
@@ -159,7 +169,8 @@ def main(default_inputs=None, default_output=None):
     parser.add_argument("--input", action="append", type=Path, help="Directory containing run subdirectories; repeatable")
     parser.add_argument("--output", type=Path, default=default_output or RESULTS / "special-functions" / "index.html")
     args = parser.parse_args()
-    inputs = args.input or default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm")
+    inputs = args.input or default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
+                                             RESULTS / "carlson-third")
     folders = {
         path.parent for base in inputs
         for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))

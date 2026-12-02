@@ -12,7 +12,7 @@ header{background:#132f3a;color:#fff;padding:30px max(24px,calc((100% - 1320px)/
 h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,5vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.1}
 header p{margin:9px 0 24px;color:#c5dce2}
 nav{display:flex;gap:5px;overflow:auto}
-nav button{border:0;background:none;color:#d5e6eb;border-radius:10px 10px 0 0;padding:12px 21px;font-size:17px;font-weight:650;min-width:72px}
+nav button{border:0;background:none;color:#d5e6eb;border-radius:10px 10px 0 0;padding:12px 21px;font-size:17px;font-weight:650;min-width:72px;white-space:nowrap}
 nav button[aria-selected=true]{background:var(--page);color:var(--accent)}
 nav button[aria-selected=false]:hover{background:#254957}
 main{max-width:1368px;margin:auto;padding:24px;display:grid;gap:18px}
@@ -180,7 +180,8 @@ const run = () => runs[Number($("run").value)];
 const functionRuns = () => runs.filter(r=>r.functions[state.fn]);
 const samples = () => run().functions[state.fn].samples;
 const usesAngle = () => functions[state.fn].angle;
-const isFailure = row => !["pass","expected singularity"].includes(row[col.status]);
+const isFailure = row => !["pass","expected singularity","expected overflow"].includes(row[col.status]);
+const axisNames = mesh => functions[state.fn].axes??(mesh?.shape==="triangle"?["X","Y"]:["x","y"]);
 const errorMetric = () => {
   const key = $("metric").value;
   return key === "abs" || key === "signed" ? "abs" : key === "rel" ? "rel" : "ulp";
@@ -198,7 +199,6 @@ const metricValue = (row, metric) => {
   }
 };
 const isFiniteNumber = v => typeof v === "number" && Number.isFinite(v);
-const isInfinite = v => v === Infinity || v === -Infinity;
 const rankErrors = rows => rows.map((row,i)=>({
   i, failed:isFailure(row), value:errorMetric()==="abs" ? row[col.log_abs] : metricValue(row,errorMetric()),
 })).filter(entry=>entry.failed || isFiniteNumber(entry.value))
@@ -255,7 +255,8 @@ function colorScale(rows,metric) {
   const signed=metric==="signed" || raw.some(v=>isFiniteNumber(v) && v<0);
   mode.querySelector('option[value="log"]').disabled=signed;
   if(signed && mode.value==="log") mode.value="linear";
-  const log=mode.value==="log" || (mode.value==="auto" && ["rel","abs"].includes(metric));
+  const wideOutput=functions[state.fn].log_output && ["warp","maple"].includes(metric);
+  const log=mode.value==="log" || (mode.value==="auto" && (wideOutput || ["rel","abs"].includes(metric)));
   const transformed=row=>{
     const value=metricValue(row,metric);
     if(!log || !isFiniteNumber(value))return value;
@@ -317,11 +318,17 @@ function meshPoint(row,mesh) {
   return [x===0 && mesh.zeroX.length?null:Math.log2(x),Math.log2(y)];
 }
 
-function viewContains(row,mesh) {
+function inViewBounds(row,mesh) {
   const [x,y]=meshPoint(row,mesh);
   const inside=(v,levels)=>v>=levels[0] && v<=levels.at(-1);
   return (x===null || inside(x,mesh.x)) && inside(y,mesh.y);
 }
+
+function onSlice(row,mesh) {
+  return mesh.slice_ratio===undefined || row[col.x]===0 || row[col.extra]/row[col.x]===mesh.slice_ratio;
+}
+
+function viewContains(row,mesh) { return inViewBounds(row,mesh) && onSlice(row,mesh); }
 
 function interval(at,coords) {
   let low=0, high=coords.length-1;
@@ -439,8 +446,8 @@ function drawDomain() {
     ctx.strokeStyle="#87a8b5";ctx.beginPath();ctx.arc(left+span/2,top+span/2,span/2,0,2*Math.PI);ctx.stroke();
   }
   if(strip)label(ctx,"X=0",left-15,top-7);
-  const axisX=mesh.reflect_x?"1 − x":triangle?"X":"x", axisY=triangle?"Y":"y";
-  label(ctx,axisX+(log?" · log₂ scale":""),(left+far)/2,bottom+37);
+  const [axisX,axisY]=axisNames(mesh);
+  label(ctx,(mesh.reflect_x?"1 − x":axisX)+(log?" · log₂ scale":""),(left+far)/2,bottom+37);
   ctx.save();ctx.translate(left-(strip?72:log?54:37),(top+bottom)/2);ctx.rotate(-Math.PI/2);
   label(ctx,axisY+(log?" · log₂ scale":""),0,0);ctx.restore();
 
@@ -450,7 +457,8 @@ function drawDomain() {
   });
   positions=[...indices].map(i=>{
     const r=rows[i], v=metricValue(r,metric), [px,py]=meshPoint(r,mesh);
-    const kind=isFailure(r)?"failure":r[col.status]==="expected singularity"?"infinite":
+    const infinite=["expected singularity","expected overflow"].includes(r[col.status]);
+    const kind=isFailure(r)?"failure":infinite?"infinite":
       isFiniteNumber(v)?"finite":"undefined";
     return {r,i,value:v,kind,x:px===null?left-15:X(px),y:Y(py)};
   });
@@ -462,20 +470,31 @@ function drawDomain() {
       line(ctx,x-4,y-4,x+4,y+4,failureColor);line(ctx,x-4,y+4,x+4,y-4,failureColor);
     }
   }
-  const selected=positions.find(point=>point.i===state.selected);
+  const chosen=rows[state.selected];
+  let selected=positions.find(point=>point.i===state.selected);
+  const projected=!selected && inViewBounds(chosen,mesh);
+  if(projected){
+    const [x,y]=meshPoint(chosen,mesh);
+    selected={x:X(x),y:Y(y)};
+  }
   if(selected) {
     ctx.beginPath();ctx.arc(selected.x,selected.y,5,0,Math.PI*2);
+    if(projected)ctx.setLineDash([2,2]);
     ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.stroke();
     ctx.strokeStyle="#172c38";ctx.lineWidth=1.5;ctx.stroke();
+    ctx.setLineDash([]);
   }
   domainLegend(scale,positions,scale.log && grid.some(i=>value(i)===-Infinity));
   $("domain-note").textContent=integer(grid.length)+" interpolated vertices · "+integer(rows.length)+" measured inputs overall."
-    +(strip?" The left strip shows X = 0.":mesh.reflect_x?" Pale areas are inside the disk beyond the interpolated grid.":"");
+    +(strip?" The left strip shows X = 0.":mesh.reflect_x?" Pale areas are inside the disk beyond the interpolated grid.":"")
+    +(projected?" The dashed marker projects the selected input onto this slice.":"");
 }
 
 function inspect() {
   const rows=samples(), r=rows[state.selected], dl=$("sample-details");
-  const data=[["x",fmt(r[col.x],17)],["y",fmt(r[col.y],17)]];
+  const [axisX,axisY]=axisNames(currentMesh()), extra=functions[state.fn].extra;
+  const data=[[axisX,fmt(r[col.x],17)],[axisY,fmt(r[col.y],17)]];
+  if(extra)data.push([extra,fmt(r[col.extra],17)]);
   if(usesAngle()) {
     const [x,y,sine]=r;
     data.push(["sin φ",fmt(sine,17)],["φ (radians)",fmt(Math.atan2(sine,Math.sqrt(x)),13)],
@@ -483,7 +502,7 @@ function inspect() {
   }
   const error=r[col.exact_signed];
   data.push(["Warp output",r[col.output]==="NaN"?"NaN":fmt(r[col.output],17)],
-    ["Maple reference",isInfinite(Number(r[col.reference]))?fmt(r[col.reference]):r[col.reference]],
+    ["Maple reference",r[col.reference].endsWith("Infinity")?fmt(r[col.reference]):r[col.reference]],
     ["Signed error",error??"—"],["Absolute error",error?.replace(/^-/,"")??"—"],
     ["Relative error",fmt(r[col.relative],8)],["Error in ULP",fmt(r[col.ulp],8)]);
   for(const [key,label] of [["rounds","Duplication rounds"],["ops","Estimated FP ops"],["divisions","Divisions"],
@@ -506,7 +525,9 @@ function pick(index) {
   const r=samples()[index];
   if(!viewContains(r,currentMesh())){
     const charts=run().functions[state.fn].charts;
-    $("view").value=Object.keys(charts).find(key=>viewContains(r,currentMesh(key)))??Object.keys(charts)[0];
+    const keys=Object.keys(charts), target=keys.find(key=>viewContains(r,currentMesh(key)))??
+      keys.find(key=>inViewBounds(r,currentMesh(key)));
+    $("view").value=target??keys[0];
   }
   drawDomain(); inspect(); errorTable();
 }
@@ -514,11 +535,13 @@ function errorTable() {
   const rows=samples(), key=errorMetric();
   const title={abs:"absolute error",rel:"relative error",ulp:"ULP error"}[key];
   $("error-heading").textContent="Failed checks and largest "+title+"s";
-  const headings=["Rank","x","y",...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference",
+  const axes=axisNames(currentMesh()), extra=functions[state.fn].extra;
+  const headings=["Rank",...axes,...(extra?[extra]:[]),...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference",
     "Absolute error","Relative error","ULP","Check"];
   table("errors",headings,rankErrors(rows).slice(0,10).map(({i},rank)=>{
     const r=rows[i];
-    return {key:i,values:[rank+1,fmt(r[col.x],8),fmt(r[col.y],8),...(usesAngle()?[fmt(r[col.sine],8)]:[]),
+    return {key:i,values:[rank+1,fmt(r[col.x],8),fmt(r[col.y],8),...(extra?[fmt(r[col.extra],8)]:[]),
+      ...(usesAngle()?[fmt(r[col.sine],8)]:[]),
       fmt(r[col.output],12),fmt(r[col.reference],12),r[col.exact_signed]?.replace(/^-/,"")??"—",
       fmt(r[col.relative],6),fmt(r[col.ulp],6),r[col.status]]};
   }),state.selected,pick);
@@ -526,21 +549,22 @@ function errorTable() {
 
 function accuracySummary() {
   table("accuracy-summary",["Run","Inputs","p50 ULP","p95 ULP","p99 ULP","Max ULP","Max normal relative",
-    "Expected singularities","Failed checks","Acceptance limit"],functionRuns().map(r=>{
+    "Expected singularities","Expected overflows","Failed checks","Acceptance limit"],functionRuns().map(r=>{
     const rows=r.functions[state.fn].samples, key=runs.indexOf(r);
     const ulps=rows.map(row=>row[col.ulp]).filter(isFiniteNumber).sort((a,b)=>a-b);
     const relative=rows.filter(row=>row[col.normal_reference]).map(row=>row[col.relative]).filter(isFiniteNumber);
     const known=rows.filter(row=>row[col.status]==="expected singularity").length;
+    const overflow=rows.filter(row=>row[col.status]==="expected overflow").length;
     const failures=rows.filter(isFailure).length;
     const limit=r.limit.metric==="ulp"?fmt(r.limit.value)+" ULP":fmt(r.limit.value)+" relative";
     return {key,values:[runLabel(r),integer(rows.length),...([.5,.95,.99,1].map(q=>fmt(quantile(ulps,q),4))),
-      relative.length?fmt(Math.max(...relative),4):"—",known,failures,limit]};
+      relative.length?fmt(Math.max(...relative),4):"—",known,overflow,failures,limit]};
   }),runs.indexOf(run()),key=>{
     $("run").value=key;
     changeRun();
   });
   const r=run(), caption=document.createElement("span");
-  caption.textContent=r.meta.device_name+" · Warp "+r.meta.warp;
+  caption.textContent=r.meta.device_name+" · Warp "+r.meta.warp+(r.reference_method?" · "+r.reference_method:"");
   $("raw-files").replaceChildren(caption,...Object.entries(r.files).map(([label,url])=>{
     const a=document.createElement("a");a.href=url;a.textContent=label;return a;
   }));
@@ -670,7 +694,13 @@ function chooseFunction(name) {
   for(const tab of document.querySelectorAll("[data-fn]")){
     const active=tab.dataset.fn===state.fn;
     tab.setAttribute("aria-selected",active);tab.tabIndex=active?0:-1;
-    if(active)$("function-view").setAttribute("aria-labelledby",tab.id);
+    if(active){
+      $("function-view").setAttribute("aria-labelledby",tab.id);
+      const nav=$("functions");
+      if(tab.offsetLeft<nav.scrollLeft || tab.offsetLeft+tab.offsetWidth>nav.scrollLeft+nav.clientWidth){
+        nav.scrollLeft=tab.offsetLeft;
+      }
+    }
   }
   const {name:shortName,title,formula}=functions[state.fn];
   $("function-title").textContent=shortName+" · "+title;
@@ -728,7 +758,8 @@ $("origin").onclick=()=>pick(samples().findIndex(row=>row[0]===0 && row[1]===0))
 $("domain").onclick=event=>{const p=closest(event,positions,"domain");if(p)pick(p.i);};
 $("domain").onpointermove=event=>{
   const p=closest(event,positions,"domain");
-  tip("domain-tip","domain",event,p?"X "+fmt(p.r[0])+" · Y "+fmt(p.r[1])+" · "+fmt(metricValue(p.r,$("metric").value)):"");
+  const [x,y]=axisNames(currentMesh());
+  tip("domain-tip","domain",event,p?x+" "+fmt(p.r[0])+" · "+y+" "+fmt(p.r[1])+" · "+fmt(metricValue(p.r,$("metric").value)):"");
 };
 $("domain").onpointerleave=()=>$("domain-tip").hidden=true;
 $("domain").onkeydown=event=>{
