@@ -140,7 +140,7 @@ def write_html(folder, args, context, maps, spots, summary, timings):
     (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target.name}#{device}">Open the interactive edge report</a>')
 
 
-def standalone_report(bundle, template, devices, kernel=None):
+def standalone_report(bundle, template, devices, kernel=None, path=None):
     """Stream measured grids into a portable HTML, with the opening field first."""
     initial, remaining = [], []
     views = []
@@ -149,20 +149,30 @@ def standalone_report(bundle, template, devices, kernel=None):
                   if kernel is None or field["kernel"] in (kernel, "")}
         view = dict(device, fields=fields)
         if kernel is not None:
-            view.update(kernels=[kernel], context=f"{device['context']} · {kernel} and geometry")
+            context = kernel + (" and geometry" if device["geometry"] else "")
+            view.update(kernels=[kernel], context=f"{device['context']} · {context}",
+                        metrics={name: dict(metric, values={key: val for key, val in metric["values"].items()
+                                                           if key in fields})
+                                 for name, metric in device["metrics"].items()})
         views.append(view)
-        first = "weighted-Wendland6" if "weighted-Wendland6" in fields else next(iter(fields))
+        preferred = device.get("chart", {}).get("defaultField", "weighted-Wendland6")
+        first = preferred if preferred in fields else next(iter(fields))
         device_id = device["device"].replace(":", "-")
         for key in fields:
-            (initial if key == first else remaining).append((device_id, key))
+            asset_id = fields[key].get("asset", f"{device_id}-{key}")
+            (initial if key == first else remaining).append((device_id,key,asset_id))
 
+    written = set()
     def write_fields(stream, pairs):
-        for device_id, key in pairs:
+        for device_id, key, asset_id in pairs:
+            if asset_id in written:
+                continue
+            written.add(asset_id)
             asset = (bundle / "fields" / device_id / f"{key}.js").read_text()
             prefix = "document.currentScript.fieldData="
             if not asset.startswith(prefix) or not asset.endswith(";"):
                 raise ValueError(f"Unexpected field asset for {device_id}/{key}")
-            stream.write(f'<script type="application/json" id="grid-{device_id}-{key}">')
+            stream.write(f'<script type="application/json" id="grid-{asset_id}">')
             stream.write(asset[len(prefix):-1])
             stream.write("</script>\n")
 
@@ -170,7 +180,7 @@ def standalone_report(bundle, template, devices, kernel=None):
     head, body = document.split("{{INITIAL_GRIDS}}")
     ui, end = body.split("{{OTHER_GRIDS}}")
     suffix = f"-{kernel}" if kernel is not None else ""
-    path = bundle.parent / f"{bundle.name}{suffix}-portable.html"
+    path = path or bundle.parent / f"{bundle.name}{suffix}-portable.html"
     staged = path.with_suffix(".tmp")
     with staged.open("w") as stream:
         stream.write(head)
@@ -181,6 +191,25 @@ def standalone_report(bundle, template, devices, kernel=None):
         stream.write(end)
     staged.replace(path)
     return path
+
+
+def local_report(bundle, template, devices):
+    entry = bundle / "index.html"
+    staged = entry.with_suffix(".tmp")
+    local_template = template.replace("{{INITIAL_GRIDS}}", "").replace("{{OTHER_GRIDS}}", "")
+    staged.write_text(local_template.replace("{{DATA}}", json.dumps(devices, separators=(",", ":"), allow_nan=False)))
+    staged.replace(entry)
+    return entry
+
+
+def archive_report(bundle, entry, assets):
+    archive = bundle.parent / (bundle.name + ".zip")
+    staged = archive.with_suffix(".tmp")
+    with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as package:
+        for path in [entry, *assets]:
+            package.write(path, path.relative_to(bundle.parent))
+    staged.replace(archive)
+    return archive
 
 
 def publish_report(output, length):
@@ -202,17 +231,8 @@ def publish_report(output, length):
         if not devices:
             raise ValueError("No measured devices have a complete set of field files")
         template = Path(__file__).with_name("edge_report.html").read_text()
-        entry = bundle / "index.html"
-        staged = entry.with_suffix(".tmp")
-        local_template = template.replace("{{INITIAL_GRIDS}}", "").replace("{{OTHER_GRIDS}}", "")
-        staged.write_text(local_template.replace("{{DATA}}", json.dumps(devices, separators=(",", ":"), allow_nan=False)))
-        staged.replace(entry)
-        archive = bundle.parent / (bundle.name + ".zip")
-        staged = archive.with_suffix(".tmp")
-        with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as package:
-            for path in [entry, *assets]:
-                package.write(path, path.relative_to(output))
-        staged.replace(archive)
+        entry = local_report(bundle, template, devices)
+        archive_report(bundle, entry, assets)
         for kernel in devices[0]["kernels"]:
             standalone_report(bundle, template, devices, kernel)
         return standalone_report(bundle, template, devices)

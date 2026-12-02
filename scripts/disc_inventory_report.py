@@ -1,13 +1,12 @@
 """Build a portable matrix of disc fields with sampled Maple errors and kernel costs."""
-import base64
 import csv
-import io
+import hashlib
 import json
+from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 from check_disc_inventory import FIELDS, KERNELS, OUT, ROOT, reference, reference_rows
 from check_disc_moments import GAPS, RADII
 
@@ -36,7 +35,7 @@ def sign_check(label, values):
         violation = abs(values)
     else:
         return None
-    wrong=violation[violation>0]
+    wrong=violation[np.isfinite(violation) & (violation>0)]
     return [int(wrong.size),float(wrong.max()) if wrong.size else 0.]
 
 
@@ -76,63 +75,6 @@ def extrema(name):
     return sorted(selected-set(reference_rows(name,name)))
 
 
-def image(grid, scale, signed):
-    """Encode every grid cell as one palette index; keep scalar metrics unquantized."""
-    v = np.nan_to_num(grid,posinf=0,neginf=0)
-    if scale:
-        v = v/scale
-    if signed:
-        level = 1 + np.rint(125*(np.clip(v,-1,1)+1))
-        stops = [[37,65,144],[100,161,204],[243,245,238],[236,147,96],[156,43,48]]
-    else:
-        # Linear colour steps in log10(1+999*x); defined at zero.
-        level = 1+np.rint(250*np.log10(1+999*np.clip(v,0,1))/3)
-        stops = [[250,247,235],[252,201,112],[222,115,91],[137,55,130],[54,29,92]]
-    q = level.astype(np.uint8)
-    q[~VALID] = 0
-    q[VALID & ~np.isfinite(grid)] = 252
-    palette = np.zeros((256,3),dtype='uint8')
-    palette[0]=[197,205,209]
-    palette[252]=[0,201,126]
-    palette[1:252]=np.stack([np.interp(np.linspace(0,len(stops)-1,251),
-                          np.arange(len(stops)),np.array(stops)[:,i]) for i in range(3)],axis=1)
-    img = Image.frombytes('P',(len(RADII),len(GAPS)),q.T[::-1].copy().tobytes())
-    img.putpalette(palette.ravel())
-    buf=io.BytesIO()
-    img.save(buf,format='PNG',optimize=False)
-    return base64.b64encode(buf.getvalue()).decode()
-
-
-@lru_cache(maxsize=None)
-def read_cost(path, kernel, dev):
-    with (path/kernel/"throughput.csv").open() as f:
-        timing = list(csv.DictReader(f))
-    attr = json.loads((path/"inventory-resources.json").read_text()) if dev=="cuda-0" else {}
-    spill = attr.get("offline_ptxas",{})
-    return dict(rate=[float(row["million_endpoints_per_s"]) for row in timing],
-                batch=[int(row["endpoint_evaluations"]) for row in timing],
-                regs=attr.get("registers_per_thread"),local=attr.get("local_bytes_per_thread"),
-                occupancy=attr.get("theoretical_occupancy_percent"),
-                spillLoad=spill.get("spill_load_bytes"),spillStore=spill.get("spill_store_bytes"))
-
-
-def read_fields(group,kernel,dev):
-    source = FACTORED/kernel if group=="flux" else OUT/group
-    runs = []
-    attrs = []
-    for precision in PRECISIONS:
-        path = source/dev/precision
-        with np.load(path/(kernel+".npz")) as f:
-            runs.append((f["fields"],dict(zip(map(tuple,f["tests"]),f["values"]))))
-        attrs.append(read_cost(path,kernel,dev))
-    return runs,attrs
-
-
-def finite_max(a):
-    vals=a[np.isfinite(a)]
-    return float(np.max(vals)) if vals.size else 0.
-
-
 def grid_index(r,d):
     i,j=round(r*32)-1,round((d-r)*256)+256
     if 0<=i<len(RADII) and 0<=j<len(GAPS) and location(i,j)==(r,d):
@@ -140,74 +82,227 @@ def grid_index(r,d):
     return None
 
 
+@lru_cache(maxsize=None)
+def cost(directory, kernel, device):
+    with (directory / kernel / "throughput.csv").open() as stream:
+        trials = list(csv.DictReader(stream))
+    resources = {}
+    if device == "cuda-0":
+        receipt = directory / kernel / "inventory-resources.json"
+        if not receipt.is_file():
+            receipt = directory / "inventory-resources.json"
+        resources = json.loads(receipt.read_text())
+        timed_entry, = json.loads((directory / kernel / "resources.json").read_text()).values()
+        if timed_entry["compiled_sha256"] != resources["compiled_sha256"]:
+            raise ValueError(f"CUDA timings and allocation refer to different binaries in {directory/kernel}")
+    rates = {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
+             float(r["cuda_event_ms"]) if r["cuda_event_ms"] else None) for r in trials}
+    resources["million_per_second"] = rates[max(rates)][0]
+    return rates, resources
+
+
+def metric_definitions():
+    definitions = {}
+
+    def add(key, title, description, unit, limits, palette):
+        definitions[key] = dict(title=title, description=description, unit=unit,
+                                limits=limits, palette=palette, values={})
+
+    add("speed-ratio", "FP32 / FP64 throughput", "Ratio for the same group at the largest warmed batch.",
+        "Speed ratio (×)", (.5, 100), "viridis")
+    add("precision-gap", "Peak FP32–FP64 disagreement", "Maximum over the valid dense grid.",
+        "Percent of the FP64 grid peak", (1e-6, 1), "magma")
+    for suffix, precision in (("", "FP32"), ("-64", "FP64")):
+        limits = (1e-6, 1) if not suffix else (1e-15, 1e-7)
+        for metric, scale in (("peak", "the FP64 grid peak"), ("local", "the local Maple magnitude")):
+            add("maple-"+metric+suffix, f"{precision} error / {scale}", "At the largest sampled absolute error.",
+                f"Percent of {scale}", limits if metric=="peak" else (limits[0],100), "magma")
+        add("maple-error"+suffix, f"{precision} absolute error against Maple", "Largest sampled absolute error.",
+            "Normalized units", (limits[0]*.01, limits[1]), "magma")
+        add("throughput-"+precision.lower(), f"{precision} joint throughput",
+            "The named group computes several outputs per interaction. Each cell shows its largest warmed batch.",
+            "Million disc interactions/s", (.01,1000), "viridis")
+        add("part-rate"+suffix, f"{precision} separate surface throughput",
+            "The measured entry evaluates the exposed arc and cone, the coverage areas, or the cutoff chord.",
+            "Million disc interactions/s", (.01,1e5), "viridis")
+        for metric,title,lo,hi in (("registers","registers per thread",8,256),
+                                   ("local-memory","local bytes per thread",1,8192),
+                                   ("spill-load","offline spill load bytes",1,1e5),
+                                   ("spill-store","offline spill store bytes",1,1e5)):
+            add(metric+suffix, f"{precision} {title}", "Allocated or reported by the compiler for the joint CUDA entry.",
+                title, (lo,hi), "viridis")
+        add("sign"+suffix, f"{precision} wrong-sign magnitude", "Largest grid sign violation where the integral has a known sign.",
+            "Percent of the FP64 grid peak", limits, "magma")
+        add("nonfinite"+suffix, f"{precision} nonfinite evaluations", "Valid grid cells plus the separate probes, including repeated locations.",
+            "Count", (1,1e5), "magma")
+    return definitions
+
+
+def field_samples(references, group, slot, grids, probes):
+    samples = []
+    for (radius,distance), row in references.items():
+        idx = grid_index(radius,distance)
+        exact = row[slot] if group == "flux" else row[group,slot]
+        sample = {"sample":"Grid" if idx is not None else "Off-grid probe",
+                  "position":[distance-radius, radius], "maple":exact}
+        for grid, values, precision in zip(grids,probes,("fp32","fp64"),strict=True):
+            v = values.get((radius,distance))
+            value = v[slot] if v is not None else grid[idx] if idx is not None else None
+            finite = value is not None and np.isfinite(value)
+            if value is not None and not finite:
+                sample[precision+"_status"] = "Nonfinite"
+            sample[precision] = float(value) if finite else None
+            sample[precision+"_error"] = abs(float(value)-exact) if finite else None
+        if any(sample[p] is not None or p+"_status" in sample for p in ("fp32","fp64")):
+            samples.append(sample)
+    return samples
+
+
+def timing_rows(low,high):
+    if low.keys()!=high.keys():
+        raise ValueError("Unmatched FP32 and FP64 batch sizes")
+    return [[n, low[n][0], high[n][0], low[n][0]/high[n][0], low[n][1], high[n][1]]
+            for n in sorted(low)]
+
+
+def port_field(bundle, device, key, grids):
+    from straight_moments.edge_report import packed
+    # The source arrays already run by signed gap within each radius row.
+    pair = [packed(np.ascontiguousarray(grid)) for grid in grids]
+    payload = json.dumps(pair,separators=(",",":"))
+    asset_id = hashlib.sha256(payload.encode("ascii")).hexdigest()
+    path = bundle / "fields" / device / (key+".js")
+    path.write_text("document.currentScript.fieldData="+payload+";")
+    return asset_id
+
+
+EXTRA_METRICS = [("part-rate","Separate surface throughput"),("local-memory","Joint local bytes / thread"),
+                 ("spill-load","Joint offline spill load bytes"),("spill-store","Joint offline spill store bytes"),
+                 ("nonfinite","Nonfinite evaluations"),("sign","Wrong-sign magnitude / grid peak (%)")]
+
+
+def profile_data(bundle, payload, kernel, device):
+    refs = reference(kernel)
+    with (FACTORED/kernel/("reference-"+kernel+".csv")).open() as stream:
+        flux_refs = {(float(r["rho"]),float(r["d"])):[float(r["gradient"]),float(r["laplacian"])]
+                     for r in csv.DictReader(stream)}
+    for group,labels in {"flux":FLUX,**FIELDS}.items():
+        source = FACTORED/kernel if group=="flux" else OUT/group
+        runs, probes, rates, resources = [], [], [], {}
+        for precision in PRECISIONS:
+            folder = source/device/precision
+            with np.load(folder/(kernel+".npz")) as ds:
+                runs.append(ds["fields"])
+                probes.append(dict(zip(map(tuple,ds["tests"]),ds["values"],strict=True)))
+            speed, resources[precision] = cost(folder,kernel,device)
+            rates.append(speed)
+        timing = timing_rows(*rates)
+        for slot,label in enumerate(labels):
+            key = label.lower().replace(" ","-")+"-"+kernel
+            grids = [run[:,:,slot] for run in runs]
+            finite = grids[1][np.isfinite(grids[1])]
+            peak = float(np.max(abs(finite))) if finite.size else None
+            difference = abs(grids[0].astype(float)-grids[1])
+            valid_gap = np.isfinite(difference) & VALID
+            j,i = np.unravel_index(np.argmax(np.where(valid_gap, difference, -1)), difference.shape)
+            gap = float(difference[j,i]) if valid_gap.any() else None
+            samples = field_samples(flux_refs if group=="flux" else refs,group,slot,grids,probes)
+            part = ("arc" if slot<10 else "coverage" if slot<12 else "cutoff") if group=="surface" else None
+            part_speeds, part_resources = [], {}
+            if part:
+                for precision in PRECISIONS:
+                    folder = OUT/"surface-parts"/part/device/precision
+                    speed, part_resources[precision] = cost(folder,kernel,device)
+                    part_speeds.append(speed)
+            field = dict(label=label,kernel=kernel,peak=peak, gap_point=[int(i),int(j)],
+                         asset=port_field(bundle,device,key,grids),samples=samples,timings=timing,
+                         resources=resources if device=="cuda-0" else {},
+                         timingNote=f"Joint {group} entry · {len(labels)} outputs per interaction. Warmed wall time on randomized interacting radii and gaps.",
+                         resourceNote=f"Allocation of the compiled {group} entry. All {len(labels)} components share this launch.",
+                         diagnostics=[])
+            if part:
+                field.update(partTitle=f"Separate {part} entry",partTimings=timing_rows(*part_speeds),
+                             partResources=part_resources if device=="cuda-0" else {})
+            payload["fields"][key] = field
+            values = {"speed-ratio":timing[-1][3], "precision-gap":100*gap/peak if peak and gap is not None else None}
+            for index,(precision,column,suffix) in enumerate(zip(PRECISIONS,("fp32","fp64"),("","-64"),strict=True)):
+                rows = [r for r in samples if r[column+"_error"] is not None]
+                worst = max(rows, key=lambda r:r[column+"_error"], default=None)
+                error = worst[column+"_error"] if worst else None
+                signature = sign_check(label,grids[index][VALID])
+                count = int(np.count_nonzero(~np.isfinite(grids[index][VALID])))
+                count += sum(int(not np.isfinite(v[slot])) for v in probes[index].values())
+                field["diagnostics"].append(signature)
+                vals = {"maple-error": error,"maple-local":100*error/abs(worst["maple"]) if worst and worst["maple"] else None,
+                        "maple-peak":100*error/peak if peak and error is not None else None,"nonfinite":count,
+                        "sign":100*signature[1]/peak if signature and peak else None}
+                values["throughput-"+column] = timing[-1][1+index]
+                if part:
+                    vals["part-rate"] = field["partTimings"][-1][index+1]
+                r = resources[precision]
+                vals.update(registers=r.get("registers_per_thread"), **{"local-memory":r.get("local_bytes_per_thread"),
+                    "spill-load":r.get("offline_ptxas",{}).get("spill_load_bytes"),
+                    "spill-store":r.get("offline_ptxas",{}).get("spill_store_bytes")})
+                values.update({m+suffix:v for m,v in vals.items()})
+            for metric,v in values.items():
+                payload["metrics"][metric]["values"][key]=v
+
+
 def report():
-    table={}
-    image_ids={}
-    images=[]
-    def intern(encoded):
-        if encoded not in image_ids:
-            image_ids[encoded]=len(images)
-            images.append(encoded)
-        return image_ids[encoded]
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+    from straight_moments.edge_report import archive_report, local_report, standalone_report
+    template = (Path(__file__).parent/"straight_moments/edge_report.html").read_text()
+    bundle = OUT/"disc-inventory"
+    chart = dict(title="Disc integral inventory",termHeading="Disc term",axes=["Signed gap / h","Disc radius R/h"],
+                 sampleColumns=["Signed gap / h","Disc radius R/h"],contactX=0,
+                 gridNote=" · dashed line at wall contact · gray outside the physical chart.",
+                 timingTitle="Timing by batch size",batchHeading="Interactions",
+                 defaultMetric="maple-peak",defaultQuantity="peak",defaultField="radial-hessian-xx-Wendland6",
+                 registerLabel="Registers / thread · joint CUDA entry",extraMetrics=EXTRA_METRICS,
+                 cudaMetrics=["registers","local-memory","spill-load","spill-store"])
+    profiles = [(label.lower().replace(" ","-"),label) for labels in (FLUX,*FIELDS.values()) for label in labels]
+    palettes = {p:[to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("viridis","magma")}
+    devices = []
     for kernel in KERNELS:
-        refs=reference(kernel)
-        missing=set(extrema(kernel))-refs.keys()
+        missing = set(extrema(kernel)) - reference(kernel).keys()
         if missing:
             raise ValueError(f"Run the extrema reference pass for {kernel}: {len(missing)} missing probes")
-        with (FACTORED/kernel/("reference-"+kernel+".csv")).open() as f:
-            flux_refs={(float(row["rho"]),float(row["d"])):[float(row["gradient"]),float(row["laplacian"])]
-                       for row in csv.DictReader(f)}
-        for dev in DEVICES:
-            data={}
-            for group,labels in {"flux":FLUX,**FIELDS}.items():
-                runs,attrs=read_fields(group,kernel,dev)
-                for j,label in enumerate(labels):
-                    grids=[run[0][:,:,j] for run in runs]
-                    peak=finite_max(abs(grids[1]))
-                    delta=abs(grids[0].astype(float)-grids[1])
-                    gap_peak=finite_max(delta)
-                    where=np.unravel_index(np.argmax(np.where(np.isfinite(delta),delta,-1)),delta.shape)
-                    gap_point=[*location(*where),float(grids[0][where]),float(grids[1][where])]
-                    m=[]
-                    for p,grid in enumerate(grids):
-                        rows=[]
-                        for (r,d),row in (flux_refs if group=="flux" else refs).items():
-                            idx=grid_index(r,d)
-                            if (r,d) in runs[p][1]:
-                                val=runs[p][1][r,d][j]
-                            elif idx is not None:
-                                val=grid[idx]
-                            else:
-                                # Other precision's representable neighbour in old flux probes.
-                                continue
-                            ref=row[j] if group=="flux" else row[group,j]
-                            rows.append([r,d,(float(val) if np.isfinite(val) else None),ref])
-                        rows.sort(key=lambda row: float("inf") if row[2] is None else abs(row[2]-row[3]),reverse=True)
-                        separate=None
-                        if group=="surface":
-                            part="arc" if j<10 else "coverage" if j<12 else "cutoff"
-                            part_path=OUT/"surface-parts"/part/dev/PRECISIONS[p]
-                            cost_file=part_path/kernel/"throughput.csv"
-                            if cost_file.exists() and (dev=="cpu" or (part_path/"inventory-resources.json").exists()):
-                                separate=dict(entry=part,**read_cost(part_path,kernel,dev))
-                        m.append(dict(rows=rows,separate=separate,sign=sign_check(label,grid[VALID]),nonfinite=int(np.count_nonzero(~np.isfinite(grid[VALID]))),
-                                      probesNonfinite=sum(int(not np.isfinite(v[j])) for v in runs[p][1].values()),
-                                      **attrs[p]))
-                    data[label]=dict(group=group,peak=peak,gapPeak=gap_peak,gapPoint=gap_point,metrics=m,
-                      img=[intern(image(grid,peak,True)) for grid in grids]+[intern(image(delta,gap_peak,False))])
-            table[dev+"/"+kernel]=data
-    template=Path(__file__).with_suffix(".html.in").read_text()
-    def write_page(path, data, pictures):
-        payload=json.dumps(data,separators=(",",":"),allow_nan=False)
-        path.write_text(template.replace("DISC_INVENTORY_VALUES",payload)
-                         .replace("DISC_INVENTORY_IMAGES",json.dumps(pictures,separators=(",",":"))))
+    for device in DEVICES:
+        (bundle/"fields"/device).mkdir(parents=True,exist_ok=True)
+        code = device.replace("-",":")
+        payload = dict(device=code,chart=chart,context=f"{code} · unit support · {VALID.sum():,} valid queries · disc centre on the negative x-axis",
+                       profiles=profiles,geometry=[],kernels=KERNELS,x=GAPS.tolist(),y=RADII.tolist(),fields={},
+                       metrics=metric_definitions(),palettes=palettes,
+                       resources='<section id="resources"><h2>CUDA resources</h2><p>Select a matrix cell for its joint entry’s registers, local memory and offline spills. The surface fields also include their separately compiled entries. Achieved occupancy and executed spill traffic were not measured.</p></section>' if device=="cuda-0" else "")
+        for kernel in KERNELS:
+            profile_data(bundle,payload,kernel,device)
+        if device == "cuda-0":
+            # Several profiles may use the same compiled program. Component selectors
+            # should not imply that any single component owns those registers.
+            profiles_by_binary = defaultdict(set)
+            for field in payload["fields"].values():
+                for resource in field["resources"].values():
+                    profiles_by_binary[resource["compiled_sha256"]].add(field["kernel"])
+            for field in payload["fields"].values():
+                for precision, resource in field["resources"].items():
+                    measured_profiles = profiles_by_binary[resource["compiled_sha256"]]
+                    label = "FP32" if precision == "float32" else "FP64"
+                    field["resourceNote"] += f" {label} binary measured for " + ", ".join(sorted(measured_profiles)) + "."
+        devices.append(payload)
+    entry = local_report(bundle, template, devices)
+    assets = (bundle / "fields" / d["device"].replace(":", "-") / (key + ".js")
+              for d in devices for key in d["fields"])
+    archive = archive_report(bundle, entry, assets)
+    print(f"{archive} ({archive.stat().st_size/1e6:.1f} MB)", flush=True)
+    for kernel in (*KERNELS,None):
+        suffix = "-"+kernel if kernel else ""
+        path = standalone_report(bundle,template,devices,kernel,path=OUT/("disc-inventory"+suffix+".html"))
         print(f"{path} ({path.stat().st_size/1e6:.1f} MB)")
 
-    write_page(OUT/"disc-inventory.html",table,images)
-    for kernel in KERNELS:
-        subset={key:rows for key,rows in table.items() if key.endswith("/"+kernel)}
-        ids=sorted({index for rows in subset.values() for row in rows.values() for index in row["img"]})
-        index={old:new for new,old in enumerate(ids)}
-        subset={key:{label:{**row,"img":[index[j] for j in row["img"]]} for label,row in rows.items()}
-                for key,rows in subset.items()}
-        write_page(OUT/f"disc-inventory-{kernel}.html",subset,[images[i] for i in ids])
+    # A small, fully portable view of the field that motivated the tensor review.
+    # Build it from the same measurements, controls and spatial grids as the full matrix.
+    key = chart["defaultField"]
+    focus = [dict(d, profiles=[("radial-hessian-xx", "Radial Hessian xx")],
+                  fields={key: d["fields"][key]}) for d in devices]
+    standalone_report(bundle, template, focus, "Wendland6", path=OUT/"disc-hessian-xx-Wendland6.html")

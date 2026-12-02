@@ -16,7 +16,7 @@ main{max-width:1600px}
 #anchor{position:absolute;width:13px;height:13px;border:2px solid #fff;outline:1px solid #111;transform:translate(-50%,-50%) rotate(45deg);pointer-events:none}#location{font-weight:600}.selected-sample{background:#fff0c8}
 @media(min-width:1180px){.workspace{display:grid;grid-template-columns:minmax(540px,1fr) minmax(450px,1fr);gap:14px;align-items:start}.workspace section{padding:15px}.workspace .matrix th,.workspace .matrix button{font-size:12px}.controls select{max-width:100%}}
 </style><main>
-<h1>Straight-edge integral inventory</h1><p id="context"></p>
+<h1 id="heading">Straight-edge integral inventory</h1><p id="context"></p>
 <div class="controls"><fieldset id="device"><legend>Device</legend></fieldset>
 <label>Metric<select id="metric"><option value="speed-ratio">FP32 / FP64 speed ratio</option><option value="throughput">Throughput</option><option selected value="maple-local">Error / local Maple value (%)</option><option value="maple-peak">Error / grid peak (%)</option><option value="maple-error">Absolute error vs Maple</option><option value="precision-gap">FP32–FP64 disagreement / grid peak (%)</option><option value="registers">Registers / thread · isolated CUDA entry</option></select></label>
 <label>Precision<select id="precision"><option>FP32</option><option>FP64</option></select></label><a id="resourceLink" href="#resources">CUDA resources</a></div>
@@ -24,13 +24,13 @@ main{max-width:1600px}
 <section id="detail"><div class="controls"><label>Field<select id="field"></select></label><label>Spatial quantity<select id="quantity"><option value="signed">Signed value at selected precision</option><option selected value="gap">Absolute FP32–FP64 difference</option><option value="peak">FP32–FP64 difference / grid peak (%)</option><option value="maple">Error vs Maple / grid peak (%) · sampled points</option><option value="rel">FP32–FP64 difference / local |FP64| (%)</option></select></label>
 </div><p id="resolution"></p>
 <div id="plotrow"><div id="plotbox"><canvas id="plot" class="plot" tabindex="0" aria-label="Measured field. Use arrow keys to inspect adjacent query coordinates."></canvas><span id="edge"></span><span id="anchor"></span><span id="cursor"></span></div><div id="colorbar-box"><canvas id="colorbar" role="img" aria-label="Spatial plot color scale"></canvas></div></div><p class="legend" id="scale"></p><p id="location"></p><h3 class="sample-heading">Pointer sample</h3><dl id="inspect">
-<div><dt>x/h</dt><dd id="read-x">—</dd></div><div><dt>y/h</dt><dd id="read-y">—</dd></div>
+<div><dt id="axis-x">x/h</dt><dd id="read-x">—</dd></div><div><dt id="axis-y">y/h</dt><dd id="read-y">—</dd></div>
 <div><dt>FP32</dt><dd id="read-low">—</dd></div><div><dt>FP64</dt><dd id="read-high">—</dd></div>
 <div><dt>Absolute FP32–FP64 difference</dt><dd id="read-gap">—</dd></div><div><dt>Difference / grid peak</dt><dd id="read-percent">—</dd></div>
 <div id="read-maple-group" hidden><dt>Error vs Maple / grid peak</dt><dd id="read-maple">—</dd></div></dl></section></div><section>
 <h2>Maple checks</h2><p id="denom"></p><div class="scroll" id="samples"></div>
-<h2>Timing by grid size</h2><p>Median warmed wall rates include support misses. CUDA event times cover the device launch interval.</p><div class="scroll" id="timings"></div>
-<div id="isolated"></div></section><div id="resourcesBox"></div></main>
+<h2 id="timing-title">Timing by grid size</h2><p id="timing-note">Median warmed wall rates include support misses. CUDA event times cover the device launch interval.</p><div class="scroll" id="timings"></div>
+<div id="isolated"></div><div id="part"></div><div id="signs"></div></section><div id="resourcesBox"></div></main>
 {{INITIAL_GRIDS}}
 <script type="application/json" id="payload">{{DATA}}</script>
 <script>
@@ -42,6 +42,18 @@ let d, field = "weighted-Wendland6", current, token = 0, point = null;
 const deviceCode = () => d.device.replace(":", "-");
 const defaultDevice = devices.find(v => v.device.replace(":", "-") === location.hash.slice(1)) ||
     devices.find(v => v.device.startsWith("cuda")) || devices[0];
+const chart = defaultDevice.chart || {};
+const axisNames = chart.axes || ["x/h", "y/h"];
+const sampleXY = r => r.position || [-r.lo, r.height];
+if (chart.title) document.title = el("heading").textContent = chart.title;
+if (chart.defaultField) field = chart.defaultField;
+if (chart.defaultMetric) el("metric").value = chart.defaultMetric;
+if (chart.defaultQuantity) el("quantity").value = chart.defaultQuantity;
+if (chart.timingTitle) el("timing-title").textContent = chart.timingTitle;
+el("axis-x").textContent = axisNames[0];
+el("axis-y").textContent = axisNames[1];
+for (const [id, title] of chart.extraMetrics || []) el("metric").add(option(title,id));
+if (chart.registerLabel) el("metric").querySelector('[value="registers"]').textContent = chart.registerLabel;
 for (const dev of devices) {
     const label = document.createElement("label"), input = document.createElement("input");
     input.type = "radio";
@@ -60,13 +72,15 @@ function chooseDevice() {
     el("resourceLink").hidden = !d.resources;
     el("field").replaceChildren(...Object.entries(d.fields).map(([k, f]) => option([f.kernel, f.label].filter(Boolean).join(" · "), k)));
     for (const o of el("metric").options)
-        o.disabled = (o.value.startsWith("maple") && !d.metrics[o.value]) || (o.value === "registers" && !Object.values(d.fields).some(f => f.resources.float32));
+        o.disabled = ((chart.cudaMetrics || []).includes(o.value) && !d.device.startsWith("cuda")) || (o.value.startsWith("maple") && !d.metrics[o.value]) || (o.value === "registers" && !Object.values(d.fields).some(f => f.resources.float32));
     if (el("metric").selectedOptions[0].disabled)
         el("metric").value = "throughput";
     chooseField(d.fields[field] ? field : Object.keys(d.fields)[0]);
 }
 function chosenMetric() {
     const m = el("metric").value, p = el("precision").value;
+    const key = p === "FP64" && d.metrics[m+"-64"] ? m+"-64" : m;
+    if (d.metrics[key]) return d.metrics[key];
     if (m === "registers") {
         const precision = p === "FP32" ? "float32" : "float64";
         const values = Object.fromEntries(Object.entries(d.fields).map(([k, f]) =>
@@ -88,9 +102,9 @@ function heatmap() {
         return '<td style="background:' + c + ';color:' + (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722 > 130 ? "#16282d" : "white") + '"><button data-key="' + k + '" class="' + (field === k ? "active" : "") + '">' + fmt(v, 3) + '</button></td>';
     }
     const h = s => "<th>" + s + "</th>";
-    el("matrix").innerHTML = '<table class="matrix"><tr><th>Edge term</th>' + d.kernels.map(k => h(k.replace("Spline", ""))).join("") + "</tr>" +
+    el("matrix").innerHTML = '<table class="matrix"><tr><th>' + (chart.termHeading || "Edge term") + '</th>'  + d.kernels.map(k => h(k.replace("Spline", ""))).join("") + "</tr>" +
         d.profiles.map(([k, label]) => "<tr>" + h(label) + d.kernels.map(p => cell(k + "-" + p)).join("") + "</tr>").join("") + "</table>" +
-        '<table class="matrix"><tr>' + d.geometry.map(g => h(g[1])).join("") + "</tr><tr>" + d.geometry.map(g => cell(g[0])).join("") + "</tr></table>";
+        (d.geometry.length ? '<table class="matrix"><tr>' + d.geometry.map(g => h(g[1])).join("") + "</tr><tr>" + d.geometry.map(g => cell(g[0])).join("") + "</tr></table>" : "");
 }
 function table(id, heads, rows) {
     el(id).innerHTML = "<table><thead><tr>" + heads.map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" +
@@ -98,28 +112,49 @@ function table(id, heads, rows) {
 }
 function details() {
     const f = d.fields[field], p = el("precision").value.toLowerCase(), peak = f.peak;
-    el("denom").textContent = "These are numerical diagnostics. FP32 acceptance depends on density, pressure or load error in the configured consumer. Grid peak = " + fmt(peak, 8) + " (maximum |FP64| anywhere on this grid). Local percentages use |Maple| at that sample. A zero reference has no relative percentage. The stored Maple references are rounded to binary64.";
-    table("samples", ["Sample", "Signed height", "Tangent span", p.toUpperCase(), "Maple", "Absolute error", "% of local |Maple|", "% of grid peak"], f.samples.map(r => {
+    el("denom").textContent = "These are numerical diagnostics. FP32 acceptance depends on density, pressure or load error in the configured consumer. Grid peak = " + fmt(peak, 8) + " (maximum |FP64| anywhere on this grid). Local percentages use |Maple| at that sample. A zero reference has no relative percentage. A zero field has no peak percentage. The stored Maple references are rounded to binary64.";
+    const coordinates = chart.sampleColumns || ["Signed height","Tangent span"];
+    table("samples", ["Sample", ...coordinates, p.toUpperCase(), "Maple", "Absolute error", "% of local |Maple|", "% of grid peak"], f.samples.map(r => {
         const e = r[p + "_error"];
-        return [r.sample, fmt(r.height), fmt(r.lo) + " … " + fmt(r.hi), fmt(r[p], 10), fmt(r.maple, 10), fmt(e), fmt(r.maple ? 100 * e / Math.abs(r.maple) : null), fmt(peak ? 100 * e / peak : null)];
+        const values = r.position ? r.position.map(v=>fmt(v,12)) : [fmt(r.height),fmt(r.lo)+" … "+fmt(r.hi)];
+        return [r.sample, ...values, r[p+"_status"] || fmt(r[p], 10), fmt(r.maple, 10), fmt(e), fmt(r.maple && e != null ? 100 * e / Math.abs(r.maple) : null), fmt(peak && e != null ? 100 * e / peak : null)];
     }));
-    table("timings", ["Grid", "FP32 M/s", "FP64 M/s", "Speed ratio ×", ...(d.resources ? ["FP32 event ms", "FP64 event ms"] : [])], f.timings.map(r => [r[0], ...r.slice(1, d.resources ? 6 : 4).map(x => fmt(x))]));
-    const isolated = el("isolated");
-    isolated.replaceChildren();
-    if (Object.keys(f.resources).length) {
-        isolated.innerHTML = "<h2>Selected CUDA entry · " + f.kernel + " " + f.label + "</h2><p>Each term and profile is compiled with constant selectors and launched independently on the field grid. The timings above and the spatial values come from the shared dispatch.</p><div class='scroll' id='instanceMetrics'></div>";
+    if (f.timingNote) el("timing-note").textContent=f.timingNote;
+    const heads = [chart.batchHeading || "Grid", "FP32 M/s", "FP64 M/s", "Speed ratio ×", ...(d.resources ? ["FP32 event ms", "FP64 event ms"] : [])];
+    function timings(id, rows) {
+        table(id, heads, rows.map(r => [r[0], ...r.slice(1, d.resources ? 6 : 4).map(x => fmt(x))]));
+    }
+    function resourceTable(id, resources) {
         const attributes = [["Registers / thread","registers_per_thread"], ["Local bytes / thread","local_bytes_per_thread"],
             ["Static shared bytes / block","static_shared_bytes"], ["Dynamic shared bytes / block","dynamic_shared_bytes"],
             ["Global scratch (bytes)","global_scratch_bytes"], ["Theoretical occupancy (%)","theoretical_occupancy_percent"],
             ["Offline spill load bytes","spill_load_bytes"], ["Offline spill store bytes","spill_store_bytes"],
-            ["Isolated entry throughput (M/s)","million_per_second"], ["Max |isolated − shared| on grid","max_absolute_change_from_shared_grid"]];
-        table("instanceMetrics", ["Resource", "FP32", "FP64"], attributes.map(([label,key]) =>
-            [label,...["float32","float64"].map(p=>fmt(f.resources[p]?.[key] ?? f.resources[p]?.offline_ptxas?.[key]))]));
+            ["Entry throughput (M/s)","million_per_second"], ["Max |isolated − shared| on grid","max_absolute_change_from_shared_grid"]];
+        table(id, ["Resource", "FP32", "FP64"], attributes.filter(([,key]) =>
+            Object.values(resources).some(r => r[key] != null || r.offline_ptxas?.[key] != null)).map(([label,key]) =>
+            [label,...["float32","float64"].map(p=>fmt(resources[p]?.[key] ?? resources[p]?.offline_ptxas?.[key]))]));
+    }
+    timings("timings", f.timings);
+    el("isolated").replaceChildren();
+    if (Object.keys(f.resources).length) {
+        el("isolated").innerHTML = "<h2>Selected entry · " + f.kernel + " " + f.label + "</h2><p>" + (f.resourceNote || "Each term and profile is compiled with constant selectors and launched independently on the field grid. The timings above and the spatial values come from the shared dispatch.") + "</p><div class='scroll' id='instanceMetrics'></div>";
+        resourceTable("instanceMetrics",f.resources);
+    }
+    el("part").replaceChildren();
+    if (f.partTimings) {
+        el("part").innerHTML = "<h2>"+f.partTitle+"</h2><div class='scroll' id='partTimes'></div><div class='scroll' id='partCost'></div>";
+        timings("partTimes",f.partTimings);
+        if (Object.keys(f.partResources).length) resourceTable("partCost",f.partResources);
+    }
+    el("signs").replaceChildren();
+    if (f.diagnostics?.some(x=>x!=null)) {
+        const label = f.diagnostics.map(x => x ? [fmt(x[0]),fmt(x[1])] : ["—","—"]);
+        table("signs",["Grid sign check","FP32","FP64"],[["Violations",label[0][0],label[1][0]],["Largest magnitude",label[0][1],label[1][1]]]);
     }
 }
 async function loadFieldPair(device, key) {
     if (el("inline-grids")) {
-        const id = "grid-" + device + "-" + key;
+        const id = "grid-" + (d.fields[key].asset || device + "-" + key);
         // On a streaming open, a script element exists before its text is complete.
         if (!el(id)?.nextElementSibling && document.readyState === "loading") {
             await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, {once:true}));
@@ -161,22 +196,27 @@ function aim() {
     if (!current) return;
     const f = d.fields[field], metric = el("metric").value, p = el("precision").value.toLowerCase();
     let sample;
-    if (metric.startsWith("maple") && f.samples.length)
-        sample = f.samples.reduce((a,b)=>b[p+"_error"]>a[p+"_error"]?b:a);
-    point = sample ? [nearest(d.x,-sample.lo),nearest(d.y,sample.height)] : f.gap_point.slice();
+    if (metric.startsWith("maple")) {
+        for (const r of f.samples)
+            if (r[p+"_error"] != null && (!sample || r[p+"_error"] > sample[p+"_error"])) sample=r;
+    }
+    const xy = sample ? sampleXY(sample) : [d.x[f.gap_point[0]],d.y[f.gap_point[1]]];
+    point = [nearest(d.x,xy[0]), nearest(d.y,xy[1])];
     el("location").textContent = sample ? "Largest sampled absolute " + p.toUpperCase() + " error against Maple · " + sample.sample :
         "Maximum absolute FP32–FP64 difference on the full grid";
     document.querySelectorAll("#samples tbody tr").forEach((row,i)=>
         row.classList.toggle("selected-sample", sample !== undefined && f.samples[i] === sample));
     inspect();
-    el("anchor").style.left=el("cursor").style.left;
-    el("anchor").style.top=el("cursor").style.top;
+    const inside = xy[0]>=d.x[0] && xy[0]<=d.x.at(-1) && xy[1]>=d.y[0] && xy[1]<=d.y.at(-1);
+    el("anchor").hidden=!inside;
+    el("anchor").style.left=(100*(xy[0]-d.x[0])/(d.x.at(-1)-d.x[0]))+"%";
+    el("anchor").style.top=(100*(d.y.at(-1)-xy[1])/(d.y.at(-1)-d.y[0]))+"%";
     if (sample) {
         const error = sample[p+"_error"];
         el("location").textContent += " · Maple "+fmt(sample.maple,9)+" · absolute error "+fmt(error,4)+
             (sample.maple ? " ("+fmt(100*error/Math.abs(sample.maple),3)+"% locally)" : "");
     }
-    el("location").textContent+=" · diamond at ("+fmt(d.x[point[0]],8)+", "+fmt(d.y[point[1]],8)+")";
+    el("location").textContent+=(inside ? " · diamond at (" : " · outside grid at (")+fmt(xy[0],12)+", "+fmt(xy[1],12)+")";
 }
 async function chooseField(k) {
     field = k; el("field").value=k;
@@ -194,13 +234,14 @@ async function chooseField(k) {
         if(t!==token)return;
         const references = new Map();
         for (const r of d.fields[k].samples) {
-            const i = nearest(d.x, -r.lo), j = nearest(d.y, r.height);
+            const [x,y]=sampleXY(r), i=nearest(d.x,x), j=nearest(d.y,y);
+            if (r.position && (d.x[i]!==x || d.y[j]!==y)) continue;
             references.set(j * d.x.length + i, r);
         }
         current={a,b,x:d.x,y:d.y,references};
         el("quantity").querySelector('[value="maple"]').disabled = !references.size;
         if (!references.size && el("quantity").value === "maple") el("quantity").value = "peak";
-        el("resolution").textContent="Measured grid · "+d.x.length+" × "+d.y.length+" · dashed edge from (0, 0) to ("+d.length+", 0).";
+        el("resolution").textContent="Measured grid · "+d.x.length+" × "+d.y.length+ (chart.gridNote || " · dashed edge from (0, 0) to ("+d.length+", 0).");
         aim(); draw();
     } catch (err) {
         if(t===token) el("resolution").textContent="Could not open this field. "+err.message;
@@ -253,7 +294,7 @@ new ResizeObserver(renderColorbar).observe(el("colorbar-box"));
 
 function percentOfPeak(difference) {
     const peak = d.fields[field].peak;
-    return peak ? 100 * difference / peak : NaN;
+    return peak && Number.isFinite(difference) ? 100 * difference / peak : NaN;
 }
 function draw() {
     if (!current)
@@ -288,12 +329,11 @@ function draw() {
         for (let i = 0; i < cv.width; i++) {
             const v = value((h-1-j)*w+i), s = peak ? v / peak : 0;
             let rgb;
-            if (mode === "signed") {
+            if (!Number.isFinite(v)) rgb = [194, 201, 201];
+            else if (mode === "signed") {
                 const t = Math.min(1, Math.abs(s)), end = v < 0 ? [36, 82, 159] : [162, 36, 53];
                 rgb = end.map(c => 248 + (c - 248) * t);
             }
-            else if (!Number.isFinite(v))
-                rgb = [194, 201, 201];
             else if (!v)
                 rgb = [246, 246, 246];
             else
@@ -317,13 +357,15 @@ function draw() {
     renderColorbar();
     el("scale").textContent = el("quantity").selectedOptions[0].textContent + (signed ? " · linear" : " · logarithmic · white = zero") +
         (sampled ? " · gray = no Maple percentage" : !signed ? " · gray = undefined" : "") +
-        ".  x/h "+fmt(x[0])+" to "+fmt(x.at(-1))+", y/h "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
+        ".  "+axisNames[0]+" "+fmt(x[0])+" to "+fmt(x.at(-1))+", "+axisNames[1]+" "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
     inspect();
 }
 function inspect() {
     const { a, b, x, y } = current, [i, j] = point, k = j * x.length + i;
     const horizontal = q => 100 * (q - x[0]) / (x.at(-1) - x[0]), vertical = q => 100 * (y.at(-1) - q) / (y.at(-1) - y[0]);
-    el("edge").style.cssText = "left:" + horizontal(0) + "%;top:" + vertical(0) + "%;width:" + (horizontal(d.length) - horizontal(0)) + "%";
+    if (chart.contactX != null)
+        el("edge").style.cssText="left:"+horizontal(chart.contactX)+"%;top:0;height:100%;border-left:1px dashed #405455";
+    else el("edge").style.cssText = "left:" + horizontal(0) + "%;top:" + vertical(0) + "%;width:" + (horizontal(d.length) - horizontal(0)) + "%";
     el("cursor").style.cssText = "left:" + horizontal(x[i]) + "%;top:" + vertical(y[j]) + "%";
     const gap = Math.abs(a[k]-b[k]);
     el("read-x").textContent = fmt(x[i],8);
