@@ -197,6 +197,26 @@ def profile_data(bundle, payload, kernel, device):
             speed, resources[precision] = cost(folder,kernel,device)
             rates.append(speed)
         timing = timing_rows(*rates)
+        parts = {}
+        if group == "surface":
+            for part, slots in (("arc",slice(0,10)), ("coverage",slice(10,12)), ("cutoff",slice(12,20))):
+                part_rates, part_resources, differences = [], {}, []
+                for run, precision in zip(runs, PRECISIONS, strict=True):
+                    directory = OUT/"surface-parts"/part/device/precision
+                    speed, part_resources[precision] = cost(directory,kernel,device)
+                    part_rates.append(speed)
+                    with np.load(directory/(kernel+".npz")) as separate:
+                        fields = separate["fields"]
+                    shared = run[:,:,slots]
+                    delta = abs(fields - shared)
+                    maxima = np.nanmax(np.where(np.isfinite(delta), delta, np.nan), axis=(0,1))
+                    mask_changes = np.sum(np.isfinite(fields) != np.isfinite(shared), axis=(0,1))
+                    differences.append([[float(v) if np.isfinite(v) else None, int(n)]
+                                        for v,n in zip(maxima, mask_changes, strict=True)])
+                for i in range(slots.start, slots.stop):
+                    parts[i] = dict(partTitle=f"Separate {part} entry", partTimings=timing_rows(*part_rates),
+                                    partResources=part_resources if device=="cuda-0" else {},
+                                    partComparison=[values[i-slots.start] for values in differences])
         for slot,label in enumerate(labels):
             key = label.lower().replace(" ","-")+"-"+kernel
             grids = [run[:,:,slot] for run in runs]
@@ -207,22 +227,13 @@ def profile_data(bundle, payload, kernel, device):
             j,i = np.unravel_index(np.argmax(np.where(valid_gap, difference, -1)), difference.shape)
             gap = float(difference[j,i]) if valid_gap.any() else None
             samples = field_samples(flux_refs if group=="flux" else refs,group,slot,grids,probes)
-            part = ("arc" if slot<10 else "coverage" if slot<12 else "cutoff") if group=="surface" else None
-            part_speeds, part_resources = [], {}
-            if part:
-                for precision in PRECISIONS:
-                    folder = OUT/"surface-parts"/part/device/precision
-                    speed, part_resources[precision] = cost(folder,kernel,device)
-                    part_speeds.append(speed)
             field = dict(label=label,kernel=kernel,peak=peak, gap_point=[int(i),int(j)],
                          asset=port_field(bundle,device,key,grids),samples=samples,timings=timing,
                          resources=resources if device=="cuda-0" else {},
                          timingNote=f"Joint {group} entry · {len(labels)} outputs per interaction. Warmed wall time on randomized interacting radii and gaps.",
                          resourceNote=f"Allocation of the compiled {group} entry. All {len(labels)} components share this launch.",
                          diagnostics=[])
-            if part:
-                field.update(partTitle=f"Separate {part} entry",partTimings=timing_rows(*part_speeds),
-                             partResources=part_resources if device=="cuda-0" else {})
+            field.update(parts.get(slot, {}))
             payload["fields"][key] = field
             values = {"speed-ratio":timing[-1][3], "precision-gap":100*gap/peak if peak and gap is not None else None}
             for index,(precision,column,suffix) in enumerate(zip(PRECISIONS,("fp32","fp64"),("","-64"),strict=True)):
@@ -237,7 +248,7 @@ def profile_data(bundle, payload, kernel, device):
                         "maple-peak":100*error/peak if peak and error is not None else None,"nonfinite":count,
                         "sign":100*signature[1]/peak if signature and peak else None}
                 values["throughput-"+column] = timing[-1][1+index]
-                if part:
+                if slot in parts:
                     vals["part-rate"] = field["partTimings"][-1][index+1]
                 r = resources[precision]
                 vals.update(registers=r.get("registers_per_thread"), **{"local-memory":r.get("local_bytes_per_thread"),
@@ -254,7 +265,7 @@ def report():
     from straight_moments.edge_report import archive_report, local_report, standalone_report
     template = (Path(__file__).parent/"straight_moments/edge_report.html").read_text()
     bundle = OUT/"disc-inventory"
-    chart = dict(title="Disc integral inventory",termHeading="Disc term",axes=["Signed gap / h","Disc radius R/h"],
+    chart = dict(title="Disc integral inventory",termHeading="Disc term",axes=["Signed gap (d − R)/h","Disc radius R/h"],
                  sampleColumns=["Signed gap / h","Disc radius R/h"],contactX=0,
                  gridNote=" · dashed line at wall contact · gray outside the physical chart.",
                  timingTitle="Timing by batch size",batchHeading="Interactions",

@@ -145,6 +145,13 @@ function details() {
         el("part").innerHTML = "<h2>"+f.partTitle+"</h2><div class='scroll' id='partTimes'></div><div class='scroll' id='partCost'></div>";
         timings("partTimes",f.partTimings);
         if (Object.keys(f.partResources).length) resourceTable("partCost",f.partResources);
+        if (f.partComparison) {
+            const note = document.createElement("p");
+            const change = f.partComparison.map(([v,n],i)=>
+                (i ? "FP64 " : "FP32 ")+fmt(v)+(n ? " ("+n+" cells differ in finiteness)" : ""));
+            note.textContent = "Largest absolute change in this field when launched separately ("+change.join(" · ")+")"+".";
+            el("part").append(note);
+        }
     }
     el("signs").replaceChildren();
     if (f.diagnostics?.some(x=>x!=null)) {
