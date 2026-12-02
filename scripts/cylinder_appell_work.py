@@ -5,7 +5,9 @@ from statistics import mean
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from warpSPHBoundaries.fluxbridge.math.cylinder_appell import _FP32, _TERMS, _UPPER_TERMS
+from warpSPHBoundaries.fluxbridge.math.cylinder_appell import (
+    _BACKWARD_LIMIT, _BETA_SEED_TERMS, _FP32, _TERMS, _UPPER_TERMS,
+)
 from warpSPHBoundaries.fluxbridge.math.dilogarithm import _SMALL_IMAG, _TERMS as _DILOG_TERMS
 from warpSPHBoundaries.fluxbridge.math.elliptic import _DUPLICATION_LIMIT
 
@@ -84,12 +86,12 @@ def _cubic_ops(log: bool, inverse: bool, direct: bool) -> int:
 
 @wp.func
 def _beta_ops(log: bool, inverse: bool, direct: bool) -> int:
+    # Count both Gauss polynomials, three seed contractions, the backward
+    # cubic and its homogeneous response, and each live output contraction.
     terms = wp.static(_TERMS)
-    inner = wp.static(_UPPER_TERMS * (9 + int(_FP32)))
-    # The last beta moment belongs only to the t*C contraction.
-    passes = terms + int(direct)
-    return (14 + int(log) + int(inverse) + int(direct)
-            + passes * (8 + inner + 3 * int(direct)) + 2 * terms * (int(log) + int(inverse)))
+    outputs = int(log) + int(inverse) + int(direct)
+    return (wp.static(41 + 4*(_BETA_SEED_TERMS-1) + 18*_UPPER_TERMS + 14*(terms-1))
+            + int(direct) + 3*outputs + terms*(2 + 6*outputs + 4*int(direct)))
 
 
 @wp.func
@@ -109,25 +111,27 @@ def clipped_ops(a: scalar_t, x: scalar_t, log: bool, inverse: bool, direct: bool
     if not (regular_log or angles):
         return work
 
-    if x <= scalar_t(0.625):
+    remaining = wp.max(half - a, scalar_t(0))
+    work += 1
+    if x <= scalar_t(wp.static(_BACKWARD_LIMIT)):
         work += _beta_ops(regular_log, inverse, direct)
     else:
         end = wp.min(y, half)
         h = y * ((one - x) / x)
-        work += 12 + _cubic_ops(regular_log, inverse, direct)
+        work += 11 + _cubic_ops(regular_log, inverse, direct)
         if h == scalar_t(0):
             work += 4
         else:
             ratio = h / (h + end)
-            work += 17 + _carlson_ops(ratio * ((y - end) / y), ratio, True)
+            work += 16 + _carlson_ops(ratio * (remaining / y), ratio, True)
 
     if a < half:
-        forward = (half - a) / y
+        forward = remaining / y
         sqrt_x = wp.sqrt(x)
         sine = wp.sqrt(forward) * sqrt_x
         cosine = wp.sqrt(one - x * forward)
         root_ratio = wp.sqrt(a) * sqrt_x / wp.sqrt(a * x + y)
-        work += 8 + 7 * int(regular_log) + int(angles)
+        work += 7 + 7 * int(regular_log) + int(angles)
         work += _lower_ops(root_ratio, scalar_t(2) * a, sine, cosine, regular_log, inverse, direct)
         work += int(regular_log) + int(inverse) + int(direct)
     return work

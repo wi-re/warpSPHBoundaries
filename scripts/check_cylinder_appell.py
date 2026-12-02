@@ -137,6 +137,24 @@ def input_grid(precision, divisions):
     return list(indices), charts
 
 
+def clipped_transitions(precision):
+    ratios = [typed(.5 + j/200, precision) for j in range(-4, 27)]
+    for x in (.5, .625):
+        ratios.extend(adjacent(x, direction, precision) for direction in (-1, 1))
+    offsets = [i/16 for i in range(16)]
+    offsets += [2.**-24, 2.**-12, .03125, .09375, adjacent(.5,-1,precision),
+                adjacent(.5,1,precision), adjacent(1.,-1,precision)]
+    points = {(a,x) for a in offsets for x in ratios}
+    for a in offsets:
+        width = 1-Fraction(a)
+        end = min(width, Fraction(1,2))
+        # Resolve the sign-mode crossover on both sides at the run precision.
+        x = typed(float(width/(width+end)), precision)
+        if x <= .625:
+            points.update((a,z) for z in (adjacent(x,-1,precision), x, adjacent(x,1,precision)))
+    return sorted(points)
+
+
 def reference_points(points, regime, maple, output):
     inputs = ['read "maple/cylinder_reference.mpl":', PRINT_REFERENCE]
     for point in points:
@@ -226,12 +244,15 @@ def main():
     parser.add_argument("--oracle",choices=("auto","maple"),default="auto",
                         help="Use direct Maple F3 on both grids, including whole-ring continuation")
     parser.add_argument("--reference",type=Path)
+    parser.add_argument("--transitions", action="store_true", help="Add clipped recurrence transition probes")
     parser.add_argument("--output",type=Path)
     parser.add_argument("--sizes",type=int,nargs="+",default=tuple(2**n for n in range(21)))
     parser.add_argument("--repeats",type=int,default=7)
     args=parser.parse_args()
     if min(args.divisions,args.repeats,*args.sizes)<1:
         parser.error("Divisions, repetitions and batch sizes must be positive")
+    if args.transitions and args.regime != "clipped":
+        parser.error("--transitions is only defined for the clipped chart")
     device=wp.get_device(args.device)
     precision={wp.float32:"float32",wp.float64:"float64"}[scalar_t]
     output=args.output or ROOT/"results"/"appell-cylinder"/f"{args.regime}-{str(device).replace(':','-')}-{precision}"
@@ -252,6 +273,16 @@ def main():
         values.update(zip(tangent,reference_moments(tangent,args.regime),strict=True))
         reference=[values[point] for point in points]
         save_reference(points,reference,output)
+    if args.transitions:
+        seen = set(points)
+        extra = [point for point in clipped_transitions(precision) if point not in seen]
+        if args.oracle == "maple":
+            transition_folder = output/"transitions"
+            transition_folder.mkdir(exist_ok=True)
+            reference.extend(reference_points(extra, args.regime, args.maple, transition_folder))
+        else:
+            reference.extend(reference_moments(extra, args.regime))
+        points.extend(extra)
     *kernels,shared=KERNELS[args.regime]
     evaluations=tuple((name+args.regime.capitalize(),kernel,1) for name,kernel in zip(QUANTITIES,kernels,strict=True))
     failures=check(points,reference,evaluations,shared,device,output,precision,args.regime)

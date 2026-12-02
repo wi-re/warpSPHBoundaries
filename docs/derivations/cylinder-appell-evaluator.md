@@ -43,25 +43,76 @@ $t_1^k\sqrt{(t_1-a_0)(b/s-t_1)}$. The two square-root seeds come
 from one existing weighted Carlson duplication. At $a=0$ take the
 finite square-root seed by its elementary half-angle formula.
 
-For clipped $x\le5/8$, let $y=1-a_0$ and $w=(1-t)/y$.
-The upper Jacobian uses the factor $D(x(1-w))$. The product of
-this polynomial with the weight polynomials integrates through
-
-$$
-B_{kj}=\int_0^{w_1}w^{k+1/2}(1-w)^{j-1/2}\,dw,\qquad
-(k+j+2)B_{k,j+1}=(j+1/2)B_{kj}+w_1^{k+3/2}(1-w_1)^{j+1/2}.
-$$
-
-The starting $B_{k0}$ values follow from the boundary derivative
-of $w^{k+3/2}\sqrt{1-w}$ and
-$B_{00}=\arcsin\sqrt{w_1}-\sqrt{w_1(1-w_1)}$. A shared moment
-passes from one power to the next for the factor $t=1-yw$ in
-$\mathcal T_1/H$. Fixed FP64 reciprocals avoid a division in each
-inner beta and conic contraction. For $x>5/8$ and for the whole ring, use the
+For $x>5/8$ and for the whole ring, use the
 finite cubic recurrence of the derivation. Start at the physical
 endpoint where the cubic vanishes. Use positive Carlson forms to
 compute the finite $J_1$ seed and form $\alpha J_0$ directly.
 At tangency the latter product is zero.
+
+### Backward moments for the clipped upper interval
+
+For clipped $x\le5/8$, put $y=1-a_0$, $v=(1-t)/y$ and
+$w=\min(y,1/2)/y$. Thus $1/2\le w\le1$. Compute the complementary
+width from $\max(1/2-a_0,0)/y$ to resolve the split at $a_0=1/2$.
+Define
+
+$$
+Q(v)=v(1-v)(1-x+xv),\quad C_k=\mathrm B(k+1/2,1/2),\quad
+S_k=w^{-(k+1/2)}\int_0^w\frac{v^k\,dv}{\sqrt{Q(v)}},\quad R_k=S_k/C_k.
+$$
+
+Let $r=\sqrt{1-w}$ and $\eta=(1-r)/(1+r)$. Substituting
+$\sqrt{1-v}=r+(1-r)u$ gives the normalized incomplete beta seed
+
+$$
+b_{k0}=w^{-(k+1/2)}\mathrm B_w(k+1/2,1/2)
+=\frac{2}{(1+r)(k+1/2)}
+ {}_2F_1(1/2-k,1;k+3/2;-\eta).
+$$
+
+Only $k=N,N+1$ needs this Gauss evaluation, where $N$ is the number
+of weight polynomial terms. At $k=1$ use
+$(\operatorname{atan2}(\sqrt w,r)-\sqrt w\,r)/(w\sqrt w)$.
+The Gauss coefficients in $\eta$ have successive ratio
+$(2k+1-2j)/(2k+1+2j)$ for $j\ge1$. Degrees 12 and 23 put the
+first omitted term in the alternating tail for FP32 and FP64.
+Its magnitude at $\eta=1$ bounds the polynomial truncation error.
+The [coefficient generator](../../scripts/generate_cylinder_appell_coefficients.py)
+emits those polynomials and the bounds. The beta recurrence
+
+$$
+(k+j+1)b_{k,j+1}=(j+1/2)b_{kj}+r(1-w)^j
+$$
+
+integrates the existing $D(x(1-v))$ polynomial for $S_1,S_N,S_{N+1}$.
+
+The derivative of $v^k\sqrt Q$ gives a backward cubic recurrence.
+With $\rho=x/(1-x)$ and $\epsilon_k=1/[4(k+1)(k+2)]$, it reads
+
+$$
+R_k=w(1-\rho)R_{k+1}+w^2\rho(1+\epsilon_k)R_{k+2}
+    +\frac{r\sqrt{1-x(1-w)}}{(k+1/2)(1-x)C_k}.
+$$
+
+The two moment coefficients are nonnegative when $\rho\le1$.
+Their homogeneous large-order roots are $w$ and $-w\rho$.
+When $w\rho>1$, propagate an alternating homogeneous response
+from $(1,-1)$ at the two high orders and correct the residual at
+$S_1$ along that response. In this region the absolute coefficients
+sum to at least $w(\rho-1)+w^2\rho\ge1$ and the signs preserve
+the alternation. Its first-moment response is therefore nonzero.
+The weight and response contractions both use Horner evaluation
+in $yw$ with shared recurrence coefficients. The direct angle contracts
+$S_k-yw S_{k+1}$. Every sweep has a degree fixed by Core precision.
+
+At $w=1$, the exact moments also satisfy
+$S_k=C_k\,{}_2F_1(1/2,1/2;k+1;x)$ by the substitution $v\mapsto1-v$.
+This and the two half-angle seeds are concrete real Gauss families
+in the cylinder calculation. The ordinary complete Gauss seeds at
+$(1/2,\pm1/2;1;m)$ already have their Carlson equivalents.
+The [term inventory](boundary-coupling-integrals.md#hypergeometric-alternatives)
+also identifies Gauss representations of elementary straight-edge
+remainders. [Euler's Gauss integral](https://dlmf.nist.gov/15.6.E1)
 
 The circle logarithm uses the existing unit-disk dilogarithm.
 Near $z=1$ its reflection combines $\log|1-z|$ with the geometric
@@ -103,6 +154,15 @@ python scripts/special_function_report.py
 The CUDA benchmark samples independent ratios on each chart. It records
 one-output timings and the shared three-output evaluation on the
 same inputs. The timing columns measure standalone endpoint work.
+
+The clipped checker's `--transitions` option probes the represented
+neighbors of the radial split, the alternating response threshold and
+the Carlson transition. These inputs use the Maple-checked analytic
+oracle in the default mode.
+
+Keep the baseline and updated sweeps in separate directories. The
+report accepts repeated `--compare LABEL DIRECTORY` arguments and
+uses the labels for accuracy, work, timing and CUDA resources.
 
 The checker records estimated floating-point operations for each selected
 weight and for computing all three together. The estimates follow the active

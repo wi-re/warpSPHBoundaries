@@ -19,10 +19,21 @@ _D = wp.constant(_poly_t(*(coeff.D_32 if _FP32 else coeff.D_64)))
 _UPPER_TERMS = 14 if _FP32 else 26
 _upper_poly_t = wp.types.vector(length=_UPPER_TERMS, dtype=scalar_t)
 _UPPER_D = wp.constant(_upper_poly_t(*(coeff.UPPER_D_32 if _FP32 else coeff.UPPER_D_64)))
-_beta_inverse_t = wp.types.vector(length=_TERMS + _UPPER_TERMS, dtype=scalar_t)
-_BETA_INV = wp.constant(_beta_inverse_t(*(1.0 / (j+2) for j in range(_TERMS + _UPPER_TERMS))))
 _conic_inverse_t = wp.types.vector(length=2 * _TERMS, dtype=scalar_t)
 _CONIC_INV = wp.constant(_conic_inverse_t(*(1.0 / (2*j+1) for j in range(2 * _TERMS))))
+_BETA_SEED_TERMS = 13 if _FP32 else 24
+_beta_seed_t = wp.types.vector(length=_BETA_SEED_TERMS, dtype=scalar_t)
+_BETA_SEED = wp.constant(_beta_seed_t(*(coeff.BETA_SEED_32 if _FP32 else coeff.BETA_SEED_64)))
+_BETA_NEXT = wp.constant(_beta_seed_t(*(coeff.BETA_NEXT_32 if _FP32 else coeff.BETA_NEXT_64)))
+_beta_moment_t = wp.types.vector(length=_TERMS+1, dtype=scalar_t)
+_beta_complete_values = coeff.BETA_COMPLETE_32 if _FP32 else coeff.BETA_COMPLETE_64
+_BETA_COMPLETE = wp.constant(_beta_moment_t(*_beta_complete_values))
+_BETA_SHIFT = wp.constant(_poly_t(*(coeff.BETA_SHIFT_32 if _FP32 else coeff.BETA_SHIFT_64)))
+_beta_boundary_t = wp.types.vector(length=_TERMS-1, dtype=scalar_t)
+_BETA_BOUNDARY = wp.constant(_beta_boundary_t(*(
+    1.0/((2*k+1)*_beta_complete_values[k-1]) for k in range(1, _TERMS)
+)))
+_BACKWARD_LIMIT = 0.625
 _PI_HALF = 1.57079632679489661923
 
 
@@ -149,56 +160,94 @@ def _upper_moments(alpha: scalar_t, beta: scalar_t, end: scalar_t, bound: scalar
 
 
 @wp.func
-def _clipped_upper_beta(x: scalar_t, y: scalar_t, end: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
-    # w=(1-t)/y. Expand D(x*(1-w)), whose argument never exceeds 5/8,
-    # then integrate products of powers of w and (1-w) analytically.
-    w = end/y
-    comp = (y-end)/y
-    root = wp.sqrt(w) * wp.sqrt(comp)
-    base = wp.atan2(wp.sqrt(w), wp.sqrt(comp)) - root
-    boundary = w * root
-    y_power = scalar_t(1)
+def _upper_seed_moments(x: scalar_t, w: scalar_t, comp: scalar_t,
+                        root: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+    # The half-angle substitution puts the two Gauss seed arguments in [-1,0].
+    sum_root = scalar_t(1)+root
+    argument = (scalar_t(1)-root)/sum_root
+    first = _BETA_SEED[wp.static(_BETA_SEED_TERMS-1)]
+    second = _BETA_NEXT[wp.static(_BETA_SEED_TERMS-1)]
+    for j in range(wp.static(_BETA_SEED_TERMS-2), -1, -1):
+        first = _BETA_SEED[wp.static(j)] + argument*first
+        second = _BETA_NEXT[wp.static(j)] + argument*second
+    first = first * scalar_t(wp.static(2.0/(_TERMS+0.5))) / sum_root
+    second = second * scalar_t(wp.static(2.0/(_TERMS+1.5))) / sum_root
+    sqrt_w = wp.sqrt(w)
+    low = (wp.atan2(sqrt_w, root)-sqrt_w*root)/(w*sqrt_w)
+    current, following, reference = scalar_t(0), scalar_t(0), scalar_t(0)
+    factor, boundary = scalar_t(1), root
+    for j in range(wp.static(_UPPER_TERMS)):
+        weight = _UPPER_D[wp.static(j)]*factor
+        current += weight*first
+        following += weight*second
+        reference += weight*low
+        degree = scalar_t(wp.static(j+0.5))
+        first = (degree*first+boundary)*scalar_t(wp.static(1.0/(_TERMS+j+1)))
+        second = (degree*second+boundary)*scalar_t(wp.static(1.0/(_TERMS+j+2)))
+        low = (degree*low+boundary)*scalar_t(wp.static(1.0/(j+2)))
+        boundary *= comp
+        factor *= x
+    return current, following, reference
+
+
+@wp.func
+def _clipped_upper_beta(x: scalar_t, y: scalar_t, end: scalar_t,
+                        remaining: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+    # Normalize the cubic moments by their endpoint powers and complete
+    # beta values. The resulting recurrence is a near-convex blend.
+    comp = remaining/y
+    w = scalar_t(1)-comp
+    root = wp.sqrt(comp)
+    first, second, reference = _upper_seed_moments(x, w, comp, root)
+    current = first/_BETA_COMPLETE[wp.static(_TERMS-1)]
+    following = second/_BETA_COMPLETE[wp.static(_TERMS)]
+    next_moment = second
+    reciprocal = scalar_t(1)/(scalar_t(1)-x)
+    ratio = x*reciprocal
+    blend = w*(scalar_t(1)-comp*ratio)
+    c = (w*w)*ratio
+    boundary = (scalar_t(2)*root)*wp.sqrt(scalar_t(1)-x*comp)*reciprocal
     log, angle0, angle1 = scalar_t(0), scalar_t(0), scalar_t(0)
-    previous = scalar_t(0)
-    previous_coeff = scalar_t(0)
-    for k in range(wp.static(_TERMS + 1)):
-        ka = scalar_t(k)+scalar_t(2)
-        following_base = ((ka-scalar_t(0.5))*base-boundary)/ka
-        moment = base
-        boundary_j = boundary
-        x_power = scalar_t(1)
-        total = scalar_t(0)
-        for j in range(wp.static(_UPPER_TERMS)):
-            term = _UPPER_D[j]*x_power
-            total += term*moment
-            ja = scalar_t(j)
-            numerator = (ja+scalar_t(0.5))*moment + boundary_j
-            if wp.static(_FP32):
-                moment = numerator/(ka+ja)
-            else:
-                moment = numerator*_BETA_INV[k+j]
-            boundary_j *= comp
-            x_power *= x
-        weighted = y_power * total
-        angle1 += previous_coeff*(previous-weighted)
-        if k < wp.static(_TERMS):
-            log += _B[k]*weighted
-            angle0 += _C[k]*weighted
-            previous_coeff = _C[k]
-        previous = weighted
-        base = following_base
-        boundary *= w
-        y_power *= y
-    scale = wp.sqrt(x)*wp.sqrt(y)
+    sens_log, sens_0, sens_1 = scalar_t(0), scalar_t(0), scalar_t(0)
+    # When the alternating mode can grow, normalize against the low-order
+    # seed. A response with opposite signs has growing magnitude in this range.
+    sense = scalar_t(1)
+    alternating = w*ratio > scalar_t(1)
+    next_sense = -sense
+    next_response = _BETA_COMPLETE[wp.static(_TERMS)]*next_sense
+    moment, response = scalar_t(0), scalar_t(0)
+    for k in range(wp.static(_TERMS-1), -1, -1):
+        beta = _BETA_COMPLETE[wp.static(k)]
+        moment = beta*current
+        log = end*log + _B[wp.static(k)]*moment
+        angle0 = end*angle0 + _C[wp.static(k)]*moment
+        angle1 = end*angle1 + _C[wp.static(k)]*(moment-end*next_moment)
+        response = beta*sense
+        sens_log = end*sens_log + _B[wp.static(k)]*response
+        sens_0 = end*sens_0 + _C[wp.static(k)]*response
+        sens_1 = end*sens_1 + _C[wp.static(k)]*(response-end*next_response)
+        if wp.static(k > 0):
+            change = _BETA_SHIFT[wp.static(k)]*following + (following-current)
+            edge = boundary*_BETA_BOUNDARY[wp.static(k-1)]
+            current, following = blend*current+c*change+edge, current
+            next_moment = moment
+            response_change = _BETA_SHIFT[wp.static(k)]*next_sense + (next_sense-sense)
+            sense, next_sense = blend*sense+c*response_change, sense
+            next_response = response
+    correction = wp.where(alternating, reference-moment, scalar_t(0))/wp.where(alternating, response, scalar_t(1))
+    log += correction*sens_log
+    angle0 += correction*sens_0
+    angle1 += correction*sens_1
+    scale = (wp.sqrt(x)*wp.sqrt(y))*w*wp.sqrt(w)
     return scale*log, scale*angle0, scale*angle1
 
 
 @wp.func
-def _clipped_upper(x: scalar_t, y: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+def _clipped_upper(x: scalar_t, y: scalar_t, remaining: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
     end = wp.min(y, scalar_t(0.5))
-    if x <= scalar_t(0.625):
-        return _clipped_upper_beta(x, y, end)
-    root_remaining = wp.sqrt(y-end)
+    if x <= scalar_t(wp.static(_BACKWARD_LIMIT)):
+        return _clipped_upper_beta(x, y, end, remaining)
+    root_remaining = wp.sqrt(remaining)
     h = y*((scalar_t(1)-x)/x)
     alpha = y*h
     bound = wp.sqrt(end) * root_remaining * wp.sqrt(h+end)
@@ -207,9 +256,10 @@ def _clipped_upper(x: scalar_t, y: scalar_t) -> tuple[scalar_t, scalar_t, scalar
         base = scalar_t(2)*(end/(wp.sqrt(y)+root_remaining))
     else:
         ratio = h/(h+end)
-        sin2 = end/y
+        comp = remaining/y
+        sin2 = scalar_t(1)-comp
         sine = wp.sqrt(sin2)
-        rf, rd = _rf_weighted_rd(ratio*((y-end)/y), scalar_t(1), ratio, ratio)
+        rf, rd = _rf_weighted_rd(ratio*comp, scalar_t(1), ratio, ratio)
         scale = (scalar_t(2)*y)*sine/wp.sqrt(h+end)
         base = scale*sin2*(rd/scalar_t(3))
         alpha_previous = (scale*h)*rf
@@ -223,9 +273,11 @@ def cylinder_appell_clipped(a: scalar_t, x: scalar_t) -> tuple[scalar_t, scalar_
     if a == scalar_t(1) or x == zero:
         return zero, zero, zero
     y = scalar_t(1)-a
-    log, angle0, angle1 = _clipped_upper(x,y)
+    # Resolve the distance to the split even when 1-a rounds to 1/2.
+    remaining = wp.max(scalar_t(0.5)-a, zero)
+    log, angle0, angle1 = _clipped_upper(x, y, remaining)
     if a < scalar_t(0.5):
-        forward = (scalar_t(0.5)-a)/y
+        forward = remaining/y
         sqrt_x = wp.sqrt(x)
         scale = wp.sqrt(a*x+y)
         ratio = wp.sqrt(a)*sqrt_x/scale
