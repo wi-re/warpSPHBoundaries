@@ -12,19 +12,19 @@ The parallel numerical work on the integral terms keeps its own log in
 
 ## Goal
 
-Boundary interactions that work the same way for every geometry, body and
-case before any physics is added. Rigid-body poses place every body's
-boundary elements in one world-space state, adjacency connects particles to
-those elements, and one pipeline evaluates interactions over that adjacency.
-Only when this works consistently across geometries and cases do integrals,
-forces, fields, materials, wall laws and closures return from `parked/`.
+Qualify Warp primal boundary terms through one pipeline. warpSPH supplies
+the body poses, `fluxbridge` places the elements and evaluates analytic terms
+over the element adjacency, and warpSPH assembles the physical outputs.
+Keep element results read-only until every wall dependency of a solver
+step is qualified for the element body.
 
 ## Where we are (2 Dec 2026)
 
 - Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
-  **Resume at step 11** (term interface). Step 14's numerical preparation
-  runs in parallel ([integral work log](docs/integral-work-plan.md)) and
-  gates only step 14.
+  **Resume at [step 11](#11-term-interface-from-the-derivations)** and stop
+  for contract review. The live element solver call evaluates the read-only
+  2D continuity gradient. Element pressure, element reactions and
+  authoritative element-wall solves are open.
 - Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
   port), warpSPHIntegrators `main` `ae6e47d`, warpSPHCore `main` `74035f2`
   (unchanged). Boundary work in warpSPH continues on
@@ -40,7 +40,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
 - All three 2D discretizations use the same placement, search, adjacency and
   operation interface. Keep each disc term in one function in `discs/` behind
   the shared entry point. The live disc gradient retains its approved model
-  and radius range. Report unsupported requests at setup.
+  and radius range. Use typed directed edges for polygons and defer polygon
+  field derivatives at P4 and higher until a simulation uses P3. Report
+  unsupported requests at setup.
 - Use the ambient dimension from Core's domain in the shared operation
   contract. Keep element search, analytic evaluation and geometry-specific
   capability checks with the discretization. Keep the established order for
@@ -82,8 +84,9 @@ forces, fields, materials, wall laws and closures return from `parked/`.
   resolutions.
 - One precision: everything compiles at Core's `scalar_t`, with no precision
   factories, precision-keyed compilation or per-object precision arguments.
-- warpSPHCore is used as it is and is not changed. warpSPH changes only as
-  the consumer. If an existing implementation lacks a capability, report it.
+- Check warpSPHCore, warpSPH and warpSPHPlotting for reuse before implementation.
+  Keep Core unchanged and limit warpSPH changes to consuming walls. Report
+  missing capabilities.
 - No host NumPy/Torch implementations, no compliance harness, no per-case,
   per-solver or per-fixture guard or code path.
 - Work stays on `codex/fluxbridge-frontend`; warpSPH is edited directly on
@@ -106,7 +109,7 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 8 | Sampled-body setup built once | Done |
 | 9 | Simulation time as a device tensor | Done |
 | 10 | Whole-step CUDA graph replay with bodies | Done |
-| 11 | Term interface from the derivations | Open |
+| 11 | Term interface from the derivations | Next |
 | 12 | Capability contract and setup rejection | Open |
 | 13 | Read-only term callers in the warpSPH operations | Open |
 | 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
@@ -144,15 +147,19 @@ holds the resulting interfaces, and the linked reviews hold the evidence.
   `deferHostTime` are removed, and no float64 is introduced.
   [Merge preparation](results/time-port-merge-prep/README.md)
 - **10. Whole-step CUDA graph replay with bodies** (boundary branch). The
-  boundary key joins the step's graph key. Through the real runner,
-  `drivenSquare` with sampled motion and an element-only rebuild capture
-  and replay. Stage updates, `StageLoads`, the accepted state and the
-  boundary adjacency equal eager execution bitwise. An element rebuild
-  recaptures, and invalid input keeps the accepted pose.
+  boundary key joins the step's graph key. The sampled `drivenSquare` replay
+  matches eager stage updates, `StageLoads`, accepted times and final fields
+  bitwise. A separate runner probe adds a polygon to the roster and checks
+  element-only rebuild, recapture and parity of accepted fields and element
+  rows. Invalid input preserves the preceding accepted state.
   [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log) ·
   [follow-up](results/steps6-10-followup/review.md)
 
 ### 11. Term interface from the derivations
+
+Start from the live region 13 continuity call, the region 14 pressure-force
+call, and the shared `BoundaryAdjacency.evaluate` and `kernel_gradient`
+interfaces. Keep the request and ownership traces in the contract for review.
 
 Specify the quantities shared by WCSPH, projection, body loads, linear fields
 and permeable boundaries from the
@@ -178,15 +185,18 @@ mesh with dimension-appropriate force and torque (three-component torque in
 
 ### 12. Capability contract and setup rejection
 
-Each discretization declares which terms, kernels and radius ranges it
-supports; the runner rejects unsupported requests before the first step, and
-a live violation goes through the existing device status and step decision.
-Extend the existing setup check (`fluxbridge.require_kernel_gradient`,
-reached from warpSPH's `requireContinuityWall` in
-`runner._requireElementBodies`) instead of adding a second one.
-**Acceptance:** the `openFlow` disc outside the live model's radius range is
-rejected at setup (today its read-only rate is NaN on 156 fluid rows and the
-step is accepted). [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
+Each discretization declares which requested terms, dimensions, kernels
+and applicable geometry/support domains it supports. The runner rejects
+unsupported requests before the first step. Route a live domain violation
+through the existing device status and runner step decision, preserving
+CUDA graph eligibility and the host-read rules in `AGENTS.md`.
+Extend the existing setup chain from `runner._requireElementBodies`
+through `requireContinuityWall` to `fluxbridge.require_kernel_gradient`.
+**Acceptance:** the `openFlow` disc outside the live model's radius range
+fails at setup. The recorded probe accepts one step despite a NaN read-only
+rate on 156 fluid rows. A violation that first arises during a run is
+reported before the attempted step is published.
+[Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
 
 ### 13. Read-only term callers in the warpSPH operations
 
@@ -196,9 +206,12 @@ the sampled output; requests a geometry cannot serve are rejected at setup
 (step 12). Start with constant-contact pressure in the δ⁺ pressure-force
 module and its element reaction, which uses the existing G; add the element
 load section (force and torque per element) with it.
-**Acceptance:** element pressure reactions satisfy Newton's third law against
-the fluid-side element term per body (force and torque); sampled-body results
-are bitwise unchanged; unsupported geometry/term pairs fail at setup.
+**Acceptance:** compare the element pressure contributions to an independent
+physical reference on a registered case. Per body, the reaction force and
+torque about the body centre equal the opposite fluid force and torque
+about that centre. For balanced results, check the individual contributions
+and the absolute residual against the physical load scale. Sampled-body
+results are bitwise unchanged and unsupported requests fail at setup.
 
 ### 14. Geometry evaluators behind the callers
 
@@ -207,25 +220,45 @@ the shared entry point. Numerical preparation for triangles and directed
 polygons proceeds in parallel on the existing geometry and Maple inputs; see
 the [integral work log](docs/integral-work-plan.md) and the
 [parked moment inventory](docs/derivations/parked-moment-portability.md).
-Track coverage separately from qualification and measure complete operation
-throughput on CUDA in FP32 and FP64.
-**Acceptance per term and geometry:** the analytic term matches independent
+Track implementation coverage separately from qualification. Keep missing
+and rejected terms visible in the baseline and continue the coverage pass
+where qualification fails.
+
+At each geometry milestone, report complete operation throughput for each
+implemented operator in million query–element interactions per second,
+following the device and precision requirements in [AGENTS.md](AGENTS.md).
+Sweep large CUDA batches for throughput, use small batches for latency, and
+explain rates below one million/s. Compare retained intermediates with
+interaction-local evaluation and bounded recomputation on matched-accuracy
+workloads before adoption. Report storage per interaction and applicable
+register use, occupancy, spills, local-memory traffic and launch costs.
+[Validation and benchmark drivers](docs/validation.md) ·
+[Live continuity throughput baseline](../warpSPHDevelopment/curvatureBoundaries/results/continuity-wall/README.md)
+
+**Qualification per term and geometry:** the analytic term matches independent
 Maple references on the same representable inputs, and the caller's
 physical output passes its step 13 check. Review the straight-sided path
 before the exact disc evaluator.
 
 ### 15. Activation in a solver
 
-**Acceptance:** for a body made authoritative in its non-particle
-representation, every wall dependency the solver step uses is covered, and
-the case's physical outputs are reviewed against the sampled baseline.
+After the required analytic primal coverage pass, compare the required
+schemes on matched workloads before targeting individual accuracy or
+performance gaps. Include δ⁺ comparisons for polygon domains alongside
+the unfinished triangle terms and preserve the geometry order.
+
+**Acceptance:** make a non-particle body authoritative once every wall
+dependency of the selected solver configuration is qualified, including
+the call sites used by alternate stages and finalization. Review the
+registered case's physical outputs against the sampled baseline on
+matched inputs.
 
 ## Ownership
 
 | Owner | Responsibility |
 | --- | --- |
 | warpSPHCore | Particle search, adjacency and its sizing conventions, pair operators, kernel definitions and point evaluation, lattice factors, linear algebra, precision, periodic arithmetic and device status conventions. Fluid and sampled-wall neighbours share the existing particle operation. |
-| `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
+| `warpSPHBoundaries.fluxbridge` | Place world elements from the consumer's poses, search particles against elements, evaluate requested analytic terms and perform shared polynomial and material contractions. Keep formulas in their geometry subfolders and geometry dispatch behind the shared entry point. |
 | Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Keep the density, pressure, dissipation, and other numerical policies in their existing owners. |
 | warpSPH runner and rigid-body code | Own stage lifetime, acceptance, load reductions by body, integrator weighting, and body motion. |
 
@@ -245,7 +278,7 @@ host-read and CUDA graph rules.
 | --- | --- |
 | 1. 2D triangles | All specified integrals for the surveyed polynomial kernels and fields have elementary edge primitives. Start with the live continuity gradient for contact pressure and its reaction. Use the term inventory to distinguish parked formulas from operators already exercised through the frontend. [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md#straight-sided-moment-inventory) |
 | 2. Directed 2D polygons | Reuse the oriented edge primitives with the polygon’s solid-side convention, including inner loops. Check the same physical outputs and units through the shared assembly. [2D Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals) |
-| 3. 2D discs | The exact reduction needs at most two incomplete elliptic values, $F,E$, from Carlson $R_F,R_D$, shared across requested moments at each arc endpoint. Start with $G$ on registered geometries including `openFlow`. Check endpoint values and the final arc sum against Maple on the same representable inputs. Measure FP32/FP64 accuracy and cost before proposing a change to the live gradient or its radius range. [Exact disc reduction](docs/derivations/disc-moments.md) |
+| 3. 2D discs | Include public analytic Wendland C2 occupancy through the shared frontend. The exact reduction needs at most two incomplete elliptic values, $F,E$, from Carlson $R_F,R_D$, shared across requested moments at each arc endpoint. Start with $G$ on registered geometries including `openFlow`. Check endpoint values and the final arc sum against Maple on the same representable inputs. Measure FP32/FP64 accuracy and cost before proposing a change to the live gradient or its radius range. [Exact disc reduction](docs/derivations/disc-moments.md) |
 | 4. 3D tetrahedra | Reduce the volume to oriented planar faces, then faces to edges. Ordinary bulk moments, direct viscosity and the assembled Hessian are elementary. A separately requested projected tensor can require a dilogarithm. The same derivation covers planar-faced hexahedra and other closed polyhedra. [Polyhedral derivation](docs/derivations/polyhedral-moments.md) |
 | 5. Oriented triangle meshes | Reuse the tetrahedral face evaluator. Closed, outward-oriented shells define a solid by winding. Local surface laws use the candidate face’s orientation and physical area for sidedness, traction and membrane flux. [Mesh orientation and local sidedness](docs/derivations/polyhedral-moments.md#local-sidedness-and-solid-winding) |
 | 6. Infinite cylinders | For an ungated off-axis interaction, complete elliptic values $K,E,\Pi$ as needed and one real Appell $F_3$ value per kernel knot suffice for ordinary moments. Separate angular tensors can require two further $F_3$ values in this reduction. Stable bounded-cost evaluation at Core precision remains open. Fixed caps and oblique cuts change the endpoints and have their own derivation. [Infinite-cylinder endpoints](docs/derivations/infinite-cylinder-endpoints.md) · [Caps and one-sided cuts](docs/derivations/capped-cylinder-and-one-sided-moments.md) |
