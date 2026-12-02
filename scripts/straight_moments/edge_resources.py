@@ -33,6 +33,10 @@ def capture(kernel, device, block, folder, ptxas=None, measurement=None):
             raise ValueError(f"Expected one inventory forward entry, found {forward}")
         info["offline_ptxas"] = entries[forward[0]]
         info["ptxas_version"] = subprocess.check_output([assembler, "--version"], text=True).strip()
+    else:
+        # A new driver-only measurement supersedes any older offline assembly.
+        for name in ("inventory-grid.ptx", "inventory-grid.cubin", "ptxas.log"):
+            (folder / name).unlink(missing_ok=True)
     if measurement:
         info.update(measurement)
     (folder / "inventory-resources.json").write_text(json.dumps(info, indent=2) + "\n")

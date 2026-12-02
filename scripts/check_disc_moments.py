@@ -43,7 +43,7 @@ def measure(device):
                    [4096,65536,1048576],5)
 
 
-def measure_fields(device, destination, kernels, entry, label, batch_sizes, repeats, probe_points=probes, width=2):
+def measure_fields(device, destination, kernels, entry, label, batch_sizes, repeats, probe_points=probes, width=2, resource_folder=None):
     import warp as wp
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
@@ -80,7 +80,7 @@ def measure_fields(device, destination, kernels, entry, label, batch_sizes, repe
             time_evaluations(wp.array(pool[ids],dtype=scalar_t),dev,batch_sizes,repeats,
                              bench,[(label,entry,width)])
         if dev.is_cuda:
-            capture(entry,dev,256,root,shutil.which("ptxas"))
+            capture(entry,dev,256,resource_folder or root,shutil.which("ptxas"))
 
 
 def primitive_checks(device):

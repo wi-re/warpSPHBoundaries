@@ -91,13 +91,7 @@ def measure(family, device, names):
         folder = OUT/family/device.replace(':','-')/scalar_t.__name__
         for name in names:
             measure_fields(device,OUT/family,[name],measurement_kernel(name),"disc_"+family,
-                           sizes,3,samples,width=len(FIELDS[family]))
-            if device.startswith("cuda"):
-                for filename in ("inventory-resources.json", "inventory-grid.ptx",
-                                 "inventory-grid.cubin", "ptxas.log"):
-                    receipt = folder/filename
-                    if receipt.exists():
-                        receipt.replace(folder/name/filename)
+                           sizes,3,samples,width=len(FIELDS[family]),resource_folder=folder/name)
         return
     from disc_moments.surface import measure_surface as entry
 
