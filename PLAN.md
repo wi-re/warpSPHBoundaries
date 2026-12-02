@@ -183,9 +183,11 @@ sequences; time-dependent registered cases (`drivenSquare`, ldc, the
 compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
-Review the boundary work on warpSPH `codex/analytic-boundary-ad` at
-`6d34a3ec` and the standalone `main` port on `codex/device-time-main` at
-`2348571e`. Both use warpSPHIntegrators `device-time-tensor` at `103ecf7`
+The standalone `main` port is `codex/device-time-main` at `4663dbd6`; its
+full suite matches stock `main` apart from three port issues, which are
+fixed ([merge preparation](results/time-port-merge-prep/README.md)). The
+boundary branch `codex/analytic-boundary-ad` at `f358d7b9` has the port
+merged in and follows it without conflicts. Both use warpSPHIntegrators `device-time-tensor` at `103ecf7`
 and warpSPHCore `main` at `74035f2`. The standalone port must land with the
 Integrators API change. DFSPH uses the existing Core scalar-tolerance API.
 Runner-managed diagnostics, output, distributed and multistep paths reuse
