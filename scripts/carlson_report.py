@@ -61,7 +61,7 @@ def main():
     if not runs:
         parser.error(f"No isolated runs in {args.input}. Run check_carlson.py --isolated first.")
     data = json.dumps(runs, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
-    template = Path(__file__).with_suffix(".html").read_text()
+    template = Path(__file__).with_suffix(".html.in").read_text()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(template.replace("@@RESULTS@@", data))
     print(args.output.resolve())
