@@ -21,13 +21,23 @@ step is qualified for the element body.
 ## Where we are (2 Dec 2026)
 
 - Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
-  [Step 11](#11-term-interface-from-the-derivations)'s contract is drafted
-  in the [interaction contract](docs/discretization-interface.md#term-requests-plan-step-11)
-  and awaits user review. The user decided on 2 December 2026 to use one
-  contact point and one extrapolated pressure per particle and body, and to
-  accumulate element loads with atomics under a relaxed tolerance. The live element solver call evaluates the read-only
-  2D continuity gradient. Element pressure, element reactions and
-  authoritative element-wall solves are open.
+  [Step 11](#11-term-interface-from-the-derivations)'s contract
+  ([term requests](docs/discretization-interface.md#term-requests-plan-step-11))
+  awaits user review.
+- First target: the fixed obstacles of `obstaclePair`. The user's decisions
+  of 2 December 2026 are recorded in the
+  [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):
+  - a per-body extrapolated contact pressure;
+  - atomic element loads;
+  - staged shifting;
+  - the parked mirror viscosity, without regularization or calibration;
+  - the parked contact-normal no-penetration impulse;
+  - element obstacles chosen at case level.
+- Ready once step 11 is accepted: step 12, and the step 13 rows for pressure,
+  element loads, shifting and no-penetration. The viscosity row waits for
+  `L_0`: assembly and a Maple reference for straight edges, derivation work
+  for discs
+  ([integral work plan](docs/integral-work-plan.md#direct-laplacian-for-the-first-target)).
 - Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
   port), warpSPHIntegrators `main` `ae6e47d`, warpSPHCore `main` `74035f2`
   (unchanged). Boundary work in warpSPH continues on
