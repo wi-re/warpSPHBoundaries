@@ -23,8 +23,9 @@ step is qualified for the element body.
 - Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
   [Step 11](#11-term-interface-from-the-derivations)'s contract is drafted
   in the [interaction contract](docs/discretization-interface.md#term-requests-plan-step-11)
-  and awaits user review, including two open decisions: the contact pressure
-  model and the determinism of element loads. The live element solver call evaluates the read-only
+  and awaits user review. The user decided on 2 December 2026 to use one
+  contact point and one extrapolated pressure per particle and body, and to
+  accumulate element loads with atomics under a relaxed tolerance. The live element solver call evaluates the read-only
   2D continuity gradient. Element pressure, element reactions and
   authoritative element-wall solves are open.
 - Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
@@ -207,13 +208,17 @@ own module, declaring the terms it needs and assembling them read-only beside
 the sampled output; requests a geometry cannot serve are rejected at setup
 (step 12). Start with constant-contact pressure in the δ⁺ pressure-force
 module and its element reaction, which uses the existing G; add the element
-load section (force and torque per element) with it.
+load section (force and torque per element) with it. Use the contact
+pressure and atomic load accumulation recorded in the
+[term requests](docs/discretization-interface.md#term-requests-plan-step-11).
 **Acceptance:** compare the element pressure contributions to an independent
 physical reference on a registered case. Per body, the reaction force and
 torque about the body centre equal the opposite fluid force and torque
 about that centre. For balanced results, check the individual contributions
 and the absolute residual against the physical load scale. Sampled-body
-results are bitwise unchanged and unsupported requests fail at setup.
+results are bitwise unchanged. Element and body loads agree between replay
+and eager runs within their summation-order tolerance. Unsupported requests
+fail at setup.
 
 ### 14. Geometry evaluators behind the callers
 
