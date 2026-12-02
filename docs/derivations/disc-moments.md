@@ -37,6 +37,15 @@ For the plots the centre is $(-d,0)$ and the outward axis is $+x$. The full disc
 
 The disc volume evaluator has one scalar output per request. Occupancy, Morris and the radial second derivative each use the normal flux of their own radial primitive. The two axial first moments each use an angularly weighted boundary trace of the requested profile. The transverse gradient moment uses the angular integral alone. The axial gradient moment requires the trace minus that transverse integral. Both are local intermediates in the axial calculation, and only the axial result leaves the interaction. [Request-specific contractions](../../scripts/disc_moments/volume.py)
 
+On one clipped arc put $a=|d-\rho|$, $b=d+\rho$, $H=q-a$, $v=(r-a)/H$ and $z=2v-1$. The Carlson moments already contain one factor of $v$. The volume angular weight has precisely this factor,
+
+$$
+\frac{(r^2-a^2)(b^2-r^2)}{H(b^2-a^2)}
+= v\,(r+a)\left(1-\frac{Hv}{b-a}\right)\left(1+\frac{Hv}{b+a}\right).
+$$
+
+For $P=vQ$, with $Q(z)=\sum_j q_j z^j$, its $du/r$ contraction is the arc prefactor times $\sum_j q_j\langle vz^j\rangle$. For $du$ use the coefficients of $rQ$. The three factors following $v$ are linear in $z$. For a degree-$k$ layer, the first mass moment therefore reaches degree $k+1+3$, and the quadratic gradient moment reaches $(k-1)+2+3$. At $k=11$ both require moments through $j=15$. [Centred measure and prefactor](disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) · [Symbolic check](../../maple/55_disc_arc_flux.mpl)
+
 For Wendland6, write $W=Cw$ at unit support, with $w(0)=1$ and $e=y/r$. The useful boundary integrand retains the factor
 
 $$

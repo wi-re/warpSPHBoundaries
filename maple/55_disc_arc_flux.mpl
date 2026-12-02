@@ -243,3 +243,23 @@ verifyEulerCoefficients := proc()
     printf("PASS 36 regular disc Euler primitive identities and descending Horner recurrences\n");
 end proc:
 verifyEulerCoefficients():
+
+# Strip the angular factor v already present in the Carlson moments.
+verifyAngularMeasure := proc()
+    local z,v,a,b,H,r,angular,quotient,normalFactor,profile,degree_i;
+    v := (1+z)/2;
+    r := a+H*v;
+    angular := (r^2-a^2)*(b^2-r^2)/(H*(b^2-a^2));
+    quotient := (r+a)*(1-H*v/(b-a))*(1+H*v/(b+a));
+    if normal(angular-v*quotient) <> 0 then error "angular measure mismatch" end if;
+    for degree_i from 3 to 11 do
+        profile := r^degree_i;
+        # The first mass moment uses du. The quadratic uses du/r and a normal factor.
+        if degree(r*profile*quotient,z) <> degree_i+4 or
+           degree(r^(degree_i-1)*(normalFactor+r^2-a^2)*quotient,z) <> degree_i+4 then
+            error "angular contraction degree mismatch at %1",degree_i
+        end if
+    end do;
+    printf("PASS volume angular measure and highest retained degrees\n")
+end proc:
+verifyAngularMeasure():

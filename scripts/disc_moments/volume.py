@@ -6,9 +6,9 @@ from warpSPHCore.wp_type_config import scalar_t
 from disc_moments.factored import integrate, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers
 
-# The largest integrand is the quadratic gradient moment: one derivative
-# lowers degree 11 to 10, the normal and angular factors raise it to 16.
-volume_polynomial = wp.types.vector(length=17, dtype=scalar_t)
+# The centred measure already includes v=(1+z)/2. The highest remaining
+# polynomial has degree 15: W gains four powers, or -W_r gains five.
+volume_polynomial = wp.types.vector(length=16, dtype=scalar_t)
 
 # Indices follow the mathematical columns in the independent Maple reference.
 OCCUPANCY = wp.constant(0)
@@ -127,12 +127,12 @@ def normal_polynomial(profile: volume_polynomial, degree: int, near: scalar_t,
 
 
 @wp.func
-def angular_polynomial(profile: volume_polynomial, degree: int, near: scalar_t, far: scalar_t,
+def angular_quotient(profile: volume_polynomial, degree: int, near: scalar_t, far: scalar_t,
                        mid: scalar_t, half_width: scalar_t, diameter: scalar_t, lower: scalar_t):
-    profile = times_linear(profile,degree,scalar_t(.5),scalar_t(.5))
-    profile = times_linear(profile,degree+1,mid+near,half_width)
-    profile = times_linear(profile,degree+2,scalar_t(.5)*(scalar_t(1)+lower),-half_width/diameter)
-    return times_linear(profile,degree+3,scalar_t(1)+half_width/(far+near),half_width/(far+near))
+    """Angular polynomial after removing the factor v carried by the measure."""
+    profile = times_linear(profile,degree,mid+near,half_width)
+    profile = times_linear(profile,degree+1,scalar_t(.5)*(scalar_t(1)+lower),-half_width/diameter)
+    return times_linear(profile,degree+2,scalar_t(1)+half_width/(far+near),half_width/(far+near))
 
 
 @wp.func
@@ -221,9 +221,8 @@ def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int):
         elif term == GRADIENT_XX or term == GRADIENT_YY:
             quadratic, endpoint = euler_polynomial(layers,layer,1,2,near,remainder,half_width)
             quadratic = normal_polynomial(quadratic,degree-1,near,mid,half_width,normal)
-            angular = angular_polynomial(quadratic,degree+1,near,far,mid,half_width,diameter,lower)
-            transverse = scalar_t(8)*rho*rho*sine*sine/(q+near)*measure*integrate(
-                angular,zero,near,width,rf,moments,True)
+            angular = angular_quotient(quadratic,degree+1,near,far,mid,half_width,diameter,lower)
+            transverse = scalar_t(8)*rho*rho*sine*sine/(q+near)*measure*wp.dot(angular,moments)
             if term == GRADIENT_YY:
                 result += transverse
             else:
@@ -236,14 +235,16 @@ def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int):
             first_factor = scalar_t(4)*rho*width*measure
             if term == FIRST_MASS:
                 value = layer_polynomial(layers,layer,0,remainder,half_width)
-                axial = angular_polynomial(value,degree,near,far,mid,half_width,diameter,lower)
-                result -= first_factor*integrate(axial,zero,near,width,rf,moments,False)
+                axial = angular_quotient(value,degree,near,far,mid,half_width,diameter,lower)
+                # This integral uses du. Restore r=mid+half_width*z in the du/r measure.
+                axial = times_linear(axial,degree+3,mid,half_width)
+                result -= first_factor*wp.dot(axial,moments)
             else:
                 value = layer_polynomial(layers,layer,2,remainder,half_width)
                 laplacian = times_linear(value,degree-2,mid,half_width)-layer_polynomial(
                     layers,layer,1,remainder,half_width)
-                axial = angular_polynomial(laplacian,degree-1,near,far,mid,half_width,diameter,lower)
-                result -= first_factor*integrate(axial,zero,near,width,rf,moments,True)
+                axial = angular_quotient(laplacian,degree-1,near,far,mid,half_width,diameter,lower)
+                result -= first_factor*wp.dot(axial,moments)
     return norm*result
 
 
