@@ -9,13 +9,16 @@ along the channel's centre line, without fluid particles inside them.
 For each resolution it times the
 warpSPH operation kernel (`elementWall._continuityWall`) over the Core CSR
 and reports millions of query-element interactions per second, counting
-live CSR candidates and the active (overlapping) subset. Run once per
+live CSR candidates and the active (overlapping) subset. `--term laplacian`
+times the kernel Laplacian `fb.kernel_laplacian` instead, contracted with
+the particle velocity as the mirror wall viscosity will contract it; no
+warpSPH operation calls it yet, and discs have no Laplacian. Run once per
 precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
-Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/` (default
-`../warpSPHDevelopment/curvatureBoundaries`).
+Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/` or
+`results/wall-laplacian/` (default `../warpSPHDevelopment/curvatureBoundaries`).
 """
 
 import argparse
@@ -41,6 +44,19 @@ def _active(rows: fb.InteractionRows, count: wp.array(dtype=wp.int32)):
     for candidate in range(fb.interaction_count(rows, particle)):
         if fb.element_interaction(rows, particle, candidate).active:
             wp.atomic_add(count, 0, 1)
+
+
+@wp.kernel(enable_backward=False)
+def _laplacianViscosity(rows: fb.InteractionRows, velocities: wp.array(dtype=vec2),
+                        kernel: wp.int32, acceleration: wp.array(dtype=vec2)):
+    # Stand-in for the mirror wall viscosity: L_0 times the relative velocity.
+    particle = wp.tid()
+    total = scalar_t(0)
+    for candidate in range(fb.interaction_count(rows, particle)):
+        hit = fb.element_interaction(rows, particle, candidate)
+        if hit.active:
+            total += fb.kernel_laplacian(rows, particle, hit, kernel)
+    acceleration[particle] = -total * velocities[particle]
 
 
 def _channel(dx, dtype, device, geometry):
@@ -86,7 +102,7 @@ def _channel(dx, dtype, device, geometry):
     return positions, bodies, domain
 
 
-def measure(dx, device, repeats, kernel, geometry):
+def measure(dx, device, repeats, kernel, geometry, term="continuity"):
     from warpSPH.modules.momentum.elementWall import _continuityWall
 
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
@@ -106,7 +122,15 @@ def measure(dx, device, repeats, kernel, geometry):
     inputs = (wp.from_torch(densities), wp.from_torch(velocities, dtype=vec2),
               wp.from_torch(body_velocities), int(kernel.value))
 
+    acceleration = torch.zeros_like(positions)
+
     def launch():
+        if term == "laplacian":
+            fb.evaluate(adjacencies, positions, supports, domain,
+                        operation={geometry: _laplacianViscosity}, status=status,
+                        inputs=(wp.from_torch(velocities, dtype=vec2), int(kernel.value)),
+                        outputs=(wp.from_torch(acceleration, dtype=vec2),))
+            return
         fb.evaluate(adjacencies, positions, supports, domain,
                     operation={geometry: _continuityWall}, status=status,
                     inputs=inputs, outputs=(wp.from_torch(rate),))
@@ -138,13 +162,16 @@ def main():
         "Wendland2", "Wendland4", "Wendland6", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7"])
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
+    parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian"])
     arguments = parser.parse_args()
+    if arguments.term == "laplacian":
+        fb.require_kernel_laplacian((arguments.geometry,), KernelFunctions[arguments.kernel], 2)
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
     for level in arguments.levels:
         result = measure(2.0 ** -level, arguments.device, arguments.repeats, kernel,
-                         arguments.geometry)
+                         arguments.geometry, arguments.term)
         results.append(result)
         print(f"{precision} {arguments.device} dx=2^-{level} N={result['particles']} "
               f"active={result['active']} {result['seconds'] * 1e3:.3f} ms "
@@ -153,7 +180,7 @@ def main():
     root = Path(os.environ.get("WARPSPH_DEVELOPMENT_ROOT",
                                Path(__file__).resolve().parents[2]
                                / "warpSPHDevelopment" / "curvatureBoundaries"))
-    out = root / "results" / "continuity-wall"
+    out = root / "results" / ("wall-laplacian" if arguments.term == "laplacian" else "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
     name = (f"{arguments.geometry}-{precision}-{arguments.device.replace(':', '')}-"
             f"{arguments.kernel}-{'_'.join(map(str, arguments.levels))}.json")
