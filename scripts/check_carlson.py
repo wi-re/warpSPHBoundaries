@@ -9,8 +9,6 @@ import os
 import random
 import statistics
 import subprocess
-import sys
-import time
 
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
@@ -23,6 +21,7 @@ from warpSPHBoundaries.fluxbridge.math.elliptic import (
     legendre_fe,
 )
 
+from benchmark_special_functions import time_evaluations
 from check_straight_moments import ROOT, adjacent, typed
 
 
@@ -228,11 +227,6 @@ def random_chart(count):
 
 
 def benchmark(grid, device, sizes, repeats, output, evaluations=PAIRS):
-    rows = ["function,endpoint_evaluations,wall_ms,million_endpoints_per_s,cuda_event_ms"]
-    block = 256
-    if device.is_cuda:
-        start_event = wp.Event(device, enable_timing=True)
-        end_event = wp.Event(device, enable_timing=True)
     capacity = max(sizes)
     if evaluations is ISOLATED:
         samples = random_chart(capacity)
@@ -251,37 +245,7 @@ def benchmark(grid, device, sizes, repeats, output, evaluations=PAIRS):
             "sample_count": count, "mean_work": averages,
         }, indent=2) + "\n")
     del samples
-    for label, kernel, width in evaluations:
-        out = wp.empty((capacity, width), dtype=scalar_t, device=device)
-        for count in sizes:
-            command = wp.launch(kernel, count, inputs=[inputs], outputs=[out], device=device,
-                                record_cmd=True, block_dim=block)
-            command.launch()
-            wp.synchronize_device(device)
-            elapsed = []
-            device_times = []
-            for _ in range(repeats):
-                if device.is_cuda:
-                    wp.record_event(start_event)
-                start = time.perf_counter()
-                command.launch()
-                if device.is_cuda:
-                    wp.record_event(end_event)
-                wp.synchronize_device(device)
-                elapsed.append(time.perf_counter() - start)
-                if device.is_cuda:
-                    device_times.append(wp.get_event_elapsed_time(start_event, end_event))
-            seconds = statistics.median(elapsed)
-            event_ms = f"{statistics.median(device_times):.6f}" if device_times else ""
-            rows.append(f"{label},{count},{1000*seconds:.6f},{count/seconds/1e6:.4f},{event_ms}")
-    (output / "throughput.csv").write_text("\n".join(rows) + "\n")
-    if device.is_cuda:
-        sys.path.insert(0, str(ROOT.parent / "warpSPH" / "scripts" / "bench"))
-        from chain_resources import resources
-
-        attributes = {name: resources(kernel, str(device), block) for name, kernel, _ in evaluations}
-        (output / "resources.json").write_text(json.dumps(attributes, indent=2) + "\n")
-    print("\n".join(rows))
+    time_evaluations(inputs, device, sizes, repeats, output, evaluations)
 
 
 def main():
