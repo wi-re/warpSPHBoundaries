@@ -379,6 +379,7 @@ The disc report uses the straight-edge inventory viewer. Its matrix covers 38 co
 
 | Open the report | Contents |
 | --- | --- |
+| [B7 occupancy](../results/disc-inventory/disc-occupancy-B7.html) | Single-output request with occupancy measurements, timings and compiler resources. |
 | [Wendland6 radial Hessian $xx$](../results/disc-inventory/disc-hessian-xx-Wendland6.html) | Small standalone file with both devices, Maple checks, the full field and timings for the tensor entry. |
 | [Wendland6 inventory](../results/disc-inventory/disc-inventory-Wendland6.html) · [All seven kernels](../results/disc-inventory/disc-inventory.html) | Standalone HTML with every selected grid embedded. |
 | [Downloadable inventory](../results/disc-inventory/disc-inventory.zip) · [Checkout index](../results/disc-inventory/disc-inventory/index.html) | Extract the ZIP and open `disc-inventory/index.html` to load individual fields on demand. The checkout index opens directly in a local browser alongside its `fields/` directory. |
@@ -410,13 +411,17 @@ The largest sampled FP32 errors use each component’s maximum absolute FP64 gri
 | Measured group | CUDA error / peak | CPU error / peak | Component giving the CUDA maximum |
 | --- | ---: | ---: | --- |
 | Radial gradient and direct Laplacian | 0.000815% | 0.000828% | B7 radial gradient |
-| Volume, seven outputs | 0.00401% | 0.00625% | Wendland6 first Laplacian moment $x$ |
+| Volume, seven independent scalar requests | 0.00401% | 0.00625% | Wendland6 first Laplacian moment $x$ |
 | Tensor, nine outputs | 0.111% | 0.0779% | Wendland4 radial Hessian $xx$ |
 | Surface and cuts, twenty outputs | 0.0147% | 0.0148% | Quintic cutoff $xK_1$ |
 
 At $(R/h,d/h)=(15/16,3/64)$ the old CUDA FP32 Wendland6 radial Hessian $xx$ was 11.297025. The factored entry gives 11.142599 and Maple gives 11.142593785. The largest sampled CUDA FP32 error for this component fell from 1.386% to 0.000105% of its grid peak. The reformulation keeps the derivative in powers of the support deficit and shares the arc moments among the projected, gated and Hessian outputs. All nine components were finite on the measured chart. Small sign errors persist in projected diagonals near zero. The matrix reports their largest magnitude and the detail panel reports the count. [Symbolic identities](../maple/59_disc_tensor_factorization.mpl) · [Matched field and timing comparison](../results/disc-inventory/tensor-factor-trial/compare-cuda.txt)
 
-The timings use warmed launches, including output writes. CUDA batches contain 4,096, 65,536 and 1,048,576 interactions. Single-thread CPU batches contain 4,096, 16,384 and 65,536. The volume entry now accumulates the exact Euler coefficients in one descending pass. A profile-specific launch fixes the polynomial width for each kernel. At the largest CUDA batch this raised B7 volume throughput from 21.2 to 249.9 M/s in FP32 and from 3.78 to 6.77 M/s in FP64. Its FP64 local allocation fell from 5,016 to 480 bytes per thread. The seven CPU volume entries reached 0.0458–0.135 M/s in FP32 and 0.0329–0.0842 M/s in FP64. [Euler coefficient check](../maple/55_disc_arc_flux.mpl)
+Each disc volume row launches its named scalar request. One interaction writes one Core scalar (4 bytes in FP32 or 8 in FP64). The evaluator computes the radial moments needed for that term and keeps them local to the interaction. During offline analysis the report aligns the independent grids with Maple’s column order. The measurement files are indexed by term, device, precision and kernel under `results/disc-inventory/volume/`. [Scalar evaluator](../scripts/disc_moments/volume.py) · [Euler coefficient check](../maple/55_disc_arc_flux.mpl)
+
+For example, `python scripts/check_disc_inventory.py measure --device cuda:0 --kernels B7 --volume-terms occupancy` measures B7 occupancy alone. Listing two volume terms runs two independent scalar measurements. At 1,048,576 interactions the B7 occupancy request measured 335 M/s in CUDA FP32 and 10.74 M/s in CUDA FP64. Each of the 98 compiled CUDA entries (seven requests, seven profiles, two precisions) contains one global scalar output store.
+
+The cost matrix shows independently measured CUDA scalar requests, using warmed wall time at 4,096, 65,536 and 1,048,576 interactions. CPU contributes validation grids. Flux, tensor and surface still have combined diagnostic launches. Their detail panels list all outputs and attribute timing and registers to the complete entry. Individual costs for those components remain unmeasured.
 
 The tensor timing comparison holds profile specialization fixed. At 1,048,576 interactions, the old and reformulated Wendland6 entries measured 381 and 204 M/s in CUDA FP32, and 15.2 and 8.47 M/s in CUDA FP64, respectively (warmed wall time). Both simultaneously compute the unrestricted tensors and an obliquely gated tensor. The factored FP64 entry uses 632 local bytes per thread. Offline assembly reports 740 spill-store bytes and 800 spill-load bytes. [Matched entries and full grids](../results/disc-inventory/tensor-factor-trial/README.md)
 

@@ -74,7 +74,7 @@ function chooseDevice() {
     for (const o of el("metric").options)
         o.disabled = ((chart.cudaMetrics || []).includes(o.value) && !d.device.startsWith("cuda")) || (o.value.startsWith("maple") && !d.metrics[o.value]) || (o.value === "registers" && !Object.values(d.fields).some(f => f.resources.float32));
     if (el("metric").selectedOptions[0].disabled)
-        el("metric").value = "throughput";
+        el("metric").value = chart.defaultMetric || "throughput";
     chooseField(d.fields[field] ? field : Object.keys(d.fields)[0]);
 }
 function chosenMetric() {
@@ -134,6 +134,7 @@ function details() {
             Object.values(resources).some(r => r[key] != null || r.offline_ptxas?.[key] != null)).map(([label,key]) =>
             [label,...["float32","float64"].map(p=>fmt(resources[p]?.[key] ?? resources[p]?.offline_ptxas?.[key]))]));
     }
+    el("timings").hidden = !f.timings.length;
     timings("timings", f.timings);
     el("isolated").replaceChildren();
     if (Object.keys(f.resources).length) {
@@ -143,6 +144,11 @@ function details() {
     el("part").replaceChildren();
     if (f.partTimings) {
         el("part").innerHTML = "<h2>"+f.partTitle+"</h2><div class='scroll' id='partTimes'></div><div class='scroll' id='partCost'></div>";
+        if (f.partNote) {
+            const note = document.createElement("p");
+            note.textContent = f.partNote;
+            el("partTimes").before(note);
+        }
         timings("partTimes",f.partTimings);
         if (Object.keys(f.partResources).length) resourceTable("partCost",f.partResources);
         if (f.partComparison) {
