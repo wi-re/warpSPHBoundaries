@@ -283,6 +283,67 @@ Run `bash maple/verify_scripts.sh 34_unit_support_and_cuts` for dimensional rest
 
 Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole-arc Appell reduction](derivations/infinite-cylinder-endpoints.md). Load `maple/cylinder_reference.mpl`, set `Digits := 50`, and call `CylinderReference:-InfiniteWeight("log",2,1,2)` for the logarithmic weight at offset 2, radius 1 and knot radius 2. The same reference provides `"angle0"` and `"angle1"`. The suite checks partially and fully covered rings against independent moment expansions, and compares an assembled Wendland gradient with its spherical-volume integral.
 
+### Elementary 3D face traces
+
+The [Maple reference and independent checks](derivations/polyhedral-moments.md#existing-evidence-and-the-reference-still-needed) cover both scalar face traces and the assembled tetrahedral gradient and constant Laplacian. The Warp face experiment evaluates the two **face** traces together, at unit support. The tetrahedron experiment sums their outward fluxes across four faces. Each knot layer uses its finite polynomial degree. The normalizations come from Core in dimension three. [Warp face evaluator](../scripts/polyhedral/face_traces.py) · [Slice driver](../scripts/plot_polyhedral_face.py)
+
+For a layer $(R-r)^k$, put $a$ equal to the absolute face height, $A=R-a$ and $u=R-r$. The radial tails for $K_1$ and $W$ are $u^k$ and $R u^{k+1}/(k+1)-u^{k+2}/(k+2)$, respectively. On the interior edge interval each tail power uses
+
+$$
+\frac{A^k-u^k}{r^2-a^2}
+=\frac{1}{r+a}\sum_{j=0}^{k-1} A^{k-1-j}u^j .
+$$
+
+Outside that interval the radial primitive retains the full tail at $a$, multiplied by the subtended angle. For signed edge offset $w$ and edge coordinate $t$, the interior evaluator starts from the elementary half-angle integral of $w/(r+a)$. It generates the next weighted integral using $V_{j+1}=(R+a)V_j-w\int u^j\,dt$, where $V_j=\int w u^j/(r+a)\,dt$. Close to grazing the two terms in this subtraction can each exceed the result. The dense comparison measures the combined effect of the recurrence and edge assembly.
+
+Run in the Warp environment with Maple available for the plot probes and `ptxas` on the path for offline resource measurements. The example uses Wendland6; the driver accepts all seven simulation kernels. Repeat at heights `0`, `0.25` and `0.875` to compare coplanar, ordinary and grazing slices.
+
+```bash
+for prec in float32 float64; do
+    for device in cpu cuda:0; do
+        env warpSPHCore_PRECISION="$prec" python scripts/plot_polyhedral_face.py measure \
+            --kernel Wendland6 --height 0.25 --device "$device" --resources
+    done
+done
+python scripts/plot_polyhedral_face.py plot --kernel Wendland6 --height 0.25 --device cuda:0
+```
+
+The triangle has vertices $(-0.75,-0.5,0)$, $(0.875,-0.375,0)$ and $(-0.25,0.875,0)$. The square query slice spans $[-2,2]^2$. The FP32 and FP64 workers receive identical representable coordinates. Each CUDA slice below has 263,169 finite query pairs. Each plotted term has a Maple probe at its largest absolute precision disagreement and the driver also probes the centre.
+
+| Wendland6 query height | Peak W difference / slice peak | Peak $K_1$ difference / slice peak |
+| --- | ---: | ---: |
+| [0](../results/polyhedral-face/slice-Wendland6-cuda-0-n513-z0.png) | 0.00740% | 0.00162% |
+| [0.25](../results/polyhedral-face/slice-Wendland6-cuda-0-n513-z0.25.png) | 0.00289% | 0.00173% |
+| [0.875](../results/polyhedral-face/slice-Wendland6-cuda-0-n513-z0.875.png) | 6054% | 835% |
+
+At height 0.875 the absolute maxima are $9.52\times10^{-5}$ and $1.03\times10^{-3}$, respectively, or 0.00518% and 0.00253% of the corresponding **coplanar** peaks. At $(0.109375,-0.140625,0.875)$ Maple gives a positive $K_1$ trace of 0.00012316 and CUDA FP32 gives −0.00090479. This baseline fails to resolve that grazing field. The assembled viscous acceleration or load in a registered case has yet to be measured. [Coordinates, signed values and Maple probes](../results/polyhedral-face/slice-Wendland6-cuda-0-n513-z0.875.json)
+
+| Kernel | CPU FP32 | CPU FP64 | CUDA FP32 | CUDA FP64 |
+| --- | ---: | ---: | ---: | ---: |
+| Wendland2 | 4.20 | 2.68 | 7247 | 519 |
+| Wendland4 | 2.32 | 1.88 | 6606 | 413 |
+| Wendland6 | 2.09 | 1.63 | 6562 | 373 |
+| Cubic spline | 1.59 | 1.71 | 6159 | 380 |
+| Quartic spline | 1.78 | 1.30 | 4921 | 333 |
+| Quintic spline | 1.42 | **0.90** | 4248 | 189 |
+| B7 | 1.13 | **0.76** | 3871 | 169 |
+
+Rates are millions of query–face interactions/s at height 0.25, computing **both** traces per interaction. They include support misses, reuse one resident face, and time warmed launches through device completion. The driver measures 4,096, 65,536 and 263,169 spatially distributed queries. The two sub-million CPU FP64 rates occur in the multiknot profiles, with B7 visiting four radii per edge. The measurements do not isolate individual instructions. The shared entry used 96/178 registers per CUDA thread in FP32/FP64, with theoretical occupancy of 33.3%/16.7%, zero reported thread-local bytes and zero offline assembler spill bytes. Hardware occupancy and spill traffic were unmeasured. These are face-slice timings; tetrahedron assembly and solver traffic have separate costs. [FP32 resource record](../results/polyhedral-face/resources-float32/inventory-resources.json) · [FP64 resource record](../results/polyhedral-face/resources-float64/inventory-resources.json)
+
+### Tetrahedral pressure gradient and direct Laplacian
+
+Pass `--tet` to the same measure and plot commands. The fourth vertex is $(0.125,-0.125,0.75)$. The [tetrahedron kernel](../scripts/polyhedral/tetrahedron.py) returns all three components of $G$ and $L_0$ together. The plots display $G_z$ and $L_0$, with the actual plane section of the tetrahedron when present. The accompanying JSON includes all components and Maple values. On the three CUDA grids below, every field was finite in both precisions and every component’s peak-disagreement query was checked against Maple. The largest sampled absolute FP64–Maple discrepancy was below $8\times10^{-13}$. A separate [coplanar check](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n65-z0.json) includes each base vertex.
+
+| Wendland6 slice | Worst difference / $G_z$ slice peak | Worst difference / $L_0$ slice peak |
+| --- | ---: | ---: |
+| [Through the tet at $z/h=0.25$](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n513-z0.25.png) | 0.0147% | 0.00614% |
+| [Above the apex at $z/h=0.875$](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n513-z0.875.png) | 0.0299% | 0.105% |
+| [Grazing the flat base at $z/h=-0.875$](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n513-z-0.875.png) | 8373% | 1393% |
+
+On the grazing slice the absolute maxima were $1.32\times10^{-4}$ for $G_z$ and $1.51\times10^{-3}$ for $L_0$, or 0.0264% and 0.00835% of their respective interior-slice peaks. Those physical scales are unit-support operator values. Translating them into a pressure reaction or viscous acceleration needs the caller's coefficients and particle–element distribution.
+
+At the interior slice the four-face sum ran at **2240 / 114 M** tetrahedron queries/s on CUDA and **0.83 / 0.54 M** on CPU (FP32 / FP64). The CPU rates fall below 1 M/s with four face evaluations per query; the corresponding single-face rates were 2.09 / 1.63 M/s. The tetrahedron kernel used 95 / 188 registers per thread on CUDA, zero thread-local bytes and zero offline assembler spill bytes. [Matched measurements](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n513-z0.25.json) · [FP32 resources](../results/polyhedral-face/resources-tet-float32/inventory-resources.json) · [FP64 resources](../results/polyhedral-face/resources-tet-float64/inventory-resources.json)
+
 ## Evidence
 
 Store new measurements, JSON receipts, logs and profiler captures in the
