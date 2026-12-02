@@ -5,6 +5,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from . import _cylinder_appell_coefficients as coeff
 from .dilogarithm import _imaginary_factor, dilog_imag
+from .elementary import log1p
 from .elliptic import _rf_weighted_rd
 
 
@@ -35,14 +36,6 @@ _BETA_BOUNDARY = wp.constant(_beta_boundary_t(*(
 )))
 _BACKWARD_LIMIT = 0.625
 _PI_HALF = 1.57079632679489661923
-
-
-@wp.func
-def _log_plus(t: scalar_t) -> scalar_t:
-    rounded = scalar_t(1) + t
-    if rounded == scalar_t(1):
-        return t
-    return wp.log(rounded) * (t / (rounded - scalar_t(1)))
 
 
 @wp.func
@@ -122,12 +115,12 @@ def _lower_log(end: scalar_t, root_b: scalar_t, root_ratio: scalar_t, sine: scal
     if real_z > scalar_t(0.5):
         # Euler reflection combines log|1-z| with the leading endpoint
         # logarithm exactly, before either large logarithm is rounded.
-        log_eta = _log_plus(scalar_t(2)*root_ratio/(scalar_t(1)-root_ratio))
+        log_eta = log1p(scalar_t(2)*root_ratio/(scalar_t(1)-root_ratio))
         gap_x = scalar_t(2)*root_ratio/(scalar_t(1)+root_ratio) + scalar_t(2)*eta*sine*sine
         angle = wp.atan2(imag_z, gap_x)
         return phi*(scalar_t(0.69314718055994530942)-scalar_t(0.5)*wp.log(end)
                     + _imaginary_factor(log_eta,phi*phi))-log_eta*angle
-    return phi*(scalar_t(1.38629436111989061883)-wp.log(root_b)-_log_plus(root_ratio))+dilog_imag(real_z,imag_z)
+    return phi*(scalar_t(1.38629436111989061883)-wp.log(root_b)-log1p(root_ratio))+dilog_imag(real_z,imag_z)
 
 
 @wp.func
@@ -303,7 +296,7 @@ def cylinder_appell_whole(lam: scalar_t, q: scalar_t) -> tuple[scalar_t, scalar_
         h = wp.sqrt(one-q)
         angle = wp.atan2(h,root_q)
         pi = scalar_t(2)*scalar_t(wp.static(_PI_HALF))
-        return pi*(_log_plus(h)-scalar_t(0.5)*wp.log(q)), pi*angle/root_q, pi*root_q*angle
+        return pi*(log1p(h)-scalar_t(0.5)*wp.log(q)), pi*angle/root_q, pi*root_q*angle
 
     a = lam*q
     width = q*(one-lam)

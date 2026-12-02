@@ -748,6 +748,10 @@ $\sin\psi\,F_1(1/2;1/2,\pm1/2;3/2;z,mz)$ for $z=\sin^2\psi$.
 The arguments obey $0\le mz\le z\le1$. These forms supply the same
 elliptic values as Carlson's integrals.
 
+The [standalone Warp Gauss evaluator](gauss-hypergeometric.md)
+also supports bounded charts for general real parameters. Its
+coverage and accuracy are tracked separately.
+
 Gauss $_2F_1$ also represents elementary straight-edge remainders.
 For those remainders the geometric argument is
 $v=t^2/(d_e^2+t^2)\in[0,1)$ at nonzero height. The
