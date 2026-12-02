@@ -43,7 +43,8 @@ def measure(device):
                    [4096,65536,1048576],5)
 
 
-def measure_fields(device, destination, kernels, entry, label, batch_sizes, repeats, probe_points=probes, width=2, resource_folder=None):
+def measure_fields(device, destination, kernels, entry, label, batch_sizes, repeats, probe_points=probes, width=2,
+                   resource_folder=None, extra_inputs=()):
     import warp as wp
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
@@ -66,7 +67,7 @@ def measure_fields(device, destination, kernels, entry, label, batch_sizes, repe
             chart = np.column_stack([coords,np.full(len(coords),k)]).astype(dtype)
             inputs = wp.array(chart,dtype=scalar_t)
             output = wp.empty((len(chart),width),dtype=scalar_t)
-            wp.launch(entry,len(chart),inputs=[inputs,output],device=dev)
+            wp.launch(entry,len(chart),inputs=[inputs,*extra_inputs],outputs=[output],device=dev)
             rows = output.numpy()
             fields = np.full((*rho.shape,width),np.nan,dtype=dtype)
             fields[mask] = rows[:mask.sum()]
@@ -80,7 +81,7 @@ def measure_fields(device, destination, kernels, entry, label, batch_sizes, repe
             pool = chart[:mask.sum()][abs(gap[mask])<1]
             ids = np.random.default_rng(3921).integers(len(pool),size=max(batch_sizes))
             time_evaluations(wp.array(pool[ids],dtype=scalar_t),dev,batch_sizes,repeats,
-                             bench,[(label,entry,width)])
+                             bench,[(label,entry,width)], extra_inputs=extra_inputs)
         if dev.is_cuda:
             capture(entry,dev,256,resource_folder or root,shutil.which("ptxas"))
 

@@ -84,17 +84,12 @@ def measure(family, device, names, volume_requests=None):
 
     sizes = [4096,65536,1048576] if device.startswith("cuda") else [4096,16384,65536]
     if family == "volume":
-        from disc_moments.volume import measurement_kernel
-        from warpSPHCore.wp_type_config import scalar_t
+        from disc_moments.volume import measure_volume
 
         for term in VOLUME_REQUESTS if volume_requests is None else volume_requests:
-            slot = VOLUME_REQUESTS.index(term)
-            destination = OUT/family/term
-            folder = destination/device.replace(":", "-")/scalar_t.__name__
-            for name in names:
-                measure_fields(device, destination, [name], measurement_kernel(name,slot),
-                               term, sizes if device.startswith("cuda") else [], 3, samples,
-                               width=1, resource_folder=folder/name)
+            measure_fields(device, OUT/family/term, names, measure_volume, term,
+                           sizes, 3, samples,
+                           width=1, extra_inputs=(VOLUME_REQUESTS.index(term),))
         return
     if family == "tensor":
         from disc_moments.tensor import measurement_kernel

@@ -10,7 +10,7 @@ import warp as wp
 from check_straight_moments import ROOT
 
 
-def time_evaluations(inputs, device, sizes, repeats, output, evaluations):
+def time_evaluations(inputs, device, sizes, repeats, output, evaluations, extra_inputs=()):
     rows = ["function,endpoint_evaluations,wall_ms,million_endpoints_per_s,cuda_event_ms,"
             "wall_min_ms,wall_max_ms,cuda_event_min_ms,cuda_event_max_ms"]
     trials = ["function,endpoint_evaluations,repeat,wall_ms,cuda_event_ms"]
@@ -22,7 +22,7 @@ def time_evaluations(inputs, device, sizes, repeats, output, evaluations):
     for label, kernel, width in evaluations:
         out = wp.empty((capacity, width), dtype=inputs.dtype, device=device)
         for count in sizes:
-            command = wp.launch(kernel, count, inputs=[inputs], outputs=[out], device=device,
+            command = wp.launch(kernel, count, inputs=[inputs, *extra_inputs], outputs=[out], device=device,
                                 record_cmd=True, block_dim=block)
             command.launch()
             wp.synchronize_device(device)
