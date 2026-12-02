@@ -115,7 +115,7 @@ def cost(directory, kernel, device, request=None):
     resources = {}
     if device == "cuda-0":
         receipt = directory / kernel / "inventory-resources.json"
-        if not receipt.is_file():
+        if request is not None or not receipt.is_file():
             receipt = directory / "inventory-resources.json"
         resources = json.loads(receipt.read_text())
         timed_entry, = json.loads((directory / kernel / "resources.json").read_text()).values()
@@ -134,7 +134,7 @@ def metric_definitions():
         definitions[key] = dict(title=title, description=description, unit=unit,
                                 limits=limits, palette=palette, values={})
 
-    add("speed-ratio", "FP32 / FP64 throughput", "Single-output CUDA requests measured at the largest warmed batch.",
+    add("speed-ratio", "FP32 / FP64 throughput", "Single-output requests measured at the largest warmed batch on the selected device.",
         "Speed ratio (×)", (.5, 100), "viridis")
     add("precision-gap", "Peak FP32–FP64 disagreement", "Maximum over the valid dense grid.",
         "Percent of the FP64 grid peak", (1e-6, 1), "magma")
@@ -246,7 +246,7 @@ def profile_data(bundle, payload, kernel, device):
             outputs = [label] if scalar_entry else labels
             resources = {}
             timing = []
-            if device == "cuda-0":
+            if device == "cuda-0" or scalar_entry:
                 rates = []
                 for precision in PRECISIONS:
                     directory = measurement_path(group,label,kernel) / device / precision
@@ -255,12 +255,14 @@ def profile_data(bundle, payload, kernel, device):
                     rates.append(speed)
                 timing = timing_rows(*rates)
             scope = ("Scalar request" if scalar_entry else f"Combined {group} diagnostic") + " · " + ", ".join(outputs)
-            note = "Warmed CUDA wall time." if timing else "CPU field validation only."
+            note = "Warmed wall time." if timing else "CPU field validation only."
             field = dict(label=label,kernel=kernel,peak=peak, gap_point=[int(i),int(j)],
                          asset=port_field(bundle,device,key,grids),samples=samples,timings=timing,
                          resources=resources if device=="cuda-0" else {},
                          timingNote=f"{scope}. Writes {len(outputs)} {'scalar' if scalar_entry else 'scalars'} per interaction. {note}",
-                         resourceNote=f"{scope}. Resources cover this entire entry.",
+                         resourceNote=("All volume cells use one CUDA entry per precision. The launch selects one scalar request. "
+                                       "Register and local-memory counts apply to that shared entry."
+                                       if scalar_entry else f"{scope}. Resources cover this entire entry."),
                          diagnostics=[])
             field.update(parts.get(slot, {}))
             payload["fields"][key] = field
@@ -298,7 +300,7 @@ def report():
                  timingTitle="Timing by batch size",batchHeading="Interactions",
                  defaultMetric="maple-peak",defaultQuantity="peak",defaultField="radial-hessian-xx-Wendland6",
                  registerLabel="Registers / thread · single-output CUDA entry",extraMetrics=EXTRA_METRICS,
-                 cudaMetrics=["throughput","speed-ratio","registers","local-memory","spill-load","spill-store"])
+                 cudaMetrics=["registers","local-memory","spill-load","spill-store"])
     profiles = [(label.lower().replace(" ","-"),label) for labels in (FLUX,*FIELDS.values()) for label in labels]
     palettes = {p:[to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("viridis","magma")}
     devices = []
@@ -323,6 +325,8 @@ def report():
                 for resource in field["resources"].values():
                     profiles_by_binary[resource["compiled_sha256"]].add(field["kernel"])
             for field in payload["fields"].values():
+                if field["label"] in FIELDS["volume"]:
+                    continue
                 for precision, resource in field["resources"].items():
                     measured_profiles = profiles_by_binary[resource["compiled_sha256"]]
                     label = "FP32" if precision == "float32" else "FP64"
