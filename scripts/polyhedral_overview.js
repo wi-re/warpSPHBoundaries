@@ -15,7 +15,7 @@ const costMetrics = ['rate','ratio'];
 const planeKey = slice => slice.z+'/'+slice.n;
 
 let selectedCell = 'Edge/0/Wendland6';
-const filterIds = ['matrixDevice','matrixMetric','matrixPrecision','matrixPlane','inspectMap'];
+const filterIds = ['matrixGeometry','matrixDevice','matrixMetric','matrixPrecision','matrixPlane','inspectMap','benchBatch'];
 
 function drawThumbnail(){
   if($('overview').hidden || !rasters.length)return;
@@ -41,7 +41,7 @@ function navigate(view){
 function restoreView(state){
   if(!state?.filters)return;
   selectedCell=state.cell;
-  for(const id of filterIds)if(id!=='matrixPlane')$(id).value=state.filters[id];
+  for(const id of filterIds)if(id!=='matrixPlane' && state.filters[id]!=null)$(id).value=state.filters[id];
   listOverviewPlanes(state.filters.matrixPlane);
   const f=state.field;
   if(state.view==='fields' && f){
@@ -56,6 +56,10 @@ $('fields').addEventListener('change',()=>saveView(true));
 $('fields').addEventListener('click',event=>{if(event.target.matches('.plot'))saveView(false)});
 
 function initOverview(){
+  opts('matrixGeometry',geometryOrder.filter(g=>db.slices.some(s=>s.g===g)).map(g=>[g,g]),'Edge');
+  $('matrixGeometry').onchange=()=>{listOverviewPlanes();saveView(true)};
+  opts('benchBatch',[4096,65536,262144,1048576].map(n=>[n,n.toLocaleString()]),1048576);
+  $('benchBatch').onchange=()=>{drawEdgeTimings($('matrixDevice').value);saveView(true)};
   const devices = [...new Set(db.slices.map(s=>s.d))].sort().reverse();
   opts('matrixDevice', devices.map(d=>[d,d==='cpu'?'CPU':d.replace('cuda-','CUDA ')]), 'cuda-0');
   $('matrixDevice').onchange = ()=>{listOverviewPlanes();saveView(true)};
@@ -65,7 +69,7 @@ function initOverview(){
 }
 
 function listOverviewPlanes(preferred){
-  const slices = db.slices.filter(s=>s.d===$('matrixDevice').value).sort((a,b)=>a.z-b.z||b.n-a.n);
+  const slices = db.slices.filter(s=>s.d===$('matrixDevice').value && s.g===$('matrixGeometry').value).sort((a,b)=>a.z-b.z||b.n-a.n);
   const planes = new Map(slices.map(s=>[planeKey(s),'z/h = '+s.z+' · '+s.n+'²']));
   const old = preferred??$('matrixPlane').value;
   opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:'0.25/513');
@@ -112,62 +116,63 @@ function drawOverview(){
   for(const kernel of db.kernels)heading(head,kernel.replace('Spline',' spline'),'col');
   const colored=[];
   let firstChoice, preferredChoice;
-  for(const g of geometryOrder){
-    const body=matrix.createTBody();
-    const labels=cost?[g]:terms[g].map(t=>t[0].split(' · ')[0]);
-    if(!cost)heading(body.insertRow(),g,'rowgroup').colSpan=1+db.kernels.length;
-    if(!cost)body.rows[0].className='group';
-    labels.forEach((label,component)=>{
-      const row=body.insertRow();heading(row,label,'row');
-      for(const kernel of db.kernels){
-        const cell=row.insertCell();
-        let best, zeroReference;
-        for(const s of db.slices){
-          if(s.d!==device || s.g!==g || s.k!==kernel || (plane!=='all' && planeKey(s)!==plane))continue;
-          const {value,probe}=observation(s,component,metric,precision);
-          if(!Number.isFinite(value)){
-            if((metric==='peak'||metric==='gap') && s.terms[component].peak===0 ||
-               metric==='local' && s.terms[component].samples.some(row=>row[4]===0))
-              zeroReference??={value:null,probe,s};
-            continue;
-          }
-          if(!best || (cost?value<best.value:value>best.value))best={value,probe,s};
+  const g=$('matrixGeometry').value;
+  $('matrixCaption').textContent=g+' fields × kernel';
+  $('edgeAccuracy').hidden=g!=='Edge';
+  const body=matrix.createTBody();
+  const labels=cost?[g]:terms[g].map(t=>t[0].split(' · ')[0]);
+  if(!cost)heading(body.insertRow(),g,'rowgroup').colSpan=1+db.kernels.length;
+  if(!cost)body.rows[0].className='group';
+  labels.forEach((label,component)=>{
+    const row=body.insertRow();heading(row,label,'row');
+    for(const kernel of db.kernels){
+      const cell=row.insertCell();
+      let best, zeroReference;
+      for(const s of db.slices){
+        if(s.d!==device || s.g!==g || s.k!==kernel || (plane!=='all' && planeKey(s)!==plane))continue;
+        const {value,probe}=observation(s,component,metric,precision);
+        if(!Number.isFinite(value)){
+          if((metric==='peak'||metric==='gap') && s.terms[component].peak===0 ||
+             metric==='local' && s.terms[component].samples.some(row=>row[4]===0))
+            zeroReference??={value:null,probe,s};
+          continue;
         }
-        best??=zeroReference;
-        if(!best){cell.textContent='—';continue;}
-        const {value,probe,s}=best, button=document.createElement('button');
-        const info=g+' · '+label+' · '+kernel+' · z/h = '+s.z+' · '+s.n+'²';
-        const displayed=value==null?'÷0':fmt(value,3);
-        button.textContent=displayed;button.title=info;button.setAttribute('aria-label',info+' · '+displayed);
-        const key=[g,component,kernel].join('/');
-        function inspect(){
-          selectedCell=key;
-          matrix.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
-          button.setAttribute('aria-pressed','true');
-          $('geom').value=g;
-          $('metric').value=({ordinary:'reference',absolute:'abs',local:'local'})[metric]||'slice';
-          choose(s,component,probe);
-          $('inspect').hidden=false;
-          $('inspectTitle').textContent=g+' · '+terms[g][component][0];
-          $('inspectSlice').textContent=kernel+' · '+device+' · z/h = '+s.z+' · '+s.n+'²';
-          $('inspectScale').textContent='Difference scale: '+$('metric').selectedOptions[0].textContent;
-          const p=s.terms[component].samples[probe];
-          const readings=[[$('matrixMetric').selectedOptions[0].textContent,value==null?'Undefined (zero denominator)':fmt(value,6)],
-            ['Probe (x/h, y/h)',fmt(p[0],7)+', '+fmt(p[1],7)],['FP32',fmt(p[2],8)],['FP64',fmt(p[3],10)],['Maple',fmt(p[4],10)]];
-          $('inspectValues').replaceChildren(...readings.flatMap(([label,val])=>{
-            const dt=document.createElement('dt'),dd=document.createElement('dd');
-            dt.textContent=label;dd.textContent=val;return [dt,dd];
-          }));
-          $('thumb').getContext('2d').clearRect(0,0,470,405);
-        }
-        firstChoice??=inspect;
-        if(key===selectedCell)preferredChoice=inspect;
-        button.onclick=()=>{inspect();saveView(true)};
-        cell.append(button);
-        if(value!=null)colored.push({cell,value});
+        if(!best || (cost?value<best.value:value>best.value))best={value,probe,s};
       }
-    });
-  }
+      best??=zeroReference;
+      if(!best){cell.textContent='—';continue;}
+      const {value,probe,s}=best, button=document.createElement('button');
+      const info=g+' · '+label+' · '+kernel+' · z/h = '+s.z+' · '+s.n+'²';
+      const displayed=value==null?'÷0':fmt(value,3);
+      button.textContent=displayed;button.title=info;button.setAttribute('aria-label',info+' · '+displayed);
+      const key=[g,component,kernel].join('/');
+      function inspect(){
+        selectedCell=key;
+        matrix.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+        button.setAttribute('aria-pressed','true');
+        $('geom').value=g;
+        $('metric').value=({ordinary:'reference',absolute:'abs',local:'local'})[metric]||'slice';
+        choose(s,component,probe);
+        $('inspect').hidden=false;
+        $('inspectTitle').textContent=g+' · '+terms[g][component][0];
+        $('inspectSlice').textContent=kernel+' · '+device+' · z/h = '+s.z+' · '+s.n+'²';
+        $('inspectScale').textContent='Difference scale: '+$('metric').selectedOptions[0].textContent;
+        const p=s.terms[component].samples[probe];
+        const readings=[[$('matrixMetric').selectedOptions[0].textContent,value==null?'Undefined (zero denominator)':fmt(value,6)],
+          ['Probe (x/h, y/h)',fmt(p[0],7)+', '+fmt(p[1],7)],['FP32',fmt(p[2],8)],['FP64',fmt(p[3],10)],['Maple',fmt(p[4],10)]];
+        $('inspectValues').replaceChildren(...readings.flatMap(([label,val])=>{
+          const dt=document.createElement('dt'),dd=document.createElement('dd');
+          dt.textContent=label;dd.textContent=val;return [dt,dd];
+        }));
+        $('thumb').getContext('2d').clearRect(0,0,470,405);
+      }
+      firstChoice??=inspect;
+      if(key===selectedCell)preferredChoice=inspect;
+      button.onclick=()=>{inspect();saveView(true)};
+      cell.append(button);
+      if(value!=null)colored.push({cell,value});
+    }
+  });
   const positive=colored.map(c=>c.value).filter(v=>v>0);
   const low=Math.min(...positive), high=Math.max(...positive);
   for(const {cell,value} of colored){
@@ -182,7 +187,9 @@ function drawOverview(){
   $('scaleBar').hidden=!positive.length;
   $('scaleBar').style.background='linear-gradient(90deg,'+[0,64,128,192,254].map(i=>'rgb('+palette[i]+')').join(',')+')';
   $('scaleNote').textContent=(positive.length?'Log scale for visible cells · ':'')+'0 measured zero · ÷0 zero denominator · — unavailable';
+  $('tetPending').hidden=$('matrixGeometry').value!=='Tetrahedron';
   drawHardware(device);
+  drawEdgeTimings(device);
   const showChoice=preferredChoice??firstChoice;
   if(showChoice)showChoice();else $('inspect').hidden=true;
 }
@@ -197,11 +204,42 @@ function drawHardware(device){
     const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);
   }
   const body=table.createTBody();
-  for(const g of geometryOrder)db.resources[g].forEach((r,i)=>{
+  const g=$('matrixGeometry').value;
+  db.resources[g].forEach((r,i)=>{
     const row=body.insertRow(), spill=r.offline_ptxas;
     const values=[g,i===0?'FP32':'FP64',r.registers_per_thread,r.local_bytes_per_thread,r.static_shared_bytes,
       spill?spill.spill_load_bytes+' / '+spill.spill_store_bytes:null,r.global_scratch_bytes,
       r.theoretical_occupancy_percent==null?null:fmt(r.theoretical_occupancy_percent)+'%'];
     for(const value of values)row.insertCell().textContent=value??'—';
   });
+}
+
+function drawEdgeTimings(device){
+  const batches=db.edgeTimings.filter(d=>d.device.replace(':','-')===device);
+  const box=$('edgeBench');
+  box.hidden=$('matrixGeometry').value!=='Edge' || !batches.length;
+  if(box.hidden)return;
+  const count=Number($('benchBatch').value), cuda=device.startsWith('cuda');
+  const table=$('benchTable');table.replaceChildren();
+  const h=table.createTHead().insertRow();
+  const columns=['Kernel','Whole grid FP32 M/s','Intersecting FP32 M/s','Whole grid FP64 M/s','Intersecting FP64 M/s'];
+  if(cuda)columns.push('Intersecting FP32 event (ms)','Intersecting FP64 event (ms)');
+  for(const name of columns){const th=document.createElement('th');th.scope='col';th.textContent=name;h.append(th);}
+  const body=table.createTBody();
+  for(const kernel of db.kernels){
+    const row=body.insertRow();row.insertCell().textContent=kernel;
+    const events=[];
+    for(const precision of ['float32','float64']){
+      const run=batches.find(d=>d.precision===precision);
+      for(const workload of ['full grid','intersecting']){
+        const r=run?.rows.find(r=>r.kernel===kernel && r.count===count && r.workload===workload);
+        row.insertCell().textContent=fmt(r?count/(1000*r.wall_ms):null,5);
+        if(workload==='intersecting')events.push(r?.event_ms);
+      }
+    }
+    if(cuda)for(const ms of events)row.insertCell().textContent=fmt(ms,5);
+  }
+  const run=batches[0];
+  $('benchScope').textContent='z/h = '+run.height+' · '+fmt(100*run.intersecting_points/run.grid_points,4)
+    +'% of the original grid intersects the support with nonzero signed offset. Both batches have the selected query count.';
 }

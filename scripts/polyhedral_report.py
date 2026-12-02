@@ -22,7 +22,7 @@ def encode_png(indices):
     return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
-def build(folder):
+def build(folder, edge_only=False):
     # Store display intensities for every grid cell. Only the marked numerical
     # probes carry original scalar values; raster colors never serve as an oracle.
     images = {}
@@ -32,6 +32,8 @@ def build(folder):
         if not match:
             continue
         prefix, kernel, device, size, height = match.groups()
+        if edge_only and prefix!="edge-":
+            continue
         high_path = path.with_name(path.name.replace("-float32-", "-float64-"))
         with np.load(path) as lo, np.load(high_path) as hi:
             coords = hi["coords"]
@@ -90,10 +92,11 @@ def build(folder):
             resources[kind].append(json.loads(f.read_text()) if f.is_file() else {})
     palettes = {name:(colormaps[name](np.linspace(0,1,255))[:,:3]*255).round().astype(int).tolist()
                 for name in ("magma","viridis","RdBu_r")}
-    data = dict(kernels=KERNELS,slices=slices,edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
+    timings = [json.loads(path.read_text()) for path in sorted(folder.glob("edge-timings-*-z0.25.json"))]
+    data = dict(edgeTimings=timings,kernels=KERNELS,slices=slices,edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
     template = Path(__file__).with_suffix(".html.in").read_text()
     encoded_images = "\n".join(f'<script type="text/plain" id="r{i}">{png}</script>' for png,i in images.items())
-    output = folder / "tetrahedral-fields.html"
+    output = folder / ("edge-fields.html" if edge_only else "tetrahedral-fields.html")
     output.write_text(template.replace("{{OVERVIEW}}",Path(__file__).with_name("polyhedral_overview.js").read_text())
                       .replace("{{DATA}}",json.dumps(data,separators=(",",":"),allow_nan=False))
                       .replace("{{IMAGES}}",encoded_images))
@@ -105,4 +108,6 @@ def build(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results",type=Path,default=OUT)
-    build(parser.parse_args().results)
+    parser.add_argument("--edge-only",action="store_true",help="Package only the isolated edge fields")
+    args = parser.parse_args()
+    build(args.results,args.edge_only)
