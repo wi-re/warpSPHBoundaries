@@ -108,6 +108,11 @@ The decided wall viscosity for `obstaclePair` needs only $L_0$
   states of real δ⁺ stages: triangle and directed-edge bodies in `openFlow`,
   `movingObstacle` and `obstaclePair`, with all seven kernels. Accuracy is
   judged on the viscous output once the step 13 caller exists.
+- **Known weak spot.** In FP32, chords that only graze the support lose
+  their relative accuracy (absolute error about $10^{-4}$ of the
+  unit-support scale, sometimes with the wrong sign), as for the $G$ trace.
+  FP64 holds. Revisit only if the viscous output points here.
+  [Chord values](../results/wall-laplacian/grazing-warp.txt)
 - **Throughput.** On the channel workloads of
   `scripts/bench_continuity_wall.py --term laplacian` (Wendland4, $L_0$
   contracted with the velocity), the CUDA large-batch rates are:
