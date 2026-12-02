@@ -35,6 +35,22 @@ For the plots the centre is $(-d,0)$ and the outward axis is $+x$. The full disc
 | Tensor | With $e=y/r$, radial integration gives the primitives $W(r)-W(0)$ and $rW_r(r)-W(r)+W(0)$ multiplying $ee^T\,d\theta$. A retained query ray has zero radial flux. The circle endpoints split at knot and gate intersections. The evaluator shares radial moments among components. [Implementation](../../scripts/disc_moments/tensor.py) |
 | Surface and coverage | Integrate $1,x,y,W,xW,yW$ and the cone on the exposed physical arc inside support. Reflection changes the sign of the transverse first moments. Intersect the offset line with both discs for the chord traces. The cone gradient and the two areas use the whole lens or its specified sector. [Implementation](../../scripts/disc_moments/surface.py) |
 
+For Wendland6, write $W=Cw$ at unit support, with $w(0)=1$ and $e=y/r$. The useful boundary integrand retains the factor
+
+$$
+\frac{w_r}{r}=-22(1-r)^7(1+7r+16r^2).
+$$
+
+Let $P_{jk}=\int_\Omega (W_r/r)e_je_k\,dA$ and $H^r_{jk}=\int_\Omega W_{rr}e_je_k\,dA$. Since $\partial_{xx}W=W_{rr}e_x^2+(W_r/r)e_y^2$, the divergence theorem gives
+
+$$
+H^r_{xx}=\int_{\partial\Omega}\partial_x W\,n_x\,ds-P_{yy},
+\qquad
+H^r_{yy}=\int_{\partial\Omega}\partial_y W\,n_y\,ds-P_{xx}.
+$$
+
+The support circle contributes zero because $W_r(1)=0$. On the physical disc arc, the projected trace uses the exact polynomial $(w-1)/r^2$. The trace, diagonal difference and Cartesian Hessian flux share one set of centred radial moments at each arc endpoint. For the mixed component, the transverse coordinate changes the integration variable to $r$, leaving a finite polynomial integral and a logarithmic residual. Evaluating the primitive at the gate intersections also gives the restricted projection. This keeps the high-degree kernel out of the alternating sum of raw radial powers that lost the Wendland6 signal. [Maple identities for the fluxes and residuals](../../maple/59_disc_tensor_factorization.mpl)
+
 The count of two independent elliptic integrals describes the symbolic reduction. The tensor evaluator also uses Carlson $R_D$ at repeated arguments to compute two elementary residuals stably. For example, substituting $v=(1+u)^{-1/2}$ gives
 
 $$
