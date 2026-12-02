@@ -375,7 +375,13 @@ The normalized Maple suite checks the centre, both tangencies, an independently 
 
 ## Disc equivalents of the straight-edge inventory
 
-The [portable disc heatmap](../results/disc-inventory/disc-inventory.html) covers 38 components on seven kernels. Each device uses 127,360 valid, exactly representable grid positions in each Core precision. Smaller standalone editions contain one profile, for example [Wendland6](../results/disc-inventory/disc-inventory-Wendland6.html). Pick a matrix cell to see the signed field, the dense precision difference, or the sampled Maple errors. The peak denominator is the maximum absolute FP64 value of that component on the same device’s grid. The local denominator is the absolute Maple value at the selected sample.
+The disc report uses the straight-edge inventory viewer. Its matrix covers 38 components and seven kernels on CPU and CUDA. Selecting a cell opens its measured field alongside the matrix. Each field contains both precisions on 127,360 valid grid positions. The horizontal axis is the signed gap $(d-R)/h$ and the vertical axis is $R/h$. The default matrix shows the largest sampled absolute FP32 error against Maple, divided by that component’s FP64 grid peak. The default spatial plot uses the same denominator for the dense FP32–FP64 difference. A diamond marks the selected extremum and the pointer reads the original floating-point values. The sample table identifies off-grid probes.
+
+| Open the report | Contents |
+| --- | --- |
+| [Wendland6 radial Hessian $xx$](../results/disc-inventory/disc-hessian-xx-Wendland6.html) | Small standalone file with both devices, Maple checks, the full field and timings for the tensor entry. |
+| [Wendland6 inventory](../results/disc-inventory/disc-inventory-Wendland6.html) · [All seven kernels](../results/disc-inventory/disc-inventory.html) | Standalone HTML with every selected grid embedded. |
+| [Downloadable inventory](../results/disc-inventory/disc-inventory.zip) · [Checkout index](../results/disc-inventory/disc-inventory/index.html) | Extract the ZIP and open `disc-inventory/index.html` to load individual fields on demand. The checkout index opens directly in a local browser alongside its `fields/` directory. |
 
 Run the earlier factored flux sweep above for the two existing components. In the Warp environment, run the following commands from the checkout root for the additional groups.
 
@@ -399,11 +405,22 @@ Maple evaluates the Legendre expressions at 70 and 105 digits. The fixed probes 
 
 The [oriented-gate checks](../scripts/check_disc_tensor_gates.py) also exercise axis-aligned, oblique, scaled, complementary and empty cuts. The [surface controls](../scripts/check_disc_surface.py) cover wrapping and reflected arcs, zero-offset chords and centre displacements down to $2^{-53}h$. The near-concentric oracle for the geometry-only area uses independent circular segments.
 
-On CUDA FP32, the largest sampled errors as percentages of each component’s FP64 grid peak were 0.0276% for the volume group ($I_0[W_{rr}]$, Wendland6), 1.386% for the tensor group (radial Hessian $xx$, Wendland6), and 0.0147% for the surface group (cutoff $xK_1$, quintic spline). The tensor maximum occurred at $(R/h,d/h)=(15/16,3/64)$, where the disc lies entirely inside support. The computed value was 11.297025 and Maple gave 11.142594. The largest sampled CPU FP32 errors by group were 0.0353%, 0.824% and 0.0148%.
+The largest sampled FP32 errors use each component’s maximum absolute FP64 grid value as the denominator. The underlying Maple comparisons use the same representable inputs.
 
-All new fields and knot probes were finite on both devices and precisions. Small wrong signs remain. For example, 5,671 CUDA FP32 Wendland6 grid samples gave a positive approach-only projected $xx$ contribution. Its largest positive magnitude was 0.0009783, or 0.0176% of the field peak. The overview includes a wrong-sign metric and a count for components with a known sign. These are evaluator measurements; scheme-level loads and solver effects remain unmeasured.
+| Measured group | CUDA error / peak | CPU error / peak | Component giving the CUDA maximum |
+| --- | ---: | ---: | --- |
+| Radial gradient and direct Laplacian | 0.000815% | 0.000828% | B7 radial gradient |
+| Volume, seven outputs | 0.00401% | 0.00625% | Wendland6 first Laplacian moment $x$ |
+| Tensor, nine outputs | 0.111% | 0.0779% | Wendland4 radial Hessian $xx$ |
+| Surface and cuts, twenty outputs | 0.0147% | 0.0148% | Quintic cutoff $xK_1$ |
 
-Each reported wall-clock rate measures a warmed group launch, including its output writes. CUDA uses 4,096, 65,536 and 1,048,576 interactions. CPU uses 4,096, 16,384 and 65,536 on one thread. All three new CPU groups fell below 1 M interactions/s. The volume group performs centred Carlson coefficient duplication and several finite polynomial contractions. The tensor group traverses knot and gate intervals, and the surface group includes circular arcs and straight chord traces. The report also gives separate launch rates and resources for the exposed arc with cone gradient, the two coverage areas, and the offset chord. The resource receipts provide registers, compiler local memory, theoretical occupancy and offline spill counts for each compiled CUDA entry. They do not measure dynamic spill traffic or isolate the cost of a single component within a joint entry.
+At $(R/h,d/h)=(15/16,3/64)$ the old CUDA FP32 Wendland6 radial Hessian $xx$ was 11.297025. The factored entry gives 11.142599 and Maple gives 11.142593785. The largest sampled CUDA FP32 error for this component fell from 1.386% to 0.000105% of its grid peak. The reformulation keeps the derivative in powers of the support deficit and shares the arc moments among the projected, gated and Hessian outputs. All nine components were finite on the measured chart. Small sign errors persist in projected diagonals near zero. The matrix reports their largest magnitude and the detail panel reports the count. [Symbolic identities](../maple/59_disc_tensor_factorization.mpl) · [Matched field and timing comparison](../results/disc-inventory/tensor-factor-trial/compare-cuda.txt)
+
+The timings use warmed launches, including output writes. CUDA batches contain 4,096, 65,536 and 1,048,576 interactions. Single-thread CPU batches contain 4,096, 16,384 and 65,536. The volume entry now accumulates the exact Euler coefficients in one descending pass. A profile-specific launch fixes the polynomial width for each kernel. At the largest CUDA batch this raised B7 volume throughput from 21.2 to 249.9 M/s in FP32 and from 3.78 to 6.77 M/s in FP64. Its FP64 local allocation fell from 5,016 to 480 bytes per thread. The seven CPU volume entries reached 0.0458–0.135 M/s in FP32 and 0.0329–0.0842 M/s in FP64. [Euler coefficient check](../maple/55_disc_arc_flux.mpl)
+
+The tensor timing comparison holds profile specialization fixed. At 1,048,576 interactions, the old and reformulated Wendland6 entries measured 381 and 204 M/s in CUDA FP32, and 15.2 and 8.47 M/s in CUDA FP64, respectively (warmed wall time). Both simultaneously compute the unrestricted tensors and an obliquely gated tensor. The factored FP64 entry uses 632 local bytes per thread. Offline assembly reports 740 spill-store bytes and 800 spill-load bytes. [Matched entries and full grids](../results/disc-inventory/tensor-factor-trial/README.md)
+
+The largest-batch CUDA FP64 surface rates show where most of the time goes. Across profiles the combined entry measured 4.79–13.0 M/s, the exposed arc plus cone measured 4.24–13.0 M/s, and the cutoff chord alone measured 266–1,112 M/s. Per-cell details include separate launch rates, comparison with the joint field, registers, compiler local memory, theoretical occupancy and offline spills. Executed spill traffic and scheme-level costs remain unmeasured.
 
 ## Evidence
 
