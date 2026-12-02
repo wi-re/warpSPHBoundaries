@@ -254,12 +254,39 @@ the shared entry point. Numerical preparation for triangles and directed
 polygons proceeds in parallel on the existing geometry and Maple inputs; see
 the [integral work log](docs/integral-work-plan.md) and the
 [parked moment inventory](docs/derivations/parked-moment-portability.md).
+Standalone special-function development also proceeds in parallel, in the
+order below.
 Track coverage separately from qualification and measure complete operation
 throughput on CUDA in FP32 and FP64.
 **Acceptance per term and geometry:** the analytic term matches independent
 Maple references on the same representable inputs, and the caller's
 physical output passes its step 13 check. Review the straight-sided path
 before the exact disc evaluator.
+
+#### Standalone special functions
+
+Develop the numerical functions in Warp independently of the geometry
+dispatch. The user authorized precision-specific algorithms and iteration
+budgets for these special functions on 2 December 2026. Select them at
+compile time from Core's existing $\mathtt{scalar\_t}$. Use bounded work,
+share endpoint values within each interaction, and keep the existing
+geometry qualification order.
+
+| Order | Work and review gate |
+| --- | --- |
+| 1. First and second elliptic kinds | Implement the normalized real Carlson $R_F,R_D$ pair for disc $F,E$ and complete $K,E$. Share the duplication steps. Check equal arguments, near-zero complementary arguments, complete limits and the distinction between a divergent seed and finite $E$. Compare to Maple on the representable arguments. |
+| 2. Dilogarithm | Implement the principal-branch values used by the planar tensor, cylinder tangency and cap logarithms. Cover the closed complex unit disk with argument transformations and bounded local approximations. Check conjugate endpoints, the unit circle and approach to $1$ against Maple. Retain the components the endpoint formulas use. |
+| 3. Third elliptic kind | Implement the real normalized $R_J$ domain for cylinder and cap $\Pi$, using $R_C$ where duplication needs it. Check the $p=z$ limit against the independently derived second-kind values, and check large negative cylinder characteristics and near-unit positive cap characteristics against Maple. |
+| 4. Cylinder Appell weights | Evaluate the three real cylinder weights using fixed polynomial approximations of the smooth factors and finite conic and elliptic contractions. Share expensive values across the three weights. Check both sides of far tangency, the axis and on-side limits, and comparisons on matched representable geometry against the independent Maple Appell reference. The on-side hypergeometric forms remain reference identities. |
+
+Review each row before starting the next. Compare returned values against
+independent Maple references and report CPU/CUDA accuracy and throughput
+separately for FP32 and FP64. Use a large-batch CUDA sweep and report
+temporary storage and launch resources. Standalone results qualify the
+numerical function at its declared arguments. Solver qualification remains
+at the geometry milestone and checks the assembled physical output with the
+same kernel and inputs.
+[Argument domains](docs/derivations/boundary-coupling-integrals.md#special-function-domains-in-unit-support) · [Cylinder approximation](docs/derivations/infinite-cylinder-endpoints.md#5-a-bounded-real-approximation-of-the-three-cylinder-weights)
 
 ### 15. Activation in a solver
 
