@@ -289,6 +289,8 @@ Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole
 
 [Open the offline field viewer](../results/polyhedral-face/tetrahedral-fields.html). Build it from saved grids with `python scripts/polyhedral_report.py`.
 
+Select **Edge** to start with $A=(0,0,0)$, $B=(1,0,0)$ in support units. Use `--edge` with the same measure and plot commands below. Positive and negative $y/h$ give opposite signed contributions. Each full-resolution grid compares the same representable queries in both precisions. At marked coordinates the viewer also reports absolute FP32 error against Maple, percent of the local Maple magnitude and percent of the same field’s peak at $z/h=0.25$. The last denominator is a fixed numerical comparison scale, without a solver tolerance attached. The default edge length is one support radius.
+
 The [Maple reference and independent checks](derivations/polyhedral-moments.md#existing-evidence-and-the-reference-still-needed) cover both scalar face traces and the assembled tetrahedral gradient and constant Laplacian. The Warp face experiment evaluates the two **face** traces together, at unit support. The tetrahedron experiment sums their outward fluxes across four faces. Each knot layer uses its finite polynomial degree. The normalizations come from Core in dimension three. [Warp face evaluator](../scripts/polyhedral/face_traces.py) · [Slice driver](../scripts/plot_polyhedral_face.py)
 
 For a layer $(R-r)^k$, put $a$ equal to the absolute face height, $A=R-a$ and $u=R-r$. The radial tails for $K_1$ and $W$ are $u^k$ and $R u^{k+1}/(k+1)-u^{k+2}/(k+2)$, respectively. On the interior edge interval each tail power uses

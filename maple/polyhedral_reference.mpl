@@ -4,7 +4,7 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 PolyhedralReference := module()
 option package;
-export FaceTraces, GradientLaplacian;
+export EdgeTraces, FaceTraces, GradientLaplacian;
 local dot, cross, shape, dividedPower, edgeIntegral, face, validate;
 dot := (a,b) -> a[1]*b[1]+a[2]*b[2]+a[3]*b[3];
 cross := (a,b) -> [a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]];
@@ -92,6 +92,15 @@ face := proc(v,kernel)
         result := result +~ edgeIntegral(w,abs(a),lo,hi,pieces);
     end do;
     return C *~ result,n,a;
+end proc;
+
+# Unit-support signed edge shares, face z=0, +x tangent and -y conormal.
+EdgeTraces := proc(q::list(rational),length::positive,kernel)
+    local pieces,C;
+    validate(q,1,kernel);
+    pieces,C := shape(kernel);
+    if abs(q[3])>=1 then return [0,0] end if;
+    return C *~ edgeIntegral(q[2],abs(q[3]),-q[1],length-q[1],pieces);
 end proc;
 
 FaceTraces := proc(vertices::list([rational,rational,rational]),query,h,kernel)

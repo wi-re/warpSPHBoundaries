@@ -99,3 +99,19 @@ for profileName in kernelNames do
     for k to 2 do check("partial disk through the knot circles",traces[k],capResult[k]) end do;
 end do:
 printf("PASS partial face cap against independent angular slices for seven kernels\n"):
+
+# Two radial sides through the projected query have zero flux. The opposite
+# edge therefore equals the sector triangle integral in Cartesian coordinates.
+# The triangle fits in B7's first knot and both traces are polynomials.
+beginEdge := -1/32: endEdge := 1/32: wEdge := 1/64: aEdge := 1/32:
+triArea := proc(poly)
+    int(int(poly,t=(v/wEdge)*beginEdge..(v/wEdge)*endEdge),v=0..wEdge);
+end proc:
+s2 := t^2+v^2+aEdge^2:
+shape7 := C3["B7"]*(3364/16807-660/343*s+60/7*s^2-20*s^3):
+for side in [-1,1] do
+    traceEdge := PolyhedralReference:-EdgeTraces([-beginEdge,side*wEdge,aEdge],endEdge-beginEdge,"B7");
+    check("isolated signed edge W",traceEdge[1],side*triArea(subs(s=s2,shape7)));
+    check("isolated signed edge K1",traceEdge[2],side*triArea(subs(s=s2,-2*diff(shape7,s))));
+end do:
+printf("PASS signed canonical edge against Cartesian sector triangle\n"):

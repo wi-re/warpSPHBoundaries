@@ -12,9 +12,9 @@ button,select{font:inherit;color:inherit;background:white;border:1px solid #b6c4
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{padding:4px;text-align:right;border-bottom:1px solid #e4e8e5}th:first-child,td:first-child{text-align:left}details{margin-top:10px}summary{cursor:pointer;color:#245d64}code{font-size:.94em}button:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid #ef9d40}[hidden]{display:none!important}
 @media(max-width:850px){.context{grid-template-columns:1fr 1.2fr}.context>div:last-child{grid-column:1/-1}.figures{gap:5px}.two{grid-template-columns:1fr}}@media(max-width:620px){.figures,.findings,.context{grid-template-columns:1fr}.context canvas{height:160px}.figures article{max-width:460px;width:100%;margin:auto}.tools{gap:6px}main{padding:12px}.tools select{max-width:180px}}
 </style><main><header><h1>Tetrahedral wall integrals</h1><nav class="tabs" aria-label="Report view"><button id="fieldsTab" aria-pressed="true">Measured fields</button><button id="limitsTab" aria-pressed="false">Derivation &amp; limits</button></nav></header>
-<p class="accent"><b>A separate projected-viscosity component has no general elementary formula.</b> Its edge primitive can require a dilogarithm. The assembled Hessian cancels that term. <button class="link" id="proofLink">See the counterexample</button></p>
-<section id="fields"><p class="sub"><b>Measured</b> · two face traces, three gradient components and L₀. &nbsp; <b>FP32 failure</b> · grazing. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
-<label>Geometry<select id="geom"><option>Tetrahedron</option><option>Face</option></select></label>
+<p class="accent"><b>All six wall requests in step 11 have elementary reductions.</b> Extending the interface to projected viscosity requires a dilogarithm for individual tensor components. The combined Hessian cancels it. <button class="link" id="proofLink">See the counterexample</button></p>
+<section id="fields"><p class="sub"><b>Measured</b> · two signed edge contributions, their face sums, and tetrahedral G and L₀. &nbsp; <b>Grazing</b> · compare absolute error and the ordinary-height field scale. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
+<label>Geometry<select id="geom"></select></label>
 <label>Field<select id="term"></select></label><label>Device<select id="device"></select></label>
 <label>Kernel<select id="kernel"></select></label><label>Query plane<select id="slice"></select></label></div>
 <div class="card context"><canvas id="frame" width="540" height="260" tabindex="0" aria-label="Oblique view of the query plane and element. Drag or use arrow keys to rotate."></canvas>
@@ -26,14 +26,16 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <div class="card"><h2>Evaluation cost</h2><p class="legend" id="costLabel"></p><table><thead><tr><th>Queries</th><th>FP32 M/s</th><th>FP64 M/s</th></tr></thead><tbody id="rates"></tbody></table><div id="resource"></div></div></div></section>
 
 <section id="limits" hidden><h2>What the reductions establish</h2><div class="findings">
+<article><h3>Which request needs the dilogarithm?</h3><p>The wall contract requests λ, m₁, G, C, L₀ and Lⱼ. All six use elementary radial moments. A caller that requests the Hessian can also use an elementary reduction. The particle projected-viscosity law separately contracts Aⱼₖ = ∫ yⱼyₖ Wᵣ/r³ dV with relative velocity. Choosing velocity along one coordinate isolates one tensor column.</p><p>A wall implementation of that law needs the imaginary part of Li₂ on the closed unit disk inside its edge evaluator. The repository already provides dilog_imag. Its standalone measurements do not measure a projected wall force.</p></article>
+<article><h3>Circular coverage has an elementary volume formula</h3><p>For an unweighted count, apply the divergence theorem with y/3. Each plane contributes signed height × clipped area / 3. The cone side contributes zero. The sphere contributes R³ × occupied solid angle / 3. The planar arcs are conics, and small-circle curvature and corner turns give the solid angle. Ordering and orienting the clipped arcs remains implementation work.</p></article>
 <article><h3>The obstruction survives on one tetrahedron</h3><p>For the quadratic kernel term, take the moment of <span class="math">y<sub>3</sub>²/r²</span> on the tet with vertices (0,0,0), (0,0,1), (L,0,1), (0,L,1), with the query at the origin and the cell inside support. Only one edge contributes. Summing faces cannot remove its logarithmic integral.</p>
 <p class="math">x = L/√(2+L²), &nbsp; M′(x) = ⅔ arctan(x)/(1−x²).</p><p>The shape dependence has no elementary antiderivative. Splitting the logarithmic edge integral into partial fractions gives dilogarithms. Symmetric special cases and the tensor trace can simplify.</p>
 <details><summary>Residue argument</summary><p>With T = arctan x, Liouville’s theorem would require 2/[3(1−x²)] = A′(x) + k/(1+x²) for rational A and constant k. At x = 1 the left side has residue −⅓. A rational derivative has zero residue there and the last term is regular.</p></details></article>
 <article><h3>Pressure, direct viscosity and the assembled Hessian are elementary</h3><p>Pressure and contact projection reuse G. Direct viscosity uses L₀. For a kernel piece cₙrⁿ, the angular coefficient in the assembled Hessian is proportional to n(n−2). Combining the terms first removes the whole n = 2 obstruction. The projected tensor’s trace also reduces to the scalar Morris moment.</p><p>Choosing direct viscosity changes the physical law if a caller specifically requests projected viscosity. The plotted L₀ is the direct law. At support h, T and G have units of inverse length, U of inverse length cubed, and L₀ of inverse length squared.</p></article>
-<article><h3>Two restrictions change the integration domain</h3><p>Positive affine pressure and rigid approach-only motion cut the element by a plane. Include the newly exposed cut face. A rigid gate on projected viscosity still retains the projected tensor’s own complexity.</p><p>General affine strain introduces a quadric. An exact reduction leaves one angular integral; its general endpoint evaluator is open. A planar coverage wedge is elementary. A circular direction cone has conic edges and requires a specified 3D aperture and coverage law.</p></article>
+<article><h3>Two restrictions change the integration domain</h3><p>Positive affine pressure and rigid approach-only motion cut the element by a plane. Include the newly exposed cut face. A rigid gate on projected viscosity still retains the projected tensor’s own complexity.</p><p>For axial relative velocity and axisymmetric strain, parallel wall planes and fixed azimuth wedges leave elementary intervals. Maple checks a clipped Wendland2 projected force using rays and independent horizontal rings. With unequal transverse strains the knot intersection can already contain a square root of a square-free quartic. The general contracted force and its endpoint evaluator remain open.</p></article>
 <article><h3>Locality changes the occupancy formula</h3><p>The regular volume flux uses all faces, including an exterior tail beyond support. The compact form uses support-intersecting faces plus the occupied solid angle at the query. For weighted moments that correction is a tensor at an edge or vertex.</p><p>A clipped face can contain an entire support disk even when none of its edges crosses the disk. Dropping the exterior edge intervals would erase its contribution.</p></article>
-<article><h3>Which meshes share the formula</h3><p>Planar-faced hexahedra and oriented polyhedra share the reduction. A warped bilinear face needs its actual map. Internal faces cancel for matching fields and tests; unequal traces retain two contributions.</p><p>An open sheet supplies surface area and sidedness for traction or prescribed membrane flux. Bulk occupancy and drag need an enclosed volume and an interior field. Skin-only adjacency cannot discover material deep inside the body.</p></article>
-<article><h3>What has actually been measured</h3><p>The 3D Maple reference evaluates two scalar face traces and their tetrahedral sums G and L₀ across seven kernels. The dense single-face comparison covers seven kernels at z/h = 0.25. The dense tetrahedron fields here use Wendland6 on one oblique tet.</p><p>Volume occupancy, weighted torque and viscosity, the assembled Hessian, separate projected tensors and general clipped domains have no equivalent measured 3D Warp implementation here. Parked native and quadrature timings describe other implementations.</p></article>
+<article><h3>Which meshes share the formula</h3><p>Planar-faced hexahedra and oriented polyhedra share the reduction. A warped bilinear face needs its actual map. Internal faces cancel for matching fields and tests; unequal traces retain two contributions.</p><p>An open sheet supplies surface area and sidedness for traction or prescribed membrane flux. Bulk occupancy and drag need an enclosed volume and an interior field. A support ball wholly inside a skin and clear of every face gives no local surface pair. A body-containment query would serve a separate deep bulk request.</p></article>
+<article><h3>What has actually been measured</h3><p>The 3D Maple reference evaluates two scalar face traces and their tetrahedral sums G and L₀ across seven kernels. The edge comparison isolates the two signed primitives before face summation. The dense single-face comparison covers seven kernels at z/h = 0.25. The dense tetrahedron fields here use Wendland6 on one oblique tet.</p><p>Volume occupancy, weighted torque and viscosity, the assembled Hessian, separate projected tensors and general clipped domains have no equivalent measured 3D Warp implementation here. Parked native and quadrature timings describe other implementations.</p></article>
 <article><h3>The denominator changes the grazing verdict</h3><p>Below the flat base, at z/h = −0.875, the largest Gz difference is 8373% of that slice’s peak and 0.0264% of the interior slice’s peak. L₀ gives 1393% and 0.00835%, respectively. The original figures omitted the horizontal components. On that same grazing slice Gx and Gy reach 640 and 791 times their own small peaks, with absolute differences of 4.60×10⁻⁵ and 6.05×10⁻⁵.</p><p>On the ordinary face slice at z/h = 0.25, 16,421 W samples and 12,933 K₁ samples are negative in Wendland6 FP32. Both exact traces are nonnegative. The field maps compare FP32 and FP64. Maple verifies selected coordinates. Neither a sign error at tiny signal nor agreement over a single slice sets a solver tolerance.</p></article>
 <article><h3>Performance and solver scope</h3><p>Each batch reuses one element and includes support misses. One tet query evaluates four faces. The CUDA registers and spill figures belong to that shared entry per precision. Achieved occupancy, executed spill traffic, wall-force error and end-to-end solver cost remain unmeasured.</p><p>The public wall-term path is still planar. The 3D results here are numerical diagnostics.</p></article>
 </div></section></main>
@@ -42,6 +44,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 "use strict";
 const db=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
 const terms={Tetrahedron:[['Gradient Gx','Gₓ = −Σ nₓ T','Pressure-gradient component along x.'],['Gradient Gy','Gᵧ = −Σ nᵧ T','Pressure-gradient component along y.'],['Gradient Gz','Gz = −Σ nz T','Vertical pressure-gradient component. Each face contributes its outward normal times the negative kernel trace.'],['Direct Laplacian L₀','L₀ = −Σ a U','Direct viscous weight. Each face contributes its signed height times the negative derivative trace.']],
+Edge:[['Kernel trace · edge contribution','Tₑ = ∫ w Hᵂ(r)/(t²+w²) dt','Signed contribution to the face integral of W. A=(0,0,0), B=(1,0,0) in support units. The sign follows y/h.'],['Derivative trace · edge contribution','Uₑ = ∫ w Hᴷ¹(r)/(t²+w²) dt','Signed contribution to the face integral of −Wᵣ/r. The two endpoints have tangent coordinates −x/h and 1−x/h.']],
 Face:[['Kernel trace T','T = ∫ W dA','Kernel weight over the part of the triangular face inside support.'],['Derivative trace U','U = ∫ (−Wᵣ/r) dA','Radial derivative weight over the same support-clipped face.']]};
 const fmt=(v,n=4)=>v==null?'—':v===0?'0':(Math.abs(v)<.001||Math.abs(v)>=1e5)?v.toExponential(n-1):Number(v.toPrecision(n)).toString();
 function opts(id,pairs,want){const s=$(id);s.replaceChildren(...pairs.map(([value,text])=>new Option(text,value)));if(pairs.some(p=>String(p[0])===String(want)))s.value=want;}
@@ -66,22 +69,23 @@ function selectField(){
  current=group.find(s=>(s.z+'/'+s.n)===$('slice').value);mode=Number($('term').value);field=current.terms[mode];sample=0;
  reference=group.find(s=>s.z===.25&&s.n===513)?.terms[mode];
  const info=terms[current.g][mode];$('fieldName').textContent=info[0];$('eq').textContent=info[1];$('explain').textContent=info[2];
- const pos=current.z===0?'on the base plane':current.g==='Face'?'above the face':current.z<0?'below the base':current.z>.75?'above the apex':'through the cell';
+ const pos=current.z===0?'on the element plane':current.g==='Face'?'above the face':current.g==='Edge'?'above the directed edge':current.z<0?'below the base':current.z>.75?'above the apex':'through the cell';
  $('pos').textContent='Plane z/h = '+current.z+' · '+pos+'. Orange shows the plane near the element. Drag to rotate.';
  $('peakPct').textContent=field.peak?fmt(100*field.gap/field.peak)+'% of slice peak':'Zero reference field';
  $('absolute').textContent='Absolute difference '+fmt(field.gap)+' · FP64 peak '+fmt(field.peak);
  $('comparison').textContent=reference?.peak&&current.z!==.25?'At z/h = 0.25 the peak is '+fmt(reference.peak)+'; the same difference is '+fmt(100*field.gap/reference.peak)+'% of that peak.':'';
  $('sign').textContent=current.g==='Face'&&field.negatives?'FP32 is negative at '+field.negatives.toLocaleString()+' of '+(current.n**2).toLocaleString()+' points; minimum '+fmt(field.minimum)+'. The exact trace is nonnegative.':'';
+ if(current.g==='Edge')$('sign').textContent='FP32 has the opposite sign to the signed edge flux at '+field.wrong_edge_sign.toLocaleString()+' of '+(current.n**2).toLocaleString()+' queries.';
  const refOpt=$('metric').options[1];refOpt.disabled=!reference?.peak;if(refOpt.selected&&refOpt.disabled)$('metric').value='slice';
  $('gridInfo').textContent=current.n+' × '+current.n+' queries · +x right, +y up · coordinates in support radii';
  opts('sample',field.samples.map((p,i)=>[i,(i===0?'Peak difference':p[4]===null?'Grid sample':'Maple probe')+' · ('+fmt(p[0],6)+', '+fmt(p[1],6)+')']),0);
  $('rates').replaceChildren(...Object.keys(current.rates[0]).map(k=>{const row=document.createElement('tr');for(const val of [Number(k).toLocaleString(),fmt(current.rates[0][k]),fmt(current.rates[1][k])])row.insertCell().textContent=val;return row}));
- $('costLabel').textContent='Million '+(current.g==='Face'?'query–face':'query–tetrahedron')+' interactions/s · warmed, including misses';
+ $('costLabel').textContent='Million '+('query–'+current.g.toLowerCase())+' interactions/s · warmed, including misses';
  const res=db.resources[current.g];$('resource').textContent=current.d==='cpu'?'Single-thread CPU measurement.':'Registers/thread '+res.map(v=>v.registers_per_thread??'—').join(' / ')+' · local bytes/thread '+res.map(v=>v.local_bytes_per_thread??'—').join(' / ')+' · offline spill load/store bytes '+res.map(v=>v.offline_ptxas?(v.offline_ptxas.spill_load_bytes+'/'+v.offline_ptxas.spill_store_bytes):'—').join(', ')+' (FP32, FP64).';
  refreshSample();loadMaps();
 }
 function refreshSample(){
- const p=field.samples[sample], rows=[['x/h',p[0]],['y/h',p[1]],['FP32',p[2]],['FP64',p[3]],['Maple',p[4]],['Absolute difference',Math.abs(p[2]-p[3])]];
+ const p=field.samples[sample], rows=[['x/h',p[0]],['y/h',p[1]],['FP32',p[2]],['FP64',p[3]],['Maple',p[4]],['|FP32 − FP64|',Math.abs(p[2]-p[3])],['|FP32 − Maple|',p[4]==null?null:Math.abs(p[2]-p[4])],['% of local |Maple|',p[4]?100*Math.abs(p[2]-p[4])/Math.abs(p[4]):null],['% of ordinary peak',p[4]!=null&&reference?.peak?100*Math.abs(p[2]-p[4])/reference.peak:null]];
  $('values').replaceChildren(...rows.map(([label,v])=>{const div=document.createElement('div');div.className='reading';const l=document.createElement('small'),n=document.createElement('span');l.textContent=label;n.className='number';n.textContent=fmt(v,9);div.append(l,n);return div}));
  $('sample').value=sample;drawFrame();drawMaps();
 }
@@ -113,11 +117,11 @@ async function loadMaps(){
  if(seq===token){rasters=result;drawMaps()}
  }catch(e){if(seq===token)$('gridInfo').textContent='Unable to decode the embedded field: '+e.message}
 }
-const section=()=>current.g==='Face'?db.face:(current.z<0||current.z>.75?[]:db.face.map(v=>v.map((x,i)=>x+(db.tet[3][i]-x)*current.z/.75)));
+const section=()=>current.g==='Edge'?db.edge:current.g==='Face'?db.face:(current.z<0||current.z>.75?[]:db.face.map(v=>v.map((x,i)=>x+(db.tet[3][i]-x)*current.z/.75)));
 function drawMaps(){
  if(rasters.length!==3)return;
  const px=x=>X+((x+2)/4*(current.n-1)+.5)*S/current.n,py=y=>Y+((2-y)/4*(current.n-1)+.5)*S/current.n;
- const curve=(ctx,pts)=>{if(!pts.length)return;ctx.beginPath();ctx.moveTo(px(pts[0][0]),py(pts[0][1]));for(const p of pts.slice(1))ctx.lineTo(px(p[0]),py(p[1]));ctx.closePath();ctx.stroke()};
+ const curve=(ctx,pts)=>{if(!pts.length)return;ctx.beginPath();ctx.moveTo(px(pts[0][0]),py(pts[0][1]));for(const p of pts.slice(1))ctx.lineTo(px(p[0]),py(p[1]));if(pts.length>2)ctx.closePath();ctx.stroke()};
  for(let i=0;i<3;i++){const ctx=$('p'+i).getContext('2d');ctx.clearRect(0,0,470,405);ctx.imageSmoothingEnabled=false;ctx.drawImage(rasters[i],X,Y,S,S);
  ctx.setLineDash([6,4]);ctx.lineWidth=2;ctx.strokeStyle='white';curve(ctx,section());ctx.lineWidth=.8;ctx.strokeStyle='#172832';curve(ctx,section());ctx.setLineDash([]);
  for(const [j,p] of field.samples.entries()){const x=px(p[0]),y=py(p[1]);ctx.strokeStyle='#111';ctx.lineWidth=3.7;const mark=()=>{ctx.beginPath();if(j===sample){ctx.moveTo(x-7,y);ctx.lineTo(x+7,y);ctx.moveTo(x,y-7);ctx.lineTo(x,y+7)}else ctx.arc(x,y,3.2,0,Math.PI*2);ctx.stroke()};mark();ctx.strokeStyle=j===sample?'#63ffe0':'#fff';ctx.lineWidth=1.6;mark()}
@@ -130,7 +134,7 @@ for(let i=0;i<3;i++)$('p'+i).onclick=e=>{const r=e.target.getBoundingClientRect(
  let best=14;field.samples.forEach((p,k)=>{const u=X+((p[0]+2)/4*(current.n-1)+.5)*S/current.n,v=Y+((2-p[1])/4*(current.n-1)+.5)*S/current.n,dist=Math.hypot(u-x,v-y);if(dist<best){sample=k;best=dist}});refreshSample()};
 function drawFrame(){
  const c=$('frame'),ctx=c.getContext('2d'),W=c.width,H=c.height;ctx.clearRect(0,0,W,H);const cx=Math.cos(spin),sx=Math.sin(spin),ce=Math.cos(tilt),se=Math.sin(tilt);
- const z=current.z,q=field.samples[sample],points=current.g==='Tetrahedron'?db.tet:db.face;
+ const z=current.z,q=field.samples[sample],points=current.g==='Edge'?db.edge:current.g==='Tetrahedron'?db.tet:db.face;
  const left=Math.min(-1.04,q[0]-.08),right=Math.max(1.1,q[0]+.08),near=Math.min(-.83,q[1]-.08),far=Math.max(1.08,q[1]+.08);
  const plane=[[left,near,z],[right,near,z],[right,far,z],[left,far,z]],o=[left,near,0];
  const view=([x,y,z])=>[cx*x-sx*y,se*(sx*x+cx*y)-ce*z];
@@ -141,10 +145,10 @@ function drawFrame(){
  function path(pts,stroke,fill,closed=true){ctx.beginPath();pts.map(proj).forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));if(closed)ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
  function label(p,s,color,dx=3,dy=-5){const [x,y]=proj(p);ctx.fillStyle=color;ctx.font='bold 17px system-ui';ctx.fillText(s,x+dx,y+dy)}
 
- const solid=()=>{ctx.lineWidth=2;path(db.face,'#233d47','#96b7b68c');if(current.g==='Tetrahedron')for(let j=0;j<3;j++)path([db.face[j],db.tet[3]],'#233d47',null,false)};
+ const solid=()=>{ctx.lineWidth=2;if(current.g==='Edge'){path(points,'#163948',null,false);return}path(db.face,'#233d47','#96b7b68c');if(current.g==='Tetrahedron')for(let j=0;j<3;j++)path([db.face[j],db.tet[3]],'#233d47',null,false)};
  const sheet=()=>{ctx.lineWidth=1.4;path(plane,'#ba622b','#e4a97238');ctx.setLineDash([5,3]);if(section().length&&current.g==='Tetrahedron')path(section(),'#a74913','#ee962e60');ctx.setLineDash([])};
  if(z<=0){sheet();solid()}else{solid();sheet()}
- for(const [i,p] of (current.g==='Tetrahedron'?db.tet:db.face).entries())label(p,'ABCD'[i],'#163948');
+ for(const [i,p] of points.entries())label(p,'ABCD'[i],'#163948');
  for(let j=0;j<3;j++){const end=o.slice();end[j]+=.48;ctx.lineWidth=2;path([o,end],'#36565b',null,false);label(end,'xyz'[j],'#36565b',0,0)}
  label([right,far,z],'z/h '+z,'#854118');
  const p=proj([q[0],q[1],z]);ctx.fillStyle='#00a489';ctx.strokeStyle='#133d40';ctx.beginPath();ctx.arc(...p,4.8,0,2*Math.PI);ctx.fill();ctx.stroke();
@@ -153,7 +157,7 @@ let drag=null;$('frame').onpointerdown=e=>{drag=[e.clientX,e.clientY];e.target.s
 $('frame').onpointermove=e=>{if(drag){spin+=(e.clientX-drag[0])*.012;tilt=Math.max(-.9,Math.min(1.2,tilt+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];drawFrame()}};
 $('frame').onpointerup=$('frame').onpointercancel=()=>drag=null;
 $('frame').onkeydown=e=>{if(e.key.startsWith('Arrow')){e.preventDefault();spin+=({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0);tilt=Math.max(-.9,Math.min(1.2,tilt+({ArrowUp:.1,ArrowDown:-.1}[e.key]||0)));drawFrame()}};
-window.addEventListener('DOMContentLoaded',choose);
+window.addEventListener('DOMContentLoaded',()=>{const kinds=['Edge','Face','Tetrahedron'].filter(g=>db.slices.some(s=>s.g===g));opts('geom',kinds.map(g=>[g,g]),kinds[0]);choose()});
 </script>
 {{IMAGES}}
 </html>

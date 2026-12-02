@@ -11,9 +11,9 @@ import numpy as np
 from PIL import Image
 from matplotlib import colormaps
 
-from plot_polyhedral_face import FACE, TET, OUT
+from plot_polyhedral_face import EDGE, FACE, TET, OUT
 
-PATTERN = re.compile(r"(tet-)?(\w+)-(cpu|cuda-\d+)-float32-n(\d+)-z(-?[\d.]+)\.npz")
+PATTERN = re.compile(r"(tet-|edge-)?(\w+)-(cpu|cuda-\d+)-float32-n(\d+)-z(-?[\d.]+)\.npz")
 
 
 def encode_png(indices):
@@ -31,7 +31,7 @@ def build(folder):
         match = PATTERN.fullmatch(path.name)
         if not match:
             continue
-        tet, kernel, device, size, height = match.groups()
+        prefix, kernel, device, size, height = match.groups()
         high_path = path.with_name(path.name.replace("-float32-", "-float64-"))
         with np.load(path) as lo, np.load(high_path) as hi:
             coords = hi["coords"]
@@ -39,10 +39,10 @@ def build(folder):
                 raise ValueError(f"Different sample coordinates in {path.name}")
             a, b = lo["grid"], hi["grid"]
             rates = [json.loads(z["timings"].item()) for z in (lo, hi)]
-        geom = "Tetrahedron" if tet else "Face"
+        geom = {"tet-":"Tetrahedron", "edge-":"Edge", None:"Face"}[prefix]
         probes = {}
         # Maple is device independent on identical representable coordinates.
-        for saved in folder.glob(f"slice-{tet or ''}{kernel}-*-n{size}-z{height}.json"):
+        for saved in folder.glob(f"slice-{prefix or ''}{kernel}-*-n{size}-z{height}.json"):
             for row in json.loads(saved.read_text())["probes"]:
                 probes[tuple(row["xy"])] = row["maple"]
         terms = []
@@ -54,7 +54,7 @@ def build(folder):
             local = np.divide(100*gap, abs(y), out=np.full_like(y,np.nan), where=y!=0)
             peak = float(np.abs(y).max())
             bound = max(peak, float(np.abs(x).max()))
-            low = -bound if tet else min(0., float(x.min()), float(y.min()))
+            low = -bound if prefix else min(0., float(x.min()), float(y.min()))
             maxgap = float(gap.max())
             def raster(values, lower, upper, log=False):
                 normalized = np.clip((values-lower)/(upper-lower),0,1) if upper>lower else np.zeros_like(values)
@@ -77,19 +77,20 @@ def build(folder):
                 ref = probes[xy][k] if xy in probes else None
                 samples.append([*xy,float(x[j,i]),float(y[j,i]),ref])
             terms.append(dict(images=rasters,low=low,high=bound,peak=peak,gap=maxgap,samples=samples,
+                              wrong_edge_sign=int((np.sign(coords)[:,None]*x < 0).sum()) if geom=="Edge" else None,
                               negatives=int((x<0).sum()),minimum=float(x.min())))
         slices.append(dict(g=geom,k=kernel,d=device,n=int(size),z=float(height),terms=terms,rates=rates))
     if not slices:
         raise ValueError(f"No measured grids in {folder}")
     resources = {}
-    for kind, prefix in (("Face",""),("Tetrahedron","tet-")):
+    for kind, prefix in (("Edge","edge-"),("Face",""),("Tetrahedron","tet-")):
         resources[kind] = []
         for precision in ("float32","float64"):
             f = folder / f"resources-{prefix}{precision}/inventory-resources.json"
             resources[kind].append(json.loads(f.read_text()) if f.is_file() else {})
     palettes = {name:(colormaps[name](np.linspace(0,1,255))[:,:3]*255).round().astype(int).tolist()
                 for name in ("magma","viridis","RdBu_r")}
-    data = dict(slices=slices,face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
+    data = dict(slices=slices,edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
     template = Path(__file__).with_suffix(".html.in").read_text()
     encoded_images = "\n".join(f'<script type="text/plain" id="r{i}">{png}</script>' for png,i in images.items())
     output = folder / "tetrahedral-fields.html"

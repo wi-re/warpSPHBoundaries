@@ -1,4 +1,4 @@
-"""Measure unit-support face traces or their tetrahedral gradient and Laplacian sums."""
+"""Measure signed edge contributions, face traces and tetrahedral sums in support units."""
 import argparse
 from fractions import Fraction
 import json
@@ -14,14 +14,18 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results/polyhedral-face"
 KERNELS = ("Wendland2","Wendland4","Wendland6","CubicSpline","QuarticSpline","QuinticSpline","B7")
+EDGE = np.array([[0,0,0],[1,0,0]], dtype=np.float32)
 FACE = np.array([[-.75,-.5,0],[.875,-.375,0],[-.25,.875,0]], dtype=np.float32)
 
 
 TET = np.vstack((FACE, np.array([[.125,-.125,.75]],dtype=np.float32)))
 
 
+GEOMETRY = {"edge":EDGE, "face":FACE, "tetrahedron":TET}
+PREFIX = {"edge":"edge-", "face":"", "tetrahedron":"tet-"}
+
 def paths(args, precision):
-    prefix = "tet-" if args.tet else ""
+    prefix = PREFIX[args.geometry]
     return OUT / f"{prefix}{args.kernel}-{args.device.replace(':','-')}-{precision}-n{args.size}-z{args.height:g}.npz"
 
 
@@ -31,9 +35,10 @@ def measure(args):
     import warp as wp
     from polyhedral.face_traces import face_grid, vec2, vec3
     from polyhedral.tetrahedron import tetrahedron_grid, vec4
+    from polyhedral.edge import edge_grid
 
-    entry = tetrahedron_grid if args.tet else face_grid
-    geometry = TET if args.tet else FACE
+    entry = {"tetrahedron":tetrahedron_grid, "edge":edge_grid, "face":face_grid}[args.geometry]
+    geometry = GEOMETRY[args.geometry]
 
     precision = "float32" if scalar_t is wp.float32 else "float64"
     coords = np.linspace(-2,2,args.size,dtype=np.float32)
@@ -42,7 +47,7 @@ def measure(args):
     with wp.ScopedDevice(args.device):
         vertices = wp.array(geometry.astype(precision),dtype=vec3)
         q = wp.array(queries.astype(precision),dtype=vec3)
-        out = wp.empty(len(queries),dtype=vec4 if args.tet else vec2)
+        out = wp.empty(len(queries),dtype=vec4 if args.geometry == "tetrahedron" else vec2)
         params = [vertices,q,KernelFunctions[args.kernel].value,out]
         wp.launch(entry,len(q),inputs=params)
         wp.synchronize_device(args.device)
@@ -62,10 +67,10 @@ def measure(args):
         grid = out.numpy().reshape(args.size,args.size,-1)
         if args.resources and args.device.startswith("cuda"):
             from straight_moments.edge_resources import capture
-            resource_dir = OUT / (f"resources-tet-{precision}" if args.tet else f"resources-{precision}")
+            resource_dir = OUT / f"resources-{PREFIX[args.geometry]}{precision}"
             resource_dir.mkdir(exist_ok=True)
             capture(entry,wp.get_device(args.device),256,resource_dir,shutil.which("ptxas"),
-                    {"entry":entry.key,"kernel":args.kernel,"geometry":"tetrahedron" if args.tet else "face"})
+                    {"entry":entry.key,"kernel":args.kernel,"geometry":args.geometry})
     np.savez_compressed(paths(args,precision),coords=coords,grid=grid,timings=json.dumps(timings))
     print(f"{precision} {args.device} {args.kernel} M {entry.key} queries/s {timings}",flush=True)
 
@@ -73,16 +78,18 @@ def measure(args):
 def maple_probes(args, coords, points):
     def xyz(p):
         return "["+",".join(str(Fraction(float(v))) for v in p)+"]"
-    face = "["+",".join(xyz(p) for p in (TET if args.tet else FACE))+"]"
+    face = "["+",".join(xyz(p) for p in GEOMETRY[args.geometry])+"]"
     source = ['read "maple/polyhedral_reference.mpl":']
     for j,i in points:
         pos = xyz([coords[i],coords[j],np.float32(args.height)])
-        if args.tet:
+        if args.geometry == "tetrahedron":
             source.extend([f'tet := PolyhedralReference:-GradientLaplacian({face},{pos},1,"{args.kernel}"):',
                            'traces := [op(tet[1]),tet[2]]:'])
+        elif args.geometry == "edge":
+            source.append(f'traces := PolyhedralReference:-EdgeTraces({pos},1,"{args.kernel}"):')
         else:
             source.append(f'traces := PolyhedralReference:-FaceTraces({face},{pos},1,"{args.kernel}"):')
-        fmt = " ".join(["%.32e"]*(4 if args.tet else 2))
+        fmt = " ".join(["%.32e"]*(4 if args.geometry == "tetrahedron" else 2))
         source.append(f'printf("PROBE {j} {i} {fmt}\\n",op(evalf[70](traces))):')
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp)/"probes.mpl"
@@ -108,7 +115,11 @@ def plot(args):
     worst = [tuple(map(int,np.unravel_index(delta[:,:,k].argmax(),delta.shape[:2]))) for k in range(a.shape[2])]
     middle = len(coords)//2
     points = [*worst, (middle,middle)]
-    for x,y,z in (TET if args.tet else FACE):
+    if args.geometry == "edge":
+        # Projection, end, partial chord and ray outside the support disk.
+        for x,y in [(0.5,0),(1,0),(0.5,0.125),(1.25,0.25),(0.5,1.5)]:
+            points.append((int(np.argmin(abs(coords-y))),int(np.argmin(abs(coords-x)))))
+    for x,y,z in GEOMETRY[args.geometry]:
         if z == np.float32(args.height):
             cols = np.flatnonzero(coords == x)
             rows = np.flatnonzero(coords == y)
@@ -118,13 +129,13 @@ def plot(args):
     fig,axes = plt.subplots(2,3,figsize=(12,8),layout="constrained",sharex=True,sharey=True)
     step = float(coords[1]-coords[0])
     extent = [coords[0]-step/2,coords[-1]+step/2]*2
-    section = np.vstack((FACE,FACE[:1]))
+    section = EDGE if args.geometry == "edge" else np.vstack((FACE,FACE[:1]))
     data = {"device":args.device,"kernel":args.kernel,"z":args.height,"size":args.size,
             "M_element_queries_s":{p:json.loads(v["timings"].item()) for p,v in zip(("FP32","FP64"),(low,high))},
             "probes":[],"terms":{}}
-    names = ("Gx","Gy","Gz","L0") if args.tet else ("W trace","K1 trace")
+    names = ("Gx","Gy","Gz","L0") if args.geometry == "tetrahedron" else ("W trace","K1 trace")
     # Draw the actual tetrahedron section. Outside the cell the slice has no outline.
-    if args.tet:
+    if args.geometry == "tetrahedron":
         fraction = float(np.float32(args.height))/TET[3,2]
         section = section*(1-fraction)+TET[3]*fraction if 0<=fraction<=1 else section[:0]
     for k,name in enumerate(names):
@@ -133,16 +144,16 @@ def plot(args):
         j,i = worst[k]
         data["terms"][name] = {"peak":float(peak),"max_abs_gap":float(delta[j,i,k]),"max_peak_pct":float(gap[j,i]) if peak else None,
             "negative_fp32":int(np.count_nonzero(a[:,:,k]<0)),"nonfinite":0}
-        if args.tet and k<2:
+        if args.geometry == "tetrahedron" and k<2:
             continue
-        row = k-2 if args.tet else k
+        row = k-2 if args.geometry == "tetrahedron" else k
         for col,(title,values) in enumerate(zip(("FP32","FP64","Difference / field peak (%)"),(a[:,:,k],b[:,:,k],gap))):
             ax = axes[row,col]
             ax.set_title(f"{name} · {title}")
             vmin = min(0,float(a[:,:,k].min()),float(b[:,:,k].min())) if col<2 else 0
             vmax = max(float(a[:,:,k].max()),float(b[:,:,k].max())) if col<2 else (gap.max() if peak else 1)
             cmap = "viridis" if col<2 else "magma"
-            if args.tet and col<2:
+            if args.geometry != "face" and col<2:
                 vmax = max(abs(vmin),abs(vmax))
                 vmin = -vmax
                 cmap = "RdBu_r"
@@ -156,9 +167,9 @@ def plot(args):
     for (j,i),ref in probes.items():
         data["probes"].append({"xy":[float(coords[i]),float(coords[j])],"maple":ref,
                                "fp32":a[j,i].tolist(),"fp64":b[j,i].tolist()})
-    outline = "tetrahedron section" if args.tet else "face footprint"
+    outline = {"tetrahedron":"tetrahedron section", "edge":"directed edge", "face":"face footprint"}[args.geometry]
     fig.suptitle(f"{args.kernel} · {args.device} · query z/h = {args.height:g} · dashed {outline}")
-    prefix = "tet-" if args.tet else ""
+    prefix = PREFIX[args.geometry]
     dest = OUT / f"slice-{prefix}{args.kernel}-{args.device.replace(':','-')}-n{args.size}-z{args.height:g}"
     fig.savefig(str(dest)+".png",dpi=135)
     Path(str(dest)+".json").write_text(json.dumps(data,indent=2)+"\n")
@@ -173,7 +184,10 @@ if __name__=="__main__":
     parser.add_argument("--size",type=int,default=513)
     parser.add_argument("--height",type=float,default=.25)
     parser.add_argument("--resources",action="store_true")
-    parser.add_argument("--tet",action="store_true",help="Assemble four faces and plot Gz and L0")
+    kind = parser.add_mutually_exclusive_group()
+    parser.set_defaults(geometry="face")
+    kind.add_argument("--edge",dest="geometry",action="store_const",const="edge",help="Measure one directed edge from x/h=0 to 1")
+    kind.add_argument("--tet",dest="geometry",action="store_const",const="tetrahedron",help="Assemble four faces and plot Gz and L0")
     args = parser.parse_args()
     if args.size<3 or args.size%2!=1 or not np.isfinite(args.height):
         parser.error("use an odd grid side >= 3 and a finite height")
