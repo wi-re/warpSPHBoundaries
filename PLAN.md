@@ -21,8 +21,10 @@ step is qualified for the element body.
 ## Where we are (2 Dec 2026)
 
 - Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
-  **Resume at [step 11](#11-term-interface-from-the-derivations)** and stop
-  for contract review. The live element solver call evaluates the read-only
+  [Step 11](#11-term-interface-from-the-derivations)'s contract is drafted
+  in the [interaction contract](docs/discretization-interface.md#term-requests-plan-step-11)
+  and awaits user review, including two open decisions: the contact pressure
+  model and the determinism of element loads. The live element solver call evaluates the read-only
   2D continuity gradient. Element pressure, element reactions and
   authoritative element-wall solves are open.
 - Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
@@ -109,7 +111,7 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 8 | Sampled-body setup built once | Done |
 | 9 | Simulation time as a device tensor | Done |
 | 10 | Whole-step CUDA graph replay with bodies | Done |
-| 11 | Term interface from the derivations | Next |
+| 11 | Term interface from the derivations | In review |
 | 12 | Capability contract and setup rejection | Open |
 | 13 | Read-only term callers in the warpSPH operations | Open |
 | 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
