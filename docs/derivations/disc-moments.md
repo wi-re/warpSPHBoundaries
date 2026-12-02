@@ -44,7 +44,7 @@ $$
 = v\,(r+a)\left(1-\frac{Hv}{b-a}\right)\left(1+\frac{Hv}{b+a}\right).
 $$
 
-For $P=vQ$, with $Q(z)=\sum_j q_j z^j$, its $du/r$ contraction is the arc prefactor times $\sum_j q_j\langle vz^j\rangle$. For $du$ use the coefficients of $rQ$. The three factors following $v$ are linear in $z$. For a degree-$k$ layer, the first mass moment therefore reaches degree $k+1+3$, and the quadratic gradient moment reaches $(k-1)+2+3$. At $k=11$ both require moments through $j=15$. [Centred measure and prefactor](disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) · [Symbolic check](../../maple/55_disc_arc_flux.mpl)
+For $P=vQ$, with $Q(z)=\sum_j q_j z^j$, its $du/r$ contraction is the arc prefactor times $\sum_j q_j\langle vz^j\rangle$. For $du$ use the coefficients of $rQ$. The three factors following $v$ are linear in $z$. For a degree-$k$ layer, the first mass moment therefore reaches degree $k+1+3$, and the quadratic gradient moment reaches $(k-1)+2+3$. At $k=11$ both require moments through $j=15$. For the other requests, the normal factor adds two degrees to $W$, $-W_r$, or $W_{rr}$, giving $k+2$ for occupancy, $k+1$ for Morris, and $k$ for the radial second derivative. The first Laplacian uses $rW_{rr}+W_r$ of degree $k-1$ times the three angular factors, giving $k+2$. A request of degree $j$ uses $j+1$ coefficients. [Centred measure and prefactor](disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) · [Symbolic check](../../maple/55_disc_arc_flux.mpl)
 
 For Wendland6, write $W=Cw$ at unit support, with $w(0)=1$ and $e=y/r$. The useful boundary integrand retains the factor
 

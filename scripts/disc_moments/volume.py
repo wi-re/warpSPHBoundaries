@@ -1,14 +1,11 @@
 """Exact unit-support disc volume moment probe, with the disc centred at (-d,0)."""
 import warp as wp
+from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
-from disc_moments.factored import integrate, radial_measure, times_linear
+from disc_moments.factored import integrate, poly, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers
-
-# The centred measure already includes v=(1+z)/2. The highest remaining
-# polynomial has degree 15: W gains four powers, or -W_r gains five.
-volume_polynomial = wp.types.vector(length=16, dtype=scalar_t)
 
 # Indices follow the mathematical columns in the independent Maple reference.
 OCCUPANCY = wp.constant(0)
@@ -75,9 +72,8 @@ def rim_contribution(layers: KernelLayers, layer: int, rim: scalar_t,
 
 @wp.func
 def layer_polynomial(layers: KernelLayers, layer: int, derivative: int,
-                     remainder: scalar_t, half_width: scalar_t):
+                     remainder: scalar_t, half_width: scalar_t, profile: poly):
     """Finite centred coefficients of W, -W_r or W_rr for one power layer."""
-    profile = volume_polynomial()
     for j in range(derivative, layers.degree + 1):
         n = layers.degree - j + derivative
         if j > derivative:
@@ -93,12 +89,11 @@ def layer_polynomial(layers: KernelLayers, layer: int, derivative: int,
 
 @wp.func
 def euler_polynomial(layers: KernelLayers, layer: int, derivative: int, radial_power: int,
-                     near: scalar_t, remainder: scalar_t, half_width: scalar_t):
+                     near: scalar_t, remainder: scalar_t, half_width: scalar_t, profile: poly):
     """Collect the regular Euler primitive by Horner in the original deficit."""
     # knot-t*r = knot*(1-t)+(knot-r)*t. Each contribution to the
     # coefficient of (knot-r)^j has the same ratio to its (j+1)
     # coefficient. Sum first: B_j=(knot*(j+1) B_(j+1)+c_j)/(p+j+1).
-    profile = volume_polynomial()
     knot = layers.radii[layer]
     endpoint = scalar_t(0)
     weight = scalar_t(0)
@@ -120,14 +115,14 @@ def euler_polynomial(layers: KernelLayers, layer: int, derivative: int, radial_p
 
 
 @wp.func
-def normal_polynomial(profile: volume_polynomial, degree: int, near: scalar_t,
+def normal_polynomial(profile: poly, degree: int, near: scalar_t,
                       mid: scalar_t, half_width: scalar_t, normal: scalar_t):
     shifted = times_linear(profile,degree,half_width,half_width)
     return normal*profile + times_linear(shifted,degree+1,mid+near,half_width)
 
 
 @wp.func
-def angular_quotient(profile: volume_polynomial, degree: int, near: scalar_t, far: scalar_t,
+def angular_quotient(profile: poly, degree: int, near: scalar_t, far: scalar_t,
                        mid: scalar_t, half_width: scalar_t, diameter: scalar_t, lower: scalar_t):
     """Angular polynomial after removing the factor v carried by the measure."""
     profile = times_linear(profile,degree,mid+near,half_width)
@@ -136,7 +131,7 @@ def angular_quotient(profile: volume_polynomial, degree: int, near: scalar_t, fa
 
 
 @wp.func
-def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int):
+def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, moments: poly):
     """Evaluate the requested scalar over the unit-support disc lens, +x outward."""
     result = scalar_t(0)
     zero = scalar_t(0)
@@ -171,7 +166,6 @@ def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int):
     far = d+rho
     diameter = scalar_t(2)*half_span
     normal = scalar_t(2)*rho*gap
-    moments = volume_polynomial()
     rf = zero
     have_whole_arc = bool(False)
     for layer in range(layers.count):
@@ -215,11 +209,11 @@ def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int):
                 derivative = 2
             radial_power = 0 if term == MORRIS else 1
             profile, endpoint = euler_polynomial(layers,layer,derivative,radial_power,near,
-                                                 remainder,half_width)
+                                                 remainder,half_width,type(moments)())
             flux = normal_polynomial(profile,degree-derivative,near,mid,half_width,normal)
             result += scalar_t(2)*measure*integrate(flux,normal*endpoint,near,width,rf,moments,term==MORRIS)
         elif term == GRADIENT_XX or term == GRADIENT_YY:
-            quadratic, endpoint = euler_polynomial(layers,layer,1,2,near,remainder,half_width)
+            quadratic, endpoint = euler_polynomial(layers,layer,1,2,near,remainder,half_width,type(moments)())
             quadratic = normal_polynomial(quadratic,degree-1,near,mid,half_width,normal)
             angular = angular_quotient(quadratic,degree+1,near,far,mid,half_width,diameter,lower)
             transverse = scalar_t(8)*rho*rho*sine*sine/(q+near)*measure*wp.dot(angular,moments)
@@ -234,22 +228,36 @@ def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int):
             # Integration by parts gives a sin²-weighted trace for a first moment.
             first_factor = scalar_t(4)*rho*width*measure
             if term == FIRST_MASS:
-                value = layer_polynomial(layers,layer,0,remainder,half_width)
+                value = layer_polynomial(layers,layer,0,remainder,half_width,type(moments)())
                 axial = angular_quotient(value,degree,near,far,mid,half_width,diameter,lower)
                 # This integral uses du. Restore r=mid+half_width*z in the du/r measure.
                 axial = times_linear(axial,degree+3,mid,half_width)
                 result -= first_factor*wp.dot(axial,moments)
             else:
-                value = layer_polynomial(layers,layer,2,remainder,half_width)
+                value = layer_polynomial(layers,layer,2,remainder,half_width,type(moments)())
                 laplacian = times_linear(value,degree-2,mid,half_width)-layer_polynomial(
-                    layers,layer,1,remainder,half_width)
+                    layers,layer,1,remainder,half_width,type(moments)())
                 axial = angular_quotient(laplacian,degree-1,near,far,mid,half_width,diameter,lower)
                 result -= first_factor*wp.dot(axial,moments)
     return norm*result
 
 
-@wp.kernel(enable_backward=False)
-def measure_volume(chart: wp.array2d(dtype=scalar_t), term: int, output: wp.array2d(dtype=scalar_t)):
-    i = wp.tid()
-    kernel = int(chart[i,2])
-    output[i,0] = disc_volume_moment(chart[i,0], chart[i,1], kernel, term)
+def measurement_kernel(name, term):
+    """Bind a smoothing kernel and scalar request to one output per interaction."""
+    kernel = KernelFunctions[name].value
+    degree = kernel_layers(kernel).degree
+    # Degrees relative to W after differentiation, normal factors and the
+    # angular contraction. The centred measure already contains (1+z)/2.
+    degree_gain = {OCCUPANCY: 2, FIRST_MASS: 4, MORRIS: 1,
+                   GRADIENT_XX: 4, GRADIENT_YY: 4, RADIAL_SECOND: 0, FIRST_LAPLACIAN: 2}
+    if degree < 1 or term not in degree_gain:
+        raise ValueError(f"Unsupported disc volume request {name}, {term}")
+    polynomial = wp.types.vector(length=degree + degree_gain[term] + 1, dtype=scalar_t)
+
+    @wp.kernel(enable_backward=False, module="unique")
+    def measure(chart: wp.array2d(dtype=scalar_t), output: wp.array2d(dtype=scalar_t)):
+        i = wp.tid()
+        output[i, 0] = disc_volume_moment(chart[i, 0], chart[i, 1], wp.static(kernel),
+                                          wp.static(term), polynomial())
+
+    return measure

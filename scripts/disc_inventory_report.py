@@ -115,7 +115,7 @@ def cost(directory, kernel, device, request=None):
     resources = {}
     if device == "cuda-0":
         receipt = directory / kernel / "inventory-resources.json"
-        if request is not None or not receipt.is_file():
+        if request is None and not receipt.is_file():
             receipt = directory / "inventory-resources.json"
         resources = json.loads(receipt.read_text())
         timed_entry, = json.loads((directory / kernel / "resources.json").read_text()).values()
@@ -260,8 +260,8 @@ def profile_data(bundle, payload, kernel, device):
                          asset=port_field(bundle,device,key,grids),samples=samples,timings=timing,
                          resources=resources if device=="cuda-0" else {},
                          timingNote=f"{scope}. Writes {len(outputs)} {'scalar' if scalar_entry else 'scalars'} per interaction. {note}",
-                         resourceNote=("All volume cells use one CUDA entry per precision. The launch selects one scalar request. "
-                                       "Register and local-memory counts apply to that shared entry."
+                         resourceNote=(f"CUDA entry specialized for {kernel}, {label}. Register and local-memory counts "
+                                       "apply to this scalar request and smoothing kernel."
                                        if scalar_entry else f"{scope}. Resources cover this entire entry."),
                          diagnostics=[])
             field.update(parts.get(slot, {}))
