@@ -2,7 +2,21 @@
 
 Update the affected row when an experiment changes its status or next action. [Geometry milestones](../PLAN.md#geometry-milestones-for-the-warp-primal-sweep) · [Interaction contract](discretization-interface.md)
 
-## Term status for 2D triangles and directed polygon loops
+## Single directed edge shared by 2D triangles and polygon loops
+
+🟡 Each row has an elementary Warp baseline, a field plot and sampled Maple comparisons. The plots exercise representative components at unit support and edge length one. Solver qualification is a separate milestone.
+
+| Edge family | What the baseline evaluates | What remains to check |
+| --- | --- | --- |
+| Occupancy and kernel traces | Occupancy deficit, scalar line integral and first tangential trace. The Wendland tangential trace uses its Bernstein form. | Grazing sign and the effect on the assembled density |
+| Spatial moments | Tangential mass moment, scalar Morris term, second tangential moment of $K_1$, and scalar $W_{rr}$ moment | Other tensor components, rotated assembly and field contractions |
+| Direct Laplacian | Constant flux and first tangential moment | Weighted Wendland6 has the largest grid disagreement, 0.596% of its field peak |
+| Angular moments | Tangential diagonal of projected viscosity and the radial Hessian contribution, including a half-plane approach cut | Complete tensor and general affine approach cuts |
+| Surface, cutoff and coverage | Exposed linear surface moment, tangential cutoff trace, area share, cone trace and half-disk area share | Exposed-interval selection, winding and contributions from new cut edges |
+
+[CUDA plots and timings](../results/straight-moments/inventory/plots-cuda-0-length-1/index.md) · [CPU plots and timings](../results/straight-moments/inventory/plots-cpu-length-1/index.md) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
+
+## Assembled term status for 2D triangles and directed polygon loops
 
 🟢 Live implementation or completed check · 🟡 Research candidate or partial measurement · 🔴 Failed accuracy or rules check · ⚪ Pending
 
@@ -21,7 +35,7 @@ Update the affected row when an experiment changes its status or next action. [G
 
 **Acceptance.** The archived evaluators in red are rejected for porting. The earlier FP32 occupancy budget $\min(3\times10^{-5},10^{-3}|\lambda|+2\times10^{-16})$ was chosen for the experiment by the implementer. It has no user approval. The oblique-28 error used 82% of that budget and a rotated strip used 84%. The reported errors remain measurement evidence. Port review requires elementary endpoint formulas and the checks in the active plan, including the caller's physical output. [Step 14 acceptance](../PLAN.md#14-geometry-evaluators-behind-the-callers)
 
-**Tracked numerical preparation.** The shared occupancy edge evaluator uses one degree-bounded recurrence and exact radial-tail polynomials for all seven kernels. The checker calls it on normalized intervals, triangles and directed polygon loops. The grazing failure prevents qualification. The affine tangential trace and inner-spline Laplacian remain fragments in `scripts/straight_moments/`. [Derivation][occupancy] · [Fragment scope and reproduction](validation.md#checking-the-ported-elementary-edge-fragments)
+**Tracked numerical preparation.** The shared occupancy edge evaluator uses one degree-bounded recurrence and exact radial-tail polynomials for all seven kernels. The checker calls it on normalized intervals, triangles and directed polygon loops. The grazing failure prevents qualification. The affine tangential trace now lives in `fluxbridge/edges/`. The earlier inner-spline Laplacian diagnostic remains in `scripts/straight_moments/`. [Derivation][occupancy] · [Fragment scope and reproduction](validation.md#checking-the-ported-elementary-edge-fragments)
 
 ### Runtime evaluation and cost
 
@@ -56,7 +70,7 @@ On six captured polygon queries, the CUDA FP32 maximum raw summation-density err
 
 | Term | Next calculation | Deciding case |
 | --- | --- | --- |
-| Occupancy | Open. Find an elementary formulation that preserves the rim deficit when combining the angular and algebraic contributions. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
+| Occupancy | Keep the elementary baseline and measure the density impact before investing in a grazing residual. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
 | Direct Laplacian | Stabilize the nonpolynomial knot pieces of the elementary derivative trace. The exact formula has one asinh seed, with a sensitivity ratio of $2.83\times10^7$ on the complete grazing Wendland6 chord. [Maple analysis](derivations/triangle-polygon-moments.md#elementary-seed-for-the-constant-laplacian-flux) | Check the complete and short partial chords, then retain the thin Wendland4 triangle and directed-edge polygon. |
 
