@@ -29,6 +29,18 @@ FUNCTIONS = {
               "axes": ["P", "Y"], "extra": "X", "log_output": True},
     "RJCylinder": {"name": "Rᴊ cylinder", "title": "Carlson third kind", "formula": "Rᴊ(0, rq, r, 1) · q = 1 − m, r = a/U",
                    "axes": ["q", "r"], "log_output": True},
+    "AppellLogClipped": {"name": "ℒ clipped", "title": "Cylinder Appell log weight", "formula": "ℒ · clipped half-arc",
+                       "axes": ["a/s", "(s−a)/(b−a)"]},
+    "AppellAngle0Clipped": {"name": "H𝒯₀ clipped", "title": "Cylinder Appell inverse-radius weight",
+                          "formula": "H𝒯₀ · clipped half-arc", "axes": ["a/s", "(s−a)/(b−a)"], "log_output": True},
+    "AppellAngle1Clipped": {"name": "𝒯₁/H clipped", "title": "Cylinder Appell radius weight",
+                          "formula": "𝒯₁/H · clipped half-arc", "axes": ["a/s", "(s−a)/(b−a)"]},
+    "AppellAngle0Whole": {"name": "H𝒯₀ whole", "title": "Cylinder Appell inverse-radius weight",
+                        "formula": "H𝒯₀ · whole half-ring", "axes": ["a/b", "b/s"], "log_output": True},
+    "AppellAngle1Whole": {"name": "𝒯₁/H whole", "title": "Cylinder Appell radius weight",
+                        "formula": "𝒯₁/H · whole half-ring", "axes": ["a/b", "b/s"]},
+    "AppellLogWhole": {"name": "ℒ whole", "title": "Cylinder Appell log weight", "formula": "ℒ · whole half-ring",
+                     "axes": ["a/b", "b/s"]},
 }
 ELLIPTIC_WORK = ("rounds", "ops", "divisions", "square roots")
 SAMPLE_COLUMNS = (
@@ -110,6 +122,24 @@ def file_link(path, output):
     return quote(os.path.relpath(path, output.parent))
 
 
+def read_scaling(folder):
+    resources_file = folder / "resources.json"
+    resources = json.loads(resources_file.read_text()) if resources_file.exists() else {}
+    functions = {}
+    with (folder / "throughput.csv").open(newline="") as file:
+        for row in csv.DictReader(file):
+            name = row["function"]
+            function = functions.setdefault(name, {"scaling": [], "resources": resources.get(name)})
+            fields = ("wall_ms", "million_endpoints_per_s", "cuda_event_ms", "wall_min_ms",
+                      "wall_max_ms", "cuda_event_min_ms", "cuda_event_max_ms")
+            function["scaling"].append([
+                int(row["endpoint_evaluations"]), *(optional_number(row.get(field)) for field in fields),
+            ])
+    for function in functions.values():
+        function["scaling"].sort()
+    return functions
+
+
 def read_run(folder, output):
     meta = json.loads((folder / "run.json").read_text())
     if meta.get("isolated") is False:
@@ -118,39 +148,46 @@ def read_run(folder, output):
     binary = binary_format(meta["precision"])
     normal_min = Decimal.from_float(2.0**binary[1])
     limit = meta.get("accuracy_limit", {"metric": "relative", "value": 12 * 2**-binary[0]})
-    resources_file = folder / "resources.json"
-    resources = json.loads(resources_file.read_text()) if resources_file.exists() else {}
-    work = json.loads((folder / "benchmark-work.json").read_text())
-    functions = {}
-    with (folder / "throughput.csv").open(newline="") as file:
-        for row in csv.DictReader(file):
-            name = row["function"]
-            function = functions.setdefault(name, {"samples": [], "scaling": [], "resources": resources.get(name)})
-            fields = ("wall_ms", "million_endpoints_per_s", "cuda_event_ms", "wall_min_ms",
-                      "wall_max_ms", "cuda_event_min_ms", "cuda_event_max_ms")
-            function["scaling"].append([
-                int(row["endpoint_evaluations"]), *(optional_number(row.get(field)) for field in fields),
-            ])
+    cuda = meta["device"].startswith("cuda")
+    work_file = folder / "benchmark-work.json"
+    work = json.loads(work_file.read_text()) if work_file.is_file() else {"sample_count": 0}
+    functions = read_scaling(folder) if cuda else {}
+    for function in functions.values():
+        function["samples"] = []
     with (folder / "accuracy.csv").open(newline="") as file:
         reader = csv.DictReader(file)
-        if "function" not in reader.fieldnames and len(functions) != 1:
-            raise ValueError(f"Accuracy rows in {folder} require a function column")
-        default = next(iter(functions))
+        if "function" not in reader.fieldnames:
+            if not functions:
+                with (folder / "throughput.csv").open(newline="") as legacy_timing:
+                    names = {row["function"] for row in csv.DictReader(legacy_timing)}
+                if len(names) == 1:
+                    functions[names.pop()] = {"samples": [], "scaling": [], "resources": None}
+            if len(functions) != 1:
+                raise ValueError(f"Accuracy rows in {folder} require a function column")
+        default = next(iter(functions), None)
         for row in reader:
-            functions[row.get("function", default)]["samples"].append(unpack_point(row, binary, normal_min, limit))
+            name = row.get("function", default)
+            if not cuda and name not in functions:
+                functions[name] = {"samples": [], "scaling": [], "resources": None}
+            functions[name]["samples"].append(unpack_point(row, binary, normal_min, limit))
     for name, entries in functions.items():
-        if not entries["samples"] or not entries["scaling"]:
+        if not entries["samples"] or (cuda and not entries["scaling"]):
             raise ValueError(f"{folder} has no accuracy or scaling measurements for {name}")
-        entries["scaling"].sort()
         entries["charts"] = elliptic_charts(meta, entries["samples"]) if legacy else meta["charts"]
         means = (dict(zip(ELLIPTIC_WORK, work["mean_work"][name], strict=True)) if legacy else
                  work.get("mean_work", {}).get(name, work.get("mean", {})))
         entries["work"] = {"sample_count": work["sample_count"], "mean": means}
 
-    raw = {"Accuracy CSV": "accuracy.csv", "Scaling CSV": "throughput.csv",
-           "Timing trials": "timing-trials.csv", "Run metadata": "run.json",
-           "CUDA resources": "resources.json", "Work estimates": "benchmark-work.json",
-           "Reference values": "maple-values.csv"}
+    raw = {"Accuracy CSV": "accuracy.csv", "Run metadata": "run.json",
+           "Work estimates": "benchmark-work.json", "Reference values": "maple-values.csv"}
+    if cuda:
+        raw.update({"Scaling CSV": "throughput.csv", "Timing trials": "timing-trials.csv",
+                    "CUDA resources": "resources.json", "Shared timing trials": "shared/timing-trials.csv",
+                    "Shared CUDA resources": "shared/resources.json", "CUDA counter check": "counters.log"})
+    if not any(function["work"]["mean"] for function in functions.values()):
+        del raw["Work estimates"]
+    combined = folder / "shared"
+    shared = read_scaling(combined)["AppellShared"] if cuda and (combined / "throughput.csv").is_file() else None
     return {
         "meta": {key: meta[key] for key in ("device", "device_name", "precision", "repeats", "warp")},
         "limit": limit,
@@ -161,6 +198,7 @@ def read_run(folder, output):
         "reference_method": meta.get("reference_method"),
         "files": {label: file_link(folder / name, output) for label, name in raw.items() if (folder / name).is_file()},
         "functions": functions,
+        "shared": shared,
     }
 
 
@@ -170,7 +208,7 @@ def main(default_inputs=None, default_output=None):
     parser.add_argument("--output", type=Path, default=default_output or RESULTS / "special-functions" / "index.html")
     args = parser.parse_args()
     inputs = args.input or default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
-                                             RESULTS / "carlson-third")
+                                             RESULTS / "carlson-third", RESULTS / "appell-cylinder")
     folders = {
         path.parent for base in inputs
         for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))

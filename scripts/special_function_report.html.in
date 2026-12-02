@@ -12,7 +12,7 @@ header{background:#132f3a;color:#fff;padding:30px max(24px,calc((100% - 1320px)/
 h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,5vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.1}
 header p{margin:9px 0 24px;color:#c5dce2}
 nav{display:flex;gap:5px;overflow:auto}
-nav button{border:0;background:none;color:#d5e6eb;border-radius:10px 10px 0 0;padding:12px 21px;font-size:17px;font-weight:650;min-width:72px;white-space:nowrap}
+nav button{flex:0 0 auto;border:0;background:none;color:#d5e6eb;border-radius:10px 10px 0 0;padding:12px 21px;font-size:17px;font-weight:650;min-width:72px;white-space:nowrap}
 nav button[aria-selected=true]{background:var(--page);color:var(--accent)}
 nav button[aria-selected=false]:hover{background:#254957}
 main{max-width:1368px;margin:auto;padding:24px;display:grid;gap:18px}
@@ -134,8 +134,8 @@ tr.selected{background:var(--accent-light)}
   <section class="panel">
     <div class="section-head"><h2>Batch scaling</h2><span id="scaling-note" class="muted"></span></div>
     <div class="controls">
-      <label>Device<select id="scaling-device"><option value="all">CPU and CUDA</option><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></label>
       <label>Timing basis<select id="timing"><option value="wall">Synchronized wall time</option><option value="event">CUDA event time</option></select></label>
+      <label id="benchmark-mode-label" hidden>Outputs per evaluation<select id="benchmark-mode"><option value="single">Selected weight only</option><option value="shared">All three weights</option></select></label>
     </div>
     <div id="legend" class="legend"></div>
     <div class="charts">
@@ -143,7 +143,7 @@ tr.selected{background:var(--accent-light)}
       <div class="plot-wrap"><h3>Absolute time</h3><canvas id="time" tabindex="0" aria-label="Elapsed time by batch size. Use arrow keys to select a batch."></canvas><div id="time-tip" class="tooltip" hidden></div></div>
     </div>
     <div class="below"><h3 id="batch-heading"></h3><div class="table-scroll" id="batch"></div></div>
-    <div class="below"><h3>Estimated work on random inputs</h3><div class="table-scroll" id="benchmark-work"></div></div>
+    <div class="below" id="benchmark-work-panel"><h3>Estimated work on random inputs</h3><div class="table-scroll" id="benchmark-work"></div></div>
     <div class="below"><h3>CUDA kernel resources</h3><p id="resource-note" class="muted"></p><div class="table-scroll" id="resources"></div></div>
   </section>
 </main>
@@ -516,6 +516,7 @@ function inspect() {
     +" · "+r[col.status];
   $("sample-status").classList.toggle("check-bad",isFailure(r));
   const work=run().functions[state.fn].work, mean=work.mean;
+  $("work-note").hidden=(mean.ops??mean.estimated_ops)===undefined;
   $("work-note").textContent="Mean estimated FP ops: "+fmt(gridMean,5)+" on this grid, "
     +fmt(mean.ops??mean.estimated_ops,5)+" over "+integer(work.sample_count)+" random inputs.";
 }
@@ -596,9 +597,9 @@ function tip(id,canvas,event,text) {
 }
 
 function scalingRuns() {
-  const selected=$("scaling-device").value, useEvent=$("timing").value==="event";
-  return functionRuns().filter(r=>useEvent ? deviceType(r)==="cuda" : selected==="all" || selected===deviceType(r));
+  return functionRuns().filter(r=>deviceType(r)==="cuda");
 }
+const scaledSeries = r => $("benchmark-mode").value==="shared"?r.shared:r.functions[state.fn];
 function timed(row) { return $("timing").value==="event"?row[3]:row[1]; }
 function rate(row) { const t=timed(row);return t>0?row[0]/(t*1000):null; }
 function timingRange(row) {
@@ -610,10 +611,10 @@ function drawScaling(id) {
   const frame=surface(id);
   if(!frame) return;
   const {ctx,width,height}=frame, data=scalingRuns();
-  const values=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>id==="rate"?rate(row):timed(row))).filter(v=>v>0);
+  const values=data.flatMap(r=>scaledSeries(r).scaling.map(row=>id==="rate"?rate(row):timed(row))).filter(v=>v>0);
   scalingPoints[id]=[];
   if(!values.length){label(ctx,"No measurements for this timing basis",width/2,height/2);return;}
-  const counts=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>row[0]));
+  const counts=data.flatMap(r=>scaledSeries(r).scaling.map(row=>row[0]));
   const lo=Math.min(...counts), hi=Math.max(...counts), min=Math.floor(Math.log10(Math.min(...values))),max=Math.max(min+1,Math.ceil(Math.log10(Math.max(...values))));
   const left=64,right=width-19,top=25,bottom=height-47;
   const X=n=>left+(right-left)*Math.log2(n/lo)/(Math.log2(hi/lo)||1);
@@ -637,7 +638,7 @@ function drawScaling(id) {
   label(ctx,id==="rate"?"Million evaluations / s · log₁₀":"Elapsed time (ms) · log₁₀",left,9,"left");
   for(const r of data) {
     const color=seriesColors[deviceType(r)+"-"+r.meta.precision], dashed=r.meta.precision==="float64";
-    const series=r.functions[state.fn].scaling.map(row=>({row,value:id==="rate"?rate(row):timed(row)})).filter(p=>p.value>0);
+    const series=scaledSeries(r).scaling.map(row=>({row,value:id==="rate"?rate(row):timed(row)})).filter(p=>p.value>0);
     ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.setLineDash(dashed?[5,3]:[]);
     series.forEach((p,i)=>{const x=X(p.row[0]),y=Y(p.value);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
       scalingPoints[id].push({x,y,n:p.row[0],value:p.value,text:runLabel(r)});});
@@ -651,6 +652,9 @@ function drawScaling(id) {
 }
 function scaling() {
   const data=scalingRuns(), legend=$("legend");
+  const hasShared=data.length>0 && data.every(r=>r.shared);
+  $("benchmark-mode-label").hidden=!hasShared;
+  if(!hasShared)$("benchmark-mode").value="single";
   legend.replaceChildren();
   for(const r of data){
     const line=document.createElement("span"),swatch=document.createElement("span");
@@ -658,26 +662,28 @@ function scaling() {
     swatch.style.setProperty("--swatch",seriesColors[deviceType(r)+"-"+r.meta.precision]);
     line.append(swatch,runLabel(r));legend.append(line);
   }
-  const sizes=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>row[0]));
+  const sizes=data.flatMap(r=>scaledSeries(r).scaling.map(row=>row[0]));
   if(!sizes.includes(state.batch))state.batch=Math.max(0,...sizes);
   drawScaling("rate");drawScaling("time");
   const {workload,seed}=run();
   $("scaling-note").textContent=workload+" · seed "+seed;
   $("batch-heading").textContent=state.batch?integer(state.batch)+" evaluations per launch":"Batch measurements";
   table("batch",["Run","Trials","Median wall (ms)","Median CUDA event (ms)","Min–max active time (ms)","M evaluations/s"],data.flatMap((r,i)=>{
-    const row=r.functions[state.fn].scaling.find(s=>s[0]===state.batch);
+    const row=scaledSeries(r).scaling.find(s=>s[0]===state.batch);
     return row?[{key:i,values:[runLabel(r),r.meta.repeats,fmt(row[1],6),fmt(row[3],6),timingRange(row),fmt(rate(row),6)]}]:[];
   }));
   const work=functionRuns().map(r=>({r,...r.functions[state.fn].work}));
   const workLabels={ops:"FP ops",divisions:"Divisions",rounds:"Duplication rounds",
     "square roots":"Square roots",logs:"Logarithms",atan2:"atan2 calls"};
   const workKeys=Object.keys(workLabels).filter(key=>work.some(({mean})=>(key==="ops"?mean.ops??mean.estimated_ops:mean[key])!==undefined));
+  $("benchmark-work-panel").hidden=workKeys.length===0;
   table("benchmark-work",["Run","Inputs",...workKeys.map(key=>workLabels[key])],work.map(({r,sample_count,mean},i)=>({
     key:i,values:[runLabel(r),integer(sample_count),...workKeys.map(key=>fmt(key==="ops"?mean.ops??mean.estimated_ops:mean[key],5))],
   })));
-  const gpu=functionRuns().filter(r=>r.functions[state.fn].resources);
+  const gpu=data.filter(r=>scaledSeries(r).resources);
+  const outputs=$("benchmark-mode").value==="shared"?"Three-output kernel.":"One-output kernel.";
   $("resource-note").textContent=gpu.length
-    ? gpu[0].meta.device_name+". One-output kernel. The driver reports allocated memory and theoretical occupancy."
+    ? gpu[0].meta.device_name+". "+outputs+" The driver reports allocated memory and theoretical occupancy."
     : "CUDA resource measurements are unavailable.";
   table("resources",["Attribute",...gpu.map(precisionLabel)],[
     ["Registers / thread","registers_per_thread"],["Local bytes / thread","local_bytes_per_thread"],
@@ -685,7 +691,7 @@ function scaling() {
     ["Theoretical occupancy (%)","theoretical_occupancy_percent"],
     ["Measured occupancy","measured_occupancy"],
     ["Measured spill traffic","measured_spill_traffic"],
-  ].filter(()=>gpu.length>0).map(([label,key],i)=>({key:i,values:[label,...gpu.map(r=>fmt(r.functions[state.fn].resources[key]))]})));
+  ].filter(()=>gpu.length>0).map(([label,key],i)=>({key:i,values:[label,...gpu.map(r=>fmt(scaledSeries(r).resources[key]))]})));
 }
 
 function chooseFunction(name) {
@@ -768,8 +774,8 @@ $("domain").onkeydown=event=>{
     const index=positions.findIndex(point=>point.i===state.selected);
     pick(positions[Math.max(0,Math.min(positions.length-1,index+shift))].i);}
 };
-$("scaling-device").onchange=()=>{if($("scaling-device").value==="cpu")$("timing").value="wall";scaling();};
-$("timing").onchange=()=>{if($("timing").value==="event")$("scaling-device").value="cuda";scaling();};
+$("timing").onchange=scaling;
+$("benchmark-mode").onchange=scaling;
 for(const id of ["rate","time"]){
   $(id).onclick=event=>{const p=closest(event,scalingPoints[id],id);if(p){state.batch=p.n;scaling();}};
   $(id).onpointermove=event=>{
