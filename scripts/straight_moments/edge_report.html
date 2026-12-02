@@ -6,19 +6,28 @@
 main{max-width:1600px}
 #plotrow{display:grid;grid-template-columns:minmax(0,1fr) 80px;align-items:stretch;gap:10px;margin:14px 0}
 #plotbox{margin:0;width:100%}.plot{width:100%}
-#colorbar{position:relative;width:16px;border:1px solid #65767c}
-.tick{position:absolute;left:100%;font-size:11px;white-space:nowrap;line-height:1;transform:translateY(-50%);border-left:5px solid #65767c;padding-left:3px}
+#colorbar-box{position:relative}#colorbar{position:absolute;inset:0;width:100%;height:100%}
+#device{border:0;padding:0;margin:0}#device legend{padding:0;font-weight:600}
+#device label{display:inline-flex;align-items:center;gap:5px;margin:0 8px 0 0;padding:5px 8px;border:1px solid #a5b7b8;border-radius:4px;background:white;cursor:pointer}
+#device label:has(:checked){border-color:#176471;background:#e8f4f4}#device input{margin:0;accent-color:#176471}
+#inspect{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;max-width:510px;margin:7px 0 0}
+#inspect dt{font-size:12px;color:#465b60}#inspect dd{margin:0;font-family:ui-monospace,monospace;font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sample-heading{font-size:15px;margin:12px 0 0}
 #anchor{position:absolute;width:13px;height:13px;border:2px solid #fff;outline:1px solid #111;transform:translate(-50%,-50%) rotate(45deg);pointer-events:none}#location{font-weight:600}.selected-sample{background:#fff0c8}
 @media(min-width:1180px){.workspace{display:grid;grid-template-columns:minmax(540px,1fr) minmax(450px,1fr);gap:14px;align-items:start}.workspace section{padding:15px}.workspace .matrix th,.workspace .matrix button{font-size:12px}.controls select{max-width:100%}}
 </style><main>
 <h1>Straight-edge integral inventory</h1><p id="context"></p>
-<div class="controls"><label>Device<select id="device"></select></label>
+<div class="controls"><fieldset id="device"><legend>Device</legend></fieldset>
 <label>Metric<select id="metric"><option value="speed-ratio">FP32 / FP64 speed ratio</option><option value="throughput">Throughput</option><option selected value="maple-local">Error / local Maple value (%)</option><option value="maple-peak">Error / grid peak (%)</option><option value="maple-error">Absolute error vs Maple</option><option value="precision-gap">FP32–FP64 disagreement / grid peak (%)</option><option value="registers">Registers / thread · isolated CUDA entry</option></select></label>
 <label>Precision<select id="precision"><option>FP32</option><option>FP64</option></select></label><a id="resourceLink" href="#resources">CUDA resources</a></div>
 <div class="workspace"><section><h2 id="mtitle"></h2><p id="desc"></p><div class="legend" id="legend"></div><div class="scroll" id="matrix"></div></section>
-<section id="detail"><div class="controls"><label>Field<select id="field"></select></label><label>Spatial quantity<select id="quantity"><option value="signed">Signed value at selected precision</option><option selected value="gap">Absolute FP32–FP64 difference</option><option value="rel">FP32–FP64 difference / local |FP64| (%)</option></select></label>
+<section id="detail"><div class="controls"><label>Field<select id="field"></select></label><label>Spatial quantity<select id="quantity"><option value="signed">Signed value at selected precision</option><option selected value="gap">Absolute FP32–FP64 difference</option><option value="peak">FP32–FP64 difference / grid peak (%)</option><option value="maple">Error vs Maple / grid peak (%) · sampled points</option><option value="rel">FP32–FP64 difference / local |FP64| (%)</option></select></label>
 </div><p id="resolution"></p>
-<div id="plotrow"><div id="plotbox"><canvas id="plot" class="plot" tabindex="0" aria-label="Measured field. Use arrow keys to inspect adjacent query coordinates."></canvas><span id="edge"></span><span id="anchor"></span><span id="cursor"></span></div><div id="colorbar" aria-label="Spatial plot color scale"></div></div><p class="legend" id="scale"></p><p id="location"></p><output id="inspect"></output></section></div><section>
+<div id="plotrow"><div id="plotbox"><canvas id="plot" class="plot" tabindex="0" aria-label="Measured field. Use arrow keys to inspect adjacent query coordinates."></canvas><span id="edge"></span><span id="anchor"></span><span id="cursor"></span></div><div id="colorbar-box"><canvas id="colorbar" role="img" aria-label="Spatial plot color scale"></canvas></div></div><p class="legend" id="scale"></p><p id="location"></p><h3 class="sample-heading">Pointer sample</h3><dl id="inspect">
+<div><dt>x/h</dt><dd id="read-x">—</dd></div><div><dt>y/h</dt><dd id="read-y">—</dd></div>
+<div><dt>FP32</dt><dd id="read-low">—</dd></div><div><dt>FP64</dt><dd id="read-high">—</dd></div>
+<div><dt>Absolute FP32–FP64 difference</dt><dd id="read-gap">—</dd></div><div><dt>Difference / grid peak</dt><dd id="read-percent">—</dd></div>
+<div id="read-maple-group" hidden><dt>Error vs Maple / grid peak</dt><dd id="read-maple">—</dd></div></dl></section></div><section>
 <h2>Maple checks</h2><p id="denom"></p><div class="scroll" id="samples"></div>
 <h2>Timing by grid size</h2><p>Median warmed wall rates include support misses. CUDA event times cover the device launch interval.</p><div class="scroll" id="timings"></div>
 <div id="isolated"></div></section><div id="resourcesBox"></div></main>
@@ -31,11 +40,20 @@ const fmt = (v, n = 4) => v === null || v === undefined || !Number.isFinite(+v) 
 const option = (label, value) => new Option(label, value);
 let d, field = "weighted-Wendland6", current, token = 0, point = null;
 const deviceCode = () => d.device.replace(":", "-");
-for (const dev of devices)
-    el("device").add(option(dev.device, dev.device));
-el("device").value = (devices.find(v => v.device.replace(":", "-") === location.hash.slice(1)) || devices.find(v => v.device.startsWith("cuda")) || devices[0]).device;
+const defaultDevice = devices.find(v => v.device.replace(":", "-") === location.hash.slice(1)) ||
+    devices.find(v => v.device.startsWith("cuda")) || devices[0];
+for (const dev of devices) {
+    const label = document.createElement("label"), input = document.createElement("input");
+    input.type = "radio";
+    input.name = "device";
+    input.value = dev.device;
+    input.checked = dev === defaultDevice;
+    const name = dev.device.startsWith("cuda:") ? "GPU (CUDA " + dev.device.split(":")[1] + ")" : dev.device.toUpperCase();
+    label.append(input, name);
+    el("device").append(label);
+}
 function chooseDevice() {
-    d = devices.find(v => v.device === el("device").value);
+    d = devices.find(v => v.device === el("device").querySelector(":checked").value);
     point = null;
     el("context").textContent = d.context;
     el("resourcesBox").innerHTML = d.resources;
@@ -147,14 +165,22 @@ async function chooseField(k) {
     field = k; el("field").value=k;
     heatmap(); details();
     current=null; point=null;
-    el("inspect").textContent=""; el("location").textContent="";
+    for (const item of el("inspect").querySelectorAll("dd")) item.textContent="—";
+    el("location").textContent="";
     const t=++token, prefix=deviceCode()+"-"+k+"-";
     el("resolution").textContent="Opening embedded field…";
     try {
         const [a,b]=await Promise.all([unpack(prefix+"float32",Float32Array,d.x.length,d.y.length),
                                       unpack(prefix+"float64",Float64Array,d.x.length,d.y.length)]);
         if(t!==token)return;
-        current={a,b,x:d.x,y:d.y};
+        const references = new Map();
+        for (const r of d.fields[k].samples) {
+            const i = nearest(d.x, -r.lo), j = nearest(d.y, r.height);
+            references.set(j * d.x.length + i, r);
+        }
+        current={a,b,x:d.x,y:d.y,references};
+        el("quantity").querySelector('[value="maple"]').disabled = !references.size;
+        if (!references.size && el("quantity").value === "maple") el("quantity").value = "peak";
         el("resolution").textContent="Measured grid · "+d.x.length+" × "+d.y.length+" · dashed edge from (0, 0) to ("+d.length+", 0).";
         aim(); draw();
     } catch (err) {
@@ -172,19 +198,68 @@ function nearest(axis, value) {
     }
     return lo && Math.abs(axis[lo - 1] - value) < Math.abs(axis[lo] - value) ? lo - 1 : lo;
 }
+let spatialScale;
+function renderColorbar() {
+    if (!spatialScale) return;
+    const {signed, lower, upper, unit, empty} = spatialScale;
+    const canvas = el("colorbar"), width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!width || !height) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(canvas.width / width, canvas.height / height);
+    const top = 7, bottom = height - 7, barWidth = 12;
+    const colors = signed ? ["#24529f", "#f8f8f8", "#a22435"] : d.palettes.magma;
+    const gradient = ctx.createLinearGradient(0, bottom, 0, top);
+    colors.forEach((color,i)=>gradient.addColorStop(i/(colors.length-1),color));
+    ctx.fillStyle = empty ? "#c2c9c9" : upper === 0 ? (signed ? "#f8f8f8" : "#f6f6f6") : lower === upper ? colors.at(-1) : gradient;
+    ctx.fillRect(1, top, barWidth, bottom-top);
+    ctx.strokeStyle="#45575a";
+    ctx.strokeRect(1, top, barWidth, bottom-top);
+    const positions = empty ? [] : lower === upper ? [0.5] : height >= 120 ? [0,.25,.5,.75,1] : [0,.5,1];
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    const labels = [];
+    for (const t of positions) {
+        const v = lower === upper ? lower : signed ? upper + t*(lower-upper) : upper*Math.pow(lower/upper,t);
+        const y = top + t*(bottom-top), label = fmt(v,3) + unit;
+        ctx.beginPath(); ctx.moveTo(1+barWidth,y); ctx.lineTo(7+barWidth,y); ctx.stroke();
+        ctx.fillStyle="#17282c"; ctx.fillText(label,10+barWidth,y,width-11-barWidth);
+        labels.push(label);
+    }
+    canvas.setAttribute("aria-label", "Spatial color scale, high to low: " + (labels.join(", ") || "no defined values"));
+}
+new ResizeObserver(renderColorbar).observe(el("colorbar-box"));
+
+function percentOfPeak(difference) {
+    const peak = d.fields[field].peak;
+    return peak ? 100 * difference / peak : NaN;
+}
 function draw() {
     if (!current)
         return;
     const { a, b, x, y } = current, w = x.length, h = y.length, mode = el("quantity").value, is32 = el("precision").value === "FP32";
-    const value = i => mode === "signed" ? (is32 ? a[i] : b[i]) : mode === "gap" ? Math.abs(a[i] - b[i]) : b[i] ? 100 * Math.abs(a[i] - b[i]) / Math.abs(b[i]) : NaN;
-    let peak = 0, min = Infinity;
-    for (let i = 0; i < a.length; i++) {
-        const v = Math.abs(value(i));
-        if (Number.isFinite(v) && v) {
-            peak = Math.max(v, peak);
-            min = Math.min(min, v);
-        }
+    const signed = mode === "signed", sampled = mode === "maple";
+    const errorKey = is32 ? "fp32_error" : "fp64_error";
+    function value(i) {
+        if (signed) return is32 ? a[i] : b[i];
+        if (sampled) return percentOfPeak(current.references.get(i)?.[errorKey]);
+        const difference = Math.abs(a[i] - b[i]);
+        if (mode === "gap") return difference;
+        if (mode === "peak") return percentOfPeak(difference);
+        return b[i] ? 100 * difference / Math.abs(b[i]) : NaN;
     }
+    let peak = 0, min = Infinity, defined = 0;
+    function include(i) {
+        const v = Math.abs(value(i));
+        if (!Number.isFinite(v)) return;
+        defined++;
+        peak = Math.max(v,peak);
+        if (v > 0) min = Math.min(min,v);
+    }
+    if (sampled) { for (const i of current.references.keys()) include(i); }
+    else { for (let i=0;i<a.length;i++) include(i); }
     const cv = el("plot"), ctx = cv.getContext("2d");
     cv.width = d.x.length;
     cv.height = d.y.length;
@@ -211,20 +286,19 @@ function draw() {
             img.data[idx + 3] = 255;
         }
     ctx.putImageData(img, 0, 0);
-    const signed = mode === "signed", bar = el("colorbar");
-    bar.replaceChildren();
-    bar.style.background = signed ? "linear-gradient(to top,rgb(36,82,159),rgb(248,248,248),rgb(162,36,53))" :
-        "linear-gradient(to top,"+d.palettes.magma.join(",")+")";
-    const positions = peak === 0 || (!signed && peak===min) ? [0.5] : [0,0.25,0.5,0.75,1];
-    for (const position of positions) {
-        const value = signed ? peak*(1-2*position) : peak ? peak*Math.pow(min/peak, position) : 0;
-        const label=document.createElement("span"); label.className="tick"; label.style.top=(100*position)+"%";
-        label.textContent=fmt(value,3); bar.append(label);
+    if (sampled) {
+        for (const i of current.references.keys()) {
+            const px = i % w, py = h - 1 - Math.floor(i / w), offset = (py*w+px)*4;
+            ctx.fillStyle = "rgb("+img.data.slice(offset,offset+3).join(",")+")";
+            ctx.beginPath(); ctx.arc(px+.5,py+.5,5,0,2*Math.PI); ctx.fill(); ctx.strokeStyle="#17282c"; ctx.stroke();
+        }
     }
-    el("scale").textContent = (signed ? el("precision").value+" signed value · linear" :
-        mode==="gap" ? "|FP32 − FP64| · logarithmic" : "|FP32 − FP64| / |FP64| (%) · logarithmic") +
-        (signed ? "" : " · white = zero, gray = undefined") + ".  x/h "+fmt(x[0])+" to "+fmt(x.at(-1))+
-        ", y/h "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
+    const percent = ["rel","peak","maple"].includes(mode);
+    spatialScale = {signed, lower:signed ? -peak : peak ? min : 0, upper:peak, unit:percent ? "%" : "", empty:defined===0};
+    renderColorbar();
+    el("scale").textContent = el("quantity").selectedOptions[0].textContent + (signed ? " · linear" : " · logarithmic · white = zero") +
+        (sampled ? " · gray = no Maple percentage" : !signed ? " · gray = undefined" : "") +
+        ".  x/h "+fmt(x[0])+" to "+fmt(x.at(-1))+", y/h "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
     inspect();
 }
 function inspect() {
@@ -232,7 +306,20 @@ function inspect() {
     const horizontal = q => 100 * (q - x[0]) / (x.at(-1) - x[0]), vertical = q => 100 * (y.at(-1) - q) / (y.at(-1) - y[0]);
     el("edge").style.cssText = "left:" + horizontal(0) + "%;top:" + vertical(0) + "%;width:" + (horizontal(d.length) - horizontal(0)) + "%";
     el("cursor").style.cssText = "left:" + horizontal(x[i]) + "%;top:" + vertical(y[j]) + "%";
-    el("inspect").textContent = "x/h " + fmt(x[i], 8) + "   ·   y/h " + fmt(y[j], 8) + "   ·   FP32 " + fmt(a[k], 9) + "   ·   FP64 " + fmt(b[k], 13) + "   ·   |difference| " + fmt(Math.abs(a[k] - b[k]), 6);
+    const gap = Math.abs(a[k]-b[k]);
+    el("read-x").textContent = fmt(x[i],8);
+    el("read-y").textContent = fmt(y[j],8);
+    el("read-low").textContent = fmt(a[k],9);
+    el("read-high").textContent = fmt(b[k],13);
+    el("read-gap").textContent = fmt(gap,6);
+    const percent = n => Number.isFinite(n) ? fmt(n,5)+"%" : "—";
+    el("read-percent").textContent = percent(percentOfPeak(gap));
+    const sampled = el("quantity").value === "maple";
+    el("read-maple-group").hidden = !sampled;
+    if (sampled) {
+        const r = current.references.get(k), p = el("precision").value.toLowerCase();
+        el("read-maple").textContent = r ? percent(percentOfPeak(r[p+"_error"])) : "Unsampled";
+    }
 }
 el("plot").onpointermove = e => {
     if (!current)
