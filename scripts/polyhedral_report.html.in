@@ -20,6 +20,14 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 .matrix button:hover,.matrix button:focus-visible{outline:2px solid #194f59;outline-offset:1px}
 #scaleBar{display:inline-block;width:100px;height:8px;border-radius:4px}.scale-key{display:flex;align-items:center;gap:8px;margin:8px 0;color:#476167;font-size:12px}
 #overview summary{font-weight:600}#hardware{min-width:620px}
+
+#inspect{background:#f6f8f7;border:1px solid #d5dfdc;border-radius:7px;padding:12px;align-self:start;min-width:0}
+#inspect h3{margin-bottom:2px}#inspect canvas{display:block;width:100%;max-width:455px;height:auto}
+#inspect .choice{margin:6px 0}.matrix button[aria-pressed=true]{box-shadow:inset 0 0 0 2px white,inset 0 0 0 4px #164850}
+#inspect dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:6px 0 12px}#inspect dd{text-align:right;margin:0;font-variant-numeric:tabular-nums}
+#matrixLayout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(265px,1fr);gap:14px}
+@media(max-width:1000px){#matrixLayout{grid-template-columns:minmax(0,1fr)}#inspect{display:grid;grid-template-columns:minmax(190px,.8fr) 1fr;gap:8px}#inspect canvas{grid-row:1/3;grid-column:2}}
+@media(max-width:520px){#inspect{display:block}}
 </style><main><header><h1>Tetrahedral wall integrals</h1><nav class="tabs" aria-label="Report view"><button id="overviewTab" aria-pressed="true">Overview</button><button id="fieldsTab" aria-pressed="false">Measured fields</button><button id="limitsTab" aria-pressed="false">Derivation &amp; limits</button></nav></header>
 <p class="accent"><b>All six wall requests in step 11 have elementary reductions.</b> Extending the interface to projected viscosity requires a dilogarithm for individual tensor components. The combined Hessian cancels it. <button class="link" id="proofLink">See the counterexample</button></p>
 <section id="overview" class="card"><h2>Field × kernel</h2>
@@ -29,9 +37,14 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <optgroup label="Execution"><option value="rate">Throughput (M interactions/s)</option><option value="ratio">FP32 / FP64 speed ratio</option></optgroup></select></label>
 <label>Precision<select id="matrixPrecision"><option>FP32</option><option>FP64</option></select></label><label>Query plane<select id="matrixPlane"></select></label></div>
 <p id="matrixNote" class="sub"></p><div class="scale-key"><span id="scaleLo"></span><span id="scaleBar"></span><span id="scaleHi"></span><span id="scaleNote"></span></div>
-<div class="matrix-wrap"><table class="matrix" aria-label="Measurements by field and kernel" id="matrix"></table></div>
-<p class="legend">Select a number to inspect its field. Tetrahedral occupancy, first value moment, affine gradient and first Laplacian moment still await measurements.</p>
-<details id="hardwareBox"><summary>CUDA resources by compiled entry</summary><div class="matrix-wrap"><table id="hardware"></table></div><p class="legend">¹ Static shared memory. ² Offline compiler estimates. Executed spill traffic and achieved occupancy remain unmeasured.</p></details>
+<div id="matrixLayout"><div><div class="matrix-wrap"><table class="matrix" aria-label="Measurements by field and kernel" id="matrix"></table></div>
+<p class="legend">Select a value to preview its field here. Tetrahedral occupancy, first value moment, affine gradient and first Laplacian moment still await measurements.</p>
+<details id="hardwareBox"><summary>CUDA resources by compiled entry</summary><div class="matrix-wrap"><table id="hardware"></table></div><p class="legend">¹ Static shared memory. ² Offline compiler estimates. Executed spill traffic and achieved occupancy remain unmeasured.</p></details></div>
+<aside id="inspect" aria-label="Selected measurement"><div><h3 id="inspectTitle"></h3><p class="legend" id="inspectSlice"></p>
+<div class="choice"><label>Map<select id="inspectMap"><option value="2">FP32–FP64 difference</option><option value="0">FP32 field</option><option value="1">FP64 field</option></select></label></div>
+<p class="legend" id="inspectScale"></p></div>
+<canvas id="thumb" width="470" height="405" aria-label="Selected field with its measured probe marked"></canvas>
+<div><dl id="inspectValues"></dl><button id="openField">Open full field</button></div></aside></div>
 </section>
 <section id="fields" hidden><p class="sub"><b>Measured</b> · two signed edge contributions, their face sums, and tetrahedral G and L₀. &nbsp; <b>Grazing</b> · compare absolute error and the ordinary-height field scale. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
 <label>Geometry<select id="geom"></select></label>
@@ -56,7 +69,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <article><h3>Two restrictions change the integration domain</h3><p>Positive affine pressure and rigid approach-only motion cut the element by a plane. Include the newly exposed cut face. A rigid gate on projected viscosity still retains the projected tensor’s own complexity.</p><p>For axial relative velocity and axisymmetric strain, parallel wall planes and fixed azimuth wedges leave elementary intervals. Maple checks a clipped Wendland2 projected force using rays and independent horizontal rings. With unequal transverse strains the knot intersection can already contain a square root of a square-free quartic. The general contracted force and its endpoint evaluator remain open.</p></article>
 <article><h3>Locality changes the occupancy formula</h3><p>The regular volume flux uses all faces, including an exterior tail beyond support. The compact form uses support-intersecting faces plus the occupied solid angle at the query. For weighted moments that correction is a tensor at an edge or vertex.</p><p>A clipped face can contain an entire support disk even when none of its edges crosses the disk. Dropping the exterior edge intervals would erase its contribution.</p></article>
 <article><h3>Which meshes share the formula</h3><p>Planar-faced hexahedra and oriented polyhedra share the reduction. A warped bilinear face needs its actual map. Internal faces cancel for matching fields and tests; unequal traces retain two contributions.</p><p>An open sheet supplies surface area and sidedness for traction or prescribed membrane flux. Bulk occupancy and drag need an enclosed volume and an interior field. A support ball wholly inside a skin and clear of every face gives no local surface pair. A body-containment query would serve a separate deep bulk request.</p></article>
-<article><h3>What has actually been measured</h3><p>The 3D Maple reference evaluates two scalar face traces and their tetrahedral sums G and L₀ across seven kernels. The edge comparison isolates the two signed primitives before face summation. The dense single-face comparison covers seven kernels at z/h = 0.25. The dense tetrahedron fields here use Wendland6 on one oblique tet.</p><p>Volume occupancy, weighted torque and viscosity, the assembled Hessian, separate projected tensors and general clipped domains have no equivalent measured 3D Warp implementation here. Parked native and quadrature timings describe other implementations.</p></article>
+<article><h3>What has actually been measured</h3><p>The 3D Maple reference evaluates two scalar face traces and their tetrahedral sums G and L₀ across seven kernels. The edge comparison isolates the two signed primitives before face summation. All seven kernels use the same query planes on both devices, including the four components on one oblique tetrahedron.</p><p>Volume occupancy, weighted torque and viscosity, the assembled Hessian, separate projected tensors and general clipped domains have no equivalent measured 3D Warp implementation here. Parked native and quadrature timings describe other implementations.</p></article>
 <article><h3>The denominator changes the grazing verdict</h3><p>Below the flat base, at z/h = −0.875, the largest Gz difference is 8373% of that slice’s peak and 0.0264% of the interior slice’s peak. L₀ gives 1393% and 0.00835%, respectively. The original figures omitted the horizontal components. On that same grazing slice Gx and Gy reach 640 and 791 times their own small peaks, with absolute differences of 4.60×10⁻⁵ and 6.05×10⁻⁵.</p><p>On the ordinary face slice at z/h = 0.25, 16,421 W samples and 12,933 K₁ samples are negative in Wendland6 FP32. Both exact traces are nonnegative. The field maps compare FP32 and FP64. Maple verifies selected coordinates. Neither a sign error at tiny signal nor agreement over a single slice sets a solver tolerance.</p></article>
 <article><h3>Performance and solver scope</h3><p>Each batch reuses one element and includes support misses. One tet query evaluates four faces. The CUDA registers and spill figures belong to that shared entry per precision. Achieved occupancy, executed spill traffic, wall-force error and end-to-end solver cost remain unmeasured.</p><p>The public wall-term path is still planar. The 3D results here are numerical diagnostics.</p></article>
 </div></section></main>
@@ -76,8 +89,9 @@ function tab(id){
  }
  if(id==='fields' && !current)choose();
 }
-for(const view of ['overview','fields','limits'])$(view+'Tab').onclick=()=>tab(view);
-$('proofLink').onclick=()=>tab('limits');
+for(const view of ['overview','fields','limits'])$(view+'Tab').onclick=()=>navigate(view);
+$('proofLink').onclick=()=>navigate('limits');
+$('openField').onclick=()=>navigate('fields');
 let current,field,reference,group,token=0,rasters=[],mode=0,sample=0,spin=-.63,tilt=.54;
 function choose(target, component, probe=0){
  const g=$('geom').value, pool=db.slices.filter(s=>s.g===g), prev=current;
@@ -150,7 +164,7 @@ async function loadMaps(){
  for(let j=0;j<d.length;j+=4){const v=d[j],rgb=v===255||(i===2&&$('metric').value==='slice'&&!field.peak)?[183,191,190]:pal[Math.round(v*(i===2?factor:1))];d[j]=rgb[0];d[j+1]=rgb[1];d[j+2]=rgb[2]}
  ctx.putImageData(im,0,0);return c;
  }));
- if(seq===token){rasters=result;drawMaps()}
+ if(seq===token){rasters=result;drawMaps();drawThumbnail()}
  }catch(e){if(seq===token)$('gridInfo').textContent='Unable to decode the embedded field: '+e.message}
 }
 const section=()=>current.g==='Edge'?db.edge:current.g==='Face'?db.face:(current.z<0||current.z>.75?[]:db.face.map(v=>v.map((x,i)=>x+(db.tet[3][i]-x)*current.z/.75)));
@@ -194,7 +208,7 @@ $('frame').onpointermove=e=>{if(drag){spin+=(e.clientX-drag[0])*.012;tilt=Math.m
 $('frame').onpointerup=$('frame').onpointercancel=()=>drag=null;
 $('frame').onkeydown=e=>{if(e.key.startsWith('Arrow')){e.preventDefault();spin+=({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0);tilt=Math.max(-.9,Math.min(1.2,tilt+({ArrowUp:.1,ArrowDown:-.1}[e.key]||0)));drawFrame()}};
 {{OVERVIEW}}
-window.addEventListener('DOMContentLoaded',()=>{const kinds=['Edge','Face','Tetrahedron'].filter(g=>db.slices.some(s=>s.g===g));opts('geom',kinds.map(g=>[g,g]),kinds[0]);initOverview()});
+window.addEventListener('DOMContentLoaded',()=>{const kinds=['Edge','Face','Tetrahedron'].filter(g=>db.slices.some(s=>s.g===g));opts('geom',kinds.map(g=>[g,g]),kinds[0]);initOverview();restoreView(history.state);saveView(false)});
 </script>
 {{IMAGES}}
 </html>

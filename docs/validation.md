@@ -287,7 +287,7 @@ Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole
 
 ### Elementary 3D face traces
 
-[Open the offline field viewer](../results/polyhedral-face/tetrahedral-fields.html). Its overview compares the edge, face and tetrahedron terms across seven kernels. Select a measured cell to open its field and probe. The query-plane selector also supports comparing the worst measured plane per cell. CUDA resource counts belong to the compiled geometry entry shared by its terms. Build it from saved grids with `python scripts/polyhedral_report.py`.
+[Open the offline field viewer](../results/polyhedral-face/tetrahedral-fields.html). Its overview compares the edge, face and tetrahedron terms across seven kernels. Selecting a measured cell updates the preview beside the table. **Open full field** shows both precisions and the difference map. Browser Back and Forward restore the selected cell, filters and view. The query-plane selector also supports comparing the worst measured plane per cell. CUDA resource counts belong to the compiled geometry entry shared by its terms. Build it from saved grids with `python scripts/polyhedral_report.py`.
 
 Select **Edge** to start with $A=(0,0,0)$, $B=(1,0,0)$ in support units. Use `--edge` with the same measure and plot commands below. Positive and negative $y/h$ give opposite signed contributions. Each full-resolution grid compares the same representable queries in both precisions. At marked coordinates the viewer also reports absolute FP32 error against Maple, percent of the local Maple magnitude and percent of the same field’s peak at $z/h=0.25$. The last denominator is a fixed numerical comparison scale, without a solver tolerance attached. The default edge length is one support radius.
 

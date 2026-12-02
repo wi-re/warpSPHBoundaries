@@ -14,18 +14,60 @@ const mapleMetrics = ['absolute','local','peak','ordinary'];
 const costMetrics = ['rate','ratio'];
 const planeKey = slice => slice.z+'/'+slice.n;
 
+let selectedCell = 'Edge/0/Wendland6';
+const filterIds = ['matrixDevice','matrixMetric','matrixPrecision','matrixPlane','inspectMap'];
+
+function drawThumbnail(){
+  if($('overview').hidden || !rasters.length)return;
+  const source=$('p'+$('inspectMap').value);
+  $('thumb').getContext('2d').drawImage(source,0,0);
+}
+
+function saveView(push){
+  const view=['overview','fields','limits'].find(id=>!$(id).hidden);
+  const state={view,cell:selectedCell, filters:Object.fromEntries(filterIds.map(id=>[id,$(id).value]))};
+  if(current) state.field={g:current.g,k:current.k,d:current.d,z:current.z,n:current.n,mode,sample,metric:$('metric').value};
+  if(JSON.stringify(history.state)!==JSON.stringify(state))
+    history[push?'pushState':'replaceState'](state,'');
+}
+
+function navigate(view){
+  if(!$(view).hidden)return;
+  if(view==='overview')drawOverview();
+  tab(view);
+  saveView(true);
+}
+
+function restoreView(state){
+  if(!state?.filters)return;
+  selectedCell=state.cell;
+  for(const id of filterIds)if(id!=='matrixPlane')$(id).value=state.filters[id];
+  listOverviewPlanes(state.filters.matrixPlane);
+  const f=state.field;
+  if(state.view==='fields' && f){
+    const s=db.slices.find(s=>s.g===f.g && s.k===f.k && s.d===f.d && s.z===f.z && s.n===f.n);
+    if(s){$('geom').value=s.g;$('metric').value=f.metric;choose(s,f.mode,f.sample);}
+  }
+  tab(state.view);
+}
+
+window.addEventListener('popstate',event=>restoreView(event.state));
+$('fields').addEventListener('change',()=>saveView(true));
+$('fields').addEventListener('click',event=>{if(event.target.matches('.plot'))saveView(false)});
+
 function initOverview(){
   const devices = [...new Set(db.slices.map(s=>s.d))].sort().reverse();
   opts('matrixDevice', devices.map(d=>[d,d==='cpu'?'CPU':d.replace('cuda-','CUDA ')]), 'cuda-0');
-  $('matrixDevice').onchange = listOverviewPlanes;
-  for(const id of ['matrixMetric','matrixPrecision','matrixPlane']) $(id).onchange = drawOverview;
+  $('matrixDevice').onchange = ()=>{listOverviewPlanes();saveView(true)};
+  $('inspectMap').onchange=()=>{drawThumbnail();saveView(true)};
+  for(const id of ['matrixMetric','matrixPrecision','matrixPlane']) $(id).onchange = ()=>{drawOverview();saveView(true)};
   listOverviewPlanes();
 }
 
-function listOverviewPlanes(){
+function listOverviewPlanes(preferred){
   const slices = db.slices.filter(s=>s.d===$('matrixDevice').value).sort((a,b)=>a.z-b.z||b.n-a.n);
   const planes = new Map(slices.map(s=>[planeKey(s),'z/h = '+s.z+' · '+s.n+'²']));
-  const old = $('matrixPlane').value;
+  const old = preferred??$('matrixPlane').value;
   opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:'0.25/513');
   drawOverview();
 }
@@ -69,6 +111,7 @@ function drawOverview(){
   heading(head,cost?'Compiled entry':'Field','col');
   for(const kernel of db.kernels)heading(head,kernel.replace('Spline',' spline'),'col');
   const colored=[];
+  let firstChoice, preferredChoice;
   for(const g of geometryOrder){
     const body=matrix.createTBody();
     const labels=cost?[g]:terms[g].map(t=>t[0].split(' · ')[0]);
@@ -78,25 +121,50 @@ function drawOverview(){
       const row=body.insertRow();heading(row,label,'row');
       for(const kernel of db.kernels){
         const cell=row.insertCell();
-        let best;
+        let best, zeroReference;
         for(const s of db.slices){
           if(s.d!==device || s.g!==g || s.k!==kernel || (plane!=='all' && planeKey(s)!==plane))continue;
           const {value,probe}=observation(s,component,metric,precision);
-          if(!Number.isFinite(value))continue;
+          if(!Number.isFinite(value)){
+            if((metric==='peak'||metric==='gap') && s.terms[component].peak===0 ||
+               metric==='local' && s.terms[component].samples.some(row=>row[4]===0))
+              zeroReference??={value:null,probe,s};
+            continue;
+          }
           if(!best || (cost?value<best.value:value>best.value))best={value,probe,s};
         }
+        best??=zeroReference;
         if(!best){cell.textContent='—';continue;}
         const {value,probe,s}=best, button=document.createElement('button');
         const info=g+' · '+label+' · '+kernel+' · z/h = '+s.z+' · '+s.n+'²';
-        button.textContent=fmt(value,3);button.title=info;button.setAttribute('aria-label',info+' · '+fmt(value,6));
-        button.onclick=()=>{
+        const displayed=value==null?'÷0':fmt(value,3);
+        button.textContent=displayed;button.title=info;button.setAttribute('aria-label',info+' · '+displayed);
+        const key=[g,component,kernel].join('/');
+        function inspect(){
+          selectedCell=key;
+          matrix.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+          button.setAttribute('aria-pressed','true');
           $('geom').value=g;
           $('metric').value=({ordinary:'reference',absolute:'abs',local:'local'})[metric]||'slice';
           choose(s,component,probe);
-          tab('fields');
-          $('fieldsTab').focus({preventScroll:true});
-        };
-        cell.append(button);colored.push({cell,value});
+          $('inspect').hidden=false;
+          $('inspectTitle').textContent=g+' · '+terms[g][component][0];
+          $('inspectSlice').textContent=kernel+' · '+device+' · z/h = '+s.z+' · '+s.n+'²';
+          $('inspectScale').textContent='Difference scale: '+$('metric').selectedOptions[0].textContent;
+          const p=s.terms[component].samples[probe];
+          const readings=[[$('matrixMetric').selectedOptions[0].textContent,value==null?'Undefined (zero denominator)':fmt(value,6)],
+            ['Probe (x/h, y/h)',fmt(p[0],7)+', '+fmt(p[1],7)],['FP32',fmt(p[2],8)],['FP64',fmt(p[3],10)],['Maple',fmt(p[4],10)]];
+          $('inspectValues').replaceChildren(...readings.flatMap(([label,val])=>{
+            const dt=document.createElement('dt'),dd=document.createElement('dd');
+            dt.textContent=label;dd.textContent=val;return [dt,dd];
+          }));
+          $('thumb').getContext('2d').clearRect(0,0,470,405);
+        }
+        firstChoice??=inspect;
+        if(key===selectedCell)preferredChoice=inspect;
+        button.onclick=()=>{inspect();saveView(true)};
+        cell.append(button);
+        if(value!=null)colored.push({cell,value});
       }
     });
   }
@@ -113,8 +181,10 @@ function drawOverview(){
   $('scaleHi').textContent=positive.length?fmt(high,3):'';
   $('scaleBar').hidden=!positive.length;
   $('scaleBar').style.background='linear-gradient(90deg,'+[0,64,128,192,254].map(i=>'rgb('+palette[i]+')').join(',')+')';
-  $('scaleNote').textContent=(positive.length?'Log scale for visible cells · ':'')+'0 measured zero · — unavailable';
+  $('scaleNote').textContent=(positive.length?'Log scale for visible cells · ':'')+'0 measured zero · ÷0 zero denominator · — unavailable';
   drawHardware(device);
+  const showChoice=preferredChoice??firstChoice;
+  if(showChoice)showChoice();else $('inspect').hidden=true;
 }
 
 function drawHardware(device){
