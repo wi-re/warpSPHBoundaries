@@ -14,7 +14,9 @@ Update the affected row when an experiment changes its status or next action. [G
 | Angular moments | Tangential diagonal of projected viscosity and the radial Hessian contribution, including a half-plane approach cut | Complete tensor and general affine approach cuts |
 | Surface, cutoff and coverage | Exposed linear surface moment, tangential cutoff trace, area share, cone trace and half-disk area share | Exposed-interval selection, winding and contributions from new cut edges |
 
-[Interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1.html) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
+Across 95 fields on the unit-length grid, six exceed 0.05% of field peak in the FP32–FP64 comparison on each device. Five use Wendland6. The sixth is the Wendland4 weighted Laplacian at 0.0516%. The local Maple percentage displayed per field is taken at the sample with the largest absolute error.
+
+[Interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1/index.html) · [Maple comparison and reproduction](validation.md#baseline-inventory-of-straight-edge-terms)
 
 ## Assembled term status for 2D triangles and directed polygon loops
 
