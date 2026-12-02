@@ -209,7 +209,9 @@ own module, working through the rows of the
 the sampled output; requests a geometry cannot serve are rejected at setup
 (step 12). Start with constant-contact pressure in the δ⁺ pressure-force
 module and its element reaction, which uses the existing G; add the element
-load section (force and torque per element) with it. Use the contact
+load section (force and torque per element) with it. The first target is
+fixed obstacles in `obstaclePair` (both variants), with the rows and the
+two-stage shifting recorded in the inventory. Use the contact
 pressure and atomic load accumulation recorded in the
 [term requests](docs/discretization-interface.md#term-requests-plan-step-11).
 The contact pressure needs each body's closest point to the query, a
@@ -260,6 +262,8 @@ schemes on matched workloads before targeting individual accuracy or
 performance gaps. Include δ⁺ comparisons for polygon domains alongside
 the unfinished triangle terms and preserve the geometry order.
 
+Start with the fixed obstacles of `obstaclePair`, compared with its
+sampled baseline and the parked wake results.
 **Acceptance:** make a non-particle body authoritative once every row of
 the [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 used by the selected solver configuration is covered and qualified, and the
