@@ -150,10 +150,16 @@ def test_driven_square_cuda_replay_preserves_every_stage_load(tensor, monkeypatc
     finish = GraphedIntegratorStep.finish
     eager_loads, graph_loads = [], []
     eager_times, graph_times = [], []
+    eager_updates, graph_updates = [], []
+
+    def snapshot(update):
+        return {name: value.clone() if isinstance(value, torch.Tensor) else value
+                for name, value in vars(update).items()}
 
     def observe_rhs(*args, **kwargs):
         result = rhs(*args, **kwargs)
         eager_loads.append(result[-1].clone())
+        eager_updates.append(snapshot(result[0]))
         return result
 
     def observe_finish(self, handle):
@@ -162,6 +168,7 @@ def test_driven_square_cuda_replay_preserves_every_stage_load(tensor, monkeypatc
             load = stage.aux[-1]
             assert isinstance(load, StageLoads)
             graph_loads.append(load.clone())
+            graph_updates.append(snapshot(stage.update))
         return result
 
     def run_case(use_graph, times):
@@ -190,7 +197,18 @@ def test_driven_square_cuda_replay_preserves_every_stage_load(tensor, monkeypatc
     assert len(eager_loads) == len(graph_loads) == 2 * len(eager_times) == 16
     assert any(load.walls[PRESSURE].abs().max() > 0 for load in eager_loads)
     assert torch.equal(torch.stack(eager_times), torch.stack(graph_times))
-    assert torch.equal(eager.state.state.bodyPoses, graph.state.state.bodyPoses)
+    assert len(eager_updates) == len(graph_updates) == 16
+    for field in ('bodyPoses', 'positions', 'velocities', 'densities'):
+        a, b = (getattr(result.state.state, field) for result in (eager, graph))
+        assert torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8)), field
+    for expected, replayed in zip(eager_updates, graph_updates):
+        assert expected.keys() == replayed.keys()
+        for name, a in expected.items():
+            b = replayed[name]
+            if isinstance(a, torch.Tensor):
+                assert torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8)), name
+            else:
+                assert a == b, name
     for expected, replayed in zip(eager_loads, graph_loads):
         assert torch.equal(replayed.bodies, expected.bodies)
         assert torch.equal(replayed.measured, expected.measured)
