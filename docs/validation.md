@@ -56,9 +56,11 @@ geometry dispatches on the same fluid particles in the gap.
 δ⁺-SPH continuity wall term on triangle probe bodies. It evaluates the term
 read-only at the scheme's region-13 `computeMomentum` call in `openFlow`,
 `movingObstacle` and `drivenSquare`, and compares it against
-`maple/27_continuity_wall.mpl` on the same inputs. Throughput comes from
-`scripts/bench_continuity_wall.py`, run once per precision and device.
-Write new results under `results/`.
+`maple/27_continuity_wall.mpl` on the same inputs. For Warp throughput, run
+`scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
+`--levels` through large batches. Set `WARPSPH_DEVELOPMENT_ROOT` to the
+checkout root to write new results under `results/continuity-wall/`.
+[Benchmark policy](../AGENTS.md)
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
