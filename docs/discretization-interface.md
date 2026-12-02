@@ -3,8 +3,8 @@
 warpSPH owns each `RigidBody`, its pose, the body roster, and integration.
 The body's internal `discretization` field is empty for sampled particles.
 An attached non-particle discretization is defined and interpreted by
-`warpSPHBoundaries`. The frontend carries it as data. At present sampled
-bodies are the supported runtime path.
+`warpSPHBoundaries`. Sampled bodies supply the wall terms used by the solver.
+Element bodies currently supply a read-only δ⁺ continuity rate.
 
 ## Particle and element contributions
 
@@ -48,10 +48,10 @@ operation's storage and lifetime requirements.
 
 For a reaction load, the interaction identifies the element's body row and
 the lever from the body's centre of mass to the query, both in the body's own
-transform chart. The operation adds signed force and torque about that centre
-into its channel of the evaluation's [body load](#body-loads), and the
-integrator weights the resulting body acceleration like any other rate. A
-density-only operation needs only particle output.
+transform chart. A load-producing operation records signed force and torque
+about that centre in its channel of the evaluation's [body load](#body-loads).
+The integrator advances body kinematics from gravity or prescribed motion.
+A density-only operation needs only particle output.
 
 ### Boundary adjacency
 
@@ -93,9 +93,9 @@ and use `element_interaction` to check live support. It supplies the body
 row, the query moved into the body's chart by Core's minimum-image
 displacement, and the centre in that chart. The
 operation writes into the scheme's declared device outputs. A failed
-stage has no usable interactions. Load assembly and integration use
-warpSPH's `accumulateBodyLoads`; the integrator advances the state's body
-poses per stage.
+stage has no usable interactions. warpSPH assembles loads with
+`reduceStageLoads` for the sampled path, and the integrator advances the
+state's body poses per stage.
 
 ## Adjacency and update lifetime
 
@@ -189,9 +189,9 @@ period and are outside the first qualification pass.
 | Owner | Responsibility |
 | --- | --- |
 | warpSPHCore | Particle search, adjacency and its sizing conventions, pair operators, kernel definitions and point evaluation, lattice factors, linear algebra, precision, periodic arithmetic and device status conventions. Fluid and sampled-wall neighbours share the existing particle operation. |
-| `warpSPHBoundaries.fluxbridge` | Place world elements, prepare a list per discretization, evaluate the requested analytic terms, and perform shared mathematical contractions. Formulas stay in their geometry subfolders, with geometry dispatch behind `evaluate`. |
+| `warpSPHBoundaries.fluxbridge` | Place world elements from the consumer's poses, search particles against elements, evaluate requested analytic terms and perform shared polynomial and material contractions. Formulas stay in their geometry subfolders, with geometry dispatch behind `evaluate`. |
 | Existing warpSPH operation modules | Choose analytic terms, supply live fields and body-dependent coefficients, and assemble particle and element results into the operation's physical output. Density, pressure, dissipation and other numerical policies stay with their existing owners. |
-| warpSPH runner and rigid-body code | Stage lifetime, acceptance, the per-stage body load, integrator weighting and body motion. |
+| warpSPH runner and rigid-body code | Stage lifetime, acceptance, per-stage load reduction by body, integrator weighting and body motion. |
 
 Each operation contract records its call site, evaluation frequency and
 dependencies, inputs and outputs with units, which representation owns each
@@ -254,11 +254,11 @@ edges cancelling.
 
 | Item | Value |
 | --- | --- |
-| Analytic term | `G` (2-vector, 1/m), one per element interaction, summed per body in the kernel |
+| Analytic term | `G` (2-vector, 1/m), one per element interaction, contracted with its body's rigid velocity relative to the query velocity before summing |
 | Kernel and support | The case kernel at the query support `h_i`, any of Core's simulation kernels: Wendland2 in `openFlow` (inherited from `dambreak`), Wendland4 in the obstacle cases. HOCT4, Poly6, Spiky, Gaussian, B8 and the viscosity, cohesion and adhesion kernels are not simulation kernels and are rejected at setup. This matches the sampled SuperSymmetric pair when wall and fluid supports are equal, as in the registered cases |
 | Particle fields | positions, supports, densities `ρ_i` (kg/m²), velocities `v_i` after region 05 |
 | Body fields | `v_b`, `ω_b` from the roster state that the element poses were refreshed from, as one `(B, 3)` device input (see below) |
-| Output | `dρ/dt` in kg m⁻² s⁻¹, summed over all bodies and discretizations into the operation's existing output |
+| Output | Read-only `dρ/dt` in kg m⁻² s⁻¹, summed over all element bodies and discretizations into a separate rate per query |
 | Reactions | none (mass rate) |
 | Retained intermediates | none: `G` is contracted with the body velocity as soon as the element's body is known |
 
@@ -365,8 +365,9 @@ so the truncation is at most `|f₆| z⁶/(1 − z)` relative to the
 straight-edge magnitude, with `|f₆| = 273/1024` and
 `z ≤ 1/(4ρ(ρ − 1))` for any query whose support reaches the surface. At
 the domain limit ρ = 2 this bound is 1.2e-6 (3e-7 for exterior queries).
-Smaller discs return NaN. Once the rate is active, the step's non-finite
-check rejects it. Until then, setup rejection (PLAN step 12) is required.
+Smaller discs return NaN in the read-only rate. PLAN step 12 covers setup
+rejection and routing live violations through the existing device status
+and runner step decision.
 
 **Evaluation.** Each kernel layer `c_k (R − r)^k_+` is integrated over its
 full chord `|w| ≤ √(R² − a)`, where `u = R − r` vanishes at both ends. The
@@ -458,11 +459,11 @@ wall sample gives its exact torque. The loads are a step return: a rejected
 evaluation discards them with its update and nothing keeps them between
 evaluations. They add no host read.
 
-The pressure and viscous channels measure what the fluid exerts on a body;
-they never move it. `bodyRates(state, loads.bodies)` gives a dynamic body
-`dv/dt = F_g / m` and `dω/dt = τ_g / I` from the gravity channel alone, and a
-prescribed body has no acceleration. Two-way coupling, reaction-dependent
-acceleration and body–body interactions are out of scope.
+The pressure and viscous channels measure what the fluid exerts on a body.
+`bodyRates(state, loads.bodies)` gives a dynamic body `dv/dt = F_g / m`
+and `dω/dt = τ_g / I` from the gravity channel alone. A prescribed body
+uses its stage acceleration, which defaults to zero. Two-way coupling,
+reaction-dependent acceleration and body–body interactions are out of scope.
 
 Only the δ⁺-SPH step supplies loads:
 
@@ -528,8 +529,8 @@ those wall rows as boundary neighbours.
 
 ### Reactions
 
-Wall reaction terms measure loads; two-way coupling is out of scope. A
-reaction derives from the same interaction used on the fluid and is added to
-the primitive that receives it. An element operation adds into its group's
-primitive section, by device atomics per element in the operation kernel or
-by an element-to-particle CSR; warpSPH reduces the section by body.
+Wall reaction terms measure loads. A reaction derives from the same
+interaction used on the fluid and is added to the primitive that receives
+it. Step 13 adds the element force and torque section to the stage loads.
+The operation consumes the existing interaction adjacency and keeps element
+ownership for warpSPH's reduction by body.
