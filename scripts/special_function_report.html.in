@@ -139,6 +139,7 @@ tr.selected{background:var(--accent-light)}
     <div class="controls">
       <label>Timing basis<select id="timing"><option value="wall">Synchronized wall time</option><option value="event">CUDA event time</option></select></label>
       <label id="benchmark-mode-label" hidden>Outputs per evaluation<select id="benchmark-mode"><option value="single">Selected weight only</option><option value="shared">All three weights</option></select></label>
+      <label id="benchmark-cohort-label" hidden>Input group<select id="benchmark-cohort"><option value="common">Supported by both versions</option><option value="new-only">Newly supported inputs</option></select></label>
     </div>
     <div id="legend" class="legend"></div>
     <div class="charts">
@@ -647,10 +648,13 @@ function tip(id,canvas,event,text) {
     el.style.top=Math.max(0,event.clientY-box.top-29)+"px";}
 }
 
+const hasCoverageBenchmark = () => functionRuns().some(r=>r.coverage_benchmark);
+const newOnly = () => hasCoverageBenchmark() && $("benchmark-cohort").value==="new-only";
 function scalingRuns() {
-  return functionRuns().filter(r=>deviceType(r)==="cuda");
+  const matched=hasCoverageBenchmark(), expanded=newOnly();
+  return functionRuns().filter(r=>deviceType(r)==="cuda" && (!matched || r.coverage_benchmark) && (!expanded || r.new_only));
 }
-const scaledSeries = r => $("benchmark-mode").value==="shared"?r.shared:r.functions[state.fn];
+const scaledSeries = r => newOnly()?r.new_only:$("benchmark-mode").value==="shared"?r.shared:r.functions[state.fn];
 function timed(row) { return $("timing").value==="event"?row[3]:row[1]; }
 function rate(row) { const t=timed(row);return t>0?row[0]/(t*1000):null; }
 function timingRange(row) {
@@ -685,8 +689,9 @@ function drawScaling(id) {
   }
   line(ctx,left,bottom,right,bottom,"#8da5b1");line(ctx,left,top,left,bottom,"#8da5b1");
   if(state.batch>=lo && state.batch<=hi)line(ctx,X(state.batch),top,X(state.batch),bottom,"#627d8a");
-  label(ctx,"Evaluations per launch · log₂",(left+right)/2,bottom+35);
-  label(ctx,id==="rate"?"Million evaluations / s · log₁₀":"Elapsed time (ms) · log₁₀",left,9,"left");
+  const unit=hasCoverageBenchmark()?"Finite values":"Evaluations";
+  label(ctx,unit+" per launch · log₂",(left+right)/2,bottom+35);
+  label(ctx,id==="rate"?"Million "+unit.toLowerCase()+" / s · log₁₀":"Elapsed time (ms) · log₁₀",left,9,"left");
   for(const r of data) {
     const color=seriesColor(r), dashed=r.meta.precision==="float64";
     const series=scaledSeries(r).scaling.map(row=>({row,value:id==="rate"?rate(row):timed(row)})).filter(p=>p.value>0);
@@ -703,6 +708,8 @@ function drawScaling(id) {
 }
 function scaling() {
   const data=scalingRuns(), legend=$("legend");
+  const matched=hasCoverageBenchmark();
+  $("benchmark-cohort-label").hidden=!matched;
   const hasShared=data.length>0 && data.every(r=>r.shared);
   $("benchmark-mode-label").hidden=!hasShared;
   if(!hasShared)$("benchmark-mode").value="single";
@@ -716,10 +723,14 @@ function scaling() {
   const sizes=data.flatMap(r=>scaledSeries(r).scaling.map(row=>row[0]));
   if(!sizes.includes(state.batch))state.batch=Math.max(0,...sizes);
   drawScaling("rate");drawScaling("time");
-  const {workload,seed}=run();
-  $("scaling-note").textContent=workload+" · seed "+seed;
-  $("batch-heading").textContent=state.batch?integer(state.batch)+" evaluations per launch":"Batch measurements";
-  table("batch",["Run","Trials","Median wall (ms)","Median CUDA event (ms)","Min–max active time (ms)","M evaluations/s"],data.flatMap((r,i)=>{
+  const {workload,seed}=data[0]??run();
+  const description=matched
+    ?(newOnly()?"Finite values on inputs newly supported by the current revision":"Same ordered inputs for both revisions")
+    :workload;
+  $("scaling-note").textContent=description+" · seed "+seed;
+  const unit=matched?"finite values":"evaluations";
+  $("batch-heading").textContent=state.batch?integer(state.batch)+" "+unit+" per launch":"Batch measurements";
+  table("batch",["Run","Trials","Median wall (ms)","Median CUDA event (ms)","Min–max active time (ms)","M "+unit+"/s"],data.flatMap((r,i)=>{
     const row=scaledSeries(r).scaling.find(s=>s[0]===state.batch);
     return row?[{key:i,values:[runLabel(r),r.meta.repeats,fmt(row[1],6),fmt(row[3],6),timingRange(row),fmt(rate(row),6)]}]:[];
   }));
@@ -837,6 +848,7 @@ $("domain").onkeydown=event=>{
 };
 $("timing").onchange=scaling;
 $("benchmark-mode").onchange=scaling;
+$("benchmark-cohort").onchange=scaling;
 for(const id of ["rate","time"]){
   $(id).onclick=event=>{const p=closest(event,scalingPoints[id],id);if(p){state.batch=p.n;scaling();}};
   $(id).onpointermove=event=>{

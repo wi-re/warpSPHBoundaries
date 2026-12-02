@@ -199,6 +199,15 @@ def read_run(folder, output):
     if shared is not None:
         means = work.get("shared_mean", {})
         shared["work"] = {"sample_count": work["sample_count"] if means else 0, "mean": means}
+    new_only = None
+    if meta.get("coverage_benchmark"):
+        raw["Input pool classification"] = "coverage-pool.json"
+        extra = folder / "new-only"
+        if (extra / "throughput.csv").is_file():
+            new_only = read_scaling(extra)["Hyp2F1"]
+            raw.update({"Newly supported scaling CSV": "new-only/throughput.csv",
+                        "Newly supported timing trials": "new-only/timing-trials.csv",
+                        "Newly supported CUDA resources": "new-only/resources.json"})
     return {
         "meta": {key: meta[key] for key in ("device", "device_name", "precision", "repeats", "warp")},
         "limit": limit,
@@ -210,6 +219,8 @@ def read_run(folder, output):
         "files": {label: file_link(folder / name, output) for label, name in raw.items() if (folder / name).is_file()},
         "functions": functions,
         "shared": shared,
+        "coverage_benchmark": bool(meta.get("coverage_benchmark")),
+        "new_only": new_only,
     }
 
 
@@ -224,8 +235,14 @@ def main(default_inputs=None, default_output=None):
     inputs.extend((Path(path), label) for label, path in args.compare or ())
     if not inputs:
         inputs = [(path, None) for path in default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
-                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder",
-                                                              RESULTS / "gauss-hypergeometric")]
+                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder")]
+        if default_inputs is None:
+            matched = RESULTS / "gauss-matched-coverage"
+            if all(any((matched / variant).glob("*/run.json")) for variant in ("baseline", "current")):
+                inputs.extend(((matched / "baseline", "Baseline"), (matched / "current", "Current")))
+                inputs.extend((folder, "Current") for folder in (RESULTS / "gauss-hypergeometric").glob("cpu-*") if folder.is_dir())
+            else:
+                inputs.append((RESULTS / "gauss-hypergeometric", None))
     folders = {
         path.parent: label for base, label in inputs
         for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))
