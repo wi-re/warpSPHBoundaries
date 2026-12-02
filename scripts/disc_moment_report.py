@@ -134,6 +134,10 @@ def build():
                     trials = list(csv.DictReader(f))
                     timing = [float(row["million_endpoints_per_s"]) for row in trials]
                     batches = [int(row["endpoint_evaluations"]) for row in trials]
+                    device_rate = [
+                        count / (1000 * float(row["cuda_event_ms"])) if row["cuda_event_ms"] else None
+                        for count, row in zip(batches, trials)
+                    ]
                 hw = {}
                 if dev=="cuda-0":
                     hw = json.loads((folder/"inventory-resources.json").read_text())
@@ -155,7 +159,7 @@ def build():
                     with (folder/"elliptic-seeds.csv").open() as f:
                         seed_error = max(float(r["relative_error"]) for r in csv.DictReader(f))
                 entry[p] = dict(rows=rows,moments=moments,contraction=contraction,seed_error=seed_error,
-                                batches=batches,rate=timing,registers=hw.get("registers_per_thread"),
+                                batches=batches,rate=timing,device_rate=device_rate,registers=hw.get("registers_per_thread"),
                                 local=hw.get("local_bytes_per_thread"),spill=hw.get("offline_ptxas"),
                                 occupancy=hw.get("theoretical_occupancy_percent"),
                                 nonfinite=int(np.sum(~np.isfinite(grid[physical]))),

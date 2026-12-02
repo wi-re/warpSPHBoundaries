@@ -10,8 +10,11 @@
 <label>Precision<select id="prec"><option value="float32">FP32</option><option value="float64">FP64</option></select></label>
 <label>Flux<select id="term"><option value="0">Radial gradient</option><option value="1" selected>Direct Laplacian</option></select></label>
 <h2>Kernel comparison</h2>
-<p>Contact is measured at R/h = 4. The peak error column divides the largest absolute error among the selected probes by the largest reference magnitude in those probes, across all sampled radii. The bound column counts violations over all 127,360 grid points. Select a kernel to view its fields.</p>
-<div class="scroll"><table><thead><tr><th>Kernel</th><th>Contact value</th><th>Maple contact</th><th>Error (% of sampled peak)</th><th>Grid values above bound</th><th>M interactions/s (largest batch)</th></tr></thead><tbody id="overview"></tbody></table></div>
+<p>This normalized disc sweep measures the radial gradient and direct Laplacian together. Occupancy, affine and higher moments, separate viscosity tensors, and restricted or surface terms still lack comparable disc fields.</p>
+<label>Maple probes for comparison<select id="sample"><option value="all">All sampled for each kernel</option><option value="common">Locations shared by all seven kernels</option></select></label>
+<p>Each error is the maximum absolute error divided by that term’s largest sampled |Maple| for the same kernel. Darker cells mark larger errors on a logarithmic scale within this comparison. Outward gradients are counted on the full grid of 127,360 geometries.</p>
+<div class="scroll"><table><thead><tr><th rowspan="2">Kernel</th><th rowspan="2">Probes</th><th colspan="2">Error (% of sampled peak)</th><th rowspan="2">Outward gradients</th><th rowspan="2">Batch size</th><th colspan="2">Joint M interactions/s</th></tr>
+<tr><th>Gradient</th><th>Laplacian</th><th>Wall clock</th><th>CUDA events</th></tr></thead><tbody id="overview"></tbody></table></div>
 <h2 id="fieldtitle"></h2>
 <label>Spatial view<select id="view"><option value="comparison">Precision difference before and after</option><option value="image">Current fields in both precisions</option></select></label>
 <img class="figure" id="field" alt="Normalized gradient and direct Laplacian, FP32, FP64 and absolute difference">
@@ -39,23 +42,34 @@ function cells(row,values){for(const v of values)row.insertCell().textContent=v}
 function draw(){
 const e=db[$('dev').value+'/'+$('kernel').value], p=e[$('prec').value], k=Number($('term').value);
 $('fieldtitle').textContent=$('kernel').value+' spatial fields';
+const options=Array.from($('kernel').options);
+const runs=options.map(opt=>db[$('dev').value+'/'+opt.value][$('prec').value]);
+const key=r=>r[0]+','+r[1];
+const locations=runs.map(run=>new Set(run.rows.map(key)));
+const shared=r=>$('sample').value==='all' || locations.every(points=>points.has(key(r)));
+const samples=runs.map(run=>run.rows.filter(shared));
+const percentages=samples.map(rows=>[0,1].map(term=>{
+ const peak=Math.max(...rows.map(r=>Math.abs(r[4+term])));
+ const error=Math.max(...rows.map(r=>r[2+term]==null?Infinity:Math.abs(r[2+term]-r[4+term])));
+ return peak?100*error/peak:null;
+}));
+const logs=percentages.flat().filter(v=>Number.isFinite(v) && v>0).map(Math.log10);
+const lo=Math.min(...logs), hi=Math.max(...logs);
 $('overview').replaceChildren();
-for(const opt of $('kernel').options){
- const entry=db[$('dev').value+'/'+opt.value], run=entry[$('prec').value];
- const point=run.rows.find(row=>row[0]===4 && row[1]===4);
- const peak=Math.max(...run.rows.map(row=>Math.abs(row[4+k])));
- const maxError=Math.max(...run.rows.map(row=>row[2+k]==null?Infinity:Math.abs(row[2+k]-row[4+k])));
- const percent=100*maxError/peak, tr=$('overview').insertRow(), btn=document.createElement('button');
+options.forEach((opt,i)=>{
+ const run=runs[i], tr=$('overview').insertRow(), btn=document.createElement('button');
  btn.textContent=opt.value;btn.onclick=()=>{$('kernel').value=opt.value;draw()};tr.insertCell().append(btn);
- cells(tr,[fmt(point[2+k]),fmt(point[4+k]),fmt(percent),run.exceed[k].toLocaleString(),fmt(run.rate.at(-1))]);
- const color=v=>'hsl(12 82% '+(96-10*Math.min(4,Math.max(0,v)))+'%)';
- tr.cells[3].style.background=color(Math.log10(percent)+2);
- tr.cells[4].style.background=color(run.exceed[k]?Math.log10(run.exceed[k]):0);
+ cells(tr,[samples[i].length,...percentages[i].map(fmt),run.outward.toLocaleString(),
+           run.batches.at(-1).toLocaleString(),fmt(run.rate.at(-1)),fmt(run.device_rate.at(-1))]);
+ percentages[i].forEach((v,k)=>{
+   if(v>0 && hi>lo)tr.cells[2+k].style.background='hsl(25 83% '+(96-36*(Math.log10(v)-lo)/(hi-lo))+'%)';
+ });
  if(opt.selected)btn.style.fontWeight='bold';
-}
+});
 const compare=$('view').options[0];compare.disabled=e.comparison==null;if(compare.disabled)$('view').value='image';
 const img=e[$('view').value];if($('field').dataset.idx!==String(img)){$('field').src='data:image/png;base64,'+images[img];$('field').dataset.idx=img}
-$('bound').textContent='Mathematical upper bound on magnitude '+fmt(e.bounds[k])+'. '+p.exceed[k].toLocaleString()+' valid grid values exceed it. Outward radial gradients: '+p.outward.toLocaleString()+'. Nonfinite outputs across both fields: '+p.nonfinite+'.';
+const contact=p.rows.find(r=>r[0]===4 && r[1]===4);
+$('bound').textContent='Contact at R/h = 4 gives '+fmt(contact[2+k])+' (Maple '+fmt(contact[4+k])+'). Mathematical upper bound on magnitude '+fmt(e.bounds[k])+'. '+p.exceed[k].toLocaleString()+' valid grid values exceed it. Outward radial gradients: '+p.outward.toLocaleString()+'. Nonfinite outputs across both fields: '+p.nonfinite+'.';
 const table=$('worst');table.replaceChildren();
 const err=r=>r[2+k]==null?Infinity:Math.abs(r[2+k]-r[4+k]);
 for(const rho of [...new Set(p.rows.map(r=>r[0]))].sort((a,b)=>a-b)){
