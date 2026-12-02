@@ -93,6 +93,9 @@ unit rim, both conjugates, the reflection switch, the approach to one and
 subnormal imaginary parts. The random timing workload is uniform over
 the disk with matching seeds per precision. The timing harness captures
 wall time, CUDA event time and compiler resource counts.
+The [interactive evaluation](../../results/special-functions/index.html#imli2)
+reads pointwise comparisons, input grids, work estimates and timing trials
+from the standalone runs.
 
 ```bash
 bash maple/verify_scripts.sh 49_dilogarithm
@@ -102,4 +105,5 @@ for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python scripts/check_dilogarithm.py \
         --device cuda:0 --reference "results/dilogarithm/cpu-$precision/maple-values.csv"
 done
+python scripts/special_function_report.py
 ```

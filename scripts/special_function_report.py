@@ -1,0 +1,186 @@
+"""Build an offline evaluation report from standalone special-function sweeps."""
+
+import argparse
+import base64
+import csv
+from decimal import Decimal
+from fractions import Fraction
+import json
+import math
+import os
+from pathlib import Path
+from urllib.parse import quote
+import zlib
+
+from special_function_metrics import binary_format, error_ratio, ulp_width
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "results"
+FUNCTIONS = {
+    "RF": {"name": "Rꜰ", "title": "Carlson first kind", "formula": "Rꜰ(X, Y, 1)"},
+    "RD": {"name": "Rᴅ", "title": "Carlson second kind", "formula": "Rᴅ(X, Y, 1)"},
+    "F": {"name": "F", "title": "Legendre first kind", "formula": "F(φ | m)", "angle": True},
+    "E": {"name": "E", "title": "Legendre second kind", "formula": "E(φ | m)", "angle": True},
+    "ImLi2": {"name": "Im Li₂", "title": "Imaginary dilogarithm", "formula": "Im Li₂(x + iy) · x² + y² ≤ 1"},
+}
+ELLIPTIC_WORK = ("rounds", "ops", "divisions", "square roots")
+SAMPLE_COLUMNS = (
+    "x", "y", "sine", "output", "reference", "signed", "relative", "rounds", "ops", "divisions",
+    "square_roots", "ulp", "log_abs", "logs", "atan2", "status", "exact_signed", "normal_reference",
+)
+
+
+def elliptic_charts(meta, samples):
+    index = {}
+    for i, (x, y, *_) in enumerate(samples):
+        index.setdefault((x, y), i)
+    views = {}
+    for kind, label in (("linear", "Linear X and Y"), ("log32", "Log₂ X and Y · 2⁻³² to 1"),
+                        ("log", "Log₂ X and Y · full positive range")):
+        logarithmic = kind != "linear"
+        levels = meta["log_levels" if logarithmic else "linear_levels"]
+        if kind == "log32":
+            levels = [value for value in levels if value >= 2**-32]
+        views[kind] = {
+            "label": label,
+            "shape": "triangle",
+            "log": logarithmic,
+            "x": levels,
+            "y": levels,
+            "vertices": [[index[x, y] for x in levels[:j+1]] for j, y in enumerate(levels)],
+            "zero_x": [index[0, y] for y in levels] if logarithmic else [],
+        }
+    return views
+
+
+def optional_number(value):
+    result = None if value is None or value == "" else float(value)
+    return result if result is not None and math.isfinite(result) else None
+
+
+def unpack_point(row, binary, normal_min, limit):
+    reference = Decimal(row["maple"])
+    got = float(row["actual"])
+    rounded = Decimal.from_float(got)
+    status = row.get("status") or "pass"
+    rel = optional_number(row.get("relative_error"))
+    signed = log_abs = ulps = None
+    if reference.is_finite() and rounded.is_finite():
+        signed = rounded - reference
+        absolute = abs(signed)
+        if absolute:
+            exponent = absolute.adjusted()
+            log_abs = exponent + math.log10(float(absolute.scaleb(-exponent)))
+        if row.get("ulp_error"):
+            ulps = optional_number(row["ulp_error"])
+        else:
+            fraction = abs(Fraction(reference))
+            ulps = optional_number(error_ratio(Fraction(absolute), ulp_width(fraction, *binary)))
+        if reference.is_zero():
+            rel = None
+            if rounded != reference:
+                status = "incorrect zero limit"
+        elif limit["metric"] == "relative" and Decimal(row["relative_error"]) > limit["value"]:
+            status = "over relative error limit"
+    elif rounded != reference:
+        status = "nonfinite mismatch"
+    else:
+        status = "expected singularity"
+    output = got if math.isfinite(got) else str(rounded)
+    return [
+        float(row["x"]), float(row["y"]), optional_number(row.get("sine")), output, str(reference),
+        optional_number(signed), rel, optional_number(row.get("rounds")),
+        optional_number(row.get("estimated_ops")), optional_number(row.get("divisions", row.get("estimated_divides"))),
+        optional_number(row.get("estimated_sqrts")), ulps, log_abs, optional_number(row.get("logs")),
+        optional_number(row.get("atan2")), status, str(signed) if signed else ("0" if signed is not None else None),
+        reference.is_finite() and reference.copy_abs() >= normal_min,
+    ]
+
+
+def file_link(path, output):
+    return quote(os.path.relpath(path, output.parent))
+
+
+def read_run(folder, output):
+    meta = json.loads((folder / "run.json").read_text())
+    if meta.get("isolated") is False:
+        raise ValueError(f"{folder} contains a paired benchmark")
+    legacy = "linear_levels" in meta
+    binary = binary_format(meta["precision"])
+    normal_min = Decimal.from_float(2.0**binary[1])
+    limit = meta.get("accuracy_limit", {"metric": "relative", "value": 12 * 2**-binary[0]})
+    resources_file = folder / "resources.json"
+    resources = json.loads(resources_file.read_text()) if resources_file.exists() else {}
+    work = json.loads((folder / "benchmark-work.json").read_text())
+    functions = {}
+    with (folder / "throughput.csv").open(newline="") as file:
+        for row in csv.DictReader(file):
+            name = row["function"]
+            function = functions.setdefault(name, {"samples": [], "scaling": [], "resources": resources.get(name)})
+            fields = ("wall_ms", "million_endpoints_per_s", "cuda_event_ms", "wall_min_ms",
+                      "wall_max_ms", "cuda_event_min_ms", "cuda_event_max_ms")
+            function["scaling"].append([
+                int(row["endpoint_evaluations"]), *(optional_number(row.get(field)) for field in fields),
+            ])
+    with (folder / "accuracy.csv").open(newline="") as file:
+        reader = csv.DictReader(file)
+        if "function" not in reader.fieldnames and len(functions) != 1:
+            raise ValueError(f"Accuracy rows in {folder} require a function column")
+        default = next(iter(functions))
+        for row in reader:
+            functions[row.get("function", default)]["samples"].append(unpack_point(row, binary, normal_min, limit))
+    for name, entries in functions.items():
+        if not entries["samples"] or not entries["scaling"]:
+            raise ValueError(f"{folder} has no accuracy or scaling measurements for {name}")
+        entries["scaling"].sort()
+        entries["charts"] = elliptic_charts(meta, entries["samples"]) if legacy else meta["charts"]
+        means = (dict(zip(ELLIPTIC_WORK, work["mean_work"][name], strict=True)) if legacy else
+                 work.get("mean_work", {}).get(name, work.get("mean", {})))
+        entries["work"] = {"sample_count": work["sample_count"], "mean": means}
+
+    raw = {"Accuracy CSV": "accuracy.csv", "Scaling CSV": "throughput.csv",
+           "Timing trials": "timing-trials.csv", "Run metadata": "run.json",
+           "CUDA resources": "resources.json", "Work estimates": "benchmark-work.json"}
+    return {
+        "meta": {key: meta[key] for key in ("device", "device_name", "precision", "repeats", "warp")},
+        "limit": limit,
+        "workload": meta.get("workload", "Uniform random pairs in 0 ≤ X ≤ Y ≤ 1" if legacy else
+                             "Uniform random x, y on the unit disk" if "ImLi2" in functions else
+                             "Standalone endpoint inputs"),
+        "seed": meta.get("random_seed", 104729),
+        "files": {label: file_link(folder / name, output) for label, name in raw.items() if (folder / name).is_file()},
+        "functions": functions,
+    }
+
+
+def main(default_inputs=None, default_output=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", action="append", type=Path, help="Directory containing run subdirectories; repeatable")
+    parser.add_argument("--output", type=Path, default=default_output or RESULTS / "special-functions" / "index.html")
+    args = parser.parse_args()
+    inputs = args.input or default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm")
+    folders = {
+        path.parent for base in inputs
+        for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))
+    }
+    if not folders:
+        parser.error("No run.json files found. Run the standalone evaluators or supply --input.")
+    runs = [read_run(folder, args.output) for folder in sorted(folders)]
+    definitions = {
+        name: FUNCTIONS.get(name, {"name": name, "title": name, "formula": ""})
+        for name in dict.fromkeys([*FUNCTIONS, *(name for run in runs for name in run["functions"])])
+        if any(name in run["functions"] for run in runs)
+    }
+    initial = next(iter(definitions)) if default_inputs else next(reversed(definitions))
+    payload = {"runs": runs, "functions": definitions, "columns": SAMPLE_COLUMNS, "initial": initial}
+    data = json.dumps(payload, allow_nan=False, separators=(",", ":")).encode()
+    encoded = base64.b64encode(zlib.compress(data, level=3)).decode("ascii")
+    template = Path(__file__).with_suffix(".html.in").read_text()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(template.replace("@@RESULTS@@", encoded))
+    print(args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Elliptic function diagnostics</title>
+<title>Special-function evaluation</title>
 <style>
 :root{color-scheme:light;--page:#f3f6f7;--panel:#fff;--ink:#172c38;--muted:#4f6470;--line:#d7e2e7;--accent:#076454;--accent-light:#e5f2ee;--plot:#edf4f5;--radius:14px}
 *{box-sizing:border-box}
@@ -38,6 +38,8 @@ canvas{display:block;width:100%;height:256px}
 .marker-key .infinite{background:#d94b18;transform:rotate(45deg)}
 .marker-key .undefined{border:1px solid #667681;border-radius:50%}
 .marker-key .zero{background:#dce4e9;border-radius:50%}
+.marker-key .failure{color:#b92146;font-size:16px;font-weight:800;line-height:8px}
+.marker-key .failure::after{content:"×"}
 .inspector{padding:15px;background:var(--plot);border-radius:10px;min-width:0}
 .inspector h3,.inspector p{margin-bottom:7px}
 .inspector dl{display:grid;grid-template-columns:minmax(84px,1fr) minmax(0,1.45fr);gap:5px 10px;margin:10px 0 0;font-size:.87rem}
@@ -50,6 +52,9 @@ dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:any
 .swatch{display:inline-block;width:22px;border-top:3px solid var(--swatch);vertical-align:middle;margin-right:6px}
 .swatch.dashed{border-top-style:dashed}
 .below{margin-top:16px}.below h3{margin-bottom:5px}
+.run-files{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:.84rem}
+.run-files a{color:var(--accent);text-underline-offset:2px}
+.check-bad{color:#a6193e;font-weight:650}
 .table-scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
 td,th{padding:7px 9px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
@@ -64,14 +69,9 @@ tr.selected{background:var(--accent-light)}
 </head>
 <body>
 <header>
-  <h1>Elliptic function diagnostics</h1>
-  <p>Warp outputs against Maple, with separate one-output scaling runs.</p>
-  <nav role="tablist" aria-label="Elliptic function">
-    <button type="button" id="tab-rf" role="tab" aria-controls="function-view" data-fn="RF">R<sub>F</sub></button>
-    <button type="button" id="tab-rd" role="tab" aria-controls="function-view" data-fn="RD">R<sub>D</sub></button>
-    <button type="button" id="tab-f" role="tab" aria-controls="function-view" data-fn="F"><i>F</i></button>
-    <button type="button" id="tab-e" role="tab" aria-controls="function-view" data-fn="E"><i>E</i></button>
-  </nav>
+  <h1>Special-function evaluation</h1>
+  <p>Warp endpoints against independent Maple references</p>
+  <nav id="functions" role="tablist" aria-label="Function"></nav>
 </header>
 <main id="function-view" role="tabpanel">
   <section class="panel">
@@ -79,6 +79,7 @@ tr.selected{background:var(--accent-light)}
     <div class="controls">
       <label>Accuracy run<select id="run"></select></label>
       <label>Metric<select id="metric">
+        <option value="ulp">Error in ULP</option>
         <option value="rel">Relative error vs Maple</option>
         <option value="abs">Absolute error vs Maple</option>
         <option value="signed">Signed error vs Maple</option>
@@ -86,18 +87,22 @@ tr.selected{background:var(--accent-light)}
         <option value="maple">Maple reference</option>
         <option value="ops">Estimated FP operations</option>
         <option value="rounds">Duplication rounds</option>
+        <option value="logs">Logarithm calls</option>
+        <option value="atan2">atan2 calls</option>
+        <option value="divisions">Divisions</option>
+        <option value="square_roots">Square roots</option>
       </select></label>
-      <label>Input axes<select id="view">
-        <option value="linear">Linear X and Y</option>
-        <option value="log32">Log₂ X and Y · 2⁻³² to 1</option>
-        <option value="log">Log₂ X and Y · full positive range</option>
-      </select></label>
+      <label>Input axes<select id="view"></select></label>
       <label>Color scale<select id="color-mode">
         <option value="auto">Automatic</option>
         <option value="linear">Linear</option>
         <option value="log">Log₁₀</option>
       </select></label>
-      <button type="button" class="secondary" id="worst">Locate worst error</button>
+      <label>Color range<select id="color-range">
+        <option value="robust">1st–99th percentiles</option>
+        <option value="full">Full finite range</option>
+      </select></label>
+      <button type="button" class="secondary" id="worst">Locate worst result</button>
       <button type="button" class="secondary" id="origin">Inspect origin</button>
     </div>
     <div class="domain-layout">
@@ -117,6 +122,11 @@ tr.selected{background:var(--accent-light)}
       </aside>
     </div>
     <div class="below">
+      <h3>Accuracy by run</h3>
+      <div class="table-scroll" id="accuracy-summary"></div>
+      <div class="run-files" id="raw-files" aria-label="Raw data for selected run"></div>
+    </div>
+    <div class="below">
       <h3 id="error-heading"></h3>
       <div class="table-scroll" id="errors"></div>
     </div>
@@ -133,27 +143,26 @@ tr.selected{background:var(--accent-light)}
       <div class="plot-wrap"><h3>Absolute time</h3><canvas id="time" tabindex="0" aria-label="Elapsed time by batch size. Use arrow keys to select a batch."></canvas><div id="time-tip" class="tooltip" hidden></div></div>
     </div>
     <div class="below"><h3 id="batch-heading"></h3><div class="table-scroll" id="batch"></div></div>
+    <div class="below"><h3>Estimated work on random inputs</h3><div class="table-scroll" id="benchmark-work"></div></div>
     <div class="below"><h3>CUDA kernel resources</h3><p id="resource-note" class="muted"></p><div class="table-scroll" id="resources"></div></div>
   </section>
 </main>
-<script type="application/json" id="data">@@RESULTS@@</script>
-<script>
-"use strict";
+<script type="application/octet-stream" id="data">@@RESULTS@@</script>
+<script type="module">
 const $ = id => document.getElementById(id);
-const runs = JSON.parse($("data").textContent);
-const functions = {
-  RF: ["Carlson first kind", "Rꜰ(X, Y, 1)"],
-  RD: ["Carlson second kind", "Rᴅ(X, Y, 1)"],
-  F: ["Legendre first kind", "F(φ | m)"],
-  E: ["Legendre second kind", "E(φ | m)"],
-};
-const names = {RF:"Rꜰ", RD:"Rᴅ", F:"F", E:"E"};
-const state = {fn:"RF", selected:0, batch:0};
+const encoded = $("data").textContent;
+const bytes = typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(encoded) :
+  Uint8Array.from(atob(encoded), character=>character.charCodeAt(0));
+const unpacked = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+const {runs, functions, columns, initial} = await new Response(unpacked).json();
+const col = Object.fromEntries(columns.map((name,i)=>[name,i]));
+const functionNames = Object.keys(functions);
+const state = {fn:initial, selected:0, batch:0};
 const seriesColors = {"cpu-float32":"#1b688a","cpu-float64":"#99520e","cuda-float32":"#007d6e","cuda-float64":"#7650a5"};
 const viridis = [[68,1,84],[71,45,123],[59,82,139],[44,114,142],[33,145,140],
   [40,174,128],[94,201,98],[173,220,48],[253,231,37]];
 const diverging = [[39,103,159],[229,233,239],[166,45,93]];
-const infinityColor = "#d94b18", undefinedColor = "#667681";
+const infinityColor = "#d94b18", undefinedColor = "#667681", failureColor = "#b92146";
 const precisionLabel = run => run.meta.precision === "float32" ? "FP32" : "FP64";
 const deviceType = run => run.meta.device.startsWith("cuda") ? "cuda" : "cpu";
 const runLabel = run => (deviceType(run) === "cuda" ? "CUDA" : "CPU") + " · " + precisionLabel(run);
@@ -168,28 +177,38 @@ const fmt = (value, sig=5) => {
 };
 const integer = v => v.toLocaleString("en-US");
 const run = () => runs[Number($("run").value)];
+const functionRuns = () => runs.filter(r=>r.functions[state.fn]);
 const samples = () => run().functions[state.fn].samples;
-const usesAngle = () => state.fn.length === 1;
-const errorMetric = () => $("metric").value === "abs" || $("metric").value === "signed" ? "abs" : "rel";
+const usesAngle = () => functions[state.fn].angle;
+const isFailure = row => !["pass","expected singularity"].includes(row[col.status]);
+const errorMetric = () => {
+  const key = $("metric").value;
+  return key === "abs" || key === "signed" ? "abs" : key === "rel" ? "rel" : "ulp";
+};
 const metricValue = (row, metric) => {
   switch(metric) {
     case "warp": return Number(row[3]);
     case "maple": return Number(row[4]);
-    case "abs": return row[5] === null ? null : Math.abs(row[5]);
+    case "abs": return row[col.signed] === null ? null : Math.abs(row[col.signed]);
     case "signed": return row[5];
     case "rounds": return row[7];
     case "ops": return row[8];
-    default: return row[6];
+    case "rel": return row[col.relative];
+    default: return row[col[metric]];
   }
 };
 const isFiniteNumber = v => typeof v === "number" && Number.isFinite(v);
 const isInfinite = v => v === Infinity || v === -Infinity;
-const rankErrors = rows => rows.map((row,i)=>({i,value:metricValue(row,errorMetric())}))
-  .filter(entry=>isFiniteNumber(entry.value)).sort((a,b)=>b.value-a.value);
+const rankErrors = rows => rows.map((row,i)=>({
+  i, failed:isFailure(row), value:errorMetric()==="abs" ? row[col.log_abs] : metricValue(row,errorMetric()),
+})).filter(entry=>entry.failed || isFiniteNumber(entry.value))
+  .sort((a,b)=>Number(b.failed)-Number(a.failed) || (b.value??-Infinity)-(a.value??-Infinity));
+function quantile(ordered, q) {
+  if(!ordered.length) return null;
+  const i=(ordered.length-1)*q, low=Math.floor(i), high=Math.ceil(i);
+  return ordered[low]+(ordered[high]-ordered[low])*(i-low);
+}
 const select = (id, text, value) => $(id).add(new Option(text,value));
-runs.forEach((r,i)=>select("run",runLabel(r),i));
-const cuda64 = runs.findIndex(r=>deviceType(r)==="cuda" && r.meta.precision==="float64");
-$("run").value = Math.max(cuda64,0);
 
 function table(id, headers, data, current=-1, onSelect=null) {
   const node = document.createElement("table"), head = node.createTHead().insertRow();
@@ -231,23 +250,36 @@ function mix(colors,fraction) {
 const rgb = color => "rgb("+color.join(",")+")";
 const zeroRGB = [220,228,233];
 
-function colorScale(values,metric) {
-  const signed=metric==="signed", mode=$("color-mode");
+function colorScale(rows,metric) {
+  const mode=$("color-mode"), raw=rows.map(row=>metricValue(row,metric));
+  const signed=metric==="signed" || raw.some(v=>isFiniteNumber(v) && v<0);
   mode.querySelector('option[value="log"]').disabled=signed;
   if(signed && mode.value==="log") mode.value="linear";
-  const log=mode.value==="log" || (mode.value==="auto" && (metric==="rel" || metric==="abs"));
-  const finite=values.filter(v=>isFiniteNumber(v) && (!log || v>0));
-  let low=finite.length?Math.min(...finite):0, high=finite.length?Math.max(...finite):0;
+  const log=mode.value==="log" || (mode.value==="auto" && ["rel","abs"].includes(metric));
+  const transformed=row=>{
+    const value=metricValue(row,metric);
+    if(!log || !isFiniteNumber(value))return value;
+    return metric==="abs" ? row[col.log_abs]??-Infinity : Math.log10(value);
+  };
+  const finite=rows.map(transformed).filter(isFiniteNumber).sort((a,b)=>a-b);
+  const robust=$("color-range").value==="robust" && finite.length>30;
+  let low=quantile(finite,robust ? .01 : 0)??0, high=quantile(finite,robust ? .99 : 1)??0;
+  if(low===high && finite.length){low=finite[0];high=finite.at(-1);}
   if(signed){high=Math.max(-low,high);low=-high;}
-  const transform=log?Math.log10:v=>v;
-  const min=transform(low), max=transform(high), colors=signed?diverging:viridis;
-  const lut=Array.from({length:256},(_,i)=>mix(colors,i/255));
+  const colors=signed?diverging:viridis, lut=Array.from({length:256},(_,i)=>mix(colors,i/255));
+  const display=value=>{
+    if(!finite.length)return "—";
+    if(!log)return fmt(value);
+    const exponent=Math.floor(value), mantissa=10**(value-exponent);
+    return fmt(mantissa,3)+"e"+exponent;
+  };
   return {
-    low, high, log, name:(signed?"Blue–red":"Viridis")+" · "+(log?"Log₁₀":"Linear"),
+    low, high, log, display, transformed,
+    name:(signed?"Blue–red":"Viridis")+" · "+(log?"Log₁₀":"Linear")+(robust?" · P1–P99":""),
     gradient:colors.map(rgb),
-    color(v) {
-      if(log && v===0) return zeroRGB;
-      const t=max===min?.5:(transform(v)-min)/(max-min);
+    color(value) {
+      if(log && value===-Infinity)return zeroRGB;
+      const t=high===low?.5:(value-low)/(high-low);
       return lut[Math.round(255*Math.max(0,Math.min(1,t)))];
     },
   };
@@ -258,10 +290,11 @@ function domainLegend(scale,markers,hasZero) {
   const caption=value=>{const span=document.createElement("span");span.textContent=value;return span;};
   const gradient=document.createElement("span");gradient.className="gradient";
   gradient.style.background="linear-gradient(90deg,"+scale.gradient.join(",")+")";
-  color.append(caption(scale.name),caption(fmt(scale.low)),gradient,caption(fmt(scale.high)));
+  color.append(caption(scale.name),caption(scale.display(scale.low)),gradient,caption(scale.display(scale.high)));
   for(const [kind,description,show] of [
-    ["infinite","∞ function value",markers.some(p=>p.kind==="infinite")],
-    ["undefined","Undefined metric",markers.some(p=>p.kind==="undefined")],
+    ["infinite","∞ expected",markers.some(p=>p.kind==="infinite")],
+    ["failure","Failed check",markers.some(p=>p.kind==="failure")],
+    ["undefined","Undefined metric (uncolored)",markers.some(p=>p.kind==="undefined")],
     ["zero","Zero",hasZero],
   ]){
     if(!show) continue;
@@ -271,53 +304,66 @@ function domainLegend(scale,markers,hasZero) {
   }
 }
 
-function currentMesh() {
-  const mode=$("view").value, log=mode!=="linear";
-  const source=run().meshes[log?"log":"linear"];
-  const offset=mode==="log32"?source.levels.findIndex(value=>value>=2**-32):0;
-  const levels=source.levels.slice(offset);
-  return {
-    log, levels, coords:log?levels.map(Math.log2):levels,
-    vertices:source.vertices.slice(offset).map(row=>row.slice(offset)),
-    zeroX:log?source.zero_x.slice(offset):[],
-  };
+function currentMesh(mode=$("view").value) {
+  const source=run().functions[state.fn].charts[mode];
+  const log=source.log || source.shape==="log", transform=log?Math.log2:v=>v;
+  const x=source.x.map(transform), y=source.y.map(transform);
+  return {...source, x, y, log, zeroX:source.zero_x??[]};
+}
+
+function meshPoint(row,mesh) {
+  const x=mesh.reflect_x?1-row[0]:row[0], y=row[1];
+  if(!mesh.log)return [x,y];
+  return [x===0 && mesh.zeroX.length?null:Math.log2(x),Math.log2(y)];
 }
 
 function viewContains(row,mesh) {
-  const min=mesh.levels[0];
-  if(!mesh.log)return row.slice(0,2).every(v=>v===0 || v>=mesh.levels[1]);
-  return row[1]>=min && (row[0]===0 || row[0]>=min);
+  const [x,y]=meshPoint(row,mesh);
+  const inside=(v,levels)=>v>=levels[0] && v<=levels.at(-1);
+  return (x===null || inside(x,mesh.x)) && inside(y,mesh.y);
 }
 
-function pixelIntervals(count,coords) {
+function interval(at,coords) {
+  let low=0, high=coords.length-1;
+  while(high-low>1){
+    const mid=(low+high)>>1;
+    if(at<coords[mid])high=mid;else low=mid;
+  }
+  return [low,(at-coords[low])/(coords[high]-coords[low])];
+}
+function pixelCenters(count,coords) {
   const min=coords[0], max=coords.at(-1);
-  let cell=0;
-  return Array.from({length:count},(_,i)=>{
-    const at=min+(max-min)*((i+.5)/count);
-    while(cell+1<coords.length-1 && at>=coords[cell+1])cell++;
-    return [cell,(at-coords[cell])/(coords[cell+1]-coords[cell])];
-  });
+  return Array.from({length:count},(_,i)=>min+(max-min)*((i+.5)/count));
 }
 
-function mixTriangle(a,b,c,wb,wc) {
-  if(!isFiniteNumber(a) || !isFiniteNumber(b) || !isFiniteNumber(c)) return null;
-  return (1-wb-wc)*a+wb*b+wc*c;
+function mixTriangle(a,b,c,wb,wc,scale) {
+  const valid=v=>isFiniteNumber(v) || (scale.log && v===-Infinity);
+  if(!valid(a) || !valid(b) || !valid(c)) return null;
+  if(a===-Infinity && b===-Infinity && c===-Infinity)return -Infinity;
+  const finite=v=>v===-Infinity?scale.low:v;
+  return (1-wb-wc)*finite(a)+wb*finite(b)+wc*finite(c);
 }
 
 function drawField(ctx,mesh,values,boundary,scale,left,top,width,height) {
   const w=Math.max(1,Math.round(width)),h=Math.max(1,Math.round(height));
   const layer=document.createElement("canvas");layer.width=w;layer.height=h;
   const painter=layer.getContext("2d"),image=painter.createImageData(w,h);
-  const columns=pixelIntervals(w,mesh.coords),rows=pixelIntervals(h,mesh.coords).reverse();
+  const xs=pixelCenters(w,mesh.x),ys=pixelCenters(h,mesh.y).reverse();
+  const columns=xs.map(x=>interval(x,mesh.x)), rows=ys.map(y=>interval(y,mesh.y));
+  const disk=mesh.shape==="disk", triangle=mesh.shape==="triangle";
+  const radii=disk?xs.map(x=>Math.sqrt((1-x)*(1+x))):[];
   for(let py=0;py<h;py++){
-    const [j,v]=rows[py];
     for(let px=0;px<w;px++){
-      const [i,u]=columns[px];
-      if(i>j || (i===j && u>v)) continue;
-      const a=values[j][i],c=values[j+1][i+1];
-      const value=u<=v?mixTriangle(a,values[j+1][i],c,v-u,u)
-                      :mixTriangle(a,values[j][i+1],c,u-v,v);
-      if(value===null) continue;
+      const [i,u]=columns[px], lane=disk?ys[py]/radii[px]:0;
+      if(disk && Math.abs(lane)>1)continue;
+      const [j,v]=disk?interval(lane,mesh.y):rows[py];
+      if(triangle && (i>j || (i===j && u>v))) continue;
+      const a=values[j][i], b=values[j][i+1], c=values[j+1][i+1], d=values[j+1][i];
+      let value=u<=v?mixTriangle(a,d,c,v-u,u,scale):mixTriangle(a,b,c,u-v,v,scale);
+      if(value===null && !triangle){
+        value=u+v<=1?mixTriangle(a,b,d,u,v,scale):mixTriangle(c,d,b,1-u,1-v,scale);
+      }
+      if(value===null)continue;
       const color=scale.color(value),at=4*(py*w+px);
       image.data[at]=color[0];image.data[at+1]=color[1];image.data[at+2]=color[2];image.data[at+3]=255;
     }
@@ -327,20 +373,23 @@ function drawField(ctx,mesh,values,boundary,scale,left,top,width,height) {
   if(boundary.length){
     for(let py=0;py<h;py++){
       const [j,v]=rows[py],a=boundary[j],b=boundary[j+1];
-      if(!isFiniteNumber(a)||!isFiniteNumber(b))continue;
-      ctx.fillStyle=rgb(scale.color((1-v)*a+v*b));
+      const value=mixTriangle(a,b,b,v,0,scale);
+      if(value===null)continue;
+      ctx.fillStyle=rgb(scale.color(value));
       ctx.fillRect(left-21,top+py*height/h,12,Math.ceil(height/h));
     }
   }
 }
 
-function axisTicks(mesh) {
-  if(!mesh.log)return [0,.25,.5,.75,1].map(value=>[value,fmt(value)]);
-  const min=mesh.coords[0], span=-min;
-  const step=[1,2,4,8,16,32,64,128,256,512].find(v=>v>=span/4);
-  const values=[min];
-  for(let v=-step*Math.floor(span/step);v<0;v+=step)if(v-min>=span/12)values.push(v);
-  values.push(0);
+function axisTicks(coords,log) {
+  const low=coords[0], high=coords.at(-1);
+  if(!log)return Array.from({length:5},(_,i)=>low+(high-low)*i/4).map(value=>[value,fmt(value)]);
+  const span=high-low, step=[1,2,4,8,16,32,64,128,256,512].find(v=>v>=span/4)??1024;
+  const values=[low];
+  for(let v=step*Math.ceil(low/step);v<high;v+=step){
+    if(v-low>=span/12 && high-v>=span/12)values.push(v);
+  }
+  values.push(high);
   const power=n=>String(n).replace(/[-0-9]/g,c=>c==="-"?"⁻":"⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(c)]);
   return values.map(v=>[v,v===0?"1":"2"+power(v)]);
 }
@@ -349,48 +398,68 @@ let positions=[], plotArea, gridMean;
 function drawDomain() {
   const s=surface("domain");
   if(!s) return;
-  const {ctx,width,height}=s,rows=samples(),mesh=currentMesh(),metric=$("metric").value;
-  const grid=mesh.vertices.flat().concat(mesh.zeroX);
-  const value=i=>metricValue(rows[i],metric);
-  const gridValues=grid.map(value),scale=colorScale(gridValues,metric);
-  gridMean=grid.reduce((total,i)=>total+rows[i][8],0)/grid.length;
+  const {ctx,width,height}=s, rows=samples(),mesh=currentMesh(),metric=$("metric").value;
+  const grid=[...new Set(mesh.vertices.flat().concat(mesh.zeroX).filter(i=>i!==null))];
+  const scale=colorScale(grid.map(i=>rows[i]),metric);
+  const value=i=>i===null||i===undefined ? null : scale.transformed(rows[i]);
+  gridMean=grid.reduce((total,i)=>total+rows[i][col.ops],0)/grid.length;
 
-  const {log,coords}=mesh, inset=log?87:48,top=13,bottom=height-49;
-  const span=Math.min(width-inset-18,bottom-top),left=Math.max(inset,(width-span)/2),far=left+span;
-  const min=coords[0],max=coords.at(-1);
-  const X=v=>left+span*(v-min)/(max-min),Y=v=>bottom-(bottom-top)*(v-min)/(max-min);
-  plotArea={left,far,top,bottom,log};
+  const {log, zeroX}=mesh, strip=zeroX.length>0, triangle=mesh.shape==="triangle", disk=mesh.shape==="disk";
+  const inset=strip?87:log?71:49, top=14, span=Math.min(width-inset-19,height-top-49);
+  const left=Math.max(inset,(width-span)/2),far=left+span,bottom=top+span;
+  const X=v=>left+span*(v-mesh.x[0])/(mesh.x.at(-1)-mesh.x[0]);
+  const Y=v=>bottom-span*(v-mesh.y[0])/(mesh.y.at(-1)-mesh.y[0]);
+  plotArea={left,far,top,bottom,strip,triangle,disk};
   ctx.fillStyle="#edf5f6";
-  ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(far,top);ctx.lineTo(left,bottom);ctx.closePath();ctx.fill();
-  drawField(ctx,mesh,mesh.vertices.map(row=>row.map(value)),mesh.zeroX.map(value),scale,left,top,span,bottom-top);
-  for(const [v,text] of axisTicks(mesh)) {
-    const x=X(v),y=Y(v);
-    line(ctx,x,top,x,bottom,"#edf3f552");label(ctx,text,x,bottom+14);
-    line(ctx,left,y,far,y,"#edf3f552");label(ctx,text,left-(log?27:7),y,"right");
+  ctx.beginPath();
+  if(triangle){ctx.moveTo(left,top);ctx.lineTo(far,top);ctx.lineTo(left,bottom);ctx.closePath();}
+  else if(disk) ctx.arc(left+span/2,top+span/2,span/2,0,2*Math.PI);
+  else if(mesh.reflect_x){
+    ctx.moveTo(left,bottom);
+    for(let i=0;i<=128;i++){
+      const position=mesh.x[0]+i*(mesh.x.at(-1)-mesh.x[0])/128, gap=2**position;
+      const rimY=Math.max(top,Math.min(bottom,Y(.5*Math.log2(gap*(2-gap)))));
+      ctx.lineTo(X(position),rimY);
+    }
+    ctx.lineTo(far,bottom);ctx.closePath();
+  } else ctx.rect(left,top,span,span);
+  ctx.fill();
+  drawField(ctx,mesh,mesh.vertices.map(row=>row.map(value)),zeroX.map(value),scale,left,top,span,span);
+  for(const [v,text] of axisTicks(mesh.x,log)){
+    const x=X(v);
+    line(ctx,x,top,x,bottom,"#edf3f58c");label(ctx,text,x,bottom+14);
+  }
+  for(const [v,text] of axisTicks(mesh.y,log)){
+    const y=Y(v);
+    line(ctx,left,y,far,y,"#edf3f58c");label(ctx,text,left-(strip?27:7),y,"right");
   }
   line(ctx,left,top,left,bottom,"#8da5b1");line(ctx,left,bottom,far,bottom,"#8da5b1");
-  line(ctx,left,bottom,far,top,"#87a8b5");
-  if(log)label(ctx,"X=0",left-15,top-7);
-  label(ctx,log?"X · log₂ scale":"X",(left+far)/2,bottom+37);
-  ctx.save();ctx.translate(left-(log?72:36),(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(ctx,log?"Y · log₂ scale":"Y",0,0);ctx.restore();
+  if(triangle)line(ctx,left,bottom,far,top,"#87a8b5");
+  if(disk){
+    ctx.strokeStyle="#87a8b5";ctx.beginPath();ctx.arc(left+span/2,top+span/2,span/2,0,2*Math.PI);ctx.stroke();
+  }
+  if(strip)label(ctx,"X=0",left-15,top-7);
+  const axisX=mesh.reflect_x?"1 − x":triangle?"X":"x", axisY=triangle?"Y":"y";
+  label(ctx,axisX+(log?" · log₂ scale":""),(left+far)/2,bottom+37);
+  ctx.save();ctx.translate(left-(strip?72:log?54:37),(top+bottom)/2);ctx.rotate(-Math.PI/2);
+  label(ctx,axisY+(log?" · log₂ scale":""),0,0);ctx.restore();
 
   const indices=new Set(grid);
-  if(viewContains(rows[state.selected],mesh)) indices.add(state.selected);
+  rows.forEach((row,i)=>{
+    if((i===state.selected || isFailure(row)) && viewContains(row,mesh))indices.add(i);
+  });
   positions=[...indices].map(i=>{
-    const r=rows[i], v=value(i);
-    let kind="finite";
-    if(isInfinite(v) || (v===null && (isInfinite(Number(r[3]))||isInfinite(Number(r[4])))))kind="infinite";
-    else if(!isFiniteNumber(v))kind="undefined";
-    const x=log?(r[0]===0?left-15:X(Math.log2(r[0]))):X(r[0]);
-    return {r,i,value:v,kind,x,y:Y(log?Math.log2(r[1]):r[1])};
+    const r=rows[i], v=metricValue(r,metric), [px,py]=meshPoint(r,mesh);
+    const kind=isFailure(r)?"failure":r[col.status]==="expected singularity"?"infinite":
+      isFiniteNumber(v)?"finite":"undefined";
+    return {r,i,value:v,kind,x:px===null?left-15:X(px),y:Y(py)};
   });
   for(const {x,y,kind} of positions){
     if(kind==="infinite"){
       ctx.fillStyle=infinityColor;ctx.beginPath();
       ctx.moveTo(x,y-6);ctx.lineTo(x+6,y);ctx.lineTo(x,y+6);ctx.lineTo(x-6,y);ctx.closePath();ctx.fill();
-    } else if(kind==="undefined"){
-      ctx.strokeStyle=undefinedColor;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.stroke();
+    } else if(kind==="failure"){
+      line(ctx,x-4,y-4,x+4,y+4,failureColor);line(ctx,x-4,y+4,x+4,y-4,failureColor);
     }
   }
   const selected=positions.find(point=>point.i===state.selected);
@@ -399,56 +468,97 @@ function drawDomain() {
     ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.stroke();
     ctx.strokeStyle="#172c38";ctx.lineWidth=1.5;ctx.stroke();
   }
-  domainLegend(scale,positions,scale.log && gridValues.includes(0));
-  $("domain-note").textContent=integer(grid.length)+" measured vertices. Colors interpolate between finite values. "
-    +(log?"The left strip is X = 0. Use Inspect origin for (0, 0).":"Select the field to inspect the nearest measured input.");
+  domainLegend(scale,positions,scale.log && grid.some(i=>value(i)===-Infinity));
+  $("domain-note").textContent=integer(grid.length)+" interpolated vertices · "+integer(rows.length)+" measured inputs overall."
+    +(strip?" The left strip shows X = 0.":mesh.reflect_x?" Pale areas are inside the disk beyond the interpolated grid.":"");
 }
 
 function inspect() {
   const rows=samples(), r=rows[state.selected], dl=$("sample-details");
-  const [x,y,sine,out,ref,error,rel,rounds,ops,divides,sqrts]=r;
-  const data=[["X",fmt(x,17)],["Y",fmt(y,17)]];
-  if(usesAngle()) data.push(["sin φ",fmt(sine,17)],["φ (radians)",fmt(Math.atan2(sine,Math.sqrt(x)),13)],
-    ["m",x===1?"—":fmt((1-y)/(1-x),13)]);
-  data.push(["Warp output",fmt(out,17)],["Maple reference",Number(ref)===Infinity?"∞":ref],
-    ["Signed error",fmt(error,8)],["Absolute error",fmt(error===null?null:Math.abs(error),8)],["Relative error",fmt(rel,8)],
-    ["Duplication rounds",rounds],["Estimated FP ops",ops],["Divides / square roots",divides+" / "+sqrts]);
+  const data=[["x",fmt(r[col.x],17)],["y",fmt(r[col.y],17)]];
+  if(usesAngle()) {
+    const [x,y,sine]=r;
+    data.push(["sin φ",fmt(sine,17)],["φ (radians)",fmt(Math.atan2(sine,Math.sqrt(x)),13)],
+      ["m",x===1?"—":fmt((1-y)/(1-x),13)]);
+  }
+  const error=r[col.exact_signed];
+  data.push(["Warp output",r[col.output]==="NaN"?"NaN":fmt(r[col.output],17)],
+    ["Maple reference",isInfinite(Number(r[col.reference]))?fmt(r[col.reference]):r[col.reference]],
+    ["Signed error",error??"—"],["Absolute error",error?.replace(/^-/,"")??"—"],
+    ["Relative error",fmt(r[col.relative],8)],["Error in ULP",fmt(r[col.ulp],8)]);
+  for(const [key,label] of [["rounds","Duplication rounds"],["ops","Estimated FP ops"],["divisions","Divisions"],
+      ["square_roots","Square roots"],["logs","Logarithm calls"],["atan2","atan2 calls"]]){
+    if(r[col[key]]!==null)data.push([label,r[col[key]]]);
+  }
   dl.replaceChildren(...data.flatMap(([key,value])=>{
     const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=key;dd.textContent=value;return[dt,dd];
   }));
-  $("sample-status").textContent=r[1]===0?"Exact corner (0, 0)": "Sample "+integer(state.selected+1)+" of "+integer(rows.length);
-  const work=run().benchmark_work;
-  $("work-note").textContent="Mean estimated FP ops: "+fmt(gridMean,4)+" on this grid, "
-    +fmt(work.mean_work[state.fn][1],4)+" over "+integer(work.sample_count)
-    +" random benchmark inputs. Source-level estimates include divides and square roots.";
+  $("sample-status").textContent="Sample "+integer(state.selected+1)+" of "+integer(rows.length)
+    +" · "+r[col.status];
+  $("sample-status").classList.toggle("check-bad",isFailure(r));
+  const work=run().functions[state.fn].work, mean=work.mean;
+  $("work-note").textContent="Mean estimated FP ops: "+fmt(gridMean,5)+" on this grid, "
+    +fmt(mean.ops??mean.estimated_ops,5)+" over "+integer(work.sample_count)+" random inputs.";
 }
 function pick(index) {
+  if(index<0)return;
   state.selected=index;
   const r=samples()[index];
-  if(!viewContains(r,currentMesh())) $("view").value=r[1]===0?"linear":"log";
+  if(!viewContains(r,currentMesh())){
+    const charts=run().functions[state.fn].charts;
+    $("view").value=Object.keys(charts).find(key=>viewContains(r,currentMesh(key)))??Object.keys(charts)[0];
+  }
   drawDomain(); inspect(); errorTable();
 }
 function errorTable() {
   const rows=samples(), key=errorMetric();
-  $("error-heading").textContent=key==="abs"?"Largest absolute errors":"Largest relative errors";
-  const headings=["Rank","X","Y",...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference","Absolute error","Relative error"];
-  table("errors",headings,rankErrors(rows).slice(0,8).map(({i},rank)=>{
+  const title={abs:"absolute error",rel:"relative error",ulp:"ULP error"}[key];
+  $("error-heading").textContent="Failed checks and largest "+title+"s";
+  const headings=["Rank","x","y",...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference",
+    "Absolute error","Relative error","ULP","Check"];
+  table("errors",headings,rankErrors(rows).slice(0,10).map(({i},rank)=>{
     const r=rows[i];
-    return {key:i,values:[rank+1,fmt(r[0],8),fmt(r[1],8),...(usesAngle()?[fmt(r[2],8)]:[]),
-      fmt(r[3],12),fmt(r[4],12),fmt(metricValue(r,"abs"),6),fmt(r[6],6)]};
+    return {key:i,values:[rank+1,fmt(r[col.x],8),fmt(r[col.y],8),...(usesAngle()?[fmt(r[col.sine],8)]:[]),
+      fmt(r[col.output],12),fmt(r[col.reference],12),r[col.exact_signed]?.replace(/^-/,"")??"—",
+      fmt(r[col.relative],6),fmt(r[col.ulp],6),r[col.status]]};
   }),state.selected,pick);
 }
+
+function accuracySummary() {
+  table("accuracy-summary",["Run","Inputs","p50 ULP","p95 ULP","p99 ULP","Max ULP","Max normal relative",
+    "Expected singularities","Failed checks","Acceptance limit"],functionRuns().map(r=>{
+    const rows=r.functions[state.fn].samples, key=runs.indexOf(r);
+    const ulps=rows.map(row=>row[col.ulp]).filter(isFiniteNumber).sort((a,b)=>a-b);
+    const relative=rows.filter(row=>row[col.normal_reference]).map(row=>row[col.relative]).filter(isFiniteNumber);
+    const known=rows.filter(row=>row[col.status]==="expected singularity").length;
+    const failures=rows.filter(isFailure).length;
+    const limit=r.limit.metric==="ulp"?fmt(r.limit.value)+" ULP":fmt(r.limit.value)+" relative";
+    return {key,values:[runLabel(r),integer(rows.length),...([.5,.95,.99,1].map(q=>fmt(quantile(ulps,q),4))),
+      relative.length?fmt(Math.max(...relative),4):"—",known,failures,limit]};
+  }),runs.indexOf(run()),key=>{
+    $("run").value=key;
+    changeRun();
+  });
+  const r=run(), caption=document.createElement("span");
+  caption.textContent=r.meta.device_name+" · Warp "+r.meta.warp;
+  $("raw-files").replaceChildren(caption,...Object.entries(r.files).map(([label,url])=>{
+    const a=document.createElement("a");a.href=url;a.textContent=label;return a;
+  }));
+}
+
 function closest(event,points,id) {
   const rect=$(id).getBoundingClientRect(), x=event.clientX-rect.left, y=event.clientY-rect.top;
   const diamond=points.find(p=>p.kind==="infinite" && Math.abs(p.x-x)+Math.abs(p.y-y)<=6);
   if(diamond) return diamond;
   let found, distance=14;
   if(id==="domain"){
-    const {left,far,top,bottom,log}=plotArea;
-    const inStrip=log && x>=left-22 && x<=left-8;
+    const {left,far,top,bottom,strip,triangle,disk}=plotArea;
+    const inStrip=strip && x>=left-22 && x<=left-8;
     if(y<top-3 || y>bottom+3) return;
-    if(!inStrip && (x<left-3 || x>left+(far-left)*(bottom-y)/(bottom-top)+3)) return;
-    points=points.filter(p=>!log || (inStrip ? p.r[0]===0 : p.r[0]>0));
+    const edge=triangle?left+(far-left)*(bottom-y)/(bottom-top):far;
+    if(!inStrip && (x<left-3 || x>edge+3))return;
+    if(disk && Math.hypot(x-(left+far)/2,y-(top+bottom)/2)>(far-left)/2+4)return;
+    points=points.filter(p=>!strip || (inStrip ? p.r[0]===0 : p.r[0]>0));
     distance=Infinity;
   }
   for(const p of points){const d=Math.hypot(p.x-x,p.y-y);if(d<distance){found=p;distance=d;}}
@@ -463,10 +573,14 @@ function tip(id,canvas,event,text) {
 
 function scalingRuns() {
   const selected=$("scaling-device").value, useEvent=$("timing").value==="event";
-  return runs.filter(r=>useEvent ? deviceType(r)==="cuda" : selected==="all" || selected===deviceType(r));
+  return functionRuns().filter(r=>useEvent ? deviceType(r)==="cuda" : selected==="all" || selected===deviceType(r));
 }
 function timed(row) { return $("timing").value==="event"?row[3]:row[1]; }
 function rate(row) { const t=timed(row);return t>0?row[0]/(t*1000):null; }
+function timingRange(row) {
+  const [min,max]=$("timing").value==="event"?row.slice(6,8):row.slice(4,6);
+  return min===null || max===null ? "—" : fmt(min,6)+" – "+fmt(max,6);
+}
 const scalingPoints={rate:[],time:[]};
 function drawScaling(id) {
   const frame=surface(id);
@@ -523,13 +637,21 @@ function scaling() {
   const sizes=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>row[0]));
   if(!sizes.includes(state.batch))state.batch=Math.max(0,...sizes);
   drawScaling("rate");drawScaling("time");
-  $("scaling-note").textContent=names[state.fn]+" · random pairs uniform in 0 ≤ X ≤ Y ≤ 1";
+  const {workload,seed}=run();
+  $("scaling-note").textContent=workload+" · seed "+seed;
   $("batch-heading").textContent=state.batch?integer(state.batch)+" evaluations per launch":"Batch measurements";
-  table("batch",["Run","Wall (ms)","CUDA event (ms)","M evaluations/s"],data.flatMap((r,i)=>{
+  table("batch",["Run","Trials","Median wall (ms)","Median CUDA event (ms)","Min–max active time (ms)","M evaluations/s"],data.flatMap((r,i)=>{
     const row=r.functions[state.fn].scaling.find(s=>s[0]===state.batch);
-    return row?[{key:i,values:[runLabel(r),fmt(row[1]),fmt(row[3]),fmt(rate(row))]}]:[];
+    return row?[{key:i,values:[runLabel(r),r.meta.repeats,fmt(row[1],6),fmt(row[3],6),timingRange(row),fmt(rate(row),6)]}]:[];
   }));
-  const gpu=runs.filter(r=>r.functions[state.fn].resources);
+  const work=functionRuns().map(r=>({r,...r.functions[state.fn].work}));
+  const workLabels={ops:"FP ops",divisions:"Divisions",rounds:"Duplication rounds",
+    "square roots":"Square roots",logs:"Logarithms",atan2:"atan2 calls"};
+  const workKeys=Object.keys(workLabels).filter(key=>work.some(({mean})=>(key==="ops"?mean.ops??mean.estimated_ops:mean[key])!==undefined));
+  table("benchmark-work",["Run","Inputs",...workKeys.map(key=>workLabels[key])],work.map(({r,sample_count,mean},i)=>({
+    key:i,values:[runLabel(r),integer(sample_count),...workKeys.map(key=>fmt(key==="ops"?mean.ops??mean.estimated_ops:mean[key],5))],
+  })));
+  const gpu=functionRuns().filter(r=>r.functions[state.fn].resources);
   $("resource-note").textContent=gpu.length
     ? gpu[0].meta.device_name+". One-output kernel. The driver reports allocated memory and theoretical occupancy."
     : "CUDA resource measurements are unavailable.";
@@ -537,21 +659,42 @@ function scaling() {
     ["Registers / thread","registers_per_thread"],["Local bytes / thread","local_bytes_per_thread"],
     ["Static shared bytes / block","static_shared_bytes"],["Threads / block","block_dim"],
     ["Theoretical occupancy (%)","theoretical_occupancy_percent"],
+    ["Measured occupancy","measured_occupancy"],
+    ["Measured spill traffic","measured_spill_traffic"],
   ].filter(()=>gpu.length>0).map(([label,key],i)=>({key:i,values:[label,...gpu.map(r=>fmt(r.functions[state.fn].resources[key]))]})));
 }
 
 function chooseFunction(name) {
-  state.fn=functions[name]?name:"RF";
-  document.title=names[state.fn]+" · Elliptic function diagnostics";
+  state.fn=functionNames.find(key=>key.toLowerCase()===name.toLowerCase())??initial;
+  document.title=functions[state.fn].name+" · Special-function evaluation";
   for(const tab of document.querySelectorAll("[data-fn]")){
     const active=tab.dataset.fn===state.fn;
     tab.setAttribute("aria-selected",active);tab.tabIndex=active?0:-1;
     if(active)$("function-view").setAttribute("aria-labelledby",tab.id);
   }
-  const [label,formula]=functions[state.fn];
-  $("function-title").textContent=names[state.fn]+" · "+label;
+  const {name:shortName,title,formula}=functions[state.fn];
+  $("function-title").textContent=shortName+" · "+title;
   $("definition").textContent=formula+(usesAngle()?"   X = cos²φ, Y = 1 − m sin²φ":"");
-  selectWorst(); scaling();
+  const previous=$("run").value===""?null:run().meta, indices=functionRuns().map(r=>runs.indexOf(r));
+  $("run").replaceChildren();
+  indices.forEach(i=>select("run",runLabel(runs[i]),i));
+  $("run").value=indices.find(i=>runs[i].meta.device===previous?.device &&
+    runs[i].meta.precision===previous?.precision)??indices[0];
+  changeRun(); scaling();
+}
+function changeRun() {
+  const view=$("view"), previous=view.value;
+  view.replaceChildren();
+  const charts=run().functions[state.fn].charts;
+  Object.entries(charts).forEach(([key,chart])=>select("view",chart.label,key));
+  if(charts[previous])view.value=previous;
+  const rows=samples(), metric=$("metric");
+  for(const option of metric.options){
+    option.hidden=!rows.some(row=>metricValue(row,option.value)!==null);
+  }
+  if(metric.selectedOptions[0].hidden)metric.value=[...metric.options].find(option=>!option.hidden)?.value??"warp";
+  $("origin").hidden=!rows.some(row=>row[0]===0 && row[1]===0);
+  selectWorst(); accuracySummary();
 }
 function selectWorst(keepView=true) {
   const rows=samples(), ranked=rankErrors(rows),mesh=currentMesh();
@@ -562,20 +705,26 @@ function resetView() {
   if(!viewContains(samples()[state.selected],currentMesh())){selectWorst();return;}
   drawDomain();inspect();errorTable();
 }
-for(const tab of document.querySelectorAll("[data-fn]")){
+for(const name of functionNames){
+  const tab=document.createElement("button");
+  tab.type="button";tab.id="tab-"+name.toLowerCase();tab.dataset.fn=name;
+  tab.textContent=functions[name].name;
+  tab.setAttribute("role","tab");tab.setAttribute("aria-controls","function-view");
+  $("functions").append(tab);
   tab.onclick=()=>{location.hash=tab.dataset.fn.toLowerCase();};
   tab.onkeydown=event=>{
     const tabs=[...document.querySelectorAll("[data-fn]")], offset=event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:0;
     if(offset){event.preventDefault();const next=tabs[(tabs.indexOf(tab)+offset+tabs.length)%tabs.length];next.click();next.focus();}
   };
 }
-window.addEventListener("hashchange",()=>chooseFunction(location.hash.slice(1).toUpperCase()));
-$("run").onchange=selectWorst;
+window.addEventListener("hashchange",()=>chooseFunction(location.hash.slice(1)));
+$("run").onchange=changeRun;
 $("metric").onchange=()=>{drawDomain();inspect();errorTable();};
 $("color-mode").onchange=drawDomain;
+$("color-range").onchange=drawDomain;
 $("view").onchange=resetView;
 $("worst").onclick=()=>selectWorst(false);
-$("origin").onclick=()=>pick(samples().findIndex(row=>row[1]===0));
+$("origin").onclick=()=>pick(samples().findIndex(row=>row[0]===0 && row[1]===0));
 $("domain").onclick=event=>{const p=closest(event,positions,"domain");if(p)pick(p.i);};
 $("domain").onpointermove=event=>{
   const p=closest(event,positions,"domain");
@@ -604,7 +753,7 @@ for(const id of ["rate","time"]){
   };
 }
 window.addEventListener("resize",()=>{drawDomain();inspect();drawScaling("rate");drawScaling("time");});
-chooseFunction(location.hash.slice(1).toUpperCase());
+chooseFunction(location.hash.slice(1));
 </script>
 </body>
 </html>

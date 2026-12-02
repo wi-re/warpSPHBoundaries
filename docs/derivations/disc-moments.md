@@ -195,7 +195,7 @@ warpSPHCore_PRECISION=float64 python scripts/check_carlson.py --device cuda:0 --
 Run each device at both precisions. CSVs, Maple output and CUDA resource
 reports go to the ignored `results/carlson/` directory.
 
-The [interactive report](../../results/carlson/elliptic-report.html) uses
+The [interactive report](../../results/special-functions/index.html#rf) uses
 a separate one-output kernel for each function. It interpolates over
 independently checked vertices on both linear and logarithmic input axes.
 On the logarithmic plot the separate strip shows the measured $X=0$
@@ -226,7 +226,7 @@ for precision in float32 float64; do
             --isolated --device "$device" --repeats 11 --maple ~/maple2026/bin/maple
     done
 done
-python scripts/carlson_report.py
+python scripts/special_function_report.py
 ```
 
 **Why keep both?** Already at $P=1$, physical arc terms with $p=-1$ and $p=1$ give, up to constant factors, $J_1+\delta J_0$ and $J_2+\delta J_1$. Substituting the recurrence at $k=0$ gives coefficient rows $(\delta,1)$ and $(-ab/3,\,2(a+b)/3+\delta)$ in $(J_0,J_1)$ after extracting the elementary endpoint term. Their determinant is $8\delta R^2/3$, generically nonzero. A single fixed combination of the two would lose information across requests.
