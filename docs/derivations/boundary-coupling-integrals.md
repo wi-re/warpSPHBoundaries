@@ -540,3 +540,228 @@ The deferred wall request is the single vector $T$, with units $L^{-4d-1}$. The 
 | Positive-pressure region and moving cutoff | $\displaystyle\int_{S\cap\{p_b>0\}} y^\alpha K_1\,dV\quad(\alpha=e_j,\ e_j+e_a),\qquad\int_{S\cap\{p_b=0\}} y_jK_1\,dS$ |
 | Surface traction and torque | $\displaystyle\int_{\Gamma_b}t_k\,dS,\qquad\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ |
 | Prescribed membrane flux | $\displaystyle\int_\Gamma N_A j_n\,dS$ |
+
+## Special-function domains in unit support
+
+The table gives sufficient exact endpoint functions for the radial profiles above,
+including the unregularized Morris law. For 3D it distinguishes ungated bulk
+moments from separately requested angular components. Geometric bounds
+include every nondegenerate interaction, even when a configured case samples
+a much smaller subset. The bounds describe real arithmetic. Endpoint
+conditioning and bounded-cost evaluation at Core precision remain open.
+
+| Geometry and request | Sufficient non-elementary functions |
+| --- | --- |
+| Triangles and directed polygon edges in 2D | None for the surveyed polynomial kernel pieces and fields, including the affine pressure and approach cuts. |
+| Discs | Incomplete Legendre $F,E$, equivalently Carlson $R_F,R_D$. Whole monotone half-arcs use the complete values. |
+| Tetrahedra and oriented triangle meshes | None for ordinary bulk moments, the combined Hessian, planar pressure cuts and polynomial surface traces. Separate projected and second-derivative angular moments can require the complex dilogarithm $\operatorname{Li}_2$. |
+| Ungated infinite cylinders | Complete $K,E,\Pi$ as needed and one physical real $F_3$ value per knot for ordinary kernel moments off axis. Separate angular tensors can require two additional $F_3$ values. |
+| Finite cylinders with fixed cap heights | Incomplete $F,E,\Pi$ and $\operatorname{Li}_2$ can occur. Additional cap and shortened-arc weights have exact integral reductions with a common endpoint basis still open. |
+
+### Local frames
+
+For a primitive origin $o$, choose an orthonormal, orientation-preserving
+frame $Q$. Transform the query and source by $q=Q^\mathsf T(x_i-o)/h$ and
+$s'=Q^\mathsf T(s-o)/h$. The query-centred argument is then $\xi=s'-q$.
+Use the same periodic chart for these vectors and the physical lever.
+Integrate in the rotated frame and restore the moment's tensor orientation
+and [physical units](#evaluate-the-moments-at-unit-support).
+
+- For an oriented edge, put its first vertex at the origin and the second
+  at $(\ell,0)$ with $\ell>0$. A triangle's last vertex lies in the same
+  plane. The edge integrals need only the query's signed height and the
+  interval relative to its perpendicular foot. On an edge clipped to
+  knot $H$ these are $d_e,t$ with $d_e^2+t^2\le H^2\le1$.
+- Put a face's first vertex at the origin, the next on the positive
+  $x$-axis and the face in $z=0$, with the oriented normal fixing the frame.
+  For a tetrahedron the fourth vertex lies off that plane. In the
+  query-centred face-to-edge reduction the inputs are signed face height
+  $a_f$, signed in-face edge offset $w$ and endpoints $t_0,t_1$ measured
+  from the projected foot. There $r^2=a_f^2+w^2+t^2$. On clipped pieces
+  $r\le H$. The whole-face exterior tail can extend beyond unit support
+  and uses elementary endpoints.
+- Put a disc centre at the origin and the query at $(d,0)$. For a cylinder,
+  align its axis with $z$, put the origin at the query's axial projection,
+  and put the query at $(d,0,0)$. The radius is $R>0$. Any cap height $c$
+  is now signed relative to the query. Rotating or reflecting the local
+  integration variables to use the equivalent query-centred formulas does
+  not change the scalar endpoint arguments.
+
+For either circular geometry, all lengths hereafter are in support units.
+Let $a=(d-R)^2$, $b=(d+R)^2$, $\Delta=b-a=4dR$, and $s=H^2$ for a knot
+$0<H\le1$. Squared transverse distance on the side is
+$u=a+\Delta\sin^2(\phi/2)$. A positive-length side interval requires
+$a<s$ and, off axis, has $a\le u\le\min(b,s)$. The sign of $d-R$ still
+determines the query's solid-side relation and some physical coefficients.
+The bound $|d-R|<H$ on side interactions puts no upper bound on $d+R$.
+
+### Disc elliptic inputs
+
+For $0<a<b$, at a retained side endpoint $u$ the Legendre parameter and
+amplitude are $m=\Delta/b=1-a/b\in(0,1)$ and
+$\psi=\arcsin\sqrt{(b-u)/\Delta}\in[0,\pi/2]$. The squared modulus is $m$.
+The $R_F,R_D$ arguments are $(X,Y,1)$ with
+
+$$
+ X=\frac{u-a}{\Delta},\qquad
+ Y=\frac{u}{b}=(1-m)+mX,\qquad 0\le X\le Y\le1,\quad Y>0 .
+$$
+
+Thus only two ratios are needed, with $X$ set by each endpoint. A knot or
+field gate can shorten the interval while leaving the same $m$. Exact
+concentric and on-contour cases use elementary limits. The double-zero
+corner $X=Y=0$ is the singular bare first-kind endpoint as $a\to0$.
+Combine the physical terms before taking that limit. The approved live
+disc gradient uses a different model on $R\ge2$ in these units.
+[Disc endpoint reduction](disc-moments.md#3-two-non-elementary-endpoint-values) · [Carlson forms](https://dlmf.nist.gov/19.25#i)
+
+### Dilogarithm inputs for planar faces
+
+For the exceptional split tensor, let $W_e=|w|>0$,
+$B=\sqrt{a_f^2+W_e^2}$, $\theta=\arctan(t/W_e)$ and
+$\rho=(B-W_e)/(B+W_e)$. With $L(z)=\operatorname{Li}_2(z)$, the planar
+logarithmic edge term has the primitive
+
+$$
+\operatorname{sgn}(w)
+\left[
+ \theta\log(B+W_e)
+-\frac12\operatorname{Im}
+ \bigl(L(-\rho e^{2i\theta})-L(-e^{2i\theta})\bigr)
+\right].
+$$
+
+Indeed, $dt/(t^2+W_e^2)=d\theta/W_e$ and
+$a_f^2+W_e^2+t^2=(B^2\cos^2\theta+W_e^2\sin^2\theta)/\cos^2\theta$.
+For $A,B'>0$, factor $A^2\cos^2\theta+B'^2\sin^2\theta$ as the
+squared modulus of $(A+B')(1+\rho' e^{2i\theta})/2$, where
+$\rho'=(A-B')/(A+B')$. Differentiation of $L$ integrates the two log
+moduli. The only function arguments are $-\rho e^{2i\theta}$ and
+$-e^{2i\theta}$, with $0\le\rho<1$ and $|\theta|<\pi/2$ for finite $t$.
+Both lie in the closed unit disk, with $1$ reached in the limit. The
+support bound permits $\rho\to1$ and $|\theta|\to\pi/2$ as $w\to0$.
+Use the oriented flux limit for an edge through the projected foot.
+[Planar resonance and its cancellation in the Hessian](polyhedral-moments.md#one-face-integral-including-the-exceptional-radial-power) · [Dilogarithm definition](https://dlmf.nist.gov/25.12#i)
+
+### Infinite-cylinder inputs
+
+For $0<a<\min(b,s)$ let $U=\min(b,s)$, $v=U-a$, $w_+=\max(b,s)-a$.
+The complete elliptic parameter is $m=v/w_+\in(0,1]$ and the third-kind
+characteristic is $n=-v/a\in(-\infty,0)$. They are independent away
+from tangency. Put $r_*=a/U=1/(1-n)\in(0,1)$. The $K,E$ seeds take
+Carlson arguments $(0,1-m,1)$. In the $\Pi$ seed, homogeneity of $R_J$
+maps $(0,1-m,1,1-n)$ to $(0,r_*(1-m),r_*,1)$. The complete $K$ and
+$\Pi$ seeds diverge at $s=b$ with $a>0$. Take tangency limits on the
+assembled physical combinations. [Complete endpoint formulas](infinite-cylinder-endpoints.md#1-the-three-ordinary-values-are-complete) · [Legendre and Carlson conversions](https://dlmf.nist.gov/19.25#i)
+
+The Appell calls have only three parameter tuples. In
+$F_3(1/2,p;\nu,1;2;x,y)$ the pairs $(\nu,p)$ are
+$(1/2,1/2)$ for the log weight and $(1/2,1),(-1/2,1)$ for the two
+additional angular values. The geometry maps to $x=(s-a)/\Delta$ and
+$y=1-a/s$:
+
+| Side arc | Two independent ratios | Physical Appell arguments |
+| --- | --- | --- |
+| Clipped by the knot, $a<s<b$ | $x,y\in(0,1)$ | $(x,y)$ inside the series domain. Both coordinates can approach 1. |
+| Far tangency, $s=b$ | $y=1-a/b\in(0,1)$ | $(1,y)$ by continuity. |
+| Whole ring, $s>b$ | $q=b/s\in(0,1)$ and $\lambda=a/b\in(0,1)$ | $x=(1-q\lambda)/(q(1-\lambda))>1$, $y=1-q\lambda\in(0,1)$. Use the real part of the analytic continuation across $x=1$. |
+
+In the whole-ring regime $x$ has no finite upper bound. For example,
+shrinking $d,R$ together with the knot fixed and $d/R\ne1$ fixed drives
+$x\to\infty$. For fixed geometry both arguments follow
+$y=x/(a/\Delta+x)$. The cut is a physical endpoint change at the far
+side of the cylinder, so the ordinary double series cannot cover the
+whole geometry.
+
+The weighted integrals themselves admit a real formulation on the bounded
+ratios in the table. In the clipped regime use $u=a+(s-a)z$, $0\le z\le1$,
+so that $u/s=1-y+yz$ and
+$du/\sqrt{(u-a)(b-u)}=\sqrt{x}\,dz/\sqrt{z(1-xz)}$.
+For the whole ring take $u=a+\Delta z$. Then
+$u/s=q[\lambda+(1-\lambda)z]$ and the measure is
+$dz/\sqrt{z(1-z)}$. In both coordinates the log and angle weights are
+$\operatorname{atanh}\sqrt{1-u/s}$ and $\arcsin\sqrt{1-u/s}$, respectively.
+The latter includes $u^{j-1/2}$ for angular moment $\mathcal T_j$.
+This specifies the real branch with two bounded geometric inputs in
+each regime. A bounded-cost endpoint evaluator for the full domain
+remains open. [Physical Appell continuation](infinite-cylinder-endpoints.md#2-all-three-weighted-values-in-terms-of-appell-f3) · [Appell series domain](https://dlmf.nist.gov/16.13.E3) · [Published continuations](https://arxiv.org/abs/2403.02237)
+
+On axis the physical moments are elementary. On the side ($a=0$), the
+physical angular terms reduce to ordinary elliptics. The log weight has
+a $_3F_2(1/2,1/2,1/2;1,3/2;s/b)$ form for $s<b$ and a
+$_4F_3(1,1,3/2,3/2;2,2,2;b/s)$ form plus elementary terms for $s>b$.
+At $s=b$ the log weight is $4\operatorname{Im}\operatorname{Li}_2(i\tau)$
+with $\tau=\sqrt{\min(d,R)/\max(d,R)}\in(0,1]$, giving $4$ times Catalan's
+constant at $a=0$. At $s=b,\ a>0$ Gauss summation of the first Appell
+index gives the single-variable alternative
+$_3F_2(p,1,3/2-\nu;3/2,2-\nu;y)$ times a constant depending on $\nu$.
+[Exact limits](infinite-cylinder-endpoints.md#4-exact-simplifications-on-the-side-and-at-tangency) · [Maple tangency checks](../../maple/35_infinite_cylinder_endpoints.mpl)
+
+### Fixed cylinder caps and other cuts
+
+A cap cutting the knot ball has $|c|<H$ and projected squared radius
+$H^2-c^2$. For the finite-height elliptic differentials, set
+$\phi=\arcsin\sqrt{(b-u)/\Delta}$. The curve $(u-a)(b-u)(u+c^2)$
+gives $F,E$ with parameter $m=\Delta/(b+c^2)$ and $\Pi$ with
+characteristic $n=\Delta/b$. For generic $a>0,\ c\ne0$,
+$0<m<n<1$ and $\phi\in[0,\pi/2]$. The four symmetric arguments are
+$(\cos^2\phi,1-m\sin^2\phi,1,1-n\sin^2\phi)$, all in $[0,1]$.
+The $c=0$ cubic instead has its zero at a branch root.
+
+The cap logarithmic integrals involving $\log(u+c^2)$ also reduce to
+dilogarithms in the unit disk. With $t=\sqrt{(u-a)/(b-u)}$, their
+measures are $2dt/(1+t^2)$ and $2dt/(a+bt^2)$. Use $\theta=\arctan t$
+for the first and $\theta=\arctan(\sqrt{b/a}\,t)$ for the second.
+The first gives $u+c^2=(a+c^2)\cos^2\theta+(b+c^2)\sin^2\theta$.
+The second gives
+
+$$
+ u+c^2=\frac{(a+c^2)\cos^2\theta+(a/b)(b+c^2)\sin^2\theta}
+ {\cos^2\theta+(a/b)\sin^2\theta}.
+$$
+
+The log factorization above therefore gives arguments
+$-\rho' e^{2i\theta}$ with $|\rho'|<1$ and $0\le\theta\le\pi/2$.
+
+The remaining fixed-height weights use $\lambda=a/b$, the signed cap
+ratio $c/\sqrt{b+c^2}\in(-1,1)$ and two retained interval endpoints
+$(u-a)/\Delta\in[0,1]$. For a cutting pressure plane $p_0+g_u\cdot\xi=0$
+with $g_u=hg\ne0$, the unit normal and offset $-p_0/\|g_u\|$ suffice.
+The offset lies in $[-1,1]$ when the plane meets support. For an affine
+approach cut $b_v\cdot\xi-\xi^\mathsf TS\xi>0$ one can divide
+$(b_v,S)$ by $\sqrt{\|b_v\|^2+\|S\|_F^2}$ when nonzero. The retained
+radial endpoints are in $[0,1]$ even when the unclipped quotient
+$(b_v\cdot e)/(e^\mathsf TSe)$ is unbounded. Circular directional
+cuts use a unit axis and a half-angle in $[0,\pi]$.
+
+The endpoint basis remains open for the fixed-height weights on
+shortened arcs, the general 3D affine approach cut, circular directional
+cuts on planar volumes, and oblique cylinder cuts. [Cap and cut reductions](capped-cylinder-and-one-sided-moments.md#2-both-caps-the-side-and-a-moving-pressure-plane) · [Planar-solid cut reductions](polyhedral-moments.md#operators-domains-and-measures)
+
+### Hypergeometric alternatives
+
+Gauss $_2F_1$ represents $2K(m)/\pi$ and $2E(m)/\pi$ with fixed tuples
+$(1/2,\pm1/2;1)$ and real $m\in[0,1)$ for generic complete seeds. The
+near-endpoint behavior at $m=1$ still applies. Incomplete $F,E$ also
+have Appell representations
+$\sin\psi\,F_1(1/2;1/2,\pm1/2;3/2;z,mz)$ for $z=\sin^2\psi$.
+The arguments obey $0\le mz\le z\le1$. These forms supply the same
+elliptic values as Carlson's integrals.
+
+Gauss $_2F_1$ also represents elementary straight-edge remainders.
+For those remainders the geometric argument is
+$v=t^2/(d_e^2+t^2)\in[0,1)$ at nonzero height. The
+archived fraction's grazing subdomain $|d_e|\ge H/2$ gives $v\le3/4$.
+For an archived layer with tail starting at degree $k$, the two
+tuples are $(1,k+1/2;k+3/2)$ and $(1,k+1;k+3/2)$. An incomplete beta
+description has the same input dependence.
+
+The archived Wendland6 interval diagnostic uses
+$F_1(k+1;13,1;28;X,Y)$ for $k=0,\ldots,26$. On a reflected positive
+interval let $e_f=r_f+t_f$, $e_n=r_n+t_n$, $D=e_f-e_n$, and
+$\eta=|d_e|/e_f$. Then $X=D/e_f\in(0,1-\eta]$ and
+$Y=X/(1+i\eta)$ with $0<\eta<1$. The complex argument satisfies
+$|Y|\le X<1$. These Gauss and Appell forms provide analytic diagnostic
+representations for elementary integrals. They add no required
+function family for the ordinary straight-edge inventory.
+[Gauss and elliptic identities](https://dlmf.nist.gov/19.5) · [Appell integral representation](https://dlmf.nist.gov/16.15.E1) · [Straight-edge diagnostic](triangle-polygon-moments.md#direct-special-function-evaluation-on-a-finite-interval) · [Archived fraction bounds](../integral-work-plan.md#runtime-evaluation-and-cost)
