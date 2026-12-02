@@ -71,6 +71,8 @@ def measure_fields(device, destination, kernels, entry, label, batch_sizes, repe
             fields = np.full((*rho.shape,width),np.nan,dtype=dtype)
             fields[mask] = rows[:mask.sum()]
             np.savez_compressed(root/f"{name}.npz",fields=fields,tests=tests,values=rows[mask.sum():])
+            if not batch_sizes:
+                continue
             bench = root/name
             bench.mkdir(exist_ok=True)
             # Repeated draws from valid interacting geometries. Exclude exact zero-flux

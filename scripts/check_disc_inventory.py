@@ -28,6 +28,8 @@ FIELDS = {
 }
 
 
+VOLUME_REQUESTS = tuple(label.lower().replace(" ", "-") for label in FIELDS["volume"])
+
 def run_reference(name, extra=None):
     OUT.mkdir(exist_ok=True, parents=True)
     stem = name
@@ -76,16 +78,26 @@ def reference(name):
     return rows
 
 
-def measure(family, device, names):
+def measure(family, device, names, volume_requests=None):
     def samples(name, dtype):
         return sorted(set(reference_rows(name,name)) | set(probes(name,dtype)))
 
     sizes = [4096,65536,1048576] if device.startswith("cuda") else [4096,16384,65536]
-    if family in ("volume","tensor"):
-        if family=="volume":
-            from disc_moments.volume import measurement_kernel
-        else:
-            from disc_moments.tensor import measurement_kernel
+    if family == "volume":
+        from disc_moments.volume import measurement_kernel
+        from warpSPHCore.wp_type_config import scalar_t
+
+        for term in VOLUME_REQUESTS if volume_requests is None else volume_requests:
+            slot = VOLUME_REQUESTS.index(term)
+            destination = OUT/family/term
+            folder = destination/device.replace(":", "-")/scalar_t.__name__
+            for name in names:
+                measure_fields(device, destination, [name], measurement_kernel(name,slot),
+                               term, sizes if device.startswith("cuda") else [], 3, samples,
+                               width=1, resource_folder=folder/name)
+        return
+    if family == "tensor":
+        from disc_moments.tensor import measurement_kernel
         from warpSPHCore.wp_type_config import scalar_t
 
         folder = OUT/family/device.replace(':','-')/scalar_t.__name__
@@ -103,15 +115,20 @@ if __name__=="__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action",choices=["reference","measure","extrema","report"])
     p.add_argument("--device",default="cuda:0")
-    p.add_argument("--families",choices=FIELDS,nargs="+",default=list(FIELDS))
+    p.add_argument("--families",choices=FIELDS,nargs="+")
+    p.add_argument("--volume-terms",choices=VOLUME_REQUESTS,nargs="+",
+                   help="Measure each named disc volume scalar in its own launch.")
     p.add_argument("--kernels",choices=KERNELS,nargs="+",default=KERNELS)
     a = p.parse_args()
+    if a.volume_terms and (a.action != "measure" or (a.families and "volume" not in a.families)):
+        p.error("--volume-terms requires a volume measurement")
     if a.action=="reference":
         for kernel in a.kernels:
             run_reference(kernel)
     elif a.action=="measure":
-        for family in a.families:
-            measure(family,a.device,a.kernels)
+        families = a.families or (["volume"] if a.volume_terms else list(FIELDS))
+        for family in families:
+            measure(family,a.device,a.kernels,a.volume_terms)
     elif a.action=="extrema":
         from disc_inventory_report import extrema
         for kernel in a.kernels:
