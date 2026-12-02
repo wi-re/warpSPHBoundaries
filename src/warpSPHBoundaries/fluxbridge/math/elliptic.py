@@ -12,8 +12,9 @@ _RJ_SMALL_CYLINDER = 2.0**(-26 if scalar_t == wp.float32 else -55)
 
 @wp.func
 def _duplication_done(x: scalar_t, y: scalar_t, z: scalar_t) -> bool:
-    largest = wp.max(y, z)
-    return largest - x <= scalar_t(wp.static(_RELATIVE_SPREAD)) * largest
+    largest = wp.max(x, wp.max(y, z))
+    smallest = wp.min(x, wp.min(y, z))
+    return largest - smallest <= scalar_t(wp.static(_RELATIVE_SPREAD)) * largest
 
 
 @wp.func
@@ -45,7 +46,7 @@ def _rd_rj_tail(e2: scalar_t, e3: scalar_t, e4: scalar_t, e5: scalar_t) -> scala
 def _rf_weighted_rd(x: scalar_t, y: scalar_t, z: scalar_t,
                     weight: scalar_t) -> tuple[scalar_t, scalar_t]:
     """Return RF(x,y,z) and weight*RD(x,y,z) with one duplication."""
-    # x is the smallest argument. The largest is initially 1, z > 0,
+    # The largest argument is initially 1, z > 0,
     # at most one argument is zero, and 0 <= weight <= z.
     scale = scalar_t(1)
     correction = scalar_t(0)
