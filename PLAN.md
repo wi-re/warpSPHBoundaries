@@ -34,9 +34,10 @@ step is qualified for the element body.
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
 - Ready once step 11 is accepted: step 12, and the step 13 rows for pressure,
-  element loads, shifting and no-penetration. The viscosity row waits for
-  `L_0`: assembly and a Maple reference for straight edges, derivation work
-  for discs
+  element loads, shifting and no-penetration. `L_0` exists and is checked for
+  triangles and directed edges, so the viscosity row can start on polygon
+  obstacles. The circles of `obstaclePair` wait for a disc `L_0`, which is
+  separate derivation work
   ([integral work plan](docs/integral-work-plan.md#direct-laplacian-for-the-first-target)).
 - Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
   port), warpSPHIntegrators `main` `ae6e47d`, warpSPHCore `main` `74035f2`
