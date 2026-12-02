@@ -115,3 +115,20 @@ for side in [-1,1] do
     check("isolated signed edge K1",traceEdge[2],side*triArea(subs(s=s2,-2*diff(shape7,s))));
 end do:
 printf("PASS signed canonical edge against Cartesian sector triangle\n"):
+
+# How much of the measured grazing error could the final contraction cause?
+# For a unit-radius layer B[k] = int w*(A^k-u^k)/(t^2+w^2) dt,
+# where u=max(1-r,0), A=1-a. Hence |B[k]| <= A^k*angle for both signs.
+# This is conditional on correctly rounded B[k] being supplied. Gamma[24]
+# covers basis rounding, coefficient division, products/sums and Core C3.
+height := 7/8: offset := 31/128: xProbe := 3/8:
+A := 1-height: angle := arctan(xProbe/offset)+arctan((1-xProbe)/offset):
+poly := expand(subs(q=1-u,(1-q)^8*(1+8*q+25*q^2+32*q^3))):
+# d/du of the value primitive is (1-u)*W(1-u).
+valuePoly := int((1-u)*poly,u):
+gamma24 := 24*2^(-24)/(1-24*2^(-24)):
+for edgePolynomial in [valuePoly,poly] do
+    bound := gamma24*C3["Wendland6"]*angle*
+        add(abs(coeff(edgePolynomial,u,k))*A^k,k=0..degree(edgePolynomial,u));
+    printf("Conditional FP32 contraction bound at grazing edge %.8e\n",evalf(bound));
+end do:

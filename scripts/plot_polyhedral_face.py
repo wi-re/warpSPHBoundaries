@@ -76,6 +76,67 @@ def measure(args):
     print(f"{precision} {args.device} {args.kernel} M {entry.key} queries/s {timings}",flush=True)
 
 
+def benchmark_edges(args):
+    """Time the same signed two-trace entry on mixed and support-intersecting queries."""
+    import warp as wp
+    from warpSPHCore.enumTypes import KernelFunctions
+    from warpSPHCore.wp_type_config import scalar_t
+    from polyhedral.edge import edge_grid, vec2, vec3
+
+    precision = scalar_t.__name__
+    sizes = (4096, 65536, 262144, 1048576)
+    coords = np.linspace(-2, 2, 513, dtype=np.float32)
+    x,y = np.meshgrid(coords, coords)
+    queries = np.stack((x,y,np.full_like(x,args.height)),axis=-1).reshape(-1,3)
+    x,y,z = queries.astype(np.float64).T
+    dx = x - np.clip(x,0,1)
+    intersects = (dx*dx+y*y+z*z < 1) & (y!=0)
+    if not intersects.any():
+        raise ValueError("No support-intersecting edge queries at this height")
+    grid_case = copy(args)
+    grid_case.geometry,grid_case.size = "edge",513
+    rows = []
+    device = wp.get_device(args.device)
+    with wp.ScopedDevice(device):
+        vertices = wp.array(EDGE.astype(precision),dtype=vec3)
+        out = wp.empty(max(sizes),dtype=vec2)
+        if device.is_cuda:
+            start_event,end_event = (wp.Event(device,enable_timing=True) for _ in range(2))
+        for workload,indices in [("full grid",np.arange(len(queries))),("intersecting",np.flatnonzero(intersects))]:
+            # Same sampling order across profiles, devices and precisions.
+            ids = indices[np.random.default_rng(713).integers(len(indices),size=max(sizes))]
+            q = wp.array(queries[ids].astype(precision),dtype=vec3)
+            for kernel in KERNELS:
+                inputs = [vertices,q,KernelFunctions[kernel].value,out]
+                for count in sizes:
+                    cmd = wp.launch(edge_grid,count,inputs=inputs,device=device,record_cmd=True)
+                    cmd.launch()
+                    wp.synchronize_device(device)
+                    wall,event = [],[]
+                    for _ in range(5):
+                        start = perf_counter()
+                        if device.is_cuda:
+                            wp.record_event(start_event)
+                        cmd.launch()
+                        if device.is_cuda:
+                            wp.record_event(end_event)
+                        wp.synchronize_device(device)
+                        wall.append((perf_counter()-start)*1000)
+                        if device.is_cuda:
+                            event.append(wp.get_event_elapsed_time(start_event,end_event))
+                    rows.append(dict(kernel=kernel,workload=workload,count=count,
+                                     wall_ms=float(np.median(wall)),event_ms=float(np.median(event)) if event else None))
+                grid_case.kernel = kernel
+                with np.load(paths(grid_case,precision)) as saved:
+                    expected = saved["grid"].reshape(-1,2)[ids]
+                if not np.array_equal(out.numpy(),expected) or not np.isfinite(expected).all():
+                    raise ValueError(f"Timed {kernel} outputs differ from the measured grid on {workload}")
+    dest = OUT / f"edge-timings-{args.device.replace(':','-')}-{precision}-z{args.height:g}.json"
+    dest.write_text(json.dumps(dict(device=args.device,precision=precision,height=args.height,
+        grid_points=len(queries),intersecting_points=int(intersects.sum()),rows=rows),indent=2)+"\n")
+    print(dest,flush=True)
+
+
 def maple_probes(args, coords, points):
     def xyz(p):
         return "["+",".join(str(Fraction(float(v))) for v in p)+"]"
@@ -180,7 +241,7 @@ def plot(args):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["measure","plot"])
+    parser.add_argument("action",choices=["measure","plot","edge-timings"])
     parser.add_argument("--kernel",choices=KERNELS,default="Wendland2")
     parser.add_argument("--device",default="cuda:0")
     parser.add_argument("--size",type=int,default=513)
@@ -195,7 +256,9 @@ if __name__=="__main__":
     if args.size<3 or args.size%2!=1 or not np.isfinite(args.height):
         parser.error("use an odd grid side >= 3 and a finite height")
     OUT.mkdir(parents=True,exist_ok=True)
-    if args.all_slices:
+    if args.action=="edge-timings":
+        benchmark_edges(args)
+    elif args.all_slices:
         if args.action=="measure":
             from warpSPHCore.wp_type_config import scalar_t
             import warp as wp
