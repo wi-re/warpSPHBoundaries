@@ -182,7 +182,7 @@ world-space bounds.
 Multiple overlapping images require support radii comparable to the
 period and are outside the first qualification pass.
 
-## Operation contracts (step 6a)
+## Operation contracts
 
 ### Ownership
 
@@ -196,7 +196,7 @@ period and are outside the first qualification pass.
 Each operation contract records its call site, evaluation frequency and
 dependencies, inputs and outputs with units, which representation owns each
 body, assembly order, lifetime and acceptance, and reactions, following
-[PLAN.md](../PLAN.md) step 6a. Reactions report force and torque about the
+[PLAN.md](../PLAN.md) steps 11 and 13. Reactions report force and torque about the
 body centre. A central pair term (each contribution parallel to the
 separation between the query and the wall point) has torque
 `(x_i − c) × F` exactly. A non-central term supplies the analytic first
@@ -208,16 +208,16 @@ Status: implemented for 2D triangles, directed polygon edges and discs
 with Core's simulation kernels (Wendland2/4/6 and the cubic, quartic,
 quintic and B7 splines). The δ⁺-SPH step evaluates it in situ and
 read-only: the rate is kept beside `drhodt` and not added to it. It is
-checked against Maple on the registered cases; review of 6b is pending. Discs use the
+checked against Maple on the registered cases (PLAN step 5). Discs use the
 approved tube-map model (below). They are defined for radii of at least two
-supports. `openFlow`'s obstacle (radius = one support) is outside that domain
-and is reported as unsupported.
+supports. `openFlow`'s obstacle (radius = one support) is outside that
+domain. The setup check does not yet test the radius, so its read-only rate
+is NaN and the step is accepted; rejection at setup is PLAN step 12.
 
 | Owner | Entry point |
 | --- | --- |
 | this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_kernel_gradient(kinds, kernel, dim)` at setup |
-| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(groups, config)` and `continuityWallRate(stage, state, bodyVelocities, kernel)` |
-| warpSPH | `modules/momentum/elementWall.py`: `continuityWallRate(boundary, state, domain, kernel)` reads the state's `bodyVelocities` |
+| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(bodies, config)`, and `continuityWallRate(boundary, state, domain, kernel)`, which reads the state's `bodyVelocities` |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `runner._requireElementBodies` checks `requireContinuityWall` for the roster before any step |
 | warpSPH | `deltaSPH_step` region 01 runs the boundary search beside the particle search; `_deltaSPH_rhs` region 13 returns the rate as `(update, adjacency, state, boundaryAdjacency, continuityWallRate, bodyLoads)`; the step returns the last three with rigid bodies, the two element entries `None` without element bodies |
@@ -268,7 +268,7 @@ a flat wall, `G` is normal, so this matches the normal component of the mDBC
 free-slip and no-slip velocities. They differ only where `G` has a
 tangential part.
 
-**Representation ownership.** During 6b each element body is a separate
+**Representation ownership.** Until step 15 each element body is a separate
 roster entry beside the case's sampled bodies, which stay authoritative. The
 element body is placed, searched and advanced with the step, and its
 continuity rate is evaluated in region 13, but it contributes nothing to the
@@ -304,7 +304,7 @@ limit) and between 1e-7 and 5e-6 in FP32, worst for Wendland6. Ratios are
 cast divisions (`scalar_t(5.0) / scalar_t(3.0)`) because Warp evaluates
 arithmetic on Python float literals at single precision.
 
-**Qualification (6b).** Covered by `tests/test_continuity_wall.py` and
+**Qualification (PLAN step 5).** Covered by `tests/test_continuity_wall.py` and
 `maple/27_continuity_wall.mpl`. The test adds triangle, polygon and disc
 bodies to the rosters of `openFlow`, `movingObstacle`, `drivenSquare` and
 `obstaclePair` and runs the registered cases. It only observes the
@@ -365,7 +365,8 @@ so the truncation is at most `|f₆| z⁶/(1 − z)` relative to the
 straight-edge magnitude, with `|f₆| = 273/1024` and
 `z ≤ 1/(4ρ(ρ − 1))` for any query whose support reaches the surface. At
 the domain limit ρ = 2 this bound is 1.2e-6 (3e-7 for exterior queries).
-Smaller discs return NaN, which the step's non-finite check rejects.
+Smaller discs return NaN. Once the rate is active, the step's non-finite
+check rejects it. Until then, setup rejection (PLAN step 12) is required.
 
 **Evaluation.** Each kernel layer `c_k (R − r)^k_+` is integrated over its
 full chord `|w| ≤ √(R² − a)`, where `u = R − r` vanishes at both ends. The
