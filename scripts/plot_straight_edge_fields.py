@@ -149,6 +149,10 @@ def measure(args):
             inputs.append(float(INNER_RADII[kernel]))
         wp.launch(kernel_func, (ny, nx), inputs=inputs, outputs=[out], device=device)
         wp.synchronize_device(device)
+        if args.mode == "resources":
+            from straight_moments.edge_resources import capture
+            capture(kernel_func, device, 256, folder, args.ptxas)
+            return
         wall, events = [], []
         if device.is_cuda:
             markers = [wp.Event(device, enable_timing=True) for _ in range(2)]
@@ -585,7 +589,7 @@ def plot(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("measure", "plot", "overview"))
+    parser.add_argument("mode", choices=("measure", "plot", "overview", "resources"))
     parser.add_argument("--length", type=float, required=True)
     parser.add_argument("--nx", type=int, default=512)
     parser.add_argument("--ny", type=int, default=513)
@@ -597,8 +601,11 @@ def main():
     views.add_argument("--occupancy", action="store_true", help="Measure or plot the full signed occupancy flux")
     parser.add_argument("--timings-only", action="store_true", help="Record inventory scaling rates without storing fields")
     parser.add_argument("--maple", help="Maple executable for localized plot diagnostics")
+    parser.add_argument("--ptxas", help="Offline CUDA assembler for the resource report")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.mode == "resources" and (not args.inventory or not args.device.startswith("cuda") or not args.precision):
+        parser.error("resources requires --inventory, --precision and a CUDA device")
     if args.timings_only and (not args.inventory or args.mode != "measure"):
         parser.error("--timings-only applies to inventory measurement")
     if args.output is None:
@@ -612,7 +619,7 @@ def main():
         from straight_moments.edge_heatmaps import render_overview
         render_overview(args)
     else:
-        (measure if args.mode == "measure" else plot)(args)
+        (measure if args.mode in ("measure", "resources") else plot)(args)
 
 
 if __name__ == "__main__":

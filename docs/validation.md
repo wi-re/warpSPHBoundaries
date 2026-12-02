@@ -170,7 +170,20 @@ for device in cpu cuda:0; do
 done
 ```
 
-The [CUDA index](../results/straight-moments/inventory/plots-cuda-0-length-1/index.md) and [CPU index](../results/straight-moments/inventory/plots-cpu-length-1/index.md) open with the independent FP32–Maple comparison at the sampled points, scaled by each field’s FP64 grid peak. The remaining heatmaps show dense FP32–FP64 disagreement on that same scale, sampled Maple errors in absolute units, and FP32 and FP64 throughput. A common error in both precisions can disappear from the disagreement map. Each SVG value links to its spatial plots. To redraw the overviews from the saved CSVs, run `python scripts/plot_straight_edge_fields.py overview --inventory --device cuda:0 --length 1` (or use `--device cpu`). The generated directories also contain `spots.csv` and `summary.csv`. Repeat measurement with `--timings-only` and both dimensions set to 129 or 1025 to reproduce the CUDA scaling sweep. These rates include support misses and describe individual field kernels on a regular grid.
+Open the [interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1.html) in a browser. Choose the device, precision and metric, then select a term and kernel. The HTML embeds the heatmaps, Maple samples, timing sweeps and signed field values on a subsampled chart. Hover or use the arrow keys for values. **Load full grid** reads one adjacent field file at a time. Keep the generated device directories beside the HTML for full resolution. To rebuild the report from saved arrays and CSVs, run `python scripts/plot_straight_edge_fields.py overview --inventory --device cuda:0 --length 1` and repeat with `--device cpu`.
+
+The local percentage is $100|f-r|/|r|$ for Maple value $r$ on the same representable input. The grid-peak percentage uses $100|f-r|/\max_{x,y}|f_{64}|$ at the same sampled point. The accuracy overview selects the largest **absolute** error among the checked points for the chosen precision. A zero reference has no local percentage. Dense FP32–FP64 disagreement can locate conditioning problems. A decision on ordinary FP32 uses the physical output of a registered consumer and its physical scale. These figures supply no accuracy tolerance or authorization to change arithmetic.
+
+The performance views compare median warmed wall-time rates, count support misses, and include per-field CUDA event times. Repeat measurement with `--timings-only` at 129 × 129 and 1025 × 1025 for the CUDA scaling sweep. The driver records kernel-wide allocation and theoretical occupancy using warpSPH’s `chain_resources` and reads the offline assembler log using Core’s `parse_ptxas`. All terms share one forward CUDA kernel per precision. With the sibling checkouts available, run the following before regenerating the HTML:
+
+```bash
+for precision in float32 float64; do
+    python scripts/plot_straight_edge_fields.py resources --inventory --device cuda:0 \
+        --precision "$precision" --length 1 --nx 769 --ny 513 --ptxas "$(command -v ptxas)"
+done
+```
+
+The driver saves `inventory-resources.json` and, when an assembler and cached PTX are available, `ptxas.log` beside each precision’s timing CSV. Hardware counter access is reported separately. The HTML reads a capture failure from `cuda-0-float32/nsight-counters.log` when present.
 
 All values use unit support. Occupancy includes Core's planar normalization and uses the positive-deficit sign for positive height. Other radial bulk fields show the **additive compact edge share** before kernel normalization. Completing an area moment requires the occupied-direction moment at the query. Surface fields use supplied exposed intervals, and the plot clips them to support. The example approach gate and half-disk sector use the half-plane $s>0$. A translated pressure cutoff can introduce new edges, and a general affine approach gate can introduce a conic arc. Those domain constructions belong to a separate comparison.
 

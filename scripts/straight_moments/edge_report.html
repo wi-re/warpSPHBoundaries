@@ -1,0 +1,210 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Straight-edge integral inventory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f8;color:#17282c;font:15px/1.48 Inter,system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:24px 4vw 72px}h1{font-size:clamp(1.7rem,4vw,2.5rem);margin:0}h2{font-size:1.3rem;margin:.3em 0}p{margin:7px 0 14px}a{color:#005e70}section{background:white;border:1px solid #d7dfe0;border-radius:8px;margin:16px 0;padding:clamp(12px,2vw,24px)}.controls{display:flex;align-items:end;gap:14px;flex-wrap:wrap}label{display:grid;gap:3px;font-weight:600}select,button{font:inherit;padding:5px 9px;border:1px solid #a5b7b8;border-radius:4px;background:white;color:#16282d}button{cursor:pointer}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;font-variant-numeric:tabular-nums}th,td{padding:5px 7px;text-align:right;border-bottom:1px solid #e1e7e7;white-space:nowrap}th:first-child,td:first-child{text-align:left}.matrix th:first-child{white-space:normal}.matrix td{padding:0;border:1px solid white}.matrix button{width:100%;border:0;color:inherit;background:transparent;text-align:center;padding:7px 4px;font-size:13px}.matrix button:focus-visible,.matrix button:hover{outline:2px solid #38bec3;outline-offset:-2px}.active{box-shadow:inset 0 0 0 2px #108d96}.bar{display:inline-block;width:110px;height:10px;vertical-align:middle}.plot{width:min(100%,850px);image-rendering:pixelated;border:1px solid #849399;display:block;cursor:crosshair}.mono,output{font-variant-numeric:tabular-nums}output{display:block;min-height:1.6em}#plotbox{position:relative;width:min(100%,850px);margin:12px 0}#edge{position:absolute;border-top:1px dashed #405455;pointer-events:none}#cursor{position:absolute;width:10px;height:10px;border:1px solid #151e26;box-shadow:0 0 0 1px white;border-radius:100%;transform:translate(-50%,-50%);pointer-events:none}details{margin:14px 0}summary{cursor:pointer;font-weight:600}.legend{font-size:13px;color:#34484a}#resources table{max-width:630px}@media(max-width:650px){main{padding:12px 8px}section{padding:9px}.controls{gap:8px}select{max-width:88vw}}
+</style><main>
+<h1>Straight-edge integral inventory</h1><p id="context"></p>
+<div class="controls"><label>Device<select id="device"></select></label>
+<label>Metric<select id="metric"><option value="speed-ratio">FP32 / FP64 speed ratio</option><option value="throughput">Throughput</option><option value="maple-local">Error / local Maple value (%)</option><option value="maple-peak">Error / grid peak (%)</option><option value="maple-error">Absolute error vs Maple</option><option value="precision-gap">FP32–FP64 disagreement / grid peak (%)</option></select></label>
+<label>Precision<select id="precision"><option>FP32</option><option>FP64</option></select></label><a id="resourceLink" href="#resources">CUDA resources</a></div>
+<section><h2 id="mtitle"></h2><p id="desc"></p><div class="legend" id="legend"></div><div class="scroll" id="matrix"></div></section>
+<section id="detail"><div class="controls"><label>Field<select id="field"></select></label><label>Spatial quantity<select id="quantity"><option value="signed">Signed value at selected precision</option><option value="gap">Absolute FP32–FP64 difference</option><option value="rel">FP32–FP64 difference / local |FP64| (%)</option></select></label>
+<button id="full">Load full grid</button></div><p id="resolution"></p>
+<div id="plotbox"><canvas id="plot" class="plot" tabindex="0" aria-label="Measured field. Use arrow keys to inspect adjacent query coordinates."></canvas><span id="edge"></span><span id="cursor"></span></div><p class="legend" id="scale"></p><output id="inspect"></output><a id="original">Open full-resolution spatial plots</a>
+<h2>Maple checks</h2><p id="denom"></p><div class="scroll" id="samples"></div>
+<h2>Timing by grid size</h2><p>Median warmed wall rates include support misses. CUDA event times cover the device launch interval.</p><div class="scroll" id="timings"></div>
+</section><div id="resourcesBox"></div></main>
+<script type="application/json" id="payload">{{DATA}}</script>
+<script>
+"use strict";
+const devices = JSON.parse(document.querySelector("#payload").textContent), el = id => document.getElementById(id);
+const fmt = (v, n = 4) => v === null || v === undefined || !Number.isFinite(+v) ? "—" : Number(v).toLocaleString("en-US", { maximumSignificantDigits: n, notation: Math.abs(v) > 0 && Math.abs(v) < .001 ? "scientific" : "standard" });
+const option = (label, value) => new Option(label, value);
+let d, field = "weighted-Wendland6", current, token = 0, point = null, fullKey = "", fullData;
+const deviceCode = () => d.device.replace(":", "-");
+for (const dev of devices)
+    el("device").add(option(dev.device, dev.device));
+el("device").value = (devices.find(v => v.device.replace(":", "-") === location.hash.slice(1)) || devices.find(v => v.device.startsWith("cuda")) || devices[0]).device;
+function chooseDevice() {
+    d = devices.find(v => v.device === el("device").value);
+    fullKey = "";
+    fullData = null;
+    point = null;
+    el("context").textContent = d.context;
+    el("resourcesBox").innerHTML = d.resources;
+    el("resourceLink").hidden = !d.resources;
+    el("field").replaceChildren(...Object.entries(d.fields).map(([k, f]) => option([f.kernel, f.label].filter(Boolean).join(" · "), k)));
+    for (const o of el("metric").options)
+        o.disabled = o.value.startsWith("maple") && !d.metrics[o.value];
+    if (el("metric").selectedOptions[0].disabled)
+        el("metric").value = "throughput";
+    chooseField(field);
+}
+function chosenMetric() {
+    const m = el("metric").value, p = el("precision").value;
+    return d.metrics[m === "throughput" ? "throughput-" + p.toLowerCase() : m.startsWith("maple") && p === "FP64" ? m + "-64" : m];
+}
+function heatmap() {
+    const m = chosenMetric(), colors = d.palettes[m.palette], [low, high] = m.limits;
+    el("mtitle").textContent = m.title;
+    el("desc").textContent = m.description + " " + m.unit + ". Select a cell to inspect its field.";
+    el("legend").innerHTML = 'Log color scale &nbsp; ' + fmt(low) + ' &nbsp; <span class="bar"></span> &nbsp; ' + fmt(high) + ' &nbsp; · &nbsp; — unavailable';
+    el("legend").querySelector(".bar").style.background = "linear-gradient(90deg," + colors.join(",") + ")";
+    function cell(k) {
+        const v = m.values[k], index = Math.round(63 * Math.min(1, Math.max(0, Math.log(v / low) / Math.log(high / low))));
+        const c = v > 0 ? colors[index] : "#edf1f2", rgb = c.slice(1).match(/../g).map(s => parseInt(s, 16));
+        return '<td style="background:' + c + ';color:' + (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722 > 130 ? "#16282d" : "white") + '"><button data-key="' + k + '" class="' + (field === k ? "active" : "") + '">' + fmt(v, 3) + '</button></td>';
+    }
+    const h = s => "<th>" + s + "</th>";
+    el("matrix").innerHTML = '<table class="matrix"><tr><th>Edge term</th>' + d.kernels.map(k => h(k.replace("Spline", ""))).join("") + "</tr>" +
+        d.profiles.map(([k, label]) => "<tr>" + h(label) + d.kernels.map(p => cell(k + "-" + p)).join("") + "</tr>").join("") + "</table>" +
+        '<table class="matrix"><tr>' + d.geometry.map(g => h(g[1])).join("") + "</tr><tr>" + d.geometry.map(g => cell(g[0])).join("") + "</tr></table>";
+}
+function table(id, heads, rows) {
+    el(id).innerHTML = "<table><thead><tr>" + heads.map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" +
+        rows.map(row => "<tr>" + row.map(val => "<td>" + val + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
+}
+function details() {
+    const f = d.fields[field], p = el("precision").value.toLowerCase(), peak = f.peak;
+    el("denom").textContent = "These are numerical diagnostics. FP32 acceptance depends on density, pressure or load error in the configured consumer. Grid peak = " + fmt(peak, 8) + " (maximum |FP64| anywhere on this grid). Local percentages use |Maple| at that sample. A zero reference has no relative percentage. The stored Maple references are rounded to binary64.";
+    table("samples", ["Sample", "Signed height", "Tangent span", p.toUpperCase(), "Maple", "Absolute error", "% of local |Maple|", "% of grid peak"], f.samples.map(r => {
+        const e = r[p + "_error"];
+        return [r.sample, fmt(r.height), fmt(r.lo) + " … " + fmt(r.hi), fmt(r[p], 10), fmt(r.maple, 10), fmt(e), fmt(r.maple ? 100 * e / Math.abs(r.maple) : null), fmt(peak ? 100 * e / peak : null)];
+    }));
+    table("timings", ["Grid", "FP32 M/s", "FP64 M/s", "Speed ratio ×", ...(d.resources ? ["FP32 event ms", "FP64 event ms"] : [])], f.timings.map(r => [r[0], ...r.slice(1, d.resources ? 6 : 4).map(x => fmt(x))]));
+    el("original").href = d.folder + "/" + f.page;
+}
+async function unpack(encoded, Type) {
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const raw = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer();
+    return new Type(raw);
+}
+async function chooseField(k) {
+    field = k;
+    el("field").value = k;
+    heatmap();
+    details();
+    const t = ++token, full = fullKey === deviceCode() + "/" + k;
+    const data = full ? fullData : d.fields[k].preview;
+    el("full").disabled = full;
+    el("resolution").textContent = "Loading measured values…";
+    try {
+        const [a, b] = await Promise.all([unpack(data[0], Float32Array), unpack(data[1], Float64Array)]);
+        if (t !== token)
+            return;
+        current = { a, b, x: full ? d.x : d.xi.map(i => d.x[i]), y: full ? d.y : d.yi.map(i => d.y[i]) };
+        el("resolution").textContent = (full ? "Full measured grid" : "Embedded samples of the measured grid") + " · " + current.x.length + " × " + current.y.length + ". Dashed edge runs from (0, 0) to (" + d.length + ", 0). Move the pointer or use the arrow keys for exact sample values.";
+        point = null;
+        draw();
+    }
+    catch (e) {
+        if (t === token) {
+            current = null;
+            el("resolution").textContent = "Could not decode the field in this browser. Open the full-resolution spatial plots below.";
+        }
+    }
+}
+function nearest(axis, value) {
+    let lo = 0, hi = axis.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (axis[mid] < value)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo && Math.abs(axis[lo - 1] - value) < Math.abs(axis[lo] - value) ? lo - 1 : lo;
+}
+function draw() {
+    if (!current)
+        return;
+    const { a, b, x, y } = current, w = x.length, h = y.length, mode = el("quantity").value, is32 = el("precision").value === "FP32";
+    const value = i => mode === "signed" ? (is32 ? a[i] : b[i]) : mode === "gap" ? Math.abs(a[i] - b[i]) : b[i] ? 100 * Math.abs(a[i] - b[i]) / Math.abs(b[i]) : NaN;
+    let peak = 0, min = Infinity;
+    for (let i = 0; i < a.length; i++) {
+        const v = Math.abs(value(i));
+        if (Number.isFinite(v) && v) {
+            peak = Math.max(v, peak);
+            min = Math.min(min, v);
+        }
+    }
+    const cv = el("plot"), ctx = cv.getContext("2d");
+    // The embedded axis can be irregular where on-line or endpoint samples were retained.
+    // Rasterize in physical coordinates and use the same nearest-sample rule for picking.
+    cv.width = d.x.length;
+    cv.height = d.y.length;
+    const xs = d.x.map(q => nearest(x, q)), ys = d.y.map(q => nearest(y, q)).reverse(), img = ctx.createImageData(cv.width, cv.height);
+    const palette = d.palettes.magma.map(c => c.slice(1).match(/../g).map(v => parseInt(v, 16)));
+    for (let j = 0; j < cv.height; j++)
+        for (let i = 0; i < cv.width; i++) {
+            const v = value(ys[j] * w + xs[i]), s = peak ? v / peak : 0;
+            let rgb;
+            if (mode === "signed") {
+                const t = Math.min(1, Math.abs(s)), end = v < 0 ? [36, 82, 159] : [162, 36, 53];
+                rgb = end.map(c => 248 + (c - 248) * t);
+            }
+            else if (!Number.isFinite(v))
+                rgb = [194, 201, 201];
+            else if (!v)
+                rgb = [246, 246, 246];
+            else
+                rgb = palette[Math.round(63 * (peak > min ? Math.log(v / min) / Math.log(peak / min) : 1))];
+            const idx = (j * cv.width + i) * 4;
+            img.data[idx] = rgb[0];
+            img.data[idx + 1] = rgb[1];
+            img.data[idx + 2] = rgb[2];
+            img.data[idx + 3] = 255;
+        }
+    ctx.putImageData(img, 0, 0);
+    el("scale").textContent = "x/h " + fmt(x[0]) + " … " + fmt(x.at(-1)) + " (left to right), y/h " + fmt(y[0]) + " … " + fmt(y.at(-1)) + " (bottom to top). " +
+        (mode === "signed" ? "Linear scale: blue −" + fmt(peak) + ", white 0, red +" + fmt(peak) + "." : "Log scale: dark " + fmt(min) + " to yellow " + fmt(peak) + ". White = zero; gray = undefined.");
+    if (!point)
+        point = [nearest(x, 0), nearest(y, 0)];
+    inspect();
+}
+function inspect() {
+    const { a, b, x, y } = current, [i, j] = point, k = j * x.length + i;
+    const horizontal = q => 100 * (q - x[0]) / (x.at(-1) - x[0]), vertical = q => 100 * (y.at(-1) - q) / (y.at(-1) - y[0]);
+    el("edge").style.cssText = "left:" + horizontal(0) + "%;top:" + vertical(0) + "%;width:" + (horizontal(d.length) - horizontal(0)) + "%";
+    el("cursor").style.cssText = "left:" + horizontal(x[i]) + "%;top:" + vertical(y[j]) + "%";
+    el("inspect").textContent = "x/h " + fmt(x[i], 8) + "   ·   y/h " + fmt(y[j], 8) + "   ·   FP32 " + fmt(a[k], 9) + "   ·   FP64 " + fmt(b[k], 13) + "   ·   |difference| " + fmt(Math.abs(a[k] - b[k]), 6);
+}
+el("plot").onpointermove = e => {
+    if (!current)
+        return;
+    const r = e.target.getBoundingClientRect(), { x, y } = current;
+    point = [nearest(x, x[0] + (x.at(-1) - x[0]) * (e.clientX - r.left) / r.width), nearest(y, y.at(-1) - (y.at(-1) - y[0]) * (e.clientY - r.top) / r.height)];
+    inspect();
+};
+el("plot").onkeydown = e => {
+    if (!current || !e.key.startsWith("Arrow"))
+        return;
+    e.preventDefault();
+    point = [Math.min(current.x.length - 1, Math.max(0, point[0] + (e.key === "ArrowRight") - (e.key === "ArrowLeft"))),
+        Math.min(current.y.length - 1, Math.max(0, point[1] + (e.key === "ArrowUp") - (e.key === "ArrowDown")))];
+    inspect();
+};
+el("matrix").onclick = e => { const b = e.target.closest("button"); if (b) {
+    chooseField(b.dataset.key);
+    el("detail").scrollIntoView();
+} };
+window.edgeFull = ([dev, k, data]) => { if (deviceCode() === dev && k === field) {
+    fullKey = dev + "/" + k;
+    fullData = data;
+    chooseField(k);
+} };
+el("full").onclick = () => {
+    const node = document.createElement("script");
+    node.src = d.folder + "/full-fields/" + field + ".js";
+    el("full").disabled = true;
+    node.onload = () => node.remove();
+    node.onerror = () => { node.remove(); el("full").disabled = false; el("resolution").textContent = "Full data file unavailable. The embedded grid remains accessible."; };
+    document.head.append(node);
+};
+el("device").onchange = chooseDevice;
+el("metric").onchange = heatmap;
+el("precision").onchange = () => { heatmap(); details(); draw(); };
+el("quantity").onchange = draw;
+el("field").onchange = e => chooseField(e.target.value);
+chooseDevice();
+</script></html>

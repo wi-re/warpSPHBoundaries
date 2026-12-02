@@ -78,9 +78,11 @@ def render_overview(args):
     summary = read_rows(folder / "summary.csv")
     spots = read_rows(folder / "spots.csv")
     rates = {}
+    timings = {}
     dimensions = set()
     for precision in ("float32", "float64"):
         rows = read_rows(args.output / f"{device}-{precision}" / f"{length}-timing.csv")
+        timings[precision] = {r["field"]: r for r in rows}
         rates[precision] = {r["field"]: float(r["million_per_second"]) for r in rows}
         dimensions.update((r["nx"], r["ny"]) for r in rows)
     if len(dimensions) != 1:
@@ -90,10 +92,10 @@ def render_overview(args):
     report = [f"# Straight-edge heatmaps on {args.device}", "", context, "",
               "Rows are edge terms and columns are kernels. Geometry-only terms appear once below each matrix. "
               "Open a linked heatmap and select a number to see its spatial field. Gray cells show zero (0) or a missing measurement (—).", ""]
-    fields = {r["field"]: float(r["max_abs_over_peak"]) * 1e6 for r in summary}
+    fields = {r["field"]: float(r["max_abs_over_peak"]) * 100 for r in summary}
     gap_map = ("precision-gap", "Peak FP32–FP64 disagreement",
              "Maximum absolute grid difference divided by the peak magnitude of that field in FP64.",
-             fields, "Parts per million of field peak", (0.01, 1e4), "magma")
+             fields, "Percent of maximum |FP64| on this grid", (1e-6, 1), "magma")
     maps = []
     errors = {}
     for r in spots:
@@ -102,10 +104,10 @@ def render_overview(args):
             errors[key] = max(errors.get(key, 0), float(r["fp32_error"]))
     if errors:
         peaks = {r["field"]: float(r["peak_fp64"]) for r in summary}
-        sampled = {key: 1e6 * error / peaks[key] for key, error in errors.items() if peaks[key] > 0}
+        sampled = {key: 100 * error / peaks[key] for key, error in errors.items() if peaks[key] > 0}
         maps.append(("maple-peak", "FP32 error against Maple",
                      "Maximum over sampled points, divided by each field’s FP64 grid peak.",
-                     sampled, "Parts per million of field peak", (0.01, 1e4), "magma"))
+                     sampled, "Percent of maximum |FP64| on this grid", (1e-6, 1), "magma"))
     maps.append(gap_map)
     if errors:
         maps.append(("maple-error", "Absolute FP32 error against Maple",
@@ -116,6 +118,19 @@ def render_overview(args):
                      "Median warmed rate over the full grid, including support misses.",
                      rates[precision], "Million query–edge evaluations per second", (1, 1e5), "viridis"))
 
+    speed_ratio = {key: rate / rates["float64"][key] for key, rate in rates["float32"].items()}
+    maps.insert(0, ("speed-ratio", "FP32 / FP64 throughput", "Ratio of warmed wall-time rates on the same grid, including support misses.",
+                    speed_ratio, "Speed ratio (×)", (0.5, 100), "viridis"))
+    if errors:
+        worst = {}
+        for r in spots:
+            key = field_key(r["kind"], r["kernel"])
+            if r.get("fp32_error") and (key not in worst or float(r["fp32_error"]) > float(worst[key]["fp32_error"])):
+                worst[key] = r
+        local = {key: 100 * float(r["fp32_error"]) / abs(float(r["maple"]))
+                 for key, r in worst.items() if float(r["maple"])}
+        maps.insert(1, ("maple-local", "FP32 error at the sampled point", "At the largest sampled absolute error in each field. A zero Maple value has no relative error.",
+                        local, "Percent of |Maple value at that point|", (1e-6, 100), "magma"))
     for name, title, subtitle, values, unit, limits, palette in maps:
         draw_map(folder, name, title, subtitle, values, unit, limits, palette, context)
         report.extend([f"## {title}", "", f"[![{title}]({name}.png)]({name}.svg)", ""])
@@ -129,4 +144,7 @@ def render_overview(args):
     report.extend(["- [Geometry-only fields](geometry-1.png)", "",
                    "[Grid measurements](summary.csv) · [Maple samples](spots.csv) · "
                    + " · ".join(f"[{p} timings](../{device}-{p}/{length}-timing.csv)" for p in rates)])
+    from straight_moments.edge_report import write_html
+    write_html(folder, args, context, maps, spots, summary, timings)
+    report[2:2] = ["[Open the HTML report](index.html)", ""]
     (folder / "index.md").write_text("\n".join(report) + "\n")

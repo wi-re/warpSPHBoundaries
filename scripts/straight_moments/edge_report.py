@@ -1,0 +1,127 @@
+"""Offline, navigable view of the measured edge fields and GPU resources."""
+import base64
+import csv
+from html import escape
+from pathlib import Path
+import zlib
+import json
+
+from plot_straight_edge_fields import field_key
+from straight_moments.edge_inventory import GEOMETRY, KERNELS, PROFILES
+
+
+def resource_section(args):
+    if not args.device.startswith("cuda"):
+        return ""
+    prefix = args.device.replace(":", "-")
+    captures = []
+    for precision in ("float32", "float64"):
+        path = args.output / f"{prefix}-{precision}" / "inventory-resources.json"
+        captures.append(json.loads(path.read_text()) if path.exists() else {})
+    rows = []
+    def row(title, values):
+        rows.append("<tr><th>" + title + "</th>" + "".join(f"<td>{v}</td>" for v in values) + "</tr>")
+    for title, key in (
+        ("Threads / block", "block_dim"), ("Registers / thread", "registers_per_thread"),
+        ("Local bytes / thread", "local_bytes_per_thread"), ("Static shared bytes / block", "static_shared_bytes"),
+        ("Dynamic shared bytes / block", "dynamic_shared_bytes"), ("Explicit global scratch bytes", "global_scratch_bytes"),
+        ("Theoretical occupancy (%)", "theoretical_occupancy_percent"),
+    ):
+        row(title, [f"{c[key]:.3g}" if isinstance(c.get(key), float) else c.get(key, "—") for c in captures])
+    for title, key in (("Offline stack bytes / thread", "stack_frame_bytes"),
+                       ("Offline spill store bytes", "spill_store_bytes"), ("Offline spill load bytes", "spill_load_bytes")):
+        row(title, [c.get("offline_ptxas", {}).get(key, "—") for c in captures])
+    denial = args.output / f"{prefix}-float32" / "nsight-counters.log"
+    reason = "Hardware counters were not collected."
+    if denial.exists() and "ERR_NVGPUCTRPERM" in denial.read_text():
+        reason = "Nsight Compute reported ERR_NVGPUCTRPERM. This account cannot read achieved occupancy or local-memory traffic."
+    return f"""<section id="resources"><h2>CUDA resources</h2><p>{escape(captures[0].get('device_name', 'CUDA device'))}.
+    All fields select branches of one compiled grid kernel per precision. The CUDA driver reports its allocations and occupancy ceiling.
+    Scratch counts explicit temporary global arrays and excludes inputs and output. Spill counts come from offline ptxas on the loaded PTX.</p>
+    <table class="numbers"><thead><tr><th>Resource</th><th>FP32</th><th>FP64</th></tr></thead>
+    <tbody>{''.join(rows)}</tbody></table><p>{reason} Local allocation measures capacity. Executed loads and stores depend on the branch.</p></section>"""
+
+
+def packed(array):
+    return base64.b64encode(zlib.compress(array.tobytes(), level=1)).decode("ascii")
+
+
+def write_html(folder, args, context, maps, spots, summary, timings):
+    import numpy as np
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+
+    device = args.device.replace(":", "-")
+    length = f"length-{args.length:g}"
+    prefixes = {p: args.output / f"{device}-{p}" for p in timings}
+    field_summary = {r["field"]: r for r in summary}
+    metrics = {name: dict(title=title, description=subtitle, values=values, unit=unit,
+                          limits=limits, palette=palette)
+               for name, title, subtitle, values, unit, limits, palette in maps}
+    samples = {}
+    for r in spots:
+        if r.get("maple"):
+            samples.setdefault(field_key(r["kind"], r["kernel"]), []).append(
+                {k: (v if k == "sample" else float(v)) for k, v in r.items() if k not in ("kind", "kernel")})
+    # FP64 comparisons inherit the binary64 reference rounding in spots.csv.
+    for suffix in ("peak", "local", "error"):
+        if f"maple-{suffix}" not in metrics:
+            continue
+        metric = metrics[f"maple-{suffix}"].copy()
+        metric.update(title=metric["title"].replace("FP32", "FP64"), values={},
+                      limits=(1e-15, 1e-7) if suffix != "error" else (1e-18, 1e-10))
+        for key, rows in samples.items():
+            r = max(rows, key=lambda a: a["fp64_error"])
+            scale = {"peak": float(field_summary[key]["peak_fp64"]), "local": abs(r["maple"]), "error": 1}[suffix]
+            if scale:
+                metric["values"][key] = r["fp64_error"] / scale * (1 if suffix == "error" else 100)
+        metrics[f"maple-{suffix}-64"] = metric
+
+    sizes = {}
+    for precision, directory in prefixes.items():
+        first = next(iter(timings[precision].values()))
+        for path in sorted(directory.glob(f"{length}-*x*-timing.csv")):
+            with path.open() as stream:
+                for r in csv.DictReader(stream):
+                    sizes.setdefault((r["nx"], r["ny"]), {}).setdefault(precision, {})[r["field"]] = r
+        sizes.setdefault((first["nx"], first["ny"]), {})[precision] = timings[precision]
+
+    fields = {}
+    chunks = folder / "full-fields"
+    chunks.mkdir(exist_ok=True)
+    with np.load(prefixes["float32"] / f"{length}.npz") as low, np.load(prefixes["float64"] / f"{length}.npz") as high:
+        x, y = low["x"], low["y"]
+        if not all(np.array_equal(low[k], high[k]) for k in ("x", "y", "upper")):
+            raise ValueError("The report requires identical chart inputs at both precisions")
+        # Keep the exact edge row and both ends even on unevenly divisible grids.
+        stride = 2 ** max(0, int(np.ceil(np.log2(max(len(x), len(y)) / 110))))
+        def preview_axis(axis, targets):
+            indices = np.arange(0, len(axis), stride)
+            return np.unique(np.r_[indices, len(axis)-1, [abs(axis-target).argmin() for target in targets]])
+        xi, yi = preview_axis(x, [0, args.length]), preview_axis(y, [0])
+        for kernel in (*KERNELS, ""):
+            for i, (kind, label) in enumerate(PROFILES if kernel else GEOMETRY):
+                key = field_key(kind, kernel)
+                arrays = [low[key].astype("<f4", copy=False), high[key].astype("<f8", copy=False)]
+                full = [packed(a) for a in arrays]
+                (chunks / f"{key}.js").write_text("window.edgeFull(" + json.dumps([device, key, full]) + ");")
+                speeds = []
+                for (nx, ny), pair in sorted(sizes.items(), key=lambda item: int(item[0][0])*int(item[0][1])):
+                    if set(pair) == {"float32", "float64"}:
+                        a, b = [pair[p][key] for p in ("float32","float64")]
+                        speeds.append([f"{nx} × {ny}", a["million_per_second"], b["million_per_second"],
+                                       float(a["million_per_second"])/float(b["million_per_second"]),
+                                       a["cuda_event_ms"] or None, b["cuda_event_ms"] or None])
+                fields[key] = dict(label=label, kernel=kernel, page=f"{kernel or 'geometry'}-{1+i//5}.png",
+                                   peak=float(field_summary[key]["peak_fp64"]), timings=speeds, samples=samples.get(key, []),
+                                   preview=[packed(a[np.ix_(yi, xi)]) for a in arrays])
+    payload = dict(device=args.device, context=context, length=args.length, folder=folder.name, metrics=metrics,
+                   palettes={p:[to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("viridis","magma")},
+                   profiles=PROFILES, geometry=GEOMETRY, kernels=KERNELS, resources=resource_section(args),
+                   fields=fields, x=x.tolist(), y=y.tolist(), xi=xi.tolist(), yi=yi.tolist())
+    (folder / "report-data.json").write_text(json.dumps(payload, separators=(",", ":"), allow_nan=False))
+    devices = [p.read_text() for p in sorted(args.output.glob(f"plots-*-{length}/report-data.json"))]
+    template = Path(__file__).with_name("edge_report.html").read_text()
+    target = f"edge-report-{length}.html"
+    (args.output / target).write_text(template.replace("{{DATA}}", "[" + ",".join(devices) + "]"))
+    (folder / "index.html").write_text(f'<meta charset="utf-8"><a href="../{target}#{device}">Open the interactive edge report</a>')
