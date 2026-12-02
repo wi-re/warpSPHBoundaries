@@ -213,3 +213,33 @@ for K in kernelNames do
            evalf[50](-lscale*(b^2+delta)*Fmax),evalf[50](-lscale*(a^2+delta)*Fmin));
 end do:
 printf("PASS factored derivatives for all seven profiles and spline knot joins\n"):
+
+# The volume evaluator collects the regular Euler primitive in u=R-r.
+# Expand by integrating the original monomial independently before checking
+# both the closed coefficients and their descending Horner recurrence.
+verifyEulerCoefficients := proc()
+    local p_i,k_i,R,t,u,refpoly,closedpoly,j,running,horner,c_j;
+    for p_i from 0 to 2 do
+        for k_i from 0 to 11 do
+            refpoly := int(expand(t^p_i*(R-t*(R-u))^k_i),t=0..1);
+            closedpoly := add(binomial(k_i,j)*factorial(p_i+j)*factorial(k_i-j)/
+                              factorial(p_i+k_i+1)*R^(k_i-j)*u^j,j=0..k_i);
+            if normal(refpoly-closedpoly) <> 0 then
+                error "Euler primitive coefficient mismatch at %1 %2",p_i,k_i;
+            end if;
+            running := 0;
+            horner := 0;
+            for j from k_i by -1 to 0 do
+                c_j := 0;
+                if j=k_i then c_j := 1 end if;
+                running := (R*(j+1)*running+c_j)/(p_i+j+1);
+                horner := expand(horner*u+running);
+            end do;
+            if normal(refpoly-horner) <> 0 then
+                error "Euler primitive Horner mismatch at %1 %2",p_i,k_i;
+            end if;
+        end do;
+    end do;
+    printf("PASS 36 regular disc Euler primitive identities and descending Horner recurrences\n");
+end proc:
+verifyEulerCoefficients():
