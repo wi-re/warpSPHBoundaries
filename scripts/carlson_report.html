@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elliptic function diagnostics</title>
+<style>
+:root{color-scheme:light;--page:#f3f6f7;--panel:#fff;--ink:#172c38;--muted:#4f6470;--line:#d7e2e7;--accent:#076454;--accent-light:#e5f2ee;--plot:#edf4f5;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{background:#132f3a;color:#fff;padding:30px max(24px,calc((100% - 1320px)/2)) 0}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,5vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.1}
+header p{margin:9px 0 24px;color:#c5dce2}
+nav{display:flex;gap:5px;overflow:auto}
+nav button{border:0;background:none;color:#d5e6eb;border-radius:10px 10px 0 0;padding:12px 21px;font-size:17px;font-weight:650;min-width:72px}
+nav button[aria-selected=true]{background:var(--page);color:var(--accent)}
+nav button[aria-selected=false]:hover{background:#254957}
+main{max-width:1368px;margin:auto;padding:24px;display:grid;gap:18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;min-width:0}
+.section-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:16px}
+h2{font-size:23px;letter-spacing:-.02em}h3{font-size:16px}
+.muted,small{color:var(--muted)}small{font-size:.83rem}
+.controls{display:flex;align-items:end;flex-wrap:wrap;gap:10px 16px;margin-bottom:14px}
+.controls label,.sample-options{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;color:var(--muted);font-size:.82rem}
+select,button{font:inherit}
+select,.secondary{background:#fff;color:var(--ink);border:1px solid #adbec7;border-radius:7px;padding:7px 9px;min-height:37px;max-width:100%}
+select{min-width:0;width:100%;text-overflow:ellipsis}
+button{cursor:pointer}button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid #208e7b;outline-offset:2px}
+.secondary{background:var(--accent-light);border-color:#bedbd3;color:#105a4e}
+.domain-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(252px,1fr);gap:22px;align-items:start}
+.plot-wrap{position:relative;min-width:0}
+canvas{display:block;width:100%;height:256px}
+#domain{height:400px}
+.color-scale{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px;margin:2px auto 7px;font-variant-numeric:tabular-nums;font-size:.82rem}
+.gradient{display:inline-block;width:110px;height:9px;border-radius:2px}
+.inspector{padding:15px;background:var(--plot);border-radius:10px;min-width:0}
+.inspector h3,.inspector p{margin-bottom:7px}
+.inspector dl{display:grid;grid-template-columns:minmax(84px,1fr) minmax(0,1.45fr);gap:5px 10px;margin:10px 0 0;font-size:.87rem}
+dt{color:var(--muted)}
+dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sample-options{margin-top:12px}
+.tooltip{position:absolute;z-index:2;pointer-events:none;padding:6px 8px;border-radius:5px;background:#17323f;color:white;font-size:.79rem;white-space:nowrap}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 17px;margin:0 0 9px;color:var(--muted);font-size:.83rem}
+.swatch{display:inline-block;width:22px;border-top:3px solid var(--swatch);vertical-align:middle;margin-right:6px}
+.swatch.dashed{border-top-style:dashed}
+.below{margin-top:16px}.below h3{margin-bottom:5px}
+.table-scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+td,th{padding:7px 9px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted)}
+th:first-child,td:first-child{text-align:left}
+td button{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+tr.selected{background:var(--accent-light)}
+[hidden]{display:none!important}
+@media(max-width:880px){.domain-layout,.charts{grid-template-columns:1fr}#domain{height:355px}}
+@media(max-width:500px){header{padding:22px 15px 0}nav button{min-width:59px;padding:10px 14px}main{padding:12px;gap:12px}.panel{padding:13px}#domain{height:307px}canvas{height:230px}.controls{gap:8px}.controls label{flex:1 1 125px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Elliptic function diagnostics</h1>
+  <p>Warp outputs against Maple, with separate one-output scaling runs.</p>
+  <nav role="tablist" aria-label="Elliptic function">
+    <button type="button" id="tab-rf" role="tab" aria-controls="function-view" data-fn="RF">R<sub>F</sub></button>
+    <button type="button" id="tab-rd" role="tab" aria-controls="function-view" data-fn="RD">R<sub>D</sub></button>
+    <button type="button" id="tab-f" role="tab" aria-controls="function-view" data-fn="F"><i>F</i></button>
+    <button type="button" id="tab-e" role="tab" aria-controls="function-view" data-fn="E"><i>E</i></button>
+  </nav>
+</header>
+<main id="function-view" role="tabpanel">
+  <section class="panel">
+    <div class="section-head"><h2 id="function-title"></h2><span class="muted" id="definition"></span></div>
+    <div class="controls">
+      <label>Accuracy run<select id="run"></select></label>
+      <label>Metric<select id="metric">
+        <option value="rel">Relative error vs Maple</option>
+        <option value="abs">Absolute error vs Maple</option>
+        <option value="signed">Signed error vs Maple</option>
+        <option value="warp">Warp output</option>
+        <option value="maple">Maple reference</option>
+      </select></label>
+      <label>Input view<select id="view">
+        <option value="linear">Full domain · X, Y</option>
+        <option value="corner">Small complements · X/Y, −log₂ Y</option>
+      </select></label>
+      <button type="button" class="secondary" id="worst">Locate worst error</button>
+    </div>
+    <div class="domain-layout">
+      <div>
+        <div class="plot-wrap">
+          <canvas id="domain" tabindex="0" aria-label="Measured input domain. Click a point or use arrow keys to inspect samples."></canvas>
+          <div id="domain-tip" class="tooltip" hidden></div>
+        </div>
+        <div class="color-scale" id="color-scale"></div>
+        <small id="domain-note"></small>
+      </div>
+      <aside class="inspector" aria-label="Selected sample">
+        <h3>Selected sample</h3>
+        <p id="sample-status" class="muted"></p>
+        <dl id="sample-details" aria-live="polite"></dl>
+        <label class="sample-options" id="overlap-label" hidden>Overlapping samples<select id="overlap"></select></label>
+      </aside>
+    </div>
+    <div class="below">
+      <h3 id="error-heading"></h3>
+      <div class="table-scroll" id="errors"></div>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="section-head"><h2>Batch scaling</h2><span id="scaling-note" class="muted"></span></div>
+    <div class="controls">
+      <label>Device<select id="scaling-device"><option value="all">CPU and CUDA</option><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></label>
+      <label>Timing basis<select id="timing"><option value="wall">Synchronized wall time</option><option value="event">CUDA event time</option></select></label>
+    </div>
+    <div id="legend" class="legend"></div>
+    <div class="charts">
+      <div class="plot-wrap"><h3>Throughput</h3><canvas id="rate" tabindex="0" aria-label="Throughput by batch size. Use arrow keys to select a batch."></canvas><div id="rate-tip" class="tooltip" hidden></div></div>
+      <div class="plot-wrap"><h3>Absolute time</h3><canvas id="time" tabindex="0" aria-label="Elapsed time by batch size. Use arrow keys to select a batch."></canvas><div id="time-tip" class="tooltip" hidden></div></div>
+    </div>
+    <div class="below"><h3 id="batch-heading"></h3><div class="table-scroll" id="batch"></div></div>
+    <div class="below"><h3>CUDA kernel resources</h3><p id="resource-note" class="muted"></p><div class="table-scroll" id="resources"></div></div>
+  </section>
+</main>
+<script type="application/json" id="data">@@RESULTS@@</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const runs = JSON.parse($("data").textContent);
+const functions = {
+  RF: ["Carlson first kind", "Rꜰ(X, Y, 1)"],
+  RD: ["Carlson second kind", "Rᴅ(X, Y, 1)"],
+  F: ["Legendre first kind", "F(φ | m)"],
+  E: ["Legendre second kind", "E(φ | m)"],
+};
+const names = {RF:"Rꜰ", RD:"Rᴅ", F:"F", E:"E"};
+const state = {fn:"RF", selected:0, batch:0};
+const seriesColors = {"cpu-float32":"#1b688a","cpu-float64":"#99520e","cuda-float32":"#007d6e","cuda-float64":"#7650a5"};
+const palette = [[213,232,239],[87,163,181],[20,105,125],[62,55,119],[149,32,95]];
+const diverging = ["#27679f","#e5e9ef","#a62d5d"];
+const precisionLabel = run => run.meta.precision === "float32" ? "FP32" : "FP64";
+const deviceType = run => run.meta.device.startsWith("cuda") ? "cuda" : "cpu";
+const runLabel = run => (deviceType(run) === "cuda" ? "CUDA" : "CPU") + " · " + precisionLabel(run);
+const fmt = (value, sig=5) => {
+  if (value === null || value === undefined) return "—";
+  const v = Number(value);
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!Number.isFinite(v)) return "—";
+  return v === 0 ? "0" : Math.abs(v) < .001 || Math.abs(v) >= 1e6
+    ? v.toExponential(sig-1) : v.toLocaleString("en-US",{maximumSignificantDigits:sig});
+};
+const integer = v => v.toLocaleString("en-US");
+const run = () => runs[Number($("run").value)];
+const samples = () => {
+  const entries = run().functions[state.fn].samples;
+  return state.fn.length === 1 ? entries : entries.filter(row => row[0] !== 1 || row[2] === 0);
+};
+const usesAngle = () => state.fn.length === 1;
+const errorMetric = () => $("metric").value === "abs" || $("metric").value === "signed" ? "abs" : "rel";
+const metricValue = (row, metric) => {
+  switch(metric) {
+    case "warp": return Number(row[3]);
+    case "maple": return Number(row[4]);
+    case "abs": return row[5] === null ? null : Math.abs(row[5]);
+    case "signed": return row[5];
+    default: return row[6];
+  }
+};
+const isFiniteNumber = v => typeof v === "number" && Number.isFinite(v);
+const rankErrors = rows => rows.map((row,i)=>({i,value:metricValue(row,errorMetric())}))
+  .filter(entry=>isFiniteNumber(entry.value)).sort((a,b)=>b.value-a.value);
+const select = (id, text, value) => $(id).add(new Option(text,value));
+runs.forEach((r,i)=>select("run",runLabel(r),i));
+const cuda64 = runs.findIndex(r=>deviceType(r)==="cuda" && r.meta.precision==="float64");
+$("run").value = Math.max(cuda64,0);
+
+function table(id, headers, data, current=-1, onSelect=null) {
+  const node = document.createElement("table"), head = node.createTHead().insertRow();
+  for (const title of headers) { const th = document.createElement("th"); th.scope="col"; th.textContent=title; head.append(th); }
+  const body = node.createTBody();
+  data.forEach(({key, values})=>{
+    const tr=body.insertRow();
+    tr.classList.toggle("selected",key===current);
+    values.forEach((value,j)=>{
+      const cell=tr.insertCell();
+      if (onSelect && j===0) {
+        const button=document.createElement("button");
+        button.type="button"; button.textContent=value; button.onclick=()=>onSelect(key); cell.append(button);
+      } else cell.textContent=value;
+    });
+  });
+  $(id).replaceChildren(node);
+}
+
+function surface(id) {
+  const canvas=$(id), width=canvas.clientWidth, height=canvas.clientHeight, density=window.devicePixelRatio||1;
+  if (!width || !height) return null;
+  canvas.width=Math.round(width*density); canvas.height=Math.round(height*density);
+  const ctx=canvas.getContext("2d");
+  ctx.scale(density,density); ctx.font="12px system-ui"; ctx.fillStyle="#314956";
+  return {ctx,width,height};
+}
+function line(ctx,x1,y1,x2,y2,color) {
+  ctx.strokeStyle=color; ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+function label(ctx,text,x,y,align="center") {
+  ctx.textAlign=align; ctx.textBaseline="middle"; ctx.fillStyle="#354e5a"; ctx.fillText(text,x,y);
+}
+function mix(colors,fraction) {
+  const position=Math.max(0,Math.min(1,fraction))*(colors.length-1), i=Math.min(colors.length-2,Math.floor(position));
+  return "rgb("+colors[i].map((channel,j)=>Math.round(channel+(position-i)*(colors[i+1][j]-channel))).join(",")+")";
+}
+function colorScale(rows,metric) {
+  const all=rows.map(row=>metricValue(row,metric)).filter(isFiniteNumber);
+  if(metric==="signed"){
+    const max=Math.max(...all.map(Math.abs), Number.MIN_VALUE);
+    return {low:fmt(-max),high:fmt(max),scale:"Linear",gradient:diverging,
+      color:v=>mix([[39,103,159],[229,233,239],[166,45,93]],.5+.5*v/max)};
+  }
+  const values=all.filter(value=>value>0);
+  if(!values.length) return {low:"0",high:"0",scale:"",gradient:["#e8edf0","#e8edf0"],color:()=>"#d8e2e8"};
+  const low=Math.min(...values), high=Math.max(...values), min=Math.log10(low), max=Math.log10(high);
+  return {low:fmt(low),high:fmt(high),scale:"Log color",gradient:palette.map(c=>"rgb("+c.join(",")+")"),
+    color:v=>v===0?"#e4ecef":mix(palette,max===min?.65:(Math.log10(v)-min)/(max-min))};
+}
+let positions=[];
+function drawDomain() {
+  const s=surface("domain");
+  if(!s) return;
+  const {ctx,width,height}=s, rows=samples(), corner=$("view").value==="corner", metric=$("metric").value;
+  const visible=rows.map((r,i)=>({r,i})).filter(({r})=>!corner || (r[1]>0 && r[1]<=1/16));
+  const scale=colorScale(visible.map(point=>point.r),metric);
+  const inset=corner?56:45, top=13, bottom=height-49;
+  const span=corner?width-inset-18:Math.min(width-inset-18,bottom-top);
+  const left=corner?inset:Math.max(inset,(width-span)/2);
+  const far=left+span, maxExponent=Math.max(4,...visible.map(({r})=>corner?-Math.log2(r[1]):4));
+  const yMin=corner?4:0, yMax=corner?maxExponent:1;
+  const X=v=>left+span*v, Y=v=>bottom-(bottom-top)*(v-yMin)/(yMax-yMin || 1);
+  ctx.fillStyle="#edf5f6";
+  ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(far,top);
+  ctx.lineTo(corner?far:left,bottom);ctx.lineTo(left,bottom);ctx.closePath();ctx.fill();
+  for (let i=0;i<=4;i++) {
+    const t=i/4, x=X(t);
+    line(ctx,x,top,x,bottom,"#dce6eb"); label(ctx,fmt(t),x,bottom+14);
+  }
+  const ticks=corner?[4,...[32,64,128,256,512,768,1024].filter(t=>t<yMax),yMax]:[0,.25,.5,.75,1];
+  const yTicks=ticks.filter((t,i)=>i===0||t===yMax||Y(ticks[i-1])-Y(t)>15);
+  yTicks.forEach((v,i)=>{
+    if(i===yTicks.length-2 && Math.abs(Y(yTicks[i+1])-Y(v))<13) return;
+    const y=Y(v);
+    line(ctx,left,y,far,y,"#dce6eb"); label(ctx,fmt(v,6),left-7,y,"right");
+  });
+  line(ctx,left,top,left,bottom,"#8da5b1"); line(ctx,left,bottom,far,bottom,"#8da5b1");
+  if(!corner) line(ctx,left,bottom,far,top,"#87a8b5");
+  label(ctx,corner?"X / Y":"X",(left+far)/2,bottom+37);
+  ctx.save();ctx.translate(left-(corner?43:36),(top+bottom)/2);ctx.rotate(-Math.PI/2);
+  label(ctx,corner?"−log₂ Y":"Y",0,0);ctx.restore();
+  const markers=visible.map(({r,i})=>({r,i,x:X(corner?r[0]/r[1]:r[0]),y:Y(corner?-Math.log2(r[1]):r[1])}));
+  positions=markers;
+  const size=corner?4:Math.max(1.8,Math.min(3.9,span/(run().meta.divisions*2.45)));
+  for(const point of markers){
+    const {r,x,y}=point,v=metricValue(r,metric);
+    ctx.fillStyle=isFiniteNumber(v)?scale.color(v):"#a45229";
+    ctx.beginPath();
+    if(r[1]===0){ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();}
+    else ctx.arc(x,y,size,0,Math.PI*2);
+    ctx.fill();
+  }
+  const selected=markers.find(point=>point.i===state.selected);
+  if(selected) {
+    ctx.beginPath();ctx.arc(selected.x,selected.y,Math.max(5.7,size+2),0,Math.PI*2);
+    ctx.strokeStyle="#172c38";ctx.lineWidth=1.6;ctx.stroke();
+  }
+  const color=$("color-scale"); color.replaceChildren();
+  const gradient=document.createElement("span"); gradient.className="gradient";
+  gradient.style.background="linear-gradient(90deg,"+scale.gradient.join(",")+")";
+  const caption=value=>{const span=document.createElement("span");span.textContent=value;return span;};
+  if(scale.scale)color.append(caption(scale.scale));
+  color.append(caption(scale.low),gradient,caption(scale.high));
+  $("domain-note").textContent=visible.length+" plotted samples. "+(corner
+    ?"Y ≤ 1/16. The exact Y = 0 corner is available in the full-domain view."
+    :"Shaded domain 0 ≤ X ≤ Y ≤ 1. The diamond marks Y = 0; brown marks have no finite metric.");
+}
+
+function inspect() {
+  const rows=samples(), r=rows[state.selected], dl=$("sample-details");
+  const [x,y,sine,out,ref,error,rel]=r;
+  const data=[["X",fmt(x,17)],["Y",fmt(y,17)]];
+  if(usesAngle()) data.push(["sin φ",fmt(sine,17)],["φ (radians)",fmt(Math.atan2(sine,Math.sqrt(x)),13)],
+    ["m",x===1?"—":fmt((1-y)/(1-x),13)]);
+  data.push(["Warp output",fmt(out,17)],["Maple reference",Number(ref)===Infinity?"∞":ref],
+    ["Signed error",fmt(error,8)],["Absolute error",fmt(error===null?null:Math.abs(error),8)],["Relative error",fmt(rel,8)]);
+  dl.replaceChildren(...data.flatMap(([key,value])=>{
+    const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=key;dd.textContent=value;return[dt,dd];
+  }));
+  $("sample-status").textContent=r[1]===0?"Exact corner (0, 0)": "Sample "+integer(state.selected+1)+" of "+integer(rows.length);
+  const p=positions.find(point=>point.i===state.selected);
+  const overlap=p?positions.filter(q=>Math.hypot(q.x-p.x,q.y-p.y)<5):[];
+  $("overlap-label").hidden=overlap.length<2;
+  $("overlap").replaceChildren();
+  overlap.forEach(q=>select("overlap","X "+fmt(q.r[0],17)+" · Y "+fmt(q.r[1],17)+(usesAngle()?" · sin φ "+fmt(q.r[2],9):""),q.i));
+  $("overlap").value=state.selected;
+}
+function pick(index) {
+  state.selected=index;
+  const y=samples()[index][1];
+  if($("view").value==="corner" && !(y>0 && y<=1/16)) $("view").value="linear";
+  drawDomain(); inspect(); errorTable();
+}
+function errorTable() {
+  const rows=samples(), key=errorMetric();
+  $("error-heading").textContent=key==="abs"?"Largest absolute errors":"Largest relative errors";
+  const headings=["Rank","X","Y",...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference","Absolute error","Relative error"];
+  table("errors",headings,rankErrors(rows).slice(0,8).map(({i},rank)=>{
+    const r=rows[i];
+    return {key:i,values:[rank+1,fmt(r[0],8),fmt(r[1],8),...(usesAngle()?[fmt(r[2],8)]:[]),
+      fmt(r[3],12),fmt(r[4],12),fmt(metricValue(r,"abs"),6),fmt(r[6],6)]};
+  }),state.selected,pick);
+}
+function closest(event,points,id) {
+  const rect=$(id).getBoundingClientRect(), x=event.clientX-rect.left, y=event.clientY-rect.top;
+  let found, distance=14;
+  for(const p of points){const d=Math.hypot(p.x-x,p.y-y);if(d<distance){found=p;distance=d;}}
+  return found;
+}
+function tip(id,canvas,event,text) {
+  const el=$(id);el.hidden=!text;
+  if(text){const box=$(canvas).parentElement.getBoundingClientRect();el.textContent=text;
+    el.style.left=Math.max(0,Math.min(event.clientX-box.left+9,box.width-el.offsetWidth))+"px";
+    el.style.top=Math.max(0,event.clientY-box.top-29)+"px";}
+}
+
+function scalingRuns() {
+  const selected=$("scaling-device").value, useEvent=$("timing").value==="event";
+  return runs.filter(r=>useEvent ? deviceType(r)==="cuda" : selected==="all" || selected===deviceType(r));
+}
+function timed(row) { return $("timing").value==="event"?row[3]:row[1]; }
+function rate(row) { const t=timed(row);return t>0?row[0]/(t*1000):null; }
+const scalingPoints={rate:[],time:[]};
+function drawScaling(id) {
+  const frame=surface(id);
+  if(!frame) return;
+  const {ctx,width,height}=frame, data=scalingRuns();
+  const values=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>id==="rate"?rate(row):timed(row))).filter(v=>v>0);
+  scalingPoints[id]=[];
+  if(!values.length){label(ctx,"No measurements for this timing basis",width/2,height/2);return;}
+  const counts=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>row[0]));
+  const lo=Math.min(...counts), hi=Math.max(...counts), min=Math.floor(Math.log10(Math.min(...values))),max=Math.max(min+1,Math.ceil(Math.log10(Math.max(...values))));
+  const left=64,right=width-19,top=25,bottom=height-47;
+  const X=n=>left+(right-left)*Math.log2(n/lo)/(Math.log2(hi/lo)||1);
+  const Y=v=>bottom-(bottom-top)*(Math.log10(v)-min)/(max-min);
+  for(let i=min;i<=max;i++) {
+    if(max-min>6 && (i-min)%2 && i!==max)continue;
+    const y=Y(10**i);
+    line(ctx,left,y,right,y,"#dce6eb");label(ctx,fmt(10**i,4),left-7,y,"right");
+  }
+  const tickCount=Math.max(2,Math.floor((right-left)/65)), delta=Math.max(1,Math.ceil(Math.log2(hi/lo)/tickCount));
+  const steps=[lo];
+  for(let n=lo*(2**delta);n<hi;n*=2**delta) if(X(hi)-X(n)>41) steps.push(n);
+  if(hi!==lo)steps.push(hi);
+  for(const n of steps){
+    const x=X(n);line(ctx,x,top,x,bottom,"#e2eaed");
+    label(ctx,Intl.NumberFormat("en",{notation:"compact",maximumFractionDigits:1}).format(n),x,bottom+13);
+  }
+  line(ctx,left,bottom,right,bottom,"#8da5b1");line(ctx,left,top,left,bottom,"#8da5b1");
+  if(state.batch>=lo && state.batch<=hi)line(ctx,X(state.batch),top,X(state.batch),bottom,"#627d8a");
+  label(ctx,"Evaluations per launch · log₂",(left+right)/2,bottom+35);
+  label(ctx,id==="rate"?"Million evaluations / s · log₁₀":"Elapsed time (ms) · log₁₀",left,9,"left");
+  for(const r of data) {
+    const color=seriesColors[deviceType(r)+"-"+r.meta.precision], dashed=r.meta.precision==="float64";
+    const series=r.functions[state.fn].scaling.map(row=>({row,value:id==="rate"?rate(row):timed(row)})).filter(p=>p.value>0);
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.setLineDash(dashed?[5,3]:[]);
+    series.forEach((p,i)=>{const x=X(p.row[0]),y=Y(p.value);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+      scalingPoints[id].push({x,y,n:p.row[0],value:p.value,text:runLabel(r)});});
+    ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=color;
+    for(const p of series){
+      const x=X(p.row[0]),y=Y(p.value),r=p.row[0]===state.batch?3.5:2.3;
+      ctx.beginPath();if(dashed)ctx.rect(x-r,y-r,2*r,2*r);else ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
+    }
+    ctx.lineWidth=1;
+  }
+}
+function scaling() {
+  const data=scalingRuns(), legend=$("legend");
+  legend.replaceChildren();
+  for(const r of data){
+    const line=document.createElement("span"),swatch=document.createElement("span");
+    swatch.className="swatch"+(r.meta.precision==="float64"?" dashed":"");
+    swatch.style.setProperty("--swatch",seriesColors[deviceType(r)+"-"+r.meta.precision]);
+    line.append(swatch,runLabel(r));legend.append(line);
+  }
+  const sizes=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>row[0]));
+  if(!sizes.includes(state.batch))state.batch=Math.max(0,...sizes);
+  drawScaling("rate");drawScaling("time");
+  $("scaling-note").textContent=names[state.fn]+" · one result per evaluation";
+  $("batch-heading").textContent=state.batch?integer(state.batch)+" evaluations per launch":"Batch measurements";
+  table("batch",["Run","Wall (ms)","CUDA event (ms)","M evaluations/s"],data.flatMap((r,i)=>{
+    const row=r.functions[state.fn].scaling.find(s=>s[0]===state.batch);
+    return row?[{key:i,values:[runLabel(r),fmt(row[1]),fmt(row[3]),fmt(rate(row))]}]:[];
+  }));
+  const gpu=runs.filter(r=>r.functions[state.fn].resources);
+  $("resource-note").textContent=gpu.length
+    ? gpu[0].meta.device_name+". One-output kernel. The driver reports allocated memory and theoretical occupancy."
+    : "CUDA resource measurements are unavailable.";
+  table("resources",["Attribute",...gpu.map(precisionLabel)],[
+    ["Registers / thread","registers_per_thread"],["Local bytes / thread","local_bytes_per_thread"],
+    ["Static shared bytes / block","static_shared_bytes"],["Threads / block","block_dim"],
+    ["Theoretical occupancy (%)","theoretical_occupancy_percent"],
+  ].filter(()=>gpu.length>0).map(([label,key],i)=>({key:i,values:[label,...gpu.map(r=>fmt(r.functions[state.fn].resources[key]))]})));
+}
+
+function chooseFunction(name) {
+  state.fn=functions[name]?name:"RF";
+  document.title=names[state.fn]+" · Elliptic function diagnostics";
+  for(const tab of document.querySelectorAll("[data-fn]")){
+    const active=tab.dataset.fn===state.fn;
+    tab.setAttribute("aria-selected",active);tab.tabIndex=active?0:-1;
+    if(active)$("function-view").setAttribute("aria-labelledby",tab.id);
+  }
+  const [label,formula]=functions[state.fn];
+  $("function-title").textContent=names[state.fn]+" · "+label;
+  $("definition").textContent=formula+(usesAngle()?"   X = cos²φ, Y = 1 − m sin²φ":"");
+  selectWorst(); scaling();
+}
+function selectWorst(keepView=true) {
+  const rows=samples(), ranked=rankErrors(rows);
+  const located=ranked.find(({i})=>!keepView || $("view").value!=="corner" || (rows[i][1]>0 && rows[i][1]<=1/16));
+  pick((located||ranked[0])?.i??0);
+}
+function resetView() {
+  if(!positions.some(point=>point.i===state.selected)){
+    const index=samples().findIndex(r=>$("view").value!=="corner" || (r[1]>0 && r[1]<=1/16));
+    state.selected=Math.max(0,index);
+  }
+  drawDomain();inspect();errorTable();
+}
+for(const tab of document.querySelectorAll("[data-fn]")){
+  tab.onclick=()=>{location.hash=tab.dataset.fn.toLowerCase();};
+  tab.onkeydown=event=>{
+    const tabs=[...document.querySelectorAll("[data-fn]")], offset=event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:0;
+    if(offset){event.preventDefault();const next=tabs[(tabs.indexOf(tab)+offset+tabs.length)%tabs.length];next.click();next.focus();}
+  };
+}
+window.addEventListener("hashchange",()=>chooseFunction(location.hash.slice(1).toUpperCase()));
+$("run").onchange=selectWorst;
+$("metric").onchange=()=>{drawDomain();inspect();errorTable();};
+$("view").onchange=()=>{drawDomain();resetView();};
+$("worst").onclick=()=>selectWorst(false);
+$("overlap").onchange=()=>pick(Number($("overlap").value));
+$("domain").onclick=event=>{const p=closest(event,positions,"domain");if(p)pick(p.i);};
+$("domain").onpointermove=event=>{
+  const p=closest(event,positions,"domain");
+  tip("domain-tip","domain",event,p?"X "+fmt(p.r[0])+" · Y "+fmt(p.r[1])+" · "+fmt(metricValue(p.r,$("metric").value)):"");
+};
+$("domain").onpointerleave=()=>$("domain-tip").hidden=true;
+$("domain").onkeydown=event=>{
+  const shift={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[event.key];
+  if(shift && positions.length){event.preventDefault();
+    const index=positions.findIndex(point=>point.i===state.selected);
+    pick(positions[Math.max(0,Math.min(positions.length-1,index+shift))].i);}
+};
+$("scaling-device").onchange=()=>{if($("scaling-device").value==="cpu")$("timing").value="wall";scaling();};
+$("timing").onchange=()=>{if($("timing").value==="event")$("scaling-device").value="cuda";scaling();};
+for(const id of ["rate","time"]){
+  $(id).onclick=event=>{const p=closest(event,scalingPoints[id],id);if(p){state.batch=p.n;scaling();}};
+  $(id).onpointermove=event=>{
+    const p=closest(event,scalingPoints[id],id);
+    tip(id+"-tip",id,event,p?p.text+" · "+integer(p.n)+" · "+fmt(p.value)+(id==="rate"?" M/s":" ms"):"");
+  };
+  $(id).onpointerleave=()=>$(id+"-tip").hidden=true;
+  $(id).onkeydown=event=>{
+    const shift={ArrowRight:1,ArrowLeft:-1}[event.key];
+    if(shift){event.preventDefault();const sizes=[...new Set(scalingPoints[id].map(p=>p.n))].sort((a,b)=>a-b);
+      state.batch=sizes[Math.max(0,Math.min(sizes.length-1,sizes.indexOf(state.batch)+shift))];scaling();}
+  };
+}
+window.addEventListener("resize",()=>{drawDomain();inspect();drawScaling("rate");drawScaling("time");});
+chooseFunction(location.hash.slice(1).toUpperCase());
+</script>
+</body>
+</html>
