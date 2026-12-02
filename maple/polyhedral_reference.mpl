@@ -4,8 +4,8 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 PolyhedralReference := module()
 option package;
-export EdgeTraces, FaceTraces, GradientLaplacian;
-local dot, cross, shape, dividedPower, edgeIntegral, face, validate;
+export EdgeInventory, EdgeTraces, FaceTraces, GradientLaplacian;
+local dot, cross, shape, dividedPower, edgeIntegral, face, validate, inventoryProfiles, chordMoment;
 dot := (a,b) -> a[1]*b[1]+a[2]*b[2]+a[3]*b[3];
 cross := (a,b) -> [a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]];
 
@@ -28,6 +28,10 @@ end proc;
 dividedPower := proc(n,t,w,a)
     local d;
     d := sqrt(a^2+w^2);
+    if n=-1 then
+        if a=0 then return t/(w^2*sqrt(t^2+d^2)) end if;
+        return arctan(a*t/(abs(w)*sqrt(t^2+d^2)))/(a*abs(w));
+    end if;
     if n=0 then return arctan(t/abs(w))/abs(w) end if;
     if n=1 then
         if a=0 then return arcsinh(t/d) end if;
@@ -61,8 +65,9 @@ edgeIntegral := proc(w,a,start,finish,pieces)
             if t=r then break end if;
             base := hi;
         end do;
-        for n from 0 to max(degree(H[1],r),degree(H[2],r)) do
-            c := [seq(coeff(H[k],r,n),k=1..2)];
+        H := map(p->expand(r*p),H);
+        for n from -1 to max(degree(H[1],r),degree(H[2],r))-1 do
+            c := [seq(coeff(H[k],r,n+1),k=1..2)];
             if c=[0,0] then next end if;
             primitive := w*(dividedPower(n,upper,w,a)-dividedPower(n,lower,w,a));
             tot := tot +~ (primitive *~ c);
@@ -101,6 +106,60 @@ EdgeTraces := proc(q::list(rational),length::positive,kernel)
     pieces,C := shape(kernel);
     if abs(q[3])>=1 then return [0,0] end if;
     return C *~ edgeIntegral(q[2],abs(q[3]),-q[1],length-q[1],pieces);
+end proc;
+
+# J(r) = -int_r^1 s W(s) ds and compact F(r) = -int_r^1 s^2 W(s) ds/r^3.
+# Integrate the exact radial-power pieces backwards from the support rim.
+inventoryProfiles := proc(kernel)
+    option remember;
+    local spec,i,hi,lo,W,J,M,r,jTop,mTop,line,faces;
+    spec := profiles[kernel]; hi := 1; jTop := 0; mTop := 0; line := []; faces := [];
+    for i from nops(spec[2]) by -1 to 1 do
+        if i=1 then lo := 0 else lo := spec[2][i-1] end if;
+        W := expand(spec[3](r,(lo+hi)/2));
+        J := int(r*W,r); J := expand(J-eval(J,r=hi)+jTop);
+        M := int(r^2*W,r); M := expand(M-eval(M,r=hi)+mTop);
+        line := [[hi,unapply(W,r),unapply(J,r)],op(line)];
+        faces := [[hi,unapply(int(r*J,r),r),unapply(int(expand(M/r^2),r),r)],op(faces)];
+        jTop := eval(J,r=lo); mTop := eval(M,r=lo); hi := lo;
+    end do;
+    return line,faces;
+end proc;
+
+chordMoment := proc(P,j,L,H,c)
+    local n,r,p;
+    p := expand(P(r));
+    return add(coeff(p,r,n)*(EdgePrimitives:-Monomial(j,n,H,c)-EdgePrimitives:-Monomial(j,n,L,c)),
+               n=0..degree(p,r));
+end proc;
+
+EdgeInventory := proc(q::list(rational),length::positive,kernel)
+    local a,w,c,lo,hi,line,faces,pieces,C,T,V,entry,old,cap,
+          L,H,total,j,k,P,sections,e;
+    validate(q,1,kernel);
+    a := -q[3]; w := q[2]; lo := -q[1]; hi := length-q[1];
+    if abs(a)>=1 then return [0$7] end if;
+    pieces,C := shape(kernel); line,faces := inventoryProfiles(kernel);
+    T := edgeIntegral(w,abs(a),lo,hi,pieces);
+    if a=0 then faces := map(e->[e[1],e[2],x->0],faces) end if;
+    V := edgeIntegral(w,abs(a),lo,hi,faces);
+    c := sqrt(a^2+w^2); total := [0,0,0]; old := 0;
+    for entry in line do
+        if is(entry[1]<=c) then next end if;
+        cap := sqrt(entry[1]^2-c^2);
+        sections := [[max(lo,-cap),min(hi,-old)],[max(lo,old),min(hi,cap)]];
+        for e in sections do
+            L,H := op(e);
+            if is(L>=H) then next end if;
+            for k to 3 do
+                if k=3 then P := entry[3] else P := entry[2] end if;
+                j := `if`(k=2,1,0);
+                total[k] := total[k]+chordMoment(P,j,L,H,c);
+            end do;
+        end do;
+        old := cap;
+    end do;
+    return C *~ [op(T),op(total),V[1],a*V[2]];
 end proc;
 
 FaceTraces := proc(vertices::list([rational,rational,rational]),query,h,kernel)

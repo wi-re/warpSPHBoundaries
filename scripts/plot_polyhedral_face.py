@@ -23,7 +23,12 @@ TET = np.vstack((FACE, np.array([[.125,-.125,.75]],dtype=np.float32)))
 
 
 GEOMETRY = {"edge":EDGE, "face":FACE, "tetrahedron":TET}
-PREFIX = {"edge":"edge-", "face":"", "tetrahedron":"tet-"}
+TERMS = {
+    "edge": ("W trace", "K1 trace", "Line W", "Line tangent W", "Line J", "Face J", "Occupancy"),
+    "face": ("W trace", "K1 trace"),
+    "tetrahedron": ("Gx", "Gy", "Gz", "L0"),
+}
+PREFIX = {"edge":"edge-wall-", "face":"", "tetrahedron":"tet-"}
 
 def paths(args, precision):
     prefix = PREFIX[args.geometry]
@@ -36,7 +41,7 @@ def measure(args):
     import warp as wp
     from polyhedral.face_traces import face_grid, vec2, vec3
     from polyhedral.tetrahedron import tetrahedron_grid, vec4
-    from polyhedral.edge import edge_grid
+    from polyhedral.edge import edge_grid, edge_values
 
     entry = {"tetrahedron":tetrahedron_grid, "edge":edge_grid, "face":face_grid}[args.geometry]
     geometry = GEOMETRY[args.geometry]
@@ -48,7 +53,8 @@ def measure(args):
     with wp.ScopedDevice(args.device):
         vertices = wp.array(geometry.astype(precision),dtype=vec3)
         q = wp.array(queries.astype(precision),dtype=vec3)
-        out = wp.empty(len(queries),dtype=vec4 if args.geometry == "tetrahedron" else vec2)
+        value_type = {"tetrahedron":vec4, "edge":edge_values, "face":vec2}[args.geometry]
+        out = wp.empty(len(queries),dtype=value_type)
         params = [vertices,q,KernelFunctions[args.kernel].value,out]
         wp.launch(entry,len(q),inputs=params)
         wp.synchronize_device(args.device)
@@ -77,11 +83,11 @@ def measure(args):
 
 
 def benchmark_edges(args):
-    """Time the same signed two-trace entry on mixed and support-intersecting queries."""
+    """Time the joint seven-moment edge entry on mixed and support-intersecting queries."""
     import warp as wp
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
-    from polyhedral.edge import edge_grid, vec2, vec3
+    from polyhedral.edge import edge_grid, edge_values, vec3
 
     precision = scalar_t.__name__
     sizes = (4096, 65536, 262144, 1048576)
@@ -99,7 +105,7 @@ def benchmark_edges(args):
     device = wp.get_device(args.device)
     with wp.ScopedDevice(device):
         vertices = wp.array(EDGE.astype(precision),dtype=vec3)
-        out = wp.empty(max(sizes),dtype=vec2)
+        out = wp.empty(max(sizes),dtype=edge_values)
         if device.is_cuda:
             start_event,end_event = (wp.Event(device,enable_timing=True) for _ in range(2))
         for workload,indices in [("full grid",np.arange(len(queries))),("intersecting",np.flatnonzero(intersects))]:
@@ -128,10 +134,10 @@ def benchmark_edges(args):
                                      wall_ms=float(np.median(wall)),event_ms=float(np.median(event)) if event else None))
                 grid_case.kernel = kernel
                 with np.load(paths(grid_case,precision)) as saved:
-                    expected = saved["grid"].reshape(-1,2)[ids]
+                    expected = saved["grid"].reshape(-1,7)[ids]
                 if not np.array_equal(out.numpy(),expected) or not np.isfinite(expected).all():
                     raise ValueError(f"Timed {kernel} outputs differ from the measured grid on {workload}")
-    dest = OUT / f"edge-timings-{args.device.replace(':','-')}-{precision}-z{args.height:g}.json"
+    dest = OUT / f"edge-wall-timings-{args.device.replace(':','-')}-{precision}-z{args.height:g}.json"
     dest.write_text(json.dumps(dict(device=args.device,precision=precision,height=args.height,
         grid_points=len(queries),intersecting_points=int(intersects.sum()),rows=rows),indent=2)+"\n")
     print(dest,flush=True)
@@ -148,10 +154,10 @@ def maple_probes(args, coords, points):
             source.extend([f'tet := PolyhedralReference:-GradientLaplacian({face},{pos},1,"{args.kernel}"):',
                            'traces := [op(tet[1]),tet[2]]:'])
         elif args.geometry == "edge":
-            source.append(f'traces := PolyhedralReference:-EdgeTraces({pos},1,"{args.kernel}"):')
+            source.append(f'traces := PolyhedralReference:-EdgeInventory({pos},1,"{args.kernel}"):')
         else:
             source.append(f'traces := PolyhedralReference:-FaceTraces({face},{pos},1,"{args.kernel}"):')
-        fmt = " ".join(["%.32e"]*(4 if args.geometry == "tetrahedron" else 2))
+        fmt = " ".join(["%.32e"]*len(TERMS[args.geometry]))
         source.append(f'printf("PROBE {j} {i} {fmt}\\n",op(evalf[70](traces))):')
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp)/"probes.mpl"
@@ -164,7 +170,7 @@ def maple_probes(args, coords, points):
     return {(int(j),int(i)):list(map(float,values)) for _,j,i,*values in rows}
 
 
-def plot(args):
+def plot(args, render=True):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -188,25 +194,26 @@ def plot(args):
             if cols.size and rows.size:
                 points.append((int(rows[0]), int(cols[0])))
     probes = maple_probes(args,coords,list(dict.fromkeys(points)))
-    fig,axes = plt.subplots(2,3,figsize=(12,8),layout="constrained",sharex=True,sharey=True)
+    nrows = 7 if args.geometry == "edge" else 2
+    if render:
+        fig,axes = plt.subplots(nrows,3,figsize=(12,4*nrows),layout="constrained",sharex=True,sharey=True)
     step = float(coords[1]-coords[0])
     extent = [coords[0]-step/2,coords[-1]+step/2]*2
     section = EDGE if args.geometry == "edge" else np.vstack((FACE,FACE[:1]))
     data = {"device":args.device,"kernel":args.kernel,"z":args.height,"size":args.size,
             "M_element_queries_s":{p:json.loads(v["timings"].item()) for p,v in zip(("FP32","FP64"),(low,high))},
             "probes":[],"terms":{}}
-    names = ("Gx","Gy","Gz","L0") if args.geometry == "tetrahedron" else ("W trace","K1 trace")
     # Draw the actual tetrahedron section. Outside the cell the slice has no outline.
     if args.geometry == "tetrahedron":
         fraction = float(np.float32(args.height))/TET[3,2]
         section = section*(1-fraction)+TET[3]*fraction if 0<=fraction<=1 else section[:0]
-    for k,name in enumerate(names):
+    for k,name in enumerate(TERMS[args.geometry]):
         peak = np.max(abs(b[:,:,k]))
         gap = 100*delta[:,:,k]/peak if peak else np.full_like(delta[:,:,k],np.nan)
         j,i = worst[k]
         data["terms"][name] = {"peak":float(peak),"max_abs_gap":float(delta[j,i,k]),"max_peak_pct":float(gap[j,i]) if peak else None,
             "negative_fp32":int(np.count_nonzero(a[:,:,k]<0)),"nonfinite":0}
-        if args.geometry == "tetrahedron" and k<2:
+        if not render or (args.geometry == "tetrahedron" and k<2):
             continue
         row = k-2 if args.geometry == "tetrahedron" else k
         for col,(title,values) in enumerate(zip(("FP32","FP64","Difference / field peak (%)"),(a[:,:,k],b[:,:,k],gap))):
@@ -224,17 +231,19 @@ def plot(args):
             ax.plot(section[:,0],section[:,1],"w--",lw=.9)
             ax.plot(coords[i],coords[j],"+",color="cyan",ms=10)
             fig.colorbar(image,ax=ax,shrink=.78)
-            if row==1: ax.set_xlabel("x/h")
+            if row==nrows-1: ax.set_xlabel("x/h")
             if col==0: ax.set_ylabel("y/h")
     for (j,i),ref in probes.items():
         data["probes"].append({"xy":[float(coords[i]),float(coords[j])],"maple":ref,
                                "fp32":a[j,i].tolist(),"fp64":b[j,i].tolist()})
     outline = {"tetrahedron":"tetrahedron section", "edge":"directed edge", "face":"face footprint"}[args.geometry]
-    fig.suptitle(f"{args.kernel} · {args.device} · query z/h = {args.height:g} · dashed {outline}")
+    if render:
+        fig.suptitle(f"{args.kernel} · {args.device} · query z/h = {args.height:g} · dashed {outline}")
     prefix = PREFIX[args.geometry]
     dest = OUT / f"slice-{prefix}{args.kernel}-{args.device.replace(':','-')}-n{args.size}-z{args.height:g}"
-    fig.savefig(str(dest)+".png",dpi=135)
-    plt.close(fig)
+    if render:
+        fig.savefig(str(dest)+".png",dpi=135)
+        plt.close(fig)
     Path(str(dest)+".json").write_text(json.dumps(data,indent=2)+"\n")
     print(data["terms"])
 
@@ -263,7 +272,7 @@ if __name__=="__main__":
             from warpSPHCore.wp_type_config import scalar_t
             import warp as wp
             precision = "float32" if scalar_t is wp.float32 else "float64"
-        for geometry in GEOMETRY:
+        for geometry in (["edge"] if args.geometry=="edge" else GEOMETRY):
             for height,size in [(0.25,513),(0,513),(-0.875,513),(0.875,513),(0,65),(1,65)]:
                 for kernel in KERNELS:
                     case = copy(args)
@@ -273,8 +282,8 @@ if __name__=="__main__":
                             measure(case)
                     else:
                         grid = paths(case,"float32")
-                        receipt = grid.with_name("slice-"+grid.name.replace("-float32","")).with_suffix(".json")
+                        receipt = grid.with_name("slice-"+grid.name.replace("-float32-","-")).with_suffix(".json")
                         if not receipt.is_file():
-                            plot(case)
+                            plot(case,render=geometry!="edge")
     else:
         (measure if args.action=="measure" else plot)(args)

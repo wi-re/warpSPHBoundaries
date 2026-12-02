@@ -47,11 +47,37 @@ Let $I[P]=\int_S P W\,dV$. Integration by parts, using $W=W_r=0$ at the support 
 
 A direct-viscosity consumer and one that requests the full projected-viscosity tensor are different physical laws. For the combined Hessian, cancel the quadratic kernel coefficient algebraically as shown below. For the separate tensor, an ungated component can already require a dilogarithm. A rigid approach-only gate adds a plane cut. General affine strain adds a quadric whose remaining one-dimensional integral has no established evaluator here. Affine positive-pressure release requires a new planar face and is elementary. A circular directional coverage cone requires a specified 3D aperture and treatment of conic intersections. These extensions have different prerequisites from the ordinary pressure and direct-viscosity slice.
 
+### Seven edge integrals for the wall requests
+
+Use $a=y\cdot n$ **with its sign**, $q=y-an=t\tau+w\mu$ and the face tangent projector $P_f=I-nn^T$. Let $T[g]$ denote the face integral of $gW$ and $U[g]$ that of $gK_1$. Define $J(r)=-\int_r^1 sW(s)\,ds$ and $F(r)=-r^{-3}\int_r^1 s^2W(s)\,ds$ inside unit support, both zero outside. For a radial profile $g$ the signed face integral supplied by one edge is
+
+$$
+E[g]=w\int_{t_0}^{t_1}\frac{\int_{|a|}^{r(t)} s g(s)\,ds}{w^2+t^2}\,dt,
+\qquad r(t)^2=a^2+w^2+t^2 .
+$$
+
+| Quantities measured separately | Use in the wall requests |
+| --- | --- |
+| $E[W],\ E[K_1]$ | Sum to $T[1],U[1]$ for $G,L_0$. |
+| $D=\int_e W\,dt,\quad D_t=\int_e tW\,dt$ | $U[q]=-\sum_e\mu D$ and $U[qq^T]=P_fT[1]-\sum_e\mu(\tau D_t+w\mu D)^T$. These identities follow by integrating $\nabla_f W=-qK_1$. |
+| $D_J=\int_e J\,dt,\quad E[J]$ | $T[q]=\sum_e\mu D_J$ since $\nabla_f J=qW$. The volume first moment is $m_1=\sum_f n\sum_e E[J]$ since $\nabla J=yW$. |
+| $aE[F]$ | Compact occupancy flux. Add the [material winding or tangent-cone fraction](#local-sidedness-and-solid-winding) once to obtain $\lambda$. At $a=0$ the face flux vanishes. |
+
+Expanding $y=an+q$ now supplies $T[y],U[y],U[yy^T]$ for $C,L_j,L_{jk}$ and its trace by the assembly identities above. A single oriented edge can give an asymmetric share of a symmetric moment. These seven fields measure the independent edge arithmetic before the face and volume sums.
+
+For a polynomial layer $W=\sum c_j(R-r)_+^j$, the code evaluates all fields from the shared clipped line moments and face basis. Inside the layer, the regular volume profile $\int_0^1 v^2W(vr)\,dv=\sum f_k(R-r)^k$ has coefficients
+
+$$
+f_k=(k+1)(k+2)\sum_{j=k}^p\frac{c_jR^{j-k}}{(j+1)(j+2)(j+3)} .
+$$
+
+Subtracting $R^3 f_0/r^3$ gives the compact profile. Its solid-angle term uses the same half-angle as the face basis. The collinear limit uses $r=|t|$ and $c^2\int dt/r\to 0$ for $c^2=a^2+w^2$; the line integrals can remain nonzero there. The independent Maple reference instead integrates radial powers on their exact knot intervals.
+
 ### Existing evidence and the reference still needed
 
 - The existing Maple scripts verify elementary endpoint derivatives, 306 compact moment identities, 630 radial Laplacian identities, an independently integrated translated box against its six tets, and normalized Wendland2 octant occupancy and gradient. They also check the exceptional projected tetrahedron and the Hessian cancellation. Reproduce from the repository root with `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments 34_unit_support_and_cuts`. [Face primitives](../../maple/22_mesh3d.mpl) · [Radial derivatives](../../maple/23_radial_terms_3d.mpl) · [Polyhedral checks](../../maple/33_spatial_wall_moments.mpl) · [Unit restoration](../../maple/34_unit_support_and_cuts.mpl)
 - At tag `pre-cleanup-20261128`, `src/warpSPHBoundaries/mesh3d/reference.py` contains arbitrary-precision face, tetrahedron and closed-surface formulas for cubic and three Wendland profiles. The old slice study plots true plane sections. Its companion `mesh3d/oracle.py` uses adaptive quadrature. The native and quadrature performance records measure different implementations. [Historical analytic scope](../../parked/docs/derivations/tet-face-edge-chain.md)
-- The [3D Maple reference](../../maple/polyhedral_reference.mpl) now exports `FaceTraces(vertices,query,h,kernel)` returning the physical integrals of $W$ and $-W_r/r$ over a triangular face, and `GradientLaplacian(vertices,query,h,kernel)` returning $[G,L_0]$ over a tetrahedron in either winding. Both take rational vertices, query and positive support. They share the seven shapes and knots with the planar oracle and derive each $C_3$ by exact full-ball normalization. The [independent checks](../../maple/51_polyhedral_face_traces.mpl) use disk polar integrals, a partially clipped disk, an octant and direct Cartesian polynomial integration of an oblique tetrahedron at nonunit support. They evaluate residuals at 55 and 95 digits. Run `bash maple/verify_scripts.sh 51_polyhedral_face_traces`. Weighted face moments and volume occupancy remain outside this reference. [Core definitions](../../../warpSPHCore/src/warpSPHCore/kernels/kernelFunctions)
+- The [3D Maple reference](../../maple/polyhedral_reference.mpl) now exports `FaceTraces(vertices,query,h,kernel)` returning the physical integrals of $W$ and $-W_r/r$ over a triangular face, and `GradientLaplacian(vertices,query,h,kernel)` returning $[G,L_0]$ over a tetrahedron in either winding. Both take rational vertices, query and positive support. They share the seven shapes and knots with the planar oracle and derive each $C_3$ by exact full-ball normalization. The [independent checks](../../maple/51_polyhedral_face_traces.mpl) use disk polar integrals, a partially clipped disk, an octant and direct Cartesian polynomial integration of an oblique tetrahedron at nonunit support. They evaluate residuals at 55 and 95 digits. Run `bash maple/verify_scripts.sh 51_polyhedral_face_traces`. For a single normalized edge, `EdgeInventory(query,length,kernel)` also evaluates the seven primitives below. Its additional tests integrate the B7 centre polynomial directly on a line, a triangular face and a tetrahedral cone, including an independent solid-angle correction. [Core definitions](../../../warpSPHCore/src/warpSPHCore/kernels/kernelFunctions)
 
 ### Proposed measurements when the numerical track reaches 3D
 

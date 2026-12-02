@@ -132,3 +132,51 @@ for edgePolynomial in [valuePoly,poly] do
         add(abs(coeff(edgePolynomial,u,k))*A^k,k=0..degree(edgePolynomial,u));
     printf("Conditional FP32 contraction bound at grazing edge %.8e\n",evalf(bound));
 end do:
+
+# Single opposite edge of the tetrahedral cone, plus the singular compact
+# flux correction. W is polynomial on this sub-knot tetrahedron.
+beginEdge := -1/64: endEdge := 1/32:
+inv := PolyhedralReference:-EdgeInventory([-beginEdge,wEdge,-aEdge],endEdge-beginEdge,"B7"):
+line7 := subs(s=t^2+wEdge^2+aEdge^2,shape7):
+check("line W",inv[3],int(line7,t=beginEdge..endEdge)):
+check("tangent line W",inv[4],int(t*line7,t=beginEdge..endEdge)):
+spec := profiles["B7"]: Jcenter := 0: low := 0:
+for high in spec[2] do
+    Jcenter := Jcenter-int(C3["B7"]*r*spec[3](r,(low+high)/2),r=low..high);
+    low := high;
+end do:
+Jpoly := Jcenter+int(shape7,s)/2:
+check("line J",inv[5],int(subs(s=t^2+wEdge^2+aEdge^2,Jpoly),t=beginEdge..endEdge)):
+check("face J",inv[6],triArea(subs(s=s2,Jpoly))):
+vol := int(triArea(expand(aEdge*scaleVar^2*subs(s=scaleVar^2*s2,shape7))),scaleVar=0..1):
+# Independent solid angle of a triangle with first vertex (0,0,aEdge),
+# using the determinant / sum of scalar products formula.
+v0 := Vector([0,0,aEdge]): v1 := Vector([beginEdge,-wEdge,aEdge]): v2 := Vector([endEdge,-wEdge,aEdge]):
+prod3 := (v,b)->v[1]*b[1]+v[2]*b[2]+v[3]*b[3]: len := v->sqrt(prod3(v,v)):
+angleDenominator := len(v0)*len(v1)*len(v2)+prod3(v0,v1)*len(v2)+prod3(v1,v2)*len(v0)+prod3(v2,v0)*len(v1):
+omega := 2*arctan(aEdge*wEdge*(endEdge-beginEdge)/angleDenominator):
+check("compact occupancy plus solid angle",inv[7]+omega/(4*Pi),vol):
+printf("PASS five additional edge moments against Cartesian B7 polynomial integrals\n"):
+
+# Four equal edges of a large square cap. The reference uses spherical
+# shells cut by a plane, including every intervening kernel knot.
+capHeight := 1/8:
+for profileName in kernelNames do
+    spec := profiles[profileName]; low := 0; capMass := 0; lineMass := 0; lineJ := 0;
+    for high in spec[2] do
+        prof := C3[profileName]*spec[3](r,(low+high)/2);
+        if high>capHeight then
+            capMass := capMass+2*Pi*int(r*(r-capHeight)*prof,r=max(low,capHeight)..high);
+        end if;
+        lineMass := lineMass+2*int(prof,r=low..high);
+        lineJ := lineJ-2*int(r^2*prof,r=low..high);
+        low := high;
+    end do;
+    capEdge := PolyhedralReference:-EdgeInventory([2,2,capHeight],4,profileName);
+    axialEdge := PolyhedralReference:-EdgeInventory([2,0,0],4,profileName);
+    check("support-clipped occupancy",4*capEdge[7],capMass);
+    check("collinear W",axialEdge[3],lineMass);
+    check("collinear odd moment",axialEdge[4],0);
+    check("collinear J",axialEdge[5],lineJ);
+end do:
+printf("PASS clipped cap occupancy and axial line moments for every simulation kernel\n"):
