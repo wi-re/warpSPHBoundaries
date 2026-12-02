@@ -179,11 +179,37 @@ printf("PASS factored Wendland6 kernel derivative, Jacobian, pole and angular we
 # The former positive-Laplacian failure is a whole arc with rho>d. Positive
 # factors bound both signed outputs without any sampled integration.
 rho := 15/16: d := 3/64: a := rho-d: b := rho+d: delta := a*b:
-P := x -> 1+7*x+16*x^2:
-Fmin := (1-b)^7*P(a): Fmax := (1-a)^7*P(b):
-C2 := profiles["Wendland6"][1]:
-gscale := 88*C2*rho^2*d*Pi/4:
-lscale := 44*C2*Pi/2:
-printf("ENCLOSED %.8f %.8f %.24e %.24e %.24e %.24e\n",
-       evalf(rho),evalf(d),evalf[50](-gscale*Fmax),evalf[50](-gscale*Fmin),
-       evalf[50](-lscale*(b^2+delta)*Fmax),evalf[50](-lscale*(a^2+delta)*Fmin)):
+# On this whole arc every spline uses its outermost polynomial.
+# Check the full profiles on both sides of every knot before bounding this arc.
+unassign('x','t'):
+orders := table(["CubicSpline"=3,"QuarticSpline"=4,"QuinticSpline"=5,"B7"=6]):
+weights := table(["CubicSpline"=[-4,1],"QuarticSpline"=[10,-5,1],
+                  "QuinticSpline"=[15,-6,1],"B7"=[-35,21,-7,1]]):
+tail := table(["Wendland2"=3,"Wendland4"=5,"Wendland6"=7]):
+fac := table(["Wendland2"=20,"Wendland4"=56/3*(1+5*t),
+              "Wendland6"=22*(1+7*t+16*t^2)]):
+for K in kernelNames do
+    spec := profiles[K]; knots := spec[2]; left := 0;
+    if assigned(fac[K]) then
+        check(normal(diff(spec[3](t,1/2),t)/t+(1-t)^tail[K]*fac[K]),0);
+        Fmin := (1-b)^tail[K]*subs(t=a,fac[K]);
+        Fmax := (1-a)^tail[K]*subs(t=b,fac[K]);
+    else
+        n := orders[K];
+        for j to nops(knots) do
+            midpoint := (left+knots[j])/2;
+            slope := diff(spec[3](t,midpoint),t);
+            check(normal(slope+n*add(weights[K][i]*(knots[i]-t)^(n-1),i=j..nops(knots))),0);
+            if j=1 then check(subs(t=0,slope),0)
+            else check(subs(t=left,slope-oldSlope),0) end if;
+            oldSlope := slope; left := knots[j];
+        end do;
+        Fmin := n*(1-b)^(n-1)/b; Fmax := n*(1-a)^(n-1)/a;
+    end if;
+    C2 := spec[1];
+    gscale := 4*C2*rho^2*d*Pi/4; lscale := 2*C2*Pi/2;
+    printf("ENCLOSED %s %.8f %.8f %.24e %.24e %.24e %.24e\n",K,
+           evalf(rho),evalf(d),evalf[50](-gscale*Fmax),evalf[50](-gscale*Fmin),
+           evalf[50](-lscale*(b^2+delta)*Fmax),evalf[50](-lscale*(a^2+delta)*Fmin));
+end do:
+printf("PASS factored derivatives for all seven profiles and spline knot joins\n"):

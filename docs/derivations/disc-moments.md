@@ -2,7 +2,7 @@
 
 **Two elliptic integrals suffice for the disc inventory.** They are the incomplete elliptic integrals of the first and second kinds, $F$ and $E$, at the endpoints of the occupied disc arcs. All terms for the same particle and disc share the same elliptic modulus. A kernel knot or pressure cutoff can introduce a new endpoint. Raising the kernel or field degree changes only the finite algebra multiplying those values.
 
-**Measured result for $G$ and $L_0$.** The factored Wendland6 disc integral recovers the signed Laplacian at the former failure and has no outward gradient or magnitude-bound violations on the CPU/CUDA grid in either precision. The other six profiles use the radial-power evaluator. [Factored kernel derivation](disc-wendland6.md) · [Fields and Maple probes](../../results/disc-moments/disc-fields.html)
+**Measured result for $G$ and $L_0$.** The factored evaluators for the three Wendlands and all four splines passed the normalized gradient-sign, magnitude and tangency checks on CPU and CUDA, in both precisions. The splines share moments at coincident arc endpoints. [Derivation](disc-wendland6.md#wendland2-wendland4-and-spline-knots) · [Fields, Maple comparisons and timings](../../results/disc-moments/disc-fields.html)
 
 ## Status by term
 

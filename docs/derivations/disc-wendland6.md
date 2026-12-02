@@ -1,10 +1,10 @@
-# Factored Wendland6 disc fluxes
+# Factored disc fluxes for the Wendland and spline kernels
 
-At disc radius $15/16$ and centre distance $3/64$, the direct Laplacian is $-0.0003473262493$ in Maple. The radial-power sum gave $+0.1456129$ on CUDA FP32. Integrating the seven factors of the kernel tail in a centred radial coordinate gives $-0.00034732639$. [Interactive fields and probes](../../results/disc-moments/disc-fields.html) · [Warp evaluator](../../scripts/disc_moments/wendland6.py)
+At disc radius $15/16$ and centre distance $3/64$, the direct Laplacian is $-0.0003473262493$ in Maple. The radial-power sum gave $+0.1456129$ on CUDA FP32. Integrating the seven factors of the kernel tail in a centred radial coordinate gives $-0.00034732639$. [Interactive fields and probes](../../results/disc-moments/disc-fields.html) · [Warp evaluator](../../scripts/disc_moments/factored.py)
 
 ### Geometry and two fluxes
 
-Use support units, with disc radius $\rho$, centre distance $d$, $a=|\rho-d|$, $b=\rho+d$ and $q=\min(1,b)$. For an intersected arc let $H=q-a$, $r=a+Hv$, $z=2v-1$ and $r^2=a^2+4\rho d\sin^2 u$. Core's 2D profile has $w'(r)/r=-22F(r)$, where $F(r)=(1-r)^7(1+7r+16r^2)$. Integrating the gradient by parts gives the following two polynomials to integrate over $0\le u\le u_q$:
+Use support units, with disc radius $\rho>0$, centre distance $d\ge 0$, $a=|\rho-d|$, $b=\rho+d$ and $q=\min(1,b)$. For an intersected arc let $H=q-a$, $r=a+Hv$, $z=2v-1$ and $r^2=a^2+4\rho d\sin^2 u$. Core's 2D profile has $w'(r)/r=-22F(r)$, where $F(r)=(1-r)^7(1+7r+16r^2)$. Integrating the gradient by parts gives the following two polynomials to integrate over $0\le u\le u_q$:
 
 $$
 \begin{aligned}
@@ -39,12 +39,34 @@ aP(-1)R_F(AY,AZ,1)+
 $$
 The quotient is a polynomial. The gradient needs coefficients through degree 13 and the Laplacian through degree 11. The auxiliary third-kind integral supplies them together; the underlying classification of individual disc moments in terms of $F,E$ still holds. [Carlson definitions](https://dlmf.nist.gov/19.16.i)
 
-The evaluator uses the shared scalar Carlson duplication step. It carries the 14 coefficients through the Carlson–FitzSimons third-kind update (Appendix A.3). Homogenizing the pole with $1+t$ expresses its roots in terms of $\sqrt{1+t}$ and $\sqrt{1-t}$ and avoids separately expanding and then cancelling $1/(1+t)$. The truncated coefficient arithmetic is exact through the requested polynomial degree in real arithmetic. The special-function evaluation itself uses 14 FP32 or 22 FP64 duplication steps, a common-mean terminal value and the linear terminal correction for $R_C(1,1+e)$. A uniform floating-point bound remains open. At $a=0$ the scaled initial update has a finite limit, the later pole fractions vanish, and the term $aR_F$ tends to zero. [Carlson and FitzSimons](https://doi.org/10.1016/S0377-0427(00)00282-X) · [Shared duplication step](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
+The evaluator uses the shared scalar Carlson duplication step. For Wendland6 it carries the 14 coefficients through the Carlson–FitzSimons third-kind update (Appendix A.3). Homogenizing the pole with $1+t$ expresses its roots in terms of $\sqrt{1+t}$ and $\sqrt{1-t}$ and avoids separately expanding and then cancelling $1/(1+t)$. The truncated coefficient arithmetic is exact through the requested polynomial degree in real arithmetic. The special-function evaluation itself uses 14 FP32 or 22 FP64 duplication steps, a common-mean terminal value and the linear terminal correction for $R_C(1,1+e)$. A uniform floating-point bound remains open. At $a=0$ the scaled initial update has a finite limit, the later pole fractions vanish, and the term $aR_F$ tends to zero. [Carlson and FitzSimons](https://doi.org/10.1016/S0377-0427(00)00282-X) · [Shared duplication step](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
+
+### Wendland2, Wendland4 and spline knots
+
+Write $w'(r)/r=-cF(r)$. In the two flux equations above, replace $88$ by $4c$ and $44$ by $2c$. Each Wendland then needs a single occupied arc.
+
+| Kernel | $c$ | $F(r)$ | Highest gradient / Laplacian polynomial degrees |
+| --- | ---: | --- | ---: |
+| Wendland2 | $20$ | $(1-r)^3$ | 7 / 5 |
+| Wendland4 | $56/3$ | $(1-r)^5(1+5r)$ | 10 / 8 |
+| Wendland6 | $22$ | $(1-r)^7(1+7r+16r^2)$ | 13 / 11 |
+
+For a spline, write each existing knot layer as $w_k(r)=c_k(k-r)_+^p$. The cubic, quartic, quintic and B7 use $p=3,4,5,6$, respectively. Its derivative is $-p c_k(k-r)^{p-1}$ inside the knot. Set $q=\min(b,k)$, retain $(k-q)+H(1-z)/2$ as the affine tail, and multiply it $p-1$ times. A layer with $a\ge k$ contributes zero. Including the angular or normal factor produces a polynomial $P(z)$ to integrate against $du/r$. The same $R_F$ and $J_j$ give
+
+$$
+\int_0^{u_q} P(z)\,\frac{du}{r}
+=\frac{2s}{q+a}\left[
+ P(-1)R_F(AY,AZ,1)
+ +2\left\langle v\frac{P(z)-P(-1)}{1+z}\right\rangle
+\right].
+$$
+
+The gradient polynomial has a factor $v$, so its endpoint value vanishes. For the Laplacian that value is proportional to $2\rho(\rho-d)$, so it also vanishes at contact. There the $R_F$ integral diverges alone, while the remaining polynomial contraction is finite. This removes the apparent $1/r$ singularity from the evaluation. The highest gradient degree is $p+3$ and the highest Laplacian degree is $p+1$. Several contributing layers can reach the same farthest point $b$ and reuse its moments. Across an interior knot the truncated layer and its derivative vanish at their own endpoint. The signed sum still allows cancellation between layers, especially near the kernel centre. Maple checks the derivative identity separately on every knot interval, its continuity at each knot, and its zero at the centre. [Kernel definitions](../../maple/kernel_profiles.mpl) · [Maple verification](../../maple/55_disc_arc_flux.mpl)
 
 ### Checks and cost
 
-Maple verifies the Jacobian, pole, angular weight and derivative identity. It independently reconstructs 14 centred moments on each of 12 arcs, including five at exact contact. The largest CUDA FP32 coefficient error divided by the zeroth moment was $3.71\times10^{-7}$. Across 127,360 normalized geometries and 102 supplemental queries per precision, both devices gave finite fluxes, inward or zero gradients, and zero magnitude-bound violations. The full-circle probe also has a strict nonzero analytic enclosure for both outputs. [Maple checks](../../maple/55_disc_arc_flux.mpl) · [Per-device checks](../../results/disc-wendland6/bounds-check.csv)
+Each profile was evaluated on 127,360 normalized geometries on CPU and CUDA in ordinary FP32 and FP64. Supplemental probes include the representable neighbours of interior knots, both support tangencies, contact, and near-concentric unit discs. All four device/precision combinations satisfied the physical sign, magnitude, finite-value and zero-flux checks for each profile. A strictly negative Maple enclosure at $\rho=15/16$, $d=3/64$ checks both fluxes on a small full circle. Local relative accuracy can still deteriorate at a zero or at the floating-point underflow limit. [Wendland2 checks](../../results/disc-factored/Wendland2/bounds-check.csv) · [B7 checks](../../results/disc-factored/B7/bounds-check.csv)
 
-On 156 matched CUDA FP32 Maple probes, the maximum absolute error fell from 0.02891 to 0.000006003 for the gradient and from 0.14596 to 0.000009243 for the Laplacian. Dividing each maximum by the largest reference magnitude on those probes (1.89118 and 9.53373) gives 0.000317% and 0.0000970%. These percentages use one peak per term across the matched set. The interactive probe table also shows local error and error against the peak at the selected radius. For example, at $R/h=2$, $d=2.01171875$, the absolute Laplacian error is $4.13\times10^{-7}$ on a local Maple value of $0.0134389$ (0.00307%). At unit radius and $d=2^{-26}$, both fluxes fall below FP32’s smallest subnormal and round to zero.
+The two largest B7 CUDA FP32 absolute errors among the stored interior-knot neighbours were $3.84\times10^{-6}$ for the gradient and $2.77\times10^{-5}$ for the Laplacian. The respective Maple values were $-1.23087$ and $-4.50837$. These probes compare the sum of all contributing layers at exactly represented query positions. The report also checks the shared Carlson moments before contraction on twelve independent Maple arcs, five at exact contact.
 
-At one million interactions the dedicated CUDA entry measured 1,406 M/s in FP32 and 22.5 M/s in FP64. Single-thread CPU measured 0.103 and 0.0647 M/s at 65,536 interactions. The CPU rate was already similar at 4,096 interactions. Each interaction propagates the polynomial coefficients through products, divisions and square roots inside the duplication loop. Timings cover the whole joint evaluator. The report includes batch timings, registers, local storage and offline spill counts.
+The report compares both fluxes on the same Maple locations for the earlier and factored evaluators. GPU rates use $1{,}048{,}576$ interactions and separate CUDA event time from synchronized host wall time. The single-thread CPU rates at $65{,}536$ interactions were below 1 M/s for every profile (FP32 0.0805–0.260 M/s, FP64 0.0500–0.160 M/s). Every distinct endpoint propagates polynomial coefficients through the bounded duplication. The CPU rates change little with batch size, and the timings do not isolate individual instructions. The report lists the registers, local storage and offline spills for each compiled entry. [Matched errors](../../results/disc-moments/factored-peak-errors.png) · [Fields, per-device timings and resources](../../results/disc-moments/disc-fields.html)
