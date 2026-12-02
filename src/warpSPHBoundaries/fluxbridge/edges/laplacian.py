@@ -4,6 +4,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers
+from ..types.geometry import vec2
 from .line_moments import tail_moments
 from .spatial_moments import compact_moment
 
@@ -40,3 +41,23 @@ def laplacian_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scal
 def laplacian_moment(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, t: int, n: int) -> scalar_t:
     """Weighted compact flux for the planar Laplacian: Δ r^j = j² r^(j-2)."""
     return compact_moment(d,lo,hi,kernel,t,n,-2,0,0,1)
+
+
+@wp.func
+def segment_laplacian_flux(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                           kernel: wp.int32) -> scalar_t:
+    """Constant Laplacian flux of segment ab in support units, before C_d/h^2.
+
+    The height is y . n with y = s - query and n the right-hand unit normal
+    of ab, the outward normal of a solid on its left. Summed over a solid's
+    boundary this gives int_S Delta_x W dV / (C_d/h^2).
+    """
+    edge = b - a
+    length = wp.length(edge)
+    if length == scalar_t(0):
+        return scalar_t(0)
+    tangent = edge / length
+    offset = (a - query) / support
+    height = offset[0] * tangent[1] - offset[1] * tangent[0]
+    start = wp.dot(offset, tangent)
+    return laplacian_flux(height, start, start + length / support, kernel)

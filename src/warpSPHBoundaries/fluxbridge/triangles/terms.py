@@ -5,6 +5,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..edges.kernel_trace import segment_kernel_flux
+from ..edges.laplacian import segment_laplacian_flux
 from ..types.geometry import vec2
 from .search import cross
 
@@ -28,3 +29,25 @@ def triangle_kernel_gradient(query: vec2, support: scalar_t, points: wp.array2d(
             + segment_kernel_flux(query, b, c, support, kernel)
             + segment_kernel_flux(query, c, a, support, kernel))
     return -flux * (wp.sign(signed_area) * eval_C_d(2, kernel) / support)
+
+
+@wp.func
+def triangle_kernel_laplacian(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                              element: int, kernel: wp.int32) -> scalar_t:
+    """Integral of the kernel Laplacian over the triangle, for the query.
+
+    L_0 = integral of Delta_x W(x - y, h) dy over the triangle within the
+    support. W and W_r vanish on the support boundary, so L_0 is the sum
+    over the edges of d_e times the line integral of W_r / r, with d_e the
+    edge's height along its outward normal. Units are 1/length^2.
+    """
+    a = points[element, 0]
+    b = points[element, 1]
+    c = points[element, 2]
+    signed_area = cross(b - a, c - a)
+    if signed_area == scalar_t(0):
+        return scalar_t(0)
+    flux = (segment_laplacian_flux(query, a, b, support, kernel)
+            + segment_laplacian_flux(query, b, c, support, kernel)
+            + segment_laplacian_flux(query, c, a, support, kernel))
+    return flux * (wp.sign(signed_area) * eval_C_d(2, kernel) / (support * support))

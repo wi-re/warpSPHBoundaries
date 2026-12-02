@@ -9,6 +9,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..edges.kernel_trace import segment_kernel_flux
+from ..edges.laplacian import segment_laplacian_flux
 from ..types.geometry import vec2
 
 
@@ -23,3 +24,16 @@ def edge_kernel_gradient(query: vec2, support: scalar_t, points: wp.array2d(dtyp
     """
     flux = segment_kernel_flux(query, points[element, 0], points[element, 1], support, kernel)
     return -flux * (eval_C_d(2, kernel) / support)
+
+
+@wp.func
+def edge_kernel_laplacian(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                          element: int, kernel: wp.int32) -> scalar_t:
+    """This edge's share of the integral of the kernel Laplacian over the solid.
+
+    W and W_r vanish on the support boundary, so each edge contributes its
+    height along the outward normal times the line integral of W_r / r.
+    Units are 1/length^2.
+    """
+    flux = segment_laplacian_flux(query, points[element, 0], points[element, 1], support, kernel)
+    return flux * (eval_C_d(2, kernel) / (support * support))
