@@ -40,7 +40,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <label>Precision<select id="matrixPrecision"><option>FP32</option><option>FP64</option></select></label><label>Query plane<select id="matrixPlane"></select></label></div>
 <p id="matrixNote" class="sub"></p><div class="scale-key"><span id="scaleLo"></span><span id="scaleBar"></span><span id="scaleHi"></span><span id="scaleNote"></span></div>
 <div id="matrixLayout"><div><div class="matrix-wrap"><table class="matrix" aria-label="Measurements by field and kernel" id="matrix"></table></div>
-<p class="legend">Select a value to preview its field here. <span id="tetPending" hidden>Tetrahedral occupancy, first value moment, affine gradient and first Laplacian moment still await measurements.</span></p>
+<p class="legend">Select a value to preview its field here. <span id="tetPending" hidden>Tetrahedral occupancy, affine gradient and first Laplacian moment still await measurements.</span></p>
 <details id="hardwareBox"><summary>CUDA resources by compiled entry</summary><div class="matrix-wrap"><table id="hardware"></table></div><p class="legend">¹ Static shared memory. ² Offline compiler estimates. Executed spill traffic and achieved occupancy remain unmeasured.</p></details></div>
 <aside id="inspect" aria-label="Selected measurement"><div><h3 id="inspectTitle"></h3><p class="legend" id="inspectSlice"></p>
 <div class="choice"><label>Map<select id="inspectMap"><option value="2">FP32–FP64 difference</option><option value="0">FP32 field</option><option value="1">FP64 field</option></select></label></div>
@@ -65,7 +65,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <p class="legend">All seven edge outputs per interaction. Rates use median warmed wall time including synchronization. CUDA event times measure the device interval. Queries use one fixed edge in shuffled order.</p>
 </section>
 </section>
-<section id="fields" hidden><p class="sub"><b>Measured</b> · seven edge primitives, two face traces, and tetrahedral G and L₀. &nbsp; <b>Grazing</b> · compare absolute error and the ordinary-height field scale. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
+<section id="fields" hidden><p class="sub"><b>Measured</b> · seven edge primitives, two face traces, and tetrahedral G, L₀ and m₁. &nbsp; <b>Grazing</b> · compare absolute error and the ordinary-height field scale. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
 <label>Geometry<select id="geom"></select></label>
 <label>Field<select id="term"></select></label><label>Device<select id="device"></select></label>
 <label>Kernel<select id="kernel"></select></label><label>Query plane<select id="slice"></select></label></div>
@@ -88,7 +88,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <article><h3>Two restrictions change the integration domain</h3><p>Positive affine pressure and rigid approach-only motion cut the element by a plane. Include the newly exposed cut face. A rigid gate on projected viscosity still retains the projected tensor’s own complexity.</p><p>For axial relative velocity and axisymmetric strain, parallel wall planes and fixed azimuth wedges leave elementary intervals. Maple checks a clipped Wendland2 projected force using rays and independent horizontal rings. With unequal transverse strains the knot intersection can already contain a square root of a square-free quartic. The general contracted force and its endpoint evaluator remain open.</p></article>
 <article><h3>Locality changes the occupancy formula</h3><p>The regular volume flux uses all faces, including an exterior tail beyond support. The compact form uses support-intersecting faces plus the occupied solid angle at the query. For weighted moments that correction is a tensor at an edge or vertex.</p><p>A clipped face can contain an entire support disk even when none of its edges crosses the disk. Dropping the exterior edge intervals would erase its contribution.</p></article>
 <article><h3>Which meshes share the formula</h3><p>Planar-faced hexahedra and oriented polyhedra share the reduction. A warped bilinear face needs its actual map. Internal faces cancel for matching fields and tests; unequal traces retain two contributions.</p><p>An open sheet supplies surface area and sidedness for traction or prescribed membrane flux. Bulk occupancy and drag need an enclosed volume and an interior field. A support ball wholly inside a skin and clear of every face gives no local surface pair. A body-containment query would serve a separate deep bulk request.</p></article>
-<article><h3>What has actually been measured</h3><p>The 3D Maple reference evaluates two scalar face traces and their tetrahedral sums G and L₀ across seven kernels. Seven isolated edge primitives also cover the first value moment, affine gradient and weighted direct viscosity through quadratic torque. All seven kernels use the same query planes on both devices, including the four components on one oblique tetrahedron.</p><p>Measurements of assembled occupancy, affine loads, quadratic torque, the full Hessian, separate projected tensors and general clipped domains remain open. Parked native and quadrature timings describe other implementations.</p></article>
+<article><h3>What has actually been measured</h3><p>The 3D Maple reference evaluates three scalar face integrals and the tetrahedral gradient, direct Laplacian and first value moment across seven kernels. Seven isolated edge primitives also cover the first value moment, affine gradient and weighted direct viscosity through quadratic torque. All seven kernels use the same query planes on both devices, including all seven components on one oblique tetrahedron.</p><p>Measurements of assembled occupancy, affine loads, quadratic torque, the full Hessian, separate projected tensors and general clipped domains remain open. Parked native and quadrature timings describe other implementations.</p></article>
 <article><h3>The denominator changes the grazing verdict</h3><p>Below the flat base, at z/h = −0.875, the largest Gz difference is 8373% of that slice’s peak and 0.0264% of the interior slice’s peak. L₀ gives 1393% and 0.00835%, respectively. The original figures omitted the horizontal components. On that same grazing slice Gx and Gy reach 640 and 791 times their own small peaks, with absolute differences of 4.60×10⁻⁵ and 6.05×10⁻⁵.</p><p>On the ordinary face slice at z/h = 0.25, 16,421 W samples and 12,933 K₁ samples are negative in Wendland6 FP32. Both exact traces are nonnegative. The field maps compare FP32 and FP64. Maple verifies selected coordinates. Neither a sign error at tiny signal nor agreement over a single slice sets a solver tolerance.</p></article>
 <article><h3>Performance and solver scope</h3><p>Each batch reuses one element and includes support misses. One tet query evaluates four faces. The CUDA registers and spill figures belong to that shared entry per precision. Achieved occupancy, executed spill traffic, wall-force error and end-to-end solver cost remain unmeasured.</p><p>The public wall-term path is still planar. The 3D results here are numerical diagnostics.</p></article>
 </div></section></main>
@@ -96,7 +96,9 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <script>
 "use strict";
 const db=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
-const terms={Tetrahedron:[['Gradient Gx','Gₓ = −Σ nₓ T','Pressure-gradient component along x.'],['Gradient Gy','Gᵧ = −Σ nᵧ T','Pressure-gradient component along y.'],['Gradient Gz','Gz = −Σ nz T','Vertical pressure-gradient component. Each face contributes its outward normal times the negative kernel trace.'],['Direct Laplacian L₀','L₀ = −Σ a U','Direct viscous weight. Each face contributes its signed height times the negative derivative trace.']],
+const terms={Tetrahedron:[['Gradient Gx','Gₓ = −Σ nₓ T','Pressure-gradient component along x.'],['Gradient Gy','Gᵧ = −Σ nᵧ T','Pressure-gradient component along y.'],['Gradient Gz','Gz = −Σ nz T','Vertical pressure-gradient component. Each face contributes its outward normal times the negative kernel trace.'],['Direct Laplacian L₀','L₀ = −Σ a U','Direct viscous weight. Each face contributes its signed height times the negative derivative trace.'],
+...['x','y','z'].map(axis=>['First moment m₁'+axis,'m₁ = Σ n ∫ J dA','Component along '+axis+' of the first kernel-weighted volume moment. J(r) = −∫ᵣ¹ s W(s) ds. Length units, h = 1.']),
+['First moment vector','m₁ = ∫ (s − xᵢ) W dV','Color shows the Euclidean length of the assembled vector. The error is the length of the vector difference. For an affine field with slope g, the interpolation contribution is g · m₁.']],
 Edge:[['Kernel trace · edge contribution','Tₑ = ∫ w Hᵂ(r)/(t²+w²) dt','Signed contribution to the face integral of W. A=(0,0,0), B=(1,0,0) in support units. The sign follows y/h.'],['Derivative trace · edge contribution','Uₑ = ∫ w Hᴷ¹(r)/(t²+w²) dt','Signed contribution to the face integral of −Wᵣ/r. The two endpoints have tangent coordinates −x/h and 1−x/h.'],
 ['Line W','∫ W dt','The derivative trace weighted by the in-plane position uses the negative outward conormal times this line integral.'],
 ['Tangent line W','∫ t W dt = J(r₁) − J(r₀)','The first line moment supplies the mixed tangent and conormal component of the quadratic derivative trace used for viscous torque.'],
@@ -150,11 +152,12 @@ function selectField(probe=0){
  const res=db.resources[current.g];$('resource').textContent=current.d==='cpu'?'Single-thread CPU measurement.':'Registers/thread '+res.map(v=>v.registers_per_thread??'—').join(' / ')+' · local bytes/thread '+res.map(v=>v.local_bytes_per_thread??'—').join(' / ')+' · offline spill load/store bytes '+res.map(v=>v.offline_ptxas?(v.offline_ptxas.spill_load_bytes+'/'+v.offline_ptxas.spill_store_bytes):'—').join(', ')+' (FP32, FP64).';
  refreshSample();loadMaps();
 }
+function mapleError(p,i){return p[4]==null?null:(p[5+i]??Math.abs(p[2+i]-p[4]));}
 function refreshSample(){
- const p=field.samples[sample], rows=[['x/h',p[0]],['y/h',p[1]],['FP32',p[2]],['FP64',p[3]],['Maple',p[4]],['|FP32 − FP64|',Math.abs(p[2]-p[3])]];
+ const p=field.samples[sample], rows=[['x/h',p[0]],['y/h',p[1]],['FP32',p[2]],['FP64',p[3]],['Maple',p[4]],['|FP32 − FP64|',p[7]??Math.abs(p[2]-p[3])]];
  $('values').replaceChildren(...rows.map(([label,v])=>{const div=document.createElement('div');div.className='reading';const l=document.createElement('small'),n=document.createElement('span');l.textContent=label;n.className='number';n.textContent=fmt(v,9);div.append(l,n);return div}));
  $('probeErrors').replaceChildren(...['FP32','FP64'].map((precision,i)=>{
-   const error=p[4]==null?null:Math.abs(p[2+i]-p[4]);
+   const error=mapleError(p,i);
    const percent=scale=>error!=null&&scale?100*error/scale:null;
    const row=document.createElement('tr');
    row.insertCell().textContent=precision;
@@ -166,7 +169,7 @@ function refreshSample(){
 for(const id of ['geom','device','kernel'])$(id).onchange=()=>choose();
 $('term').onchange=$('slice').onchange=()=>selectField();$('sample').onchange=()=>{sample=Number($('sample').value);refreshSample()};$('metric').onchange=loadMaps;
 const X=49,Y=10,S=335;
-function palette(i){return db.pal[i===2?'magma':current.g==='Face'?'viridis':'RdBu_r'];}
+function palette(i){return db.pal[i===2?'magma':current.g==='Face'||(current.g==='Tetrahedron' && mode===7)?'viridis':'RdBu_r'];}
 function limits(i){
  if(i<2)return [field.low,field.high];
  const m=$('metric').value;

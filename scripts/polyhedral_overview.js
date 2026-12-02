@@ -14,7 +14,8 @@ const mapleMetrics = ['absolute','local','peak','ordinary'];
 const costMetrics = ['rate','ratio'];
 const planeKey = slice => slice.z+'/'+slice.n;
 
-let selectedCell = 'Edge/5/Wendland6';
+const tetOnly = db.slices.every(s=>s.g==='Tetrahedron');
+let selectedCell = tetOnly?'Tetrahedron/7/Wendland6':'Edge/5/Wendland6';
 const filterIds = ['matrixGeometry','matrixDevice','matrixMetric','matrixPrecision','matrixPlane','inspectMap','benchBatch'];
 
 function drawThumbnail(){
@@ -56,7 +57,8 @@ $('fields').addEventListener('change',()=>saveView(true));
 $('fields').addEventListener('click',event=>{if(event.target.matches('.plot'))saveView(false)});
 
 function initOverview(){
-  opts('matrixGeometry',geometryOrder.filter(g=>db.slices.some(s=>s.g===g)).map(g=>[g,g]),'Edge');
+  opts('matrixGeometry',geometryOrder.filter(g=>db.slices.some(s=>s.g===g)).map(g=>[g,g]),tetOnly?'Tetrahedron':'Edge');
+  if(tetOnly)$('matrixMetric').value='peak';
   $('matrixGeometry').onchange=()=>{listOverviewPlanes();saveView(true)};
   opts('benchBatch',[4096,65536,262144,1048576].map(n=>[n,n.toLocaleString()]),1048576);
   $('benchBatch').onchange=()=>{drawEdgeTimings($('matrixDevice').value);saveView(true)};
@@ -78,7 +80,7 @@ function initOverview(){
     $('matrixPlane').value='0.875/513';
     drawOverview();saveView(true);
   };
-  listOverviewPlanes();
+  listOverviewPlanes(tetOnly?'0/513':undefined);
 }
 
 function listOverviewPlanes(preferred){
@@ -104,7 +106,7 @@ function observation(s, component, metric, precision){
   let value=null, probe=0;
   f.samples.forEach((row,i)=>{
     if(row[4]==null)return;
-    const abs=Math.abs(row[2+p]-row[4]);
+    const abs=mapleError(row,p);
     const denominator=metric==='local'?Math.abs(row[4]):metric==='ordinary'?ordinary?.terms[component].peak:f.peak;
     if(metric!=='absolute' && !denominator)return;
     const error=metric==='absolute'?abs:100*abs/denominator;
@@ -159,7 +161,7 @@ function drawOverview(){
       const displayed=value==null?'÷0':fmt(value,3);
       button.textContent=displayed;button.title=info;button.setAttribute('aria-label',info+' · '+displayed);
       const p=s.terms[component].samples[probe];
-      const absolute=p[4]==null?null:Math.abs(p[precision==='FP32'?2:3]-p[4]);
+      const absolute=mapleError(p,precision==='FP32'?0:1);
       const local=absolute!=null && p[4]!==0?100*absolute/Math.abs(p[4]):null;
       if(metric==='ordinary'){
         const secondary=document.createElement('small');

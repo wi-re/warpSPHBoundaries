@@ -13,7 +13,7 @@ from matplotlib import colormaps
 
 from plot_polyhedral_face import EDGE, FACE, TET, OUT, KERNELS
 
-PATTERN = re.compile(r"(tet-|edge-wall-)?(\w+)-(cpu|cuda-\d+)-float32-n(\d+)-z(-?[\d.]+)\.npz")
+PATTERN = re.compile(r"(tet-wall-|edge-wall-)?(\w+)-(cpu|cuda-\d+)-float32-n(\d+)-z(-?[\d.]+)\.npz")
 
 
 def encode_png(indices):
@@ -22,7 +22,7 @@ def encode_png(indices):
     return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
-def build(folder, edge_only=False):
+def build(folder, edge_only=False, tet_only=False):
     # Store display intensities for every grid cell. Only the marked numerical
     # probes carry original scalar values; raster colors never serve as an oracle.
     images = {}
@@ -32,7 +32,7 @@ def build(folder, edge_only=False):
         if not match:
             continue
         prefix, kernel, device, size, height = match.groups()
-        if edge_only and prefix!="edge-wall-":
+        if (edge_only and prefix!="edge-wall-") or (tet_only and prefix!="tet-wall-"):
             continue
         high_path = path.with_name(path.name.replace("-float32-", "-float64-"))
         with np.load(path) as lo, np.load(high_path) as hi:
@@ -41,22 +41,28 @@ def build(folder, edge_only=False):
                 raise ValueError(f"Different sample coordinates in {path.name}")
             a, b = lo["grid"], hi["grid"]
             rates = [json.loads(z["timings"].item()) for z in (lo, hi)]
-        geom = {"tet-":"Tetrahedron", "edge-wall-":"Edge", None:"Face"}[prefix]
+        geom = {"tet-wall-":"Tetrahedron", "edge-wall-":"Edge", None:"Face"}[prefix]
         probes = {}
         # Maple is device independent on identical representable coordinates.
         for saved in folder.glob(f"slice-{prefix or ''}{kernel}-*-n{size}-z{height}.json"):
             for row in json.loads(saved.read_text())["probes"]:
                 probes[tuple(row["xy"])] = row["maple"]
         terms = []
-        for k in range(a.shape[2]):
-            x, y = a[:,:,k].astype(float), b[:,:,k]
+        for k in range(a.shape[2] + int(geom == "Tetrahedron")):
+            vector = k == a.shape[2]
+            if vector:
+                fp32_vector, fp64_vector = a[:,:,4:7].astype(float), b[:,:,4:7]
+                x, y = (np.linalg.norm(v,axis=2) for v in (fp32_vector,fp64_vector))
+                gap = np.linalg.norm(fp32_vector-fp64_vector,axis=2)
+            else:
+                x, y = a[:,:,k].astype(float), b[:,:,k]
+                gap = np.abs(x-y)
             if not np.isfinite(x).all() or not np.isfinite(y).all():
                 raise ValueError(f"Nonfinite value in {path.name}, component {k}")
-            gap = np.abs(x-y)
             local = np.divide(100*gap, abs(y), out=np.full_like(y,np.nan), where=y!=0)
             peak = float(np.abs(y).max())
             bound = max(peak, float(np.abs(x).max()))
-            low = -bound if prefix else min(0., float(x.min()), float(y.min()))
+            low = -bound if prefix and not vector else min(0., float(x.min()), float(y.min()))
             maxgap = float(gap.max())
             def raster(values, lower, upper, log=False):
                 normalized = np.clip((values-lower)/(upper-lower),0,1) if upper>lower else np.zeros_like(values)
@@ -71,15 +77,21 @@ def build(folder, edge_only=False):
             rasters = [raster(x,low,bound), raster(y,low,bound), raster(gap,0,maxgap), raster(local,0,0,True)]
             j,i = np.unravel_index(gap.argmax(),gap.shape)
             worst = (float(coords[i]),float(coords[j]))
-            if geom == "Edge" and worst not in probes:
+            if geom in ("Edge","Tetrahedron") and worst not in probes:
                 raise ValueError(f"Missing Maple check at maximum precision gap in {path.name}, component {k}")
             samples = []
             for xy in dict.fromkeys([worst,*probes]):
                 i,j = [int(np.argmin(abs(coords-val))) for val in xy]
                 if tuple(map(float,(coords[i],coords[j])))!=xy:
                     raise ValueError("Maple probe lies off grid")
-                ref = probes[xy][k] if xy in probes else None
-                samples.append([*xy,float(x[j,i]),float(y[j,i]),ref])
+                if vector:
+                    reference = np.asarray(probes[xy][4:7])
+                    samples.append([*xy,float(x[j,i]),float(y[j,i]),float(np.linalg.norm(reference)),
+                                    float(np.linalg.norm(fp32_vector[j,i]-reference)),
+                                    float(np.linalg.norm(fp64_vector[j,i]-reference)),float(gap[j,i])])
+                else:
+                    ref = probes[xy][k] if xy in probes else None
+                    samples.append([*xy,float(x[j,i]),float(y[j,i]),ref])
             wrong_sign = None
             if geom == "Edge":
                 # W and K1 are nonnegative, J and the compact volume flux
@@ -94,7 +106,7 @@ def build(folder, edge_only=False):
     if not slices:
         raise ValueError(f"No measured grids in {folder}")
     resources = {}
-    for kind, prefix in (("Edge","edge-wall-"),("Face",""),("Tetrahedron","tet-")):
+    for kind, prefix in (("Edge","edge-wall-"),("Face",""),("Tetrahedron","tet-wall-")):
         resources[kind] = []
         for precision in ("float32","float64"):
             f = folder / f"resources-{prefix}{precision}/inventory-resources.json"
@@ -105,7 +117,7 @@ def build(folder, edge_only=False):
     data = dict(edgeTimings=timings,kernels=KERNELS,slices=slices,edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
     template = Path(__file__).with_suffix(".html.in").read_text()
     encoded_images = "\n".join(f'<script type="text/plain" id="r{i}">{png}</script>' for png,i in images.items())
-    output = folder / ("edge-fields.html" if edge_only else "tetrahedral-fields.html")
+    output = folder / ("edge-fields.html" if edge_only else "tet-moments.html" if tet_only else "tetrahedral-fields.html")
     output.write_text(template.replace("{{OVERVIEW}}",Path(__file__).with_name("polyhedral_overview.js").read_text())
                       .replace("{{DATA}}",json.dumps(data,separators=(",",":"),allow_nan=False))
                       .replace("{{IMAGES}}",encoded_images))
@@ -117,6 +129,8 @@ def build(folder, edge_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results",type=Path,default=OUT)
-    parser.add_argument("--edge-only",action="store_true",help="Package only the isolated edge fields")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--tet-only",action="store_true",help="Open the assembled first moment on the coplanar base slice")
+    scope.add_argument("--edge-only",action="store_true",help="Package only the isolated edge fields")
     args = parser.parse_args()
-    build(args.results,args.edge_only)
+    build(args.results,args.edge_only,args.tet_only)
