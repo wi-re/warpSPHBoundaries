@@ -17,6 +17,7 @@ qualification.
 | 2 | Principal-branch dilogarithm | Cover the closed complex unit disk and retain the output components the endpoint formulas use. Verify conjugates, unit-circle values and approach to \(1\). |
 | 3 | Real Carlson \(R_J\) and its \(R_C\) reduction | Cover the normalized cylinder and cap domains. Verify the \(R_D\) degeneration and both characteristic extremes against Maple. |
 | 4 | Three real cylinder Appell weights | Approximate only the bounded smooth factors in the special-function identities and use shared analytic endpoint contractions. Compare clipped and whole arcs, far tangency, and side and axis limits against independent Maple Appell references. |
+| 5 | Real Gauss hypergeometric function | Check bounded real argument charts against Maple. Compare common and newly supported finite inputs in separate CUDA scaling runs. |
 
 Use the [derived domains](derivations/boundary-coupling-integrals.md#special-function-domains-in-unit-support)
 and the [bounded cylinder formulas](derivations/infinite-cylinder-endpoints.md#5-a-bounded-real-approximation-of-the-three-cylinder-weights).
@@ -26,6 +27,7 @@ sweep. Generate the interactive evaluation from
 raw measurements with `python scripts/special_function_report.py`. Review
 each row before starting the next.
 
-**Current step.** The [three normalized infinite-cylinder Appell weights](derivations/cylinder-appell-evaluator.md)
-are ready for standalone review.
-[Interactive evaluation](../results/special-functions/index.html#appelllogwhole)
+**Current step.** The [real Gauss evaluator](derivations/gauss-hypergeometric.md)
+has a bounded nonintegral-gap continuation near unity and a Gauss endpoint
+chart. The logarithmic continuation near integral gaps is pending.
+[Interactive evaluation](../results/gauss-hypergeometric/index.html)
