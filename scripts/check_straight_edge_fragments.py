@@ -89,7 +89,7 @@ def measure(cases, device):
 
     from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_interval, signed_chord_angle
 
-    from straight_moments.affine_trace import tangent_kernel_trace
+    from warpSPHBoundaries.fluxbridge.edges.affine_trace import tangent_kernel_trace
     from straight_moments.laplacian import inner_spline_laplacian_flux
 
     @wp.kernel(enable_backward=False)

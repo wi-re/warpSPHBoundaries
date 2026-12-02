@@ -36,7 +36,7 @@ def measure(args):
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
 
-    from straight_moments.affine_trace import tangent_kernel_trace, wendland_tangent_bernstein
+    from warpSPHBoundaries.fluxbridge.edges.affine_trace import tangent_kernel_trace, wendland_tangent_bernstein
     from straight_moments.laplacian import inner_spline_laplacian_flux
     from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_interval, signed_chord_angle
     from warpSPHBoundaries.fluxbridge.types.geometry import vec2
@@ -117,7 +117,7 @@ def measure(args):
         "length": args.length,
     }
     fields = FIELDS + BERNSTEIN_FIELDS
-    if args.occupancy:
+    if args.occupancy or args.inventory:
         # Store binary FP32 chart inputs once. FP64 and Maple use the same heights
         # and tangent endpoints, including the exact edge line and grid nodes.
         x = np.linspace(-1, args.length + 1, nx, dtype=np.float32)
@@ -131,10 +131,18 @@ def measure(args):
     timings = []
     kernels = {"angle": angle_grid, "trace": trace_grid, "inner": inner_grid, "bernstein": bernstein_grid,
                "occupancy": occupancy_grid}
+    if args.inventory:
+        from straight_moments import edge_inventory
+        inventory_kernel = edge_inventory.grid_kernel()
+        fields = edge_inventory.FIELDS
     for kind, kernel, title in fields:
         inputs = list(coordinates)
-        kernel_func = kernels[kind]
-        if kernel:
+        if args.inventory:
+            kernel_func = inventory_kernel
+            inputs.extend([KernelFunctions[kernel or "Wendland2"].value, edge_inventory.KINDS.index(kind)])
+        else:
+            kernel_func = kernels[kind]
+        if kernel and not args.inventory:
             inputs.append(KernelFunctions[kernel].value)
         if kind == "inner":
             # Experimental rounded knot clipping is part of the measured launch.
@@ -157,9 +165,10 @@ def measure(args):
                 events.append(wp.get_event_elapsed_time(*markers) / 1000)
         key = field_key(kind, kernel)
         # Transfer after timing. Host arrays are for figures and diagnostics only.
-        data[key] = out.numpy().copy()
-        if not np.isfinite(data[key]).all():
-            raise RuntimeError(f"Nonfinite output in {title}")
+        if not args.timings_only:
+            data[key] = out.numpy().copy()
+            if not np.isfinite(data[key]).all():
+                raise RuntimeError(f"Nonfinite output in {title}")
         wall_median = median(wall)
         timings.append({
             "field": key, "length": args.length, "nx": nx, "ny": ny,
@@ -167,7 +176,7 @@ def measure(args):
             "cuda_event_ms": 1000 * median(events) if events else "",
             "million_per_second": nx * ny / wall_median / 1e6,
         })
-    for kernel, radius in (() if args.occupancy else INNER_RADII.items()):
+    for kernel, radius in (() if args.occupancy or args.inventory else INNER_RADII.items()):
         # Both precisions evaluate the same FP32-representable query heights.
         knot = np.float32(radius)
         above, below = [], []
@@ -187,7 +196,10 @@ def measure(args):
         data[f"knot-heights-{kernel}"] = heights
         data[f"knot-values-{kernel}"] = samples.numpy().copy()
     name = f"length-{args.length:g}"
-    np.savez_compressed(folder / f"{name}.npz", **data)
+    if args.timings_only:
+        name += f"-{nx}x{ny}"
+    else:
+        np.savez_compressed(folder / f"{name}.npz", **data)
     with (folder / f"{name}-timing.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(timings[0]))
         writer.writeheader()
@@ -471,6 +483,10 @@ def plot(args):
         raise ValueError("The two precision results must use the same grid")
     folder = args.output / f"plots-{prefix}-{name}"
     folder.mkdir(parents=True, exist_ok=True)
+    if args.inventory:
+        from straight_moments.edge_inventory import plot_inventory
+        plot_inventory(args, low, high, folder)
+        return
     if args.occupancy:
         plot_occupancy(args, low, high, folder)
         print(folder)
@@ -576,12 +592,17 @@ def main():
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--precision", choices=("float32", "float64"))
-    parser.add_argument("--occupancy", action="store_true", help="Measure or plot the full signed occupancy flux")
+    views = parser.add_mutually_exclusive_group()
+    views.add_argument("--inventory", action="store_true", help="Measure or plot basic per-edge term families")
+    views.add_argument("--occupancy", action="store_true", help="Measure or plot the full signed occupancy flux")
+    parser.add_argument("--timings-only", action="store_true", help="Record inventory scaling rates without storing fields")
     parser.add_argument("--maple", help="Maple executable for localized plot diagnostics")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.timings_only and (not args.inventory or args.mode != "measure"):
+        parser.error("--timings-only applies to inventory measurement")
     if args.output is None:
-        args.output = ROOT / "results/straight-moments" / ("occupancy-fields" if args.occupancy else "fields")
+        args.output = ROOT / "results/straight-moments" / ("inventory" if args.inventory else "occupancy-fields" if args.occupancy else "fields")
     if (not math.isfinite(args.length) or args.length <= 0 or args.nx < 2 or args.ny < 2
             or args.repeats < 1 or (args.mode == "measure" and args.precision is None)):
         parser.error("Use positive dimensions and length, and supply a precision for measurement")

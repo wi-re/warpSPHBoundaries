@@ -146,7 +146,7 @@ python scripts/check_straight_edge_fragments.py --precision float64 --device cud
 | Tracked Warp fragment | Output before physical kernel normalization |
 | --- | --- |
 | [Occupancy angle](../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) | $\int_a^b d/(d^2+s^2)\,ds$ for a directed interval, with the contour case defined separately |
-| [Affine tangential trace](../scripts/straight_moments/affine_trace.py) | $\int_a^b s\,w(\sqrt{d^2+s^2})\,ds$ summed over the kernel layers |
+| [Affine tangential trace](../src/warpSPHBoundaries/fluxbridge/edges/affine_trace.py) | $\int_a^b s\,w(\sqrt{d^2+s^2})\,ds$ summed over the kernel layers |
 | [Inner spline Laplacian flux](../scripts/straight_moments/laplacian.py) | $d\int_a^b w'(r)/r\,ds$ on an interval supplied inside the innermost spline knot |
 
 The checker also records the normalized compact occupancy flux in `occupancy_flux`. Maple obtains it independently from the original kernel profiles with `MomentReference:-OccupancyFlux`. In the `grazing-0.875` case, the chord contains the same nonzero contribution as the configured `drivenSquare` query 13491. The geometry sweep uses `scripts/straight_moments/occupancy_adapter.py` with the existing `sweep-32.json` and `sweep-64.json` in the occupancy archive. The adapter calls the same edge evaluator as the fragment checker.
@@ -154,6 +154,25 @@ The checker also records the normalized compact occupancy flux in `occupancy_flu
 The source reuses Core's scalar type and kernel IDs, and the library's kernel layers and signed asinh primitive. Core, warpSPH and warpSPHPlotting provide no corresponding straight-edge integrations. The fragments are numerical preparation for step 13. The checker measures each primitive independently of geometry dispatch. In particular, forming a grazing clipped interval at a rational knot needs separate verification. The first port trial that also rounded the clipping radius produced about 22% FP32 error in the isolated QuinticSpline inner contribution near $1/3$. That result is under `results/straight-moments/clipping-diagnostic/` in this checkout.
 
 Run `bash maple/verify_scripts.sh 47_laplacian_log_seed` to check the constant Laplacian's line primitives, identify the knot pieces that reduce to polynomials in the tangent coordinate, and measure sensitivity to the asinh seed. The direct boundary calculation is checked against the independent area moment on a wall rectangle and a short partial-chord triangle.
+
+### Baseline inventory of straight-edge terms
+
+The inventory evaluates a directed segment in query-centred support units. It shares the exact FP32-representable signed heights and tangent endpoints across both precisions and Maple. The 769 by 513 grid includes the edge, both endpoints for length one, and the support boundary. Each kernel page shows the signed FP64 field, the absolute FP32–FP64 difference divided by the field peak, the pointwise relative difference wherever FP64 is nonzero, and the largest neighboring change in the difference divided by the field peak. Each field has four independent Maple checks at a peak disagreement, a resolved partial chord, the edge line, and a grazing chord.
+
+```bash
+driver=scripts/plot_straight_edge_fields.py
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        python "$driver" measure --inventory --device "$device" --precision "$precision" \
+            --length 1 --nx 769 --ny 513 --repeats 5
+    done
+    python "$driver" plot --inventory --device "$device" --length 1 --maple "$HOME/maple2026/bin/maple"
+done
+```
+
+The [CUDA index](../results/straight-moments/inventory/plots-cuda-0-length-1/index.md) and [CPU index](../results/straight-moments/inventory/plots-cpu-length-1/index.md) link each field to its maps and list the sampled Maple error and the measured rate in millions of query-edge evaluations per second. The generated directories also contain `spots.csv` and `summary.csv`. Repeat measurement with `--timings-only` and both dimensions set to 129 or 1025 to reproduce the CUDA scaling sweep. These rates include support misses and describe individual field kernels on a regular grid.
+
+All values use unit support. Occupancy includes Core's planar normalization and uses the positive-deficit sign for positive height. Other radial bulk fields show the **additive compact edge share** before kernel normalization. Completing an area moment requires the occupied-direction moment at the query. Surface fields use supplied exposed intervals, and the plot clips them to support. The example approach gate and half-disk sector use the half-plane $s>0$. A translated pressure cutoff can introduce new edges, and a general affine approach gate can introduce a conic arc. Those domain constructions belong to a separate comparison.
 
 ### Dense straight-edge fields
 

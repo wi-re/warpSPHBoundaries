@@ -12,18 +12,7 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import kernel_layers
 from ..triangles.search import cross
 from ..types.geometry import vec2
-from .line_moments import asinh_over
-
-
-@wp.func
-def signed_chord_angle(height: scalar_t, lower: scalar_t, upper: scalar_t) -> scalar_t:
-    """Integral of d/(d²+s²) on an oriented line interval."""
-    if height == scalar_t(0) or lower >= upper:
-        return scalar_t(0)
-    distance = wp.abs(height)
-    return wp.sign(height) * wp.atan2(
-        distance * (upper - lower), distance * distance + lower * upper
-    )
+from .line_moments import signed_chord_angle, tail_moments
 
 
 @wp.func
@@ -34,69 +23,6 @@ def wendland6_bernstein_deficit(height: scalar_t, v9: scalar_t, u9: scalar_t,
     rr_t9 = rt9 - (t10 - t11)
     return (scalar_t(7) * v9 + height * (scalar_t(63) * u9 + scalar_t(237) * t9
             + scalar_t(453) * rt9 + scalar_t(384) * rr_t9)) / scalar_t(156)
-
-
-@wp.func
-def inverse_radius_interval(a: scalar_t, b: scalar_t, ra: scalar_t, rb: scalar_t,
-                            distance: scalar_t) -> scalar_t:
-    # The difference of asinh endpoints is 2 atanh((b-a)/(ra+rb)).
-    # Rationalize the cancelling part of ra+rb-(b-a) before the log1p.
-    left = ra + a
-    right = rb - b
-    if a < scalar_t(0):
-        left = distance * (distance / (ra - a))
-    if b > scalar_t(0):
-        right = distance * (distance / (rb + b))
-    denominator = left + right
-    if denominator > scalar_t(0):
-        ratio = scalar_t(2) * (b - a) / denominator
-        if wp.isfinite(ratio):
-            rounded = scalar_t(1) + ratio
-            if rounded == scalar_t(1):
-                return ratio
-            return wp.log(rounded) * (ratio / (rounded - scalar_t(1)))
-    log_distance = wp.log(distance)
-    return asinh_over(b, rb, log_distance) - asinh_over(a, ra, log_distance)
-
-
-@wp.func
-def tail_moments(height: scalar_t, lower: scalar_t, upper: scalar_t, radius: scalar_t,
-                 order: int) -> tuple[scalar_t, scalar_t, scalar_t, scalar_t, scalar_t]:
-    """Return V_j, U_j, T_j, T_(j+1), T_(j+2), with j fixed by the kernel."""
-    distance = wp.abs(height)
-    chord = wp.sqrt((radius - distance) * (radius + distance))
-    a = wp.max(lower, -chord)
-    b = wp.min(upper, chord)
-    zero = scalar_t(0)
-    if a >= b:
-        return zero, zero, zero, zero, zero
-
-    d2 = height * height
-    ra = wp.sqrt(d2 + a * a)
-    rb = wp.sqrt(d2 + b * b)
-    ua = (chord - a) * (chord + a) / (radius + ra)
-    ub = (chord - b) * (chord + b) / (radius + rb)
-    endpoint_a = a
-    endpoint_b = b
-    trace = b - a
-    inverse = inverse_radius_interval(a, b, ra, rb, distance)
-    angle = signed_chord_angle(height, a, b)
-    for k in range(1, order + 1):
-        f = scalar_t(k)
-        endpoint_a *= ua
-        endpoint_b *= ub
-        next_trace = ((endpoint_b - endpoint_a) + f * (radius * trace - d2 * inverse)) / (f + scalar_t(1))
-        angle = radius * angle - height * inverse
-        inverse = radius * inverse - trace
-        trace = next_trace
-
-    f = scalar_t(order + 1)
-    endpoint_a *= ua
-    endpoint_b *= ub
-    t1 = ((endpoint_b - endpoint_a) + f * (radius * trace - d2 * inverse)) / (f + scalar_t(1))
-    f += scalar_t(1)
-    t2 = ((endpoint_b * ub - endpoint_a * ua) + f * (radius * t1 - d2 * (radius * inverse - trace))) / (f + scalar_t(1))
-    return angle, inverse, trace, t1, t2
 
 
 @wp.func
