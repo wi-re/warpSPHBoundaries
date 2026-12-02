@@ -11,6 +11,21 @@ ROOT = Path(__file__).resolve().parents[1]
 FUNCTIONS = ("RF", "RD", "F", "E")
 
 
+def input_meshes(meta, functions):
+    index = {}
+    for i, (x, y, *_) in enumerate(functions["RF"]["samples"]):
+        index.setdefault((x, y), i)
+    meshes = {}
+    for name in ("linear", "log"):
+        levels = meta[f"{name}_levels"]
+        meshes[name] = {
+            "levels": levels,
+            "vertices": [[index[x, y] for x in levels[:j+1]] for j, y in enumerate(levels)],
+        }
+    meshes["log"]["zero_x"] = [index[0, y] for y in meshes["log"]["levels"]]
+    return meshes
+
+
 def read_run(folder):
     meta = json.loads((folder / "run.json").read_text())
     if not meta["isolated"]:
@@ -32,6 +47,7 @@ def read_run(folder):
                 float(row["x"]), float(row["y"]), float(row["sine"]),
                 float(actual) if actual.is_finite() else str(actual),
                 format(reference, ".22g"), difference, relative,
+                *(int(row[key]) for key in ("rounds", "estimated_ops", "estimated_divides", "estimated_sqrts")),
             ])
 
     with (folder / "throughput.csv").open(newline="") as file:
@@ -49,7 +65,9 @@ def read_run(folder):
             raise ValueError(f"{folder} has no accuracy or scaling measurements for {name}")
         entries["scaling"].sort()
         entries["resources"] = resources.get(name)
-    return {"meta": meta, "functions": functions}
+    meshes = input_meshes(meta, functions)
+    benchmark_work = json.loads((folder / "benchmark-work.json").read_text())
+    return {"meta": meta, "functions": functions, "meshes": meshes, "benchmark_work": benchmark_work}
 
 
 def main():

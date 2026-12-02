@@ -196,16 +196,28 @@ Run each device at both precisions. CSVs, Maple output and CUDA resource
 reports go to the ignored `results/carlson/` directory.
 
 The [interactive report](../../results/carlson/elliptic-report.html) uses
-a separate one-output kernel for each function. It plots the measured
-samples in the normalized triangle and in the small-complement chart.
-The full-domain color scale uses the regular grid by default. Finite
-probes outside that range retain their values in the inspector.
-Infinite values have a separate marker and never set the color limits.
-Each visit to a scaling point shows the corresponding synchronous wall
-and CUDA event times. The register and memory figures are per compiled
-entry at 256 threads per block. CUDA reports theoretical occupancy.
-Each batch takes a prefix of the same repeated, deterministically
-shuffled chart.
+a separate one-output kernel for each function. It interpolates over
+independently checked vertices on both linear and logarithmic input axes.
+On the logarithmic plot the separate strip shows the measured $X=0$
+boundary. The inspector shows the selected measured value and its
+Maple reference. Infinite values have a separate marker and never set
+the color limits.
+
+The work estimate counts each scalar addition, subtraction,
+multiplication, division and square root as one operation. It omits the
+discarded output, unary signs, comparisons and integer operations.
+A separate diagnostic counts duplication rounds using the same step
+and stopping test as the evaluator. The report gives means over the
+visible vertices and the first 65,536 inputs of the random timing
+workload. Compiler fusion, reciprocal transformations and the cost of
+square roots make this a formula count.
+
+Each timed evaluation receives its own random point, uniform in the
+triangle $0\le X\le Y\le1$. Sorting two independent uniform draws
+produces that point. Each batch takes a prefix from a fixed seed, so
+the functions and devices see the same sequence at a given precision.
+The register and memory figures are per compiled entry at 256 threads
+per block. CUDA reports theoretical occupancy.
 
 ```bash
 for precision in float32 float64; do

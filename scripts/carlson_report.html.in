@@ -21,7 +21,7 @@ main{max-width:1368px;margin:auto;padding:24px;display:grid;gap:18px}
 h2{font-size:23px;letter-spacing:-.02em}h3{font-size:16px}
 .muted,small{color:var(--muted)}small{font-size:.83rem}
 .controls{display:flex;align-items:end;flex-wrap:wrap;gap:10px 16px;margin-bottom:14px}
-.controls label,.sample-options{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;color:var(--muted);font-size:.82rem}
+.controls label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;color:var(--muted);font-size:.82rem}
 select,button{font:inherit}
 select,.secondary{background:#fff;color:var(--ink);border:1px solid #adbec7;border-radius:7px;padding:7px 9px;min-height:37px;max-width:100%}
 select{min-width:0;width:100%;text-overflow:ellipsis}
@@ -37,14 +37,13 @@ canvas{display:block;width:100%;height:256px}
 .marker-key i{width:8px;height:8px;display:inline-block}
 .marker-key .infinite{background:#d94b18;transform:rotate(45deg)}
 .marker-key .undefined{border:1px solid #667681;border-radius:50%}
-.marker-key .clipped{border:1px solid #304b59}
 .marker-key .zero{background:#dce4e9;border-radius:50%}
 .inspector{padding:15px;background:var(--plot);border-radius:10px;min-width:0}
 .inspector h3,.inspector p{margin-bottom:7px}
 .inspector dl{display:grid;grid-template-columns:minmax(84px,1fr) minmax(0,1.45fr);gap:5px 10px;margin:10px 0 0;font-size:.87rem}
 dt{color:var(--muted)}
 dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.sample-options{margin-top:12px}
+.work-note{display:block;margin-top:10px}
 .tooltip{position:absolute;z-index:2;pointer-events:none;padding:6px 8px;border-radius:5px;background:#17323f;color:white;font-size:.79rem;white-space:nowrap}
 .charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .legend{display:flex;flex-wrap:wrap;gap:8px 17px;margin:0 0 9px;color:var(--muted);font-size:.83rem}
@@ -85,21 +84,26 @@ tr.selected{background:var(--accent-light)}
         <option value="signed">Signed error vs Maple</option>
         <option value="warp">Warp output</option>
         <option value="maple">Maple reference</option>
+        <option value="ops">Estimated FP operations</option>
+        <option value="rounds">Duplication rounds</option>
       </select></label>
-      <label>Input view<select id="view">
-        <option value="linear">Full domain · X, Y</option>
-        <option value="corner">Small complements · X/Y, −log₂ Y</option>
+      <label>Input axes<select id="view">
+        <option value="linear">Linear X and Y</option>
+        <option value="log32">Log₂ X and Y · 2⁻³² to 1</option>
+        <option value="log">Log₂ X and Y · full positive range</option>
       </select></label>
-      <label>Color range<select id="range">
-        <option value="view">Focus on the view</option>
-        <option value="all">All visible finite values</option>
+      <label>Color scale<select id="color-mode">
+        <option value="auto">Automatic</option>
+        <option value="linear">Linear</option>
+        <option value="log">Log₁₀</option>
       </select></label>
       <button type="button" class="secondary" id="worst">Locate worst error</button>
+      <button type="button" class="secondary" id="origin">Inspect origin</button>
     </div>
     <div class="domain-layout">
       <div>
         <div class="plot-wrap">
-          <canvas id="domain" tabindex="0" aria-label="Measured input domain. Click a point or use arrow keys to inspect samples."></canvas>
+          <canvas id="domain" tabindex="0" aria-label="Interpolated field. Click or use arrow keys to inspect a measured vertex."></canvas>
           <div id="domain-tip" class="tooltip" hidden></div>
         </div>
         <div class="color-scale" id="color-scale"></div>
@@ -109,7 +113,7 @@ tr.selected{background:var(--accent-light)}
         <h3>Selected sample</h3>
         <p id="sample-status" class="muted"></p>
         <dl id="sample-details" aria-live="polite"></dl>
-        <label class="sample-options" id="overlap-label" hidden>Overlapping samples<select id="overlap"></select></label>
+        <small class="work-note" id="work-note"></small>
       </aside>
     </div>
     <div class="below">
@@ -149,7 +153,7 @@ const seriesColors = {"cpu-float32":"#1b688a","cpu-float64":"#99520e","cuda-floa
 const viridis = [[68,1,84],[71,45,123],[59,82,139],[44,114,142],[33,145,140],
   [40,174,128],[94,201,98],[173,220,48],[253,231,37]];
 const diverging = [[39,103,159],[229,233,239],[166,45,93]];
-const infinityColor = "#d94b18", undefinedColor = "#667681", zeroColor = "#dce4e9";
+const infinityColor = "#d94b18", undefinedColor = "#667681";
 const precisionLabel = run => run.meta.precision === "float32" ? "FP32" : "FP64";
 const deviceType = run => run.meta.device.startsWith("cuda") ? "cuda" : "cpu";
 const runLabel = run => (deviceType(run) === "cuda" ? "CUDA" : "CPU") + " · " + precisionLabel(run);
@@ -164,10 +168,7 @@ const fmt = (value, sig=5) => {
 };
 const integer = v => v.toLocaleString("en-US");
 const run = () => runs[Number($("run").value)];
-const samples = () => {
-  const entries = run().functions[state.fn].samples;
-  return state.fn.length === 1 ? entries : entries.filter(row => row[0] !== 1 || row[2] === 0);
-};
+const samples = () => run().functions[state.fn].samples;
 const usesAngle = () => state.fn.length === 1;
 const errorMetric = () => $("metric").value === "abs" || $("metric").value === "signed" ? "abs" : "rel";
 const metricValue = (row, metric) => {
@@ -176,6 +177,8 @@ const metricValue = (row, metric) => {
     case "maple": return Number(row[4]);
     case "abs": return row[5] === null ? null : Math.abs(row[5]);
     case "signed": return row[5];
+    case "rounds": return row[7];
+    case "ops": return row[8];
     default: return row[6];
   }
 };
@@ -221,135 +224,208 @@ function label(ctx,text,x,y,align="center") {
   ctx.textAlign=align; ctx.textBaseline="middle"; ctx.fillStyle="#354e5a"; ctx.fillText(text,x,y);
 }
 function mix(colors,fraction) {
-  const position=Math.max(0,Math.min(1,fraction))*(colors.length-1), i=Math.min(colors.length-2,Math.floor(position));
-  return "rgb("+colors[i].map((channel,j)=>Math.round(channel+(position-i)*(colors[i+1][j]-channel))).join(",")+")";
+  const position=Math.max(0,Math.min(1,fraction))*(colors.length-1);
+  const i=Math.min(colors.length-2,Math.floor(position));
+  return colors[i].map((v,j)=>Math.round(v+(position-i)*(colors[i+1][j]-v)));
 }
-function colorScale(points,metric,corner) {
-  const focused=!corner && $("range").value==="view";
-  const source=focused?points.slice(0,run().meta.regular_charts):points;
-  const signed=metric==="signed";
-  const log=!signed && (corner || metric==="rel" || metric==="abs");
-  const values=source.map(p=>p.value).filter(v=>isFiniteNumber(v) && (!log || v>0));
-  let low=values.length?Math.min(...values):0, high=values.length?Math.max(...values):0;
+const rgb = color => "rgb("+color.join(",")+")";
+const zeroRGB = [220,228,233];
+
+function colorScale(values,metric) {
+  const signed=metric==="signed", mode=$("color-mode");
+  mode.querySelector('option[value="log"]').disabled=signed;
+  if(signed && mode.value==="log") mode.value="linear";
+  const log=mode.value==="log" || (mode.value==="auto" && (metric==="rel" || metric==="abs"));
+  const finite=values.filter(v=>isFiniteNumber(v) && (!log || v>0));
+  let low=finite.length?Math.min(...finite):0, high=finite.length?Math.max(...finite):0;
   if(signed){high=Math.max(-low,high);low=-high;}
   const transform=log?Math.log10:v=>v;
   const min=transform(low), max=transform(high), colors=signed?diverging:viridis;
+  const lut=Array.from({length:256},(_,i)=>mix(colors,i/255));
   return {
     low, high, log, name:(signed?"Blue–red":"Viridis")+" · "+(log?"Log₁₀":"Linear"),
-    source:focused?"Regular-grid range":"Visible finite range",
-    gradient:colors.map(c=>"rgb("+c.join(",")+")"),
-    color:v=>log && v===0?zeroColor:mix(colors,max===min?.5:(transform(v)-min)/(max-min)),
-    clipped:v=>isFiniteNumber(v) && !(log && v===0) && (v<low || v>high),
+    gradient:colors.map(rgb),
+    color(v) {
+      if(log && v===0) return zeroRGB;
+      const t=max===min?.5:(transform(v)-min)/(max-min);
+      return lut[Math.round(255*Math.max(0,Math.min(1,t)))];
+    },
   };
 }
-function domainLegend(scale,markers) {
-  const color=$("color-scale"); color.replaceChildren();
+
+function domainLegend(scale,markers,hasZero) {
+  const color=$("color-scale");color.replaceChildren();
   const caption=value=>{const span=document.createElement("span");span.textContent=value;return span;};
   const gradient=document.createElement("span");gradient.className="gradient";
   gradient.style.background="linear-gradient(90deg,"+scale.gradient.join(",")+")";
-  color.append(caption(scale.name),caption(fmt(scale.low)),gradient,caption(fmt(scale.high)),caption(scale.source));
-  for(const [kind,description] of [
-    ["infinite","∞ function value"],["undefined","Undefined metric"],["clipped","Finite outside range"],["zero","Zero"],
+  color.append(caption(scale.name),caption(fmt(scale.low)),gradient,caption(fmt(scale.high)));
+  for(const [kind,description,show] of [
+    ["infinite","∞ function value",markers.some(p=>p.kind==="infinite")],
+    ["undefined","Undefined metric",markers.some(p=>p.kind==="undefined")],
+    ["zero","Zero",hasZero],
   ]){
-    if(!markers.some(p=>p.kind===kind)) continue;
+    if(!show) continue;
     const key=caption(description),mark=document.createElement("i");
     key.className="marker-key";mark.className=kind;mark.setAttribute("aria-hidden","true");
     key.prepend(mark);color.append(key);
   }
 }
-let positions=[];
+
+function currentMesh() {
+  const mode=$("view").value, log=mode!=="linear";
+  const source=run().meshes[log?"log":"linear"];
+  const offset=mode==="log32"?source.levels.findIndex(value=>value>=2**-32):0;
+  const levels=source.levels.slice(offset);
+  return {
+    log, levels, coords:log?levels.map(Math.log2):levels,
+    vertices:source.vertices.slice(offset).map(row=>row.slice(offset)),
+    zeroX:log?source.zero_x.slice(offset):[],
+  };
+}
+
+function viewContains(row,mesh) {
+  const min=mesh.levels[0];
+  if(!mesh.log)return row.slice(0,2).every(v=>v===0 || v>=mesh.levels[1]);
+  return row[1]>=min && (row[0]===0 || row[0]>=min);
+}
+
+function pixelIntervals(count,coords) {
+  const min=coords[0], max=coords.at(-1);
+  let cell=0;
+  return Array.from({length:count},(_,i)=>{
+    const at=min+(max-min)*((i+.5)/count);
+    while(cell+1<coords.length-1 && at>=coords[cell+1])cell++;
+    return [cell,(at-coords[cell])/(coords[cell+1]-coords[cell])];
+  });
+}
+
+function mixTriangle(a,b,c,wb,wc) {
+  if(!isFiniteNumber(a) || !isFiniteNumber(b) || !isFiniteNumber(c)) return null;
+  return (1-wb-wc)*a+wb*b+wc*c;
+}
+
+function drawField(ctx,mesh,values,boundary,scale,left,top,width,height) {
+  const w=Math.max(1,Math.round(width)),h=Math.max(1,Math.round(height));
+  const layer=document.createElement("canvas");layer.width=w;layer.height=h;
+  const painter=layer.getContext("2d"),image=painter.createImageData(w,h);
+  const columns=pixelIntervals(w,mesh.coords),rows=pixelIntervals(h,mesh.coords).reverse();
+  for(let py=0;py<h;py++){
+    const [j,v]=rows[py];
+    for(let px=0;px<w;px++){
+      const [i,u]=columns[px];
+      if(i>j || (i===j && u>v)) continue;
+      const a=values[j][i],c=values[j+1][i+1];
+      const value=u<=v?mixTriangle(a,values[j+1][i],c,v-u,u)
+                      :mixTriangle(a,values[j][i+1],c,u-v,v);
+      if(value===null) continue;
+      const color=scale.color(value),at=4*(py*w+px);
+      image.data[at]=color[0];image.data[at+1]=color[1];image.data[at+2]=color[2];image.data[at+3]=255;
+    }
+  }
+  painter.putImageData(image,0,0);
+  ctx.drawImage(layer,left,top,width,height);
+  if(boundary.length){
+    for(let py=0;py<h;py++){
+      const [j,v]=rows[py],a=boundary[j],b=boundary[j+1];
+      if(!isFiniteNumber(a)||!isFiniteNumber(b))continue;
+      ctx.fillStyle=rgb(scale.color((1-v)*a+v*b));
+      ctx.fillRect(left-21,top+py*height/h,12,Math.ceil(height/h));
+    }
+  }
+}
+
+function axisTicks(mesh) {
+  if(!mesh.log)return [0,.25,.5,.75,1].map(value=>[value,fmt(value)]);
+  const min=mesh.coords[0], span=-min;
+  const step=[1,2,4,8,16,32,64,128,256,512].find(v=>v>=span/4);
+  const values=[min];
+  for(let v=-step*Math.floor(span/step);v<0;v+=step)if(v-min>=span/12)values.push(v);
+  values.push(0);
+  const power=n=>String(n).replace(/[-0-9]/g,c=>c==="-"?"⁻":"⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(c)]);
+  return values.map(v=>[v,v===0?"1":"2"+power(v)]);
+}
+
+let positions=[], plotArea, gridMean;
 function drawDomain() {
   const s=surface("domain");
   if(!s) return;
-  const {ctx,width,height}=s, rows=samples(), corner=$("view").value==="corner", metric=$("metric").value;
-  const visible=rows.map((r,i)=>({r,i,value:metricValue(r,metric)}))
-    .filter(({r})=>!corner || (r[1]>0 && r[1]<=1/16));
-  const scale=colorScale(visible,metric,corner);
-  const inset=corner?56:45, top=13, bottom=height-49;
-  const span=corner?width-inset-18:Math.min(width-inset-18,bottom-top);
-  const left=corner?inset:Math.max(inset,(width-span)/2);
-  const far=left+span, maxExponent=Math.max(4,...visible.map(({r})=>corner?-Math.log2(r[1]):4));
-  const yMin=corner?4:0, yMax=corner?maxExponent:1;
-  const X=v=>left+span*v, Y=v=>bottom-(bottom-top)*(v-yMin)/(yMax-yMin || 1);
+  const {ctx,width,height}=s,rows=samples(),mesh=currentMesh(),metric=$("metric").value;
+  const grid=mesh.vertices.flat().concat(mesh.zeroX);
+  const value=i=>metricValue(rows[i],metric);
+  const gridValues=grid.map(value),scale=colorScale(gridValues,metric);
+  gridMean=grid.reduce((total,i)=>total+rows[i][8],0)/grid.length;
+
+  const {log,coords}=mesh, inset=log?87:48,top=13,bottom=height-49;
+  const span=Math.min(width-inset-18,bottom-top),left=Math.max(inset,(width-span)/2),far=left+span;
+  const min=coords[0],max=coords.at(-1);
+  const X=v=>left+span*(v-min)/(max-min),Y=v=>bottom-(bottom-top)*(v-min)/(max-min);
+  plotArea={left,far,top,bottom,log};
   ctx.fillStyle="#edf5f6";
-  ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(far,top);
-  ctx.lineTo(corner?far:left,bottom);ctx.lineTo(left,bottom);ctx.closePath();ctx.fill();
-  for (let i=0;i<=4;i++) {
-    const t=i/4, x=X(t);
-    line(ctx,x,top,x,bottom,"#dce6eb"); label(ctx,fmt(t),x,bottom+14);
+  ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(far,top);ctx.lineTo(left,bottom);ctx.closePath();ctx.fill();
+  drawField(ctx,mesh,mesh.vertices.map(row=>row.map(value)),mesh.zeroX.map(value),scale,left,top,span,bottom-top);
+  for(const [v,text] of axisTicks(mesh)) {
+    const x=X(v),y=Y(v);
+    line(ctx,x,top,x,bottom,"#edf3f552");label(ctx,text,x,bottom+14);
+    line(ctx,left,y,far,y,"#edf3f552");label(ctx,text,left-(log?27:7),y,"right");
   }
-  const ticks=corner?[4,...[32,64,128,256,512,768,1024].filter(t=>t<yMax),yMax]:[0,.25,.5,.75,1];
-  const yTicks=ticks.filter((t,i)=>i===0||t===yMax||Y(ticks[i-1])-Y(t)>15);
-  yTicks.forEach((v,i)=>{
-    if(i===yTicks.length-2 && Math.abs(Y(yTicks[i+1])-Y(v))<13) return;
-    const y=Y(v);
-    line(ctx,left,y,far,y,"#dce6eb"); label(ctx,fmt(v,6),left-7,y,"right");
-  });
-  line(ctx,left,top,left,bottom,"#8da5b1"); line(ctx,left,bottom,far,bottom,"#8da5b1");
-  if(!corner) line(ctx,left,bottom,far,top,"#87a8b5");
-  label(ctx,corner?"X / Y":"X",(left+far)/2,bottom+37);
-  ctx.save();ctx.translate(left-(corner?43:36),(top+bottom)/2);ctx.rotate(-Math.PI/2);
-  label(ctx,corner?"−log₂ Y":"Y",0,0);ctx.restore();
-  const markers=visible.map(({r,i,value})=>{
+  line(ctx,left,top,left,bottom,"#8da5b1");line(ctx,left,bottom,far,bottom,"#8da5b1");
+  line(ctx,left,bottom,far,top,"#87a8b5");
+  if(log)label(ctx,"X=0",left-15,top-7);
+  label(ctx,log?"X · log₂ scale":"X",(left+far)/2,bottom+37);
+  ctx.save();ctx.translate(left-(log?72:36),(top+bottom)/2);ctx.rotate(-Math.PI/2);
+  label(ctx,log?"Y · log₂ scale":"Y",0,0);ctx.restore();
+
+  const indices=new Set(grid);
+  if(viewContains(rows[state.selected],mesh)) indices.add(state.selected);
+  positions=[...indices].map(i=>{
+    const r=rows[i], v=value(i);
     let kind="finite";
-    if(isInfinite(value) || (value===null && (isInfinite(Number(r[3])) || isInfinite(Number(r[4]))))) kind="infinite";
-    else if(!isFiniteNumber(value)) kind="undefined";
-    else if(scale.log && value===0) kind="zero";
-    else if(scale.clipped(value)) kind="clipped";
-    return {r,i,value,kind,x:X(corner?r[0]/r[1]:r[0]),y:Y(corner?-Math.log2(r[1]):r[1])};
+    if(isInfinite(v) || (v===null && (isInfinite(Number(r[3]))||isInfinite(Number(r[4])))))kind="infinite";
+    else if(!isFiniteNumber(v))kind="undefined";
+    const x=log?(r[0]===0?left-15:X(Math.log2(r[0]))):X(r[0]);
+    return {r,i,value:v,kind,x,y:Y(log?Math.log2(r[1]):r[1])};
   });
-  positions=markers;
-  const size=corner?4:Math.max(1.8,Math.min(3.9,span/(run().meta.divisions*2.45)));
-  // Draw the exact corner above the probes that collapse onto the origin.
-  const paintOrder=[...markers.filter(p=>p.r[1]!==0),...markers.filter(p=>p.r[1]===0)];
-  for(const {x,y,value,kind} of paintOrder){
-    ctx.beginPath();
+  for(const {x,y,kind} of positions){
     if(kind==="infinite"){
-      ctx.fillStyle=infinityColor;
+      ctx.fillStyle=infinityColor;ctx.beginPath();
       ctx.moveTo(x,y-6);ctx.lineTo(x+6,y);ctx.lineTo(x,y+6);ctx.lineTo(x-6,y);ctx.closePath();ctx.fill();
     } else if(kind==="undefined"){
-      ctx.strokeStyle=undefinedColor;ctx.arc(x,y,size,0,Math.PI*2);ctx.stroke();
-    } else if(kind==="clipped"){
-      ctx.fillStyle=scale.color(value);ctx.strokeStyle="#304b59";
-      ctx.rect(x-size,y-size,2*size,2*size);ctx.fill();ctx.stroke();
-    } else {
-      ctx.fillStyle=scale.color(value);ctx.arc(x,y,size,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle=undefinedColor;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.stroke();
     }
   }
-  const selected=markers.find(point=>point.i===state.selected);
+  const selected=positions.find(point=>point.i===state.selected);
   if(selected) {
-    ctx.beginPath();ctx.arc(selected.x,selected.y,Math.max(5.7,size+2),0,Math.PI*2);
-    ctx.strokeStyle="#172c38";ctx.lineWidth=1.6;ctx.stroke();
+    ctx.beginPath();ctx.arc(selected.x,selected.y,5,0,Math.PI*2);
+    ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.stroke();
+    ctx.strokeStyle="#172c38";ctx.lineWidth=1.5;ctx.stroke();
   }
-  domainLegend(scale,markers);
-  $("domain-note").textContent=visible.length+" plotted samples. "+(corner
-    ?"Y ≤ 1/16. The exact Y = 0 corner is available in the full-domain view."
-    :"Shaded domain 0 ≤ X ≤ Y ≤ 1. Use Small complements to separate probes near the origin.");
+  domainLegend(scale,positions,scale.log && gridValues.includes(0));
+  $("domain-note").textContent=integer(grid.length)+" measured vertices. Colors interpolate between finite values. "
+    +(log?"The left strip is X = 0. Use Inspect origin for (0, 0).":"Select the field to inspect the nearest measured input.");
 }
 
 function inspect() {
   const rows=samples(), r=rows[state.selected], dl=$("sample-details");
-  const [x,y,sine,out,ref,error,rel]=r;
+  const [x,y,sine,out,ref,error,rel,rounds,ops,divides,sqrts]=r;
   const data=[["X",fmt(x,17)],["Y",fmt(y,17)]];
   if(usesAngle()) data.push(["sin φ",fmt(sine,17)],["φ (radians)",fmt(Math.atan2(sine,Math.sqrt(x)),13)],
     ["m",x===1?"—":fmt((1-y)/(1-x),13)]);
   data.push(["Warp output",fmt(out,17)],["Maple reference",Number(ref)===Infinity?"∞":ref],
-    ["Signed error",fmt(error,8)],["Absolute error",fmt(error===null?null:Math.abs(error),8)],["Relative error",fmt(rel,8)]);
+    ["Signed error",fmt(error,8)],["Absolute error",fmt(error===null?null:Math.abs(error),8)],["Relative error",fmt(rel,8)],
+    ["Duplication rounds",rounds],["Estimated FP ops",ops],["Divides / square roots",divides+" / "+sqrts]);
   dl.replaceChildren(...data.flatMap(([key,value])=>{
     const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=key;dd.textContent=value;return[dt,dd];
   }));
   $("sample-status").textContent=r[1]===0?"Exact corner (0, 0)": "Sample "+integer(state.selected+1)+" of "+integer(rows.length);
-  const p=positions.find(point=>point.i===state.selected);
-  const overlap=p?positions.filter(q=>Math.hypot(q.x-p.x,q.y-p.y)<5):[];
-  $("overlap-label").hidden=overlap.length<2;
-  $("overlap").replaceChildren();
-  overlap.forEach(q=>select("overlap","X "+fmt(q.r[0],17)+" · Y "+fmt(q.r[1],17)+(usesAngle()?" · sin φ "+fmt(q.r[2],9):""),q.i));
-  $("overlap").value=state.selected;
+  const work=run().benchmark_work;
+  $("work-note").textContent="Mean estimated FP ops: "+fmt(gridMean,4)+" on this grid, "
+    +fmt(work.mean_work[state.fn][1],4)+" over "+integer(work.sample_count)
+    +" random benchmark inputs. Source-level estimates include divides and square roots.";
 }
 function pick(index) {
   state.selected=index;
-  const y=samples()[index][1];
-  if($("view").value==="corner" && !(y>0 && y<=1/16)) $("view").value="linear";
+  const r=samples()[index];
+  if(!viewContains(r,currentMesh())) $("view").value=r[1]===0?"linear":"log";
   drawDomain(); inspect(); errorTable();
 }
 function errorTable() {
@@ -367,6 +443,14 @@ function closest(event,points,id) {
   const diamond=points.find(p=>p.kind==="infinite" && Math.abs(p.x-x)+Math.abs(p.y-y)<=6);
   if(diamond) return diamond;
   let found, distance=14;
+  if(id==="domain"){
+    const {left,far,top,bottom,log}=plotArea;
+    const inStrip=log && x>=left-22 && x<=left-8;
+    if(y<top-3 || y>bottom+3) return;
+    if(!inStrip && (x<left-3 || x>left+(far-left)*(bottom-y)/(bottom-top)+3)) return;
+    points=points.filter(p=>!log || (inStrip ? p.r[0]===0 : p.r[0]>0));
+    distance=Infinity;
+  }
   for(const p of points){const d=Math.hypot(p.x-x,p.y-y);if(d<distance){found=p;distance=d;}}
   return found;
 }
@@ -439,7 +523,7 @@ function scaling() {
   const sizes=data.flatMap(r=>r.functions[state.fn].scaling.map(row=>row[0]));
   if(!sizes.includes(state.batch))state.batch=Math.max(0,...sizes);
   drawScaling("rate");drawScaling("time");
-  $("scaling-note").textContent=names[state.fn]+" · one result per evaluation";
+  $("scaling-note").textContent=names[state.fn]+" · random pairs uniform in 0 ≤ X ≤ Y ≤ 1";
   $("batch-heading").textContent=state.batch?integer(state.batch)+" evaluations per launch":"Batch measurements";
   table("batch",["Run","Wall (ms)","CUDA event (ms)","M evaluations/s"],data.flatMap((r,i)=>{
     const row=r.functions[state.fn].scaling.find(s=>s[0]===state.batch);
@@ -470,15 +554,12 @@ function chooseFunction(name) {
   selectWorst(); scaling();
 }
 function selectWorst(keepView=true) {
-  const rows=samples(), ranked=rankErrors(rows);
-  const located=ranked.find(({i})=>!keepView || $("view").value!=="corner" || (rows[i][1]>0 && rows[i][1]<=1/16));
+  const rows=samples(), ranked=rankErrors(rows),mesh=currentMesh();
+  const located=ranked.find(({i})=>!keepView || viewContains(rows[i],mesh));
   pick((located||ranked[0])?.i??0);
 }
 function resetView() {
-  if(!positions.some(point=>point.i===state.selected)){
-    const index=samples().findIndex(r=>$("view").value!=="corner" || (r[1]>0 && r[1]<=1/16));
-    state.selected=Math.max(0,index);
-  }
+  if(!viewContains(samples()[state.selected],currentMesh())){selectWorst();return;}
   drawDomain();inspect();errorTable();
 }
 for(const tab of document.querySelectorAll("[data-fn]")){
@@ -491,10 +572,10 @@ for(const tab of document.querySelectorAll("[data-fn]")){
 window.addEventListener("hashchange",()=>chooseFunction(location.hash.slice(1).toUpperCase()));
 $("run").onchange=selectWorst;
 $("metric").onchange=()=>{drawDomain();inspect();errorTable();};
-$("range").onchange=drawDomain;
-$("view").onchange=()=>{drawDomain();resetView();};
+$("color-mode").onchange=drawDomain;
+$("view").onchange=resetView;
 $("worst").onclick=()=>selectWorst(false);
-$("overlap").onchange=()=>pick(Number($("overlap").value));
+$("origin").onclick=()=>pick(samples().findIndex(row=>row[1]===0));
 $("domain").onclick=event=>{const p=closest(event,positions,"domain");if(p)pick(p.i);};
 $("domain").onpointermove=event=>{
   const p=closest(event,positions,"domain");
