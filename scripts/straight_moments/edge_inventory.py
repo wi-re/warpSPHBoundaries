@@ -24,7 +24,7 @@ FIELDS = tuple((kind,kernel,title) for kind,title in PROFILES for kernel in KERN
 KINDS = [kind for kind,_ in PROFILES + GEOMETRY]
 
 
-def grid_kernel():
+def grid_kernel(fixed_term=-1, fixed_profile=-1):
     import warp as wp
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
@@ -38,9 +38,15 @@ def grid_kernel():
     from warpSPHBoundaries.fluxbridge.edges.spatial_moments import mass_moment, gradient_moment, radial_second_moment, clipped_line
     from warpSPHBoundaries.fluxbridge.edges.surface_moments import surface_moment, cutoff_tangent
 
-    @wp.kernel(enable_backward=False)
-    def grid(heights: wp.array(dtype=scalar_t), spans: wp.array(dtype=vec2), kernel: int, kind: int,
+    @wp.kernel(enable_backward=False, module="unique" if fixed_term >= 0 else None)
+    def grid(heights: wp.array(dtype=scalar_t), spans: wp.array(dtype=vec2), profile_id: int, term_id: int,
              out: wp.array2d(dtype=scalar_t)):
+        if wp.static(fixed_term >= 0):
+            kind = wp.static(fixed_term)
+            kernel = wp.static(fixed_profile)
+        else:
+            kind = term_id
+            kernel = profile_id
         i,j = wp.tid()
         d = heights[i]
         lo = spans[j][0]

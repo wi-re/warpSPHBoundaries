@@ -138,8 +138,10 @@ def measure(args):
     for kind, kernel, title in fields:
         inputs = list(coordinates)
         if args.inventory:
-            kernel_func = inventory_kernel
-            inputs.extend([KernelFunctions[kernel or "Wendland2"].value, edge_inventory.KINDS.index(kind)])
+            profile_id = KernelFunctions[kernel or "Wendland2"].value
+            term_id = edge_inventory.KINDS.index(kind)
+            kernel_func = edge_inventory.grid_kernel(term_id, profile_id) if args.mode == "field-resources" else inventory_kernel
+            inputs.extend([profile_id, term_id])
         else:
             kernel_func = kernels[kind]
         if kernel and not args.inventory:
@@ -168,6 +170,23 @@ def measure(args):
             if device.is_cuda:
                 events.append(wp.get_event_elapsed_time(*markers) / 1000)
         key = field_key(kind, kernel)
+        if args.mode == "field-resources":
+            from straight_moments.edge_resources import capture
+            resource_dir = folder / "field-resources" / key
+            resource_dir.mkdir(parents=True, exist_ok=True)
+            actual = out.numpy()
+            if not np.isfinite(actual).all():
+                raise ValueError(f"Nonfinite specialized output in {key}")
+            with np.load(folder / f"length-{args.length:g}.npz") as stored:
+                if not all(np.array_equal(stored[k], data[k]) for k in ("x", "y", "upper")):
+                    raise ValueError("Use the grid dimensions of the stored field measurements")
+                maximum_change = float(np.max(np.abs(actual.astype(np.float64) - stored[key])))
+            capture(kernel_func, device, 256, resource_dir, args.ptxas, {
+                "grid": [nx, ny], "wall_ms": 1000 * median(wall), "cuda_event_ms": 1000 * median(events),
+                "million_per_second": nx * ny / median(wall) / 1e6,
+                "max_absolute_change_from_shared_grid": maximum_change,
+            })
+            continue
         # Transfer after timing. Host arrays are for figures and diagnostics only.
         if not args.timings_only:
             data[key] = out.numpy().copy()
@@ -199,6 +218,8 @@ def measure(args):
                   outputs=[samples], device=device)
         data[f"knot-heights-{kernel}"] = heights
         data[f"knot-values-{kernel}"] = samples.numpy().copy()
+    if args.mode == "field-resources":
+        return
     name = f"length-{args.length:g}"
     if args.timings_only:
         name += f"-{nx}x{ny}"
@@ -589,7 +610,7 @@ def plot(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("measure", "plot", "overview", "resources"))
+    parser.add_argument("mode", choices=("measure", "plot", "overview", "resources", "field-resources"))
     parser.add_argument("--length", type=float, required=True)
     parser.add_argument("--nx", type=int, default=512)
     parser.add_argument("--ny", type=int, default=513)
@@ -604,7 +625,7 @@ def main():
     parser.add_argument("--ptxas", help="Offline CUDA assembler for the resource report")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.mode == "resources" and (not args.inventory or not args.device.startswith("cuda") or not args.precision):
+    if args.mode in ("resources", "field-resources") and (not args.inventory or not args.device.startswith("cuda") or not args.precision):
         parser.error("resources requires --inventory, --precision and a CUDA device")
     if args.timings_only and (not args.inventory or args.mode != "measure"):
         parser.error("--timings-only applies to inventory measurement")
@@ -619,7 +640,7 @@ def main():
         from straight_moments.edge_heatmaps import render_overview
         render_overview(args)
     else:
-        (measure if args.mode in ("measure", "resources") else plot)(args)
+        (measure if args.mode in ("measure", "resources", "field-resources") else plot)(args)
 
 
 if __name__ == "__main__":

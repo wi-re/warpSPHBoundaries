@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def capture(kernel, device, block, folder, ptxas=None):
+def capture(kernel, device, block, folder, ptxas=None, measurement=None):
     from check_straight_moments import ROOT
     sys.path.insert(0, str(ROOT.parent / "warpSPH/scripts/bench"))
     from chain_resources import resources
@@ -33,4 +33,6 @@ def capture(kernel, device, block, folder, ptxas=None):
             raise ValueError(f"Expected one inventory forward entry, found {forward}")
         info["offline_ptxas"] = entries[forward[0]]
         info["ptxas_version"] = subprocess.check_output([assembler, "--version"], text=True).strip()
+    if measurement:
+        info.update(measurement)
     (folder / "inventory-resources.json").write_text(json.dumps(info, indent=2) + "\n")
