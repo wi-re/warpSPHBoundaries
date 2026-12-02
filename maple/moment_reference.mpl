@@ -5,7 +5,7 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 MomentReference := module()
 option package;
-export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, OccupancyFlux;
+export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeLaplacian, OccupancyFlux;
 local r, radialLayers, ballTrace, edgeTerm,
       sinePower, circlePower, discTerm, pointOK, checkInput;
 pointOK := p -> type(p,[rational,rational]):
@@ -220,6 +220,15 @@ HessianComponent := proc(geom,query,h,kernel,j::posint,k::posint,alpha::list(non
                 -Moment(geom,query,h,kernel,"Wr/r^3",powers);
     if j=k then component := component-Moment(geom,query,h,kernel,"K1",alpha) end if;
     return component;
+end proc:
+# One directed edge's share of the constant Laplacian, solid on the left:
+# the edge terms of the W_rr and K1 area moments. Their exterior tails both
+# carry W(0)/r^2 and cancel, so the share is that edge's own flux.
+EdgeLaplacian := proc(a,b,query,h,kernel)
+    checkInput(query,h,kernel);
+    if not pointOK(a) or not pointOK(b) then error "expected rational directed edge endpoints" end if;
+    return edgeTerm(a -~ query,b -~ query,[0,0],radialLayers(h,kernel,"Wrr",0,false),false)
+          -edgeTerm(a -~ query,b -~ query,[0,0],radialLayers(h,kernel,"K1",0,false),false);
 end proc:
 EdgeGradient := proc(a,b,query,h,kernel)
     checkInput(query,h,kernel);
