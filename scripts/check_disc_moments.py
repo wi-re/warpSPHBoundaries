@@ -89,34 +89,78 @@ def primitive_checks(device):
         rho = coords[i,0]
         d = coords[i,1]
         q = coords[i,2]
-        moments = interval_powers(wp.abs(rho-d),rho+d,scalar_t(4)*rho*d,q,11)
+        moments, angular = interval_powers(wp.abs(rho-d),rho+d,scalar_t(4)*rho*d,q,11)
         for slot in range(15):
             out[i,slot] = moments[slot]
+            out[i,15+slot] = angular[slot]
 
     # CONTACT records contain M0 through M13. SEED records contain M-1, M0, M1.
-    contact, seeds = {}, {}
+    contact, seeds, powers, angles = {}, {}, {}, {}
     for line in (OUT/"maple-identities.log").read_text().splitlines():
         if line.startswith("CONTACT "):
             _,r,n,v = line.split()
             contact[(float(r),float(r),1.0),int(n)] = float(v)
-        elif line.startswith("SEED "):
-            _,r,d,q,n,v = line.split()
-            seeds[(float(r),float(d),float(q)),int(n)] = float(v)
-    if len(contact)!=70 or len(seeds)!=15:
+        elif line.startswith(("SEED ", "POWER ", "ANGLE ")):
+            kind,r,d,q,n,v = line.split()
+            reference = {"SEED": seeds, "POWER": powers, "ANGLE": angles}[kind]
+            reference[(float(r),float(d),float(q)),int(n)] = float(v)
+    if [len(group) for group in (contact,seeds,powers,angles)] != [70,21,84,77]:
         raise ValueError("Run the Maple normalized primitive checks first")
     coords = sorted({pt for pt,n in contact.keys() | seeds.keys()})
     with wp.ScopedDevice(device):
-        out = wp.empty((len(coords),15),dtype=scalar_t)
+        out = wp.empty((len(coords),30),dtype=scalar_t)
         wp.launch(evaluate,len(coords),inputs=[wp.array(coords,dtype=scalar_t),out])
         values = dict(zip(coords,out.numpy()))
     folder = OUT/device.replace(':','-')/scalar_t.__name__
-    for filename,reference in [("contact-moments",contact),("elliptic-seeds",seeds)]:
+    for filename,reference in [("contact-moments",contact),("elliptic-seeds",seeds),
+                               ("off-contact-powers",powers),("angular-powers",angles)]:
         with (folder/f"{filename}.csv").open("w") as f:
             writer = csv.writer(f)
             writer.writerow(["rho","d","q","power","computed","maple","relative_error"])
             for (pt,n),ref in reference.items():
-                value = float(values[pt][n+1])
+                value = float(values[pt][n+1+(15 if reference is angles else 0)])
                 writer.writerow([*pt,n,value,ref,abs(value-ref)/ref])
+    wendland_contraction(folder)
+
+
+def wendland_contraction(folder):
+    """Recombine measured Warp moments with Maple weights to isolate the final sum."""
+    weights = {}
+    exact = {}
+    for line in (OUT/"maple-identities.log").read_text().splitlines():
+        fields = line.split()
+        if fields and fields[0] == "WEIGHT":
+            _,rho,d,n,*coefficients = fields
+            weights.setdefault((float(rho),float(d)),{})[int(n)] = list(map(Decimal,coefficients))
+        elif fields and fields[0] in ("SEED","POWER","ANGLE"):
+            kind,rho,d,q,n,value = fields
+            exact[float(rho),float(d),kind=="ANGLE",int(n)] = Decimal(value)
+    measured = {}
+    for name in ("elliptic-seeds","off-contact-powers","angular-powers"):
+        with (folder/f"{name}.csv").open() as f:
+            for row in csv.DictReader(f):
+                key = (float(row["rho"]),float(row["d"]),name=="angular-powers",int(row["power"]))
+                measured[key] = Decimal.from_float(float(row["computed"]))
+    with np.load(folder/"Wendland6.npz") as dataset:
+        grid = dataset["fields"]
+    with (folder/"wendland6-contraction.csv").open("w") as f:
+        writer = csv.writer(f)
+        writer.writerow(["rho","d","flux","maple","from_warp_moments","warp_flux","sum_abs_over_abs_sum"])
+        for (rho,d),coeffs in weights.items():
+            for k,name in enumerate(("gradient","laplacian")):
+                sums = []
+                for source in (exact,measured):
+                    terms = []
+                    for n,(g,l,delta_l) in coeffs.items():
+                        if k==0:
+                            terms.append(g*source[rho,d,True,n-2])
+                        else:
+                            terms.append(l*source[rho,d,False,n]+delta_l*source[rho,d,False,n-2])
+                    sums.append(sum(terms))
+                    if source is exact:
+                        condition = sum(map(abs,terms))/abs(sums[0])
+                output = grid[int(32*rho)-1,int((d-rho+1)*256),k]
+                writer.writerow([rho,d,name,*sums,repr(float(output)),condition])
 
 
 def reference_points(name):
@@ -169,16 +213,16 @@ def reference_agrees(row):
                for a,b in ((g1,g2),(l1,l2)))
 
 
-def save_reference(name, points, rows):
+def save_reference(name, points, rows, suffix=""):
     # At the nearest binary64 grazing neighbours the exact flux can be 1e-126.
     # Increase the oracle precision only for points whose two evaluations disagree.
     unresolved = [(i,pt) for i,pt in enumerate(points) if not reference_agrees(rows[i])]
     if unresolved:
-        rows.update(area_reference(name,unresolved,(215,265),"-grazing"))
+        rows.update(area_reference(name,unresolved,(215,265),suffix+"-grazing"))
     for i,pt in enumerate(points):
         if not reference_agrees(rows[i]):
             raise ValueError(f"Reference precisions disagree at {name} {pt}")
-    with (OUT/f"reference-{name}.csv").open("w") as f:
+    with (OUT/f"reference-{name}{suffix}.csv").open("w") as f:
         writer = csv.writer(f)
         writer.writerow(["rho","d","gradient","laplacian"])
         for i,pt in enumerate(points):
@@ -190,6 +234,16 @@ def reference_kernel(name):
     points = reference_points(name)
     rows = area_reference(name,list(enumerate(points)),(165,215),"")
     save_reference(name,points,rows)
+
+
+def reference_new_extrema(name):
+    """Supplement a previous field's Maple probes with this field's new extrema."""
+    with (OUT/f"reference-{name}.csv").open() as f:
+        previous = {(float(r["rho"]),float(r["d"])) for r in csv.DictReader(f)}
+    points = [point for point in reference_points(name) if point not in previous]
+    suffix = "-new-extrema"
+    rows = area_reference(name,list(enumerate(points)),(165,215),suffix) if points else {}
+    save_reference(name,points,rows,suffix)
 
 
 def physical_bounds():
@@ -236,7 +290,7 @@ def check_fields():
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["measure","reference","verify","primitives"])
+    parser.add_argument("action",choices=["measure","reference","new-extrema","verify","primitives"])
     parser.add_argument("--kernels",nargs="+",choices=KERNELS,default=KERNELS,help="Reference profiles to run")
     parser.add_argument("--device",default="cuda:0")
     args = parser.parse_args()
@@ -248,4 +302,5 @@ if __name__=="__main__":
         check_fields()
     else:
         with ThreadPoolExecutor(max_workers=3) as workers:
-            list(workers.map(reference_kernel,args.kernels))
+            evaluate = reference_new_extrema if args.action=="new-extrema" else reference_kernel
+            list(workers.map(evaluate,args.kernels))

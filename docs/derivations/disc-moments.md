@@ -2,7 +2,7 @@
 
 **Two elliptic integrals suffice for the disc inventory.** They are the incomplete elliptic integrals of the first and second kinds, $F$ and $E$, at the endpoints of the occupied disc arcs. All terms for the same particle and disc share the same elliptic modulus. A kernel knot or pressure cutoff can introduce a new endpoint. Raising the kernel or field degree changes only the finite algebra multiplying those values.
 
-**Measured result for $G$ and $L_0$.** At contact with $R/h=4$, the exact-form forward recurrence produces a negative value for a strictly positive eighth moment in FP32. This happens before the kernel contraction, on an arc with purely elementary seeds. The candidate fails the flux bounds. [Normalized field report](../../results/disc-moments/disc-fields.html) · [Recurrence and contact test](#normalized-gradient-and-direct-laplacian-experiment)
+**Measured result for $G$ and $L_0$.** Carrying the radial powers through Carlson duplication recovers the contact moments. At $R/h=4$ the Wendland6 CUDA FP32 Laplacian changes from $+31{,}772$ to $-0.23562$ against $-0.23670$ in Maple. The remaining Wendland6 error comes largely from contracting slightly perturbed moments in a poorly conditioned polynomial basis. [Before and after fields](../../results/disc-moments/disc-fields.html) · [Normalized derivation](#higher-powers-from-carlson-duplication)
 
 ## Status by term
 
@@ -253,7 +253,7 @@ The recurrence proves which integrals suffice. It can amplify roundoff, especial
 
 [Disc field report](../../results/disc-moments/disc-fields.html) · [Warp diagnostic](../../scripts/disc_moments/arc.py) · [Normalized Maple checks](../../maple/55_disc_arc_flux.mpl)
 
-**The forward radial-power recurrence fails in ordinary precision.** At exact contact with $R/h=4$, the Wendland4 CUDA FP32 direct Laplacian is $-18.14$ against $-0.21248$ from the independent area moments. Both endpoint seeds on that line are elementary.
+**The original forward radial-power recurrence fails in ordinary precision.** At exact contact with $R/h=4$, the Wendland4 CUDA FP32 direct Laplacian is $-18.14$ against $-0.21248$ from the independent area moments. Both endpoint seeds on that line are elementary.
 
 Write $d=\lVert x-c\rVert/h$, $\rho=R/h$, $a=|d-\rho|$, $b=d+\rho$, $B=4d\rho$, and $\delta=(\rho-d)b$. On the half-angle $u$, $r^2=a^2+B\sin^2u$. Each truncated kernel layer ends at $q=\min(b,\text{knot})$ and shares its two reflected arcs. Define $M_p=\int_0^{u_q}r^p\,du$. For a layer $k(r)=\sum c_n r^n$, the two dimensionless outputs are
 
@@ -282,3 +282,38 @@ On five off-contact arcs, Maple evaluates $M_{-1},M_0,M_1$ independently from th
 On the contact example, CUDA FP32 gives $M_0,M_1$ to relative errors below $6\times10^{-8}$. The relative error reaches 2.7% at $M_6$ and $M_8$ has the wrong sign. The kernel coefficients have yet to enter the calculation. Replacing Carlson or rearranging the final dot product alone cannot fix this recurrence.
 
 Two checks use the sign and magnitude of the physical outputs. On a partial shell the occupied angle has half-width $\theta$ toward the centre. Since $W$ decreases, $0\le-hG_{\rm out}\le 2C_2\int_0^1 k(r)\,dr$ follows by bounding $\sin\theta$ by one. For the direct Laplacian the full-ball integral vanishes, so any occupied subset has $|h^2L_0|\le\pi C_2\int_0^1 |(rk')'|\,dr$. Maple encloses the last integral on each knot interval by integrating the absolute Bernstein coefficients. These bounds can reject a measured field without using FP64 as its reference.
+
+### Higher powers from Carlson duplication
+
+Put $s=\sin u_q$, $c=\cos u_q$, $z=a^2/q^2$. Use $X=(\sin u/s)^2=1/(1+T)$, so $T$ runs from zero at the clipped endpoint to infinity at the nearest point. Then $r^2/q^2=z+(1-z)X$. The needed moments of $X$ come from two generating functions. With $b_j=\binom{2j}{j}/4^j$,
+
+$$
+\int_0^{u_q}X^j\,du
+=s[t^j]R_F(c^2,1-t,1-t),\qquad
+\int_0^{u_q}X^j\,\frac{du}{r}
+=\frac{s}{q b_j}[t^j]R_F(zc^2,1,z(1-t)),\quad a>0.
+$$
+
+In the first identity the two repeated factors in Carlson's defining integral give $(T+1-t)^{-1}$. For the second, rescale the integration variable to $zT$; the single varying factor contributes $(1-tX)^{-1/2}$. The binomial identity for $(z+(1-z)X)^k$ then gives $M_{2k}$ and $M_{2k-1}$. For the largest requested power, $13$, only coefficients through $t^7$ can enter. No value of $t$ is chosen. Each coefficient of a product uses finite convolution through its own degree. [Carlson integral definition](https://dlmf.nist.gov/19.16.E1) · [Duplication identity](https://dlmf.nist.gov/19.26.iii)
+
+The [coefficient evaluator](../../scripts/disc_moments/power_coefficients.py) uses the shared scalar Carlson duplication step for the constant component. It carries the other coefficients through the same roots, shift and division by four. It runs the existing FP32/FP64 duplication limits (14/22 rounds) and uses the inverse square root of the common arithmetic mean at termination. This is a numerical evaluation of the generating functions. The fixed-order coefficient extraction gives the exact moment identity; a uniform floating-point error guarantee for the evaluator remains open. Each parity uses one shared duplication per distinct endpoint.
+
+At exact contact $M_{-1}$ has a logarithmic singularity, while every requested angular product has a finite limit. For odd $p=2k+1$, set $v=(1-\cos u)/(1-c)$. Then $r^p\,du=b^{2k+1}(1-c)^{k+1}v^k[2-(1-c)v]^k\,dv$. Expanding the last factor as $[(1+c)+(1-c)(1-v)]^k$ gives a finite sum of nonnegative polynomial integrals. The even powers still use the first generating function.
+
+Integration by parts also removes the $1/d$ in the gradient. Write $w$ for one dimensionless kernel layer. With $\phi=2u$, $r\,dr/d\phi=\rho d\sin\phi$. The endpoint term $w\sin\phi$ vanishes at a whole-arc endpoint or a layer knot. This gives
+
+$$
+hG_{\rm out}=4C_2\rho^2d\int_0^{u_q}\sin^2(2u)\,\frac{w'(r)}{r}\,du,
+\qquad \sin^2(2u)=4s^2X(1-s^2X).
+$$
+
+The same finite moments supply this angular weight. At $d=0$ the gradient is exactly zero. For near-centre queries the new expression retains the factor $d$ explicitly.
+
+**Remaining loss in the kernel sum.** The table uses CUDA FP32 and Wendland6. The middle column combines the measured moments with Maple coefficients in high precision. At the second point the Laplacian contributions have absolute sum about $1.14\times 10^9$ times the magnitude of their total. Improving only the arithmetic in the final sum would leave most of the error.
+
+| $(R/h,d)$ and flux | Independent Maple | From measured moments | Warp output |
+| --- | ---: | ---: | ---: |
+| $(4.8125,4.40625)$, $hG_{\rm out}$ | $-0.3073393$ | $-0.3363310$ | $-0.3362532$ |
+| $(0.9375,0.046875)$, $h^2L_0$ | $-0.0003473262$ | $+0.1438232$ | $+0.1456129$ |
+
+[Maple checks](../../maple/55_disc_arc_flux.mpl) · [Measured contributions](../../results/disc-moments/cuda-0/float32/wendland6-contraction.csv)

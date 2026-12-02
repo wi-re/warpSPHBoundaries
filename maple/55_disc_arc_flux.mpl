@@ -81,7 +81,8 @@ end do:
 # Isolate the lowest three moments off contact using Legendre functions measured
 # from the far turning point. All lengths and query coordinates are dyadic.
 for pt in [[1/4,1/8,3/8],[1,1+2^(-18),1],[4,17/4,1/2],
-           [2,3/2,1/2+2^(-20)],[8,8-1/4,1]] do
+           [2,3/2,1/2+2^(-20)],[8,8-1/4,1],
+           [77/16,141/32,1],[15/16,3/64,63/64]] do
     rho,d,q := op(pt);
     a := abs(d-rho); b := d+rho; B := 4*d*rho;
     k := sqrt(1-a^2/b^2); c := sqrt((b^2-q^2)/B);
@@ -92,4 +93,50 @@ for pt in [[1/4,1/8,3/8],[1,1+2^(-18),1],[4,17/4,1/2],
         printf("SEED %.16f %.16f %.16f %d %.26e\n",
                evalf(rho),evalf[24](d),evalf[24](q),n,evalf[90](vals[n+2]));
     end do;
+    s := sqrt(1-c^2);
+    for n from -1 to 1 do powers[n] := vals[n+2] end do;
+    for n from 0 to 11 do
+        lower := 0;
+        if n>0 then lower := n*a^2*b^2*powers[n-2] end if;
+        powers[n+2] := ((n+1)*(a^2+b^2)*powers[n]-lower-B*s*c*q^n)/(n+2);
+    end do;
+    for n from 2 to 13 do
+        check(evalf[160](powers[n]),evalf[195](powers[n]));
+        printf("POWER %.16f %.16f %.16f %d %.26e\n",
+               evalf(rho),evalf[24](d),evalf[24](q),n,evalf[160](powers[n]));
+    end do;
+    H := q^2-a^2;
+    for n from -1 to 9 do
+        v := (powers[n+2]-a^2*powers[n])/H
+             -(powers[n+4]-2*a^2*powers[n+2]+a^4*powers[n])/(B*H);
+        angles[n] := v;
+        check(evalf[160](v),evalf[195](v));
+        printf("ANGLE %.16f %.16f %.16f %d %.26e\n",
+               evalf(rho),evalf[24](d),evalf[24](q),n,evalf[160](v));
+    end do;
+    if pt[1] in {77/16,15/16} then
+        W := expand(profiles["Wendland6"][1]*profiles["Wendland6"][3](t,1/2));
+        delta := (rho-d)*b;
+        for n from 1 to degree(W,t) do
+            w := n*coeff(W,t,n);
+            printf("WEIGHT %.8f %.8f %d %.26e %.26e %.26e\n",
+                   evalf(rho),evalf(d),n,evalf[80](4*rho*H*w),
+                   evalf[80](2*w),evalf[80](2*delta*w));
+        end do;
+    end if;
 end do:
+# Integration by parts in the signed radial flux. All kernel pieces vanish
+# at their upper truncation knot; a whole-circle endpoint has zero sine.
+unassign('a','b','B','rho','d','s','r','q','k','t'):
+r := sqrt(rho^2+d^2-2*rho*d*cos(phi)):
+check(simplify(diff(sin(phi)*f(r),phi)-cos(phi)*f(r)
+               -rho*d*sin(phi)^2*D(f)(r)/r),0):
+# With T=s_q^2/sin(u)^2-1 the even and odd measures multiplied by two
+# are s_q/((T+1)*sqrt(T+c^2)) and s_q/q /sqrt((T+c^2)*(T+1)*(z*T+1)).
+# Differentiating the repeated and single pole generates the normalized powers.
+for n from 0 to 7 do
+    check(simplify(coeff(series(1/(T+1-t),t=0,n+1),t,n)-1/(T+1)^(n+1)),0);
+    check(simplify(coeff(series((1-t/(T+1))^(-1/2),t=0,n+1),t,n)
+                   -binomial(2*n,n)/(4^n*(T+1)^n)),0);
+end do:
+printf("PASS coefficient measures, angular gradient by parts and higher arc references\n"):

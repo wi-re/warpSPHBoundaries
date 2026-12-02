@@ -4,7 +4,7 @@ from warpSPHCore.kernels.eval_kernel import eval_dkdq
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
-from warpSPHBoundaries.fluxbridge.math.elliptic import _rf_weighted_rd
+from disc_moments.power_coefficients import carlson_coefficients, radial_powers
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers, moments_t
 
 # Slot n+1 stores the half-angle integral of r**n for n=-1,...,13.
@@ -20,28 +20,59 @@ def interval_powers(near: scalar_t, far: scalar_t, span: scalar_t, q: scalar_t, 
         sine = wp.sqrt(wp.min(one,(q-near)*(q+near)/span))
         cosine = wp.sqrt(wp.min(one,(far-q)*(far+q)/span))
     m = arc_powers()
-    m[1] = wp.atan2(sine,cosine)
-    if near == scalar_t(0):
-        # The singular M[-1] occurs only multiplied by the zero contact gap.
-        m[2] = far*sine*sine/(one+cosine)
-    else:
-        v = near/q
-        z = v*v
-        rf, weighted_rd = _rf_weighted_rd(z*cosine*cosine,one,z,z)
-        m[0] = sine*rf/q
-        m[2] = sine*q*(z*rf+(one-z)*weighted_rd/scalar_t(3))
+    angular = arc_powers()
+    sine_squared = sine*sine
+    ratio = near/q
+    z = ratio*ratio
+    complement = ((q-near)/q)*(one+ratio)
+    even_degree = (degree+2)//2
+    odd_degree = (degree+3)//2
+    even = carlson_coefficients(cosine*cosine, one, one, 1, even_degree)
+    even_angular = even
+    for j in range(even_degree-1):
+        even_angular[j] = even[j+1]-sine_squared*even[j+2]
+    even_angular = radial_powers(even_angular, z, complement, even_degree-2)
+    even = radial_powers(even, z, complement, even_degree)
+    factor = sine
+    for k in range(even_degree+1):
+        m[2*k+1] = factor*even[k]
+        if k <= even_degree-2:
+            angular[2*k+1] = factor*even_angular[k]
+        factor *= q*q
 
-    a = near*near
-    b = far*far
-    endpoint = span*sine*cosine
-    for p in range(degree+1):
-        order = scalar_t(p)
-        lower = scalar_t(0)
-        if p > 0:
-            lower = order*a*b*m[p-1]
-        m[p+3] = ((order+one)*(a+b)*m[p+1]-lower-endpoint)/(order+scalar_t(2))
-        endpoint *= q
-    return m
+    if near == scalar_t(0):
+        # r=b sin(u). v=(1-cos(u))/(1-cos(u_q)) leaves a positive polynomial.
+        height_ratio = (sine/(one+cosine))*(sine/(one+cosine))
+        factor = q*sine/(one+cosine)
+        for k in range(odd_degree):
+            term = one/scalar_t(k+1)
+            value = term
+            for j in range(1,k+1):
+                term *= height_ratio*scalar_t(k-j+1)/scalar_t(k+j+1)
+                value += term
+            m[2*k+2] = factor*value
+            factor *= q*q
+        q2 = q*q
+        for k in range(odd_degree-1):
+            angular[2*k] = (m[2*k+2] - sine_squared*(m[2*k+4]/q2))/q2
+    else:
+        odd = carlson_coefficients(z*cosine*cosine, one, z, 0, odd_degree)
+        binomial = one
+        for k in range(1,odd_degree+1):
+            binomial *= scalar_t(2*k-1)/scalar_t(2*k)
+            odd[k] /= binomial
+        odd_angular = odd
+        for j in range(odd_degree-1):
+            odd_angular[j] = odd[j+1]-sine_squared*odd[j+2]
+        odd_angular = radial_powers(odd_angular, z, complement, odd_degree-2)
+        odd = radial_powers(odd, z, complement, odd_degree)
+        factor = sine/q
+        for k in range(odd_degree+1):
+            m[2*k] = factor*odd[k]
+            if k <= odd_degree-2:
+                angular[2*k] = factor*odd_angular[k]
+            factor *= q*q
+    return m, angular
 
 
 @wp.func
@@ -68,25 +99,28 @@ def disc_arc(rho: scalar_t, d: scalar_t, kernel: int):
     far = rho+d
     span = scalar_t(4)*rho*d
     delta = (rho-d)*far
-    mean = rho*rho+d*d
     gradient = zero
     laplacian = zero
     layers = kernel_layers(kernel)
     powers = arc_powers()
+    angles = arc_powers()
     last_q = zero
     for i in range(layers.count):
         knot = layers.radii[i]
         if near < knot:
             q = wp.min(far,knot)
             if q != last_q:
-                powers = interval_powers(near,far,span,q,layers.degree)
+                powers, angles = interval_powers(near,far,span,q,layers.degree)
                 last_q = q
             c = radial_coefficients(layers,i)
-            for n in range(layers.degree+1):
-                gradient += c[n]*(mean*powers[n+1]-powers[n+3])
-                if n > 0:
-                    laplacian += scalar_t(n)*c[n]*(powers[n+1]+delta*powers[n-1])
-    return -scalar_t(2)*norm*gradient/d, scalar_t(2)*norm*laplacian
+            chord_squared = span
+            if q < far:
+                chord_squared = (q-near)*(q+near)
+            for n in range(1,layers.degree+1):
+                derivative = scalar_t(n)*c[n]
+                gradient += derivative*chord_squared*angles[n-1]
+                laplacian += derivative*(powers[n+1]+delta*powers[n-1])
+    return scalar_t(4)*rho*norm*gradient, scalar_t(2)*norm*laplacian
 
 
 @wp.kernel(enable_backward=False)
