@@ -212,6 +212,9 @@ def test_sampled_body_state_checkpoint_matches_uninterrupted_run(tensor, tmp_pat
     assert not first.diverged and not resumed.diverged and not uninterrupted.diverged
     assert resumed.state.t > first.state.t
     assert torch.equal(resumed.state.t, uninterrupted.state.t)
-    for field in ("bodyPoses", "bodyVelocities", "bodyAccelerations"):
-        assert torch.equal(getattr(resumed.state.state, field), getattr(uninterrupted.state.state, field))
+    for field in ("bodyPoses", "bodyVelocities", "bodyAccelerations",
+                  "positions", "velocities", "densities", "pressures"):
+        actual = getattr(resumed.state.state, field)
+        expected = getattr(uninterrupted.state.state, field)
+        assert torch.equal(actual.contiguous().view(torch.uint8), expected.contiguous().view(torch.uint8)), field
     assert not torch.equal(first.state.state.bodyPoses, uninterrupted.state.state.bodyPoses)
