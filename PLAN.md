@@ -204,7 +204,8 @@ rate on 156 fluid rows.
 ### 13. Read-only term callers in the warpSPH operations
 
 Each operation that will consume a boundary term gets its caller now, in its
-own module, declaring the terms it needs and assembling them read-only beside
+own module, working through the rows of the
+[δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies), declaring the terms it needs and assembling them read-only beside
 the sampled output; requests a geometry cannot serve are rejected at setup
 (step 12). Start with constant-contact pressure in the δ⁺ pressure-force
 module and its element reaction, which uses the existing G; add the element
@@ -259,8 +260,10 @@ schemes on matched workloads before targeting individual accuracy or
 performance gaps. Include δ⁺ comparisons for polygon domains alongside
 the unfinished triangle terms and preserve the geometry order.
 
-**Acceptance:** make a non-particle body authoritative once every wall
-dependency of the selected solver configuration is qualified, including
+**Acceptance:** make a non-particle body authoritative once every row of
+the [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
+used by the selected solver configuration is covered and qualified, and the
+open model choices on those rows are decided by the user, including
 the call sites used by alternate stages and finalization. Review the
 registered case's physical outputs against the sampled baseline on
 matched inputs.
