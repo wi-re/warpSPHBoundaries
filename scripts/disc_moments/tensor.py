@@ -3,8 +3,10 @@
 import warp as wp
 
 from disc_moments.arc import moments_at_endpoint, radial_coefficients
+from disc_moments.factored import integrate, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 from warpSPHBoundaries.fluxbridge.math.elliptic import _DUPLICATION_LIMIT, _rf_weighted_rd, carlson_rf_rd
+from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.eval_kernel import eval_dkdq, eval_k
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
@@ -193,6 +195,127 @@ def endpoint(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, span: scalar_
     return angular_primitive,axial,transverse,mixed
 
 
+wendland_polynomial = wp.types.vector(length=14, dtype=scalar_t)
+
+
+@wp.func
+def wendland6_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: scalar_t,
+                     width: scalar_t, tail: scalar_t, sine: scalar_t, cosine: scalar_t,
+                     cartesian: bool):
+    """Projected prefix and optional Cartesian Hessian at one physical endpoint."""
+    one = scalar_t(1)
+    zero = scalar_t(0)
+    if sine == zero:
+        return tensor3(),tensor3()
+    half = scalar_t(0.5)
+    diameter = scalar_t(2)*wp.min(rho,d)
+    half_width = half*width
+    mid = a+half_width
+    lower = cosine*cosine*(b+a)/(b+q)
+    remainder = tail+half_width
+    near_deficit = tail+width
+
+    profile = wendland_polynomial()
+    profile[0] = one+mid*(scalar_t(7)+scalar_t(16)*mid)
+    profile[1] = half_width*(scalar_t(7)+scalar_t(32)*mid)
+    profile[2] = scalar_t(16)*half_width*half_width
+    at_near = one+a*(scalar_t(7)+scalar_t(16)*a)
+    for j in range(7):
+        profile = times_linear(profile,2+j,remainder,-half_width)
+        at_near *= near_deficit
+
+    # F/r^2 = 1/r^2 + q2, F/r = 1/r + q1, (k-1)/r^2 = qk.
+    q2 = wendland_polynomial()
+    q2[0] = scalar_t(16)
+    q1 = wendland_polynomial()
+    q1[0] = scalar_t(7)+scalar_t(16)*mid
+    q1[1] = scalar_t(16)*half_width
+    qk = wendland_polynomial()
+    qk[0] = scalar_t(25)+scalar_t(32)*mid
+    qk[1] = scalar_t(32)*half_width
+    gauge_q = scalar_t(25)+scalar_t(32)*q
+    gauge_a = scalar_t(25)+scalar_t(32)*a
+    for j in range(8):
+        k = scalar_t(8-j)
+        qk = times_linear(qk,1+j,remainder,-half_width)
+        qk[0] -= k
+        gauge_q = gauge_q*tail-k
+        gauge_a = gauge_a*near_deficit-k
+        if j < 7:
+            q2 = times_linear(q2,j,remainder,-half_width)
+            q2[0] -= scalar_t(7-j)
+            q1 = times_linear(q1,1+j,remainder,-half_width)
+            q1[0] -= one
+
+    # s²(u) = ((r-a)/(q-a)) * (q-a)/(b-a) * (r+a)/(b+a).
+    t = wendland_polynomial()
+    ratio = half*(width/diameter)/(b+a)
+    t[0] = ratio*(mid+a)
+    t[1] = ratio*(mid+a+half_width)
+    t[2] = ratio*half_width
+    angle_weight = wendland_polynomial()
+    for j in range(5):
+        if j < 3:
+            angle_weight[j] = t[j]
+        for k in range(3):
+            if j >= k and j-k < 3:
+                angle_weight[j] -= t[k]*t[j-k]
+
+    delta = (rho-d)*b
+    regular = profile-delta*q2
+    axial = wendland_polynomial()
+    transverse = wendland_polynomial()
+    anisotropy = wendland_polynomial()
+    mixed_polynomial = zero
+    for j in range(14):
+        for k in range(5):
+            if k > j:
+                break
+            yy = angle_weight[k]
+            anisotropy[j] += regular[j-k]*yy
+            if j % 2 == 0:
+                mixed_polynomial += q1[j-k]*yy/scalar_t(j+1)
+            if cartesian:
+                axial_factor = -scalar_t(4)*rho*yy
+                if k < 3:
+                    axial_factor += scalar_t(2)*d*t[k]
+                if k == 0:
+                    axial_factor += rho-d
+                axial[j] += profile[j-k]*axial_factor
+                transverse[j] += profile[j-k]*yy
+    rf,moments = radial_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),profile)
+    measure = scalar_t(2)*sine/(q+a)
+    normal = scalar_t(2)*rho*(rho-d)
+    trace_poly = normal*qk+times_linear(times_linear(qk,9,half_width,half_width),10,mid+a,half_width)
+    trace = measure*integrate(trace_poly,normal*gauge_a,a,width,rf,moments,False)
+    inverse_square = inverse_square_angular(a,b,diameter,sine,cosine,wp.atan2(sine,cosine))
+    x = (rho-d)-scalar_t(2)*rho*sine*sine
+    y = scalar_t(2)*rho*sine*cosine
+    difference = gauge_q*x*y-scalar_t(88)*rho*rho*(measure*integrate(
+        anisotropy,zero,a,width,rf,moments,False)-delta*inverse_square)
+
+    # Integral of t(1-t)/r has a single log remainder. Here U=q²-a²
+    # stays factored even when q and a round to the same radial value.
+    U = width*(q+a)
+    denom = scalar_t(2)*a*a+U
+    ratio_log = b*b/denom
+    if a > zero:
+        complement = a*a/denom
+        v = U/denom
+        pole = scalar_t(2)*complement*(one+v)
+        unused,rd = carlson_rf_rd(pole,pole)
+        ratio_log *= one-scalar_t(2)*v*complement*rd/scalar_t(3)
+    sine2 = sine*sine
+    mixed_rational = half*sine2*sine2*(ratio_log-half)
+    mixed = half*gauge_q*y*y+scalar_t(44)*rho*rho*(width*mixed_polynomial+mixed_rational)
+    h = tensor3()
+    if cartesian:
+        scale = -scalar_t(88)*rho*measure
+        h[0] = scale*integrate(axial,(rho-d)*at_near,a,width,rf,moments,False)
+        h[1] = scale*scalar_t(4)*rho*integrate(transverse,zero,a,width,rf,moments,False)
+    return tensor3(half*(trace+difference),half*(trace-difference),mixed),h
+
+
 @wp.func
 def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scalar_t):
     """Return projected, radial Hessian and gated projected in (xx,yy,xy) order.
@@ -250,13 +373,14 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
         cut1 = wp.max(e0,e1)
 
     layers = kernel_layers(kernel)
+    factored = kernel == wp.static(KernelFunctions.Wendland6.value)
     cpoly = moments_t()
-    for i in range(layers.count):
-        cpoly += radial_coefficients(layers,i)
-    # Every Core profile is flat at the query. Keep the exact zero linear
-    # coefficient on the innermost shell even after adding spline layers.
-    cpoly[0] = k0
-    cpoly[1] = zero
+    if not factored:
+        for i in range(layers.count):
+            cpoly += radial_coefficients(layers,i)
+        # The combined Core profile is flat at the query.
+        cpoly[0] = k0
+        cpoly[1] = zero
     layer = layers.count-1
 
     last_phi = zero
@@ -265,6 +389,10 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
     shell_ang = p_ang
     shell_xx = p_xx
     shell_yy = p_yy
+    prefix = tensor3()
+    cap_prefix = tensor3()
+    cap_angle = p_ang
+    cart_hessian = tensor3()
     projected = tensor3()
     radial = tensor3()
     restricted = tensor3()
@@ -279,7 +407,8 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
         if layer >= 0:
             knot = layers.radii[layer]
             if knot <= a:
-                cpoly -= radial_coefficients(layers,layer)
+                if not factored:
+                    cpoly -= radial_coefficients(layers,layer)
                 layer -= 1
                 continue
             if knot < b:
@@ -298,8 +427,26 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
             c = wp.cos(half*phi)
             q = wp.sqrt(a*a+span*s*s)
 
-        e_ang,e_xx,e_yy,e_xy = endpoint(rho,d,a,b,span,q,s,c,diameter,layers.degree,layer>=0,layers.count>1)
-        if phi == knot_phi:
+        e_ang,e_xx,e_yy,e_xy = endpoint(rho,d,a,b,span,q,s,c,diameter,layers.degree,
+                                         layer>=0 and not factored,layers.count>1)
+        gate_flux = tensor3()
+        if factored:
+            next_prefix = prefix
+            if layer >= 0:
+                # q-a stays in product form near the concentric limit.
+                width = span*s*s/(q+a)
+                margin = (wp.max(one,wp.min(rho,d))-centre)+wp.min(one,wp.min(rho,d))
+                tail = wp.max(zero,margin-width)
+                next_prefix,cart = wendland6_prefix(rho,d,a,b,q,width,tail,s,c,phi==knot_phi)
+                if phi == knot_phi:
+                    cap_prefix = next_prefix
+                    cap_angle = e_ang
+                    cart_hessian = cart
+            else:
+                next_prefix = cap_prefix-(e_ang-cap_angle)
+            gate_flux = next_prefix-prefix
+            prefix = next_prefix
+        if phi == knot_phi and not factored:
             # The unrestricted tensor closes each radial shell once, so
             # gate cuts cannot change its floating-point contraction order.
             constant = (cpoly[0]-k0)*(e_ang-shell_ang)
@@ -317,10 +464,11 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
             shell_yy = e_yy
 
         if has_gate and phi > last_phi:
-            gate_flux = (cpoly[0]-k0)*(e_ang-p_ang)
-            if layer >= 0:
-                for n in range(1,layers.degree+1):
-                    gate_flux += cpoly[n]*tensor3(e_xx[n]-p_xx[n],e_yy[n]-p_yy[n],e_xy[n]-p_xy[n])
+            if not factored:
+                gate_flux = (cpoly[0]-k0)*(e_ang-p_ang)
+                if layer >= 0:
+                    for n in range(1,layers.degree+1):
+                        gate_flux += cpoly[n]*tensor3(e_xx[n]-p_xx[n],e_yy[n]-p_yy[n],e_xy[n]-p_xy[n])
             mid = half*(phi+last_phi)
             xx = (rho-d)-scalar_t(2)*rho*wp.sin(half*mid)*wp.sin(half*mid)
             yy = rho*wp.sin(mid)
@@ -339,23 +487,44 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
         if phi == cut1:
             cut1 = pi
         if phi == knot_phi and layer >= 0:
-            cpoly -= radial_coefficients(layers,layer)
+            if not factored:
+                cpoly -= radial_coefficients(layers,layer)
             layer -= 1
             if layer < 0:
                 cpoly = moments_t()
+    if factored:
+        projected = scalar_t(2)*tensor3(prefix[0],prefix[1],zero)
+        radial = tensor3(cart_hessian[0]-projected[1],cart_hessian[1]-projected[0],zero)
     return norm*projected,norm*radial,norm*restricted
 
 
-@wp.kernel(enable_backward=False)
-def measure_tensor(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t)):
-    i = wp.tid()
+@wp.func
+def write_tensor(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t),
+                 i: int, kernel: int):
     nx = scalar_t(3)/scalar_t(5)
     ny = scalar_t(4)/scalar_t(5)
     if chart.shape[1] >= 5:
         nx = chart[i,3]
         ny = chart[i,4]
-    p,h,g = disc_tensor(chart[i,0],chart[i,1],int(chart[i,2]),nx,ny)
+    p,h,g = disc_tensor(chart[i,0],chart[i,1],kernel,nx,ny)
     for j in range(3):
         out[i,j] = p[j]
         out[i,3+j] = h[j]
         out[i,6+j] = g[j]
+
+
+@wp.kernel(enable_backward=False)
+def measure_tensor(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t)):
+    i = wp.tid()
+    write_tensor(chart,out,i,int(chart[i,2]))
+
+
+def measurement_kernel(name):
+    """Compile one profile entry so benchmark resources reflect that profile."""
+    kernel = KernelFunctions[name].value
+
+    @wp.kernel(enable_backward=False, module="unique")
+    def measure(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t)):
+        write_tensor(chart,out,wp.tid(),wp.static(kernel))
+
+    return measure

@@ -24,11 +24,11 @@ def scalar(value):
     return float(value)
 
 
-def reference(rows, maple, folder):
+def reference(rows, maple, folder, kernel):
     source = ['read "maple/disc_inventory_reference.mpl":', "Digits:=80:"]
     for index,(rho,d,nx,ny) in enumerate(rows):
         r,d,x,y = (str(Fraction(v)) for v in (rho,d,nx,ny))
-        args = f'{r},{d},"Wendland2","Wr/r^3"'
+        args = f'{r},{d},"{kernel}","Wr/r^3"'
         source.append(f'printf("ROW {index}"):')
         for i,j in ((2,0),(0,2),(1,1)):
             source.append(f'printf(" %.24e",evalf(DiscInventoryReference:-Bulk({args},{i},{j}))):')
@@ -54,8 +54,8 @@ def reference(rows, maple, folder):
     return values
 
 
-def compare(rows, expected, device, folder):
-    code = KernelFunctions.Wendland2.value
+def compare(rows, expected, device, folder, kernel):
+    code = KernelFunctions[kernel].value
     chart = wp.array([[r,d,code,nx,ny] for r,d,nx,ny in rows],dtype=scalar_t,device=device)
     out = wp.empty((len(rows),9),dtype=scalar_t,device=device)
     wp.launch(measure_tensor,len(rows),inputs=[chart],outputs=[out],device=device)
@@ -88,12 +88,15 @@ def compare(rows, expected, device, folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device",default="cpu")
+    parser.add_argument("--kernel",choices=("Wendland2","Wendland6"),default="Wendland2")
     parser.add_argument("--maple",default=str(Path.home()/"maple2026/bin/maple"))
     args = parser.parse_args()
     device = wp.get_device(args.device)
     folder = ROOT/"results/disc-inventory/gates"/f"{str(device).replace(':','-')}-{scalar_t.__name__}"
+    if args.kernel != "Wendland2":
+        folder /= args.kernel
     folder.mkdir(parents=True,exist_ok=True)
     rows = [tuple(scalar(x) for x in (r,d,nx,ny))
             for r,d in ((3/4,7/8),(1/2,0)) for nx,ny in ANGLES]
-    expected = reference(rows,args.maple,folder)
-    compare(rows,expected,device,folder)
+    expected = reference(rows,args.maple,folder,args.kernel)
+    compare(rows,expected,device,folder,args.kernel)
