@@ -302,23 +302,25 @@ $$
 
 Outside that interval the radial primitive retains the full tail at $a$, multiplied by the subtended angle. For signed edge offset $w$ and edge coordinate $t$, the interior evaluator starts from the elementary half-angle integral of $w/(r+a)$. It generates the next weighted integral using $V_{j+1}=(R+a)V_j-w\int u^j\,dt$, where $V_j=\int w u^j/(r+a)\,dt$. Close to grazing the two terms in this subtraction can each exceed the result. The dense comparison measures the combined effect of the recurrence and edge assembly.
 
-Run in the Warp environment with Maple available for the plot probes and `ptxas` on the path for offline resource measurements. The example uses Wendland6; the driver accepts all seven simulation kernels. Repeat at heights `0`, `0.25` and `0.875` to compare coplanar, ordinary and grazing slices.
+Run the complete table sweep in the Warp environment with Maple available for the probes. It uses all seven simulation kernels for every edge, face and tetrahedron on both devices. The dense grids have 513 points per side at $z/h=-0.875,0,0.25,0.875$. Two 65-point grids cover coplanar vertices and the base-plane support limit at $z/h=0,1$. For the edge and face the entire $z/h=1$ field vanishes. Its absolute error is defined and its slice-relative percentage has a zero denominator.
 
 ```bash
-for prec in float32 float64; do
-    for device in cpu cuda:0; do
-        env warpSPHCore_PRECISION="$prec" python scripts/plot_polyhedral_face.py measure \
-            --kernel Wendland6 --height 0.25 --device "$device" --resources
+for device in cuda:0 cpu; do
+    for precision in float32 float64; do
+        env warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py measure --all-slices --device "$device"
     done
+    python scripts/plot_polyhedral_face.py plot --all-slices --device "$device"
 done
-python scripts/plot_polyhedral_face.py plot --kernel Wendland6 --height 0.25 --device cuda:0
+python scripts/polyhedral_report.py
 ```
+
+The sweep fills missing grid and probe files under `results/polyhedral-face`. To remeasure one configuration, run `measure` and `plot` with the same explicit geometry, kernel, height, grid size and device. For CUDA entry resources, add `--resources` to a measurement in each precision with `ptxas` on the path.
 
 The unit-support grid spans $[-2,2]^2$. The [offline viewer](../results/polyhedral-face/tetrahedral-fields.html) displays full-grid precision comparisons, exact values at selected queries, numerical limits and per-device timing. Enable **Derivation & limits** for the projected-tensor counterexample, cut-domain assumptions and the distinction between mathematical and solver coverage.
 
 ### Tetrahedral pressure gradient and direct Laplacian
 
-Pass `--tet` to the same measure and plot commands. The [tetrahedron kernel](../scripts/polyhedral/tetrahedron.py) returns all three components of $G$ and $L_0$. The viewer includes all four, the plane relative to the cell, and the true cross-section. At $z/h=-0.875$, the FP32 baseline fails to resolve grazing on the oblique tet. The viewer gives both the small local scale and the interior-slice comparison. The largest sampled absolute FP64–Maple difference across the three dense tet slices was below $8\times10^{-13}$. [Grazing measurements](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n513-z-0.875.json) · [Coplanar base vertices](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n65-z0.json)
+Pass `--tet` to the same measure and plot commands. The [tetrahedron kernel](../scripts/polyhedral/tetrahedron.py) returns all three components of $G$ and $L_0$. The viewer includes all four, the plane relative to the cell, and the true cross-section. At $z/h=-0.875$, the FP32 baseline fails to resolve grazing on the oblique tet. The viewer gives both the small local scale and the interior-slice comparison. In the initial three dense Wendland6 tet slices, the largest sampled absolute FP64–Maple difference was below $8\times10^{-13}$. [Grazing measurements](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n513-z-0.875.json) · [Coplanar base vertices](../results/polyhedral-face/slice-tet-Wendland6-cuda-0-n65-z0.json)
 
 ## Evidence
 

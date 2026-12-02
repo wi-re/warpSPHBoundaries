@@ -1,5 +1,6 @@
 """Measure signed edge contributions, face traces and tetrahedral sums in support units."""
 import argparse
+from copy import copy
 from fractions import Fraction
 import json
 import os
@@ -172,6 +173,7 @@ def plot(args):
     prefix = PREFIX[args.geometry]
     dest = OUT / f"slice-{prefix}{args.kernel}-{args.device.replace(':','-')}-n{args.size}-z{args.height:g}"
     fig.savefig(str(dest)+".png",dpi=135)
+    plt.close(fig)
     Path(str(dest)+".json").write_text(json.dumps(data,indent=2)+"\n")
     print(data["terms"])
 
@@ -183,6 +185,7 @@ if __name__=="__main__":
     parser.add_argument("--device",default="cuda:0")
     parser.add_argument("--size",type=int,default=513)
     parser.add_argument("--height",type=float,default=.25)
+    parser.add_argument("--all-slices",action="store_true",help="Fill missing results for every geometry, kernel and report plane on this device")
     parser.add_argument("--resources",action="store_true")
     kind = parser.add_mutually_exclusive_group()
     parser.set_defaults(geometry="face")
@@ -192,4 +195,23 @@ if __name__=="__main__":
     if args.size<3 or args.size%2!=1 or not np.isfinite(args.height):
         parser.error("use an odd grid side >= 3 and a finite height")
     OUT.mkdir(parents=True,exist_ok=True)
-    (measure if args.action=="measure" else plot)(args)
+    if args.all_slices:
+        if args.action=="measure":
+            from warpSPHCore.wp_type_config import scalar_t
+            import warp as wp
+            precision = "float32" if scalar_t is wp.float32 else "float64"
+        for geometry in GEOMETRY:
+            for height,size in [(0.25,513),(0,513),(-0.875,513),(0.875,513),(0,65),(1,65)]:
+                for kernel in KERNELS:
+                    case = copy(args)
+                    case.geometry,case.height,case.size,case.kernel = geometry,height,size,kernel
+                    if args.action=="measure":
+                        if not paths(case,precision).is_file():
+                            measure(case)
+                    else:
+                        grid = paths(case,"float32")
+                        receipt = grid.with_name("slice-"+grid.name.replace("-float32","")).with_suffix(".json")
+                        if not receipt.is_file():
+                            plot(case)
+    else:
+        (measure if args.action=="measure" else plot)(args)
