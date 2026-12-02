@@ -4,6 +4,8 @@ A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh 
 
 [Open the interactive 3D field report](../../results/polyhedral-face/tetrahedral-fields.html) for the measured slices, term formulas, reference frame and Maple probes. Rebuild it with `python scripts/polyhedral_report.py` after gathering the measurements.
 
+**The six [step 11 wall requests](../discretization-interface.md) are elementary.** They request neither the split projected tensor nor the Hessian. The separate particle projected-viscosity law in warpSPH contracts the projected tensor with relative velocity. Constant slip along coordinate $k$ selects column $k$, so returning only the contracted vector still requires the exceptional integral for that law. Both dilogarithm arguments fit the existing imaginary-part evaluator. [Particle operator](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Endpoint arguments](boundary-coupling-integrals.md#dilogarithm-inputs-for-planar-faces) · [Warp special function](../../src/warpSPHBoundaries/fluxbridge/math/dilogarithm.py)
+
 **One projected-viscosity component has no general elementary formula, even on a tetrahedron.** Its quadratic kernel term survives on a single edge and requires a dilogarithmic primitive in general. The assembled Hessian cancels that term. General affine approach-only clipping leaves a separate open integral. [Counterexample and proof](#a-projected-component-has-no-general-elementary-formula) · [Domain restrictions](#operators-domains-and-measures)
 
 ## Status by term
@@ -18,14 +20,14 @@ $y=s-x_i$, $r=\lVert y\rVert$, $S=E\cap B_h(x_i)$ and $I_\alpha[K]=\int_S y^\alp
 | Projected viscosity and Hessian | The two **separate** angular moments can require one logarithmic edge integral expressible with dilogarithms. The **assembled kernel Hessian is elementary**, including polynomial weights. |
 | Positive affine pressure and its moving cutoff | Clip by a plane. The new face uses the same evaluator and its physical surface measure. Both the active pressure integral and the regular moving-interface integral are elementary. |
 | Approach-only projected viscosity | Rigid or constant relative velocity gives a plane cut and the ordinary projected integral above. General affine strain gives a quadric cut. Its exact reduced target is given below. A common special-function basis for that cut is open. |
-| Coverage | For a specified linear 3D cone kernel its gradient is elementary. Unweighted support volume and sectors bounded by planes are elementary. A circular cone in direction space introduces conic edges. Angular aperture and the 3D classification law are consumer inputs. |
+| Coverage | For a specified linear 3D cone kernel its gradient is elementary. Unweighted support volume and sectors bounded by planes are elementary. Unweighted circular-cone coverage is also elementary by [plane areas and spherical arcs](#circular-directional-coverage). Angular aperture and the 3D classification law are consumer inputs. |
 | Prescribed surface traction, torque and membrane flux | Polynomial traces on exposed planar polygons are elementary, including ball clipping. Net force, torque and tested normal flux use the same face moments. |
 
 The parked work describes a tetrahedral/triangle-face analytic reference, FEM contractions and a separate tetrahedral quadrature implementation. The current shared Warp frontend is planar. The projected-tensor and clipping reductions below extend the inventory of the older face derivation. [Parked face reduction](../../parked/docs/derivations/tet-face-edge-chain.md) · [Parked surface and field coverage](../../parked/docs/derivations/tri-mesh-surfaces-3d.md) · [Historical implementation matrix](../../parked/docs/fluxbridge-coverage.md)
 
 ## Scope of a tetrahedral evaluation and visualization pass
 
-The smallest useful comparison is one triangular face and its contribution to one tetrahedron. At unit support put the query at the origin, take the outward unit normal $n_f$, and write $a_f=y\cdot n_f$. Define two face moments on the support-clipped face,
+The first numerical comparison isolates a single signed edge contribution in its face plane. Face and tetrahedron sums then show how those errors propagate. At unit support put the query at the origin, take the outward unit normal $n_f$, and write $a_f=y\cdot n_f$. Define two face moments on the support-clipped face,
 
 $$
 T_f[P]=\int_{f\cap B_1} P W\,dA,\qquad
@@ -53,7 +55,7 @@ A direct-viscosity consumer and one that requests the full projected-viscosity t
 
 ### Proposed measurements when the numerical track reaches 3D
 
-1. **Face first.** Place the face at $(0,0,0),(\ell,0,0),(u,v,0)$ in support units. Sample the two query coordinates in the plane at a selectable signed height. Start with $T_f[1]$ and $U_f[1]$, including a support disk wholly inside a large face, where clipping away all three exterior edge intervals would silently lose the integral. Exercise exact coplanarity and tangency at both support and interior knots. Compare one-sided limits and the exact point.
+1. **Edge first.** Put the directed edge from $(0,0,0)$ to $(\ell,0,0)$ in the face $z=0$ with outward conormal $-e_y$. For query $(x,y,z)$ in support units the line primitive takes $a=|z|$, $w=y$, $t_0=-x$, $t_1=\ell-x$. Measure both signed contributions on an odd grid, including $y=0$, before assembly. **Face sum.** Place the face at $(0,0,0),(\ell,0,0),(u,v,0)$ in support units. Sample the two query coordinates in the plane at a selectable signed height. Start with $T_f[1]$ and $U_f[1]$, including a support disk wholly inside a large face, where clipping away all three exterior edge intervals would silently lose the integral. Exercise exact coplanarity and tangency at both support and interior knots. Compare one-sided limits and the exact point.
 2. **Then assemble the tet.** Add a fourth vertex $(p,q,z)$ and sum its four outward faces. Keep all four for the regular occupancy flux, including its exterior tail. Test vertex permutations, rotations, full containment, misses, and exact face, edge and vertex queries. Compare an oblique tet, a right tet and a moderately flattened tet with the same viewer. Display longest edge / shortest altitude and minimum dihedral angle. A pair of tets sharing a face tests cancellation; unequal material traces test that the two weighted contributions survive. A box skin and its tetrahedral partition exercise planar polygon reuse.
 3. **Inspect the field.** Extend the [planar notebook workflow](../../notebooks/triangle_polygon_fields.ipynb) with movable vertices, true tet cross-sections, a slice offset and exact feature-aligned cuts. Start with a dense odd-sized slice such as $513^2$; add depth sweeps for features missed by a single plane. Select an edge contribution, a face sum or the whole tet at the same probe. Show matched-input FP32/FP64 fields, absolute difference, percentages of field peak and local magnitude, nonfinite counts, and independent Maple spot checks. Record ordinary mesh quality separately from degeneracy diagnostics.
 4. **Measure actual cost and physical effect.** Record warmed face and whole-tet interactions/s separately for CPU/CUDA and FP32/FP64, with a CUDA batch-size sweep, registers, spills, local and scratch bytes, occupancy and launch time. A regular tet evaluation visits four faces and twelve directed face-edge incidences. Measure that whole operation before extrapolating an edge rate. For solver qualification, identify a registered 3D element-wall consumer with its configured mesh, units and load scale. The current 2D frontend and analytic fixtures supply no such measurement.
@@ -180,5 +182,37 @@ $$
 with occupied radial intervals clipped to the support, the actual faces and that inequality. Planar intersections give $r=a_f/(n_f\cdot e)$ on finite faces. Split where endpoint order changes. Stereographic coordinates make $e$, $d\Omega$ and these endpoints rational. On each angular cell one coordinate can therefore be integrated by rational partial fractions between algebraic bounds, leaving a one-dimensional integral. Degenerate rays use the original linear inequality in $r$. A general tractable endpoint evaluator for the remaining integral is open.
 
 For a 3D extension of the normalized linear cone, $W_c=3(1-r/h)_+/(\pi h^3)$ and $\nabla_i W_c=3y/(\pi h^4r)$ inside support. A dihedral wedge or polyhedral sector clips by planes. A circular sector of half-angle $\eta$ about unit $k$ restricts the angular integral above to $e\cdot k\ge\cos\eta$. A true circular direction cone clips planar faces by a conic and has zero radial flux on its generators. Its area/volume count requires the chosen directional domain. No extra shifting integral arises from a geometric no-penetration projection.
+
+### Circular directional coverage
+
+For the **unweighted count**, let $D=E\cap B_R(0)\cap\{y\cdot k\ge |y|\cos\eta\}$ in support units. Apply divergence to $y/3$. Write $A_f$ for the clipped area on a physical face of signed height $a_f$, and $Q=\{e\in\mathbb S^2:Re\in E,\ e\cdot k\ge\cos\eta\}$. The cone side has zero flux, including at oblique incidence. Thus
+
+$$
+|D|=\tfrac13\left(\sum_f a_f A_f + R^3 |Q|\right).
+$$
+
+In oriented plane coordinates $(u,v)$, $A_f=\frac12\oint(u\,dv-v\,du)$. The boundary consists of straight segments and conic arcs. A rational parametrization on each conic makes this a rational differential. Split at parametrization poles and retain the requested nappe when intersecting the squared cone equation.
+
+On the unit sphere each boundary arc lies on $e\cdot n_j=c_j$ for a unit normal $n_j$. In a right-handed frame about $n_j$, use the signed azimuth increment $\Delta\phi_j$ along the oriented boundary, with the patch on the left. The signed geodesic curvature integrates to $c_j\Delta\phi_j$. At a corner of incoming/outgoing unit tangents $t_-,t_+$ let $\tau=\operatorname{atan2}(e\cdot(t_-\times t_+),t_-\cdot t_+)$. Gauss–Bonnet gives
+
+$$
+|Q|=2\pi\chi(Q)-\sum_{\rm corners}\tau-\sum_j c_j\Delta\phi_j .
+$$
+
+The Euler characteristic counts components and holes and gives $4\pi$ for the whole sphere. Full circles retain their signed $2\pi$ sweep. Clip and orient actual finite arcs and handle coincident or tangent boundaries before applying the formula. This closes the integration for any specified circular aperture. A robust intersection and loop builder remains to be implemented. Maple checks a band cut by the support sphere, an oblique spherical lens with corners, and an oblique elliptical plane footprint against independent sections. [Gauss–Bonnet for regions with boundary](https://www2.math.upenn.edu/~shiydong/Math501X-7-GaussBonnet.pdf) · [Exact checks](../../maple/53_polyhedral_cuts.mpl)
+
+### Affine approach with axial symmetry
+
+Write the relative velocity as $b-Sy$ in unit coordinates, dropping its skew part **in the scalar gate**. For $b=b_z e_z$, $S=\operatorname{diag}(s_\perp,s_\perp,s_\parallel)$ and $\mu=e_z\cdot e$, the gate changes sign at
+
+$$
+r_*=\frac{b_z\mu}{s_\perp+(s_\parallel-s_\perp)\mu^2}.
+$$
+
+For an axial slab, optionally cut by fixed azimuth wedges, all radial bounds depend only on $\mu$. Partition at crossings of $r_*$, knot radii and plane heights divided by $\mu$, applying the original inequality at zeros of the denominator. After radial integration each monomial separates into a trigonometric azimuth integral and a rational integral in $\tan(\theta/2)$, $\mu=\cos\theta$. For the projected force the two spatial factors ensure the radial powers have elementary power primitives on each kernel piece. This also covers a polyhedron wherever its other faces clear the active region.
+
+For example $z>x^2+y^2+2z^2$, $z\ge1/8$ has $1/\sqrt7<\mu\le1$ and $1/(8\mu)<r<\mu/(1+\mu^2)$. Horizontal sections independently give $0\le x^2+y^2<z-2z^2$ for $1/8\le z<1/2$. The normalized Wendland2 projected axial force $\int z(z-x^2-y^2-2z^2) W_r/r^3\,dV$ is $-0.345171898513195$ before scheme coefficients. Maple verifies exact equality by both integrations for each power in $(1-r)^3$.
+
+For unequal transverse strains even the **knot intersection** can have a quartic radical. On the unit sphere the gate $4z=x^2+2y^2+3z^2$ gives $X=x^2=2-4z+z^2$ and $Y=y^2=4z-1-2z^2$. In the positive quadrant $d\phi=(XY'-YX')\,dz/[2(1-z^2)\sqrt{XY}]$. Maple checks that $XY$ has four simple roots. This identifies a genus-one curve in event geometry. Whether its periods survive in the final force, and which additional primitives suffice for arbitrary faces and strains, remain open. [Exact checks](../../maple/53_polyhedral_cuts.mpl)
 
 **Verification.** Maple checks the face modes and logarithmic primitive, the $n=2$ cancellation, and the agreement of a hexahedron's oriented boundary with its tetrahedral partition and an independent Cartesian volume integral. It also checks a normalized kernel on a support-clipped tetrahedron. [3D inventory checks](../../maple/33_spatial_wall_moments.mpl) · [Earlier Maple face checks](../../maple/22_mesh3d.mpl)
