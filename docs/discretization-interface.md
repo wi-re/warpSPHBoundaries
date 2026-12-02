@@ -385,16 +385,17 @@ follows the case's fluid viscosity law:
   i.e. the scalar entries `(W_rr, 0)` and `(K_1, 0)`.
 - *Morris viscosity* (the later Morris/mirror wakes):
 
-      a_i = 4 ν M_i (v_i − u_b(x_i)),   M_i = ∫_S x_ib · ∇_i W / (r² + η² h_i²) dV.
+      a_i = −4 ν I_0[K_1] (v_i − u_b(x_i)).
 
   The factor 4 is the doubled ghost velocity times Morris's density ratio
-  `(ρ_i + ρ_j)/ρ_i = 2`. The parked integral kept the sampled operator's
-  regularization `η² = 0.0025`, which brings in logarithms, arctangents and
-  dilogarithms. Without it, `M_i = −I_0[K_1]` is elementary
-  ([close separations](derivations/boundary-coupling-integrals.md#close-separations-in-a-boundary-element)).
-  The parked runs also divided the fluid `ν` by a static Morris lattice
-  factor (W2, `n_h = 4`). Which regularization and calibration to adopt is
-  decided when a case with Morris viscosity is targeted.
+  `(ρ_i + ρ_j)/ρ_i = 2`. `−I_0[K_1] = ∫_S x_ib · ∇_i W / r² dV` is the
+  unregularized Morris integral, which is elementary.
+
+Neither variant carries a regularization or a lattice calibration (decided
+2 December 2026). The parked wakes used the sampled operator's
+`η² = 0.0025` and a static Morris lattice factor for Wendland2 at
+`n_h = 4`. Whether either is needed, and what further work follows, is
+decided from the runs.
 
 The reaction force is the opposite of `m_i a_i` per element, which is all
 the drag comparison needs. The term is not central, so its exact torque
