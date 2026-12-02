@@ -5,9 +5,9 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 MomentReference := module()
 option package;
-export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeLaplacian, OccupancyFlux;
-local r, radialLayers, ballTrace, edgeTerm,
-      sinePower, circlePower, discTerm, pointOK, checkInput;
+export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeLaplacian, OccupancyFlux,
+       radialLayers, ballTrace, circlePower, r;
+local edgeTerm, sinePower, discTerm, pointOK, checkInput;
 pointOK := p -> type(p,[rational,rational]):
 checkInput := proc(query,h,kernel)
     if not pointOK(query) or not type(h,positive) or not type(h,rational) then
