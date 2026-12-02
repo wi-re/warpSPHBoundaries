@@ -1,0 +1,137 @@
+// This file is inlined when the portable report is built.
+const geometryOrder = ['Edge','Face','Tetrahedron'];
+const notes = {
+  peak: 'Largest sampled absolute error against Maple, divided by this slice’s FP64 field peak.',
+  ordinary: 'Largest sampled absolute error against Maple, divided by the same field’s FP64 peak at z/h = 0.25 on the 513² grid.',
+  local: 'Largest sampled relative error against a nonzero Maple value. A grazing tail can have a small absolute error here.',
+  absolute: 'Largest absolute error at a Maple probe, in the units of the selected field at h = 1.',
+  gap: 'Largest FP32–FP64 difference across the entire grid, divided by this slice’s FP64 field peak.',
+  sign: 'Share of all grid points with the wrong FP32 sign. Edge flux follows y/h; face traces are nonnegative. Signed tetrahedral components have no such test.',
+  rate: 'Warmed throughput at the full grid batch size, including misses. Each geometry entry computes its components together.',
+  ratio: 'FP32 throughput divided by FP64 throughput for the same full grid batch. Each geometry entry computes its components together.'
+};
+const mapleMetrics = ['absolute','local','peak','ordinary'];
+const costMetrics = ['rate','ratio'];
+const planeKey = slice => slice.z+'/'+slice.n;
+
+function initOverview(){
+  const devices = [...new Set(db.slices.map(s=>s.d))].sort().reverse();
+  opts('matrixDevice', devices.map(d=>[d,d==='cpu'?'CPU':d.replace('cuda-','CUDA ')]), 'cuda-0');
+  $('matrixDevice').onchange = listOverviewPlanes;
+  for(const id of ['matrixMetric','matrixPrecision','matrixPlane']) $(id).onchange = drawOverview;
+  listOverviewPlanes();
+}
+
+function listOverviewPlanes(){
+  const slices = db.slices.filter(s=>s.d===$('matrixDevice').value).sort((a,b)=>a.z-b.z||b.n-a.n);
+  const planes = new Map(slices.map(s=>[planeKey(s),'z/h = '+s.z+' · '+s.n+'²']));
+  const old = $('matrixPlane').value;
+  opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:'0.25/513');
+  drawOverview();
+}
+
+function observation(s, component, metric, precision){
+  const f = s.terms[component], p = precision==='FP32'?0:1;
+  if(costMetrics.includes(metric)){
+    const batch = s.n*s.n, fp32=s.rates[0][batch], fp64=s.rates[1][batch];
+    return {value:metric==='rate'?s.rates[p][batch]:fp32/fp64, probe:0};
+  }
+  if(metric==='gap')return {value:f.peak?100*f.gap/f.peak:null, probe:0};
+  if(metric==='sign'){
+    const count=s.g==='Edge'?f.wrong_edge_sign:s.g==='Face'?f.negatives:null;
+    return {value:count==null?null:100*count/(s.n*s.n), probe:0};
+  }
+  const ordinary = metric==='ordinary' && db.slices.find(v=>v.d===s.d && v.g===s.g && v.k===s.k && v.z===.25 && v.n===513);
+  let value=null, probe=0;
+  f.samples.forEach((row,i)=>{
+    if(row[4]==null)return;
+    const abs=Math.abs(row[2+p]-row[4]);
+    const denominator=metric==='local'?Math.abs(row[4]):metric==='ordinary'?ordinary?.terms[component].peak:f.peak;
+    if(metric!=='absolute' && !denominator)return;
+    const error=metric==='absolute'?abs:100*abs/denominator;
+    if(value==null || error>value){value=error;probe=i;}
+  });
+  return {value,probe};
+}
+
+function drawOverview(){
+  const device=$('matrixDevice').value, metric=$('matrixMetric').value;
+  const precision=$('matrixPrecision').value, plane=$('matrixPlane').value;
+  const cost=costMetrics.includes(metric), palette=db.pal[cost?'viridis':'magma'];
+  $('matrixPrecision').disabled=!mapleMetrics.includes(metric) && metric!=='rate';
+  $('matrixNote').textContent=notes[metric]+(plane==='all'?(cost?' Each cell opens the slowest measured plane for this metric.':' Each cell opens the plane with the largest value.'):'');
+  const matrix=$('matrix');
+  matrix.replaceChildren();
+  const head=matrix.createTHead().insertRow();
+  function heading(row,label,scope){
+    const h=document.createElement('th');h.scope=scope;h.textContent=label;row.append(h);return h;
+  }
+  heading(head,cost?'Compiled entry':'Field','col');
+  for(const kernel of db.kernels)heading(head,kernel.replace('Spline',' spline'),'col');
+  const colored=[];
+  for(const g of geometryOrder){
+    const body=matrix.createTBody();
+    const labels=cost?[g]:terms[g].map(t=>t[0].split(' · ')[0]);
+    if(!cost)heading(body.insertRow(),g,'rowgroup').colSpan=1+db.kernels.length;
+    if(!cost)body.rows[0].className='group';
+    labels.forEach((label,component)=>{
+      const row=body.insertRow();heading(row,label,'row');
+      for(const kernel of db.kernels){
+        const cell=row.insertCell();
+        let best;
+        for(const s of db.slices){
+          if(s.d!==device || s.g!==g || s.k!==kernel || (plane!=='all' && planeKey(s)!==plane))continue;
+          const {value,probe}=observation(s,component,metric,precision);
+          if(!Number.isFinite(value))continue;
+          if(!best || (cost?value<best.value:value>best.value))best={value,probe,s};
+        }
+        if(!best){cell.textContent='—';continue;}
+        const {value,probe,s}=best, button=document.createElement('button');
+        const info=g+' · '+label+' · '+kernel+' · z/h = '+s.z+' · '+s.n+'²';
+        button.textContent=fmt(value,3);button.title=info;button.setAttribute('aria-label',info+' · '+fmt(value,6));
+        button.onclick=()=>{
+          $('geom').value=g;
+          $('metric').value=({ordinary:'reference',absolute:'abs',local:'local'})[metric]||'slice';
+          choose(s,component,probe);
+          tab('fields');
+          $('fieldsTab').focus({preventScroll:true});
+        };
+        cell.append(button);colored.push({cell,value});
+      }
+    });
+  }
+  const positive=colored.map(c=>c.value).filter(v=>v>0);
+  const low=Math.min(...positive), high=Math.max(...positive);
+  for(const {cell,value} of colored){
+    if(value===0)continue;
+    const t=high===low?.5:(Math.log(value)-Math.log(low))/(Math.log(high)-Math.log(low));
+    const rgb=palette[Math.round(254*t)];
+    cell.style.background='rgb('+rgb+')';
+    cell.style.color=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>140?'#12232a':'#fff';
+  }
+  $('scaleLo').textContent=positive.length?fmt(low,3):'';
+  $('scaleHi').textContent=positive.length?fmt(high,3):'';
+  $('scaleBar').hidden=!positive.length;
+  $('scaleBar').style.background='linear-gradient(90deg,'+[0,64,128,192,254].map(i=>'rgb('+palette[i]+')').join(',')+')';
+  $('scaleNote').textContent=(positive.length?'Log scale for visible cells · ':'')+'0 measured zero · — unavailable';
+  drawHardware(device);
+}
+
+function drawHardware(device){
+  $('hardwareBox').hidden=device==='cpu';
+  if(device==='cpu')return;
+  const table=$('hardware');
+  table.replaceChildren();
+  const head=table.createTHead().insertRow();
+  for(const label of ['Entry','Precision','Registers/thread','Local B/thread','Shared B/block¹','Spill load/store B²','Global scratch B','Theoretical occupancy']){
+    const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);
+  }
+  const body=table.createTBody();
+  for(const g of geometryOrder)db.resources[g].forEach((r,i)=>{
+    const row=body.insertRow(), spill=r.offline_ptxas;
+    const values=[g,i===0?'FP32':'FP64',r.registers_per_thread,r.local_bytes_per_thread,r.static_shared_bytes,
+      spill?spill.spill_load_bytes+' / '+spill.spill_store_bytes:null,r.global_scratch_bytes,
+      r.theoretical_occupancy_percent==null?null:fmt(r.theoretical_occupancy_percent)+'%'];
+    for(const value of values)row.insertCell().textContent=value??'—';
+  });
+}

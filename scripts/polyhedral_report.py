@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 from matplotlib import colormaps
 
-from plot_polyhedral_face import EDGE, FACE, TET, OUT
+from plot_polyhedral_face import EDGE, FACE, TET, OUT, KERNELS
 
 PATTERN = re.compile(r"(tet-|edge-)?(\w+)-(cpu|cuda-\d+)-float32-n(\d+)-z(-?[\d.]+)\.npz")
 
@@ -90,11 +90,12 @@ def build(folder):
             resources[kind].append(json.loads(f.read_text()) if f.is_file() else {})
     palettes = {name:(colormaps[name](np.linspace(0,1,255))[:,:3]*255).round().astype(int).tolist()
                 for name in ("magma","viridis","RdBu_r")}
-    data = dict(slices=slices,edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
+    data = dict(kernels=KERNELS,slices=slices,edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources)
     template = Path(__file__).with_suffix(".html.in").read_text()
     encoded_images = "\n".join(f'<script type="text/plain" id="r{i}">{png}</script>' for png,i in images.items())
     output = folder / "tetrahedral-fields.html"
-    output.write_text(template.replace("{{DATA}}",json.dumps(data,separators=(",",":"),allow_nan=False))
+    output.write_text(template.replace("{{OVERVIEW}}",Path(__file__).with_name("polyhedral_overview.js").read_text())
+                      .replace("{{DATA}}",json.dumps(data,separators=(",",":"),allow_nan=False))
                       .replace("{{IMAGES}}",encoded_images))
     with zipfile.ZipFile(output.with_suffix(".zip"),"w",compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(output,output.name)

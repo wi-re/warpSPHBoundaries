@@ -11,9 +11,29 @@ button,select{font:inherit;color:inherit;background:white;border:1px solid #b6c4
 #sample{max-width:100%}.two{display:grid;grid-template-columns:1.6fr 1fr;gap:12px}.findings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.findings article{padding:16px}.findings h3{color:#184e57;margin-bottom:6px}.findings article:first-child{border-top:4px solid #ac4e28}.findings article:nth-child(2){border-top:4px solid #39837f}.math{font-family:Georgia,serif;font-size:17px}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{padding:4px;text-align:right;border-bottom:1px solid #e4e8e5}th:first-child,td:first-child{text-align:left}details{margin-top:10px}summary{cursor:pointer;color:#245d64}code{font-size:.94em}button:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid #ef9d40}[hidden]{display:none!important}
 @media(max-width:850px){.context{grid-template-columns:1fr 1.2fr}.context>div:last-child{grid-column:1/-1}.figures{gap:5px}.two{grid-template-columns:1fr}}@media(max-width:620px){.figures,.findings,.context{grid-template-columns:1fr}.context canvas{height:160px}.figures article{max-width:460px;width:100%;margin:auto}.tools{gap:6px}main{padding:12px}.tools select{max-width:180px}}
-</style><main><header><h1>Tetrahedral wall integrals</h1><nav class="tabs" aria-label="Report view"><button id="fieldsTab" aria-pressed="true">Measured fields</button><button id="limitsTab" aria-pressed="false">Derivation &amp; limits</button></nav></header>
+
+#overview .tools{margin:12px 0}.matrix-wrap{overflow:auto}.matrix{min-width:640px;border-collapse:separate;border-spacing:2px}
+.matrix th,.matrix td{text-align:center;border:0}.matrix th:first-child{text-align:left}.matrix thead th{color:#425e64;font-size:12px}
+.matrix .group th{padding:9px 5px 1px;color:#24535a}.matrix tbody th[scope=row]{padding-left:10px;min-width:135px}
+.matrix td{padding:0;background:#eef1f0;color:#697a7c;border-radius:4px}
+.matrix button{width:100%;padding:7px 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:600 13px/1.2 ui-monospace,monospace}
+.matrix button:hover,.matrix button:focus-visible{outline:2px solid #194f59;outline-offset:1px}
+#scaleBar{display:inline-block;width:100px;height:8px;border-radius:4px}.scale-key{display:flex;align-items:center;gap:8px;margin:8px 0;color:#476167;font-size:12px}
+#overview summary{font-weight:600}#hardware{min-width:620px}
+</style><main><header><h1>Tetrahedral wall integrals</h1><nav class="tabs" aria-label="Report view"><button id="overviewTab" aria-pressed="true">Overview</button><button id="fieldsTab" aria-pressed="false">Measured fields</button><button id="limitsTab" aria-pressed="false">Derivation &amp; limits</button></nav></header>
 <p class="accent"><b>All six wall requests in step 11 have elementary reductions.</b> Extending the interface to projected viscosity requires a dilogarithm for individual tensor components. The combined Hessian cancels it. <button class="link" id="proofLink">See the counterexample</button></p>
-<section id="fields"><p class="sub"><b>Measured</b> · two signed edge contributions, their face sums, and tetrahedral G and L₀. &nbsp; <b>Grazing</b> · compare absolute error and the ordinary-height field scale. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
+<section id="overview" class="card"><h2>Field × kernel</h2>
+<div class="tools"><label>Device<select id="matrixDevice"></select></label><label>Metric<select id="matrixMetric">
+<optgroup label="Error at Maple probes"><option value="peak">Error / slice peak (%)</option><option value="ordinary">Error / ordinary-height peak (%)</option><option value="local">Error / local Maple value (%)</option><option value="absolute">Absolute error</option></optgroup>
+<optgroup label="Full grid"><option value="gap">FP32–FP64 difference / slice peak (%)</option><option value="sign">Wrong-sign FP32 queries (%)</option></optgroup>
+<optgroup label="Execution"><option value="rate">Throughput (M interactions/s)</option><option value="ratio">FP32 / FP64 speed ratio</option></optgroup></select></label>
+<label>Precision<select id="matrixPrecision"><option>FP32</option><option>FP64</option></select></label><label>Query plane<select id="matrixPlane"></select></label></div>
+<p id="matrixNote" class="sub"></p><div class="scale-key"><span id="scaleLo"></span><span id="scaleBar"></span><span id="scaleHi"></span><span id="scaleNote"></span></div>
+<div class="matrix-wrap"><table class="matrix" aria-label="Measurements by field and kernel" id="matrix"></table></div>
+<p class="legend">Select a number to inspect its field. Tetrahedral occupancy, first value moment, affine gradient and first Laplacian moment still await measurements.</p>
+<details id="hardwareBox"><summary>CUDA resources by compiled entry</summary><div class="matrix-wrap"><table id="hardware"></table></div><p class="legend">¹ Static shared memory. ² Offline compiler estimates. Executed spill traffic and achieved occupancy remain unmeasured.</p></details>
+</section>
+<section id="fields" hidden><p class="sub"><b>Measured</b> · two signed edge contributions, their face sums, and tetrahedral G and L₀. &nbsp; <b>Grazing</b> · compare absolute error and the ordinary-height field scale. &nbsp; <b>Open reduction</b> · general affine approach-only cuts.</p><div class="tools">
 <label>Geometry<select id="geom"></select></label>
 <label>Field<select id="term"></select></label><label>Device<select id="device"></select></label>
 <label>Kernel<select id="kernel"></select></label><label>Query plane<select id="slice"></select></label></div>
@@ -22,7 +42,8 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}td,th{pa
 <div><small>Maximum precision disagreement</small><strong id="peakPct"></strong><p id="absolute"></p><p id="comparison"></p><p id="sign"></p></div></div>
 <div class="choice"><div><h2>Query plane</h2><span class="legend" id="gridInfo"></span><div class="legend" id="mapNote"></div></div><label>Difference map<select id="metric"><option value="slice">% of this slice’s peak</option><option value="reference">% of the z/h = 0.25 peak</option><option value="abs">Absolute difference</option><option value="local">% of local |FP64| · log scale</option></select></label></div>
 <div class="figures"><article><h3>FP32</h3><canvas class="plot" id="p0" width="470" height="405"></canvas></article><article><h3>FP64</h3><canvas class="plot" id="p1" width="470" height="405"></canvas></article><article><h3>FP32–FP64 difference</h3><canvas class="plot" id="p2" width="470" height="405"></canvas></article></div>
-<div class="two"><div class="card"><h2>Measured probes</h2><p class="sub">Click a marked sample in any map. The cross marks the selected query in all views.</p><select id="sample" aria-label="Measured probe"></select><div class="readings" id="values"></div></div>
+<div class="two"><div class="card"><h2>Measured probes</h2><p class="sub">Click a marked sample in any map. The cross marks the selected query in all views.</p><select id="sample" aria-label="Measured probe"></select><div class="readings" id="values"></div>
+<table aria-label="Errors against Maple at selected probe"><thead><tr><th>Precision</th><th>Absolute error</th><th>% of |Maple|</th><th>% of slice peak</th><th>% of ordinary peak</th></tr></thead><tbody id="probeErrors"></tbody></table></div>
 <div class="card"><h2>Evaluation cost</h2><p class="legend" id="costLabel"></p><table><thead><tr><th>Queries</th><th>FP32 M/s</th><th>FP64 M/s</th></tr></thead><tbody id="rates"></tbody></table><div id="resource"></div></div></div></section>
 
 <section id="limits" hidden><h2>What the reductions establish</h2><div class="findings">
@@ -48,25 +69,32 @@ Edge:[['Kernel trace · edge contribution','Tₑ = ∫ w Hᵂ(r)/(t²+w²) dt','
 Face:[['Kernel trace T','T = ∫ W dA','Kernel weight over the part of the triangular face inside support.'],['Derivative trace U','U = ∫ (−Wᵣ/r) dA','Radial derivative weight over the same support-clipped face.']]};
 const fmt=(v,n=4)=>v==null?'—':v===0?'0':(Math.abs(v)<.001||Math.abs(v)>=1e5)?v.toExponential(n-1):Number(v.toPrecision(n)).toString();
 function opts(id,pairs,want){const s=$(id);s.replaceChildren(...pairs.map(([value,text])=>new Option(text,value)));if(pairs.some(p=>String(p[0])===String(want)))s.value=want;}
-function tab(limits){$('fields').hidden=limits;$('limits').hidden=!limits;$('fieldsTab').setAttribute('aria-pressed',!limits);$('limitsTab').setAttribute('aria-pressed',limits)}
-$('limitsTab').onclick=$('proofLink').onclick=()=>tab(true);$('fieldsTab').onclick=()=>tab(false);
+function tab(id){
+ for(const view of ['overview','fields','limits']){
+   $(view).hidden=view!==id;
+   $(view+'Tab').setAttribute('aria-pressed',view===id);
+ }
+ if(id==='fields' && !current)choose();
+}
+for(const view of ['overview','fields','limits'])$(view+'Tab').onclick=()=>tab(view);
+$('proofLink').onclick=()=>tab('limits');
 let current,field,reference,group,token=0,rasters=[],mode=0,sample=0,spin=-.63,tilt=.54;
-function choose(){
+function choose(target, component, probe=0){
  const g=$('geom').value, pool=db.slices.filter(s=>s.g===g), prev=current;
- opts('device',[...new Set(pool.map(s=>s.d))].sort().reverse().map(d=>[d,d==='cpu'?'CPU':'GPU · '+d.replace('cuda-','CUDA ')]),$('device').value||'cuda-0');
+ opts('device',[...new Set(pool.map(s=>s.d))].sort().reverse().map(d=>[d,d==='cpu'?'CPU':'GPU · '+d.replace('cuda-','CUDA ')]),target?.d||$('device').value||'cuda-0');
  const dev=pool.filter(s=>s.d===$('device').value),kernels=[...new Set(dev.map(s=>s.k))];
- opts('kernel',kernels.map(k=>[k,k]),kernels.includes($('kernel').value)?$('kernel').value:'Wendland6');
+ opts('kernel',kernels.map(k=>[k,k]),target?.k||(kernels.includes($('kernel').value)?$('kernel').value:'Wendland6'));
  group=dev.filter(s=>s.k===$('kernel').value).sort((a,b)=>a.z-b.z||b.n-a.n);
  const desc=s=>s.g==='Tetrahedron'?(s.z<0?'Below base':s.z===0?'On base':s.z>.75?'Above apex':'Through cell'):(s.z===0?'On face':s.z>=1?'At support limit':s.z>.75?'Grazing':'Above face');
  const lastZ=prev&&Number($('slice').value.split('/')[0]);
- const desired=group.find(s=>s.z===lastZ)||group.find(s=>s.z===.25)||group[0];
- opts('slice',group.map(s=>[s.z+'/'+s.n,desc(s)+' · z/h = '+s.z]),desired.z+'/'+desired.n);
+ const desired=target||group.find(s=>s.z===lastZ)||group.find(s=>s.z===.25)||group[0];
+ opts('slice',group.map(s=>[s.z+'/'+s.n,desc(s)+' · z/h = '+s.z+' · '+s.n+'²']),desired.z+'/'+desired.n);
  current=desired;
- opts('term',terms[g].map((t,i)=>[i,t[0]]),prev&&prev.g===g?$('term').value:g==='Tetrahedron'?2:0);
- selectField();
+ opts('term',terms[g].map((t,i)=>[i,t[0]]),component??(prev&&prev.g===g?$('term').value:g==='Tetrahedron'?2:0));
+ selectField(probe);
 }
-function selectField(){
- current=group.find(s=>(s.z+'/'+s.n)===$('slice').value);mode=Number($('term').value);field=current.terms[mode];sample=0;
+function selectField(probe=0){
+ current=group.find(s=>(s.z+'/'+s.n)===$('slice').value);mode=Number($('term').value);field=current.terms[mode];sample=probe;
  reference=group.find(s=>s.z===.25&&s.n===513)?.terms[mode];
  const info=terms[current.g][mode];$('fieldName').textContent=info[0];$('eq').textContent=info[1];$('explain').textContent=info[2];
  const pos=current.z===0?'on the element plane':current.g==='Face'?'above the face':current.g==='Edge'?'above the directed edge':current.z<0?'below the base':current.z>.75?'above the apex':'through the cell';
@@ -85,12 +113,20 @@ function selectField(){
  refreshSample();loadMaps();
 }
 function refreshSample(){
- const p=field.samples[sample], rows=[['x/h',p[0]],['y/h',p[1]],['FP32',p[2]],['FP64',p[3]],['Maple',p[4]],['|FP32 − FP64|',Math.abs(p[2]-p[3])],['|FP32 − Maple|',p[4]==null?null:Math.abs(p[2]-p[4])],['% of local |Maple|',p[4]?100*Math.abs(p[2]-p[4])/Math.abs(p[4]):null],['% of ordinary peak',p[4]!=null&&reference?.peak?100*Math.abs(p[2]-p[4])/reference.peak:null]];
+ const p=field.samples[sample], rows=[['x/h',p[0]],['y/h',p[1]],['FP32',p[2]],['FP64',p[3]],['Maple',p[4]],['|FP32 − FP64|',Math.abs(p[2]-p[3])]];
  $('values').replaceChildren(...rows.map(([label,v])=>{const div=document.createElement('div');div.className='reading';const l=document.createElement('small'),n=document.createElement('span');l.textContent=label;n.className='number';n.textContent=fmt(v,9);div.append(l,n);return div}));
+ $('probeErrors').replaceChildren(...['FP32','FP64'].map((precision,i)=>{
+   const error=p[4]==null?null:Math.abs(p[2+i]-p[4]);
+   const percent=scale=>error!=null&&scale?100*error/scale:null;
+   const row=document.createElement('tr');
+   row.insertCell().textContent=precision;
+   for(const value of [error,percent(Math.abs(p[4])),percent(field.peak),percent(reference?.peak)])row.insertCell().textContent=fmt(value,6);
+   return row;
+ }));
  $('sample').value=sample;drawFrame();drawMaps();
 }
-for(const id of ['geom','device','kernel'])$(id).onchange=choose;
-$('term').onchange=$('slice').onchange=selectField;$('sample').onchange=()=>{sample=Number($('sample').value);refreshSample()};$('metric').onchange=loadMaps;
+for(const id of ['geom','device','kernel'])$(id).onchange=()=>choose();
+$('term').onchange=$('slice').onchange=()=>selectField();$('sample').onchange=()=>{sample=Number($('sample').value);refreshSample()};$('metric').onchange=loadMaps;
 const X=49,Y=10,S=335;
 function palette(i){return db.pal[i===2?'magma':current.g==='Face'?'viridis':'RdBu_r'];}
 function limits(i){
@@ -157,7 +193,8 @@ let drag=null;$('frame').onpointerdown=e=>{drag=[e.clientX,e.clientY];e.target.s
 $('frame').onpointermove=e=>{if(drag){spin+=(e.clientX-drag[0])*.012;tilt=Math.max(-.9,Math.min(1.2,tilt+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];drawFrame()}};
 $('frame').onpointerup=$('frame').onpointercancel=()=>drag=null;
 $('frame').onkeydown=e=>{if(e.key.startsWith('Arrow')){e.preventDefault();spin+=({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0);tilt=Math.max(-.9,Math.min(1.2,tilt+({ArrowUp:.1,ArrowDown:-.1}[e.key]||0)));drawFrame()}};
-window.addEventListener('DOMContentLoaded',()=>{const kinds=['Edge','Face','Tetrahedron'].filter(g=>db.slices.some(s=>s.g===g));opts('geom',kinds.map(g=>[g,g]),kinds[0]);choose()});
+{{OVERVIEW}}
+window.addEventListener('DOMContentLoaded',()=>{const kinds=['Edge','Face','Tetrahedron'].filter(g=>db.slices.some(s=>s.g===g));opts('geom',kinds.map(g=>[g,g]),kinds[0]);initOverview()});
 </script>
 {{IMAGES}}
 </html>
