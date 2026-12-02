@@ -6,7 +6,7 @@ const notes = {
   local: 'Largest sampled relative error against a nonzero Maple value. A grazing tail can have a small absolute error here.',
   absolute: 'Largest absolute error at a Maple probe, in the units of the selected field at h = 1.',
   gap: 'Largest FP32–FP64 difference across the entire grid, divided by this slice’s FP64 field peak.',
-  sign: 'Share of all grid points with the wrong FP32 sign. Edge flux follows y/h; face traces are nonnegative. Signed tetrahedral components have no such test.',
+  sign: 'Share of all grid points with the wrong FP32 sign. Each edge test uses the sign of its own integrand or oriented moment. Face traces are nonnegative. Signed tetrahedral components have no such test.',
   rate: 'Warmed throughput at the full grid batch size, including misses. Each geometry entry computes its components together.',
   ratio: 'FP32 throughput divided by FP64 throughput for the same full grid batch. Each geometry entry computes its components together.'
 };
@@ -14,7 +14,7 @@ const mapleMetrics = ['absolute','local','peak','ordinary'];
 const costMetrics = ['rate','ratio'];
 const planeKey = slice => slice.z+'/'+slice.n;
 
-let selectedCell = 'Edge/0/Wendland6';
+let selectedCell = 'Edge/5/Wendland6';
 const filterIds = ['matrixGeometry','matrixDevice','matrixMetric','matrixPrecision','matrixPlane','inspectMap','benchBatch'];
 
 function drawThumbnail(){
@@ -65,7 +65,15 @@ function initOverview(){
   $('matrixDevice').onchange = ()=>{listOverviewPlanes();saveView(true)};
   $('inspectMap').onchange=()=>{drawThumbnail();saveView(true)};
   for(const id of ['matrixMetric','matrixPrecision','matrixPlane']) $(id).onchange = ()=>{drawOverview();saveView(true)};
+  $('showFirstMoment').onclick=()=>{
+    selectedCell='Edge/5/Wendland6';
+    $('matrixMetric').value='ordinary';
+    $('matrixPrecision').value='FP32';
+    $('matrixPlane').value='0/513';
+    drawOverview();saveView(true);
+  };
   $('showGrazing').onclick=()=>{
+    selectedCell='Edge/0/Wendland6';
     $('matrixMetric').value='ordinary';
     $('matrixPlane').value='0.875/513';
     drawOverview();saveView(true);
@@ -77,7 +85,7 @@ function listOverviewPlanes(preferred){
   const slices = db.slices.filter(s=>s.d===$('matrixDevice').value && s.g===$('matrixGeometry').value).sort((a,b)=>a.z-b.z||b.n-a.n);
   const planes = new Map(slices.map(s=>[planeKey(s),'z/h = '+s.z+' · '+s.n+'²']));
   const old = preferred??$('matrixPlane').value;
-  opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:'0.25/513');
+  opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:($('matrixGeometry').value==='Edge'?'all':'0.25/513'));
   drawOverview();
 }
 
