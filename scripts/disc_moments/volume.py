@@ -256,8 +256,10 @@ def measurement_kernel(name):
     """Use the exact polynomial width of the selected volume profile."""
     kernel = KernelFunctions[name].value
     # The quadratic K1 primitive's degree is k-1, with two normal powers
-    # and four transverse powers. This is three more than the flux width.
-    coefficients = wp.types.vector(length=WIDTH[name] + 3, dtype=scalar_t)
+    # and four transverse powers. Flux widths are k+3 for the Wendlands
+    # and k+4 for the splines, whose derivative keeps a separate 1/r factor.
+    extra = 3 if name.startswith("Wendland") else 2
+    coefficients = wp.types.vector(length=WIDTH[name] + extra, dtype=scalar_t)
 
     @wp.kernel(enable_backward=False, module="unique")
     def measure(chart: wp.array2d(dtype=scalar_t), output: wp.array2d(dtype=scalar_t)):
