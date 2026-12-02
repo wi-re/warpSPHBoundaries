@@ -59,7 +59,7 @@ def plot_grid(name, device, grids, bounds):
     return buf.getvalue()
 
 
-def compare_fields(previous, current, name, device):
+def compare_fields(previous, current, name, device, labels):
     fig, axes = plt.subplots(2, 2, figsize=(9.6, 6.7), sharex=True, sharey=True, layout="constrained")
     for k, label in enumerate(("Radial gradient hG", "Direct Laplacian h²L₀")):
         gaps = [abs(low[:,:,k].astype(float)-high[:,:,k]) for low,high in (previous,current)]
@@ -76,7 +76,7 @@ def compare_fields(previous, current, name, device):
             if name=="Wendland6":
                 rho,d = ((4.8125,4.40625),(.9375,.046875))[k]
                 ax.plot(d-rho,rho,marker="o",ms=6,mfc="none",mec="white",mew=1.1)
-            ax.set_title(label + (" · forward powers" if col==0 else " · Carlson coefficients"),fontsize=11)
+            ax.set_title(label + " · " + labels[col],fontsize=11)
             if col==0:
                 ax.set_ylabel("Disc radius R/h")
             if k==1:
@@ -100,9 +100,11 @@ def build():
     physical = RADII[:,None]+GAPS>=0
     for dev in DEVICES:
         for name in KERNELS:
+            factored = name=="Wendland6"
+            source = OUT.parent/"disc-wendland6" if factored else OUT
             refs = {}
-            for suffix in ("","-new-extrema"):
-                path = OUT/f"reference-{name}{suffix}.csv"
+            for suffix in (("",) if factored else ("","-new-extrema")):
+                path = source/f"reference-{name}{suffix}.csv"
                 if suffix and not path.exists():
                     continue
                 with path.open() as f:
@@ -110,7 +112,7 @@ def build():
             entry = {}
             grids = []
             for p in PRECISIONS:
-                folder = OUT/dev/p
+                folder = source/dev/p
                 with np.load(folder/f"{name}.npz") as ds:
                     grid = ds["fields"]
                     measured = dict(zip(map(tuple,ds["tests"]),ds["values"]))
@@ -129,20 +131,31 @@ def build():
                 if any(any(value!=0) for (rho,d),value in measured.items() if boundary_outside_support(rho,d)):
                     raise ValueError("Support-disjoint evaluator returned nonzero flux")
                 with (folder/name/"throughput.csv").open() as f:
-                    timing = [float(row["million_endpoints_per_s"]) for row in csv.DictReader(f)]
+                    trials = list(csv.DictReader(f))
+                    timing = [float(row["million_endpoints_per_s"]) for row in trials]
+                    batches = [int(row["endpoint_evaluations"]) for row in trials]
                 hw = {}
                 if dev=="cuda-0":
                     hw = json.loads((folder/"inventory-resources.json").read_text())
-                with (folder/"contact-moments.csv").open() as f:
-                    moments = [[float(r[field]) for field in ("rho","power","computed","maple")]
-                               for r in csv.DictReader(f)]
-                with (folder/"elliptic-seeds.csv").open() as f:
-                    seed_error = max(float(r["relative_error"]) for r in csv.DictReader(f))
-                with (folder/"wendland6-contraction.csv").open() as f:
-                    contraction = [[row["flux"],*[float(row[key]) for key in
-                                    ("rho","d","maple","from_warp_moments","warp_flux","sum_abs_over_abs_sum")]]
-                                   for row in csv.DictReader(f)]
-                entry[p] = dict(rows=rows,moments=moments,contraction=contraction,seed_error=seed_error,rate=timing,registers=hw.get("registers_per_thread"),
+                moments_file = "centred-moments.csv" if factored else "contact-moments.csv"
+                with (folder/moments_file).open() as f:
+                    checks = list(csv.DictReader(f))
+                moments = [[float(r[field]) for field in ("rho","power","computed","maple")]
+                           for r in checks if not factored or float(r["rho"])==float(r["d"])]
+                contraction = []
+                if factored:
+                    seed_error = max(float(r["error_over_mass"]) for r in checks)
+                    with (OUT/dev/p/"wendland6-contraction.csv").open() as f:
+                        for row in csv.DictReader(f):
+                            rho,d = float(row["rho"]),float(row["d"])
+                            k = int(row["flux"]=="laplacian")
+                            val = grid[int(32*rho)-1,round((d-rho+1)*256),k]
+                            contraction.append([row["flux"],rho,d,float(row["maple"]),float(row["warp_flux"]),float(val)])
+                else:
+                    with (folder/"elliptic-seeds.csv").open() as f:
+                        seed_error = max(float(r["relative_error"]) for r in csv.DictReader(f))
+                entry[p] = dict(rows=rows,moments=moments,contraction=contraction,seed_error=seed_error,
+                                batches=batches,rate=timing,registers=hw.get("registers_per_thread"),
                                 local=hw.get("local_bytes_per_thread"),spill=hw.get("offline_ptxas"),
                                 occupancy=hw.get("theoretical_occupancy_percent"),
                                 nonfinite=int(np.sum(~np.isfinite(grid[physical]))),
@@ -154,13 +167,14 @@ def build():
             entry["image"] = len(images)
             entry["bounds"] = bounds[name]
             images.append(base64.b64encode(png).decode())
-            baseline = OUT.parent/"disc-forward-baseline"/dev
+            baseline = OUT/dev if factored else OUT.parent/"disc-forward-baseline"/dev
+            labels = ("radial powers","factored kernel") if factored else ("forward powers","Carlson coefficients")
             if all((baseline/p/f"{name}.npz").exists() for p in PRECISIONS):
                 previous = []
                 for p in PRECISIONS:
                     with np.load(baseline/p/f"{name}.npz") as ds:
                         previous.append(ds["fields"])
-                comparison = compare_fields(previous,grids,name,dev)
+                comparison = compare_fields(previous,grids,name,dev,labels)
                 entry["comparison"] = len(images)
                 images.append(base64.b64encode(comparison).decode())
                 if dev=="cuda-0" and name=="Wendland6":
