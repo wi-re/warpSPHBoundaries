@@ -340,13 +340,51 @@ PLAN steps 13 and 15 work through the rows.
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | `L_0` and the contact normal. Open: wall viscosity law |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
 | 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
-| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | closest point, normal and distance (step 13 adds the closest point); `T = ∫W⁴∇W` for tensile shifting ([deferred](derivations/boundary-coupling-integrals.md#particle-shifting-at-a-wall)). Open: shifting law at an element wall |
+| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | closest point, normal and distance (step 13 adds the closest point); shifting in stages (decided, below). The parked wakes' `T = ∫W⁴∇W` and wall `U_char` are not needed for these stages |
 | loads | per wall row | separate pressure and viscous body loads | per-body atomic sums | element load section (step 13) |
 
 Beyond `G`, the working implementations needed `λ`, `C`, `L_0`, the cone
 coverage and clipped areas, and the contact geometry (closest point,
 normal, distance). Tensile shifting also needs `T`. `m_1` and the Laplacian
 moments only appear for affine fields, drag and distributed torque.
+
+**First target (decided 2 December 2026).** Fixed obstacles in a closed or
+periodic domain, starting with the registered `obstaclePair` (two circles,
+or a circle and a square with `circleBox`). It is fully periodic, driven by
+mean-flow forcing, and runs with `freeSurface=False` and no gravity. That
+removes these rows:
+- free-surface detection (region 08 is inactive);
+- the hydrostatic and `C` pressure terms;
+- the surface-aware pressure switch.
+
+What remains:
+- `G` for continuity (live) and for pressure with the per-body contact
+  pressure;
+- `L_0` with the contact normal for wall viscosity (the law is still open);
+- the contact geometry;
+- shifting in stages.
+
+The earlier working wakes (the parked `cylinderWake`, disc and square at 5%
+blockage) ran with Michel shifting and its wall terms. They are the
+comparison for this target.
+
+**Shifting at an element wall (decided 2 December 2026).** Two stages, each
+the same operation for every fluid particle:
+1. A particle with an active element interaction gets no shift. This is
+   warpSPH's existing `zero` projection (`modules/shifting/wrapper.py`)
+   applied with the mask "has an active interaction in the boundary
+   adjacency", evaluated on the device.
+2. For each body the particle interacts with, its shift loses the component
+   pointing into that body: `s ← s − min(0, s·n_ib) n_ib`, with
+   `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the per-body contact point
+   used for the contact pressure. This is the existing projection of a shift
+   pointing into a surface (`_restrictSurfaceShift`), with the contact
+   normal in place of the free-surface normal.
+
+Shifting runs at finalization on the accepted positions, so it needs a
+boundary adjacency valid there. As in PLAN step 7, that is the reused list
+after its validity check, or a rebuilt one. Neither stage changes the
+treatment of periodic seams, which shift like the interior.
 
 ### δ⁺ continuity (live, read-only)
 
