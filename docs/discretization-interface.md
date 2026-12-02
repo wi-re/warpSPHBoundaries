@@ -180,9 +180,12 @@ of `d` non-negative Cartesian exponents. Named contractions select the
 vector, symmetric tensor or trace components specified below. The stage
 supplies the domain, query, support and kernel through the shared interface.
 Field and material coefficients use the same query-centred frame as the
-moments. A request selects the entries its contraction consumes. The
-evaluator can form an assembled term directly, shares analytic work for
-entries on the same interaction, and returns only requested components.
+moments. A request selects the entries its contraction consumes. A scalar
+request produces one result. The evaluator may form a named contraction
+directly. For a contraction or explicit subset, it computes only the
+components needed for that request. Shared endpoints
+and moments are local to that request and interaction. Any retained output
+must name its consumer, layout and lifetime in the operation contract.
 Setup checks the requested profile, indices and integration domain for
 the discretization. Surface laws use a surface measure and require their
 own explicit term.
