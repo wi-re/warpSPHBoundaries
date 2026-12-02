@@ -4,24 +4,53 @@
 
 **Measured result for $G$ and $L_0$.** The factored evaluators for the three Wendlands and all four splines passed the normalized gradient-sign, magnitude and tangency checks on CPU and CUDA, in both precisions. The splines share moments at coincident arc endpoints. [Derivation](disc-wendland6.md#wendland2-wendland4-and-spline-knots) · [Fields, Maple comparisons and timings](../../results/disc-moments/disc-fields.html)
 
+The [disc inventory](../../results/disc-inventory/disc-inventory.html) measures the edge inventory’s term classes in the disc’s outward radial frame. It includes closed-area moments, split and approach-only tensors, prescribed circular arcs, a half-plane sector and the moving-cutoff chord. The table below describes the broader wall laws, including requests above the measured field degrees.
+
 ## Status by term
 
 Here $I_\alpha[K]=\int_S y^\alpha K(r)\,dA$ on the occupied support, $y$ points from query to source, $r=\lVert y\rVert$, and $K_1=-W_r/r$. **Elliptic** in the table means elementary terms plus at most $F,E$ for an off-centre disc. Each row has an exact reduction for the indicated law.
 
-| Term | Exact integral required | Previous implementation |
+| Term | Exact integral required | Implementations and measured components |
 | --- | --- | --- |
-| Occupancy, density, polynomial fields and bulk porous loads | $\textcolor{#3979B8}{I_\alpha[W]}$. Elliptic in general. The field, nodal test and lever only select $\alpha$. | Parked occupancy, field moments and material contractions for selected requests. |
-| Constant-contact pressure, continuity and projection | $\textcolor{#AD651E}{G_j=I_{e_j}[K_1]}$. One disc arc for each contributing kernel piece. Affine pressure uses $\textcolor{#AD651E}{I_{e_j+e_k}[K_1]}$. Elliptic. | The live continuity gradient uses the order-five tube model on its approved radius range. Exact arc formulas and several numerical approaches were investigated previously. |
-| Direct viscosity and unregularized Morris | $L_\alpha=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ in 2D. Morris uses the second family alone, with its operator sign. Elliptic. | Parked Hessian and projected tensor traces supply the respective contractions over their supported indices. The parked Morris profile uses a shifted denominator. |
-| Projected viscosity and split Hessian | $I_{\beta+e_j+e_k}[W_r/r^3]$ and $I_{\beta+e_j+e_k}[W_{rr}/r^2]$. Elliptic, with the same two primitives. | Parked projected viscosity and weighted Hessians for selected field degrees. |
-| Cone gradient and directional counts | The normalized cone uses $3I_{e_j}[1/r]/(\pi h^3)$, generally elliptic. The support and wedge **areas are elementary**. | Parked cone, support area and sector actions. |
-| Positive affine pressure and its moving interface | The active area moments use the same elliptic pair. The integral along the pressure chord is **elementary**. | The parked positive-affine entry point accepts a polygon container. Disc reduction given here. |
-| Approach-only projected viscosity | Same elliptic pair on the retained disc arcs. The added cutoff is **elementary** for both rigid and general affine relative velocity. | Disc tensor without the gate is parked. The general clipped evaluator remains open. |
-| Prescribed surface traction, torque and membrane flux | **Elementary** for polynomial surface data integrated on exposed arcs. | Derived here for prescribed traces. Bulk material loads are separate. |
+| Occupancy, density, polynomial fields and bulk porous loads | $\textcolor{#3979B8}{I_\alpha[W]}$. Elliptic in general. The field, nodal test and lever only select $\alpha$. | The volume diagnostic evaluates occupancy and the first axial mass moment. |
+| Constant-contact pressure, continuity and projection | $\textcolor{#AD651E}{G_j=I_{e_j}[K_1]}$. One disc arc for each contributing kernel piece. Affine pressure uses $\textcolor{#AD651E}{I_{e_j+e_k}[K_1]}$. Elliptic. | The live continuity gradient uses the order-five tube model on its approved radius range. The diagnostics evaluate the exact gradient and both diagonal second moments of $K_1$. |
+| Direct viscosity and unregularized Morris | $L_\alpha=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ in 2D. Morris uses the second family alone, with its operator sign. Elliptic. | The diagnostics evaluate unregularized Morris, scalar $W_{rr}$, $L_0$ and the axial first moment of the direct Laplacian. |
+| Projected viscosity and split Hessian | $I_{\beta+e_j+e_k}[W_r/r^3]$ and $I_{\beta+e_j+e_k}[W_{rr}/r^2]$. Elliptic, with the same two primitives. | The tensor diagnostic returns both complete constant-field tensors in the radial frame. |
+| Cone gradient and directional counts | The normalized cone uses $3I_{e_j}[1/r]/(\pi h^3)$, generally elliptic. The support and wedge **areas are elementary**. | The surface diagnostic measures the cone gradient, lens area and a sector cut by a through-query line. |
+| Positive affine pressure and its moving interface | The active area moments use the same elliptic pair. The integral along the pressure chord is **elementary**. | The offset chord diagnostic measures length and scalar and first moments of $W,K_1$. General active-area pressure assembly is open. |
+| Approach-only projected viscosity | Same elliptic pair on the retained disc arcs. The added cutoff is **elementary** for both rigid and general affine relative velocity. | The measured projected tensor accepts a through-query half-plane normal. The general affine approach cut is open. |
+| Prescribed surface traction, torque and membrane flux | **Elementary** for polynomial surface data integrated on exposed arcs. | Measured arc length and first moments on a supplied angular interval, plus elliptic kernel-weighted traces. |
 
 **What remains open.** The analytic reduction is closed for these laws and the seven piecewise-polynomial simulation kernels. Stable FP32/FP64 evaluation and cost across small gaps, near tangency and large radius remain open. The earlier exact gradient recurrence showed severe cancellation in this regime. A nonlinear wall law, a spatially inverted permeability or an unspecified membrane flux needs its own integrand. Shifting disabled or handled by projection adds no integral. Even the deferred polynomial $W^5$ would change the degree alone. [Coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Gradient conditioning measurements](circle-boundary.md#4-the-exact-closed-form-and-why-it-fails-numerically)
 
 Implementation scope can be checked in the [live disc term](../../src/warpSPHBoundaries/fluxbridge/discs/terms.py), [parked disc requests](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_evaluate.py), [material action](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_material.py), [sector action](../../parked/src/warpSPHBoundaries/fluxbridge/_disc_sector.py) and [parked pressure restrictions](../../parked/src/warpSPHBoundaries/evaluator.py).
+
+### Normalized evaluator
+
+For the plots the centre is $(-d,0)$ and the outward axis is $+x$. The full disc has $I_{e_y}[W]=0$ and zero mixed diagonal-frame tensor components by reflection. A supplied oblique gate or a partial exposed arc breaks that symmetry. The half-plane tests use $3x+4y>0$. The cutoff line uses $(3x+4y)/5=1/8$.
+
+| Evaluation group | Construction |
+| --- | --- |
+| Volume | Apply the radial divergence formula below at each occupied knot. For a layer $(k-r)^n$, the radial primitive reduces to a finite polynomial by expanding $k-tr=(k-r)+r(1-t)$ on $0\le t\le1$. The coefficients $\int_0^1t^p(1-t)^j\,dt=p!j!/(p+j+1)!$ use integer products. The first mass and first Laplacian use integration by parts around the physical circle. [Implementation](../../scripts/disc_moments/volume.py) |
+| Tensor | With $e=y/r$, radial integration gives the primitives $W(r)-W(0)$ and $rW_r(r)-W(r)+W(0)$ multiplying $ee^T\,d\theta$. A retained query ray has zero radial flux. The circle endpoints split at knot and gate intersections. The evaluator shares radial moments among components. [Implementation](../../scripts/disc_moments/tensor.py) |
+| Surface and coverage | Integrate $1,x,y,W,xW,yW$ and the cone on the exposed physical arc inside support. Reflection changes the sign of the transverse first moments. Intersect the offset line with both discs for the chord traces. The cone gradient and the two areas use the whole lens or its specified sector. [Implementation](../../scripts/disc_moments/surface.py) |
+
+The count of two independent elliptic integrals describes the symbolic reduction. The tensor evaluator also uses Carlson $R_D$ at repeated arguments to compute two elementary residuals stably. For example, substituting $v=(1+u)^{-1/2}$ gives
+
+$$
+\frac{x-\arctan x}{x^3}
+=\int_0^1\frac{v^2}{1+x^2v^2}\,dv
+=\frac{R_D(1+x^2,1+x^2,1)}{3}.
+$$
+
+For the mixed component put $k=t/(2+t)$. Pairing the two halves of the integration interval gives
+
+$$
+\int_0^1\frac{v}{1+t v}\,dv
+=\frac{1-k(1-k) R_D(1-k^2,1-k^2,1)/3}{2+t}.
+$$
+
+These identities have finite limits at zero. The tensor implementation uses half-angle reduction for the arctangent argument and the shared Carlson duplication. The [independent Maple oracle](../../maple/disc_inventory_reference.mpl) integrates piecewise radial profiles on Legendre arcs. Its odd transverse integrals reduce by $y_y\,d\phi=\pm r\,dr/d$ on a monotone arc with positive angular measure.
 
 ## 1. Reduce each kernel piece to boundary arcs
 

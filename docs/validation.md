@@ -373,6 +373,38 @@ For the earlier radial-power implementation, the joint gradient and Laplacian at
 
 The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The factored verification checks all seven kernels in both precisions on CPU and CUDA, including a strictly negative Maple enclosure for the small-disc Laplacian and gradient. All checks passed. The earlier radial-power implementation has its own command, `python scripts/check_disc_moments.py verify`, which reports its outstanding violations. [Derivation and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored per-kernel checks](../results/disc-factored/) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
 
+## Disc equivalents of the straight-edge inventory
+
+The [portable disc heatmap](../results/disc-inventory/disc-inventory.html) covers 38 components on seven kernels. Each device uses 127,360 valid, exactly representable grid positions in each Core precision. Smaller standalone editions contain one profile, for example [Wendland6](../results/disc-inventory/disc-inventory-Wendland6.html). Pick a matrix cell to see the signed field, the dense precision difference, or the sampled Maple errors. The peak denominator is the maximum absolute FP64 value of that component on the same device’s grid. The local denominator is the absolute Maple value at the selected sample.
+
+Run the earlier factored flux sweep above for the two existing components. In the Warp environment, run the following commands from the checkout root for the additional groups.
+
+```bash
+python scripts/check_disc_inventory.py reference
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_inventory.py measure --device "$device"
+    done
+done
+python scripts/check_disc_inventory.py extrema
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_surface.py benchmark --device "$device"
+    done
+done
+python scripts/check_disc_inventory.py report
+```
+
+Maple evaluates the Legendre expressions at 70 and 105 digits. The fixed probes include concentric and nearly concentric discs, full containment, on-contour queries, an oblique cut at tangency, a miss and a narrow lens. The second reference pass selects the largest component-scaled discrepancy in each group and device on the grid and on the common off-grid probes. The gate is a through-query half-plane. An offset chord tests the field on a moving interface, and a support-clipped quarter arc exercises both first surface moments. [Equations and domains](derivations/disc-moments.md#normalized-evaluator) · [Maple checks](../maple/57_disc_inventory.mpl)
+
+The [oriented-gate checks](../scripts/check_disc_tensor_gates.py) also exercise axis-aligned, oblique, scaled, complementary and empty cuts. The [surface controls](../scripts/check_disc_surface.py) cover wrapping and reflected arcs, zero-offset chords and centre displacements down to $2^{-53}h$. The near-concentric oracle for the geometry-only area uses independent circular segments.
+
+On CUDA FP32, the largest sampled errors as percentages of each component’s FP64 grid peak were 0.0276% for the volume group ($I_0[W_{rr}]$, Wendland6), 1.386% for the tensor group (radial Hessian $xx$, Wendland6), and 0.0147% for the surface group (cutoff $xK_1$, quintic spline). The tensor maximum occurred at $(R/h,d/h)=(15/16,3/64)$, where the disc lies entirely inside support. The computed value was 11.297025 and Maple gave 11.142594. The largest sampled CPU FP32 errors by group were 0.0353%, 0.824% and 0.0148%.
+
+All new fields and knot probes were finite on both devices and precisions. Small wrong signs remain. For example, 5,671 CUDA FP32 Wendland6 grid samples gave a positive approach-only projected $xx$ contribution. Its largest positive magnitude was 0.0009783, or 0.0176% of the field peak. The overview includes a wrong-sign metric and a count for components with a known sign. These are evaluator measurements; scheme-level loads and solver effects remain unmeasured.
+
+Each reported wall-clock rate measures a warmed group launch, including its output writes. CUDA uses 4,096, 65,536 and 1,048,576 interactions. CPU uses 4,096, 16,384 and 65,536 on one thread. All three new CPU groups fell below 1 M interactions/s. The volume group performs centred Carlson coefficient duplication and several finite polynomial contractions. The tensor group traverses knot and gate intervals, and the surface group includes circular arcs and straight chord traces. The report also gives separate launch rates and resources for the exposed arc with cone gradient, the two coverage areas, and the offset chord. The resource receipts provide registers, compiler local memory, theoretical occupancy and offline spill counts for each compiled CUDA entry. They do not measure dynamic spill traffic or isolate the cost of a single component within a joint entry.
+
 ## Evidence
 
 Store new measurements, JSON receipts, logs and profiler captures in the
