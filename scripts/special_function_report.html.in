@@ -37,6 +37,7 @@ canvas{display:block;width:100%;height:256px}
 .marker-key i{width:8px;height:8px;display:inline-block}
 .marker-key .infinite{background:#d94b18;transform:rotate(45deg)}
 .marker-key .undefined{border:1px solid #667681;border-radius:50%}
+.marker-key .unsupported{background:#667681;border-radius:50%}
 .marker-key .zero{background:#dce4e9;border-radius:50%}
 .marker-key .failure{color:#b92146;font-size:16px;font-weight:800;line-height:8px}
 .marker-key .failure::after{content:"×"}
@@ -87,6 +88,7 @@ tr.selected{background:var(--accent-light)}
         <option value="maple">Maple reference</option>
         <option value="ops">Estimated FP operations</option>
         <option value="shared_ops">Estimated FP operations · all three weights</option>
+        <option value="coverage">Evaluator coverage</option>
         <option value="rounds">Duplication rounds</option>
         <option value="logs">Logarithm calls</option>
         <option value="atan2">atan2 calls</option>
@@ -144,7 +146,7 @@ tr.selected{background:var(--accent-light)}
       <div class="plot-wrap"><h3>Absolute time</h3><canvas id="time" tabindex="0" aria-label="Elapsed time by batch size. Use arrow keys to select a batch."></canvas><div id="time-tip" class="tooltip" hidden></div></div>
     </div>
     <div class="below"><h3 id="batch-heading"></h3><div class="table-scroll" id="batch"></div></div>
-    <div class="below" id="benchmark-work-panel"><h3>Estimated work on random inputs</h3><div class="table-scroll" id="benchmark-work"></div></div>
+    <div class="below" id="benchmark-work-panel"><h3 id="benchmark-work-title"></h3><div class="table-scroll" id="benchmark-work"></div></div>
     <div class="below"><h3>CUDA kernel resources</h3><p id="resource-note" class="muted"></p><div class="table-scroll" id="resources"></div></div>
   </section>
 </main>
@@ -189,7 +191,7 @@ const run = () => runs[Number($("run").value)];
 const functionRuns = () => runs.filter(r=>r.functions[state.fn]);
 const samples = () => run().functions[state.fn].samples;
 const usesAngle = () => functions[state.fn].angle;
-const isFailure = row => !["pass","expected singularity","expected overflow"].includes(row[col.status]);
+const isFailure = row => !["pass","expected singularity","expected overflow","unsupported","outside real domain"].includes(row[col.status]);
 const axisNames = mesh => functions[state.fn].axes??(mesh?.shape==="triangle"?["X","Y"]:["x","y"]);
 const errorMetric = () => {
   const key = $("metric").value;
@@ -197,8 +199,10 @@ const errorMetric = () => {
 };
 const metricValue = (row, metric) => {
   switch(metric) {
-    case "warp": return Number(row[3]);
-    case "maple": return Number(row[4]);
+    case "warp": return row[col.output]==="NaN"?null:Number(row[col.output]);
+    case "maple": return row[col.reference]==="NaN"?null:Number(row[col.reference]);
+    case "coverage": return functions[state.fn].coverage && row[col.status]!=="outside real domain"
+      ? Number(row[col.output]!=="NaN" && !isFailure(row)) : null;
     case "abs": return row[col.signed] === null ? null : Math.abs(row[col.signed]);
     case "signed": return row[5];
     case "rounds": return row[7];
@@ -260,6 +264,13 @@ const rgb = color => "rgb("+color.join(",")+")";
 const zeroRGB = [220,228,233];
 
 function colorScale(rows,metric) {
+  if(metric==="coverage"){
+    const transformed=row=>metricValue(row,metric);
+    const colors=[[102,118,129],[8,125,110]];
+    return {low:0,high:1,log:false,display:value=>value?"Returned value":"Unsupported",
+      name:"Coverage",gradient:[rgb(colors[0])+" 0 50%",rgb(colors[1])+" 50% 100%"],
+      transformed,color:value=>colors[Number(value>=.5)]};
+  }
   const mode=$("color-mode"), raw=rows.map(row=>metricValue(row,metric));
   const signed=metric==="signed" || raw.some(v=>isFiniteNumber(v) && v<0);
   mode.querySelector('option[value="log"]').disabled=signed;
@@ -305,6 +316,7 @@ function domainLegend(scale,markers,hasZero) {
     ["infinite","∞ expected",markers.some(p=>p.kind==="infinite")],
     ["failure","Failed check",markers.some(p=>p.kind==="failure")],
     ["undefined","Undefined metric (uncolored)",markers.some(p=>p.kind==="undefined")],
+    ["unsupported","Unsupported input",markers.some(p=>p.kind==="unsupported")],
     ["zero","Zero",hasZero],
   ]){
     if(!show) continue;
@@ -334,6 +346,7 @@ function inViewBounds(row,mesh) {
 }
 
 function onSlice(row,mesh) {
+  if(mesh.parameters && Object.entries(mesh.parameters).some(([key,value])=>row[col["parameter_"+key]]!==value))return false;
   return mesh.slice_ratio===undefined || row[col.x]===0 || row[col.extra]/row[col.x]===mesh.slice_ratio;
 }
 
@@ -470,7 +483,7 @@ function drawDomain() {
   positions=[...indices].map(i=>{
     const r=rows[i], v=metricValue(r,metric), [px,py]=meshPoint(r,mesh);
     const infinite=["expected singularity","expected overflow"].includes(r[col.status]);
-    const kind=isFailure(r)?"failure":infinite?"infinite":
+    const kind=isFailure(r)?"failure":infinite?"infinite":r[col.status]==="unsupported" && metric!=="coverage"?"unsupported":
       isFiniteNumber(v)?"finite":"undefined";
     return {r,i,value:v,kind,x:px===null?left-15:X(px),y:Y(py)};
   });
@@ -480,6 +493,8 @@ function drawDomain() {
       ctx.moveTo(x,y-6);ctx.lineTo(x+6,y);ctx.lineTo(x,y+6);ctx.lineTo(x-6,y);ctx.closePath();ctx.fill();
     } else if(kind==="failure"){
       line(ctx,x-4,y-4,x+4,y+4,failureColor);line(ctx,x-4,y+4,x+4,y-4,failureColor);
+    } else if(kind==="unsupported"){
+      ctx.fillStyle=undefinedColor;ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();
     }
   }
   const chosen=rows[state.selected];
@@ -506,6 +521,7 @@ function inspect() {
   const rows=samples(), r=rows[state.selected], dl=$("sample-details");
   const [axisX,axisY]=axisNames(currentMesh()), extra=functions[state.fn].extra;
   const data=[[axisX,fmt(r[col.x],17)],[axisY,fmt(r[col.y],17)]];
+  for(const key of functions[state.fn].parameters??[])data.push([key,fmt(r[col["parameter_"+key]],17)]);
   if(extra)data.push([extra,fmt(r[col.extra],17)]);
   if(usesAngle()) {
     const [x,y,sine]=r;
@@ -561,11 +577,13 @@ function errorTable() {
   const title={abs:"absolute error",rel:"relative error",ulp:"ULP error"}[key];
   $("error-heading").textContent="Failed checks and largest "+title+"s";
   const axes=axisNames(currentMesh()), extra=functions[state.fn].extra;
-  const headings=["Rank",...axes,...(extra?[extra]:[]),...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference",
+  const parameters=functions[state.fn].parameters??[];
+  const headings=["Rank",...axes,...parameters,...(extra?[extra]:[]),...(usesAngle()?["sin φ"]:[]),"Warp output","Maple reference",
     "Absolute error","Relative error","ULP","Check"];
   table("errors",headings,rankErrors(rows).slice(0,10).map(({i},rank)=>{
     const r=rows[i];
-    return {key:i,values:[rank+1,fmt(r[col.x],8),fmt(r[col.y],8),...(extra?[fmt(r[col.extra],8)]:[]),
+    return {key:i,values:[rank+1,fmt(r[col.x],8),fmt(r[col.y],8),
+      ...parameters.map(key=>fmt(r[col["parameter_"+key]],8)),...(extra?[fmt(r[col.extra],8)]:[]),
       ...(usesAngle()?[fmt(r[col.sine],8)]:[]),
       fmt(r[col.output],12),fmt(r[col.reference],12),r[col.exact_signed]?.replace(/^-/,"")??"—",
       fmt(r[col.relative],6),fmt(r[col.ulp],6),r[col.status]]};
@@ -573,17 +591,20 @@ function errorTable() {
 }
 
 function accuracySummary() {
+  const coverage=functions[state.fn].coverage;
   table("accuracy-summary",["Run","Inputs","p50 ULP","p95 ULP","p99 ULP","Max ULP","Max normal relative",
-    "Expected singularities","Expected overflows","Failed checks","Acceptance limit"],functionRuns().map(r=>{
+    "Expected singularities","Expected overflows",...(coverage?["Unsupported","Outside real domain"]:[]),
+    "Failed checks","Acceptance limit"],functionRuns().map(r=>{
     const rows=r.functions[state.fn].samples, key=runs.indexOf(r);
     const ulps=rows.map(row=>row[col.ulp]).filter(isFiniteNumber).sort((a,b)=>a-b);
     const relative=rows.filter(row=>row[col.normal_reference]).map(row=>row[col.relative]).filter(isFiniteNumber);
     const known=rows.filter(row=>row[col.status]==="expected singularity").length;
     const overflow=rows.filter(row=>row[col.status]==="expected overflow").length;
     const failures=rows.filter(isFailure).length;
+    const declined=coverage?["unsupported","outside real domain"].map(status=>rows.filter(row=>row[col.status]===status).length):[];
     const limit=r.limit.metric==="ulp"?fmt(r.limit.value)+" ULP":fmt(r.limit.value)+" relative";
     return {key,values:[runLabel(r),integer(rows.length),...([.5,.95,.99,1].map(q=>fmt(quantile(ulps,q),4))),
-      relative.length?fmt(Math.max(...relative),4):"—",known,overflow,failures,limit]};
+      relative.length?fmt(Math.max(...relative),4):"—",known,overflow,...declined,failures,limit]};
   }),runs.indexOf(run()),key=>{
     $("run").value=key;
     changeRun();
@@ -703,10 +724,11 @@ function scaling() {
   });
   const sharedWork=work.some(({mean})=>mean.shared_ops!==undefined);
   const workLabels={ops:sharedWork?"Selected weight FP ops":"FP ops",shared_ops:"All three weights FP ops",
-    divisions:"Divisions",rounds:"Duplication rounds",
+    "accepted percent":"Returned values (%)",divisions:"Divisions",rounds:"Duplication rounds",
     "square roots":"Square roots",logs:"Logarithms",atan2:"atan2 calls"};
   const workKeys=Object.keys(workLabels).filter(key=>work.some(({mean})=>(key==="ops"?mean.ops??mean.estimated_ops:mean[key])!==undefined));
   $("benchmark-work-panel").hidden=workKeys.length===0;
+  $("benchmark-work-title").textContent=functions[state.fn].coverage?"Returned values on random inputs":"Estimated work on random inputs";
   table("benchmark-work",["Run","Inputs",...workKeys.map(key=>workLabels[key])],work.map(({r,sample_count,mean},i)=>({
     key:i,values:[runLabel(r),integer(sample_count),...workKeys.map(key=>fmt(key==="ops"?mean.ops??mean.estimated_ops:mean[key],5))],
   })));

@@ -29,6 +29,8 @@ FUNCTIONS = {
               "axes": ["P", "Y"], "extra": "X", "log_output": True},
     "RJCylinder": {"name": "Rᴊ cylinder", "title": "Carlson third kind", "formula": "Rᴊ(0, rq, r, 1) · q = 1 − m, r = a/U",
                    "axes": ["q", "r"], "log_output": True},
+    "Hyp2F1": {"name": "₂F₁", "title": "Gauss hypergeometric function", "formula": "₂F₁(a, b; c; z)",
+               "axes": ["z", "b"], "parameters": ["a", "c"], "coverage": True},
     "AppellLogClipped": {"name": "ℒ clipped", "title": "Cylinder Appell log weight", "formula": "ℒ · clipped half-arc",
                        "axes": ["a/s", "(s−a)/(b−a)"]},
     "AppellAngle0Clipped": {"name": "H𝒯₀ clipped", "title": "Cylinder Appell inverse-radius weight",
@@ -46,7 +48,7 @@ ELLIPTIC_WORK = ("rounds", "ops", "divisions", "square roots")
 SAMPLE_COLUMNS = (
     "x", "y", "sine", "output", "reference", "signed", "relative", "rounds", "ops", "divisions",
     "square_roots", "ulp", "log_abs", "logs", "atan2", "status", "exact_signed", "normal_reference", "extra",
-    "shared_ops",
+    "shared_ops", "parameter_a", "parameter_c",
 )
 
 
@@ -102,9 +104,11 @@ def unpack_point(row, binary, normal_min, limit):
                 status = "incorrect zero limit"
         elif limit["metric"] == "relative" and Decimal(row["relative_error"]) > limit["value"]:
             status = "over relative error limit"
+    elif status in ("unsupported", "outside real domain") and rounded.is_nan():
+        pass
     elif status == "expected overflow" and rounded == Decimal("Infinity") and reference.is_finite():
         pass
-    elif rounded != reference:
+    elif rounded.is_nan() or reference.is_nan() or rounded != reference:
         status = "nonfinite mismatch"
     else:
         status = "expected singularity"
@@ -117,6 +121,7 @@ def unpack_point(row, binary, normal_min, limit):
         optional_number(row.get("atan2")), status, str(signed) if signed else ("0" if signed is not None else None),
         reference.is_finite() and reference.copy_abs() >= normal_min, optional_number(row.get("extra")),
         optional_number(row.get("shared_estimated_ops")),
+        optional_number(row.get("a")), optional_number(row.get("c")),
     ]
 
 
@@ -180,14 +185,15 @@ def read_run(folder, output):
                  work.get("mean_work", {}).get(name, work.get("mean", {})))
         entries["work"] = {"sample_count": work["sample_count"] if means else 0, "mean": means}
 
+    work_label = "Randomized sample" if "Hyp2F1" in functions else "Work estimates"
     raw = {"Accuracy CSV": "accuracy.csv", "Run metadata": "run.json",
-           "Work estimates": "benchmark-work.json", "Reference values": "maple-values.csv"}
+           work_label: "benchmark-work.json", "Reference values": "maple-values.csv"}
     if cuda:
         raw.update({"Scaling CSV": "throughput.csv", "Timing trials": "timing-trials.csv",
                     "CUDA resources": "resources.json", "Shared timing trials": "shared/timing-trials.csv",
                     "Shared CUDA resources": "shared/resources.json", "CUDA counter check": "counters.log"})
     if not any(function["work"]["mean"] for function in functions.values()):
-        del raw["Work estimates"]
+        del raw[work_label]
     combined = folder / "shared"
     shared = read_scaling(combined)["AppellShared"] if cuda and (combined / "throughput.csv").is_file() else None
     if shared is not None:
@@ -218,7 +224,8 @@ def main(default_inputs=None, default_output=None):
     inputs.extend((Path(path), label) for label, path in args.compare or ())
     if not inputs:
         inputs = [(path, None) for path in default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
-                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder")]
+                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder",
+                                                              RESULTS / "gauss-hypergeometric")]
     folders = {
         path.parent: label for base, label in inputs
         for path in ([base / "run.json"] if (base / "run.json").is_file() else base.glob("*/run.json"))
