@@ -19,16 +19,16 @@ those elements, and one pipeline evaluates interactions over that adjacency.
 Only when this works consistently across geometries and cases do integrals,
 forces, fields, materials, wall laws and closures return from `parked/`.
 
-## Where we are (1 Dec 2026)
+## Where we are (2 Dec 2026)
 
 - Steps 1–5 and 8 are done. Bodies live in the integrated state, element
   bodies have their own search and a read-only continuity rate, and the
   roster is built once.
-- Steps 6 and 7 address the review of 1 December 2026 and await review.
-  Step 9 (simulation time as a device tensor) awaits review; step 10
-  (whole-step replay with bodies) is next.
-- warpSPHCore stays on `main` as it is. The step 4b Core commit `87b071c`
-  is not used.
+- Steps 6 and 7 passed the focused body and finalization sweep, including
+  sampled-body checkpoint continuation. Step 9 remains at the review gate.
+- Sampled-body whole-step replay preserves its stage loads. Step 10 still
+  needs the registered element-only rebuild and rejected-step checks.
+- Use warpSPHCore `main`. The tensor-tolerance experiment was reverted.
 
 ## Decisions
 
@@ -164,14 +164,8 @@ Met in warpSPH `f7168260`.
 
 Decided by the user on 1 December 2026. While a simulation runs, its time `t`
 is a device tensor at Core's `scalar_t`, like `dt`, in eager and graph
-execution alike. Today eager δ⁺ steps carry host time (a Python `float`,
-then a NumPy `float64` at the second stage), while graph runs and adaptive
-steps keep stage times as tensors (`deferHostTime`); consumers such as
-`drivenSquare`'s `math.cos` work in one mode and force a host read in the
-other. Make the change consistently across warpSPH, warpSPHCore and
-warpSPHIntegrators (the user's instruction for this step overrides "Core is
-used as it is"; Core holds no simulation time today): the integrators
-advance `t` with tensor arithmetic and drop `hostTime`/`deferHostTime`, the
+execution alike. In warpSPHIntegrators, advance `t` with tensor arithmetic
+and remove `hostTime`/`deferHostTime`. In warpSPH, the
 runner initializes and restores `t` as a tensor and reads it inside its
 existing once-per-step read, and every consumer of `t` (boundary-condition,
 forcing and case functions, checkpoints, continuation, distributed runs)
@@ -184,13 +178,12 @@ sequences; time-dependent registered cases (`drivenSquare`, ldc, the
 compressible cases with analytic boundaries) run and agree with their
 previous results within the time rounding of their precision; the runner's
 per-step host reads are unchanged.
-Done in warpSPHIntegrators `cca743e`, warpSPHCore `a2c260b` (a 0-d device
-tolerance for `runStationary`) and warpSPH `0adb2441` (branches
-`device-time-tensor` in the integrators and Core). Beyond the plan: the
-whole-step graph now takes `t` as a static input (it baked in the capture-time
-time before), and `tLimit` is represented at the run's precision so FP32
-time-limited runs end on it instead of stalling. The multistep history
-bookkeeping keeps host times for its host-side coefficients.
+warpSPHIntegrators `13f8017` and warpSPH `3bba7342` are the repaired
+branch heads for this review. DFSPH uses the existing Core scalar-tolerance
+API. The standalone candidate for warpSPH `main` is `2fd60251`.
+It must land with the Integrators API change. Host coefficient construction
+and the retained-derivative stamp still read time.
+[Focused sweep](results/plan-679-review/sweep.md)
 
 ### 10. Whole-step CUDA graph replay with bodies
 
@@ -198,12 +191,10 @@ Include the live boundary adjacency in the step's graph key using the
 existing boundary key. Wall rows are integer scatter rows, so the boolean
 scatter that blocked capture is gone; confirm it.
 [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log)
-Blockers (review, 1 December 2026): `drivenSquare`'s prescribed acceleration
-evaluates `math.cos` on a device stage time, so whole-step capture fails;
-whole-step replay returns one stage with `aux=None` and validates only the
-last update and accepted state; the production weakly compressible system
-has no boundary graph key (the passing replay test supplies one on a
-test-only system with a stand-in integrator).
+The sampled `drivenSquare` path captures and replays with identical accepted
+times, poses and every stage load in FP32 and FP64. The production weakly
+compressible system still needs the boundary graph key for element-only
+rebuilds. The existing element replay test supplies it on a test system.
 **Acceptance:** through the real runner, with prescribed sampled motion
 (`drivenSquare`) and an element-only rebuild: actual CUDA captures and
 replays; every stage's returned loads, the update, the accepted state and the
