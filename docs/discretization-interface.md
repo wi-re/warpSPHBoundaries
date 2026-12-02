@@ -166,8 +166,12 @@ particle's row in the thread, which is deterministic.
 
 ## Term requests (PLAN step 11)
 
-Status: contract for review. Only `G` exists (`kernel_gradient`, 2D). The
-request type and its setup check come in step 12, and callers in step 13.
+Status: contract for review. Two terms exist in 2D, each resolved at setup
+by its own check: `G` (`kernel_gradient`, `require_kernel_gradient`) for
+triangles, directed edges and discs, and `L_0` (`kernel_laplacian`,
+`require_kernel_laplacian`) for triangles and directed edges. Discs are
+rejected for `L_0`. The request type and its setup check come in step 12,
+and callers in step 13.
 
 An operation declares a set of typed bulk moment entries or named contractions
 from the table below. A scalar entry is `(profile, α)`. The profile selects

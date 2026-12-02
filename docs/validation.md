@@ -53,13 +53,19 @@ and a disc with an area mesh against Maple. They check the sum from all
 geometry dispatches on the same fluid particles in the gap.
 
 `tests/test_continuity_wall.py` qualifies the first boundary operation, the
-δ⁺-SPH continuity wall term on triangle probe bodies. It evaluates the term
-read-only at the scheme's region-13 `computeMomentum` call in `openFlow`,
-`movingObstacle` and `drivenSquare`, and compares it against
-`maple/27_continuity_wall.mpl` on the same inputs. For Warp throughput, run
+δ⁺-SPH continuity wall term, on triangle, directed-edge and disc probe bodies.
+It evaluates the term read-only at the scheme's region-13 call in `openFlow`,
+`movingObstacle`, `drivenSquare` and `obstaclePair`, and compares it against
+`maple/27_continuity_wall.mpl` on the same inputs.
+`tests/test_wall_laplacian.py` checks the kernel Laplacian `L_0` on the same
+stages' boundary adjacencies for triangle and directed-edge bodies in
+`openFlow`, `movingObstacle` and `obstaclePair`. Its reference is
+`maple/54_wall_laplacian.mpl`, which forms `L_0` from the separate area
+moments `I_0[W_rr]` and `I_0[K_1]`. For Warp throughput, run
 `scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
-`--levels` through large batches. Set `WARPSPH_DEVELOPMENT_ROOT` to the
-checkout root to write new results under `results/continuity-wall/`.
+`--levels` through large batches, with `--term laplacian` for `L_0`. Set
+`WARPSPH_DEVELOPMENT_ROOT` to the checkout root to write new results under
+`results/continuity-wall/` or `results/wall-laplacian/`.
 [Benchmark policy](../AGENTS.md)
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
