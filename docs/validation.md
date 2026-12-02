@@ -411,17 +411,28 @@ The largest sampled FP32 errors use each component’s maximum absolute FP64 gri
 | Measured group | CUDA error / peak | CPU error / peak | Component giving the CUDA maximum |
 | --- | ---: | ---: | --- |
 | Radial gradient and direct Laplacian | 0.000815% | 0.000828% | B7 radial gradient |
-| Volume, seven independent scalar requests | 0.00401% | 0.00625% | Wendland6 first Laplacian moment $x$ |
+| Volume, seven independent scalar requests | 0.00282% | 0.00410% | Wendland6 Morris scalar |
 | Tensor, nine outputs | 0.111% | 0.0779% | Wendland4 radial Hessian $xx$ |
 | Surface and cuts, twenty outputs | 0.0147% | 0.0148% | Quintic cutoff $xK_1$ |
 
 At $(R/h,d/h)=(15/16,3/64)$ the old CUDA FP32 Wendland6 radial Hessian $xx$ was 11.297025. The factored entry gives 11.142599 and Maple gives 11.142593785. The largest sampled CUDA FP32 error for this component fell from 1.386% to 0.000105% of its grid peak. The reformulation keeps the derivative in powers of the support deficit and shares the arc moments among the projected, gated and Hessian outputs. All nine components were finite on the measured chart. Small sign errors persist in projected diagonals near zero. The matrix reports their largest magnitude and the detail panel reports the count. [Symbolic identities](../maple/59_disc_tensor_factorization.mpl) · [Matched field and timing comparison](../results/disc-inventory/tensor-factor-trial/compare-cuda.txt)
 
-The seven disc volume rows share one Warp entry. Each interaction supplies its smoothing kernel, and the launch selects one scalar moment for every interaction. A 17-coefficient local polynomial accommodates the highest degree (16, for the Wendland6 quadratic gradient). Each interaction writes one Core scalar, 4 bytes in FP32 or 8 in FP64. The report combines the grids offline in Maple’s column order. [Scalar evaluator](../scripts/disc_moments/volume.py) · [Euler coefficient check](../maple/55_disc_arc_flux.mpl)
+The seven disc volume rows share one Warp entry. Each interaction supplies its smoothing kernel, and the launch selects one scalar moment for every interaction. The 16 local coefficients cover the highest degree (15, for the Wendland6 first mass and quadratic gradient moments). Each interaction writes one Core scalar, 4 bytes in FP32 or 8 in FP64. The report combines the grids offline in Maple’s column order. [Scalar evaluator](../scripts/disc_moments/volume.py) · [Euler coefficient check](../maple/55_disc_arc_flux.mpl)
 
-For example, `python scripts/check_disc_inventory.py measure --device cuda:0 --kernels B7 --volume-terms occupancy` times B7 occupancy. At 1,048,576 interactions it measured 28.85 M/s in CUDA FP32 and 4.03 M/s in CUDA FP64. The previous width-specialized entry measured 335 and 10.74 M/s on the same batch. All 49 volume cells use the same compiled binary within each Core precision. Its allocation is 254 registers and 640 local bytes per thread in FP32, and 255 registers and 5,352 local bytes in FP64. Each cell has its own timing. [Measurement files](../results/disc-inventory/volume/)
+For example, `python scripts/check_disc_inventory.py measure --device cuda:0 --kernels B7 --volume-terms occupancy` times B7 occupancy. At 1,048,576 interactions B7 occupancy measured 136.1 M/s in CUDA FP32 and 4.70 M/s in CUDA FP64, up from 28.85 and 4.03 with the 17-coefficient evaluator. The earlier B7-specific nine-coefficient entry measured 335 and 10.74 M/s. Across all 49 cells, FP32 rates increased by 3.55–5.73× and FP64 rates changed by factors of 0.99–1.36. All 49 cells share one compiled binary per Core precision. It uses 255 registers per thread in both precisions and 424/1,272 local bytes per thread (FP32/FP64). [Measurement files](../results/disc-inventory/volume/)
 
-The scalar throughput matrix uses warmed wall time. CUDA batches contain 4,096, 65,536 and 1,048,576 interactions. CPU batches contain 4,096, 16,384 and 65,536. The single-thread CPU rates fall below 1 M/s on the shuffled lens workload. At a fixed B7 geometry with $R/h=2$, occupancy measured 50.0/27.7 M/s (FP32/FP64) at $d/h=0.75$ where the support is fully contained, and 0.0174/0.0122 M/s at $d/h=2.25$ where the partial lens requires arc integration. [CPU branch measurements](../results/disc-inventory/runtime-profile/cpu-paths/)
+**Width and dispatch controls.** With fixed selectors on the same B7 occupancy batch, moving from 16 to 17 coefficients reduced FP32 throughput from 164 to 32.3 M/s. Warp 1.17 emits dynamic loops for the 17-coefficient product and quotient at its default unroll limit of 16. With both selectors dynamic, raising only that limit recovered 27.3 to 106.5 M/s. The revised integral uses the default compiler settings. Its separate five-trial rerun measured 114 M/s in FP32, compared with 136 M/s in the inventory sweep. The FP64 fixed-selector controls measured 10.1 M/s at nine coefficients, 4.88 at sixteen and 4.07 at seventeen. B7 occupancy needs only nine coefficients, while the shared evaluator propagates all sixteen through Carlson duplication. [Controlled benchmark](../scripts/check_disc_volume_cost.py) · [Timings, fields and compiler receipts](../results/disc-inventory/dispatch-study/controls/)
+
+```bash
+study=results/disc-inventory/dispatch-study
+mkdir -p "$study"
+git show a4f1b4a:scripts/disc_moments/volume.py > "$study/prior_volume.py"
+for precision in float32 float64; do
+    env PYTHONPATH="$study" warpSPHCore_PRECISION="$precision" python scripts/check_disc_volume_cost.py
+done
+```
+
+The scalar throughput matrix uses warmed wall time. CUDA batches contain 4,096, 65,536 and 1,048,576 interactions. CPU batches contain 4,096, 16,384 and 65,536. The single-thread CPU rates fall below 1 M/s on the shuffled lens workload. In the earlier 17-coefficient branch measurement at $R/h=2$, B7 occupancy measured 50.0/27.7 M/s (FP32/FP64) at $d/h=0.75$ where the support is fully contained, and 0.0174/0.0122 M/s at $d/h=2.25$ where the partial lens requires arc integration. [CPU branch measurements](../results/disc-inventory/runtime-profile/cpu-paths/)
 
 Flux, tensor and surface still have combined diagnostic launches. Their detail panels list all outputs and attribute timing and registers to the complete entry. Individual costs for those components remain unmeasured.
 
