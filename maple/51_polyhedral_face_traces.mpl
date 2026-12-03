@@ -236,3 +236,22 @@ for j to nops(expected) do
     check("oblique ordinary partition matrix",subdivided[j],expected[j]);
 end do:
 printf("PASS oblique ordinary matrix on one tet, a four-tet partition and its exterior mesh\n"):
+
+# The three axis faces intersect support. The sloping fourth face lies
+# beyond it, so no exterior tail from that face or from the axis faces
+# can enter the compact sum. Compare to the whole-face regular formula.
+localAxisFaces := [[1,3,2],[1,2,4],[1,4,3]]:
+fractionCorrection := [1,0$6,1,0,0,0,1,0,0,0,1,0$4,2,0,0,2,0,2,6]:
+for profileName in kernelNames do
+    for control in [[[1/8,1/8,1/8],1],[[-1/8,1/8,1/8],0],[[0,0,0],1/8]] do
+        queryNear := control[1];
+        compactSum := control[2] *~ fractionCorrection;
+        regularSum := PolyhedralReference:-TetMatrix(octant,queryNear,1,profileName);
+        for triangle in localAxisFaces do
+            compactSum := compactSum +~ PolyhedralReference:-FaceMatrix(
+                [seq(octant[j],j in triangle)],queryNear,1,profileName);
+        end do;
+        for j to 27 do check("compact axis faces plus local occupied fraction",compactSum[j],regularSum[j]) end do;
+    end do;
+end do:
+printf("PASS compact support-only faces and local occupied fractions for seven kernels\n"):

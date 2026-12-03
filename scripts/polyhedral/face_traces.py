@@ -5,6 +5,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
 
+from .contact import TriangleContact, occupied_mesh_fraction, triangle_contact
 from .edge import edge_moments, edge_values, vec2, vec3
 
 mat33 = wp.types.matrix(shape=(3, 3), dtype=scalar_t)
@@ -13,19 +14,17 @@ moment_values = wp.types.vector(length=27, dtype=scalar_t)
 
 @wp.func
 def face_moments(p0: vec3, p1: vec3, p2: vec3, q: vec3, kernel: int,
-                 inventory: bool) -> moment_values:
-    normal = wp.normalize(wp.cross(p1-p0, p2-p0))
-    a = wp.dot(p0-q, normal)
+                 inventory: bool, contact: TriangleContact) -> moment_values:
+    normal = contact.normal
+    a = contact.height
     result = moment_values(scalar_t(0))
-    if not inventory and wp.abs(a) >= scalar_t(1):
+    if contact.distance2 >= scalar_t(1):
         return result
     layers = kernel_layers(kernel)
     traces = edge_values(scalar_t(0))
     w_first = vec3(scalar_t(0))
     k1_first = vec3(scalar_t(0))
     k1_second_edge = mat33(scalar_t(0))
-    exterior = bool(False)
-    min_dist2 = scalar_t(1)
     p = p0
     for side in range(3):
         end = p1
@@ -38,12 +37,9 @@ def face_moments(p0: vec3, p1: vec3, p2: vec3, q: vec3, kernel: int,
         w = wp.dot(p-q, conormal)
         lo = wp.dot(p-q, tangent)
         hi = wp.dot(end-q, tangent)
-        exterior = exterior or w < scalar_t(0)
-        t = wp.clamp(scalar_t(0), lo, hi)
-        min_dist2 = wp.min(min_dist2, a*a+w*w+t*t)
         edge = edge_values(scalar_t(0))
         for layer in range(layers.count):
-            edge += edge_moments(a,w,lo,hi,layers,layer,inventory,inventory)
+            edge += edge_moments(a,w,lo,hi,layers,layer,inventory)
         traces += edge
         if inventory:
             w_first += conormal*edge[4]
@@ -51,12 +47,6 @@ def face_moments(p0: vec3, p1: vec3, p2: vec3, q: vec3, kernel: int,
             k1_second_edge -= wp.outer(conormal,tangent*edge[3]+(w*edge[2])*conormal)
         p = end
 
-    if wp.abs(a) >= scalar_t(1) or (exterior and min_dist2 >= scalar_t(1)):
-        # The support disk misses the finite face. The regular volume
-        # flux still includes the exterior radial tail.
-        traces[0] = scalar_t(0)
-        traces[1] = scalar_t(0)
-        traces[5] = scalar_t(0)
     if not inventory:
         result[0] = traces[0]
         result[1] = traces[1]
@@ -96,21 +86,57 @@ def face_moments(p0: vec3, p1: vec3, p2: vec3, q: vec3, kernel: int,
     return eval_C_d(3,kernel)*result
 
 
+@wp.func
+def add_occupied_fraction(values: moment_values, fraction: scalar_t) -> moment_values:
+    # The kernel integrates to one. The occupancy correction also enters
+    # C through I*lambda and L2 through 2*I*lambda.
+    values[0] += fraction
+    values[7] += fraction
+    values[11] += fraction
+    values[15] += fraction
+    values[20] += scalar_t(2)*fraction
+    values[23] += scalar_t(2)*fraction
+    values[25] += scalar_t(2)*fraction
+    values[26] += scalar_t(6)*fraction
+    return values
+
+
 @wp.kernel(enable_backward=False)
 def face_grid(points: wp.array(dtype=vec3), queries: wp.array(dtype=vec3),
               kernel: int, values: wp.array(dtype=vec2)):
     i = wp.tid()
-    traces = face_moments(points[0],points[1],points[2],queries[i],kernel,False)
+    a,b,c,q = points[0],points[1],points[2],queries[i]
+    contact = triangle_contact(a,b,c,q,wp.vec3i(0,1,2))
+    traces = face_moments(a,b,c,q,kernel,False,contact)
     values[i] = vec2(traces[0],traces[1])
 
 
-@wp.kernel(enable_backward=False)
+@wp.kernel(enable_backward=False, module="unique")
+def compact_face_grid(points: wp.array(dtype=vec3), queries: wp.array(dtype=vec3),
+                      kernel: int, values: wp.array(dtype=moment_values)):
+    i = wp.tid()
+    a,b,c,q = points[0],points[1],points[2],queries[i]
+    contact = triangle_contact(a,b,c,q,wp.vec3i(0,1,2))
+    values[i] = face_moments(a,b,c,q,kernel,True,contact)
+
+
+@wp.kernel(enable_backward=False, module="unique")
 def oriented_faces_grid(points: wp.array(dtype=vec3), faces: wp.array(dtype=wp.vec3i),
                         queries: wp.array(dtype=vec3), kernel: int,
                         values: wp.array(dtype=moment_values)):
     i = wp.tid()
+    q = queries[i]
     total = moment_values(scalar_t(0))
+    closest = TriangleContact()
+    closest.distance2 = scalar_t(wp.inf)
     for j in range(faces.shape[0]):
         face = faces[j]
-        total += face_moments(points[face[0]],points[face[1]],points[face[2]],queries[i],kernel,True)
+        a,b,c = points[face[0]],points[face[1]],points[face[2]]
+        contact = triangle_contact(a,b,c,q,face)
+        if contact.distance2 <= scalar_t(1):
+            total += face_moments(a,b,c,q,kernel,True,contact)
+            if contact.distance2 < closest.distance2:
+                closest = contact
+    if closest.distance2 <= scalar_t(1):
+        total = add_occupied_fraction(total,occupied_mesh_fraction(points,faces,closest))
     values[i] = total

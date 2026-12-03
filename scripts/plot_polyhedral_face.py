@@ -41,8 +41,8 @@ TERMS = {
     "face": ("W trace", "K1 trace"),
     **{geometry:MOMENTS for geometry in MATRIX},
 }
-PREFIX = {"edge":"edge-wall-", "face":"","face moments":"face-matrix-",
-          "tetrahedron":"tet-matrix-","partition":"partition-matrix-","closed mesh":"mesh-matrix-"}
+PREFIX = {"edge":"edge-wall-", "face":"","face moments":"face-local-",
+          "tetrahedron":"tet-local-","partition":"partition-local-","closed mesh":"mesh-local-"}
 FACE_VISITS = {"edge":0,"face":1,"face moments":1,"tetrahedron":4,"partition":16,"closed mesh":4}
 
 def paths(args, precision):
@@ -54,13 +54,13 @@ def setup(args, geometry, queries):
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
     import warp as wp
-    from polyhedral.face_traces import face_grid, moment_values, oriented_faces_grid, vec2, vec3
+    from polyhedral.face_traces import compact_face_grid, face_grid, moment_values, oriented_faces_grid, vec2, vec3
     from polyhedral.tetrahedron import tetrahedron_grid
     from polyhedral.edge import edge_grid, edge_values
 
-    entries = {"edge":edge_grid,"face":face_grid,"face moments":oriented_faces_grid,
+    entries = {"edge":edge_grid,"face":face_grid,"face moments":compact_face_grid,
                "closed mesh":oriented_faces_grid,"partition":tetrahedron_grid,"tetrahedron":tetrahedron_grid}
-    indices = CONNECTIVITY.get(args.geometry)
+    indices = CONNECTIVITY.get(args.geometry) if args.geometry != "face moments" else None
     vertex_array = wp.array(geometry,dtype=vec3)
     params = [vertex_array]
     if indices is not None:
@@ -173,7 +173,7 @@ def benchmark_edges(args):
     print(dest,flush=True)
 
 
-def maple_values(args, geometry, probes, support):
+def maple_values(args, geometry, probes, support, faces=OUTER_FACES):
     def xyz(p):
         return "["+",".join(str(Fraction(float(v))) for v in p)+"]"
     vertices = "["+",".join(xyz(p) for p in geometry)+"]"
@@ -184,8 +184,8 @@ def maple_values(args, geometry, probes, support):
         if args.geometry in VOLUME:
             # All three numerical representations share this outward-skin
             # reference. The partition exercise independently tests its sum.
-            faces = str((OUTER_FACES+1).tolist())
-            source.append(f'traces := PolyhedralReference:-SolidMatrix({vertices},{faces},{pos},{h},"{args.kernel}"):')
+            indices = str((faces+1).tolist())
+            source.append(f'traces := PolyhedralReference:-SolidMatrix({vertices},{indices},{pos},{h},"{args.kernel}"):')
         elif args.geometry == "face moments":
             source.append(f'traces := PolyhedralReference:-FaceMatrix({vertices},{pos},{h},"{args.kernel}"):')
         elif args.geometry == "edge":
@@ -365,14 +365,14 @@ def benchmark_matrix(args):
                                      million_query_element_s=count*elements/wall_ms/1000 if device.is_cuda else None))
                 if not np.isfinite(out.numpy()).all():
                     raise ValueError(f"Nonfinite batch result for {kind} {kernel}")
-    dest = OUT / f"matrix-timings-{args.device.replace(':','-')}-{scalar_t.__name__}-z{args.height:g}.json"
+    dest = OUT / f"matrix-local-timings-{args.device.replace(':','-')}-{scalar_t.__name__}-z{args.height:g}.json"
     dest.write_text(json.dumps(dict(device=args.device,precision=scalar_t.__name__,height=args.height,rows=rows),indent=2)+"\n")
     print(dest,flush=True)
 
 
 def compare_representations(args):
     """Compare the full volume fields and their separately checked Maple probes."""
-    dest = OUT / f"matrix-comparison-{args.device.replace(':','-')}.json"
+    dest = OUT / f"matrix-local-comparison-{args.device.replace(':','-')}.json"
     rows = []
     for kernel in KERNELS:
         case = copy(args)

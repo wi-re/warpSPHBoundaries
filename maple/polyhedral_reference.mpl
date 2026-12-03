@@ -204,7 +204,7 @@ end proc;
 
 # Exact radial power integrals with a separate signed solid angle for the
 # regular occupancy. This reference never uses the Warp edge recurrence.
-faceMatrix := proc(v,h,kernel)
+faceMatrix := proc(v,h,kernel,regular := true)
     local N,n,ell,a,c,d,t,w,mu,lo,hi,pieces,profiles,C,radial,line,res,T,U,J,
           m,Tq,Uq,Uqq,Ty,Uy,Uyy,Id,A,G,L,L1,L2,j,k,f,s,uv,omega,den;
     N := cross(v[2]-~v[1],v[3]-~v[1]); ell := sqrt(dot(N,N));
@@ -234,7 +234,7 @@ faceMatrix := proc(v,h,kernel)
         s := (uv[2] *~ t) +~ ((w*uv[1]) *~ mu);
         Uqq := Uqq - Matrix(3,3,(f,k)->mu[f]*s[k]);
     end do;
-    if a<>0 then
+    if a<>0 and regular then
         s := map(p->sqrt(dot(p,p)),v);
         den := s[1]*s[2]*s[3] + dot(v[1],v[2])*s[3] + dot(v[2],v[3])*s[1] + dot(v[3],v[1])*s[2];
         omega := 2*arctan(simplify(dot(v[1],cross(v[2],v[3]))),den);
@@ -256,7 +256,7 @@ end proc;
 
 FaceMatrix := proc(vertices::list([rational,rational,rational]),query,h,kernel)
     validate(query,h,kernel);
-    return faceMatrix(map(p->(p-~query)/~h,vertices),h,kernel);
+    return faceMatrix(map(p->(p-~query)/~h,vertices),h,kernel,false);
 end proc;
 
 SolidMatrix := proc(vertices::list([rational,rational,rational]),faces,query,h,kernel)

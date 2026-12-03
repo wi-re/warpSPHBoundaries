@@ -114,18 +114,19 @@ def build(folder, edge_only=False, tet_only=False):
         kind = LABELS[key]
         resources[kind] = []
         for precision in ("float32","float64"):
-            f = folder / f"resources-{prefix}{precision}/inventory-resources.json"
+            resource_prefix = PREFIX["tetrahedron"] if kind == "Partition" else prefix
+            f = folder / f"resources-{resource_prefix}{precision}/inventory-resources.json"
             resources[kind].append(json.loads(f.read_text()) if f.is_file() else {})
     palettes = {name:(colormaps[name](np.linspace(0,1,255))[:,:3]*255).round().astype(int).tolist()
                 for name in ("magma","viridis","RdBu_r")}
     timings = [json.loads(path.read_text()) for path in sorted(folder.glob("edge-wall-timings-*-z0.25.json"))]
-    matrix_timings = [json.loads(path.read_text()) for path in sorted(folder.glob("matrix-timings-*.json"))]
+    matrix_timings = [json.loads(path.read_text()) for path in sorted(folder.glob("matrix-local-timings-*.json"))]
     data = dict(edgeTimings=timings,matrixTimings=matrix_timings,kernels=KERNELS,slices=slices,
                 edge=EDGE.tolist(),face=FACE.tolist(),tet=TET.tolist(),pal=palettes,resources=resources,
                 moments=MOMENTS,kinds=list(LABELS.values()))
     template = Path(__file__).with_suffix(".html.in").read_text()
     encoded_images = "\n".join(f'<script type="text/plain" id="r{i}">{png}</script>' for png,i in images.items())
-    output = folder / ("edge-fields.html" if edge_only else "tet-moments.html" if tet_only else "tetrahedral-fields.html")
+    output = folder / ("edge-fields.html" if edge_only else "tet-local-moments.html" if tet_only else "tetrahedral-local-fields.html")
     output.write_text(template.replace("{{OVERVIEW}}",Path(__file__).with_name("polyhedral_overview.js").read_text())
                       .replace("{{DATA}}",json.dumps(data,separators=(",",":"),allow_nan=False))
                       .replace("{{IMAGES}}",encoded_images))

@@ -157,7 +157,7 @@ function selectField(probe=0){
  $('rates').replaceChildren(...Object.keys(current.rates[0]).map(k=>{const row=document.createElement('tr');for(const val of [Number(k).toLocaleString(),fmt(current.rates[0][k]),fmt(current.rates[1][k])])row.insertCell().textContent=val;return row}));
  const scope = current.g==='Edge'?'one directed edge':current.visits+' face visit'+(current.visits===1?'':'s');
  if(solids.includes(current.g)||current.g==='Face moments')$('explain').textContent+=
-   current.g==='Face moments'?' The occupancy term includes the radial tail outside support.':' A joint launch produces all components.';
+   current.g==='Face moments'?' This compact share vanishes when the face misses support.':' A joint launch adds the occupied angle from the local geometry.';
 
  $('costLabel').textContent=(current.d==='cpu'?'CPU wall times are in the scaling sweep.':'Million queries/s · warmed, including misses')+' · '+scope+' per query.';
 
