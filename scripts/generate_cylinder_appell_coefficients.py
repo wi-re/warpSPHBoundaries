@@ -14,11 +14,16 @@ def polynomials():
         "P": lambda z: mp.log((1 + mp.sqrt(1-z)) / 2),
         "P_CAP": lambda z: mp.log((1 + mp.sqrt(1+z)) / 2),
         "D": lambda z: 1 / mp.sqrt(1-z),
+        "RIM_POWER": lambda z: (1-z)**mp.mpf("6.5"),
     }
     for name, function in {**factors, "UPPER_D": factors["D"]}.items():
         wide = name == "UPPER_D"
+        rim = name == "RIM_POWER"
         end = mp.mpf(5) / 8 if wide else mp.mpf(1) / 2
         degrees = (13, 28) if wide else (10, 20)
+        if rim:
+            end = mp.mpf(1) / 4
+            degrees = (7, 13)
         for precision, degree in zip((32, 64), degrees, strict=True):
             if wide and precision == 64:
                 # Preserve the first five Taylor coefficients to reduce
@@ -47,6 +52,7 @@ def power_coefficients(count):
         "P_CAP": [mp.mpf(0), *((-1)**(k+1)*d[k]/(2*k) for k in range(1,count))],
         "D": d,
         "UPPER_D": d,
+        "RIM_POWER": [(-1)**k*mp.binomial(mp.mpf("6.5"), k) for k in range(count)],
     }
 
 

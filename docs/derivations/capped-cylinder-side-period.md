@@ -253,13 +253,12 @@ inputs through Warp and the independent Maple reference.
 
 `capped_cylinder_k7(g,q,c)` evaluates the positive prefix at Core
 precision. It takes $g=(d-R)/H$, $q=H/(H+d+R)$ and the nonnegative
-cap height $c$ in knot units. Its first chart uses $U=1$ and
-$0<q\le1/2$. It covers every cap height on $0\le\kappa\le5/8$,
-including all intersecting queries with $R\ge H$. Exact far-rim
-tangency $q=1/2$ also supports saturation and active caps with
-$(w-c^2)/w\le5/8$. The remaining tangent cap heights, wider clipped
-arcs and whole-rim chart require further work. A NaN marks an
-unresolved input.
+cap height $c$ in knot units. The original clipped chart uses
+$U=1$ and $0\le\kappa\le5/8$, including all intersecting
+queries with $R\ge H$. Wider arcs, shallow caps at far tangency,
+and whole rims share a far-end reduction. The
+[call guide](capped-cylinder-k7-domain.md) gives the physical
+domain, including the cap transitions and the caller's axis case.
 
 At saturation the seed is the shifted Appell value
 
@@ -363,12 +362,60 @@ $r=v\kappa/(1-\kappa)\le5/48$, and $r=0$ at tangency.
 Its fixed polynomial differential recurrence gives the coefficients
 to integrate directly. This avoids cancellation in the beta seed.
 
+### Far-end reduction
+
+The conic factor $D(\kappa T)$ is smooth for $T\le3/8$.
+On this interval, use the same affine-root cap moments normalized
+by the radius at the end of the cap piece. On the sphere piece
+differentiate the spherical logarithm and apply integration by
+parts. With $u=a+\Delta x$, this produces the same pole ladder
+with a root proportional to $\sqrt{1-\lambda x}$, where
+$\lambda=\Delta/(1-a)\le3/8$. The root moment ladder runs backward.
+
+For $T$ above $3/8$, take $T=T_h-\Delta_T y$ on a regular
+cap or sphere interval, where $T_h$ is its right endpoint.
+The smooth factor is
+$F(y)=(1-hy)^{13/2}L(y)$ with $h=\Delta_T/T_h$.
+The logarithmic derivative has the form
+$L'=C/[(1-r y)\sqrt{1-\ell y}]$. The coefficients of $F$
+follow from
+
+$$
+(1-hy)F'(y)=-\tfrac{13}{2} h F(y)+C
+  \frac{(1-hy)^{15/2}}{(1-r y)\sqrt{1-\ell y}}.
+$$
+
+Fixed interval endpoints bound $h$ and $r$ by $1/7$ and
+$|\ell|$ by $1/6$. Integrate the resulting polynomial against
+the conic factor using affine-root moments
+
+$$
+I_p=\int_0^1\frac{y^{p-1}}{\sqrt{\alpha+\beta y}}\,dy,\qquad
+(p+\tfrac12)\beta I_{p+1}=1-p\alpha I_p,\qquad \alpha+\beta=1 .
+$$
+
+For $\alpha\le\beta$ the elementary seeds start a forward
+recurrence. For $\alpha>\beta$, one Gauss value at $\beta<1/2$
+starts the reverse recurrence.
+
+The final sphere interval ends at $T=1$. Factor
+$L=\sqrt{1-u}\,B(1-u)$ and integrate the root factors in the
+moments. For a clipped rim the numerator supplies $\sqrt y$.
+For a whole rim the conic denominator supplies $\sqrt y$, and the
+numerator is an affine root. Its weighted moment is
+$\alpha I_p+\beta I_{p+1}=(1+\alpha I_p/2)/(p+1/2)$.
+When both roots vanish at tangency they cancel. Only the smooth
+angular power and $B$ use polynomials on this final interval.
+The whole-rim result retains the prefactor $U$.
+
 The [checker](../../scripts/check_capped_cylinder_k7.py) uses
 independent Maple Euler panels at the exact binary inputs. It
-includes small and intermediate cap heights, the fixed-gap radius
-sweep, tangency controls and randomized inputs near the wide chart
-boundary. CUDA timing separates the previously supported cohort
-from the newly supported active caps. The implemented seed
+keeps the seventh-power weight factored when the transformed
+endpoints approach each other. The grid requires an answer for
+every point and includes the whole-rim slice, the call-guide
+cases, and representable neighbors of the geometry and cap
+transitions. CUDA timing separates the matched cohort from the
+newly covered wide, tangent and whole-rim inputs. The seed
 is standalone. The seven elliptic corrections and their physical
 contraction still need a shared Warp evaluation.
 

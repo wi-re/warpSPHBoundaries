@@ -1,6 +1,7 @@
 # Independent quartic Euler export of K7 on the physical intersecting arc.
 restart:
-Digits:=90:
+# The independent Ti2 witness can cancel powers of 1/(1-a) on grazing arcs.
+Digits:=210:
 
 check:=proc(label,residual)
     if simplify(residual,symbolic)<>0 then error "%1: %2",label,residual end if;
@@ -37,22 +38,33 @@ B:=arctanh(sqrt(e*x))/sqrt(e*x):
 check("short sphere product ladder",
       (1-e*x)*(2*x*P*diff(G*B,x)+(P-2*x*A)*G*B)-P*G):
 
+sphereRoot:=sqrt(1-a-Delta*x):
+check("sphere logarithm differential",
+      diff(arctanh(sphereRoot),x)+Delta/(2*u*sphereRoot)):
+check("sphere lower root ladder",diff(x^p*sqrt(1-lambda*x),x)
+      -p*x^(p-1)/sqrt(1-lambda*x)+(p+1/2)*lambda*x^p/sqrt(1-lambda*x)):
+check("far affine root ladder",diff(x^p*sqrt(alpha+beta*x),x)
+      -p*alpha*x^(p-1)/sqrt(alpha+beta*x)
+      -(p+1/2)*beta*x^p/sqrt(alpha+beta*x)):
+rimFactor:=(1-h*x)^(15/2)/((1-r*x)*sqrt(1-lambda*x)):
+rimDen:=(1-h*x)*(1-r*x)*(1-lambda*x):
+rimNum:=-15*h*(1-r*x)*(1-lambda*x)/2+r*(1-h*x)*(1-lambda*x)
+        +lambda*(1-h*x)*(1-r*x)/2:
+check("far logarithm smooth factor",rimDen*diff(rimFactor,x)-rimNum*rimFactor):
+
 panel:=proc(name,a,b,U,cap,lo,hi,kind)
-    local w,eta,u,L,H,A,B,pole,weight,j;
+    local w,L,H,A,B,pole;
     if hi<=lo then return end if;
     w:=U-a;
-    eta:=sqrt(w/(b-a));
     if kind="cap" then
-        u:=t^2-cap^2; L:=lo+cap^2; H:=hi+cap^2;
+        L:=lo+cap^2; H:=hi+cap^2;
         A:=a+cap^2; B:=b+cap^2; pole:=cap;
     else
-        u:=1-t^2; L:=1-hi; H:=1-lo;
+        L:=1-hi; H:=1-lo;
         A:=1-b; B:=1-a; pole:=1;
     end if;
-    weight:=expand(U*((u-a)/w)^7/eta);
-    printf("ATOM %s %a %a %a %a %a |",name,L,H,A,B,pole);
-    for j from 0 to 14 do printf(" %.75e",evalf(coeff(weight,t,j))) end do;
-    printf("\n");
+    # U/eta times the seventh power of T(t), kept factored at close roots.
+    printf("ATOM %s %a %a %a %a %a %a %a %a %s\n",name,L,H,A,B,pole,w,U,w/(b-a),kind);
 end proc:
 
 witness:=proc(a)

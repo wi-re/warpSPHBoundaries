@@ -131,7 +131,7 @@ def validate(points, values, required, device, precision, output, kernel=evaluat
         raise ArithmeticError(f"Failed capped-cylinder log checks in {output/'accuracy.csv'}")
 
 
-def benchmark_points(capacity, device, precision, sample=mixed_point, kernel=evaluate):
+def benchmark_points(capacity, device, precision, sample=mixed_point, kernel=evaluate, require_all=False):
     rng = random.Random(SEED)
     selected, pool = [], 0
     block = min(capacity, 65_536)
@@ -140,6 +140,8 @@ def benchmark_points(capacity, device, precision, sample=mixed_point, kernel=eva
         selected.extend(point for point, value in zip(candidates,measure(candidates, device, kernel),strict=True)
                         if math.isfinite(value))
         pool += block
+        if require_all and len(selected) != pool:
+            raise ArithmeticError(f"{pool-len(selected):,} nonfinite values among {pool:,} randomized inputs")
     if len(selected) < capacity:
         raise ArithmeticError(f"Only {len(selected):,} finite points in a pool of {pool:,}")
     print(f"{len(selected):,} finite values in a randomized pool of {pool:,}")
@@ -185,7 +187,8 @@ def run(name, root, grid, oracle, sample, kernel, workload, new_only=None):
             writer.writerows((*point,value) for point,value in zip(points,values,strict=True))
     validate(points, values, required, device, precision, output, kernel, name)
     if device.is_cuda:
-        inputs, finite, pool = benchmark_points(max(args.sizes), device, precision, sample, kernel)
+        inputs, finite, pool = benchmark_points(max(args.sizes), device, precision, sample, kernel,
+                                                require_all=len(required) == len(points))
         time_evaluations(inputs, device, args.sizes, args.repeats, output, ((name, kernel, 1),))
         allocation = output / "allocation"
         allocation.mkdir(exist_ok=True)

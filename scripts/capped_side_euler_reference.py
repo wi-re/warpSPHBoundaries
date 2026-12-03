@@ -19,7 +19,7 @@ def multiply_linear(poly, x):
     return [poly[0], *(poly[i]-x*poly[i-1] for i in range(1,len(poly))), -x*poly[-1]]
 
 
-def euler_panel(left, right, powers, logs, degree, anchor=None):
+def euler_panel(left, right, powers, logs, degree, anchor=None, local_weight=None):
     """Integrate monomials against the Euler density, with and without the log ratio."""
     has_log = any(logs.values())
     width = right-left
@@ -45,8 +45,8 @@ def euler_panel(left, right, powers, logs, degree, anchor=None):
             mid = (left+right)/2
             if mid==left or mid==right:
                 raise ArithmeticError(f"coincident Euler endpoint {left} {right} {root} {x}")
-            first = euler_panel(left,mid,powers,logs,degree,anchor)
-            second = euler_panel(mid,right,powers,logs,degree,anchor)
+            first = euler_panel(left,mid,powers,logs,degree,anchor,local_weight)
+            second = euler_panel(mid,right,powers,logs,degree,anchor,local_weight)
             return tuple([u+v for u,v in zip(f,g)] for f,g in zip(first,second))
         factors.append((x,power,weight))
         prefactor *= abs(root-left)**power
@@ -100,6 +100,10 @@ def euler_panel(left, right, powers, logs, degree, anchor=None):
                 log0+logs[left]*left_log[n+j]+logs[right]*right_log[n+j])) for n in range(terms)))
         else:
             logged.append(mp.mpf(0))
+    if local_weight is not None:
+        weight = local_weight(left,width)
+        return [mp.fdot(weight,plain)], [mp.fdot(weight,logged)]
+
     # Return physical t^j moments so adjacent continuations add with the same basis.
     def unscale(series):
         return [mp.fsum(comb(k,j)*left**(k-j)*width**j*series[j] for j in range(k+1))
@@ -121,7 +125,26 @@ def periods(spec, digits):
         powers[-root] -= mp.mpf('.5')
     logs[-c] += 1
     logs[c] -= 1
-    return euler_panel(mp.sqrt(lo2),mp.sqrt(hi2),powers,logs,14)
+    weight = None
+    if len(spec) == 9:
+        span, upper, eta2 = map(mp.mpf,spec[5:8])
+        cap = spec[8] == "cap"
+        near = mp.sqrt(b0 if cap else b1)
+        orientation = 1 if cap else -1
+        scale = upper/mp.sqrt(eta2)
+
+        def weight(left, width):
+            affine = [orientation*(left-near)*(left+near)/span,
+                      orientation*2*left*width/span, orientation*width**2/span]
+            powers = [scale]
+            for _ in range(7):
+                terms = [mp.mpf(0)]*(len(powers)+2)
+                for j, value in enumerate(powers):
+                    for k, factor in enumerate(affine):
+                        terms[j+k] += value*factor
+                powers = terms
+            return powers
+    return euler_panel(mp.sqrt(lo2),mp.sqrt(hi2),powers,logs,14,local_weight=weight)
 
 
 def values(digits):
