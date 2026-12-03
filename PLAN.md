@@ -204,10 +204,12 @@ Each discretization declares which requested terms, dimensions, kernels
 and applicable geometry/support domains it supports. The runner rejects
 unsupported requests before the first step. Bodies are rigid, disc radii
 are fixed and δ⁺-SPH keeps supports constant, so every current domain is
-decided at setup. Once a term is active, the step's existing non-finite
-check covers its output.
+decided at setup, on the state that takes the first step (after any
+checkpoint restore). No run-time check inspects a term's output: the
+runner's per-step read covers the maximum speed and the boundary-search
+status.
 Extend the existing setup chain from `runner._requireElementBodies`
-through `requireContinuityWall` to `fluxbridge.require_kernel_gradient`.
+through `requireContinuityWall` to `fluxbridge.require_terms`.
 **Acceptance:** the `openFlow` disc outside the live model's radius range
 fails at setup. The recorded probe accepts one step despite a NaN read-only
 rate on 156 fluid rows.
