@@ -15,10 +15,10 @@ They are evaluated once per radius and contracted with that layer's
 coefficients.
 """
 
+from typing import Any
+
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
-
-from ..math.kernel_layers import moments_t
 
 
 @wp.func
@@ -32,7 +32,7 @@ def asinh_over(s: scalar_t, r: scalar_t, log_distance: scalar_t) -> scalar_t:
 
 @wp.func
 def integrate_layer(d2: scalar_t, start: scalar_t, end: scalar_t, radius: scalar_t,
-                    degree: int, coefficients: moments_t) -> scalar_t:
+                    degree: int, coefficients: Any) -> scalar_t:
     """sum_k c_k T_k, with T_k the integral of (radius - r)^k over [start, end], r < radius."""
     chord2 = radius * radius - d2
     if chord2 <= scalar_t(0):

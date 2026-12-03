@@ -9,9 +9,9 @@ The ordinary moments reduce to finite combinations of powers, square roots, loga
 | Term a solver needs | What has actually been implemented |
 | --- | --- |
 | Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the continuity calculation. Constant-pressure forces and contact projection require the same vector. |
-| Occupancy, linear fields and polynomial bulk drag | **Parked.** Kernel value moments, weighted gradients and material contractions exist for both geometries. Supported degrees and periodic cases depend on the action. |
-| Direct Laplacian for viscosity | **Implemented, not yet called.** The constant term $L_0$ is assembled for both geometries and all seven simulation kernels (`kernel_laplacian`) and checked against Maple on registered bodies. No solver operation calls it yet. Weighted Laplacian moments remain parked. [Status](../integral-work-plan.md#direct-laplacian-for-the-first-target) |
-| Unregularized Morris, projected viscosity and split Hessian | **Parked in part.** Projected viscosity and the Hessian have implementations. Their traces and components recover the unregularized Morris and radial second-derivative moments. The named parked Morris operator itself uses a shifted denominator. Projected moments cover field weights through degree two. |
+| Occupancy, linear fields and polynomial bulk drag | **Internal Warp baseline** for occupancy, both first value moments and the three affine-gradient components. Higher polynomial material products remain partial. |
+| Direct Laplacian for viscosity | **Implemented, not yet called.** The constant term $L_0$ is assembled for both geometries and all seven simulation kernels (`kernel_laplacian`) and checked against Maple on registered bodies. No solver operation calls it yet. The internal numerical inventory measures the first moments, all three second moments and the rigid-rotation trace. [Status](../integral-work-plan.md#direct-laplacian-for-the-first-target) |
+| Unregularized Morris, projected viscosity and split Hessian | **Internal Warp baseline** for the full unweighted Hessian. Individual projected and radial terms have edge diagnostics. Their traces and components recover the unregularized Morris and radial second-derivative moments. The named parked Morris operator itself uses a shifted denominator. Projected moments cover field weights through degree two. |
 | Cone gradient, support area and wedge area | **Parked** for triangles and polygons. |
 | Positive affine pressure, active gradient and moving pressure chord | **Parked for one case** with a nonperiodic convex polygon container, exterior solid and Wendland C2. The general straight-sided clipping formula is derived. |
 | Approach-only projected viscosity | **Derived only.** Rigid motion gives a half-plane cut. General affine motion gives an elementary rational integral. A general evaluator still needs stable handling of the changing interval endpoints. |
@@ -115,6 +115,28 @@ L[P]=\sum_e\int_{e\cap B_h(x)}
 $$
 
 At $P=1$ the only trace is $d_e W_r/r$. At $P=y_j$ the second trace is $-W(n_e)_j$. At $P=y_jy_a$ the remaining volume term is $2\delta_{ja}\lambda$. These are exact straight-edge targets for the three degrees. The parked direct triangle path included a specialized FP32 Laplacian for fully supported, non-thin Wendland C2 triangles and a Hessian trace for other configurations. The weighted flux identity alone does not establish a dedicated evaluator for every degree or kernel. [Triangle direct Laplacian](../../parked/docs/fluxbridge-direct-triangles.md) · [Triangle derivative primitives](../../parked/src/warpSPHBoundaries/fluxbridge/_triangle_direct_jets.py)
+
+### Component formulas in the unit-support chart
+
+Let $u$ denote the tangent coordinate, $d$ the signed outward height, $q^2=u^2+d^2$, and $[f]=f(u_1)-f(u_0)$. Extend $w$ and $J(q)=-\int_q^1 v w(v)\,dv$ by zero beyond support. Define $T_0=\int w\,du$, $T_1=\int u w\,du=[J]$ and $F_0=d\int w'/q\,du$. For each layer $c_k(R-q)_+^k$, the contribution to $J$ inside the knot is $c_k(-R(R-q)^{k+1}/(k+1)+(R-q)^{k+2}/(k+2))$. The existing line recurrence therefore also integrates $J$.
+
+| Scalar component | Edge flux before normalization | Closed-domain addition |
+| --- | --- | --- |
+| $(m_1)_j$ | $n_j\int J\,du$ | zero |
+| $C_{jk}$ | $-n_j(t_k T_1+n_k d T_0)$ | $\delta_{jk}\lambda$ |
+| Full kernel Hessian $H_{jk}$ | $n_j(t_k[w]+n_k F_0)$ | zero |
+
+The Hessian follows by integrating $\partial_j(\partial_k w)$ over the solid. The signed edge share can be asymmetric. Multiply the edge sum by $C_2 h$ for $m_1$, $C_2$ for $C$, or $C_2/h^2$ for $H$. The closed-domain additions already have physical scaling.
+
+For $L_{jk}$ let $A=t_jt_k$, $N=n_jn_k$ and $B=t_jn_k+n_jt_k$. Substitute $y/h=u t+d n$ in Green's identity for $P=y_j y_k$. Integration by parts gives $\int u^2 w'/q\,du=[u w]-T_0$ and $d^2\int w'/q\,du=\int(qw'+w)\,du-[u w]$. The result for one requested component is
+
+$$
+L_{jk}=2\delta_{jk}\lambda+C_2\sum_e\left\{
+ d\int\left(Nq w'-\delta_{jk}w\right)du
+ +d(A-N)[u w]+B\left(d^2[w]-T_1\right)\right\}.
+$$
+
+The trace uses $N=1$, $A=1$, $B=0$ and $\sum_j\delta_{jj}=2$. [Measured component matrix](../validation.md#closed-planar-component-matrix)
 
 ### Quadratic trace for planar rigid rotation
 

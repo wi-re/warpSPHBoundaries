@@ -4,7 +4,9 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
+from ..math.kernel_layers import kernel_layers, moments_t
+from ..types.geometry import vec2
+from .kernel_trace import kernel_interval
 
 
 @wp.func
@@ -119,3 +121,24 @@ def wendland_tangent_bernstein(height: scalar_t, lower: scalar_t, upper: scalar_
         total += weight * (p0 + f1 * (p1 + f2 * (p2 + f3 * (p3 + f4 * p4))))
         weight *= endpoint_ratio
     return (delta * ua_power) * (total / scalar_t(exponent + 1))
+
+
+@wp.func
+def first_kernel_trace(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scalar_t:
+    """First tangential line moment using the finite polynomial for the requested kernel."""
+    if (kernel == wp.static(KernelFunctions.Wendland2.value)
+        or kernel == wp.static(KernelFunctions.Wendland4.value)
+        or kernel == wp.static(KernelFunctions.Wendland6.value)):
+        return wendland_tangent_bernstein(d, lo, hi, kernel)
+    return tangent_kernel_trace(d, lo, hi, kernel)
+
+
+@wp.func
+def affine_gradient_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
+                         tangent: vec2, normal: vec2, j: int, k: int) -> scalar_t:
+    """Boundary share of C_jk, before C₂. The closed diagonal also includes occupancy."""
+    if wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return scalar_t(0)
+    first = tangent[k]*first_kernel_trace(d, lo, hi, kernel)
+    first += normal[k]*d*kernel_interval(d*d, lo, hi, kernel)
+    return -normal[j]*first

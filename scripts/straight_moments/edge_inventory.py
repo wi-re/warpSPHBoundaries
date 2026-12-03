@@ -17,6 +17,10 @@ PROFILES = (
     ("approach", "Approach-only projected, s > 0"),
     ("cutoff", "Cutoff trace, tangent"),
     ("rotation", "Quadratic Laplacian trace, boundary flux"),
+    ("mass_potential", "First mass moment, normal flux"),
+    ("lap_tt", "Quadratic Laplacian flux, tt"),
+    ("lap_tn", "Quadratic Laplacian flux, tn"),
+    ("lap_nn", "Quadratic Laplacian flux, nn"),
 )
 GEOMETRY = (("area", "Area share"), ("cone", "Cone line trace"),
             ("surface", "Surface linear moment"), ("sector", "Half-disk area share"))
@@ -27,16 +31,15 @@ KINDS = [kind for kind,_ in PROFILES + GEOMETRY]
 
 def grid_kernel(fixed_term=-1, fixed_profile=-1):
     import warp as wp
-    from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
     from warpSPHBoundaries.fluxbridge.types.geometry import vec2
-    from warpSPHBoundaries.fluxbridge.edges.affine_trace import tangent_kernel_trace, wendland_tangent_bernstein
+    from warpSPHBoundaries.fluxbridge.edges.affine_trace import first_kernel_trace
     from warpSPHBoundaries.fluxbridge.edges.angular_moments import projected_moment, hessian_radial_moment
     from warpSPHBoundaries.fluxbridge.edges.coverage import area_share, cone_trace, half_plane_span
     from warpSPHBoundaries.fluxbridge.edges.kernel_trace import kernel_interval
-    from warpSPHBoundaries.fluxbridge.edges.laplacian import laplacian_flux, laplacian_moment, quadratic_laplacian_trace_flux
+    from warpSPHBoundaries.fluxbridge.edges.laplacian import laplacian_flux, laplacian_moment, quadratic_laplacian_trace_flux, quadratic_laplacian_component_flux
     from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_interval
-    from warpSPHBoundaries.fluxbridge.edges.spatial_moments import mass_moment, gradient_moment, radial_second_moment, clipped_line
+    from warpSPHBoundaries.fluxbridge.edges.spatial_moments import mass_moment, gradient_moment, radial_second_moment, clipped_line, first_mass_flux
     from warpSPHBoundaries.fluxbridge.edges.surface_moments import surface_moment, cutoff_tangent
 
     @wp.kernel(enable_backward=False, module="unique" if fixed_term >= 0 else None)
@@ -58,12 +61,7 @@ def grid_kernel(fixed_term=-1, fixed_profile=-1):
         elif kind == wp.static(KINDS.index("trace")):
             value = kernel_interval(d*d,lo,hi,kernel)
         elif kind == wp.static(KINDS.index("affine")):
-            if (kernel == wp.static(KernelFunctions.Wendland2.value)
-                or kernel == wp.static(KernelFunctions.Wendland4.value)
-                or kernel == wp.static(KernelFunctions.Wendland6.value)):
-                value = wendland_tangent_bernstein(d,lo,hi,kernel)
-            else:
-                value = tangent_kernel_trace(d,lo,hi,kernel)
+            value = first_kernel_trace(d,lo,hi,kernel)
         elif kind == wp.static(KINDS.index("first")):
             value = mass_moment(d,lo,hi,kernel,1,0)
         elif kind == wp.static(KINDS.index("morris")):
@@ -78,6 +76,14 @@ def grid_kernel(fixed_term=-1, fixed_profile=-1):
             value = laplacian_moment(d,lo,hi,kernel,1,0)
         elif kind == wp.static(KINDS.index("rotation")):
             value = quadratic_laplacian_trace_flux(d,lo,hi,kernel)
+        elif kind == wp.static(KINDS.index("mass_potential")):
+            value = first_mass_flux(d, lo, hi, kernel)
+        elif kind >= wp.static(KINDS.index("lap_tt")) and kind <= wp.static(KINDS.index("lap_nn")):
+            component = kind - wp.static(KINDS.index("lap_tt"))
+            tangent = vec2(scalar_t(1), scalar_t(0))
+            normal = vec2(scalar_t(0), scalar_t(1))
+            value = quadratic_laplacian_component_flux(d, lo, hi, kernel, tangent, normal,
+                                                       component // 2, (component + 1) // 2)
         elif kind == wp.static(KINDS.index("projected")):
             value = projected_moment(d,lo,hi,kernel,2,0)
         elif kind == wp.static(KINDS.index("hessian")):

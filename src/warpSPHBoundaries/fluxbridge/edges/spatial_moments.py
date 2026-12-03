@@ -1,6 +1,7 @@
 """Elementary compact edge shares in the query-centred unit-support chart.
 
-The returned value is added to the occupied-direction moment at the query.
+The compact radial moments add to the occupied-direction moment at the query.
+The first mass flux instead uses a regular potential and sums with the edge normal.
 Spatial powers are in the edge tangent and outward-normal axes. The caller
 supplies physical scaling and Core's kernel normalization.
 """
@@ -8,7 +9,7 @@ import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers, moments_t
-from .line_moments import inverse_radius_interval, signed_chord_angle
+from .line_moments import integrate_layer, inverse_radius_interval, signed_chord_angle
 
 
 @wp.struct
@@ -136,3 +137,28 @@ def gradient_moment(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, t: int
 @wp.func
 def radial_second_moment(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, t: int, n: int) -> scalar_t:
     return compact_moment(d,lo,hi,kernel,t,n,-2,0,-1,1)
+
+
+# Integrating q*w(q) adds two powers to the maximum kernel degree of eleven.
+potential_coefficients_t = wp.types.vector(length=14, dtype=scalar_t)
+
+
+@wp.func
+def first_mass_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scalar_t:
+    """Scalar line integral of J(q) = -∫_q^1 v w(v) dv. Multiply by the outward normal."""
+    if wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return scalar_t(0)
+    layers = kernel_layers(kernel)
+    if layers.count < 0:
+        return scalar_t(wp.nan)
+    total = scalar_t(0)
+    for layer in range(layers.count):
+        radius = layers.radii[layer]
+        if wp.abs(d) < radius:
+            coeff = potential_coefficients_t()
+            for k in range(layers.degree + 1):
+                weight = layers.coefficients[layer, k]
+                coeff[k+1] -= radius * weight / scalar_t(k+1)
+                coeff[k+2] += weight / scalar_t(k+2)
+            total += integrate_layer(d*d, lo, hi, radius, layers.degree+2, coeff)
+    return total

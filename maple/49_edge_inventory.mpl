@@ -40,7 +40,7 @@ Compact := proc(d,lo,hi,kernel,kind)
     return total;
 end proc:
 Field := proc(kind,kernel,d,lo,hi)
-    local spec,cap,left,right,w,profile,power,total,inner,outer,bound,cut,radius;
+    local spec,cap,left,right,w,profile,power,total,inner,outer,bound,cut,radius,v;
     if abs(d)>=1 or lo>=hi then return 0 end if;
     cap := sqrt(1-d^2); left := max(lo,-cap); right := min(hi,cap);
     if kind="approach" or kind="sector" then left := max(left,0) end if;
@@ -51,16 +51,27 @@ Field := proc(kind,kernel,d,lo,hi)
     elif kind="area" or kind="sector" then
         if d=0 then return 0 end if;
         return d*PowerSpan((1-r^(-2))/2,0,d,left,right)
-    elif not member(kind,{"trace","affine","laplace","cutoff","rotation"}) then
+    elif not member(kind,{"trace","affine","laplace","cutoff","rotation","mass_potential","lap_tt","lap_tn","lap_nn"}) then
         return Compact(d,left,right,kernel,kind);
     end if;
     spec := profiles[kernel]; total := 0; inner := 0;
-    if d=0 and member(kind,{"laplace","rotation"}) then return 0 end if;
+    if d=0 and member(kind,{"laplace","rotation","lap_tt","lap_nn"}) then return 0 end if;
     for outer in spec[2] do
         w := expand(spec[3](r,(inner+outer)/2)); profile := w; power := 0;
         if kind="affine" then power := 1
         elif kind="cutoff" then power := 1; profile := expand(-diff(w,r)/r)
         elif kind="laplace" then profile := expand(d*diff(w,r)/r)
+        elif kind="lap_tt" then power := 2; profile := expand(d*diff(w,r)/r)
+        elif kind="lap_tn" then power := 1; profile := expand(d^2*diff(w,r)/r-w)
+        elif kind="lap_nn" then profile := expand(d^3*diff(w,r)/r-2*d*w)
+        elif kind="mass_potential" then
+            profile := expand(-int(v*subs(r=v,w),v=r..outer));
+            for bound in spec[2] do
+                if bound>outer then
+                    radius := spec[2][ListTools:-Search(bound,spec[2])-1];
+                    profile := profile-int(v*spec[3](v,(radius+bound)/2),v=radius..bound);
+                end if;
+            end do;
         elif kind="rotation" then profile := expand(d*(r*diff(w,r)-2*w))
         end if;
         # Integrate each actual subinterval. At d=0 avoid evaluating an

@@ -1,10 +1,12 @@
 """Direct scalar Laplacian edge flux in support units, before C2/h^2."""
 import warp as wp
+from warpSPHCore.kernels.eval_kernel import eval_k
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers
 from ..types.geometry import vec2
+from .affine_trace import first_kernel_trace
 from .line_moments import integrate_layer, tail_moments
 from .spatial_moments import compact_moment
 
@@ -44,12 +46,9 @@ def laplacian_moment(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, t: in
 
 
 @wp.func
-def quadratic_laplacian_trace_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scalar_t:
-    """Boundary part of the rigid-rotation trace, d ∫ (r w' - 2w) ds in support units.
-
-    The dimensionless closed trace is C₂ times the oriented sum plus 4λ,
-    where λ is the normalized occupancy.
-    """
+def quadratic_radial_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
+                          derivative_weight: scalar_t, value_weight: scalar_t) -> scalar_t:
+    """d ∫ (derivative_weight * r w' - value_weight * w) ds in support units."""
     if d == scalar_t(0) or wp.abs(d) >= scalar_t(1) or hi <= lo:
         return scalar_t(0)
     layers = kernel_layers(kernel)
@@ -59,13 +58,36 @@ def quadratic_laplacian_trace_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kern
     for layer in range(layers.count):
         radius = layers.radii[layer]
         if wp.abs(d) < radius:
-            # u = R-r. Each c_k u^k contributes (k-2)c_k u^k - k R c_k u^(k-1).
+            # In u = R-r, r d(u^k)/dr = k*u^k - k*R*u^(k-1).
             coeff = layers.coefficients[layer]
             for k in range(layers.degree):
-                coeff[k] = scalar_t(k-2)*coeff[k] - scalar_t(k+1)*radius*coeff[k+1]
-            coeff[layers.degree] *= scalar_t(layers.degree-2)
+                coeff[k] = ((derivative_weight*scalar_t(k) - value_weight)*coeff[k]
+                            - derivative_weight*scalar_t(k+1)*radius*coeff[k+1])
+            coeff[layers.degree] *= derivative_weight*scalar_t(layers.degree) - value_weight
             total += integrate_layer(d*d, lo, hi, radius, layers.degree, coeff)
     return d*total
+
+
+@wp.func
+def quadratic_laplacian_trace_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scalar_t:
+    """Rigid-rotation boundary flux. The closed trace adds 4λ to C₂ times the edge sum."""
+    return quadratic_radial_flux(d, lo, hi, kernel, scalar_t(1), scalar_t(2))
+
+
+@wp.func
+def quadratic_laplacian_component_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
+                                       tangent: vec2, normal: vec2, j: int, k: int) -> scalar_t:
+    """Green boundary flux for y_j y_k. The closed diagonal adds 2λ after normalization."""
+    if wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return scalar_t(0)
+    tt = tangent[j]*tangent[k]
+    nn = normal[j]*normal[k]
+    mixed = tangent[j]*normal[k] + normal[j]*tangent[k]
+    w0 = eval_k(wp.min(scalar_t(1), wp.sqrt(d*d + lo*lo)), 2, kernel)
+    w1 = eval_k(wp.min(scalar_t(1), wp.sqrt(d*d + hi*hi)), 2, kernel)
+    flux = quadratic_radial_flux(d, lo, hi, kernel, nn, scalar_t(j == k))
+    flux += d*(tt-nn)*(hi*w1-lo*w0)
+    return flux + mixed*(d*d*(w1-w0) - first_kernel_trace(d, lo, hi, kernel))
 
 
 @wp.func

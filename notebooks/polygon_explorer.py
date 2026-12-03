@@ -29,6 +29,9 @@ TERMS = {"Occupancy": (0, 0), "Gradient x": (1, 0), "Gradient y": (1, 1),
          "Weighted Laplacian y · radial moments": (3, 1), "Weighted Laplacian x · Green": (4, 0),
          "Weighted Laplacian y · Green": (4, 1),
          "Quadratic Laplacian trace · rigid rotation": (5, 0)}
+TERMS.update({f"First mass moment {axis}": (6, i) for i, axis in enumerate(("x", "y"))})
+for label, term in (("Affine gradient", 7), ("Quadratic Laplacian", 8), ("Kernel Hessian", 9)):
+    TERMS.update({f"{label} {axes}": (term, i) for i, axes in enumerate(("xx", "xy", "yy"))})
 KERNELS = ("Wendland6", "Wendland4", "Wendland2", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7")
 
 
@@ -79,6 +82,27 @@ def shape_label(v, area2):
     return f"Minimum angle {min(angles):.2f}° · longest edge / shortest altitude {max(lengths)**2/abs(area2):.3g}"
 
 
+def maple_expression(args, term, component):
+    if term == 0:
+        return f'MomentReference:-Moment({args},"W",[0,0])'
+    if term == 1:
+        return f'MomentReference:-Gradient({args})[{component+1}]'
+    if term == 5:
+        return f'MomentReference:-Laplacian({args},[2,0])+MomentReference:-Laplacian({args},[0,2])'
+    linear = ("[1,0]", "[0,1]")
+    quadratic = ("[2,0]", "[1,1]", "[0,2]")
+    if term == 6:
+        return f'MomentReference:-Moment({args},"W",{linear[component]})'
+    if term == 7:
+        return f'MomentReference:-Moment({args},"K1",{quadratic[component]})'
+    if term == 9:
+        return f'MomentReference:-HessianComponent({args},{component//2+1},{(component+1)//2+1})'
+    if term == 8:
+        return f'MomentReference:-Laplacian({args},{quadratic[component]})'
+    powers = "[0,0]" if term == 2 else linear[component]
+    return f'MomentReference:-Laplacian({args},{powers})'
+
+
 def maple_value(vertices, query, kernel, term, component):
     if kernel not in KERNELS:
         raise ValueError("Unknown kernel")
@@ -86,15 +110,7 @@ def maple_value(vertices, query, kernel, term, component):
     def point(p):
         return "["+",".join(str(Fraction(float(x))) for x in p)+"]"
     args = f'geom,{point(query)},1,"{kernel}"'
-    if term == 0:
-        expr = f'MomentReference:-Moment({args},"W",[0,0])'
-    elif term == 1:
-        expr = f'MomentReference:-Gradient({args})[{component+1}]'
-    elif term == 5:
-        expr = f'MomentReference:-Laplacian({args},[2,0])+MomentReference:-Laplacian({args},[0,2])'
-    else:
-        powers = "[0,0]" if term == 2 else ("[1,0]" if component == 0 else "[0,1]")
-        expr = f'MomentReference:-Laplacian({args},{powers})'
+    expr = maple_expression(args, term, component)
     loop = "["+",".join(map(point,vertices))+"]"
     source = f'''read "maple/moment_reference.mpl":
 geom := ["polygon",[{loop}]]:
