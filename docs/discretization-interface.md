@@ -158,9 +158,9 @@ candidates, and `element_interaction` resolves each one:
 A failed stage has no usable interactions (`interaction_count` is zero).
 
 **Row order and body runs.** Each group stores a body's elements
-contiguously, body after body in roster order, and `ElementGroup.body_counts`
-holds each roster body's element count in that group (zero for other
-bodies). The search walks the bounds tree left first over leaves in
+contiguously, body after body in roster order. `ElementGroup.body_offsets`
+bounds those runs, with empty runs for other bodies. The search walks the
+bounds tree left first over leaves in
 element order, so a row lists its candidates in ascending element order
 and each body's candidates form one run.
 
@@ -445,7 +445,7 @@ removes these rows:
 What remains:
 - `G` for continuity (live) and for pressure with the per-body contact
   pressure;
-- `L_0` with the contact normal for wall viscosity (the law is still open);
+- `L_0` with the mirror closure for wall viscosity;
 - the contact geometry;
 - shifting in stages.
 
@@ -482,8 +482,10 @@ Neither variant carries a regularization or a lattice calibration (decided
 `n_h = 4`. Whether either is needed, and what further work follows, is
 decided from the runs.
 
-`L_0` has a measured straight-edge flux but no assembled evaluator, and
-discs need derivation work
+`L_0` is available through the live triangle and directed-edge evaluators.
+Both registered `obstaclePair` variants include a disc, which still needs
+an evaluator behind the shared request before either variant can measure
+the full mirror-viscosity row
 ([integral work plan](integral-work-plan.md#direct-laplacian-for-the-first-target)).
 
 The reaction force is the opposite of `m_i a_i` per element, which is all
@@ -501,10 +503,15 @@ For each body with signed distance `d_ib = (x_i − x^c_ib) · n_ib < Δx/4`:
     Δv_i = −f(d_ib) min(0, (v_i − u_b(x^c_ib)) · n_ib) n_ib,
     f(d) = 3 − 4 clamp(1/2 + d/Δx, 1/4, 1).
 
-This uses the same contact point and normal as the contact pressure and
-the same ramp as warpSPH's mDBC no-penetration kernel. It only removes an
-approaching normal velocity. The parked gate `λ > 10⁻⁹` is implied by
-`d_ib < Δx/4` within the support, so no occupancy integral is needed.
+This uses the same ramp as warpSPH's mDBC no-penetration kernel and removes
+only an approaching normal velocity. For exterior queries the pressure
+contact supplies the closest point. At contact and inside a filled body,
+the pressure contact can return zero displacement. The impulse needs the
+closest point on the exposed solid boundary, its outward normal, and the
+signed gap there, including at a contour where the displacement is zero.
+For filled tessellations, that boundary excludes interior partition edges.
+The parked gate `λ > 10⁻⁹` is implied by `d_ib < Δx/4` within the support,
+so the impulse needs no occupancy integral.
 
 **Representation of the target obstacles (decided 2 December 2026).** For
 step 15, `obstaclePair` builds its obstacles as element bodies in place of
@@ -513,8 +520,8 @@ change inside the case's existing setup. It adds no body, pose or
 kinematics abstraction beside the roster, and the Body→Geometry builder
 replaces it later.
 
-**Shifting at an element wall (decided 2 December 2026).** Two stages, each
-the same operation for every fluid particle:
+**Shifting at an element wall (clarified 3 December 2026).** Qualify the
+zero-shift policy first, then replace it with the normal projection:
 1. A particle with an active element interaction gets no shift. This is
    warpSPH's existing `zero` projection (`modules/shifting/wrapper.py`)
    applied with the mask "has an active interaction in the boundary
@@ -539,7 +546,7 @@ treatment of periodic seams, which shift like the interior.
 | warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)` and `requireContinuityDomains(boundary, state)`, which request `CONTINUITY_TERMS = (Term.kernel_gradient,)`, and `continuityWallRate(boundary, state, domain, kernel)` |
 | warpSPH | `runner._requireElementBodies` rejects other schemes after the initial conditions and checks the roster again after checkpoint restore and its case hook. `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies`, calls `requireContinuityDomains` on them and keeps them for the first search |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module when it is given; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
-| warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, stageLoads)` with rigid bodies; the two element entries are `None` without element bodies |
+| warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies. The element entries are `None` without element bodies |
 
 **Form.** The sampled operation is
 `dρ_i/dt = −ρ_i Σ_j V_j (v_j − v_i) · ∇_i W_ij`. For each element body `b`
@@ -610,27 +617,26 @@ symmetric coefficient, giving `−ρ_0 (P^c_ib/ρ_0² + P_i/ρ_i²) G_iE`.
 In the sampled operator, `V_j = m_j/ρ_j` and the same cancellation give
 `−m_j (P_j/ρ_j² + P_i/ρ_i²) ∇_i W_ij` per neighbour.
 
-A renormalized force applies the query's gated matrix `L_i`, the one the
-sampled force uses (`_gatedPressureRenormalization`), constant along the
-row: the element term is `−(1/ρ_i) p_iE L_i G_iE` and the reaction
-`F_iE = (m_i/ρ_i) p_iE L_i G_iE`. The renormalized request adds `C − λI` to
-`G` (`pressureTerms`). The sampled rows' pressure channel stays unmeasured
-under it (`pressureReactionAvailable`); the element bodies' channel is
-measured. The case's surface detection supplies `L_i`, so a case without it
-cannot run the renormalized force, with or without element bodies.
+`pressureForceRenormalized` defaults to false. An explicit request applies
+the sampled operator's gated matrix `L_i` along the row and returns
+`−(1/ρ_i) p_iE L_i G_iE`. It requires active surface detection with
+`LambdaGrad` or `Maronne` normals, which supply the covariance inverse.
+Setup rejects an element request without those inputs. Renormalized
+pressure leaves the sampled and element pressure loads unmeasured. The
+distributed reaction and its additional torque requirements are given below.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient`, `fluxbridge.kernel_affine_trace` (renormalized force) and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` |
-| warpSPH | `modules/pressure/elementWall.py`: `pressureTerms(schemeConfig)` (`G`, and `C − λI` with a renormalized force), `requirePressureWall(state, config, schemeConfig)`, `requirePressureDomains(boundary, state, schemeConfig)` and `pressureWallAcceleration(boundary, state, config, schemeConfig, pressureGradients, stageLoads, renormalizationState)` |
-| warpSPH | `runner._requireElementTerms` calls both checks beside the continuity checks, before any boundary search |
-| warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`; `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies, the two element entries `None` without element bodies |
+| this library | `fluxbridge.kernel_gradient` and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` |
+| warpSPH | `modules/pressure/elementWall.py`: `requirePressureWall(state, config, schemeConfig)` and `pressureWallAcceleration(boundary, state, config, schemeConfig, pressureGradients, stageLoads, renormalizationState)`. The pressure caller shares the sampled Warp pair-pressure function |
+| warpSPH | `runner._requireElementTerms` checks pressure and continuity before boundary search. The two callers share the setup domain check for their common `G` request |
+| warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`. The RHS returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies. The element entries are `None` without element bodies |
 
 | Item | Value |
 | --- | --- |
 | Call site | Region 14, once per Runge–Kutta stage, eagerly or inside the captured RHS graph |
 | Inputs | positions, supports, kinds, masses, densities, pressures, `surfaceIndicators` (Antuono switch), the stage's `∇P_i`, `ρ_0` (`symmetric`) and the gated `L_i` (renormalized force) |
-| Output | Read-only `(N, d)` acceleration in m s⁻², summed over all element bodies and discretizations; zero on non-fluid rows. Element reactions in the stage loads' element section |
+| Output | Read-only `(N, d)` acceleration in m s⁻², summed over all element bodies and discretizations. Non-fluid rows receive zero. Uncorrected pressure also writes element reactions |
 | Evaluation | One thread per particle visits its row body by body: `body_contact` gives `x^c_ib − x_i`, then every active element of the run adds `p_iE G_iE`. Only fluid rows act |
 | Lifetime | Per stage. No host read and no per-interaction storage |
 | Assembly | Once active, added to `dvdt_pressure` |
@@ -684,7 +690,13 @@ Under a renormalized force the distributed reaction
 
     τ_iE = ℓ × F_iE + (m_i/ρ_i) p_iE [(L_i Bᵀ)_yx − (L_i Bᵀ)_xy],
 
-which needs no occupancy. A directed edge uses its share of `B`.
+The candidate needs `G` and `B`, with the expensive geometry and kernel
+endpoints shared across both requests. A directed edge supplies its share
+of `B`. The added term can survive even for symmetric `L_i`, so this
+distributed torque does not in general equal the opposite torque of the
+fluid point force. Enabling this load requires a torque convention, a
+shared evaluator and registered-case qualification for both force and
+torque. The pressure caller leaves it unmeasured.
 
 **Accumulation (decided 2 December 2026).** Reactions sum over the particles
 touching an element, the transposed direction of the particle-major CSR.
@@ -710,11 +722,11 @@ central torque is checked as an absolute residual and reported against the
 body's torque scale. The same module checks that `obstaclePair`'s sampled
 updates, loads and fields are bitwise unchanged by element probes, that a
 `drivenSquare` CUDA replay matches eager element and body loads within
-`2 n ε Σ|F_iE|`, with everything else bitwise. The cases run with their
-configured pressure form (Antuono). No registered case uses the `symmetric`
-form or the renormalized force, so their element forms, including the
-renormalized reaction's non-central torque, have no registered-case
-qualification; the `C − λI` term itself is checked in
+`2 n ε Σ|F_iE|`, with everything else bitwise. The Maple runs use the
+cases' configured pressure form (Antuono). Separate opt-in runs check the
+renormalized acceleration and load coverage. The symmetric and
+renormalized accelerations still need independent reference qualification.
+The `C − λI` term itself is checked in
 [`tests/test_affine_trace.py`](../tests/test_affine_trace.py).
 
 ### Disc terms
@@ -737,8 +749,8 @@ the first step ([`tests/test_term_requests.py`](../tests/test_term_requests.py))
 working direction is the exact reduction with shared Carlson endpoint values
 ([disc moments](derivations/disc-moments.md)).
 
-`disc_affine_trace` gives `C − λI` in the same tube-map model, on the same
-radius range (added 3 December 2026 for the renormalized pressure torque).
+`disc_affine_trace` gives `C − λI` in the same tube-map model and radius
+range as a standalone request. The pressure caller uses only `G`.
 With `â` from the disc centre to the query and `b̂ ⊥ â`,
 `C − λI = −C ρ [(ρ J_d − (A − ρ) I_c) â âᵀ + ρ I_ss b̂ b̂ᵀ]`. Here `I_c` is the
 gradient's arc integral of `k cos φ`, `J_d` that of `k (cos²φ − cos φ)` and
@@ -783,12 +795,17 @@ roster set without it is rejected at the first evaluation.
 `reduceStageLoads(loads, state, boundary)` sums each body's rows with warpSPH's
 `segment_sum` over the prepared row counts. Torques are `(x_b − c) × F_b`,
 from the lever `R(θ) r_b` of each sample's rest position. Element sections
-reduce the same way over each group's `body_counts`, fixed with the roster;
-their torques are already about the body centre. Element bodies' measured
+use Core's Warp segmented reduction with the group's fixed body offsets
+and identity element indices. It adds directly into the body channel.
+Element torques are already about the body centre. Element bodies' measured
 loads come from read-only terms until step 15: the fluid does not feel them
 yet. Loads are a step
 return: a rejected evaluation discards them with its update. They add no
-host read.
+host read. Replay validation compares coverage, sampled loads and solver
+outputs bitwise. For atomic element load channels it compares finiteness
+patterns at capture validation. The registered-case tests check element
+and body force and torque against physical summation bounds on accepted
+replays.
 
 Channels in the δ⁺-SPH step (other schemes supply no loads and reject
 dynamic bodies before the first step):
@@ -863,4 +880,4 @@ analytic first moment of its traction, and its contract says so.
   components and orders. As evaluators are adopted, occupancy goes in
   `occupancy.py`, affine traces in `affine_trace.py` and Laplacian fluxes in
   `laplacian.py`. The segment closest point shared by triangles and
-  directed edges is `edges/contact.py`.
+  directed edges reuses the segment projection in `math/bounds.py`.
