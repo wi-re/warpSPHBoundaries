@@ -40,8 +40,8 @@ Physical contractions and coverage outside the implemented charts remain open.
 [Interactive evaluation](../results/capped-cylinder-log-warp/index.html)
 
 **Capped-cylinder weighted seed.** The [direct K7 chart](derivations/capped-cylinder-side-period.md#standalone-warp-seed)
-covers all cap heights for clipped arcs through κ = 5/8, including
-the large-radius mixed witness. Shallower caps at exact far tangency,
-wider clipped arcs and whole rims remain open, along with the shared
-elliptic backward corrections and the three physical contractions.
+covers clipped, tangent and whole rims with fixed or mixed caps.
+The [call guide](derivations/capped-cylinder-k7-domain.md) assigns
+the elliptic backward corrections and the physical contractions to
+the boundary caller.
 [Interactive evaluation](../results/capped-cylinder-k7/index.html)
