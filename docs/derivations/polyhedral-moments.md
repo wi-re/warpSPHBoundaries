@@ -122,6 +122,10 @@ The matrix chart has $129^2$ queries at each of $z/h=0, 0.25, 0.875$. The CUDA s
 
 The former regular whole-face diagnostic and its timing files remain available with the archived [focused report](../../results/polyhedral-face/tet-moments.html). The support-local measurements use the `*-local-*` files in the same results directory. The timing sweep includes the closest-feature scan over the supplied faces and compact evaluation only on the support-intersecting faces. [FP32 CUDA scaling](../../results/polyhedral-face/matrix-local-timings-cuda-0-float32-z0.25.json) · [FP64 CUDA scaling](../../results/polyhedral-face/matrix-local-timings-cuda-0-float64-z0.25.json)
 
+At 1,048,576 queries, the joint single-tet sweep spans 59.6–213 million query–tet interactions/s in FP32 and 13.1–46.9 million/s in FP64. The closed mesh spans 223–915 million query–face interactions/s in FP32 and 52.0–153 million/s in FP64. In the dense FP32 comparison of the exterior mesh with the partition, the largest disagreements are 0.345% of the slice peak on CPU and 0.368% on CUDA. Both occur on Wendland6 quadratic Laplacian components at $z/h=0.875$. [CPU dense comparison](../../results/polyhedral-face/matrix-local-comparison-cpu.json) · [CUDA dense comparison](../../results/polyhedral-face/matrix-local-comparison-cuda-0.json)
+
+To regenerate the static CUDA resource receipts, run `measure --resources --size 129 --height .25 --device cuda:0` for `--face-moments`, `--tet`, and `--mesh` in each precision. The partition uses the same compiled entry as a single tetrahedron. The three compiled entries use 128, 166, and 165 registers per thread in FP32 and 254, 255, and 255 in FP64 respectively. FP64 static local storage is 480, 768, and 744 bytes per thread. The compiled tetrahedral and mesh entries spill in FP64. The receipts give theoretical occupancy and static spill bytes.
+
 The [support-only controls](../../scripts/check_polyhedral_local.py) supply only the four notch-wall triangles at and near a reentrant edge, and the ten incident top and notch triangles at the reentrant vertex. Indexed and separately indexed triangles use the same exact represented coordinates. Reflected spherical sectors give independent analytic references at the contact points. The off-surface interior probe uses Maple's regular full-surface reference. An enclosing filled tetrahedron with no support-intersecting faces and a surface row with interior tangency both give the exact full-ball moment matrix. Exterior tangency, a finite triangle that misses in the tangent plane, and the empty surface row all give the exact zero matrix.
 
 ```bash
@@ -134,6 +138,8 @@ for device in cpu cuda:0; do
     done
 done
 ```
+
+All 945 exact containment and tangency components per device and precision match the independent reference bit for bit. The maximum absolute error on the reentrant controls is $3.82\times10^{-5}$ for Warp CPU FP32, $2.18\times10^{-5}$ for CUDA FP32, and $4.39\times10^{-14}$ for FP64 on both devices. [CPU FP32](../../results/polyhedral-face/support-local-controls-cpu-float32.csv) · [CPU FP64](../../results/polyhedral-face/support-local-controls-cpu-float64.csv) · [CUDA FP32](../../results/polyhedral-face/support-local-controls-cuda-0-float32.csv) · [CUDA FP64](../../results/polyhedral-face/support-local-controls-cuda-0-float64.csv)
 
 ### Independent reference evidence
 
