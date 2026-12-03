@@ -285,5 +285,7 @@ function drawTimings(device){
   const scope=run.rows.find(r=>r.geometry===kind.toLowerCase());
   $('benchScope').textContent='z/h = '+run.height+' · '+(edge
     ?fmt(100*run.intersecting_points/run.grid_points,4)+'% of the original grid intersects the support with nonzero signed offset.'
-    :scope.elements_per_query+' elements and '+scope.face_visits+' faces per query. Each launch writes the joint matrix. Mixed grid includes misses.');
+    :scope.elements_per_query+' element'+(scope.elements_per_query===1?'':'s')+' and '
+       +scope.face_visits+' face visit'+(scope.face_visits===1?'':'s')
+       +' per query. Each launch writes the joint matrix. Mixed grid includes misses.');
 }

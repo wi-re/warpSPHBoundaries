@@ -41,8 +41,8 @@ TERMS = {
     "face": ("W trace", "K1 trace"),
     **{geometry:MOMENTS for geometry in MATRIX},
 }
-PREFIX = {"edge":"edge-wall-", "face":"", "tetrahedron":"tet-matrix-",
-          "face moments":"face-matrix-","partition":"partition-matrix-","closed mesh":"mesh-matrix-"}
+PREFIX = {"edge":"edge-wall-", "face":"","face moments":"face-matrix-",
+          "tetrahedron":"tet-matrix-","partition":"partition-matrix-","closed mesh":"mesh-matrix-"}
 FACE_VISITS = {"edge":0,"face":1,"face moments":1,"tetrahedron":4,"partition":16,"closed mesh":4}
 
 def paths(args, precision):
