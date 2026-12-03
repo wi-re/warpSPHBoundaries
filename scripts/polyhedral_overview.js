@@ -15,7 +15,7 @@ const costMetrics = ['rate','ratio'];
 const planeKey = slice => slice.z+'/'+slice.n;
 
 const tetOnly = db.slices.every(s=>solids.includes(s.g));
-let selectedCell = tetOnly?'Tetrahedron/0/Wendland6':'Edge/5/Wendland6';
+let selectedCell = tetOnly?'Tetrahedron/22/Wendland6':'Edge/5/Wendland6';
 const filterIds = ['matrixGeometry','matrixDevice','matrixMetric','matrixPrecision','matrixPlane','inspectMap','benchBatch'];
 
 function drawThumbnail(){
@@ -58,7 +58,7 @@ $('fields').addEventListener('click',event=>{if(event.target.matches('.plot'))sa
 
 function initOverview(){
   opts('matrixGeometry',geometryOrder.filter(g=>db.slices.some(s=>s.g===g)).map(g=>[g,g]),tetOnly?'Tetrahedron':'Edge');
-  if(tetOnly)$('matrixMetric').value='peak';
+  if(tetOnly)$('matrixMetric').value='ordinary';
   $('matrixGeometry').onchange=()=>{listOverviewPlanes();saveView(true)};
   opts('benchBatch',[4096,65536,262144,1048576].map(n=>[n,n.toLocaleString()]),1048576);
   $('benchBatch').onchange=()=>{drawTimings($('matrixDevice').value);saveView(true)};
@@ -71,23 +71,28 @@ function initOverview(){
     selectedCell='Edge/5/Wendland6';
     $('matrixMetric').value='ordinary';
     $('matrixPrecision').value='FP32';
-    $('matrixPlane').value='0/513';
+    selectHeight(0);
     drawOverview();saveView(true);
   };
   $('showGrazing').onclick=()=>{
     selectedCell='Edge/0/Wendland6';
     $('matrixMetric').value='ordinary';
-    $('matrixPlane').value='0.875/513';
+    selectHeight(0.875);
     drawOverview();saveView(true);
   };
-  listOverviewPlanes(tetOnly?'0/129':undefined);
+  listOverviewPlanes(tetOnly?'all':undefined);
+}
+
+function selectHeight(height){
+  const choice=Array.from($('matrixPlane').options).find(option=>option.value.startsWith(height+'/'));
+  $('matrixPlane').value=choice?.value??'all';
 }
 
 function listOverviewPlanes(preferred){
   const slices = db.slices.filter(s=>s.d===$('matrixDevice').value && s.g===$('matrixGeometry').value).sort((a,b)=>a.z-b.z||b.n-a.n);
   const planes = new Map(slices.map(s=>[planeKey(s),'z/h = '+s.z+' · '+s.n+'²']));
   const old = preferred??$('matrixPlane').value;
-  opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:($('matrixGeometry').value==='Edge'?'all':'0.25/513'));
+  opts('matrixPlane',[...planes,['all','All measured planes']],planes.has(old)||old==='all'?old:'all');
   drawOverview();
 }
 
