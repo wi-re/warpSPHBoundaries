@@ -3,6 +3,7 @@
 from dataclasses import MISSING, fields, replace
 from fractions import Fraction
 from importlib import import_module
+import sys
 from itertools import product
 import math
 import os
@@ -268,6 +269,41 @@ def _attach_probes(state, probes):
         velocities = torch.cat((state.bodyVelocities, velocities))
     return withRoster(state, (*state.rigidBodies, *bodies), bodyPoses=poses, bodyVelocities=velocities,
                       bodyAccelerations=torch.zeros_like(poses)), pairs
+
+
+def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=False):
+    """Observe real eager RHS or completed graph returns without replacing either."""
+    from warpSPH.runner import run
+    from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
+    from warpSPH.utils.cudaGraph import GraphedIntegratorStep
+
+    like = tensor(0)
+    code = GraphedIntegratorStep.finish.__code__ if graph else _deltaSPH_rhs.__code__
+    previous = sys.getprofile()
+
+    def trace(frame, event, result):
+        if event == "return" and frame.f_code is code and result is not None:
+            if graph:
+                for stage in result.stages:
+                    observe((stage.update, *stage.aux), {})
+            else:
+                observe(result, frame.f_locals)
+
+    def initial_conditions(ctx, system):
+        case.initialConditions(ctx, system)
+        if probes is not None:
+            system.state, _ = _attach_probes(system.state, probes(ctx, system.state))
+
+    sys.setprofile(trace)
+    try:
+        result = run(replace(case, initialConditions=initial_conditions), device=str(like.device),
+                     precision=str(like.dtype).rsplit(".", 1)[-1], nSteps=steps, cudaGraph=graph,
+                     plot=False, video=False, store=False, show=False, progress=False, quiet=True,
+                     params=params)
+    finally:
+        sys.setprofile(previous)
+    assert result.nSteps == steps and not result.diverged
+    return result
 
 
 def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None,

@@ -15,7 +15,6 @@ expansion, and a diagnostic bounds its truncation against the exact area
 moments.
 """
 
-from importlib import import_module
 from pathlib import Path
 import subprocess
 
@@ -30,7 +29,7 @@ from warpSPHCore.wp_type_config import scalar_t
 from warpSPHBoundaries.fluxbridge.discs.terms import TUBE_ORDER
 
 from test_continuity_wall import _KERNELS, _case_params, _geometry_arguments, _probe_bodies
-from test_registered_geometry import _query_rows, _run_probe, maple  # noqa: F401
+from test_registered_geometry import _query_rows, maple, run_observed_delta  # noqa: F401
 
 pytestmark = pytest.mark.registered_case
 
@@ -153,21 +152,21 @@ def check_traces(observed, expected, record, kernel, eps):
     return tolerance
 
 
-def observe_traces(case_name, steps, kind, tensor, monkeypatch, *, with_discs=False):
+def observe_traces(case_name, steps, kind, tensor, *, with_discs=False):
     from warpSPH.cases import importCase
 
     case = importCase(case_name)
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta.continuityWallRate
     records = []
 
-    def observe(boundary, state, domain, kernel, *, out=None):
-        records.append(_capture(boundary, state, domain, kernel, sweep=not records, with_discs=with_discs))
-        return original(boundary, state, domain, kernel, out=out)
+    def observe(result, inputs):
+        _, _, state, boundary, _, _, _ = result
+        config = inputs["config"]
+        records.append(_capture(boundary, state, config.domain, config.kernel,
+                                sweep=not records, with_discs=with_discs))
 
-    monkeypatch.setattr(delta, "continuityWallRate", observe)
-    _run_probe(case, tensor, monkeypatch, lambda ctx, state: _probe_bodies(ctx, state, case_name, kind),
-               steps=steps, params=_case_params(case, case_name, kind))
+    run_observed_delta(case, tensor, observe,
+                       probes=lambda ctx, state: _probe_bodies(ctx, state, case_name, kind),
+                       steps=steps, params=_case_params(case, case_name, kind))
     assert len(records) >= steps
     return records
 
@@ -177,8 +176,8 @@ def observe_traces(case_name, steps, kind, tensor, monkeypatch, *, with_discs=Fa
     ("movingObstacle", 2, "triangles"), ("movingObstacle", 2, "polygons"),
     ("obstaclePair", 2, "triangles"), ("obstaclePair", 2, "polygons"),
 ])
-def test_affine_trace_matches_maple_on_registered_bodies(tensor, maple, monkeypatch, case_name, steps, kind):
-    records = observe_traces(case_name, steps, kind, tensor, monkeypatch)
+def test_affine_trace_matches_maple_on_registered_bodies(tensor, maple, case_name, steps, kind):
+    records = observe_traces(case_name, steps, kind, tensor)
     eps = torch.finfo(records[0]["terms"].dtype).eps
     images, hits, asymmetric = set(), 0, 0.0
     for record in records:
@@ -222,8 +221,8 @@ def _disc_truncation(maple, record):
 @pytest.mark.parametrize(("case_name", "steps"), [
     ("movingObstacle", 2), ("drivenSquare", 2), ("obstaclePair", 2),
 ])
-def test_disc_affine_trace_matches_the_tube_model_and_its_bound(tensor, maple, monkeypatch, case_name, steps):
-    records = observe_traces(case_name, steps, "discs", tensor, monkeypatch, with_discs=True)
+def test_disc_affine_trace_matches_the_tube_model_and_its_bound(tensor, maple, case_name, steps):
+    records = observe_traces(case_name, steps, "discs", tensor, with_discs=True)
     eps = torch.finfo(records[0]["terms"].dtype).eps
     hits = 0
     for record in records:

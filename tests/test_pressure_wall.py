@@ -24,7 +24,6 @@ gradient the step passed and its pair form):
 """
 
 from dataclasses import replace
-from importlib import import_module
 import math
 from pathlib import Path
 import subprocess
@@ -39,8 +38,8 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from test_continuity_wall import (_case_params, _check_terms, _gradient_tolerance, _probe_bodies,
                                   record_gradients)
-from test_registered_geometry import (_attach_probes, _maple_literal, _obstacle_body, _query_rows,
-                                      _run_probe, maple)  # noqa: F401
+from test_registered_geometry import (_maple_literal, _obstacle_body, _query_rows,
+                                      maple, run_observed_delta)  # noqa: F401
 
 pytestmark = pytest.mark.registered_case
 
@@ -338,40 +337,24 @@ def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, ep
     return resolved
 
 
-def _observe(case, case_name, kind, tensor, monkeypatch, steps):
-    params = _case_params(case, case_name, kind)
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta.pressureWallAcceleration
-    original_rhs = delta._deltaSPH_rhs
-    records, returned = [], []
+def _observe(case, case_name, kind, tensor, steps):
+    records = []
 
-    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None,
-                renormalizationState=None):
-        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads,
-                                renormalizationState=renormalizationState)
-        assert renormalizationState is None
-        # The fluid starts at rest: the last stage carries resolved pressures.
-        records.append(_capture(boundary, state, config, schemeConfig, pressureGradients,
-                                acceleration, full=len(records) == 2 * steps - 1))
-        records[-1]["result"] = acceleration
-        return acceleration
-
-    def rhs(system, dt, config, schemeConfig, *args, **kwargs):
-        result = original_rhs(system, dt, config, schemeConfig, *args, **kwargs)
-        update, adjacency, state, boundary, rate, pressure, loads = result
-        assert pressure is records[-1]["result"]
-        records[-1].update(
+    def observe(result, inputs):
+        _, _, state, boundary, _, acceleration, loads = result
+        assert inputs["pressureRenormalizationState"] is None
+        record = _capture(boundary, state, inputs["config"], inputs["schemeConfig"],
+                          inputs["pressureGradients"], acceleration, full=len(records) == 2 * steps - 1)
+        record.update(
             bodies=loads.bodies.detach().cpu().double(), measured=loads.measured.detach().cpu(),
             element_loads={key: value.detach().cpu().double() for key, value in loads.elements[PRESSURE].items()},
             element_bodies=[row for row, body in enumerate(state.rigidBodies) if body.discretization is not None])
-        returned.append(update)
-        return result
+        records.append(record)
 
-    monkeypatch.setattr(delta, "pressureWallAcceleration", observe)
-    monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
-    _run_probe(case, tensor, monkeypatch, lambda ctx, state: _probe_bodies(ctx, state, case_name, kind),
-               steps=steps, params=params)
-    assert len(records) == len(returned) == 2 * steps
+    run_observed_delta(case, tensor, observe,
+                       probes=lambda ctx, state: _probe_bodies(ctx, state, case_name, kind),
+                       steps=steps, params=_case_params(case, case_name, kind))
+    assert len(records) == 2 * steps
     return records
 
 
@@ -383,11 +366,11 @@ def _observe(case, case_name, kind, tensor, monkeypatch, steps):
     ("obstaclePair", 2, "triangles"), ("obstaclePair", 2, "polygons"),
     ("obstaclePair", 2, "discs"),
 ])
-def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeypatch, case_name, steps, kind):
+def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, case_name, steps, kind):
     from warpSPH.cases import importCase
 
     case = importCase(case_name)
-    records = _observe(case, case_name, kind, tensor, monkeypatch, steps)
+    records = _observe(case, case_name, kind, tensor, steps)
     # The cases' configured form; none runs symmetric or renormalized.
     assert all(record["form"] == "Antuono" for record in records)
     eps = torch.finfo(records[0]["acceleration"].dtype).eps
@@ -417,57 +400,70 @@ def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeyp
     assert resolved > 1, resolved
 
 
-def _run_rhs(case, tensor, monkeypatch, *, probes, steps, params, graph=False, configure=None):
-    """Observe every delta-SPH stage of a registered run, with optional element probes."""
-    from warpSPH.runner import run
-
-    like = tensor(0)
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    rhs = delta._deltaSPH_rhs
+def _run_rhs(case, tensor, *, probes, steps, params, graph=False, observe_stage=None):
     stages = []
 
-    def snapshot(result):
+    def observe(result, inputs):
         update, loads = result[0], result[-1]
-        return dict(update={name: value.clone() for name, value in vars(update).items()
-                            if isinstance(value, torch.Tensor)},
-                    loads=loads.clone(), rate=None if result[4] is None else result[4].clone(),
-                    pressure=None if result[5] is None else result[5].clone())
+        stages.append(dict(update={name: value.clone() for name, value in vars(update).items()
+                                   if isinstance(value, torch.Tensor)},
+                           loads=loads.clone(), rate=None if result[4] is None else result[4].clone(),
+                           pressure=None if result[5] is None else result[5].clone()))
+        if observe_stage is not None:
+            observe_stage(result, inputs)
 
-    def observe_rhs(*args, **kwargs):
-        result = rhs(*args, **kwargs)
-        stages.append(snapshot(result))
-        return result
-
-    def initial_conditions(ctx, system):
-        case.initialConditions(ctx, system)
-        if configure is not None:
-            configure(ctx.schemeConfig)
-        if probes is not None:
-            system.state, _ = _attach_probes(system.state, probes(ctx, system.state))
-
-    with monkeypatch.context() as patch:
-        if graph:
-            from warpSPH.utils.cudaGraph import GraphedIntegratorStep
-            finish = GraphedIntegratorStep.finish
-
-            def observe_finish(self, handle):
-                result = finish(self, handle)
-                for stage in result.stages:
-                    stages.append(snapshot((stage.update, *stage.aux)))
-                return result
-            patch.setattr(GraphedIntegratorStep, "finish", observe_finish)
-        else:
-            patch.setattr(delta, "_deltaSPH_rhs", observe_rhs)
-        result = run(replace(case, initialConditions=initial_conditions), device=str(like.device),
-                     precision=str(like.dtype).rsplit(".", 1)[-1], nSteps=steps, cudaGraph=graph,
-                     plot=False, video=False, store=False, show=False, progress=False, quiet=True,
-                     params=params)
-    assert not result.diverged
+    result = run_observed_delta(case, tensor, observe, probes=probes,
+                                steps=steps, params=params, graph=graph)
     return stages, result
 
 
 def _bitwise(a, b):
     return a.shape == b.shape and torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8))
+
+
+def test_renormalized_element_pressure_requires_surface_matrices_at_setup(tensor):
+    from warpSPH.cases import importCase
+
+    case = importCase("obstaclePair")
+
+    def initial_conditions(ctx, system):
+        case.initialConditions(ctx, system)
+        ctx.schemeConfig.pressureForceRenormalized = True
+        assert not ctx.schemeConfig.surfaceDetectionConfig.active
+
+    with pytest.raises(NotImplementedError, match="Renormalized element pressure requires active surface detection"):
+        run_observed_delta(replace(case, initialConditions=initial_conditions), tensor,
+                           lambda *_: pytest.fail("Unsupported element pressure reached the RHS"),
+                           probes=_obstacle_probes("polygons"), steps=1,
+                           params=_case_params(case, case.name, "polygons"))
+
+
+def test_renormalized_element_pressure_returns_acceleration_only(tensor):
+    from warpSPH.cases import importCase
+    from warpSPH.configurations.moduleConfigurations.surfaceDetection import NormalSource
+
+    case = importCase("openFlow")
+    accelerations = []
+
+    def initial_conditions(ctx, system):
+        case.initialConditions(ctx, system)
+        ctx.schemeConfig.pressureForceRenormalized = True
+        surface = ctx.schemeConfig.surfaceDetectionConfig
+        assert surface.active
+        surface.normalSource = NormalSource.LambdaGrad
+
+    def observe(result, inputs):
+        _, _, state, _, _, acceleration, loads = result
+        assert inputs["pressureRenormalizationState"] is not None
+        assert PRESSURE not in loads.elements
+        element_rows = [row for row, body in enumerate(state.rigidBodies) if body.discretization is not None]
+        assert not loads.measured[element_rows, PRESSURE].any()
+        accelerations.append(acceleration.abs().max())
+
+    run_observed_delta(replace(case, initialConditions=initial_conditions), tensor, observe,
+                       probes=lambda ctx, state: _probe_bodies(ctx, state, case.name, "polygons"),
+                       steps=1, params={})
+    assert any(value > 0 for value in accelerations)
 
 
 def _obstacle_probes(kind):
@@ -481,14 +477,14 @@ def _obstacle_probes(kind):
     return probes
 
 
-def test_element_pressure_leaves_sampled_results_bitwise_unchanged(tensor, monkeypatch):
+def test_element_pressure_leaves_sampled_results_bitwise_unchanged(tensor):
     from warpSPH.cases import importCase
     from warpSPH.runner import RunConfiguration
 
     case = importCase("obstaclePair")
     params = RunConfiguration(case=case.name, variant="circleBox").resolve(case).params
-    baseline, base_result = _run_rhs(case, tensor, monkeypatch, probes=None, steps=2, params=params)
-    probed, probe_result = _run_rhs(case, tensor, monkeypatch, probes=_obstacle_probes("polygons"),
+    baseline, base_result = _run_rhs(case, tensor, probes=None, steps=2, params=params)
+    probed, probe_result = _run_rhs(case, tensor, probes=_obstacle_probes("polygons"),
                                     steps=2, params=params)
     assert len(baseline) == len(probed) == 4
     sampled = baseline[0]["loads"].bodies.shape[0]
@@ -510,7 +506,7 @@ def test_element_pressure_leaves_sampled_results_bitwise_unchanged(tensor, monke
         assert _bitwise(getattr(base_result.state.state, field), getattr(probe_result.state.state, field)), field
 
 
-def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
+def test_driven_square_replay_matches_eager_element_loads(tensor):
     from warpSPH.cases import importCase
 
     like = tensor(0)
@@ -525,30 +521,25 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
         return [_obstacle_body(state, 0, "polygons", size, ctx.param("obstacleOffset"))]
 
     scales = []
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta.pressureWallAcceleration
 
-    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None,
-                renormalizationState=None):
-        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads,
-                                renormalizationState=renormalizationState)
-        domain, kernel = config.domain, config.kernel
+    def observe(result, inputs):
+        _, _, state, boundary, _, _, _ = result
+        config, gradients = inputs["config"], inputs["pressureGradients"]
         sections = {}
         for kind in boundary.lists:
             values = state.positions.new_zeros((len(boundary.groups[kind]), 3))
-            boundary.evaluate({kind: record_load_scales}, state.positions, state.supports, domain, inputs=(
+            boundary.evaluate({kind: record_load_scales}, state.positions, state.supports, config.domain, inputs=(
                 wp.from_torch(state.kinds), wp.from_torch(state.masses), wp.from_torch(state.densities),
-                wp.from_torch(state.pressures), wp.from_torch(pressureGradients.contiguous(), dtype=vec2),
-                int(kernel.value)), outputs=(wp.from_torch(values),))
+                wp.from_torch(state.pressures), wp.from_torch(gradients.contiguous(), dtype=vec2),
+                int(config.kernel.value)), outputs=(wp.from_torch(values),))
             sections[kind] = values.cpu().double()
         scales.append(sections)
-        return acceleration
 
-    with monkeypatch.context() as patch:
-        patch.setattr(delta, "pressureWallAcceleration", observe)
-        eager, eager_result = _run_rhs(case, tensor, monkeypatch, probes=probes, steps=8, params={})
-    graph, graph_result = _run_rhs(case, tensor, monkeypatch, probes=probes, steps=8, params={}, graph=True)
-    assert graph_result.ctx.scratch["stepGraph"].replays > 0
+    eager, eager_result = _run_rhs(case, tensor, probes=probes, steps=8, params={}, observe_stage=observe)
+    graph, graph_result = _run_rhs(case, tensor, probes=probes, steps=8, params={}, graph=True)
+    step_graph = graph_result.ctx.scratch["stepGraph"]
+    assert step_graph.disabled is None, step_graph.disabled
+    assert step_graph.replays > step_graph.fallbacks
     assert len(eager) == len(graph) == len(scales) == 16
     eps = torch.finfo(like.dtype).eps
     for field in ("bodyPoses", "positions", "velocities", "densities"):
@@ -564,7 +555,7 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
         # Row 0 is the sampled square, row 1 the element probe.
         assert _bitwise(a.bodies[:1], b.bodies[:1])
         # Element loads are atomic sums: equal within their summation order.
-        body_tolerance = 0
+        body_tolerance = torch.zeros(3, dtype=torch.float64)
         for kind, values in a.elements[PRESSURE].items():
             other = b.elements[PRESSURE][kind]
             force, torque, count = scale[kind].unbind(1)
@@ -572,7 +563,8 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
             error = (values - other).double().abs().cpu()
             assert (error[:, :2].amax(1) <= tolerance * force).all()
             assert (error[:, 2] <= tolerance * torque).all()
-            body_tolerance = body_tolerance + (tolerance * force).sum() + 2 * len(values) * eps * force.sum()
-        assert ((a.bodies[1:, PRESSURE, :2] - b.bodies[1:, PRESSURE, :2]).double().abs().cpu()
+            physical_scale = torch.stack((force, force, torque), dim=1)
+            body_tolerance += ((tolerance + 2 * len(values) * eps)[:, None] * physical_scale).sum(0)
+        assert ((a.bodies[1:, PRESSURE] - b.bodies[1:, PRESSURE]).double().abs().cpu()
                 <= body_tolerance).all()
     assert any(stage["loads"].elements[PRESSURE]["polygons"].abs().max() > 0 for stage in eager)
