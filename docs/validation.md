@@ -195,6 +195,27 @@ Repeat the command with `field-resources` in place of `resources` to collect iso
 
 All values use unit support. Occupancy includes Core's planar normalization and uses the positive-deficit sign for positive height. Other radial bulk fields show the **additive compact edge share** before kernel normalization. Completing an area moment requires the occupied-direction moment at the query. Surface fields use supplied exposed intervals, and the plot clips them to support. The example approach gate and half-disk sector use the half-plane $s>0$. A translated pressure cutoff can introduce new edges, and a general affine approach gate can introduce a conic arc. Those domain constructions belong to a separate comparison.
 
+### Closed planar component matrix
+
+The [component matrix](../results/planar-moment-matrix/matrix.png) covers the 15 scalar components of the named ordinary wall requests and three components of the full kernel Hessian. The [notebook](../notebooks/triangle_polygon_fields.ipynb) exposes each component independently. Both contour presets use the same 129 × 129 representable inputs in CPU and CUDA FP32/FP64 with unit support. Each cell reports the largest sampled absolute FP32 error against Maple on either device as a percentage of that component’s FP64 grid peak. The three probes per device use maximum FP32–FP64 disagreement, maximum FP64 magnitude and the grid point nearest $(-1/2,1/8)$. These are sampled errors. The full grid checks finiteness and locates the first two probes. [Cell values](../results/planar-moment-matrix/matrix.csv) · [Probe coordinates and values](../results/planar-moment-matrix/samples.csv)
+
+Of 252 cells, 250 fall below 0.1% of peak. The two flagged cells on the oblique triangle are Wendland6 $L_{xx}$ (0.126%) and $L_{xy}$ (0.184%). The concave polygon reaches 0.0552%. The largest sampled FP64 error across the matrix is $2.66\times10^{-10}$% of peak. In the [normalized edge viewer](../results/planar-moment-matrix/edge/edge-report-length-1-portable.html), the four added rows are the first mass moment’s normal flux and the three quadratic Laplacian fluxes in the tangent–normal frame. Among these rows only the Wendland6 normal–normal flux exceeds the threshold (0.150%). The Hessian and affine gradient reuse the existing line traces. [Edge and volume identities](derivations/triangle-polygon-moments.md#component-formulas-in-the-unit-support-chart)
+
+| Throughput for one requested component, M query–closed-element interactions/s | FP32 | FP64 |
+| --- | ---: | ---: |
+| CPU, 129 × 129 | 1.12–16.4 | 1.01–13.5 |
+| CUDA, 1025 × 1025 | 1,288–21,507 | 161–2,034 |
+
+Rates include every edge of the element and support misses. The timed contour launch writes one scalar per query. CUDA scaling uses sides 129, 513 and 1025. The shared notebook entry allocates 71/120 registers and 320/640 local bytes per thread in FP32/FP64, with zero offline spill bytes. These allocations apply to the whole compiled entry. Separate edge-entry allocations are in the edge viewer. The measurements cover ordinary, uncut domains and element outputs.
+
+```bash
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" python scripts/check_polygon_moment_matrix.py measure --device cpu
+    warpSPHCore_PRECISION="$precision" python scripts/check_polygon_moment_matrix.py measure --device cuda:0 --sizes 129 513 1025
+done
+python scripts/check_polygon_moment_matrix.py compare
+```
+
 ### Quadratic Laplacian trace for planar rigid rotation
 
 Select **Quadratic Laplacian trace, boundary flux** in the [edge report](../results/straight-moments/rigid-rotation/edge-report-length-1-portable.html). The field is the signed edge integral before kernel normalization. Select **Quadratic Laplacian trace · rigid rotation** in the [polygon notebook](../notebooks/triangle_polygon_fields.ipynb) for the dimensionless closed result, including $4\lambda$. [Derivation](derivations/triangle-polygon-moments.md#quadratic-trace-for-planar-rigid-rotation)
