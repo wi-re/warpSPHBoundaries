@@ -22,12 +22,11 @@ step is qualified for the element body.
 
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
-- Step 13's pressure row awaits review: the per-body closest point
-  (`fluxbridge.body_contact`), the read-only region 14 caller with the
-  contact pressure, and the element load section
-  ([contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)).
-  On 3 December 2026 the user requested the query-density correction for
-  the optional symmetric pressure equation across element and sampled paths.
+- Step 13's default pressure row is ready for review. The read-only
+  pressure and reaction have registered-case Maple and CUDA replay checks.
+  Renormalized acceleration is opt-in, requires the sampled surface
+  matrices, and leaves the pressure reaction unmeasured.
+  [Pressure contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)
 - First target: the fixed obstacles of `obstaclePair`. The user's decisions
   of 2 December 2026 are recorded in the
   [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):
@@ -37,12 +36,12 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Next in step 13: the shifting and no-penetration rows, which reuse the
-  closest point. `L_0` exists and is checked for
-  triangles and directed edges, so the viscosity row can start on polygon
-  obstacles. The circles of `obstaclePair` wait for a disc `L_0`, which is
-  separate derivation work
-  ([integral work plan](docs/integral-work-plan.md#direct-laplacian-for-the-first-target)).
+- Step 13 remains open. Shifting needs a shared Warp projection in warpSPH.
+  The qualified normal projection will replace the initial zero-shift
+  policy. No-penetration needs a signed gap and exposed-boundary normal at
+  and inside filled bodies. Mirror viscosity on either `obstaclePair`
+  variant needs disc `L_0`.
+  [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
   The standalone device-time port is on warpSPH `main`. Steps 11 and 12
   left warpSPHCore and warpSPHIntegrators unchanged.
@@ -230,7 +229,8 @@ the sampled output; requests a geometry cannot serve are rejected at setup
 module and its element reaction, which uses the existing G; add the element
 load section (force and torque per element) with it. The first target is
 fixed obstacles in `obstaclePair` (both variants), with the rows and the
-two-stage shifting recorded in the inventory. Use the contact
+shifting sequence recorded in the inventory. Qualify the zero-shift policy
+first, then replace it with the qualified normal projection. Use the contact
 pressure and atomic load accumulation recorded in the
 [term requests](docs/discretization-interface.md#term-requests-plan-step-11).
 The contact pressure needs each body's closest point to the query, a
