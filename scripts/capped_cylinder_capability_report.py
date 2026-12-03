@@ -466,10 +466,14 @@ def reference_section():
         for row in read_csv(RESULTS/"capped-cylinder-tilted"/"plane-values.csv")
     )
     payload = json.dumps(rows,separators=(",",":")).replace("<","\\u003c")
+    pending = "" if any(row["geometry"] == "mixed" for row in bulk) else (
+        '<p>The mixed off-axis bulk reference file is pending.</p>'
+    )
     return (
         '<section id="offline-reference"><h2>Offline analytic reference values</h2>'
         '<p>Unit-support values from Maple-derived formulas evaluated at high precision. The device and precision '
         'controls above apply only to the measured Warp fields. In the tilted-plane rows, <i>a</i> is the signed plane offset.</p>'
+        + pending +
         '<div class="controls"><label>Reference term<select id="offline-term"></select></label>'
         '<label>Kernel<select id="offline-kernel"></select></label></div>'
         '<p id="offline-status" role="status"></p><div class="scroll"><table><thead><tr>'
@@ -564,6 +568,7 @@ def capability_section(all_cases):
         ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
         ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
         ("Additional axial contractions","../docs/derivations/capped-cylinder-additional.md"),
+        ("Axial pressure and approach restrictions","../docs/derivations/capped-cylinder-axial-restrictions.md"),
         ("Radial and side Euler reference values (CSV)","capped-cylinder-euler/side-values.csv"),
         ("Tilted plane reference values (CSV)","capped-cylinder-tilted/plane-values.csv"),
         ("Full off-axis bulk reference values (CSV)","capped-flux-euler/bulk-values.csv"),
