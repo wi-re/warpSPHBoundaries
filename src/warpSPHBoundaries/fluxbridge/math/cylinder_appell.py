@@ -17,7 +17,7 @@ _B = wp.constant(_poly_t(*(coeff.B_32 if _FP32 else coeff.B_64)))
 _C = wp.constant(_poly_t(*(coeff.C_32 if _FP32 else coeff.C_64)))
 _P = wp.constant(_poly_t(*(coeff.P_32 if _FP32 else coeff.P_64)))
 _D = wp.constant(_poly_t(*(coeff.D_32 if _FP32 else coeff.D_64)))
-_UPPER_TERMS = 14 if _FP32 else 26
+_UPPER_TERMS = 14 if _FP32 else 29
 _upper_poly_t = wp.types.vector(length=_UPPER_TERMS, dtype=scalar_t)
 _UPPER_D = wp.constant(_upper_poly_t(*(coeff.UPPER_D_32 if _FP32 else coeff.UPPER_D_64)))
 _conic_inverse_t = wp.types.vector(length=2 * _TERMS, dtype=scalar_t)

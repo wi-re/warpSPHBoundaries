@@ -18,10 +18,22 @@ def polynomials():
     for name, function in {**factors, "UPPER_D": factors["D"]}.items():
         wide = name == "UPPER_D"
         end = mp.mpf(5) / 8 if wide else mp.mpf(1) / 2
-        degrees = (13, 25) if wide else (10, 20)
+        degrees = (13, 28) if wide else (10, 20)
         for precision, degree in zip((32, 64), degrees, strict=True):
-            values = mp.chebyfit(function, (0, end), degree+1)
-            yield name, precision, end, [mp.nstr(value, 20) for value in reversed(values)]
+            if wide and precision == 64:
+                # Preserve the first five Taylor coefficients to reduce
+                # cancellation when contracting the coefficients with moments.
+                exact = 5
+                prefix = [mp.mpf(comb(2*k, k))/4**k for k in range(exact+1)]
+
+                def remainder(z):
+                    return prefix[-1]*mp.hyp2f1(exact+mp.mpf("0.5"), 1, exact+1, z)
+
+                tail = mp.chebyfit(remainder, (0, end), degree+1-exact)
+                values = [*prefix[:-1], *reversed(tail)]
+            else:
+                values = list(reversed(mp.chebyfit(function, (0, end), degree+1)))
+            yield name, precision, end, [mp.nstr(value, 20) for value in values]
 
 
 def power_coefficients(count):
@@ -85,6 +97,8 @@ def main():
         if args.bounds:
             series = power_coefficients(100)
             for name,precision,end,values in polynomials():
+                if name == "UPPER_D":
+                    end += mp.mpf(2)**(-24 if precision == 32 else -53)
                 bound = residual_bound(series[name], values, end)
                 print(name, precision, mp.nstr(bound,12))
         else:
