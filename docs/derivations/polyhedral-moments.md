@@ -10,7 +10,7 @@ A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh 
 
 ## Status by term
 
-$y=s-x_i$, $r=\lVert y\rVert$, $S=E\cap B_h(x_i)$ and $I_\alpha[K]=\int_S y^\alpha K(r)\,dV$. Use the **3D** kernel shape and normalization $W=C_3 h^{-3}w_3(r/h)$. The evidence below concerns real-arithmetic identities. Production 3D Warp evaluation and its finite-precision qualification are open.
+$y=s-x_i$, $r=\lVert y\rVert$, $S=E\cap B_h(x_i)$ and $I_\alpha[K]=\int_S y^\alpha K(r)\,dV$. Use the **3D** kernel shape and normalization $W=C_3 h^{-3}w_3(r/h)$. The table records analytic coverage. The internal [ordinary moment matrix](#ordinary-moment-matrix) adds Warp measurements. Frontend integration and solver qualification are open.
 
 | Request | Exact result for a planar-faced solid |
 | --- | --- |
@@ -73,18 +73,49 @@ $$
 
 Subtracting $R^3 f_0/r^3$ gives the compact profile. Its solid-angle term uses the same half-angle as the face basis. The collinear limit uses $r=|t|$ and $c^2\int dt/r\to 0$ for $c^2=a^2+w^2$; the line integrals can remain nonzero there. The independent Maple reference instead integrates radial powers on their exact knot intervals.
 
-### Existing evidence and the reference still needed
+### Ordinary moment matrix
+
+The [internal Warp driver](../../scripts/plot_polyhedral_face.py) assembles 27 scalar components at unit support. It records occupancy, $G$, $m_1$, the nine entries of $C$, $L_0$, the three entries of $L_j$, the six independent entries of the symmetric $L_{jk}$, and its trace. The auxiliary vector field in the viewer shows $\lVert m_1\rVert$. The matrix is a joint diagnostic. Each output's rate covers the measured shared launch for its geometry.
+
+The compact occupancy edge field is still available in isolation. In the face matrix, the evaluator adds the solid angle on each exterior interval to the compact flux and cancels the two solid-angle contributions inside each radial layer analytically. This is the regular occupancy flux. A whole face outside the support can supply its radial tail, while a face through the query has zero occupancy flux. The tetrahedron and the closed exterior mesh therefore assemble whole oriented faces without a separate winding evaluation. The mesh path assumes a closed consistently oriented skin. A single face's matrix gives its signed share of these volume identities. Its two optional area traces are measured separately.
+
+The existing oblique tetrahedron is measured in three representations. The four-cell partition connects its four exterior triangles to the centroid and visits 16 faces per query. The single tetrahedron visits four faces and determines their winding from its vertices. The exterior mesh visits the four supplied oriented triangles. Query–element rates count tetrahedra for the volume representations and triangles for the skin representation. The [viewer](../../results/polyhedral-face/tetrahedral-fields.html) shows the joint matrix by component and kernel, the absolute difference, the error relative to the FP64 peak, and the sampled Maple comparisons. The flag marks errors above 0.1% of the selected peak. The [focused report](../../results/polyhedral-face/tet-moments.html) contains the three solid representations. The [dense cross-representation checks](../../results/polyhedral-face/) separately compare both volume decompositions to the exterior mesh in each precision.
+
+```bash
+bash maple/verify_scripts.sh 51_polyhedral_face_traces
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        for kind in --face-moments --tet --partition --mesh; do
+            warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py measure "$kind" --all-slices --device "$device"
+        done
+        warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py matrix-timings --device "$device"
+    done
+    for kind in --face-moments --tet --partition --mesh; do
+        python scripts/plot_polyhedral_face.py plot "$kind" --all-slices --device "$device"
+    done
+    python scripts/plot_polyhedral_face.py compare-matrix --device "$device"
+done
+python scripts/polyhedral_report.py --tet-only
+```
+
+The matrix chart has $129^2$ queries at each of $z/h=0, 0.25, 0.875$. The CUDA sweep times 4,096 to 1,048,576 queries, while the CPU sweep reports wall time. The `probe` action compares all three representations against Maple at a rotated query, with power-of-two support preserving the represented unit chart. Use `--rotate --vertex 0 --support .5` for a coincident vertex. With `--rotate --point .13 -.17 .27 --support 2` it checks a translated off-grid query. Each run uses Core's selected scalar type.
+
+The largest dense FP32 discrepancy between the exterior mesh and a tetrahedral representation is 0.466% of the slice peak on CPU and 0.456% on CUDA. Both are Wendland6 $L_{xy}$ at $z/h=0.875$, with absolute difference at most $2.01\times10^{-4}$. The FP64 maximum is below $9\times10^{-10}$% of the slice peak. The percentage flags and local-errors view retain the grazing cases for follow-up. [CPU comparison](../../results/polyhedral-face/matrix-comparison-cpu.json) · [CUDA comparison](../../results/polyhedral-face/matrix-comparison-cuda-0.json)
+
+At 1,048,576 queries on the RTX PRO 6000, the one-tet entry measures 51–249 million query–tet interactions/s in FP32 and 13–47 million/s in FP64 across the kernels. The exterior mesh measures 202–1002 million query–face interactions/s in FP32 and 55–192 million/s in FP64. The sweep records face, tet, partition and closed mesh launches separately. These joint launches retain no global scratch. Compiled register counts and static local bytes per thread rise from 155 registers and 240 bytes to 255 registers and 672 bytes for the direct face entry, and from 167 registers and 480 bytes to 255 registers and 776 bytes for the tet entry. The FP64 compile reports static spills. Theoretical occupancy is 16.7% at block size 256. The initial FP64 tetrahedral module load took 230 seconds, followed by a 42 millisecond cached load. [FP32 CUDA scaling](../../results/polyhedral-face/matrix-timings-cuda-0-float32-z0.25.json) · [FP64 CUDA scaling](../../results/polyhedral-face/matrix-timings-cuda-0-float64-z0.25.json)
+
+### Independent reference evidence
 
 - The existing Maple scripts verify elementary endpoint derivatives, 306 compact moment identities, 630 radial Laplacian identities, an independently integrated translated box against its six tets, and normalized Wendland2 octant occupancy and gradient. They also check the exceptional projected tetrahedron and the Hessian cancellation. Reproduce from the repository root with `bash maple/verify_scripts.sh 22_mesh3d 23_radial_terms_3d 33_spatial_wall_moments 34_unit_support_and_cuts`. [Face primitives](../../maple/22_mesh3d.mpl) · [Radial derivatives](../../maple/23_radial_terms_3d.mpl) · [Polyhedral checks](../../maple/33_spatial_wall_moments.mpl) · [Unit restoration](../../maple/34_unit_support_and_cuts.mpl)
 - At tag `pre-cleanup-20261128`, `src/warpSPHBoundaries/mesh3d/reference.py` contains arbitrary-precision face, tetrahedron and closed-surface formulas for cubic and three Wendland profiles. The old slice study plots true plane sections. Its companion `mesh3d/oracle.py` uses adaptive quadrature. The native and quadrature performance records measure different implementations. [Historical analytic scope](../../parked/docs/derivations/tet-face-edge-chain.md)
 - The [3D Maple reference](../../maple/polyhedral_reference.mpl) now exports `FaceTraces(vertices,query,h,kernel)` returning the physical integrals of $W$ and $-W_r/r$ over a triangular face, and `TetMoments(vertices,query,h,kernel)` returning $[G,L_0,m_1]$ over a tetrahedron in either winding. Both take rational vertices, query and positive support. They share the seven shapes and knots with the planar oracle and derive each $C_3$ by exact full-ball normalization. The [independent checks](../../maple/51_polyhedral_face_traces.mpl) use disk polar integrals, a partially clipped disk, an octant and direct Cartesian polynomial integration of an oblique tetrahedron at nonunit support. They evaluate residuals at 55 and 95 digits. Run `bash maple/verify_scripts.sh 51_polyhedral_face_traces`. For a single normalized edge, `EdgeInventory(query,length,kernel)` also evaluates the seven edge primitives above. Its additional tests integrate the B7 centre polynomial directly on a line, a triangular face and a tetrahedral cone, including an independent solid-angle correction. [Core definitions](../../../warpSPHCore/src/warpSPHCore/kernels/kernelFunctions)
+- `FaceMatrix`, `TetMatrix`, and `SolidMatrix` provide the ordinary matrix in physical units. Maple uses exact radial powers on knot intervals and adds the full triangle solid angle for the occupancy tail. Independent radial and angular integrals check each matrix component on a support-clipped octant for every kernel. Independent Cartesian simplex integration of B7's central polynomial checks all components on an oblique tetrahedron at nonunit support, its exact centroid partition, and its oriented exterior triangles.
 
-### Proposed measurements when the numerical track reaches 3D
+### Further 3D measurements
 
-1. **Edge first.** Put the directed edge from $(0,0,0)$ to $(\ell,0,0)$ in the face $z=0$ with outward conormal $-e_y$. For query $(x,y,z)$ in support units the line primitive takes $a=|z|$, $w=y$, $t_0=-x$, $t_1=\ell-x$. Measure both signed contributions on an odd grid, including $y=0$, before assembly. **Face sum.** Place the face at $(0,0,0),(\ell,0,0),(u,v,0)$ in support units. Sample the two query coordinates in the plane at a selectable signed height. Start with $T_f[1]$ and $U_f[1]$, including a support disk wholly inside a large face, where clipping away all three exterior edge intervals would silently lose the integral. Exercise exact coplanarity and tangency at both support and interior knots. Compare one-sided limits and the exact point.
-2. **Then assemble the tet.** Add a fourth vertex $(p,q,z)$ and sum its four outward faces. Keep all four for the regular occupancy flux, including its exterior tail. Test vertex permutations, rotations, full containment, misses, and exact face, edge and vertex queries. Compare an oblique tet, a right tet and a moderately flattened tet with the same viewer. Display longest edge / shortest altitude and minimum dihedral angle. A pair of tets sharing a face tests cancellation; unequal material traces test that the two weighted contributions survive. A box skin and its tetrahedral partition exercise planar polygon reuse.
-3. **Inspect the field.** Extend the [planar notebook workflow](../../notebooks/triangle_polygon_fields.ipynb) with movable vertices, true tet cross-sections, a slice offset and exact feature-aligned cuts. Start with a dense odd-sized slice such as $513^2$; add depth sweeps for features missed by a single plane. Select an edge contribution, a face sum or the whole tet at the same probe. Show matched-input FP32/FP64 fields, absolute difference, percentages of field peak and local magnitude, nonfinite counts, and independent Maple spot checks. Record ordinary mesh quality separately from degeneracy diagnostics.
-4. **Measure actual cost and physical effect.** Record warmed face and whole-tet interactions/s separately for CPU/CUDA and FP32/FP64, with a CUDA batch-size sweep, registers, spills, local and scratch bytes, occupancy and launch time. A regular tet evaluation visits four faces and twelve directed face-edge incidences. Measure that whole operation before extrapolating an edge rate. For solver qualification, identify a registered 3D element-wall consumer with its configured mesh, units and load scale. The current 2D frontend and analytic fixtures supply no such measurement.
+1. Expand the geometry set to right and moderately flattened tetrahedra, and record the longest edge / shortest altitude and minimum dihedral angle. Use feature-aligned cuts through edges, zero-height faces, and exact tangencies at both support and interior knots. Exercise fully contained supports and rotations. Preserve ordinary mesh quality separately from degeneracy diagnostics.
+2. Compare unequal material traces across a shared tetrahedral face, so both weighted contributions survive when the unweighted face terms cancel. Compare a box skin with its tetrahedral partition to exercise subdivision of planar polygon faces.
+3. Identify a registered 3D element-wall consumer with its configured mesh, units and load scale. The current 2D frontend and the analytic comparisons leave physical wall-load qualification open.
 
 ## One volume integral for all closed polyhedra
 
