@@ -60,7 +60,7 @@ def measure(args):
                 out = wp.empty((size, size), dtype=scalar_t)
                 for label, (term, component) in components(args).items():
                     for kernel in KERNELS:
-                        inputs = [edges, x, y, KernelFunctions[kernel].value, term, component, False]
+                        inputs = [edges, x, y, KernelFunctions[kernel].value, term, component, False, shape == "triangle"]
                         wp.launch(contour, out.shape, inputs=inputs, outputs=[out])
                         if is_cuda:
                             wp.synchronize_device()

@@ -19,12 +19,13 @@ from warpSPHBoundaries.fluxbridge.edges.occupancy import (
 )
 from warpSPHBoundaries.fluxbridge.edges.surface_moments import cutoff_tangent
 from warpSPHBoundaries.fluxbridge.polygons.search import overlaps_edge
+from warpSPHBoundaries.fluxbridge.triangles.search import point_in_triangle
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
 
 @wp.kernel(enable_backward=False)
 def contour(edges: wp.array2d(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp.array(dtype=scalar_t),
-            kernel: int, term: int, component: int, contained_without_edges: bool,
+            kernel: int, term: int, component: int, contained_without_edges: bool, filled_triangle: bool,
             out: wp.array2d(dtype=scalar_t)):
     j, i = wp.tid()
     q = vec2(xs[i], ys[j])
@@ -86,7 +87,10 @@ def contour(edges: wp.array2d(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp.
         total += first[component] * kernel_interval(scalar_t(0), scalar_t(0), one, kernel)
     angle = scalar_t(0)
     if occupancy_weight != 0 or term == 10 or term == 11:
-        angle = occupied_angle(local, contained_without_edges)
+        contained = contained_without_edges
+        if not local.found and filled_triangle:
+            contained = point_in_triangle(q, edges[0, 0], edges[0, 1], edges[1, 1])
+        angle = occupied_angle(local, contained)
     if term == 10:
         total -= eval_k(scalar_t(0), 2, kernel) * occupied_tensor_component(local, angle, row, col)
     elif term == 11:
@@ -100,16 +104,20 @@ def contour(edges: wp.array2d(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp.
 
 def evaluate(vertices, xs, ys, kernel, term, component, device):
     edges = np.stack((vertices, np.roll(vertices, -1, axis=0)), axis=1)
-    return evaluate_edges(edges, xs, ys, kernel, term, component, device)
+    return _evaluate_edges(edges, xs, ys, kernel, term, component, device, False, len(vertices) == 3)
 
 
 def evaluate_edges(edges, xs, ys, kernel, term, component, device, contained_without_edges=False):
     """Evaluate directed support candidates for a single solid with solid to the left."""
+    return _evaluate_edges(edges, xs, ys, kernel, term, component, device, contained_without_edges, False)
+
+
+def _evaluate_edges(edges, xs, ys, kernel, term, component, device, contained_without_edges, filled_triangle):
     dtype = np.float32 if scalar_t is wp.float32 else np.float64
     with wp.ScopedDevice(device):
         args = [wp.array(edges.astype(dtype), dtype=vec2),
                 wp.array(xs.astype(dtype), dtype=scalar_t), wp.array(ys.astype(dtype), dtype=scalar_t),
-                KernelFunctions[kernel].value, term, component, contained_without_edges]
+                KernelFunctions[kernel].value, term, component, contained_without_edges, filled_triangle]
         out = wp.empty((len(ys), len(xs)), dtype=scalar_t)
         wp.launch(contour, out.shape, inputs=args, outputs=[out])
         return out.numpy()
