@@ -7,6 +7,7 @@ import sys
 
 
 def capture(kernel, device, block, folder, ptxas=None, measurement=None):
+    from warp._src.codegen import cuda_kernel_forward_name
     from check_straight_moments import ROOT
     sys.path.insert(0, str(ROOT.parent / "warpSPH/scripts/bench"))
     from chain_resources import resources
@@ -28,10 +29,10 @@ def capture(kernel, device, block, folder, ptxas=None, measurement=None):
         (folder / "ptxas.log").write_text(proc.stdout + proc.stderr)
         proc.check_returncode()
         entries = parse_ptxas(proc.stdout + proc.stderr)
-        forward = [name for name in entries if name.endswith("_forward")]
-        if len(forward) != 1:
-            raise ValueError(f"Expected one inventory forward entry, found {forward}")
-        info["offline_ptxas"] = entries[forward[0]]
+        entry = cuda_kernel_forward_name(kernel)
+        if entry not in entries:
+            raise ValueError(f"Expected forward entry {entry}, found {list(entries)}")
+        info["offline_ptxas"] = entries[entry]
         info["ptxas_version"] = subprocess.check_output([assembler, "--version"], text=True).strip()
     else:
         # A new driver-only measurement supersedes any older offline assembly.
