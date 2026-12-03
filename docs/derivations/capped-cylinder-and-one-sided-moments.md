@@ -2,6 +2,8 @@
 
 A finite right circular cylinder adds two signed axial coordinates to the infinite-cylinder geometry. Its bulk terms still use the same radial profiles and spatial indices as a tetrahedron or a disc. The ends also carry physical surface terms. This note gives the unit-support integrals for both measures and for an affine velocity restricted to approaching points. The geometry and velocity restrictions can be used independently. [General moment inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Uncapped cylinder reduction](cylinder-moments.md) · [Planar-faced solids](polyhedral-moments.md)
 
+The [capped-cylinder capability report](../../results/capped-cylinder/capped-cylinder-capabilities.html) separates measured Warp terms from arbitrary-precision reference values. The [general ungated constructor](capped-flux-reference.md) covers all spatial moments through degree four. Its [Euler export](capped-flux-euler-export.md) supplies the mixed off-axis reference. The [cut inventory](capped-cylinder-cuts.md) distinguishes complete pressure-plane and aligned material cuts from open outer integrals.
+
 | Request | Reduction available |
 | --- | --- |
 | Occupancy, WCSPH and projection gradients, field interpolation, porous force and work | Equation (1) below integrates each polynomial weight on a cylinder with either or both ends in support. Coaxial queries have an elementary reference for every weight. |
