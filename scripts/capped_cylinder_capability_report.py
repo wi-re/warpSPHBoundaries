@@ -87,7 +87,7 @@ NAMES = {
 OPEN = (
     ("Off-axis weighted bulk", "General occupancy, radial gradient, direct Laplacian, higher spatial moments and angular tensors. The fixed-height rim introduces an incomplete logarithm-weighted endpoint. Complete radial Gx has high-precision analytic references; its general Warp evaluator remains open."),
     ("Kernel-weighted lateral trace", "Weighted side W has high-precision analytic references for all seven profiles, including mixed cap and sphere endpoints. The Warp side evaluator currently measures unweighted geometry."),
-    ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. General measured Warp evaluation remains open."),
+    ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. High-precision references cover the three oriented components for seven profiles. General Warp evaluation remains open."),
     ("General pressure and approach gates", "Positive-part affine pressure, oblique or axial-mixed rigid approach, and affine strain gates remain open beyond the listed special cuts."),
     ("General oblique cone and sectors", "The measured off-axis cone is axial. General sector axes and apertures remain open beyond the coaxial sectors."),
 )
@@ -450,10 +450,13 @@ def capability_section(all_cases):
         ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
         ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
         ("Additional axial contractions","../docs/derivations/capped-cylinder-additional.md"),
+        ("Radial and side Euler reference values (CSV)","capped-cylinder-euler/side-values.csv"),
+        ("Tilted plane reference values (CSV)","capped-cylinder-tilted/plane-values.csv"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
     open_links = (("Tilted pressure plane quartic (Maple)", "capped_oblique_plane.mpl"),
+                  ("Tilted plane Euler reference (Maple)", "capped_tilted_pressure_reference.mpl"),
                   ("General gated meridian (Maple)", "capped_gated_meridian.mpl"),
                   ("Ungated radial flux (Maple)", "capped_ungated_radial_flux.mpl"),
                   ("Exact bulk residual constructor (Maple)", "capped_flux_reference.mpl"))
