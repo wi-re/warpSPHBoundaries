@@ -72,7 +72,11 @@ first step.
 
 warpSPH's `buildBoundaryAdjacency(state, domain, priorAdjacency,
 verletScale=...)` is the boundary search. The δ⁺-SPH step calls it in
-region 01, beside Core's `buildVerletList`. Neither search takes the
+region 01, beside Core's `buildVerletList`. Before the first step, the
+runner places the element groups with `placeElementBodies(state)`, a
+boundary adjacency without lists, checks them (PLAN step 12) and keeps it
+as the system's boundary adjacency; the first search reuses its groups and
+builds every list. Neither search takes the
 other's lists or validity flags. It places the elements at the state's body
 poses and reuses each prior list that still covers the stage.
 
@@ -178,20 +182,21 @@ evaluator. Each discretization declares the terms it evaluates in its
 `terms.py` (`TERMS`) and, where a term has one, the Warp check of its
 support domain. Every term supports the kernels with a truncated-power
 table (`LAYERED_KERNELS`).
-`require_terms(groups, terms, kernel, domain, supports)` takes the roster's
-placed `ElementGroups`, the operation's requests, the case's kernel, the
-Core domain the terms are evaluated in and every query row's support. It
-rejects, with `NotImplementedError`, a term a populated discretization does
-not evaluate, another kernel, an element dimension other than the domain's,
-or a discretization with an element outside a term's support domain.
-The support domain is checked in Warp: one launch takes the largest
-support, and one launch per discretization compares all its elements and
-sets that discretization's flag. The flags are read once, at setup; no
-step adds a read. Bodies are rigid and disc radii fixed, and δ⁺-SPH keeps
-supports constant (`WeaklyCompressibleState.supports` is a constant field),
-so the decision made on the state that takes the first step holds for the
-run. The only support domain today is the disc gradient's `ρ ≥ 2` supports
-([Disc terms](#disc-terms)).
+`require_terms(bodies, terms, kernel, domain)` decides on the host, from
+the roster's discretizations, and rejects with `NotImplementedError` a term
+a populated discretization does not evaluate, another kernel, or an element
+dimension other than the Core domain's. `require_term_domains(groups,
+terms, supports)` then takes the roster's placed `ElementGroups` and every
+query row's support, before any boundary search, and rejects a
+discretization with an element outside a term's support domain. Each
+discretization compares every element with every query's support in one
+Warp launch over (query, element) pairs, the same comparison its evaluator
+makes, and sets its flag; there is no support reduction. The flags are read
+once, at setup; no step adds a read. Bodies are rigid and disc radii fixed,
+and δ⁺-SPH keeps supports constant (`WeaklyCompressibleState.supports` is a
+constant field), so the decision made on the state that takes the first
+step holds for the run. The only support domain today is the disc
+gradient's `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
 
 Nothing at run time checks a term's output. The runner's per-step read
 covers the maximum speed (its non-finite check) and the boundary-search
@@ -484,9 +489,9 @@ treatment of periodic seams, which shift like the interior.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_terms(groups, (Term.kernel_gradient,), kernel, domain, supports)` at setup |
-| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)`, which requests `CONTINUITY_TERMS = (Term.kernel_gradient,)` for the roster of `state`, placed as the boundary search places it, its supports and `config.domain`, and `continuityWallRate(boundary, state, domain, kernel)` |
-| warpSPH | `runner._requireElementBodies` calls `requireContinuityWall` after any checkpoint restore and its case hook, before the first step |
+| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved at setup by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, domain)` and `fluxbridge.require_term_domains(groups, (Term.kernel_gradient,), supports)` |
+| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)` and `requireContinuityDomains(boundary, state)`, which request `CONTINUITY_TERMS = (Term.kernel_gradient,)`, and `continuityWallRate(boundary, state, domain, kernel)` |
+| warpSPH | `runner._requireElementBodies` rejects other schemes right after the initial conditions. After any checkpoint restore and its case hook, `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies`, calls `requireContinuityDomains` on them and keeps them for the first search |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module when it is given; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, stageLoads)` with rigid bodies; the two element entries are `None` without element bodies |
 

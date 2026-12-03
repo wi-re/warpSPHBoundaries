@@ -51,21 +51,22 @@ TERMS = frozenset({Term.kernel_gradient})
 
 
 @wp.kernel(enable_backward=False)
-def _gradient_domain(radii: wp.array(dtype=scalar_t), largest: wp.array(dtype=scalar_t),
+def _gradient_domain(supports: wp.array(dtype=scalar_t), radii: wp.array(dtype=scalar_t),
                      slot: int, flags: wp.array(dtype=wp.int32)):
-    # The comparison disc_kernel_gradient makes, at the largest support.
-    if radii[wp.tid()] < scalar_t(RHO_MIN) * largest[0]:
+    # The comparison disc_kernel_gradient makes, for every query and disc.
+    query, element = wp.tid()
+    if radii[element] < scalar_t(RHO_MIN) * supports[query]:
         wp.atomic_max(flags, slot, 1)
 
 
-def check_domain(terms, group, largest, slot, flags):
+def check_domain(terms, group, supports, slot, flags):
     """Set `flags[slot]` if a disc of `group` is outside a requested term's domain.
 
-    `largest` holds the largest query support. The tube-map gradient is
-    defined for radii of at least RHO_MIN supports.
+    `supports` holds every query row's support. The tube-map gradient is
+    defined for radii of at least RHO_MIN supports of the query.
     """
     if Term.kernel_gradient in terms:
-        wp.launch(_gradient_domain, len(group), inputs=[group.radii, largest, slot],
+        wp.launch(_gradient_domain, (supports.shape[0], len(group)), inputs=[supports, group.radii, slot],
                   outputs=[flags], device=group.device)
 
 

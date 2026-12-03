@@ -108,11 +108,12 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity"):
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
     positions, bodies, domain = _channel(dx, dtype, device, geometry)
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
+    terms = (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,)
+    fb.require_terms(bodies, terms, kernel, domain)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
     groups.update(poses)
-    fb.require_terms(groups, (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,),
-                     kernel, domain, supports)
+    fb.require_term_domains(groups, terms, supports)
     adjacency = fb.build_adjacency(groups[geometry], positions, supports, domain)
     adjacencies = {geometry: adjacency}
     status = torch.zeros(1, dtype=torch.int32, device=device)

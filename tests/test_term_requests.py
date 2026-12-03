@@ -76,14 +76,20 @@ def test_openflow_disc_outside_the_gradient_domain_fails_at_setup(tensor):
     # The registered obstacle is one support across, below the approved domain.
     assert probed["radius"] < APPROVED_RHO * probed["support"]
     assert error is not None and "outside the evaluated domain of discs" in str(error)
-    # No stage ran: neither the particle nor the boundary search.
+    # No stage ran: neither the step's particle search nor its boundary
+    # search (the setup search runs outside the step's sections).
     assert not any("deltaSPH" in name for name in sections), sorted(sections)
 
 
+def _roster(*descriptors):
+    """A roster with one sampled body first."""
+    return [SimpleNamespace(discretization=None),
+            *(SimpleNamespace(discretization=descriptor) for descriptor in descriptors)]
+
+
 def _groups(tensor, *descriptors):
-    """Placed element groups of a roster with one sampled body first."""
-    bodies = [SimpleNamespace(discretization=None)]
-    bodies += [SimpleNamespace(discretization=descriptor) for descriptor in descriptors]
+    """Placed element groups of `_roster(*descriptors)`."""
+    bodies = _roster(*descriptors)
     groups = fb.ElementGroups(bodies, device=str(tensor(0).device))
     poses = torch.eye(3, dtype=tensor(0).dtype, device=tensor(0).device)
     groups.update(poses.expand(len(bodies), 3, 3).contiguous())
@@ -102,21 +108,19 @@ def _disc(tensor, radius):
 def test_require_terms_rejects_what_the_discretizations_do_not_evaluate(tensor):
     triangle = fb.Discretization("triangles", tensor([[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]]))
     edge = fb.Discretization("polygons", tensor([[[0.0, 0.0], [1.0, 0.0]]]))
-    supports = tensor([0.125, 0.25])
     kernel = KernelFunctions.Wendland2
     plane = _domain(tensor, 2)
-    straight = _groups(tensor, triangle, edge)
+    straight = _roster(triangle, edge)
 
-    fb.require_terms(straight, (G, L_0), kernel, plane, supports)
+    fb.require_terms(straight, (G, L_0), kernel, plane)
     with pytest.raises(NotImplementedError, match="L_0 integral for discs"):
-        fb.require_terms(_groups(tensor, triangle, _disc(tensor, tensor(1.0))), (L_0,), kernel,
-                         plane, supports)
+        fb.require_terms(_roster(triangle, _disc(tensor, tensor(1.0))), (L_0,), kernel, plane)
     with pytest.raises(NotImplementedError, match="2D elements; the domain is 3D"):
-        fb.require_terms(straight, (G,), kernel, _domain(tensor, 3), supports)
+        fb.require_terms(straight, (G,), kernel, _domain(tensor, 3))
     with pytest.raises(NotImplementedError, match="Gaussian"):
-        fb.require_terms(straight, (G,), KernelFunctions.Gaussian, plane, supports)
+        fb.require_terms(straight, (G,), KernelFunctions.Gaussian, plane)
     with pytest.raises(TypeError):
-        fb.require_terms(straight, ("G",), kernel, plane, supports)
+        fb.require_terms(straight, ("G",), kernel, plane)
 
 
 @wp.kernel(enable_backward=False)
@@ -136,15 +140,14 @@ def test_disc_gradient_domain_is_the_approved_radius_at_the_largest_support(tens
     cutoff = APPROVED_RHO * tensor(0.25)
     below = torch.nextafter(cutoff, cutoff.new_zeros(()))
     kernel = KernelFunctions.Wendland2
-    plane = _domain(tensor, 2)
 
-    fb.require_terms(_groups(tensor, _disc(tensor, cutoff.clone()), _disc(tensor, tensor(1.0))),
-                     (G,), kernel, plane, supports)
+    fb.require_term_domains(_groups(tensor, _disc(tensor, cutoff.clone()), _disc(tensor, tensor(1.0))),
+                            (G,), supports)
     for radius in (below, tensor(0.375)):
         rejected = _groups(tensor, _disc(tensor, tensor(1.0)), _disc(tensor, radius.clone()))
         with pytest.raises(NotImplementedError, match="G request is outside the evaluated domain "
                                                       "of discs"):
-            fb.require_terms(rejected, (G,), kernel, plane, supports)
+            fb.require_term_domains(rejected, (G,), supports)
 
     gradients = []
     for radius in (cutoff, below):
