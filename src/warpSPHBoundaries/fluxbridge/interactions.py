@@ -50,10 +50,15 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
     thread handles one particle, visiting interaction_count() candidates and
     testing each element_interaction().active. The scheme owns the result
     arrays, their units and the choice of particle rows it acts on.
+    `outputs` is shared by every launch, or maps each kind to its own
+    outputs when they are indexed by that kind's elements. The launches run
+    in order on one stream, so a shared output may accumulate.
     """
     missing = set(adjacencies).difference(operation)
     if missing:
         raise NotImplementedError(f"Operation unavailable for {', '.join(sorted(missing))}")
+    if isinstance(outputs, dict) and set(adjacencies).difference(outputs):
+        raise ValueError("Per-kind outputs must cover every populated kind.")
     if not adjacencies:
         return
     first_group = next(iter(adjacencies.values()))._group
@@ -82,5 +87,6 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
             rows.points, rows.radii = group.world_points, group.radii
             rows.body_rows, rows.poses = group.body_rows, group._transforms
             rows.status = stage_status
+            kind_outputs = outputs[kind] if isinstance(outputs, dict) else outputs
             wp.launch(operation[kind], query.shape[0], inputs=[rows, *inputs],
-                      outputs=list(outputs), device=device)
+                      outputs=list(kind_outputs), device=device)
