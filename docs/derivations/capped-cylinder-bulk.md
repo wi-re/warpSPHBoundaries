@@ -63,8 +63,8 @@ the transformed layer lose accuracy. These are normalized controls.
 Physical solver outputs remain unqualified.
 
 At 1,048,576 CUDA interactions, the seven-kernel rates in the same
-order were 79.2–303, 104–392 and 86.2–298 M/s in FP32, and 2.81–9.88,
-3.40–12.0 and 2.91–10.1 M/s in FP64. The 4,096-interaction FP64
+order were 79.2–304, 104–388 and 90.8–320 M/s in FP32, and 2.81–9.87,
+3.40–12.0 and 2.93–10.2 M/s in FP64. The 4,096-interaction FP64
 measurements fell below 1 M/s for most requests. The finite Carlson
 contractions have low occupancy with their generic widths at that
 latency scale. The FP32 entries used 213–229 registers and 600 B
@@ -134,8 +134,7 @@ Opposing equal caps add the incomplete periods of an even-axial
 term because the axial logarithm is odd in height. If both caps lie
 outside support, the undivided sphere arc recovers the infinite-cylinder
 period. The witness identifies the additional dependency in this
-reduction. It does not rule out other analytic identities for that
-period. A stable general Warp evaluator remains open.
+reduction. A stable general Warp evaluator remains open.
 [Exact Maple witness](../../maple/capped_bulk_period.mpl)
 
 ## Even powers before kernel assembly

@@ -1,14 +1,14 @@
 # Cap moments by radial bands. Legendre periods measured from the far rim.
 read "maple/kernel_profiles.mpl":
-capPowers:=proc(R,d,c,k,pmax::nonnegint:=11)
+capPowers:=proc(R,d,c,k,pmax::nonnegint:=11,pmin::integer:=0)
     option remember;
     local A,B,N,F,S,Q,s,v,m,n,t,theta,J,H,j,root,pole,q2;
     A:=abs(R-d); B:=R+d; S:=4*R*d;
     N:=sqrt(A^2+c^2); F:=sqrt(B^2+c^2);
-    if R=0 or c>=k or (d>=R and k^2<=A^2+c^2) then return [0$(pmax+1)] end if;
+    if R=0 or c>=k or (d>=R and k^2<=A^2+c^2) then return [0$(pmax-pmin+1)] end if;
     if d=0 or (d<R and k^2<=A^2+c^2) then
         Q:=`if`(k^2<B^2+c^2,k,F);
-        return [seq(evalf(2*Pi*(Q^(j+2)-c^(j+2))/(j+2)),j=0..pmax)];
+        return [seq(evalf(2*Pi*(Q^(j+2)-c^(j+2))/(j+2)),j=pmin..pmax)];
     end if;
     Q:=`if`(k^2<B^2+c^2,k,F); q2:=(Q^2-N^2)/S;
     s:=sqrt(q2); v:=sqrt(1-q2); t:=evalf(arcsin(s));
@@ -36,7 +36,7 @@ capPowers:=proc(R,d,c,k,pmax::nonnegint:=11)
         end if;
     end if;
     for j from 2 to pmax+2 do H[j]:=J[j-2]+c^2*H[j-2] end do;
-    return [seq(evalf(2*(theta*(k^j-c^j)+J[j]-c^j*t+(R-d)*B*H[j])/j),j=2..pmax+2)];
+    return [seq(evalf(2*(theta*(k^j-c^j)+J[j]-c^j*t+(R-d)*B*H[j])/j),j=pmin+2..pmax+2)];
 end proc:
 slices:=proc(kernelName)
     option remember;

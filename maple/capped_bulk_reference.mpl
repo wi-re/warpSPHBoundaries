@@ -34,24 +34,24 @@ end proc:
 
 # Independent transverse polar-angle integral on a cap: the X weight
 # integrates to sqrt((u-a)*(b-u))/(2*d) after the radial Jacobian.
-weightedCapPowers := proc(R,d,c,k,pmax::nonnegint)
+weightedCapPowers := proc(R,d,c,k,pmax::nonnegint,pmin::integer:=0)
     option remember;
     local a,b,U,B,width,x,N,j,weight,y;
     a:=(R-d)^2; b:=(R+d)^2; U:=min(k^2-c^2,b);
-    if R=0 or d=0 or U<=a then return [0$(pmax+1)] end if;
+    if R=0 or d=0 or U<=a then return [0$(pmax-pmin+1)] end if;
     B:=b-a; width:=U-a; N:=a+c^2; x:=width/B;
     weight:=width^(3/2)*sqrt(B)/(2*d);
     if N=0 then
         return [seq(evalf(weight*width^(j/2)*Beta((j+3)/2,1)
-                    *hypergeom([-1/2,(j+3)/2],[(j+5)/2],evalf(x))),j=0..pmax)];
+                    *hypergeom([-1/2,(j+3)/2],[(j+5)/2],evalf(x))),j=pmin..pmax)];
     end if;
     y:=-width/N;
     if x=1 then
         return [seq(evalf(weight*N^(j/2)*Beta(3/2,3/2)
-                    *hypergeom([3/2,-j/2],[3],evalf(y))),j=0..pmax)];
+                    *hypergeom([3/2,-j/2],[3],evalf(y))),j=pmin..pmax)];
     end if;
     return [seq(evalf(weight*N^(j/2)*Beta(3/2,1)
-                *Re(AppellF1(3/2,-1/2,-j/2,5/2,evalf(x),evalf(y)))),j=0..pmax)];
+                *Re(AppellF1(3/2,-1/2,-j/2,5/2,evalf(x),evalf(y)))),j=pmin..pmax)];
 end proc:
 
 cappedMixedXZ := proc(kernelName,R,d,lower,upper)

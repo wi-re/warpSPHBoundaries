@@ -98,7 +98,7 @@ def verify(device, directory):
         print(f"{term:19} maximum absolute error {error:.9g} ({100*error/peak:.3g}% of sampled peak) at {name}/{control}")
 
 
-def benchmark(device, directory, profiles):
+def benchmark(device, directory, profiles, only_term=None):
     # Dyadic interacting configurations, with both caps and the side in reach.
     radius, distance, position = np.meshgrid(np.arange(10, 34) / 32, np.arange(1, 41) / 32,
                                              np.arange(-12, 13) / 64, indexing="ij")
@@ -115,6 +115,8 @@ def benchmark(device, directory, profiles):
         # Upper and lower caps use the same scalar operation at a signed height.
         for request in (*range(len(SIDE)), *range(len(SIDE) + len(CAP), len(TERMS) - 2), len(TERMS)-1):
             label = TERMS[request]
+            if only_term is not None and label != only_term:
+                continue
             target = directory / name / label
             target.mkdir(parents=True, exist_ok=True)
             time_evaluations(inputs, device, sizes, 3, target,
@@ -146,6 +148,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--bench", nargs="+", choices=KERNELS, default=())
+    parser.add_argument("--only-term", choices=(*SIDE, *TERMS[10:16], TERMS[-1]))
     parser.add_argument("--fields", action="store_true", help="capture the shared capped-cylinder meridional chart")
     args = parser.parse_args()
     device = wp.get_device(args.device)
@@ -155,6 +158,6 @@ if __name__ == "__main__":
     if args.fields:
         fields(device, directory)
     if args.bench:
-        benchmark(device, directory, args.bench)
+        benchmark(device, directory, args.bench, args.only_term)
         if device.is_cuda:
             capture(surface_query, device, 256, directory)

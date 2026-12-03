@@ -76,8 +76,8 @@ def capped_laplacian_first_axial(radius: scalar_t, distance: scalar_t,
 
 
 @wp.func
-def cap_mass_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: int):
-    """Unit-support cap integral of X W, with positive X toward the axis."""
+def _cap_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t,
+                          kernel: int, kernel_derivative: bool):
     zero = scalar_t(0)
     one = scalar_t(1)
     half = scalar_t(0.5)
@@ -88,6 +88,7 @@ def cap_mass_first_transverse(radius: scalar_t, distance: scalar_t, height: scal
     if layers.count < 0:
         return scalar_t(wp.nan)
     unused_delta, gap, far_xy, near, far = _cap_geometry(radius,distance,c)
+    span = scalar_t(4)*radius*distance
     total = scalar_t(0)
     rf = scalar_t(0)
     moments = _MassTail()
@@ -103,20 +104,24 @@ def cap_mass_first_transverse(radius: scalar_t, distance: scalar_t, height: scal
         clipped, end, sine2, cosine2, lower, unused_chord = _cap_rim_interval(
             radius,distance,footprint,gap,far_xy,near,far,knot,
         )
+        width = (sine2*span)/(end+near)
         if clipped or not whole_arc:
             scale = scalar_t(2)*near/(end+near)
-            upper = one + (end-near)/(far+near)
+            upper = one + width/(far+near)
             rf, moments = radial_measure(scale,lower,upper,_MassTail())
             whole_arc = not clipped
-        width = end-near
         radius_middle = near+half*width
         middle = (knot-end)+half*width
-        degree = layers.degree
+        derivative = wp.where(kernel_derivative,int(1),int(0))
+        degree = layers.degree-derivative
         profile = _MassTail()
-        profile[0] = layers.coefficients[i,degree]
-        for j in range(degree-1,-1,-1):
-            profile = times_linear(profile,degree-j-1,middle,-half*width)
-            profile[0] += layers.coefficients[i,j]
+        for j in range(degree,-1,-1):
+            if j < degree:
+                profile = times_linear(profile,degree-j-1,middle,-half*width)
+            multiplier = scalar_t(1)
+            if kernel_derivative:
+                multiplier = scalar_t(j+1)
+            profile[0] += multiplier*layers.coefficients[i,j+derivative]
 
         # v=(r-near)/(end-near), with 0<=v<=1. Retain the positive factors
         # sin²(t)=sin²(psi) v (r+near)/(end+near) and
@@ -129,9 +134,15 @@ def cap_mass_first_transverse(radius: scalar_t, distance: scalar_t, height: scal
         side = times_linear(side,degree+3,(radius_middle+end)*inverse,slope)
         weighted = cosine2*w + sine2*side
         total += (sine2*wp.sqrt(sine2)*inverse)*integrate(
-            weighted,zero,near,width,rf,moments,False,
+            weighted,zero,near,width,rf,moments,kernel_derivative,
         )
     return scalar_t(32)*radius*radius*distance*eval_C_d(3,kernel)*total
+
+
+@wp.func
+def cap_mass_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: int):
+    """Unit-support cap integral of X W, with positive X toward the axis."""
+    return _cap_first_transverse(radius,distance,height,kernel,False)
 
 
 @wp.func

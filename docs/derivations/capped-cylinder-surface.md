@@ -124,10 +124,10 @@ the reflected first moments separately.
 On CUDA, the largest FP32 absolute errors among the side geometry,
 unweighted cap geometry, new weighted cap X moment and retained cap
 weight were $1.03\times10^{-6}$, $2.72\times10^{-7}$,
-$1.49\times10^{-7}$ and $1.55\times10^{-5}$ respectively.
+$1.93\times10^{-7}$ and $1.55\times10^{-5}$ respectively.
 The largest FP32 error divided by the associated term's peak was
 $8.05\times10^{-5}\%$ for the side, $2.14\times10^{-5}\%$ for
-unweighted cap geometry and $1.00\times10^{-4}\%$ for the new
+unweighted cap geometry and $1.30\times10^{-4}\%$ for the
 weighted cap X moment. The retained cap weight reaches
 $8.11\times10^{-4}\%$. All CUDA FP64 absolute errors were below
 $2.3\times10^{-14}$. These are stand-alone checks on exact geometry
@@ -158,12 +158,14 @@ measurements. [Generated measurements](../../results/capped-cylinder-surface/cud
 | Cap first X | 5,300 | 874.5 |
 | Cap first Z | 3,991 | 874.5 |
 | Cap W | 376–775 | 11.8–24.2 |
-| Cap xW | 264–616 | 10.2–20.6 |
+| Cap xW | 311–566 | 10.3–20.8 |
 | Cap zW | 365–775 | 11.9–24.1 |
 
-The timed entry takes the request as a runtime scalar, so resource
+The Cap xW row uses the shared transverse cap evaluator also used
+by the capped bulk gradient. The other rows use the preceding
+surface timing pass. The timed entry takes the request as a runtime scalar, so resource
 allocations cover its combined code. At 256 threads/block the CUDA
-driver reports 232/255 registers and 464/1,376 local bytes per thread
+driver reports 229/255 registers and 464/1,384 local bytes per thread
 for FP32/FP64, with a 16.7% theoretical occupancy ceiling in both.
 There is no explicit global scratch. Offline assembly gives
 0/0 FP32 spill load/store bytes and 172/132 in FP64. The measured

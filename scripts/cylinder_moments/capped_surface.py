@@ -1,18 +1,13 @@
 """Support-clipped finite-cylinder surface moments in query coordinates."""
 
 import warp as wp
-from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.cap_trace import cap_trace
+from cylinder_moments.capped_bulk import cap_mass_first_transverse
 from cylinder_moments.surface import side_area, side_margin, side_normal
-from disc_moments.factored import integrate, radial_measure, times_linear
 from disc_moments.power_coefficients import carlson_coefficients
 from warpSPHBoundaries.fluxbridge.math.elliptic import carlson_rf_rd
-from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
-
-
-rim_polynomial = wp.types.vector(length=16, dtype=scalar_t)
 
 
 @wp.func
@@ -52,62 +47,6 @@ def cap_geometry(radius: scalar_t, distance: scalar_t, height: scalar_t):
     support = _segment(footprint,chord/support_scale,support_projection/support_scale)
     body = _segment(radius,chord/body_scale,body_projection/body_scale)
     return support+body, distance*body
-
-
-@wp.func
-def cap_weighted_x(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: int):
-    """Unit-support integral of x W over one cap, positive toward the axis."""
-    zero, one = scalar_t(0), scalar_t(1)
-    c = wp.abs(height)
-    if c >= one or radius <= zero or distance <= zero:
-        return zero
-    layers = kernel_layers(kernel)
-    if layers.count < 0:
-        return scalar_t(wp.nan)
-    gap = wp.abs(radius-distance)
-    outer = radius+distance
-    span = scalar_t(4)*radius*distance
-    near = wp.sqrt(gap*gap+c*c)
-    far = wp.sqrt(outer*outer+c*c)
-    diameter = span/(far+near)
-    total = zero
-    rf = zero
-    moments = rim_polynomial()
-    whole_ready = bool(False)
-    for layer in range(layers.count):
-        knot = layers.radii[layer]
-        if c >= knot:
-            continue
-        footprint = wp.sqrt((knot-c)*(knot+c))
-        if footprint <= gap:
-            continue
-        clipped = footprint < outer
-        end = wp.min(knot,far)
-        chord = span
-        remainder = zero
-        if clipped:
-            chord = (footprint-gap)*(footprint+gap)
-            remainder = ((outer-footprint)*(outer+footprint)/span)*((far+near)/(far+end))
-        sine = wp.sqrt(chord/span)
-        width = chord/(end+near)
-        scale = scalar_t(2)*near/(end+near)
-        if clipped or not whole_ready:
-            rf,moments = radial_measure(scale,remainder,one+width/(far+near),rim_polynomial())
-            whole_ready = not clipped
-        half = scalar_t(0.5)
-        slope = half*width
-        profile = rim_polynomial()
-        middle = (knot-end)+slope
-        for level in range(layers.degree+1):
-            profile = times_linear(profile,level-1,middle,-slope)
-            profile[0] += layers.coefficients[layer,layers.degree-level]
-        ratio = slope/diameter
-        angular = times_linear(profile,layers.degree,half,half)
-        angular = times_linear(angular,layers.degree+1,(scalar_t(2)*near+slope)/(end+near),slope/(end+near))
-        angular = times_linear(angular,layers.degree+2,remainder+ratio,-ratio)
-        angular = times_linear(angular,layers.degree+3,one+slope/(far+near),slope/(far+near))
-        total += scalar_t(8)*(radius*sine)*width*integrate(angular,zero,near,width,rf,moments,False)
-    return eval_C_d(3,kernel)*total
 
 
 @wp.func
@@ -217,7 +156,7 @@ def capped_cap(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: i
             return x
         return height*area
     if kind == 4:
-        return cap_weighted_x(radius,distance,height,kernel)
+        return cap_mass_first_transverse(radius,distance,height,kernel)
     trace = cap_trace(radius,distance,height,kernel)
     return trace if kind == 3 else height*trace
 
