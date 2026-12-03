@@ -3,9 +3,9 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__),"capped_flux_refe
 
 CappedFluxEulerExport := module()
 option package;
-export Atoms, PrintRequest;
+export Atoms, PrintRequest, NeedsLogRepair;
 local t, u, rootEqual, rootList, factorsOf, interior, chart, expandAtoms,
-      phase, midpointLog, marker, printScalar, printComplex;
+      phase, midpointLog, logWeights, marker, printScalar, printComplex;
 u:=CappedFluxReference:-Coordinate();
 
 rootEqual := proc(x,y)
@@ -116,10 +116,40 @@ midpointLog := proc(argument,map,mid)
     return evalf(ln(value));
 end proc;
 
+# Maple can choose ln(t²)/2 instead of ln(t) while normalizing
+# the underlying axial primitive. Keep the coefficient and the literal
+# argument in sync, checking their actual logarithmic derivative.
+logWeights := proc(kind,argument,map,roots,left,right)
+    option remember;
+    local literal,derivative,standard,multiplier,row;
+    if kind<>"radial-log" or roots=[] then return roots end if;
+    literal:=simplify(subs(u=map,argument)) assuming t>left,t<right;
+    derivative:=normal(simplify(diff(literal,t)/literal,symbolic));
+    standard:=normal(add(row[2]/(t-row[1]),row in roots));
+    if derivative=standard then return roots end if;
+    multiplier:=evala(Normal(derivative/standard));
+    if not type(multiplier,integer) then
+        error "Euler chart logarithmic derivative does not match its algebraic roots %1: literal %2, derivative %3 versus %4",argument,literal,derivative,standard;
+    end if;
+    if multiplier=0 then return [] end if;
+    return [seq([row[1],multiplier*row[2]],row in roots)];
+end proc;
+
+NeedsLogRepair := proc(result)
+    local row,parameters;
+    for row in result[2] do
+        if not has(row[4],u) then next end if;
+        parameters:=chart(row);
+        if logWeights(parameters[1],row[4],parameters[2],parameters[6],parameters[4],parameters[5])<>parameters[6] then return true end if;
+    end do;
+    return false;
+end proc;
+
 Atoms := proc(row)
     local kind,map,jac,left,right,logs,part,powers,pieces,interval,lo,hi,mid,
           j,logValue,phaseValue,result,arg;
     kind,map,jac,left,right,logs:=op(chart(row)); arg:=row[4];
+    logs:=logWeights(kind,arg,map,logs,left,right);
     if not is(left<right) then error "invalid Euler chart bounds %1",row end if;
     result:=[];
     for pieces in expandAtoms(row[3],map,jac) do

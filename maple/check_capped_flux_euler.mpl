@@ -75,7 +75,7 @@ d:=3/4: R:=1/2: caps:=[0,1/2]:
 # do not need to be re-evaluated or regenerated.
 envValue:=[getenv("CAPPED_EULER_EXPORT")]:
 exportMode:=`if`(nops(envValue)=1,envValue[1],"base"):
-if not member(exportMode,{"base","extra","all"}) then exportMode:="base" end if:
+if not member(exportMode,{"base","extra","all","repair"}) then exportMode:="base" end if:
 envValue:=[getenv("CAPPED_EULER_KERNEL")]:
 selectedKernel:=`if`(nops(envValue)=1,envValue[1],"all"):
 if member(selectedKernel,kernelNames) then selectedKernels:=[selectedKernel]
@@ -86,7 +86,7 @@ if nops(additional)<>50 then error "unexpected independent component count %1",n
 count:=0: checkedCharts:={}:
 for kernelName in selectedKernels do
     if exportMode="extra" then requests:=additional
-    elif exportMode="all" then requests:=[op(controls),op(additional)]
+    elif member(exportMode,{"all","repair"}) then requests:=[op(controls),op(additional)]
     else requests:=controls end if;
     if exportMode<>"base" and kernelName="Wendland2" then
         requests:=[op(requests),["cone-z","cone-gradient",[0,0,1]]];
@@ -98,15 +98,22 @@ for kernelName in selectedKernels do
         else
             answer:=CappedFluxReference:-DetailedFlux(d,R,caps,alpha,CappedFluxReference:-Kernel(kernelName,family));
         end if;
-        if exportMode<>"extra" and kernelName="Wendland2"
+        if exportMode="repair" and not CappedFluxEulerExport:-NeedsLogRepair(answer) then next end if;
+        if exportMode="repair" and member(kernelName,{"Wendland2","CubicSpline"})
+            and member(requested,{"projected-003","projected-021"}) then
+            if not member("radial-log",checkAtoms(answer)) then
+                error "missing odd-axial projected radial logarithm";
+            end if;
+        end if;
+        if member(exportMode,{"base","all"}) and kernelName="Wendland2"
             and member(requested,{"volume","occupancy","projected-zzzz"}) then
             checkedCharts:=checkedCharts union checkAtoms(answer);
         end if;
         CappedFluxEulerExport:-PrintRequest("mixed",kernelName,requested,answer);
         count:=count+1;
     end do;
-    if exportMode<>"base" then CappedFluxEulerInventory:-PrintHessian(kernelName) end if;
-    if exportMode<>"extra" then
+    if member(exportMode,{"extra","all"}) then CappedFluxEulerInventory:-PrintHessian(kernelName) end if;
+    if member(exportMode,{"base","all"}) then
         printf("REF mixed %s volume %.65e\n",kernelName,realValue(volume(R,d,op(caps))));
         printf("REF mixed %s gradient-z %.65e\n",kernelName,realValue(capTrace(kernelName,R,d,caps[1])-capTrace(kernelName,R,d,caps[2])));
         printf("REF mixed %s laplacian-z %.65e\n",kernelName,realValue(cappedFirstAxial("laplacian",kernelName,R,d,op(caps))));
@@ -114,7 +121,7 @@ for kernelName in selectedKernels do
         printf("REF mixed %s mass-z %.65e\n",kernelName,realValue(cappedFirstAxial("mass",kernelName,R,d,op(caps))));
     end if;
 end do:
-if exportMode<>"extra" and member("Wendland2",selectedKernels)
+if member(exportMode,{"base","all"}) and member("Wendland2",selectedKernels)
     and checkedCharts<>{"u","fixed-asinh","sphere-asinh","fixed-atan","sphere-atan","radial-log"} then
     error "missing Euler chart validation %1",checkedCharts;
 end if:

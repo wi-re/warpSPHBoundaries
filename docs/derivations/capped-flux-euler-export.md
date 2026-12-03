@@ -30,6 +30,10 @@ The exporter expands additive coefficients before squaring each
 individual algebraic atom. Its square is rational in the selected
 chart. Exact polynomial factorization supplies roots and divides
 their signed multiplicities by two to recover the original powers.
+For a radial logarithm, the exporter derives its multiplicity from
+the literal argument's logarithmic derivative in the positive chart.
+This preserves the equality between $\log t$ and $\tfrac12\log(t^2)$
+when Maple chooses the latter representation.
 It splits at interior real roots, and determines each remaining
 constant phase by evaluating the unsquared atom at the panel's
 interior midpoint. For the logarithm, the original branch value at
