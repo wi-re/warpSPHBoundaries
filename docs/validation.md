@@ -564,16 +564,28 @@ The [planar field matrix](../results/planar-w6-final/matrix.png) covers all 308 
 
 The dense grid also exposed a separate occupancy error near an oblique vertex. When the perpendicular foot lies strictly inside an incident segment, it is closer than that segment's endpoint even if their squared distances round to the same FP32 value. Selecting the endpoint could reverse sidedness and add a whole unit of occupancy. The local checker exercises both facet orders and both windings against the complete Maple solid. [Focused control](../results/planar-nearest-foot/)
 
-In the [support-local 3D viewer](../results/polyhedral-face/tet-local-moments.html) the four-tet partition still has Wendland6 FP32 errors above 0.1%. The grazing $L_{xy}$ probe at $z/h=0.875$ reaches 0.766% of the slice peak on CUDA, or 0.167% of the ordinary-height peak. The largest sampled error on the ordinary-height scale is 0.469% for $L_{xz}$ on CUDA and 0.367% on CPU. The joint single-tet entry measures 59.6–213 M query–tet interactions/s on CUDA FP32 and 13.1–46.9 M/s on FP64. [FP32 timings](../results/polyhedral-face/matrix-local-timings-cuda-0-float32-z0.25.json) · [FP64 timings](../results/polyhedral-face/matrix-local-timings-cuda-0-float64-z0.25.json)
+The [3D solid viewer](../results/polyhedral-accuracy/tet-local-moments.html) covers seven kernels, three solid representations, and three $129^2$ planes per device. The [edge, face and solid viewer](../results/polyhedral-accuracy/tetrahedral-local-fields.html) also shows the individual primitives. Each before/after comparison uses the union of the two revisions' Maple probes and the same component's FP64 field peak at $z/h=0.25$.
+
+| Wendland6 solid | Previous CUDA FP32 maximum | Revised CUDA FP32 maximum | Revised CPU FP32 maximum |
+| --- | ---: | ---: | ---: |
+| Single tetrahedron | 0.2860% | 0.1250% ($L_{xz}$) | 0.1524% ($L_{xz}$) |
+| Four tetrahedra | 0.4690% | 0.1250% ($L_{xz}$) | 0.1524% ($L_{xz}$) |
+| Exterior triangle mesh | 0.2860% | 0.1257% ($L_{yz}$) | 0.1348% ($L_{xz}$) |
+
+Of 1,701 scalar comparisons per device, the count above 0.1% fell from 31 to 15 on CUDA and from 33 to 7 on CPU. All remaining flags are Wendland6. One regression is the CUDA first moment $m_{1z}$ at zero height, whose maximum rose from 0.0877% to 0.1118%. The largest remaining CUDA error also occurs at zero height. For the exterior mesh at $(-1/32,17/32,0)$, FP32 gives $L_{yz}=-0.0978910$ and Maple gives $-0.0979920$. [Matched probes](../results/polyhedral-accuracy/matched-screen.csv) · [Comparison driver](../scripts/compare_polyhedral_screens.py) · [Partition difference fields](../results/polyhedral-accuracy/compare-partition-local-Wendland6-cuda-0-n129-z0.875.png)
+
+At the original worst CUDA partition probe $(-29/32,3/16,7/8)$, the signed $L_{xz}$ error fell from $-3.8523\times10^{-4}$ to $-7.0264\times10^{-5}$. Replaying each edge in Maple on its exact represented local inputs gives signed contributions of $-3.0116\times10^{-4}$ from the original $K_1$ trace and $-1.2397\times10^{-4}$ from the original line integral of $W$. Other contributions partly cancel those errors. The residual after accounting for all seven primitives is $2.44\times10^{-9}$ in the original calculation. [Edge attribution driver](../scripts/check_tet_error_source.py) · [Before](../results/polyhedral-accuracy/source-before.json) · [After](../results/polyhedral-accuracy/source-after.json)
+
+At 1,048,576 queries the revised Wendland6 joint single-tet entry measured 144 M query–tet interactions/s on CUDA FP32 and 30.3 M/s on CUDA FP64, compared with 112 and 32.3 M/s previously. The FP32 register count rose from 166 to 196 with 496 local bytes per thread in both versions. FP64 used 255 registers, with local allocation increasing from 768 to 824 bytes. The single-thread CPU entry measured 0.459 and 0.379 M/s at 16,384 queries. These are complete four-face, 27-component diagnostics on mixed hit/miss queries. [FP32 scaling](../results/polyhedral-accuracy/matrix-local-timings-cuda-0-float32-z0.25.json) · [FP64 scaling](../results/polyhedral-accuracy/matrix-local-timings-cuda-0-float64-z0.25.json) · [Closed and local solid controls](../results/polyhedral-accuracy/controls/)
 
 The [local-row checker](../scripts/check_support_local_moments.py) physically withholds distant facets from Warp. Maple integrates the complete solid for each probe and its complement for each reversed row. The checks include straight walls from either side, two opposing walls, convex and reentrant corners, oblique features, and filled elements containing the support. The mesh inputs give each triangle independent indices, including copies of shared vertices at identical represented coordinates. With only three incident outward faces the orthogonal corner gives occupancy $1/8$, and reversing those faces gives $7/8$. With two faces at the edge it gives $1/4$ and $3/4$. [Signed values](../results/support-local-controls/)
 
-There are 29,232 signed comparisons in the local-row controls. The maximum errors below use a separate control peak for each kernel and component.
+There are 30,744 signed comparisons in the [revised planar](../results/planar-w6-final/controls/) and [polyhedral](../results/polyhedral-accuracy/controls/) local-row controls. The maximum errors below use a separate control peak for each kernel and component.
 
 | Local Warp input | Values per device and precision | CPU FP32 | CUDA FP32 | CPU FP64 | CUDA FP64 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Directed edges and filled-triangle control | 1,449 | 0.000657% | 0.000348% | 7.71e−13% | 7.36e−13% |
-| Oriented triangles and filled-tet control | 5,859 | 0.0183% | 0.0261% | 4.07e−11% | 2.16e−11% |
+| Directed edges and filled-triangle control | 1,827 | 0.00843% | 0.00384% | 7.30e−12% | 8.46e−12% |
+| Oriented triangles and filled-tet control | 5,859 | 0.0192% | 0.0154% | 6.54e−11% | 2.74e−11% |
 
 From the checkout root in the Warp environment:
 
