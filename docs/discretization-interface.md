@@ -81,7 +81,7 @@ other's lists or validity flags. It places the elements at the state's body
 poses and reuses each prior list that still covers the stage.
 
 Its host reads are bounded. Eagerly, it reads its own lists' validity flags
-once per call that has a prior adjacency, rejects invalid input and
+once per call that has prior lists, rejects invalid input and
 rebuilds stale lists. A list built eagerly reads its total candidate count
 through Core's `buildCSROffsets`, and Core's capacity policy sizes the
 column buffer from it. Reusing a valid list skips that read. The runner
@@ -331,26 +331,36 @@ unsupported. [Projection derivation](derivations/boundary-coupling-integrals.md#
 [DFSPH solver](../../warpSPH/src/warpSPH/modules/dfsph/solver.py) ·
 [Band pressure-boundary geometry](../../warpSPH/src/warpSPH/modules/dfsph/pressureBoundaries.py)
 
-### Same request in 3D
+### Gradient request by discretization
 
-The request, call sites and contributions are unchanged; only the component
-counts follow `d`. No 3D evaluator exists yet.
+The same `Term.kernel_gradient` request returns `G_iE` in inverse length
+units. For a filled element, integration by parts gives the negative
+outward-normal flux of `W` through its boundary. The support boundary adds
+zero because `W(h_i) = 0`. On a boundary mesh each oriented piece supplies
+its share of that flux for the solid enclosed by the contour or shell.
 
-- *Tetrahedral volume mesh* (four points per element): `G_E` is a 3-vector
-  over the clipped tetrahedron, reduced to oriented faces and then edges
-  ([polyhedral derivation](derivations/polyhedral-moments.md)). `F_iE` and
-  `τ_iE = ℓ × F_iE` have three components each.
-- *Oriented triangle boundary mesh* (three 3D points per face):
-  `G_face = −∫_{face∩B} W n dS`. A closed outward-oriented shell defines the
-  solid by winding
-  ([local sidedness](derivations/polyhedral-moments.md#local-sidedness-and-solid-winding)).
-  Per-face loads are boundary-reduction pieces, as for directed edges.
-- *Continuity*: `u_b(x_i) = v_b + ω_b × ℓ` with a three-component `ω_b`.
-- *Outside this library*: the roster state is planar today. It has
-  `(B, 3)` poses and velocities, 3 × 3 transforms and `(B, C, 3)` loads.
-  3D needs `(B, 6)` velocities, 4 × 4 transforms and `(B, C, 6)` loads. These
-  shapes come with the Body→Geometry builder, not with a new body
-  abstraction.
+| Discretization | `G_iE` supplied for one interaction | Pressure load owned by the primitive |
+| --- | --- | --- |
+| 2D triangle area mesh | Negative sum of the outward fluxes over the three edges within support. | Two force components and one torque about the body centre for the triangle's area. |
+| 2D directed polygon | `−∫_{edge∩B} W n dℓ` with the solid on the edge's left and `n` pointing out. | Two force components and one torque for the edge's share of the solid load. |
+| 3D tetrahedral volume mesh | Negative sum of the outward fluxes over the four faces within support. | Three force components and three torque components about the body centre for the tetrahedron's volume. |
+| 3D oriented triangle boundary mesh | `−∫_{face∩B} W n dS` with the normal of the outward-oriented shell. | Three force components and three torque components for the face's share of the solid load. |
+
+In region 13, warpSPH sums `ρ_i (v_i − u_b(x_i)) · G_iE` over the
+particle's row into one continuity rate. In region 14, the Step 13 pressure
+caller will use the same request and sum `−p_iE G_iE / ρ_i` into the fluid
+acceleration. It keeps the primitive and body indices through
+`F_iE = (m_i/ρ_i) p_iE G_iE`
+and `τ_iE = ℓ × F_iE`, then reduces the primitive loads by body. The body
+velocity and lever use the same periodic chart as `G_iE`. A boundary-mesh
+load is a contribution to the body's bulk pressure load. A local surface
+traction uses its own surface request.
+
+The live frontend admits the 2D entries. The 3D entries specify the same
+solver call sites and require three-component angular velocity and the
+3D pose, transform and load layouts from the Body→Geometry migration.
+[Straight-sided reduction](derivations/triangle-polygon-moments.md) ·
+[Polyhedral reduction](derivations/polyhedral-moments.md)
 
 ## Operations
 
@@ -491,7 +501,7 @@ treatment of periodic seams, which shift like the interior.
 | --- | --- |
 | this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved at setup by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, domain)` and `fluxbridge.require_term_domains(groups, (Term.kernel_gradient,), supports)` |
 | warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)` and `requireContinuityDomains(boundary, state)`, which request `CONTINUITY_TERMS = (Term.kernel_gradient,)`, and `continuityWallRate(boundary, state, domain, kernel)` |
-| warpSPH | `runner._requireElementBodies` rejects other schemes right after the initial conditions. After any checkpoint restore and its case hook, `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies`, calls `requireContinuityDomains` on them and keeps them for the first search |
+| warpSPH | `runner._requireElementBodies` rejects other schemes after the initial conditions and checks the roster again after checkpoint restore and its case hook. `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies`, calls `requireContinuityDomains` on them and keeps them for the first search |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module when it is given; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, stageLoads)` with rigid bodies; the two element entries are `None` without element bodies |
 
