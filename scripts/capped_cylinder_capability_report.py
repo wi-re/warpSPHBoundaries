@@ -1,0 +1,440 @@
+"""Publish the finite-cylinder capability, signed controls and measured fields."""
+
+import csv
+from functools import lru_cache
+from html import escape
+import json
+from pathlib import Path
+
+from matplotlib import colormaps
+from matplotlib.colors import to_hex
+import numpy as np
+
+from check_capped_cylinder_rim import HALF_LENGTH, OFFSETS, POSITIONS, RADIUS
+from check_straight_moments import ROOT
+from disc_inventory_report import DEVICES, PRECISIONS, metric_definitions, port_field, timing_rows
+from straight_moments.edge_report import standalone_report
+
+
+RESULTS = ROOT / "results"
+OUTPUT = RESULTS / "capped-cylinder" / "capped-cylinder-capabilities.html"
+SOURCES = {
+    "surface": "capped-cylinder-surface",
+    "bulk": "capped-cylinder-bulk",
+    "hessian": "capped-cylinder-hessian",
+    "horizontal": "cylinder-horizontal-pressure",
+    "cuts": "capped-cylinder-cuts",
+    "coaxial": "capped-coaxial-moments",
+    "sector": "capped-coaxial-sector",
+}
+SOURCE_NAMES = {
+    "surface": "Side and end caps",
+    "bulk": "Axial-odd bulk contractions",
+    "hessian": "Hessian components from cap traces",
+    "horizontal": "Pressure plane perpendicular to axis",
+    "cuts": "Support, cone and axis-parallel pressure plane",
+    "coaxial": "Coaxial bulk",
+    "sector": "Coaxial sectors and transverse approach",
+}
+DOMAINS = {
+    "surface": "Finite filled cylinder and unit support, with arbitrary transverse distance and signed axial caps. Unweighted side and cap geometry plus scalar and first W moments on each cap.",
+    "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
+    "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
+    "horizontal": "A moving plane z = c in the interior of the capped solid. Raw xK₁ and zK₁ area traces. The pressure caller supplies the axial bounds and division by |∇p|.",
+    "cuts": "Off-axis filled-cylinder support volume, support intersected with an axial cone through the query, and a pressure plane parallel to the cylinder axis. Plane output is the three raw components of the surface integral of qK₁.",
+    "coaxial": "Query on the axis, ungated, signed planar caps. The measured 26 requests cover specified even transverse powers and axial factors through total degree four. Constant Hessian diagonal only.",
+    "sector": "Query on the axis. Fixed azimuth sectors about the cylinder axis and rigid approach half-spaces with transverse normal. Selected odd components through degree four.",
+}
+NAMES = {
+    "side-area": "Side area",
+    "side-normal-x": "Side integrated normal X",
+    "side-first-x": "Side first X",
+    "side-first-z": "Side first Z",
+    "mass-z": "Bulk first mass Z",
+    "laplacian-z": "Bulk first Laplacian Z",
+    "gradient-xz": "Bulk affine gradient XZ",
+    "hessian-xz": "Hessian XZ",
+    "hessian-zz": "Hessian ZZ",
+    "pressure-x": "Horizontal plane X trace",
+    "pressure-z": "Horizontal plane Z trace",
+    "volume": "Support volume",
+    "axial-cone": "Axial cone coverage volume",
+    "plane-normal": "Parallel plane normal component",
+    "plane-tangent": "Parallel plane tangent component",
+    "plane-axial": "Parallel plane axial component",
+}
+OPEN = (
+    ("Off-axis weighted bulk", "General occupancy, radial gradient, direct Laplacian, higher spatial moments and angular tensors. The fixed-height rim introduces an incomplete logarithm-weighted endpoint; the axial-odd exceptions are measured below."),
+    ("Kernel-weighted lateral trace", "The unweighted capped side is evaluated. Weighted traces split at fixed-height endpoints and remain open."),
+    ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. General measured Warp evaluation remains open."),
+    ("General pressure and approach gates", "Positive-part affine pressure, oblique or axial-mixed rigid approach, and affine strain gates remain open beyond the listed special cuts."),
+    ("General oblique cone and sectors", "The measured off-axis cone is axial. General sector axes and apertures remain open beyond the coaxial sectors."),
+)
+NONNEGATIVE = {"side-area","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
+               "lower-cap-xW","upper-cap-xW","volume","axial-cone"}
+
+
+def term_name(term):
+    if term in NAMES:
+        return NAMES[term]
+    for cap in ("lower", "upper"):
+        prefix = cap + "-cap-"
+        if term.startswith(prefix):
+            item = {"W": "W", "xW": "XW", "zW": "ZW", "normal-z": "integrated normal Z"}.get(
+                term[len(prefix):], term[len(prefix):].replace("-", " "))
+            return cap.capitalize() + " cap " + item
+    return term.replace("-", " ").capitalize()
+
+
+@lru_cache(maxsize=None)
+def read_csv(path):
+    if not path.is_file():
+        return []
+    with path.open() as stream:
+        return list(csv.DictReader(stream))
+
+
+def folder(family, device, precision):
+    return RESULTS / SOURCES[family] / device / precision
+
+
+@lru_cache(maxsize=None)
+def cut_coordinates():
+    path = RESULTS / SOURCES["cuts"] / "maple.log"
+    if not path.is_file():
+        return {}
+    grid, probes, planes = [], [], {}
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        if fields[0] == "FIELD":
+            i,j = map(int,fields[1:3])
+            grid.append(dict(radius=.75,distance=i/16,lower=-.625-j/16,upper=.625-j/16,cone_cos=.5))
+        elif fields[0] == "VOLUME":
+            probes.append(dict(zip(("radius","distance","lower","upper","cone_cos"),fields[1:6],strict=True)))
+        elif fields[0] == "PLANE":
+            planes.setdefault(fields[1],[]).append(dict(zip(
+                ("radius","normal_center","tangent_center","lower","upper","plane_height"),fields[2:8],strict=True)))
+    return {"geometry":grid+probes,**planes}
+
+
+def cases(device, precision):
+    grouped = {}
+    for family in SOURCES:
+        run = folder(family, device, precision)
+        if family in ("surface", "cuts", "coaxial", "sector"):
+            name = {"surface": "controls.csv", "cuts": "comparisons.csv",
+                    "coaxial": "signed-errors.csv", "sector": "signed-errors.csv"}[family]
+            inputs = [(None, run / name)]
+        else:
+            inputs = [(path.parent.name, path) for path in sorted(run.glob("*/controls.csv"))]
+        for kernel, csv_path in inputs:
+            for row in read_csv(csv_path):
+                key = family, row["term"], kernel or row["kernel"]
+                if family == "cuts":
+                    index = int(row["sample"])
+                    coordinates = cut_coordinates().get(key[2],[])
+                    if index < len(coordinates):
+                        row = dict(row,**coordinates[index])
+                grouped.setdefault(key, []).append(row)
+    return grouped
+
+
+def sampled_peak(rows):
+    return max((abs(float(row.get("reference") or row["maple"])) for row in rows), default=0.)
+
+
+def errors(row):
+    ref = float(row.get("reference") or row["maple"])
+    value = float(row["value"])
+    return value, ref, value-ref
+
+
+def worst_sample(rows):
+    finite = [row for row in rows if np.isfinite(errors(row)[2])]
+    return max(finite, key=lambda row: abs(errors(row)[2]), default=None)
+
+
+def scale_rows(family, term, kernel, device, precision):
+    run = folder(family, device, precision)
+    if family == "coaxial":
+        rows = read_csv(RESULTS / SOURCES[family] / "operator-throughput.csv")
+        return {int(r["rows"]): (float(r["million_interactions_per_s"]), float(r["cuda_event_ms"] or r["host_wall_ms"]))
+                for r in rows if r["device_precision"] == device+"-"+precision and r["term"] == term and r["kernel"] == kernel}
+    timed_term = term
+    if family == "surface":
+        timed_term = term.replace("lower-cap-", "upper-cap-")
+    path = run / kernel / "throughput.csv" if family in ("bulk", "horizontal", "hessian") else run / kernel / timed_term / "throughput.csv"
+    return {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
+            float(r["cuda_event_ms"] or r["wall_ms"])) for r in read_csv(path) if r["function"] == timed_term}
+
+
+def allocation(family, term, kernel, device, precision):
+    if device != "cuda-0":
+        return {}
+    run = folder(family, device, precision)
+    if family == "surface":
+        path = run / "inventory-resources.json"
+    else:
+        directory = {"axial-cone": "cone", "volume": "volume"}.get(term, term)
+        path = run / directory / "inventory-resources.json"
+    if path.is_file():
+        return json.loads(path.read_text())
+    path = run / kernel / "resources.json"
+    return json.loads(path.read_text()).get(term, {}) if path.is_file() else {}
+
+
+def geometry_term(family, term, kernel):
+    return kernel == "geometry" or (family == "surface" and not term.endswith(("-W", "-xW", "-zW")))
+
+
+@lru_cache(maxsize=None)
+def surface_fields(path):
+    if not path.is_file():
+        return {}
+    with np.load(path, allow_pickle=False) as archive:
+        if not (np.array_equal(archive["offsets"], OFFSETS) and np.array_equal(archive["positions"], POSITIONS)):
+            raise ValueError(f"Surface field axes disagree with the meridional chart in {path}")
+        return dict(zip(archive["terms"], np.moveaxis(archive["values"], -1, 0), strict=True))
+
+
+def field_grid(family, term, kernel, device, precision):
+    run = folder(family, device, precision)
+    if family == "surface":
+        return surface_fields(run/kernel/"field.npz").get(term)
+    path = (run if family == "cuts" else run/kernel)/(term+".npy")
+    return np.load(path, allow_pickle=False) if path.is_file() else None
+
+
+def exact_position(row, family, x, y):
+    if family == "cuts":
+        index = int(row["sample"])
+        if index < len(x)*len(y):
+            i,j = divmod(index,len(x))
+            return (float(x[j]), float(y[i]))
+        return None
+    distance = float(row["distance"])
+    height = (HALF_LENGTH-float(row["upper"]) if family == "horizontal" else
+              -(float(row["lower"])+float(row["upper"]))/2)
+    if float(row["radius"]) == RADIUS and (family == "horizontal" or float(row["upper"])-float(row["lower"]) == 2*HALF_LENGTH):
+        if height in x and distance in y:
+            return height,distance
+    return None
+
+
+def describe(row):
+    label = row.get("case", "Sample "+row.get("sample", ""))
+    geometry = [f"{tag}={row[key]}" for tag,key in (
+        ("R","radius"),("d","distance"),("c₋","lower"),("c₊","upper"),("cone cos","cone_cos"),
+        ("axis N","normal_center"),("axis T","tangent_center"),("plane c","plane_height")) if key in row]
+    return " · ".join((label,*geometry))
+
+
+def detail_rows(rows, family, x, y):
+    reference = np.full((len(y),len(x)), np.nan)
+    samples, probes = {}, {}
+    for precision, readings in zip(("fp32","fp64"), rows, strict=True):
+        worst = worst_sample(readings)
+        selected = readings if len(readings) <= 30 else [worst,*readings[len(x)*len(y):]]
+        for row in readings:
+            position = exact_position(row,family,x,y)
+            if position is not None:
+                j = int(np.searchsorted(x,position[0]))
+                i = int(np.searchsorted(y,position[1]))
+                reference[i,j] = errors(row)[1]
+            if row is worst or any(row is candidate for candidate in selected):
+                label = describe(row)
+                tbl = samples if position is not None else probes
+                value, exact, delta = errors(row)
+                entry = tbl.setdefault(label, {"sample":escape(label),"position":[None,None],"maple":exact})
+                if position is not None:
+                    entry["position"] = position
+                elif family != "cuts" and "distance" in row:
+                    entry["position"] = [-(float(row["lower"])+float(row["upper"]))/2,float(row["distance"])]
+                entry[precision] = value if np.isfinite(value) else None
+                entry[precision+"_error"] = abs(delta) if np.isfinite(delta) else None
+                if not np.isfinite(value):
+                    entry[precision+"_status"] = "Nonfinite"
+    return reference, list(samples.values()), list(probes.values())
+
+
+def build_field(bundle, metrics, device, family, term, kernel, rows, key):
+    grids = [field_grid(family,term,kernel,device,p) for p in PRECISIONS]
+    if any(grid is None for grid in grids):
+        return None
+    x,y = (np.arange(-20,21)/16,np.arange(33)/16) if family == "cuts" else (POSITIONS,OFFSETS)
+    if any(grid.shape != (len(y),len(x)) for grid in grids):
+        raise ValueError(f"Unexpected {family}/{term}/{kernel} field dimensions")
+    reference,samples,probes = detail_rows(rows,family,x,y)
+    arrays = [np.asarray(grid,dtype=dtype) for grid,dtype in zip(grids,("<f4","<f8"),strict=True)]
+    if np.isfinite(reference).any():
+        arrays.append(reference.astype("<f8"))
+    peak = max(sampled_peak(r) for r in rows)
+    difference = abs(grids[0].astype(float)-grids[1])
+    i,j = np.unravel_index(np.nanargmax(difference),difference.shape)
+    if peak:
+        metrics["precision-gap"]["values"][key] = float(100*difference[i,j]/peak)
+    rates,resources,diagnostics = [],{},[]
+    for prec,short,suffix,r,grid in zip(PRECISIONS,("fp32","fp64"),("","-64"),rows,grids,strict=True):
+        worst = worst_sample(r)
+        error = abs(errors(worst)[2]) if worst else None
+        local = abs(errors(worst)[1]) if worst else 0.
+        for metric,value in (("maple-error",error),("maple-peak",100*error/peak if error is not None and peak else None),
+                             ("maple-local",100*error/local if local else None),
+                             ("nonfinite",int(np.count_nonzero(~np.isfinite(grid))))):
+            metrics[metric+suffix]["values"][key] = value
+        if term in NONNEGATIVE:
+            negative = grid[np.isfinite(grid) & (grid < 0)]
+            magnitude = float(np.max(-negative,initial=0))
+            diagnostics.append([int(negative.size),magnitude])
+            metrics["sign"+suffix]["values"][key] = 100*magnitude/peak if peak else None
+        rates.append(scale_rows(family,term,kernel,device,prec))
+        receipt = allocation(family,term,kernel,device,prec)
+        if receipt:
+            resources[prec] = receipt
+            metrics["registers"+suffix]["values"][key] = receipt.get("registers_per_thread")
+            metrics["local-memory"+suffix]["values"][key] = receipt.get("local_bytes_per_thread")
+    timing = []
+    if all(rates) and rates[0].keys() == rates[1].keys():
+        timing = timing_rows(*rates)
+        for short,col in (("fp32",1),("fp64",2)):
+            metrics["throughput-"+short]["values"][key] = timing[-1][col]
+        metrics["speed-ratio"]["values"][key] = timing[-1][3]
+    extra = " Plane height c/h = 0.625 − the displayed axial coordinate." if family == "horizontal" else ""
+    return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
+                asset=port_field(bundle,device,key,arrays),x=x.tolist(),y=y.tolist(),
+                note=DOMAINS[family]+extra,peak=peak,gap_point=[int(j),int(i)],samples=samples,probes=probes,
+                probeNote="Exact Maple controls at additional geometry inputs. Labels include their physical cap heights.",
+                referenceNote=f"Signed error is Warp minus Maple. The sampled peak {peak:.8g} is the largest absolute Maple control for this term and kernel. Spatial reference errors are shown only where the measurement matches a Maple chart coordinate.",
+                signedErrors=True,diagnostics=diagnostics,timings=timing,resources=resources,
+                timingColumns=["Interactions","FP32 M/s","FP64 M/s","Speed ratio ×",
+                               "FP32 event ms" if device=="cuda-0" else "FP32 wall ms",
+                               "FP64 event ms" if device=="cuda-0" else "FP64 wall ms"],
+                timingNote=("Warmed CUDA batch sweep, with one selected scalar per interaction." if device=="cuda-0"
+                            else "Single-threaded Warp CPU timings for diagnostic comparison."),
+                resourceNote="CUDA allocation and available offline compiler data on the recorded entry.")
+
+
+def table(headers, rows):
+    header = "".join(f"<th scope='col'>{escape(item)}</th>" for item in headers)
+    cells = "".join("<tr>"+"".join(f"<td>{escape(str(item))}</td>" for item in row)+"</tr>" for row in rows)
+    return f"<div class='scroll'><table><thead><tr>{header}</tr></thead><tbody>{cells}</tbody></table></div>"
+
+
+def number(value):
+    return "—" if value is None else f"{value:.8g}"
+
+
+def capability_section(all_cases):
+    sources = []
+    details = []
+    for family in SOURCES:
+        keys = sorted(set().union(*(set(group) for group in all_cases.values())))
+        keys = [key for key in keys if key[0] == family]
+        pairs = [f"{device.upper()} {precision.replace('float','FP')}" for (device,precision), data in all_cases.items()
+                 if any(key in data for key in keys)]
+        sources.append((SOURCE_NAMES[family],DOMAINS[family],", ".join(pairs) or "No measurements available"))
+        if not keys:
+            continue
+        rows = []
+        for key in keys:
+            _, term, kernel = key
+            if geometry_term(family,term,kernel) and family == "surface" and kernel != "Wendland2":
+                continue
+            for (device,precision), data in all_cases.items():
+                readings = data.get(key,())
+                worst = worst_sample(readings)
+                peak = sampled_peak(readings)
+                value, reference, signed = errors(worst) if worst else (None,None,None)
+                timing = scale_rows(family,term,kernel,device,precision)
+                rows.append((term_name(term),"Geometry" if geometry_term(family,term,kernel) else kernel,
+                             device.upper(),precision.replace("float","FP"),len(readings),
+                             sum(not np.isfinite(errors(row)[0]) for row in readings),describe(worst) if worst else "—",
+                             number(value),number(reference),number(signed),
+                             number(100*abs(signed)/peak if signed is not None and peak else None),
+                             f"{number(timing[max(timing)][0])} at {max(timing):,}" if timing else "—"))
+        details.append("<details><summary>"+escape(SOURCE_NAMES[family])+"</summary>"+
+                       table(("Scalar request","Kernel","Device","Precision","References","Nonfinite","Worst sampled input",
+                              "Warp","Maple","Warp − Maple","|Error| / sampled peak (%)","M/s at largest batch"),rows)+"</details>")
+    links = [
+        ("Coaxial occupancy and axial gradient fields","capped-cylinder/capped-cylinder.html"),
+        ("Off-axis cap and axial gradient fields","capped-cylinder-rim/capped-cylinder-rim.html"),
+        ("Coaxial moments and timings","capped-coaxial-moments/README.md"),
+        ("Surface derivation and checks","../docs/derivations/capped-cylinder-surface.md"),
+        ("Axial-odd bulk derivation","../docs/derivations/capped-cylinder-bulk.md"),
+        ("Horizontal pressure plane derivation","../docs/derivations/cylinder-horizontal-pressure.md"),
+        ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
+    ]
+    links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
+                       if (RESULTS/path).is_file())
+    return ("<section id='capability'><h2>Capability and exact domain</h2>"
+            "<p>These are standalone Warp measurements at unit support. Generic solver use remains open.</p>"
+            + table(("Family","Measured scope","Captured devices and precisions"),sources)
+            + "<h3>Open requests</h3>" + table(("Request","Status"),OPEN)
+            + "<h3>Detailed field reports and derivations</h3><p>"+links+"</p></section>"
+            + "<section id='sampled'><h2>Signed sampled errors and throughput</h2>"
+            "<p>The worst sample maximizes absolute error. The denominator is the maximum absolute Maple value "
+            "over the controls for that exact term and kernel. CPU timing is diagnostic. An em dash marks unavailable "
+            "data or an undefined percentage. Entire control sets remain in their measurement folders.</p>"
+            + "".join(details) + "</section>")
+
+
+def report():
+    bundle = OUTPUT.parent / "capability"
+    configurations = [(d,p) for d in DEVICES for p in PRECISIONS]
+    all_cases = {(d,p):cases(d,p) for d,p in configurations}
+    palettes = {p:[to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("viridis","magma")}
+    chart = dict(title="Finite cylinder capability and measurements",termHeading="Measured spatial field",
+                 axes=["Axial query position / h","Distance to axis / h"],
+                 sampleColumns=["Query z / h","Distance to axis / h"],
+                 defaultField="surface-side-area",defaultMetric="maple-peak",defaultQuantity="signed",
+                 geometryRows=True,
+                 peakLabel="sampled Maple peak",cylinderOutline=dict(lower=-HALF_LENGTH,upper=HALF_LENGTH,radius=RADIUS),
+                 gridNote=" · dashed outline gives the physical side and both caps",
+                 timingTitle="Standalone batch scaling",batchHeading="Interactions",
+                 extraMetrics=[("local-memory","CUDA local bytes / thread"),("nonfinite","Nonfinite values"),
+                               ("sign","Wrong-sign magnitude / sampled Maple peak (%)")],
+                 cudaMetrics=["registers","local-memory"])
+    devices = []
+    for device in DEVICES:
+        (bundle/"fields"/device).mkdir(parents=True,exist_ok=True)
+        data = [all_cases[(device,p)] for p in PRECISIONS]
+        fields,profiles,geometry = {},{},{}
+        metrics = metric_definitions()
+        for m in metrics.values():
+            m["title"] = m["title"].replace("the FP64 grid peak","sampled Maple peak")
+            m["unit"] = m["unit"].replace("the FP64 grid peak","sampled Maple peak").replace("disc interactions","query–cylinder interactions")
+        for family,term,kernel in sorted(set(data[0])|set(data[1])):
+            if family not in ("surface","bulk","horizontal","hessian","cuts"):
+                continue
+            plain = geometry_term(family,term,kernel)
+            if plain and family=="surface" and kernel!="Wendland2":
+                continue
+            profile = family+"-"+term
+            key = profile if plain else profile+"-"+kernel
+            info = build_field(bundle,metrics,device,family,term,kernel,
+                               [d.get((family,term,kernel),[]) for d in data],key)
+            if info is not None:
+                fields[key] = info
+                (geometry if plain else profiles).setdefault(key if plain else profile,term_name(term))
+        if fields:
+            kernels = list(dict.fromkeys(k for _,_,k in sorted(set(data[0])|set(data[1])) if k!="geometry"))
+            devices.append(dict(device=device.replace("-",":"),chart=chart,fields=fields,metrics=metrics,palettes=palettes,
+                                profiles=list(profiles.items()),geometry=list(geometry.items()),kernels=kernels,
+                                context="Unit-support spatial fields, signed independent controls, and explicit domain limits",
+                                x=POSITIONS.tolist(),y=OFFSETS.tolist(),
+                                resources=("<section id='resources'><h2>CUDA resource scope</h2>"
+                                           "<p>Per-entry driver allocation appears with the measured field when available.</p></section>"
+                                           if device=="cuda-0" else "")))
+    if not devices:
+        raise ValueError("No paired finite-cylinder fields available")
+    template = (Path(__file__).parent/"straight_moments"/"edge_report.html").read_text()
+    navigation = '<p><a href="#capability">Capability and open requests</a> · <a href="#sampled">Signed controls and throughput</a></p>'
+    template = template.replace('<p id="context"></p>','<p id="context"></p>'+navigation)
+    return standalone_report(bundle,template.replace("</main>",capability_section(all_cases)+"</main>"),
+                             devices,path=OUTPUT)
+
+
+if __name__ == "__main__":
+    print(report())
