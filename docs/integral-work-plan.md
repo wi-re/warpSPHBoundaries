@@ -12,7 +12,8 @@ All specified integrals for the surveyed polynomial wall laws have elementary re
 | Closed-element diagnostics | 🟢 Measured all 15 scalar components of the ordinary named requests ($G,\lambda,m_1,C,L_0,L_j,L_{jk},\mathrm{tr}L_{jk}$) and all three unweighted Hessian components. [252-cell matrix](../results/planar-moment-matrix/matrix.png) · [Interactive notebook](../notebooks/triangle_polygon_fields.ipynb) |
 | Accuracy screening | 🟢 250 of 252 cells below the current 0.1%-of-peak target at the Maple probes. 🟡 Two Wendland6 cells on the oblique triangle exceed it: $L_{xx}$ (0.126%) and $L_{xy}$ (0.184%). [Measurements and throughput](validation.md#closed-planar-component-matrix) |
 | Individual edge diagnostics | 🟡 [130-field report](../results/planar-moment-matrix/edge/edge-report-length-1-portable.html) across 18 kernel-dependent quantities and four geometry-only quantities. |
-| Remaining evaluator work | ⚪ Higher value moments for polynomial drag, tested permeable loads and work. Separate projected viscosity, exposed surface domains, cut edges, holes and general affine approach cuts still need full closed-domain coverage. |
+| Remaining impermeable-wall evaluators | ⚪ Separate projected-viscosity tensor on closed elements. Additional geometry is specific to positive affine pressure, approach-only viscosity, directional coverage and prescribed surface traction (see below). |
+| Deferred | Permeable loads, including polynomial bulk drag, tested loads, work and membrane flux. The ordinary moments shared with impermeable walls stay in the matrix. |
 
 The numerical work tracked here supplies geometry evaluators. The main rewrite owns the request interface, capability checks, warpSPH callers and physical qualification. Its first pressure caller can use the existing $G$ independently of the higher-moment work. Projection still needs its contact weights and a consistent pressure action, source and diagonal. [Steps 11–15](../PLAN.md#order-of-work)
 
@@ -25,10 +26,10 @@ On the notebook’s 513 × 513 CUDA grid for the oblique-28 triangle, Wendland6 
 | Edge family | What the baseline evaluates | What remains to check |
 | --- | --- | --- |
 | Occupancy and kernel traces | Occupancy deficit, scalar line integral and first tangential trace. The Wendland tangential trace uses its Bernstein form. | Grazing sign and the effect on the assembled density |
-| Spatial moments | Tangential mass moment, scalar Morris term, second tangential moment of $K_1$, and scalar $W_{rr}$ moment | Higher polynomial material moments and their contractions |
+| Spatial moments | Tangential mass moment, scalar Morris term, second tangential moment of $K_1$, and scalar $W_{rr}$ moment | Higher polynomial material moments for permeable loads are deferred. |
 | Direct Laplacian | Constant flux, first tangential moment and scalar quadratic trace for rigid rotation | Wendland6 grazing tails. The new trace has 0.104% sampled FP32 error relative to the edge field peak and 0.0887% at the largest discrepancy on the assembled oblique-triangle grid. The individual second moments are now measured on both closed geometries. [Trace fields and measurements](validation.md#quadratic-laplacian-trace-for-planar-rigid-rotation) |
 | Angular moments | Tangential diagonal of projected viscosity and the radial Hessian contribution, including a half-plane approach cut | Separate projected tensor on closed domains and general affine approach cuts |
-| Surface, cutoff and coverage | Exposed linear surface moment, tangential cutoff trace, area share, cone trace and half-disk area share | Exposed-interval selection, winding and contributions from new cut edges |
+| Surface, cutoff and coverage | Exposed linear surface moment, tangential cutoff trace, area share, cone trace and half-disk area share | Select physical wall intervals for traction and include all positive-pressure chords on nonconvex polygons or polygons with holes. |
 
 Across 95 fields on the unit-length grid, six exceed 0.05% of field peak in the FP32–FP64 comparison on each device. Five use Wendland6. The sixth is the Wendland4 weighted Laplacian at 0.0516%. The local Maple percentage displayed per field is taken at the sample with the largest absolute error.
 
@@ -90,7 +91,7 @@ On six captured polygon queries, the CUDA FP32 maximum raw summation-density err
 | --- | --- | --- |
 | Occupancy | Keep the elementary baseline and measure the density impact before investing in a grazing residual. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
-| Direct Laplacian | Straight edges are implemented ([first target](#direct-laplacian-for-the-first-target)). Measure the viscous output through the step 13 caller; derive a disc term separately. | `obstaclePair` wall viscosity. |
+| Direct Laplacian | Straight edges are implemented ([first target](#direct-laplacian-for-the-first-target)). Measure the viscous output through the step 13 caller; connect the measured disc term in the separate interface work. | `obstaclePair` wall viscosity. |
 
 ### Direct Laplacian for the first target
 
@@ -143,15 +144,18 @@ The exact basis column describes integration in real arithmetic. For the 2D occu
 | [Oriented 3D triangle meshes][faces] | ⚪ Backend pending | Same planar faces, also reusable for planar-faced polyhedra | Solid winding and exposed-face assembly |
 | [Infinite cylinders][cylinders] | ⚪ Backend pending | Off-axis complete elliptics and one Appell $F_3$ per knot. Elementary on axis. | Separate angular terms can need two more $F_3$ values. Caps and oblique cuts change endpoints. |
 
-## Term families and dependencies
+## Which operations integrate only part of an element?
 
-| Remaining scope | Integral to carry forward |
+Ordinary mirror viscosity integrates the whole solid within the particle support, $S=E\cap B_h(x_i)$. Kernel support clipping is already included. The registered `openFlow` case defaults to δ-SPH artificial viscosity with the approach switch off. Under the decided artificial-viscosity mirror closure its wall acceleration needs $L_0$ on $S$. All seven kernels have numerical evaluators for $L_0$ on triangles, polygon edges and discs. The public Laplacian accepts the first two geometries. The δ-SPH, IISPH and DFSPH diffusion calls still use particle adjacency. ACSPH selects two-sided Monaghan–Gingold viscosity, a separate projected law when integrated literally. [Case defaults](../../warpSPH/src/warpSPH/cases/boundaries/channelFlow.py) · [Diffusion selection](../../warpSPH/src/warpSPH/modules/deltaSPH/velocityDissipation.py) · [ACSPH viscosity](../../warpSPH/src/warpSPH/modules/artificialCompressible/residual.py) · [Mirror closure](discretization-interface.md#δ-wall-dependencies)
+
+For a Morris mirror force the scalar is $I_0[K_1]$, with $K_1=-W_r/r$. A literal Monaghan–Gingold projected force needs the angular tensor. The full kernel Hessian in the planar matrix combines two angular terms, so it cannot supply the separate projected tensor by itself. [Viscosity moments](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
+
+| Optional operation | Portion of the geometry it uses |
 | --- | --- |
-| Linear fields, tested loads, bulk permeable drag | Higher spatial moments $I_\alpha[W]$ of the occupancy family |
-| Pressure, projection, Morris viscosity | $I_\alpha[K_1]$ with $K_1=-W_r/r$. The first and second moments give $G$ and $C$. |
-| Weighted direct viscosity and torque | $L_\alpha=I_\alpha[W_{rr}]-(d-1)I_\alpha[K_1]$ |
-| Projected viscosity, Hessian, active pressure and directional coverage | Angular moments, restricted domains and moving-interface integrals |
-| Surface traction, torque and membrane flux | Exposed-surface moments with the requested field, test and lever weights |
+| Pointwise positive affine pressure | Keep the part of $S$ with $p(s)>0$. Where the pressure changes sign, $p=0$ creates a straight cut across the solid. A nonconvex polygon or a hole can split that cut into several intervals. With one constant contact pressure the sign decision applies to the whole interaction. |
+| Approach-only projected viscosity | Keep points with $(v_i-u_b(s))\cdot(x_i-s)<0$. A stationary or rigid wall gives a half-plane cut through the query. An affine velocity field with strain can give a curved cut. Two-sided viscosity uses all of $S$. |
+| Directional coverage | Count only the area of $S$ inside the requested angular wedge. |
+| Prescribed wall traction and torque | Integrate along the physical wall within support. For a triangulated square the four outer sides carry surface load and the shared diagonal is interior. The segment moments already accept a supplied interval. Identifying which sides or portions carry the load is the remaining geometry work. |
 
 [Exact equations, index ranges and deferred shifting terms](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
 
