@@ -45,6 +45,9 @@ def cases(dim):
         near_foot = (-247/128, 56259/32768)
         yield "oblique-near-foot", OBLIQUE, [(0, 1), (1, 2)], near_foot
         yield "oblique-near-foot-reordered", OBLIQUE, [(1, 2), (0, 1)], near_foot
+        # The archived drivenSquare query 13491 sees this complete chord
+        # on an edge eight supports long. The remote sides are beyond support.
+        yield "drivenSquare-chord", [(0, 0), (8, 0), (8, 4), (0, 4)], [(0, 1)], (53/8, -7/8)
         yield "contained-volume", TRI, [], (2, 2)
         yield "padded-miss", TRI, [(0, 1)], (-2, 1)
     else:

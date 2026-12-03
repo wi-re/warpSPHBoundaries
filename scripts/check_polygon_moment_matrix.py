@@ -19,10 +19,13 @@ from polygon_explorer import KERNELS, PRESETS, TERMS, maple_expression, validate
 SHAPES = {"triangle": "Oblique triangle · sweep 28", "polygon": "Concave loop · reentrant corner"}
 COMPONENTS = {label: ids for label, ids in TERMS.items() if ids[0] != 3}
 VISCOSITY = {label: ids for label, ids in COMPONENTS.items() if ids[0] in (10, 11)}
+QUADRATIC = {label: ids for label, ids in COMPONENTS.items() if ids[0] in (5, 8)}
 
 
 def components(args):
-    return VISCOSITY if args.viscosity else COMPONENTS
+    if args.viscosity:
+        return VISCOSITY
+    return QUADRATIC if args.quadratic else COMPONENTS
 
 
 def vertices(shape):
@@ -107,8 +110,19 @@ def compare(args):
                     peak = float(np.max(np.abs(high)))
                     if not peak:
                         raise ValueError(f"Zero field peak for {path}")
-                    for probe, index in (("max difference", gap.argmax()), ("peak magnitude", np.abs(high).argmax()),
-                                         ("fixed probe", np.argmin(abs(y-.125))*len(x)+np.argmin(abs(x+.5)))):
+                    probes = [
+                        ("after", "max difference", gap.argmax(), low, high),
+                        ("after", "peak magnitude", np.abs(high).argmax(), low, high),
+                        ("after", "fixed probe", np.argmin(abs(y-.125))*len(x)+np.argmin(abs(x+.5)), low, high),
+                    ]
+                    if args.baseline is not None and label in QUADRATIC:
+                        prior_low, prior_high = [np.load(args.baseline/f"{device}-{dt}"/path)
+                                                for dt in ("float32", "float64")]
+                        if prior_low.shape != high.shape or prior_high.shape != high.shape:
+                            raise ValueError(f"Before and after grids differ for {path}")
+                        prior_gap = np.abs(prior_low.astype(np.float64)-prior_high)
+                        probes.append(("before", "max difference", prior_gap.argmax(), prior_low, prior_high))
+                    for phase, probe, index, field_low, field_high in probes:
                         j, i = np.unravel_index(index, high.shape)
                         xy = point((x[i], y[j]))
                         expr = maple_expression(f'g,{xy},1,"{kernel}"', term, component)
@@ -116,9 +130,10 @@ def compare(args):
                         if key not in expressions:
                             expressions[key] = len(expressions)
                             source.append(f'printf("REF %.40e\\n",evalf({expr})):')
-                        samples.append(dict(shape=shape, component=label, kernel=kernel, device=device, probe=probe,
-                                            x=float(x[i]), y=float(y[j]), peak=peak, fp32=float(low[j,i]),
-                                            fp64=float(high[j,i]), reference_index=expressions[key]))
+                        samples.append(dict(shape=shape, component=label, kernel=kernel, device=device, phase=phase,
+                                            probe=probe, x=float(x[i]), y=float(y[j]), peak=peak,
+                                            fp32=float(field_low[j,i]), fp64=float(field_high[j,i]),
+                                            reference_index=expressions[key]))
     script = args.output / "reference.mpl"
     script.write_text("\n".join(source+["quit:"]))
     run = subprocess.run([args.maple,"-q",str(script.resolve())],cwd=ROOT,capture_output=True,text=True,check=True)
@@ -133,13 +148,14 @@ def compare(args):
     write_rows(args.output/"samples.csv", samples)
     from matplotlib import pyplot as plt
     from matplotlib.colors import BoundaryNorm, ListedColormap
-    levels = [0, .001, .01, .05, .1, max(.2, max(r["fp32_percent_peak"] for r in samples))]
+    current = [row for row in samples if row["phase"] == "after"]
+    levels = [0, .001, .01, .05, .1, max(.2, max(r["fp32_percent_peak"] for r in current))]
     colors = ListedColormap(["#e7f4ef", "#c5e5d9", "#91ceb7", "#5cb39e", "#ffcc84"])
     norm = BoundaryNorm(levels, colors.N)
     matrix = []
     fig, axes = plt.subplots(1, 2, figsize=(14, max(3.8, 0.36*len(selected))), layout="constrained", sharey=True)
     for ax, shape in zip(axes, SHAPES):
-        data = np.array([[max(r["fp32_percent_peak"] for r in samples if
+        data = np.array([[max(r["fp32_percent_peak"] for r in current if
                               (r["shape"],r["component"],r["kernel"]) == (shape,label,k))
                           for k in KERNELS] for label in selected])
         im = ax.imshow(data, norm=norm, cmap=colors, aspect="auto")
@@ -157,6 +173,63 @@ def compare(args):
     fig.savefig(args.output/"matrix.png", dpi=145)
     plt.close(fig)
     trace_checks(args.output)
+    if args.baseline is not None:
+        plot_quadratic_change(args.baseline, args.output)
+
+
+def plot_quadratic_change(baseline, output):
+    """Matched pre/post FP32 error fields with one FP64 scale per component."""
+    from matplotlib import pyplot as plt
+    from matplotlib.colors import LogNorm
+
+    runs = (("CPU before", baseline, "cpu"), ("CPU after", output, "cpu"),
+            ("CUDA before", baseline, "cuda-0"), ("CUDA after", output, "cuda-0"))
+
+    def fields(root, device, name):
+        return tuple(np.load(root/f"{device}-{precision}"/name) for precision in ("float32", "float64"))
+
+    rows = []
+    for label, (term, component) in QUADRATIC.items():
+        for shape in SHAPES:
+            for kernel in KERNELS:
+                name = f"{shape}-{term}-{component}-{kernel}.npy"
+                candidate = np.load(output/"cpu-float64"/name)
+                scale = float(np.max(np.abs(candidate)))
+                for launch, root, device in runs:
+                    fp32, fp64 = fields(root, device, name)
+                    if fp32.shape != candidate.shape or fp64.shape != candidate.shape:
+                        raise ValueError(f"Before and after grids differ for {name}")
+                    error = 100*np.abs(fp32.astype(np.float64)-fp64)/scale
+                    rows.append(dict(shape=shape, component=label, kernel=kernel, launch=launch,
+                                     peak=scale, max_percent_peak=float(np.max(error))))
+    write_rows(output/"quadratic-before-after.csv", rows)
+
+    fig, axes = plt.subplots(len(QUADRATIC), len(runs), figsize=(11, 8.5),
+                             layout="constrained", sharex=True, sharey=True)
+    points = vertices("triangle")
+    contour = np.vstack((points, points[0]))
+    for row, (label, (term, component)) in enumerate(QUADRATIC.items()):
+        name = f"triangle-{term}-{component}-Wendland6.npy"
+        reference = np.load(output/"cpu-float64"/name)
+        x, y = grid(points, reference.shape[0])
+        extent = (x[0], x[-1], y[0], y[-1])
+        for col, (launch, root, device) in enumerate(runs):
+            low, high = fields(root, device, name)
+            error = 100*np.abs(low.astype(np.float64)-high)/np.max(np.abs(reference))
+            ax = axes[row, col]
+            im = ax.imshow(np.maximum(error, 1e-5), origin="lower", extent=extent,
+                           norm=LogNorm(vmin=1e-5, vmax=.3), cmap="magma")
+            ax.plot(*contour.T, color="white", linewidth=.7)
+            ax.text(.96, .94, f"{error.max():.3g}%", color="white", va="top", ha="right",
+                    transform=ax.transAxes, fontsize=9)
+            if row == 0:
+                ax.set_title(launch)
+            if col == 0:
+                ax.set_ylabel("Trace" if term == 5 else ("$L_{xx}$", "$L_{xy}$", "$L_{yy}$")[component])
+    fig.suptitle("Wendland6 quadratic Laplacian on the oblique triangle")
+    fig.colorbar(im, ax=axes, label="FP32–FP64 absolute difference / field peak (%)")
+    fig.savefig(output/"quadratic-before-after.png", dpi=160)
+    plt.close(fig)
 
 
 def trace_checks(output):
@@ -185,8 +258,11 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("measure","compare"))
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--sizes", nargs="+", type=int, default=[129])
-    parser.add_argument("--viscosity", action="store_true", help="measure only projected viscosity and scalar Morris")
+    terms = parser.add_mutually_exclusive_group()
+    terms.add_argument("--viscosity", action="store_true", help="measure only projected viscosity and scalar Morris")
+    terms.add_argument("--quadratic", action="store_true", help="measure only the quadratic Laplacian")
     parser.add_argument("--output", type=Path, default=ROOT/"results/planar-moment-matrix")
+    parser.add_argument("--baseline", type=Path, help="compare quadratic Laplacian grids measured at the same size")
     parser.add_argument("--maple", default=str(Path.home()/"maple2026/bin/maple"))
     args = parser.parse_args()
     os.environ.setdefault("WARP_CACHE_PATH", str(args.output.resolve()/"warp-cache"))
