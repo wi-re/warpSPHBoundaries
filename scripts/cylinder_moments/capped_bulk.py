@@ -11,11 +11,20 @@ from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
 
 
 _MassTail = wp.types.vector(length=16, dtype=scalar_t)
+_MixedMassTail = wp.types.vector(length=18, dtype=scalar_t)
+_ConeTail = wp.types.vector(length=4, dtype=scalar_t)
+
+_W = 0
+_K1 = 1
+_MASS = 2
+_LAPLACIAN = 3
+_SECOND_RADIAL = 4
+_HESSIAN = 5
 
 
 @wp.func
 def _first_axial_cap(radius: scalar_t, distance: scalar_t, height: scalar_t,
-                     kernel: int, laplacian: bool, workspace: poly):
+                     kernel: int, term: int, workspace: poly):
     c = wp.abs(height)
     if c >= scalar_t(1):
         return scalar_t(0)
@@ -36,14 +45,20 @@ def _first_axial_cap(radius: scalar_t, distance: scalar_t, height: scalar_t,
         tail = type(workspace)()
         first_tail = _tail_coefficients(knot,layers.degree,profile)
         degree = layers.degree+2
-        if laplacian:
-            # ∫_q^k s[-sW'(s)-W(s)] ds = q²W(q) + ∫_q^k sW(s) ds.
+        if term == wp.static(_LAPLACIAN) or term == wp.static(_SECOND_RADIAL):
+            # For -rW' ∓ W the cap tail is r²W+(2 ∓ 1)T_W.
+            multiplier = wp.where(term == wp.static(_LAPLACIAN),scalar_t(1),scalar_t(3))
             for j in range(degree+1):
-                tail[j] = first_tail[j]
+                tail[j] = multiplier*first_tail[j]
             for j in range(layers.degree+1):
                 tail[j] += knot*knot*profile[j]
                 tail[j+1] -= scalar_t(2)*knot*profile[j]
                 tail[j+2] += profile[j]
+        elif term == wp.static(_HESSIAN):
+            for j in range(degree+1):
+                tail[j] = first_tail[j]
+            for j in range(layers.degree+1):
+                tail[j] += c*c*profile[j]
         else:
             tail = radial_tail(knot,degree,first_tail,workspace)
             degree += 2
@@ -56,28 +71,45 @@ def _first_axial_cap(radius: scalar_t, distance: scalar_t, height: scalar_t,
 
 
 @wp.func
+def _first_axial_pair(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t,
+                     kernel: int, term: int, workspace: poly):
+    if radius <= scalar_t(0) or upper <= lower or wp.abs(lower) == wp.abs(upper):
+        return scalar_t(0)
+    return (_first_axial_cap(radius,distance,lower,kernel,term,workspace)
+            - _first_axial_cap(radius,distance,upper,kernel,term,workspace))
+
+
+@wp.func
 def capped_mass_first_axial(radius: scalar_t, distance: scalar_t,
                             lower: scalar_t, upper: scalar_t, kernel: int):
     """Return the unit-support I_z[W] (physical moment divided by h)."""
-    if radius <= scalar_t(0) or upper <= lower or wp.abs(lower) == wp.abs(upper):
-        return scalar_t(0)
-    return (_first_axial_cap(radius,distance,lower,kernel,False,_MassTail())
-            - _first_axial_cap(radius,distance,upper,kernel,False,_MassTail()))
+    return _first_axial_pair(radius,distance,lower,upper,kernel,wp.static(_MASS),_MassTail())
 
 
 @wp.func
 def capped_laplacian_first_axial(radius: scalar_t, distance: scalar_t,
                                  lower: scalar_t, upper: scalar_t, kernel: int):
     """Return the unit-support I_z[ΔW] (physical moment times h)."""
-    if radius <= scalar_t(0) or upper <= lower or wp.abs(lower) == wp.abs(upper):
-        return scalar_t(0)
-    return (_first_axial_cap(radius,distance,lower,kernel,True,CapTail())
-            - _first_axial_cap(radius,distance,upper,kernel,True,CapTail()))
+    return _first_axial_pair(radius,distance,lower,upper,kernel,wp.static(_LAPLACIAN),CapTail())
+
+
+@wp.func
+def capped_radial_second_first_axial(radius: scalar_t, distance: scalar_t,
+                                     lower: scalar_t, upper: scalar_t, kernel: int):
+    """Return the unit-support I_z[Wrr]."""
+    return _first_axial_pair(radius,distance,lower,upper,kernel,wp.static(_SECOND_RADIAL),CapTail())
+
+
+@wp.func
+def capped_hessian_zz_weighted_z(radius: scalar_t, distance: scalar_t,
+                                 lower: scalar_t, upper: scalar_t, kernel: int):
+    """Return the unit-support axial Hessian with the spatial test z."""
+    return _first_axial_pair(radius,distance,lower,upper,kernel,wp.static(_HESSIAN),CapTail())
 
 
 @wp.func
 def _cap_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t,
-                          kernel: int, kernel_derivative: bool):
+                          kernel: int, term: int, workspace: poly):
     zero = scalar_t(0)
     one = scalar_t(1)
     half = scalar_t(0.5)
@@ -91,7 +123,7 @@ def _cap_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t
     span = scalar_t(4)*radius*distance
     total = scalar_t(0)
     rf = scalar_t(0)
-    moments = _MassTail()
+    moments = type(workspace)()
     whole_arc = bool(False)
     for i in range(layers.count):
         knot = layers.radii[i]
@@ -108,20 +140,47 @@ def _cap_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t
         if clipped or not whole_arc:
             scale = scalar_t(2)*near/(end+near)
             upper = one + width/(far+near)
-            rf, moments = radial_measure(scale,lower,upper,_MassTail())
+            rf, moments = radial_measure(scale,lower,upper,workspace)
             whole_arc = not clipped
         radius_middle = near+half*width
         middle = (knot-end)+half*width
-        derivative = wp.where(kernel_derivative,int(1),int(0))
-        degree = layers.degree-derivative
-        profile = _MassTail()
+        degree = layers.degree
+        coefficients = type(workspace)()
+        layer = layers.coefficients[i]
+        divided = term == wp.static(_K1) or term == wp.static(_HESSIAN)
+        if term == wp.static(_MASS):
+            tail = _tail_coefficients(knot,degree,layer)
+            degree += 2
+            for j in range(degree+1):
+                coefficients[j] = tail[j]
+        elif divided:
+            degree -= 1
+            if term == wp.static(_K1):
+                for j in range(degree+1):
+                    coefficients[j] = scalar_t(j+1)*layer[j+1]
+            else:
+                # Integrate (c²[-W']+2rW)/r with the same measure.
+                for j in range(degree+1):
+                    coefficients[j] += c*c*scalar_t(j+1)*layer[j+1]
+                degree += 1
+                for j in range(degree+1):
+                    coefficients[j] += scalar_t(2)*knot*layer[j]
+                    coefficients[j+1] -= scalar_t(2)*layer[j]
+                degree += 1
+        elif term == wp.static(_LAPLACIAN) or term == wp.static(_SECOND_RADIAL):
+            sign = wp.where(term == wp.static(_LAPLACIAN),-one,one)
+            for j in range(degree+1):
+                coefficients[j] = (sign-scalar_t(j))*layer[j]
+            for j in range(degree):
+                coefficients[j] += knot*scalar_t(j+1)*layer[j+1]
+        else:
+            for j in range(degree+1):
+                coefficients[j] = layer[j]
+        profile = type(workspace)()
         for j in range(degree,-1,-1):
             if j < degree:
                 profile = times_linear(profile,degree-j-1,middle,-half*width)
-            multiplier = scalar_t(1)
-            if kernel_derivative:
-                multiplier = scalar_t(j+1)
-            profile[0] += multiplier*layers.coefficients[i,j+derivative]
+            profile[0] += coefficients[j]
 
         # v=(r-near)/(end-near), with 0<=v<=1. Retain the positive factors
         # sin²(t)=sin²(psi) v (r+near)/(end+near) and
@@ -134,7 +193,7 @@ def _cap_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t
         side = times_linear(side,degree+3,(radius_middle+end)*inverse,slope)
         weighted = cosine2*w + sine2*side
         total += (sine2*wp.sqrt(sine2)*inverse)*integrate(
-            weighted,zero,near,width,rf,moments,kernel_derivative,
+            weighted,zero,near,width,rf,moments,divided,
         )
     return scalar_t(32)*radius*radius*distance*eval_C_d(3,kernel)*total
 
@@ -142,14 +201,76 @@ def _cap_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t
 @wp.func
 def cap_mass_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: int):
     """Unit-support cap integral of X W, with positive X toward the axis."""
-    return _cap_first_transverse(radius,distance,height,kernel,False)
+    return _cap_first_transverse(radius,distance,height,kernel,wp.static(_W),_MassTail())
+
+
+@wp.func
+def cap_k1_first_transverse(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: int):
+    return _cap_first_transverse(radius,distance,height,kernel,wp.static(_K1),_MassTail())
+
+
+@wp.func
+def _mixed_axial_pair(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t,
+                     kernel: int, term: int, workspace: poly):
+    if upper <= lower or wp.abs(lower) == wp.abs(upper):
+        return scalar_t(0)
+    return (_cap_first_transverse(radius,distance,lower,kernel,term,workspace)
+            - _cap_first_transverse(radius,distance,upper,kernel,term,workspace))
 
 
 @wp.func
 def capped_gradient_mixed_xz(radius: scalar_t, distance: scalar_t,
                              lower: scalar_t, upper: scalar_t, kernel: int):
     """Unit-support I_Xz[K1], in the plane through the query and cylinder axis."""
-    if upper <= lower or wp.abs(lower) == wp.abs(upper):
+    return _mixed_axial_pair(radius,distance,lower,upper,kernel,wp.static(_W),_MassTail())
+
+
+@wp.func
+def capped_mass_mixed_xz(radius: scalar_t, distance: scalar_t,
+                        lower: scalar_t, upper: scalar_t, kernel: int):
+    """Return the unit-support I_Xz[W]."""
+    return _mixed_axial_pair(radius,distance,lower,upper,kernel,wp.static(_MASS),_MixedMassTail())
+
+
+@wp.func
+def capped_laplacian_mixed_xz(radius: scalar_t, distance: scalar_t,
+                             lower: scalar_t, upper: scalar_t, kernel: int):
+    """Return the unit-support I_Xz[ΔW]."""
+    return _mixed_axial_pair(radius,distance,lower,upper,kernel,wp.static(_LAPLACIAN),_MassTail())
+
+
+@wp.func
+def capped_radial_second_mixed_xz(radius: scalar_t, distance: scalar_t,
+                                 lower: scalar_t, upper: scalar_t, kernel: int):
+    """Return the unit-support I_Xz[Wrr]."""
+    return _mixed_axial_pair(radius,distance,lower,upper,kernel,wp.static(_SECOND_RADIAL),_MassTail())
+
+
+@wp.func
+def capped_hessian_xz_weighted_z2(radius: scalar_t, distance: scalar_t,
+                                 lower: scalar_t, upper: scalar_t, kernel: int):
+    """Return the unit-support mixed Hessian with the spatial test z²."""
+    return _mixed_axial_pair(radius,distance,lower,upper,kernel,wp.static(_HESSIAN),_MixedMassTail())
+
+
+@wp.func
+def _axial_cone_cap(radius: scalar_t, distance: scalar_t, height: scalar_t):
+    c = wp.abs(height)
+    delta, gap, far_xy, near, far = _cap_geometry(radius,distance,c)
+    zero = scalar_t(0)
+    tail = _ConeTail(zero,zero,scalar_t(0.5),-scalar_t(1)/scalar_t(3))
+    value, unused_rf, unused_moments, unused_pole, unused_whole = _cap_layer(
+        radius,distance,c,delta,gap,far_xy,near,far,scalar_t(1),3,tail,
+        zero,_ConeTail(),zero,False,
+    )
+    return value
+
+
+@wp.func
+def capped_cone_gradient_z(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t):
+    """Return the unit-support gradient of the normalized linear 3D cone."""
+    if radius <= scalar_t(0) or upper <= lower or wp.abs(lower) == wp.abs(upper):
         return scalar_t(0)
-    return (cap_mass_first_transverse(radius,distance,lower,kernel)
-            - cap_mass_first_transverse(radius,distance,upper,kernel))
+    return (scalar_t(3)/scalar_t(wp.pi))*(
+        _axial_cone_cap(radius,distance,lower)-_axial_cone_cap(radius,distance,upper)
+    )

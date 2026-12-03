@@ -5,14 +5,14 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.cap_trace import _cap_geometry, _cap_layer
-from cylinder_moments.capped_bulk import _cap_first_transverse
+from cylinder_moments.capped_bulk import cap_k1_first_transverse
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 
 
 @wp.func
 def _horizontal_trace_x(radius: scalar_t, distance: scalar_t, height: scalar_t, kernel: int):
     """Integral of X K1 on a unit-support disk cut, with positive X toward the axis."""
-    return _cap_first_transverse(radius,distance,height,kernel,True)
+    return cap_k1_first_transverse(radius,distance,height,kernel)
 
 
 @wp.func

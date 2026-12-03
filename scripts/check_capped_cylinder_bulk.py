@@ -83,7 +83,7 @@ def reference():
         writer.writerows(rows)
 
 
-def measure(device_name, output=OUT, terms=TERMS, controls=CONTROLS, plane=False):
+def measure(device_name, output=OUT, terms=TERMS, controls=CONTROLS, plane=False, kernels=None):
     device = wp.get_device(device_name)
     target = output/device_name.replace(":","-")/scalar_t.__name__
     d, z = np.meshgrid(OFFSETS,POSITIONS,indexing="ij")
@@ -104,10 +104,11 @@ def measure(device_name, output=OUT, terms=TERMS, controls=CONTROLS, plane=False
     batch = wp.array(pool[ids],dtype=scalar_t,device=device)
     with (output/"maple.csv").open() as stream:
         references = {(r["kernel"],r["case"]):r for r in csv.DictReader(stream)}
-    for kernel in KERNELS:
+    if kernels is None:
+        kernels = {name:getattr(KernelFunctions,name).value for name in KERNELS}
+    for kernel, selected in kernels.items():
         folder = target/kernel
         folder.mkdir(parents=True,exist_ok=True)
-        selected = getattr(KernelFunctions,kernel).value
         with (folder/"controls.csv").open("w") as stream:
             writer = csv.writer(stream)
             columns = ("term","case","radius","distance","lower","upper")

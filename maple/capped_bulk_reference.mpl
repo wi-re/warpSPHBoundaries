@@ -1,10 +1,10 @@
 # Axial bulk moments, evaluated from exact global radial pieces and Legendre cap periods.
 read "maple/cap_trace_reference.mpl":
 
-cappedFirstAxial := proc(which::string,kernelName,R,d,lower,upper)
+cappedFirstAxial := proc(which::string,kernelName,R,d,lower,upper,component::string:="z")
     local parts,norm3,count,it,r,coefs,j,profile,profiles,constant,
           knots,tail,upperP,lowerP,previousUpper,previousLower,result,maxDegree;
-    if not member(which,{"mass","laplacian"}) then error "unknown bulk moment" end if;
+    if not member(which,{"mass","laplacian","radial-second"}) then error "unknown bulk moment" end if;
     if upper<=lower or abs(lower)=abs(upper) or R=0 then return 0 end if;
     parts,norm3 := slices(kernelName);
     count:=nops(parts); constant:=0; profiles:=table(); knots:=table();
@@ -16,15 +16,23 @@ cappedFirstAxial := proc(which::string,kernelName,R,d,lower,upper)
             tail:=int(r*profile,r);
             profiles[it]:=expand(constant+subs(r=knots[it],tail)-tail);
             constant:=subs(r=parts[it][1],profiles[it]);
-        else
+        elif which="laplacian" then
             profiles[it]:=expand(-r*diff(profile,r)-profile);
+        else
+            profiles[it]:=expand(-r*diff(profile,r)+profile);
         end if;
     end do;
     maxDegree:=max(seq(degree(profiles[it],r),it=1..count));
     previousLower:=[0$(maxDegree+1)]; previousUpper:=previousLower; result:=0;
     for it to count do
-        lowerP:=capPowers(R,d,abs(lower),knots[it],maxDegree);
-        upperP:=capPowers(R,d,abs(upper),knots[it],maxDegree);
+        if component="z" then
+            lowerP:=capPowers(R,d,abs(lower),knots[it],maxDegree);
+            upperP:=capPowers(R,d,abs(upper),knots[it],maxDegree);
+        elif component="xz" then
+            lowerP:=weightedCapPowers(R,d,abs(lower),knots[it],maxDegree);
+            upperP:=weightedCapPowers(R,d,abs(upper),knots[it],maxDegree);
+        else error "unknown axial projection"
+        end if;
         result:=result+add(coeff(profiles[it],r,j)*(lowerP[j+1]-previousLower[j+1]
                           -upperP[j+1]+previousUpper[j+1]),j=0..maxDegree);
         previousLower:=lowerP; previousUpper:=upperP;
