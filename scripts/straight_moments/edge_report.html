@@ -130,17 +130,19 @@ function details() {
     el("reference-title").textContent = reference + " checks";
     el("denom").textContent = f.referenceNote || ("These are numerical diagnostics. FP32 acceptance depends on density, pressure or load error in the configured consumer. Grid peak = " + fmt(peak, 8) + " (maximum |FP64| anywhere on this grid). Local percentages use |Maple| at that sample. A zero reference has no relative percentage. A zero field has no peak percentage. The stored Maple references are rounded to binary64.");
     const coordinates = chart.sampleColumns || ["Signed height","Tangent span"];
-    const headers = ["Sample", ...coordinates, p.toUpperCase(), reference, "Absolute error", "% of local reference magnitude", "% of " + scale];
-    function sampleRows(rows) { return rows.map(r => {
+    const headers = name => ["Sample", ...coordinates, p.toUpperCase(), name, "Absolute error", "% of local reference magnitude", "% of " + scale];
+    function sampleRows(rows, witness = false) { return rows.map(r => {
         const e = r[p + "_error"];
         const values = r.position ? r.position.map(v=>fmt(v,12)) : [fmt(r.height),fmt(r.lo)+" … "+fmt(r.hi)];
-        return [r.sample, ...values, r[p+"_status"] || fmt(r[p], 10), fmt(r.maple, 10), fmt(e), fmt(r.maple && e != null ? 100 * e / Math.abs(r.maple) : null), fmt(peak && e != null ? 100 * e / peak : null)];
+        return [r.sample, ...values, r[p+"_status"] || fmt(r[p], 10), fmt(r.maple, 13), fmt(e), fmt(r.maple && e != null ? 100 * e / Math.abs(r.maple) : null), fmt(peak && e != null ? 100 * e / peak : null), ...(witness ? [fmt(r.witness, 13)] : [])];
     }); }
-    table("samples", headers, sampleRows(f.samples));
+    const columns = headers(reference);
+    if (f.witnessLabel) columns.push(f.witnessLabel);
+    table("samples", columns, sampleRows(f.samples, Boolean(f.witnessLabel)));
     el("probe-section").hidden = !f.probes?.length;
     if (f.probes?.length) {
         el("probe-note").textContent = f.probeNote || "";
-        table("probe-table", headers, sampleRows(f.probes));
+        table("probe-table", headers(f.probeReferenceLabel || reference), sampleRows(f.probes));
     }
     if (f.timingTitle || chart.timingTitle) el("timing-title").textContent = f.timingTitle || chart.timingTitle;
     if (f.timingNote) el("timing-note").textContent=f.timingNote;

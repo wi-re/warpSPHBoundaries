@@ -46,6 +46,25 @@ def maple_grid(path):
     return result, "PASS whole ring and clipped controls" in complete_lines
 
 
+def reference_grid(path, mask, rows):
+    radii = RADII[rows]
+    if not path.is_file():
+        return np.full((len(radii), len(GAPS)), np.nan)
+    with np.load(path, allow_pickle=False) as data:
+        reference = data["gradient"]
+        if reference.shape == RADII_GRID.shape:
+            expected_radii = RADII
+            reference = reference[rows]
+        elif reference.shape == (len(radii), len(GAPS)):
+            expected_radii = radii
+        else:
+            raise ValueError(f"Unexpected reference field shape in {path}")
+        if ("radius" in data and not np.array_equal(data["radius"], expected_radii) or
+                "gap" in data and not np.array_equal(data["gap"], GAPS)):
+            raise ValueError(f"Reference axes do not match the inventory chart in {path}")
+    return np.where(mask[rows], reference, np.nan)
+
+
 def whole_grid(measurements):
     """Join the raw query pairs to exact chart coordinates without interpolation."""
     radius = measurements[:, 0].astype(float)
@@ -102,12 +121,16 @@ def worst_indices(values):
     return np.unravel_index(np.argmax(np.where(finite, values, -np.inf)), values.shape)
 
 
-def sample_rows(grids, reference, radii, worst):
-    indices = dict.fromkeys(index for index in worst if index is not None)
+def sample_rows(grids, reference, witness, radii, worst):
+    indices = dict.fromkeys((index for index in worst if index is not None), "Chart query")
+    witness_index = worst_indices(abs(reference - witness))
+    if witness_index is not None:
+        indices[witness_index] = "Largest direct Maple witness difference"
     samples = []
-    for i, j in indices:
-        row = {"sample": "Chart query", "position": [float(GAPS[j]), float(radii[i])],
-               "maple": float(reference[i, j])}
+    for (i, j), label in indices.items():
+        alternate = float(witness[i, j])
+        row = {"sample": label, "position": [float(GAPS[j]), float(radii[i])],
+               "maple": float(reference[i, j]), "witness": alternate if np.isfinite(alternate) else None}
         for precision, grid in zip(("fp32", "fp64"), grids, strict=True):
             actual = float(grid[i, j])
             row[precision] = actual if np.isfinite(actual) else None
@@ -143,7 +166,7 @@ def selected_controls(device, raw_fields, captures):
     return samples
 
 
-def field_data(device, regime, paths, reference, bundle, metrics, maple_complete, captures):
+def field_data(device, regime, paths, reference, witness, bundle, metrics, captures):
     packs = [physical_grid(path, regime) for path in paths]
     grids, physical, raw_fields = zip(*packs, strict=True)
     whole = regime == "whole"
@@ -155,7 +178,7 @@ def field_data(device, regime, paths, reference, bundle, metrics, maple_complete
         raise ValueError(f"No paired finite samples for {device}/{regime}")
     errors = [abs(grid.astype(float) - reference) for grid in grids]
     worst = [worst_indices(error) for error in errors]
-    samples = sample_rows(grids, reference, radii, worst)
+    samples = sample_rows(grids, reference, witness, radii, worst)
     metrics["precision-gap"]["values"][key] = 100 * float(gap[gap_point]) / PLANAR_PEAK
 
     diagnostics = []
@@ -207,15 +230,18 @@ def field_data(device, regime, paths, reference, bundle, metrics, maple_complete
     asset = port_field(bundle, device, key, arrays)
     counts = [int(np.isfinite(error).sum()) for error in errors]
     observations = ", ".join(f"{count:,} {prec.upper()}" for count, prec in zip(counts, ("FP32", "FP64")))
-    source = "direct Maple reference" if whole else "high-precision mpmath reference of the Maple-verified formula"
+    source = ("high-precision mpmath evaluation of the Maple-verified real endpoints" if whole else
+              "high-precision mpmath evaluation of the Maple-verified clipped formula")
     reference_note = (f"Comparison against the {source} at {observations} chart positions. "
-                      "The table shows the largest absolute error for each precision. The planar peak is 1.5 at unit support. "
-                      "Local percentages use the nonzero reference magnitude. Stored reference values are binary64.")
+                      "The table shows the largest absolute error for each precision and the largest witness difference. "
+                      "The planar peak is 1.5 at unit support. "
+                      "Local percentages use the nonzero reference magnitude. Stored reference values are binary64. "
+                      "The direct Maple column shows a separate analytic cross-check where available.")
     if whole:
         note = ("Measured whole-ring gradient. The chart shows the exact radius–gap subset of the measured sweep. "
                 "Unmatched reference samples remain blank.")
-        if not maple_complete:
-            note += " The direct Maple sweep is incomplete."
+        if not have_reference:
+            note += " The real-endpoint reference field is unavailable."
         if device == "cpu":
             timing_note = ("Median warmed, single-threaded Warp CPU measurements for each diagnostic batch."
                            if speeds else "CPU batch timings are unavailable for this selection.")
@@ -234,7 +260,8 @@ def field_data(device, regime, paths, reference, bundle, metrics, maple_complete
         diagnosticsTitle="Captured sign check",
         probes=selected_controls(device, raw_fields, captures) if whole else [],
         probeNote="These Maple-checked controls are joined to the raw measurements by exact radius and distance. Their errors are separate from the chart summaries.",
-        referenceLabel="Maple" if whole else "mpmath", referenceNote=reference_note, timingNote=timing_note,
+        referenceLabel="mpmath", probeReferenceLabel="Maple", witnessLabel="Direct Maple witness",
+        referenceNote=reference_note, timingNote=timing_note,
         timingTitle=timing_title, timingColumns=timing_columns,
         resourceNote="CUDA driver allocations for the timed whole-ring gradient. Offline compiler spill counts are shown when present. Achieved occupancy and executed spill traffic are unavailable.",
     ), counts
@@ -262,15 +289,10 @@ def report(output):
     referenced = int(np.count_nonzero(WHOLE & np.isfinite(direct)))
     expected = int(WHOLE.sum())
     completed = maple_receipt and referenced == expected
-    reference_path = output / "clipped-reference.npz"
-    clipped = np.full(RADII_GRID.shape, np.nan)
-    if reference_path.exists():
-        with np.load(reference_path, allow_pickle=False) as data:
-            if not np.array_equal(data["radius"], RADII) or not np.array_equal(data["gap"], GAPS):
-                raise ValueError("Clipped reference axes do not match the inventory chart")
-            clipped = data["gradient"]
-    references = {"clipped": np.where(CLIPPED, clipped, np.nan),
-                  "whole": np.where(WHOLE, direct, np.nan)[WHOLE_ROWS]}
+    references = {"clipped": reference_grid(output / "clipped-reference.npz", CLIPPED, slice(None)),
+                  "whole": reference_grid(output / "whole-reference.npz", WHOLE, WHOLE_ROWS)}
+    witnesses = {"clipped": np.where(CLIPPED, direct, np.nan),
+                 "whole": np.where(WHOLE, direct, np.nan)[WHOLE_ROWS]}
     probes = output / "whole" / "maple-probes.csv"
     captures = []
     if probes.is_file():
@@ -301,7 +323,8 @@ def report(output):
             counts = ["—", "—"]
             errors = ["—", "—"]
             if all(path.is_file() for path in paths):
-                key, info, counts = field_data(device, regime, paths, references[regime], bundle, metrics, completed, captures)
+                key, info, counts = field_data(device, regime, paths, references[regime], witnesses[regime],
+                                               bundle, metrics, captures)
                 fields[key] = info
                 for i, suffix in enumerate(("", "-64")):
                     value = metrics["maple-peak" + suffix]["values"][key]
@@ -326,18 +349,26 @@ def report(output):
     table = ("<div class='scroll'><table><thead><tr>" + "".join(f"<th scope='col'>{h}</th>" for h in heads) +
              "</tr></thead><tbody>" + "".join("<tr>" + "".join(f"<td>{escape(v)}</td>" for v in row) + "</tr>"
                                              for row in coverage) + "</tbody></table></div>")
-    direct_clipped = np.isfinite(direct) & np.isfinite(clipped) & CLIPPED
-    controls = int(direct_clipped.sum())
-    difference = float(np.max(abs(direct[direct_clipped] - clipped[direct_clipped]))) if controls else None
-    control_note = (f" Direct Maple cross-checks overlap {controls:,} clipped reference positions; the largest "
-                    f"absolute difference is {difference:.3g}." if controls else "")
+    witness_rows = []
+    for regime in REGIMES:
+        reference, witness = references[regime], witnesses[regime]
+        both = np.isfinite(reference) & np.isfinite(witness)
+        count = int(both.sum())
+        difference = f"{np.max(abs(reference[both] - witness[both])):.3g}" if count else "—"
+        witness_rows.append(f"<tr><th scope='row'>{regime.capitalize()}</th><td>{count:,}</td><td>{difference}</td></tr>")
+    witness_table = ("<h3>Direct Maple cross-checks</h3><div class='scroll'><table><thead><tr>"
+                     "<th scope='col'>Chart</th><th scope='col'>Matching references</th>"
+                     "<th scope='col'>Max absolute difference</th></tr></thead><tbody>"
+                     + "".join(witness_rows) + "</tbody></table></div>")
     status = "complete" if completed else "incomplete"
     template = (Path(__file__).parent / "straight_moments" / "edge_report.html").read_text()
     template = template.replace("</style>", "#plot{min-height:190px}\n</style>")
     appendix = (
         "<section id='coverage'><h2>Measurement coverage</h2><p>Both precision files are required to open a field. "
         "Counts include only chart positions with a reference and a finite measurement. Gray cells carry no error value.</p>"
-        + table + f"<p>The direct Maple sweep is {status} with {referenced:,} of {expected:,} whole-ring chart references available.{control_note}</p>"
+        + table + witness_table +
+        f"<p>The direct Maple sweep is {status} with {referenced:,} of {expected:,} whole-ring chart witnesses available. "
+        "Direct continuation can lose digits. The spatial error panels use the high-precision mpmath fields.</p>"
         "<p>The report contains standalone experiments at unit support. Consumer qualification remains open.</p></section>"
     )
     return standalone_report(bundle, template.replace("</main>", appendix + "</main>"),
