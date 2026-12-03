@@ -172,6 +172,12 @@ There is no explicit global scratch. Offline assembly gives
 wall and event times include the single-output launch. Achieved
 occupancy and executed spill traffic were unavailable.
 
+The single-threaded Warp CPU timing diagnostic also covers all
+eleven measured branches and seven profiles in each precision.
+At 8,192 interactions the observed ranges were 0.0536–16.19 M/s
+in FP32 and 0.0301–8.14 M/s in FP64. The per-request batches are
+in the [CPU results](../../results/capped-cylinder-surface/cpu/).
+
 Run from the repository root with the Warp environment active.
 Put the CUDA toolkit's `ptxas` on `PATH` for offline assembly.
 
@@ -181,7 +187,8 @@ mkdir -p results/capped-cylinder-surface
 bash maple/verify_scripts.sh capped_cylinder_surface \
   | tee results/capped-cylinder-surface/maple.log
 for precision in float32 float64; do
-  warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_surface.py --device cpu --fields
+  warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_surface.py --device cpu --fields \
+    --bench Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7
   warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_surface.py --device cuda:0 --fields \
     --bench Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7
 done
