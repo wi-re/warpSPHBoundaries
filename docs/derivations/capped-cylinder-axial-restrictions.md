@@ -34,21 +34,92 @@ $h^{-1}$ for $P_z$ and $h^{-2}$ for $J_z$. Here $g_z$ and
 $S_{zz}$ already include the support-length conversion from
 the physical pressure slope and strain.
 
-For an offset cylinder the same positive pressure interval supplies
-the independently available contributions $g_z I_{Xz}[K_1]$ toward
-the axis and $p_0 I_z[K_1]$ along the axis. The first is the complete
-$X$ component for slope-only pressure and the second is the
-complete $z$ component for constant positive pressure. The other
-offset component along $Y$ is zero by reflection. Generic offset
-pressure still requires $I_X[K_1]$ and $I_{zz}[K_1]$. The projected
-approach evaluator applies to coaxial queries.
+## Full offset reference
+
+Let $\beta$ be the Cartesian spatial test index and $e_a$ the selected
+component index. For the exact retained signed bands, the vector formulas are
+
+$$
+\begin{aligned}
+P_{a,\beta}&=p_0 I_{\beta+e_a}[K_1]+g_z I_{\beta+e_a+e_z}[K_1],\\
+J_{a,\beta}&=b_z I_{\beta+e_a+e_z}[W_r/r^3]
+ -S_{zz}I_{\beta+e_a+2e_z}[W_r/r^3].
+\end{aligned}
+$$
+
+Each $I$ sums over the retained cells. The supported test degrees follow
+from the largest spatial index with a nonzero coefficient. The radial
+moment constructor admits indices through degree four. A nonzero
+pressure slope supports quadratic tests, axial strain supports linear
+tests, and rigid axial approach supports quadratic tests. A constant
+pressure also admits cubic tests. The physical support factors are
+$h^{|\beta|-1}$ for pressure and $h^{|\beta|-2}$ for the projected approach
+term when $g_z$ and $S_{zz}$ have already been converted to support units.
+Reflection cancels a moment with an odd total $Y$ exponent. An odd-$Y$
+test can therefore select a nonzero $Y$ force even when the unweighted
+force has no $Y$ component.
+
+The Maple helpers `restrictedAxialPressure` and `restrictedAxialApproach`
+take the cylinder radius, offset, signed caps, axial coefficients,
+radial profile and optional spatial index. They return three
+`[elementaryValue,residualRows]` pairs. The same
+`positiveAxialCells` partition feeds each component, and all residual
+rows use the [ungated side and cap constructor](capped-flux-reference.md)
+on the signed bands. A whole slab or a disconnected union uses the same
+profile and one exact contraction. The numerical checker can resolve
+these moments from the independently evaluated Euler table when the
+retained band is the exported $[0,1/2]$ or its reflection.
+[Maple helpers](../../maple/capped_axial_restrictions_reference.mpl)
+
+At $d=3/4$, $R=1/2$, the seven physical kernel checks evaluate both the
+toward-axis and axial components with signed coefficients. Independent
+tests use the side gradient, Legendre cap gradient, mixed cap $I_{Xz}$,
+$I_{zz}[K_1]=I_0[W]-[zC[W](z)]$ and the trace identity
+$\sum_a I_{\beta+2e_a}[W_r/r^3]=-I_\beta[K_1]$.
+The mixed Wendland2 pressure gives approximately $(0.081673,0,0.026253)$
+and the positive-slab projected approach gives
+$(-0.118275,0,-0.059959)$. Reflection reverses the last component of the
+approach vector and preserves the first. The same checks cover odd-$Y$
+tests, coefficient zeros and two signed halves.
+
+For a separated two-band exact control, use $d=1/4$, $R=1/8$,
+caps $[-1/2,3/4]$, $b_z=1/4$, and $S_{zz}=-1$. The gate retains
+$[-1/2,-1/4]\cup[0,3/4]$. For the polynomial control $W=r^4/4$,
+which gives $W_r/r^3=1$ inside this support-contained cylinder, the
+exact approach vector is $(43\pi/49152,0,167\pi/98304)$.
+Separate Cartesian disk and axial band integrations verify each
+component of the shifted-cylinder control, including polynomial tests
+and the reversed signed bands. [Exact and seven-kernel receipts](../../results/capped-offset-axial-restrictions/)
+
+## Direct Warp reductions and measured scope
+
+For the unweighted axial pressure component, integration by parts
+over the retained slab gives
+
+$$
+P_z=g_z I_0[W]+(p_0+g_z l)C[W](l)-(p_0+g_z u)C[W](u).
+$$
+
+The pressure is zero at any cap created by the pressure cutoff.
+The transverse component remains $p_0 I_X[K_1]+g_z I_{Xz}[K_1]$.
+Existing cap periods supply $I_z[K_1]$ and $I_{Xz}[K_1]$.
+Completing the unweighted offset pressure also needs the full offset
+occupancy and transverse gradient. For projected approach, odd axial
+powers can reduce to signed cap tails using $z\,dz=r\,dr$, leaving
+Laurent powers and possible radial logarithms. Even axial powers,
+including the general $I_{zz}[W_r/r^3]$, retain bulk periods.
+The remaining bulk periods still need a bounded-cost Warp evaluator.
 [Capped bulk dependencies](capped-cylinder-bulk.md)
 
-The independent Maple reference solves the exact signed gate
-polynomial for its real roots and tests an interior point of each
-cell. It uses spherical-band moments on the resulting coaxial
-domains. The offset parts use the independent Legendre and
-transverse-polar cap references. Analytic Wendland2 controls give
+The measured offset Warp outputs are $g_z I_{Xz}[K_1]$ toward the axis
+and $p_0 I_z[K_1]$ along the axis. The first is the full $X$ component
+for slope-only pressure and the second is the full $z$ component
+for constant positive pressure. The measured projected approach
+evaluator uses coaxial queries.
+
+The original standalone checker tests the coaxial contractions
+against spherical-band moments. Its two offset parts use the
+independent Legendre and transverse-polar cap references. Analytic Wendland2 controls give
 $P_z=1/2$ for slope-only pressure over the positive half-ball,
 $J_z=-7/3$ for rigid positive axial approach and $J_z=-19/12$
 for $b_z=S_{zz}=1$. Reflecting that last case gives $+19/12$.
@@ -95,3 +166,14 @@ Generate the controls and resource records with
 in each Core precision. These standalone diagnostics leave
 solver qualification open.
 [Fields, controls and timings](../../results/capped-axial-restrictions/)
+
+Regenerate the full offset vector controls after assembling the
+[ungated Euler references](capped-flux-euler-export.md):
+
+```sh
+out=results/capped-offset-axial-restrictions
+mkdir -p "$out"
+bash maple/verify_scripts.sh capped_axial_restrictions > "$out/polynomial.log"
+bash maple/verify_scripts.sh check_capped_offset_axial_values > "$out/seven-kernels.log"
+sed -n 's/^CSV //p' "$out/seven-kernels.log" > "$out/mixed-vectors.csv"
+```
