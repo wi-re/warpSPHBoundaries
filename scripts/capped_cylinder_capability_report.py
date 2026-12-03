@@ -27,6 +27,7 @@ SOURCES = {
     "horizontal": "cylinder-horizontal-pressure",
     "cuts": "capped-cylinder-cuts",
     "coaxial": "capped-coaxial-moments",
+    "coaxial-weighted": "capped-coaxial-moments/weighted",
     "sector": "capped-coaxial-sector",
 }
 SOURCE_NAMES = {
@@ -37,6 +38,7 @@ SOURCE_NAMES = {
     "horizontal": "Pressure plane perpendicular to axis",
     "cuts": "Support, cone and axis-parallel pressure plane",
     "coaxial": "Coaxial bulk",
+    "coaxial-weighted": "Expanded coaxial bulk and weighted Hessian",
     "sector": "Coaxial sectors and transverse approach",
 }
 DOMAINS = {
@@ -44,9 +46,10 @@ DOMAINS = {
     "rim": "Off-axis finite cylinder with arbitrary ordered fixed caps. The axial gradient is the lower minus upper W cap trace. The dense report uses radius 0.75 h and length 1.25 h.",
     "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
     "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
-    "horizontal": "A moving plane z = c in the interior of the capped solid. Raw xK₁ and zK₁ area traces. The pressure caller supplies the axial bounds and division by |∇p|.",
+    "horizontal": "A moving plane z = c within the two signed caps, including coincidence with either cap. Outside planes give zero. Raw xK₁ and zK₁ area traces before the pressure caller divides by |∇p|.",
     "cuts": "Off-axis filled-cylinder support volume, support intersected with an axial cone through the query, and a pressure plane parallel to the cylinder axis. Plane output is the three raw components of the surface integral of qK₁.",
     "coaxial": "Query on the axis, ungated, signed planar caps. The measured 26 requests cover specified even transverse powers and axial factors through total degree four. Constant Hessian diagonal only.",
+    "coaxial-weighted": "Query on the axis, ungated, signed planar caps. The 45-request sweep adds selected even-transverse weighted Hessian components and higher projected, angular, and radial second-derivative moments through degree four.",
     "sector": "Query on the axis. Fixed azimuth sectors about the cylinder axis and rigid approach half-spaces with transverse normal. Selected odd components through degree four.",
 }
 NAMES = {
@@ -128,9 +131,10 @@ def cases(device, precision):
     grouped = {}
     for family in SOURCES:
         run = folder(family, device, precision)
-        if family in ("surface", "cuts", "coaxial", "sector"):
+        if family in ("surface", "cuts", "coaxial", "coaxial-weighted", "sector"):
             name = {"surface": "controls.csv", "cuts": "comparisons.csv",
-                    "coaxial": "signed-errors.csv", "sector": "signed-errors.csv"}[family]
+                    "coaxial": "signed-errors.csv", "coaxial-weighted": "signed-errors.csv",
+                    "sector": "signed-errors.csv"}[family]
             inputs = [(None, run / name)]
         else:
             inputs = [(path.parent.name, path) for path in sorted(run.glob("*/controls.csv"))]
@@ -165,7 +169,7 @@ def worst_sample(rows):
 
 def scale_rows(family, term, kernel, device, precision):
     run = folder(family, device, precision)
-    if family == "coaxial":
+    if family in ("coaxial", "coaxial-weighted"):
         rows = read_csv(RESULTS / SOURCES[family] / "operator-throughput.csv")
         return {int(r["rows"]): (float(r["million_interactions_per_s"]), float(r["cuda_event_ms"] or r["host_wall_ms"]))
                 for r in rows if r["device_precision"] == device+"-"+precision and r["term"] == term and r["kernel"] == kernel}
@@ -181,15 +185,27 @@ def allocation(family, term, kernel, device, precision):
     if device != "cuda-0":
         return {}
     run = folder(family, device, precision)
+    timed_term = term.replace("lower-cap-", "upper-cap-") if family == "surface" else term
+    timed_dir = run / kernel
+    if family in ("surface", "cuts", "sector"):
+        timed_dir /= timed_term
+    timed_path = timed_dir / "resources.json"
+    timed = json.loads(timed_path.read_text()).get(timed_term,{}) if timed_path.is_file() else {}
     if family == "surface":
         path = run / "inventory-resources.json"
     else:
         directory = {"axial-cone": "cone", "volume": "volume"}.get(term, term)
+        if family == "cuts" and term.startswith("plane-"):
+            directory = "plane"
         path = run / directory / "inventory-resources.json"
-    if path.is_file():
-        return json.loads(path.read_text())
-    path = run / kernel / "resources.json"
-    return json.loads(path.read_text()).get(term, {}) if path.is_file() else {}
+    if not path.is_file():
+        path = run / "inventory-resources.json"
+    receipt = json.loads(path.read_text()) if path.is_file() else {}
+    if "compiled_sha256" in timed and "compiled_sha256" in receipt and timed["compiled_sha256"] != receipt["compiled_sha256"]:
+        # A newer capture for another request cannot supply compiler
+        # measurements for the timed binary.
+        return timed
+    return receipt or timed
 
 
 def geometry_term(family, term, kernel):
@@ -231,9 +247,11 @@ def exact_position(row, family, x, y):
             return (float(x[j]), float(y[i]))
         return None
     distance = float(row["distance"])
-    height = (HALF_LENGTH-float(row["upper"]) if family == "horizontal" else
-              -(float(row["lower"])+float(row["upper"]))/2)
-    if float(row["radius"]) == RADIUS and (family == "horizontal" or float(row["upper"])-float(row["lower"]) == 2*HALF_LENGTH):
+    lo,hi = float(row["lower"]),float(row["upper"])
+    height = -(lo+hi)/2
+    if family == "horizontal" and float(row.get("height") or hi) != hi:
+        return None
+    if float(row["radius"]) == RADIUS and hi-lo == 2*HALF_LENGTH:
         if height in x and distance in y:
             return height,distance
     return None
@@ -243,7 +261,8 @@ def describe(row):
     label = row.get("case", "Sample "+row.get("sample", ""))
     geometry = [f"{tag}={row[key]}" for tag,key in (
         ("R","radius"),("d","distance"),("c₋","lower"),("c₊","upper"),("cone cos","cone_cos"),
-        ("axis N","normal_center"),("axis T","tangent_center"),("plane c","plane_height")) if key in row]
+        ("axis N","normal_center"),("axis T","tangent_center"),("plane c","plane_height"),
+        ("plane c","height"),("approach","approach"),("u","u"),("v","v")) if key in row]
     return " · ".join((label,*geometry))
 
 
@@ -366,15 +385,22 @@ def capability_section(all_cases):
                 peak = sampled_peak(readings)
                 value, reference, signed = errors(worst) if worst else (None,None,None)
                 timing = scale_rows(family,term,kernel,device,precision)
+                resource = allocation(family,term,kernel,device,precision)
+                spill = resource.get("offline_ptxas",{})
                 rows.append((term_name(term),"Geometry" if geometry_term(family,term,kernel) else kernel,
                              device.upper(),precision.replace("float","FP"),len(readings),
                              sum(not np.isfinite(errors(row)[0]) for row in readings),describe(worst) if worst else "—",
                              number(value),number(reference),number(signed),
                              number(100*abs(signed)/peak if signed is not None and peak else None),
-                             f"{number(timing[max(timing)][0])} at {max(timing):,}" if timing else "—"))
+                             f"{number(timing[max(timing)][0])} at {max(timing):,}" if timing else "—",
+                             number(resource.get("registers_per_thread")),number(resource.get("local_bytes_per_thread")),
+                             number(resource.get("theoretical_occupancy_percent")),
+                             number(spill.get("spill_load_bytes")),number(spill.get("spill_store_bytes"))))
         details.append("<details><summary>"+escape(SOURCE_NAMES[family])+"</summary>"+
                        table(("Scalar request","Kernel","Device","Precision","References","Nonfinite","Worst sampled input",
-                              "Warp","Maple","Warp − Maple","|Error| / sampled peak (%)","M/s at largest batch"),rows)+"</details>")
+                              "Warp","Maple","Warp − Maple","|Error| / sampled peak (%)","M/s at largest batch",
+                              "CUDA registers/thread","CUDA local B/thread","Occupancy ceiling (%)",
+                              "Offline spill load B","Offline spill store B"),rows)+"</details>")
     links = [
         ("Coaxial occupancy and axial gradient fields","capped-cylinder/capped-cylinder.html"),
         ("Off-axis cap and axial gradient fields","capped-cylinder-rim/capped-cylinder-rim.html"),
@@ -383,18 +409,25 @@ def capability_section(all_cases):
         ("Axial-odd bulk derivation","../docs/derivations/capped-cylinder-bulk.md"),
         ("Horizontal pressure plane derivation","../docs/derivations/cylinder-horizontal-pressure.md"),
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
+        ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
+    open_links = (("Tilted pressure plane quartic (Maple)", "capped_oblique_plane.mpl"),
+                  ("General gated meridian (Maple)", "capped_gated_meridian.mpl"))
+    open_evidence = " · ".join(f"<a href='../../maple/{path}'>{escape(label)}</a>" for label,path in open_links
+                               if (ROOT/"maple"/path).is_file())
     return ("<section id='capability'><h2>Capability and exact domain</h2>"
             "<p>These are standalone Warp measurements at unit support. Generic solver use remains open.</p>"
             + table(("Family","Measured scope","Captured devices and precisions"),sources)
             + "<h3>Open requests</h3>" + table(("Request","Status"),OPEN)
+            + (f"<p>Reference-only reductions · {open_evidence}</p>" if open_evidence else "")
             + "<h3>Detailed field reports and derivations</h3><p>"+links+"</p></section>"
             + "<section id='sampled'><h2>Signed sampled errors and throughput</h2>"
             "<p>The worst sample maximizes absolute error. The denominator is the maximum absolute Maple value "
             "over the controls for that exact term and kernel. CPU timing is diagnostic. An em dash marks unavailable "
-            "data or an undefined percentage. Entire control sets remain in their measurement folders.</p>"
+            "data or an undefined percentage. CUDA resource columns show allocations and static compiler results. "
+            "Entire control sets remain in their measurement folders.</p>"
             + "".join(details) + "</section>")
 
 
