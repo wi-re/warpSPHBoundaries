@@ -14,7 +14,7 @@ Here $I_\alpha[K]=\int_S y^\alpha K(r)\,dA$ on the occupied support, $y$ points 
 | --- | --- | --- |
 | Occupancy, density, polynomial fields and bulk porous loads | $\textcolor{#3979B8}{I_\alpha[W]}$. Elliptic in general. The field, nodal test and lever only select $\alpha$. | Occupancy and the first axial mass moment have separate scalar evaluations. |
 | Constant-contact pressure, continuity and projection | $\textcolor{#AD651E}{G_j=I_{e_j}[K_1]}$. One disc arc for each contributing kernel piece. Affine pressure uses $\textcolor{#AD651E}{I_{e_j+e_k}[K_1]}$. Elliptic. | The live continuity gradient uses the order-five tube model on its approved radius range. The diagnostics evaluate the exact gradient and both diagonal second moments of $K_1$. |
-| Direct viscosity and unregularized Morris | $L_\alpha=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ in 2D. Morris uses the second family alone, with its operator sign. Elliptic. | The diagnostics evaluate unregularized Morris, scalar $W_{rr}$, $L_0$ and the axial first moment of the direct Laplacian. |
+| Direct viscosity and unregularized Morris | $L_\alpha=\textcolor{#B45471}{I_\alpha[W_{rr}]}-\textcolor{#AD651E}{I_\alpha[K_1]}$ in 2D. Morris uses the second family alone, with its operator sign. Elliptic. | The diagnostics cover unregularized Morris, scalar $W_{rr}$, $L_0$, the axial first Laplacian moment, both diagonal second Laplacian moments and the scalar trace for rigid rotation. |
 | Projected viscosity and split Hessian | $I_{\beta+e_j+e_k}[W_r/r^3]$ and $I_{\beta+e_j+e_k}[W_{rr}/r^2]$. Elliptic, with the same two primitives. | The tensor diagnostic returns both complete constant-field tensors in the radial frame. |
 | Cone gradient and directional counts | The normalized cone uses $3I_{e_j}[1/r]/(\pi h^3)$, generally elliptic. The support and wedge **areas are elementary**. | The surface diagnostic measures the cone gradient, lens area and a sector cut by a through-query line. |
 | Positive affine pressure and its moving interface | The active area moments use the same elliptic pair. The integral along the pressure chord is **elementary**. | The offset chord diagnostic measures length and scalar and first moments of $W,K_1$. General active-area pressure assembly is open. |
@@ -36,6 +36,51 @@ For the plots the centre is $(-d,0)$ and the outward axis is $+x$. The full disc
 | Surface and coverage | Integrate $1,x,y,W,xW,yW$ and the cone on the exposed physical arc inside support. Reflection changes the sign of the transverse first moments. Intersect the offset line with both discs for the chord traces. The cone gradient and the two areas use the whole lens or its specified sector. [Implementation](../../scripts/disc_moments/surface.py) |
 
 The disc volume evaluator has one scalar output per request. Occupancy, Morris and the radial second derivative each use the normal flux of their own radial primitive. The two axial first moments each use an angularly weighted boundary trace of the requested profile. The transverse gradient moment uses the angular integral alone. The axial gradient moment requires the trace minus that transverse integral. Both are local intermediates in the axial calculation, and only the axial result leaves the interaction. [Request-specific contractions](../../scripts/disc_moments/volume.py)
+
+### Second Laplacian moment and rigid-rotation trace
+
+Let $P$ be homogeneous of degree two and let $K_\Delta=W_{rr}+W_r/r$.
+Write $W/C=\sum_n c_n(k-r)^n$ for a kernel layer of radius $k$ at unit
+support. The profile $rK_\Delta/C$ is a polynomial of degree one less than
+the layer, with coefficient of $(k-r)^j$ given by
+
+$$
+b_j=k(j+1)(j+2)c_{j+2}-(j+1)^2c_{j+1}.
+$$
+
+For $A(r)=r^{-3}\int_0^r t^2\sum_j b_j(k-t)^j\,dt$,
+the radial field $C P(y)y A(r)/r$ has divergence $P K_\Delta$.
+Thus the existing quadratic volume calculation applies with this combined
+profile. Its physical arc uses the normal factor and the shared $du/r$
+Carlson measure, while the query-centred rim uses the corresponding
+finite radial primitive. In the radial frame the mixed component is zero
+by reflection. The transverse request contracts $P=y_y^2$. The axial
+request uses the trace integral minus the transverse integral within that
+interaction. The trace request contracts $P=r^2$ directly and skips the
+transverse contraction. The three launches each write one scalar and hold
+the centred coefficients and moments locally.
+
+For outward radial unit vector $n$ and tangent $t=(-n_y,n_x)$, the world
+component at indices $i,j$ is
+$n_i n_j L_{xx}+t_i t_j L_{yy}$. The scalar evaluator can apply these two
+weights to the same primitive via a weighted trace and transverse moment.
+On a concentric disc of radius $R<h$, integration over the angle makes the
+diagonal moments equal and the mixed moment zero. With full support,
+integration by parts reduces the trace to $4\int W\,dA=4$ and each
+diagonal component to $2$. Each second Laplacian moment and the trace are
+dimensionless.
+
+The world-frame probe uses physical displacement and support inputs,
+including $R=1/4$ and $h=1/16$ from `obstaclePair` at its configured
+resolution. It checks axis-aligned, oblique, reflected, full-support and
+concentric configurations. The same probe assembles the Hessian from
+the measured radial tensor $H^r$ and the projected tensor $P$ as
+$H=H^r+\mathrm{tr}(P)I-P$, rotates it into the world frame and scales it
+by $h^{-2}$. The [Maple checker](../../maple/60_disc_world_moments.mpl)
+integrates the Cartesian monomials with the independent Legendre reference
+in physical units. The [probe driver](../../scripts/check_disc_world_moments.py)
+is a field validation and the inventory viewer times the individual
+normalized radial-frame Laplacian requests.
 
 On one clipped arc put $a=|d-\rho|$, $b=d+\rho$, $H=q-a$, $v=(r-a)/H$ and $z=2v-1$. The Carlson moments already contain one factor of $v$. The volume angular weight has precisely this factor,
 
