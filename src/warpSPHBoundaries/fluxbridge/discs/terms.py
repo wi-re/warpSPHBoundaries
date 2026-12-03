@@ -35,7 +35,6 @@ with c = sqrt(R^2 - a). They are the straight-edge recurrences with an
 even weight and no endpoint terms.
 """
 
-import torch
 import warp as wp
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
@@ -51,16 +50,23 @@ RHO_MIN = 2.0
 TERMS = frozenset({Term.kernel_gradient})
 
 
-def outside_domain(terms, radii, support):
-    """Device flag: whether a disc of `radii` is outside a requested term's domain.
+@wp.kernel(enable_backward=False)
+def _gradient_domain(radii: wp.array(dtype=scalar_t), largest: wp.array(dtype=scalar_t),
+                     slot: int, flags: wp.array(dtype=wp.int32)):
+    # The comparison disc_kernel_gradient makes, at the largest support.
+    if radii[wp.tid()] < scalar_t(RHO_MIN) * largest[0]:
+        wp.atomic_max(flags, slot, 1)
 
-    `support` is the largest query support, a device scalar. The tube-map
-    gradient is defined for radii of at least RHO_MIN supports, the same
-    comparison `disc_kernel_gradient` makes at Core precision.
+
+def check_domain(terms, group, largest, slot, flags):
+    """Set `flags[slot]` if a disc of `group` is outside a requested term's domain.
+
+    `largest` holds the largest query support. The tube-map gradient is
+    defined for radii of at least RHO_MIN supports.
     """
-    if Term.kernel_gradient not in terms:
-        return support.new_zeros((), dtype=torch.bool)
-    return (wp.to_torch(radii) < RHO_MIN * support).any()
+    if Term.kernel_gradient in terms:
+        wp.launch(_gradient_domain, len(group), inputs=[group.radii, largest, slot],
+                  outputs=[flags], device=group.device)
 
 
 @wp.func

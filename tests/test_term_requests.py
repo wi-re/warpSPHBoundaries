@@ -5,7 +5,7 @@ before the first step. A request outside a discretization's terms, kernels,
 dimension or support domain fails there, and no step runs.
 """
 
-from importlib import import_module
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -13,53 +13,110 @@ import torch
 import warp as wp
 
 from warpSPHBoundaries import fluxbridge as fb
-from warpSPHBoundaries.fluxbridge.discs.terms import RHO_MIN, disc_kernel_gradient
+from warpSPHBoundaries.fluxbridge.discs.terms import disc_kernel_gradient
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
+from warpSPHCore import DomainDescription, callAudit
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from test_registered_geometry import _channel_bodies, _run_probe
+from test_registered_geometry import _attach_probes, _channel_bodies
 
 G, L_0 = fb.Term.kernel_gradient, fb.Term.kernel_laplacian
+# The approved tube-map gradient is defined for disc radii of at least two
+# supports (docs/derivations/circle-boundary.md).
+APPROVED_RHO = 2
+BOUNDARY_SEARCH = "[warpSPH] - [deltaSPH - 01] boundary adjacency"
+
+
+def _run_openflow(tensor, with_disc):
+    """One registered openFlow step with element channel walls.
+
+    Returns the sections Core's call audit saw, the obstacle disc's radius
+    and the largest support, and the setup error if the run raised one.
+    """
+    from warpSPH.cases import importCase
+    from warpSPH.runner import run
+
+    case = importCase("openFlow")
+    probed = {}
+
+    def initial_conditions(ctx, system):
+        case.initialConditions(ctx, system)
+        bodies = _channel_bodies(ctx, "polygons")
+        disc = bodies[-1][0].discretization
+        assert disc.kind == "discs"
+        probed.update(radius=float(wp.to_torch(disc.radii)[0]),
+                      support=float(system.state.supports.max()))
+        system.state, _ = _attach_probes(system.state, bodies if with_disc else bodies[:-1])
+
+    state_type = tensor(0)
+    error = None
+    callAudit.reset()
+    callAudit.enable(torchOps=False, syncs=False, launches=False)
+    try:
+        run(replace(case, initialConditions=initial_conditions), device=str(state_type.device),
+            precision=str(state_type.dtype).rsplit(".", 1)[-1], nSteps=1, cudaGraph=False,
+            plot=False, video=False, store=False, show=False, progress=False, quiet=True)
+    except NotImplementedError as raised:
+        error = raised
+    finally:
+        sections = set(callAudit._sections)
+        callAudit.disable()
+        callAudit.reset()
+    return sections, probed, error
 
 
 @pytest.mark.registered_case
-def test_openflow_disc_outside_the_gradient_domain_fails_at_setup(tensor, monkeypatch):
-    from warpSPH.cases import importCase
+def test_openflow_disc_outside_the_gradient_domain_fails_at_setup(tensor):
+    # Control: without the disc the same run reaches the boundary search.
+    sections, _, error = _run_openflow(tensor, with_disc=False)
+    assert error is None and BOUNDARY_SEARCH in sections
 
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    search = delta.buildBoundaryAdjacency
-    searches = []
-
-    def observe(*args, **kwargs):
-        searches.append(True)
-        return search(*args, **kwargs)
-
-    monkeypatch.setattr(delta, "buildBoundaryAdjacency", observe)
-    probed = {}
-
-    def make_bodies(ctx, state):
-        bodies = _channel_bodies(ctx, "polygons")
-        disc = bodies[-1][0].discretization
-        probed.update(row=len(state.rigidBodies) + len(bodies) - 1,
-                      radius=float(wp.to_torch(disc.radii)[0]),
-                      support=float(state.supports.max()))
-        return bodies
-
-    with pytest.raises(NotImplementedError, match="outside the evaluated domain") as failure:
-        _run_probe(importCase("openFlow"), tensor, monkeypatch, make_bodies, steps=1, params={})
-    # The registered obstacle is one support across, below the model's domain.
-    assert probed["radius"] < RHO_MIN * probed["support"]
-    assert str(failure.value).endswith(f"discs of body {probed['row']}.")
-    assert not searches
+    sections, probed, error = _run_openflow(tensor, with_disc=True)
+    # The registered obstacle is one support across, below the approved domain.
+    assert probed["radius"] < APPROVED_RHO * probed["support"]
+    assert error is not None and "outside the evaluated domain of discs" in str(error)
+    # No stage ran: neither the particle nor the boundary search.
+    assert not any("deltaSPH" in name for name in sections), sorted(sections)
 
 
-def _bodies(*descriptors):
-    return [SimpleNamespace(discretization=descriptor) for descriptor in descriptors]
+def _groups(tensor, *descriptors):
+    """Placed element groups of a roster with one sampled body first."""
+    bodies = [SimpleNamespace(discretization=None)]
+    bodies += [SimpleNamespace(discretization=descriptor) for descriptor in descriptors]
+    groups = fb.ElementGroups(bodies, device=str(tensor(0).device))
+    poses = torch.eye(3, dtype=tensor(0).dtype, device=tensor(0).device)
+    groups.update(poses.expand(len(bodies), 3, 3).contiguous())
+    return groups
+
+
+def _domain(tensor, dim):
+    return DomainDescription(tensor([0.0] * dim), tensor([4.0] * dim),
+                             torch.zeros(dim, dtype=torch.bool, device=tensor(0).device), dim)
 
 
 def _disc(tensor, radius):
     return fb.Discretization("discs", tensor([[[0.0, 0.0]]]), radius.reshape(1))
+
+
+def test_require_terms_rejects_what_the_discretizations_do_not_evaluate(tensor):
+    triangle = fb.Discretization("triangles", tensor([[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]]))
+    edge = fb.Discretization("polygons", tensor([[[0.0, 0.0], [1.0, 0.0]]]))
+    supports = tensor([0.125, 0.25])
+    kernel = KernelFunctions.Wendland2
+    plane = _domain(tensor, 2)
+    straight = _groups(tensor, triangle, edge)
+
+    fb.require_terms(straight, (G, L_0), kernel, plane, supports)
+    with pytest.raises(NotImplementedError, match="L_0 integral for discs"):
+        fb.require_terms(_groups(tensor, triangle, _disc(tensor, tensor(1.0))), (L_0,), kernel,
+                         plane, supports)
+    with pytest.raises(NotImplementedError, match="2D elements; the domain is 3D"):
+        fb.require_terms(straight, (G,), kernel, _domain(tensor, 3), supports)
+    with pytest.raises(NotImplementedError, match="Gaussian"):
+        fb.require_terms(straight, (G,), KernelFunctions.Gaussian, plane, supports)
+    with pytest.raises(TypeError):
+        fb.require_terms(straight, ("G",), kernel, plane, supports)
 
 
 @wp.kernel(enable_backward=False)
@@ -72,43 +129,28 @@ def _disc_gradient(radius: wp.array(dtype=scalar_t), support: scalar_t, kernel: 
                                   vec2(zero, zero), r, kernel)
 
 
-def test_require_terms_rejects_what_the_discretizations_do_not_evaluate(tensor):
-    triangle = fb.Discretization("triangles", tensor([[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]]))
-    edge = fb.Discretization("polygons", tensor([[[0.0, 0.0], [1.0, 0.0]]]))
-    supports = tensor([0.25, 0.125])
+def test_disc_gradient_domain_is_the_approved_radius_at_the_largest_support(tensor):
+    """Setup accepts a disc from two supports up, where the evaluator returns a finite G."""
+    # The largest support follows a smaller one.
+    supports = tensor([0.125, 0.25, 0.0625])
+    cutoff = APPROVED_RHO * tensor(0.25)
+    below = torch.nextafter(cutoff, cutoff.new_zeros(()))
     kernel = KernelFunctions.Wendland2
-    straight = _bodies(None, triangle, edge)
+    plane = _domain(tensor, 2)
 
-    fb.require_terms(straight, (G, L_0), kernel, 2, supports)
-    fb.require_terms(_bodies(None), (G, L_0), KernelFunctions.Gaussian, 3, supports)
-    with pytest.raises(NotImplementedError, match="L_0 integral for discs"):
-        fb.require_terms([*straight, *_bodies(_disc(tensor, tensor(1.0)))], (L_0,),
-                         kernel, 2, supports)
-    with pytest.raises(NotImplementedError, match="2D elements; the domain is 3D"):
-        fb.require_terms(straight, (G,), kernel, 3, supports)
-    with pytest.raises(NotImplementedError, match="Gaussian"):
-        fb.require_terms(straight, (G,), KernelFunctions.Gaussian, 2, supports)
-    with pytest.raises(TypeError):
-        fb.require_terms(straight, ("G",), kernel, 2, supports)
-
-
-def test_disc_gradient_domain_matches_the_evaluator(tensor):
-    """Setup accepts a disc exactly where the evaluator returns a finite G."""
-    supports = tensor([0.25, 0.125])
-    smallest = RHO_MIN * supports.max()
-    below = torch.nextafter(smallest, smallest.new_zeros(()))
-    kernel = KernelFunctions.Wendland2
-    bodies = _bodies(None, _disc(tensor, smallest.clone()), _disc(tensor, tensor(1.0)))
-    fb.require_terms(bodies, (G,), kernel, 2, supports)
-    rejected = _bodies(None, _disc(tensor, tensor(1.0)), _disc(tensor, below.clone()))
-    with pytest.raises(NotImplementedError, match=r"G request .*: discs of body 2\.$"):
-        fb.require_terms(rejected, (G,), kernel, 2, supports)
+    fb.require_terms(_groups(tensor, _disc(tensor, cutoff.clone()), _disc(tensor, tensor(1.0))),
+                     (G,), kernel, plane, supports)
+    for radius in (below, tensor(0.375)):
+        rejected = _groups(tensor, _disc(tensor, tensor(1.0)), _disc(tensor, radius.clone()))
+        with pytest.raises(NotImplementedError, match="G request is outside the evaluated domain "
+                                                      "of discs"):
+            fb.require_terms(rejected, (G,), kernel, plane, supports)
 
     gradients = []
-    for radius in (smallest, below):
+    for radius in (cutoff, below):
         out = wp.zeros(1, dtype=vec2, device=str(supports.device))
         wp.launch(_disc_gradient, 1, inputs=[wp.from_torch(radius.reshape(1).clone()),
-                                             scalar_t(float(supports.max())), int(kernel.value)],
+                                             scalar_t(0.25), int(kernel.value)],
                   outputs=[out], device=str(supports.device))
         gradients.append(wp.to_torch(out)[0])
     accepted, rejected = gradients

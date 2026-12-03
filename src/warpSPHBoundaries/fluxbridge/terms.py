@@ -1,7 +1,7 @@
 """Shared entry points for analytic terms over live element interactions."""
 
-import torch
 import warp as wp
+from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
@@ -12,64 +12,68 @@ from .polygons import terms as edge_terms
 from .polygons.terms import edge_kernel_gradient, edge_kernel_laplacian
 from .triangles import terms as triangle_terms
 from .triangles.terms import triangle_kernel_gradient, triangle_kernel_laplacian
-from .types.elements import _ELEMENT_LAYOUTS
 from .types.geometry import vec2
 from .types.interactions import ElementInteraction, InteractionRows
 from .types.terms import Term
 from .types.views import array_view
 
-# Each discretization's evaluated requests, and the device check of its
-# support domain where a term has one.
+# Each discretization's evaluated requests, and the Warp launch of its
+# support-domain check where a term has one.
 _TERMS = {"triangles": triangle_terms.TERMS, "polygons": edge_terms.TERMS,
           "discs": disc_terms.TERMS}
-_DOMAINS = {"discs": disc_terms.outside_domain}
+_DOMAINS = {"discs": disc_terms.check_domain}
 
 
-def require_terms(bodies, terms, kernel, dim, supports):
+@wp.kernel(enable_backward=False)
+def _largest_support(supports: wp.array(dtype=scalar_t), largest: wp.array(dtype=scalar_t)):
+    wp.atomic_max(largest, 0, supports[wp.tid()])
+
+
+def require_terms(groups, terms, kernel, domain, supports):
     """Reject a term request the roster's discretizations cannot evaluate.
 
-    Call once before the first step. `bodies` is the rigid-body roster,
-    `terms` the operation's `Term` requests, `kernel` the case's Core
-    `KernelFunctions`, `dim` the Core domain's dimension and `supports` the
-    support of every query row. Bodies are rigid and disc radii fixed; the
-    caller keeps supports constant, so the decision holds for the run. A
-    discretization with a support domain is decided on the device and read
-    once here, at setup.
+    Call once before the first step. `groups` are the roster's placed
+    `ElementGroups`, `terms` the operation's `Term` requests, `kernel` the
+    case's Core `KernelFunctions`, `domain` the Core domain the terms are
+    evaluated in and `supports` the support of every query row. Bodies are
+    rigid and disc radii fixed; the caller keeps supports constant, so the
+    decision holds for the run. Support domains are checked in Warp, one
+    launch per discretization over all its elements, and their flags are
+    read once here, at setup.
     """
     terms = frozenset(terms)
     if not all(isinstance(term, Term) for term in terms):
         raise TypeError("Term requests must be fluxbridge.Term members.")
-    entries = {}
-    for row, body in enumerate(bodies):
-        descriptor = body.discretization
-        if descriptor is not None and descriptor.points.shape[0]:
-            entries.setdefault(descriptor.kind, []).append((row, descriptor))
-    if not terms or not entries:
+    kinds = tuple(groups)
+    if not terms or not kinds:
         return
     kernel = KernelFunctions(kernel)
     if kernel not in LAYERED_KERNELS:
         raise NotImplementedError(f"No analytic boundary terms for the {kernel.name} kernel.")
-    for kind in entries:
-        element_dim = _ELEMENT_LAYOUTS[kind][1]
-        if element_dim != dim:
-            raise NotImplementedError(f"{kind} are {element_dim}D elements; the domain is {dim}D.")
+    for kind in kinds:
+        dimension = groups[kind].dimension
+        if dimension != domain.dim:
+            raise NotImplementedError(f"{kind} are {dimension}D elements; the domain is {domain.dim}D.")
         missing = sorted(term.value for term in terms - _TERMS[kind])
         if missing:
             raise NotImplementedError(f"No {', '.join(missing)} integral for {kind}.")
-    checked = [(kind, row, descriptor) for kind, rows in entries.items() if kind in _DOMAINS
-               for row, descriptor in rows]
+    checked = [kind for kind in kinds if kind in _DOMAINS]
     if not checked or supports.shape[0] == 0:
         return
-    device = checked[0][2].points.device
-    largest = wp.to_torch(array_view(supports, scalar_t, (supports.shape[0],), "Query supports",
-                                     device)).amax()
-    flags = torch.stack([_DOMAINS[kind](terms, descriptor.radii, largest)
-                         for kind, _, descriptor in checked]).tolist()
-    outside = [f"{kind} of body {row}" for (kind, row, _), flag in zip(checked, flags) if flag]
+    device = groups[checked[0]].device
+    supports = array_view(supports, scalar_t, (supports.shape[0],), "Query supports", device)
+    with torchWarpStream(device):
+        largest = wp.zeros(1, dtype=scalar_t, device=device)
+        wp.launch(_largest_support, supports.shape[0], inputs=[supports], outputs=[largest],
+                  device=device)
+        flags = wp.zeros(len(checked), dtype=wp.int32, device=device)
+        for slot, kind in enumerate(checked):
+            _DOMAINS[kind](terms, groups[kind], largest, slot, flags)
+        outside = [kind for kind, flag in zip(checked, wp.to_torch(flags).tolist()) if flag]
     if outside:
         requested = ", ".join(sorted(term.value for term in terms))
-        raise NotImplementedError(f"The {requested} request is outside the evaluated domain at the "
-                                  f"largest query support for: {'; '.join(outside)}.")
+        raise NotImplementedError(f"The {requested} request is outside the evaluated domain of "
+                                  f"{', '.join(outside)} at the largest query support.")
 
 
 @wp.func

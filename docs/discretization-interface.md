@@ -175,21 +175,30 @@ step 13.
 contraction that has an evaluator behind the shared entry point
 (`kernel_gradient`, `kernel_laplacian`); a member is added with its
 evaluator. Each discretization declares the terms it evaluates in its
-`terms.py` (`TERMS`), its ambient dimension in `_ELEMENT_LAYOUTS`, and,
-where a term has one, the device check of its support domain. Every term
-supports the kernels with a truncated-power table (`LAYERED_KERNELS`).
-`require_terms(bodies, terms, kernel, dim, supports)` takes the roster,
-the operation's requests, the case's kernel, the Core domain's dimension
-and every query row's support. It rejects, with `NotImplementedError`, a
-term a populated discretization does not evaluate, another kernel, another
-dimension, or a body outside a term's support domain. Bodies are rigid and
-disc radii fixed, and δ⁺-SPH keeps supports constant
-(`WeaklyCompressibleState.supports` is a constant field), so the decision
-holds for the run. The support domain is decided on the device against the
-largest query support and read once, at setup; no step adds a read. Once a
-term is active, the step's existing non-finite check covers its output.
-The only support domain today is the disc gradient's `ρ ≥ 2` supports
+`terms.py` (`TERMS`) and, where a term has one, the Warp check of its
+support domain. Every term supports the kernels with a truncated-power
+table (`LAYERED_KERNELS`).
+`require_terms(groups, terms, kernel, domain, supports)` takes the roster's
+placed `ElementGroups`, the operation's requests, the case's kernel, the
+Core domain the terms are evaluated in and every query row's support. It
+rejects, with `NotImplementedError`, a term a populated discretization does
+not evaluate, another kernel, an element dimension other than the domain's,
+or a discretization with an element outside a term's support domain.
+The support domain is checked in Warp: one launch takes the largest
+support, and one launch per discretization compares all its elements and
+sets that discretization's flag. The flags are read once, at setup; no
+step adds a read. Bodies are rigid and disc radii fixed, and δ⁺-SPH keeps
+supports constant (`WeaklyCompressibleState.supports` is a constant field),
+so the decision made on the state that takes the first step holds for the
+run. The only support domain today is the disc gradient's `ρ ≥ 2` supports
 ([Disc terms](#disc-terms)).
+
+Nothing at run time checks a term's output. The runner's per-step read
+covers the maximum speed (its non-finite check) and the boundary-search
+status; it does not inspect the read-only wall rate. Once a term is
+authoritative, a non-finite value reaches that check only through the
+velocity it changes, which need not happen in the same step (a density
+rate first changes pressure).
 
 An operation declares a set of typed bulk moment entries or named contractions
 from the table below. A scalar entry is `(profile, α)`. The profile selects
@@ -475,9 +484,9 @@ treatment of periodic seams, which shift like the interior.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, dim, supports)` at setup |
-| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)`, which requests `CONTINUITY_TERMS = (Term.kernel_gradient,)` for the roster and supports of `state`, and `continuityWallRate(boundary, state, domain, kernel)` |
-| warpSPH | `runner._requireElementBodies` calls `requireContinuityWall` for the initial state before any step |
+| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_terms(groups, (Term.kernel_gradient,), kernel, domain, supports)` at setup |
+| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)`, which requests `CONTINUITY_TERMS = (Term.kernel_gradient,)` for the roster of `state`, placed as the boundary search places it, its supports and `config.domain`, and `continuityWallRate(boundary, state, domain, kernel)` |
+| warpSPH | `runner._requireElementBodies` calls `requireContinuityWall` after any checkpoint restore and its case hook, before the first step |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module when it is given; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, stageLoads)` with rigid bodies; the two element entries are `None` without element bodies |
 

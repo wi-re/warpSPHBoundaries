@@ -245,6 +245,31 @@ def maple():
     return maple
 
 
+def _attach_probes(state, probes):
+    """`state` with element bodies `(body, pose, source)` appended to its roster.
+
+    Returns the new state and the `(source, row)` pairs of bodies that
+    follow a sampled body's velocity.
+    """
+    from warpSPH.rigidBody import withRoster
+
+    roster = len(state.rigidBodies)
+    bodies, poses, velocities, pairs = [], [], [], []
+    for row, (body, pose, source) in enumerate(probes, start=roster):
+        body.bodyID = row
+        bodies.append(body)
+        poses.append(pose)
+        velocities.append(pose.new_zeros(3) if source is None else state.bodyVelocities[source].clone())
+        if source is not None:
+            pairs.append((source, row))
+    poses, velocities = torch.stack(poses), torch.stack(velocities)
+    if roster:
+        poses = torch.cat((state.bodyPoses, poses))
+        velocities = torch.cat((state.bodyVelocities, velocities))
+    return withRoster(state, (*state.rigidBodies, *bodies), bodyPoses=poses, bodyVelocities=velocities,
+                      bodyAccelerations=torch.zeros_like(poses)), pairs
+
+
 def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None,
                on_stage=None):
     """Run `case` with element bodies added to its rigid-body roster.
@@ -281,26 +306,8 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
-        state = system.state
-        probes = make_bodies(ctx, state)
-        roster = len(state.rigidBodies)
-        bodies, poses, velocities, pairs = [], [], [], []
-        for row, (body, pose, source) in enumerate(probes, start=roster):
-            body.bodyID = row
-            bodies.append(body)
-            poses.append(pose)
-            velocities.append(pose.new_zeros(3) if source is None else state.bodyVelocities[source].clone())
-            if source is not None:
-                pairs.append((source, row))
+        system.state, pairs = _attach_probes(system.state, make_bodies(ctx, system.state))
         context.update(ctx=ctx, pairs=pairs)
-        poses, velocities = torch.stack(poses), torch.stack(velocities)
-        if roster:
-            poses = torch.cat((state.bodyPoses, poses))
-            velocities = torch.cat((state.bodyVelocities, velocities))
-        from warpSPH.rigidBody import withRoster
-
-        system.state = withRoster(state, (*state.rigidBodies, *bodies), bodyPoses=poses, bodyVelocities=velocities,
-                                  bodyAccelerations=torch.zeros_like(poses))
 
     def post_step(ctx, state, step):
         if case.postStep is not None:
