@@ -14,14 +14,14 @@ $P$ between $|z|$ and $\sqrt{R^2+z^2}$, clipping both endpoints at $b$.
 Expand only the low-degree spatial factor $(r^2-z^2)^l$, using
 
 $$
-F_j(q)=\int_q^b r^{2j+1}P(r)\,dr,\qquad
+F_n(q)=\int_q^b r^{2n+1}P(r)\,dr,\qquad
 \frac{M_{ijk}[P]}{A_{ij}}
-=\sum_{j=0}^{l}(-1)^{l-j}\binom lj
-\int_{c_-}^{c_+} z^{k+2(l-j)}
-  \bigl[F_j(|z|)-F_j(\sqrt{R^2+z^2})\bigr],dz.
+=\sum_{n=0}^{l}(-1)^{l-n}\binom ln
+\int_{c_-}^{c_+} z^{k+2(l-n)}
+  \bigl[F_n(|z|)-F_n(\sqrt{R^2+z^2})\bigr]\,dz.
 $$
 
-The integrand $F_j$ is zero for arguments at or beyond the layer knot.
+The radial tail $F_n$ is zero for arguments at or beyond the layer knot.
 Reflect each negative axial interval into the positive half-axis with
 the sign of its axial power. Unit-support kernel normalization is
 Core's $C_3$. Volume instead uses $P=1$ and cone requests use

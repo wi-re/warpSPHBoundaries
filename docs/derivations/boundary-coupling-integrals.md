@@ -556,7 +556,7 @@ conditioning and bounded-cost evaluation at Core precision remain open.
 | Discs | Incomplete Legendre $F,E$, equivalently Carlson $R_F,R_D$. Whole monotone half-arcs use the complete values. |
 | Tetrahedra and oriented triangle meshes | None for ordinary bulk moments, the combined Hessian, planar pressure cuts and polynomial surface traces. Separate projected and second-derivative angular moments can require the complex dilogarithm $\operatorname{Li}_2$. |
 | Ungated infinite cylinders | Complete $K,E,\Pi$ as needed and one physical real $F_3$ value per knot for ordinary kernel moments off axis. Separate angular tensors can require two additional $F_3$ values. |
-| Finite cylinders with fixed cap heights | Incomplete $F,E,\Pi$ and $\operatorname{Li}_2$ can occur. Additional cap and shortened-arc weights have exact integral reductions with a common endpoint basis still open. |
+| Finite cylinders with fixed caps, ungated bulk | Algebraic Euler integrals and their first logarithmic derivatives give a common reference basis for every surveyed spatial index. They can be expressed with Lauricella $F_D$ and first parameter derivatives. Simpler cap and axial components use elementary or ordinary elliptic integrals. A bounded-cost general Warp evaluator remains open. [Reduction and evaluated component inventory](capped-flux-euler-export.md) |
 
 ### Local frames
 
