@@ -21,7 +21,11 @@ step is qualified for the element body.
 ## Where we are (3 Dec 2026)
 
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
-  and 11 and 12 on 3 December 2026. Step 13 is next.
+  and 11 and 12 on 3 December 2026.
+- Step 13's pressure row awaits review: the per-body closest point
+  (`fluxbridge.body_contact`), the read-only region 14 caller with the
+  contact pressure, and the element load section
+  ([contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)).
 - First target: the fixed obstacles of `obstaclePair`. The user's decisions
   of 2 December 2026 are recorded in the
   [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):
@@ -31,8 +35,8 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Ready: the step 13 rows for pressure, element loads, shifting and
-  no-penetration. `L_0` exists and is checked for
+- Next in step 13: the shifting and no-penetration rows, which reuse the
+  closest point. `L_0` exists and is checked for
   triangles and directed edges, so the viscosity row can start on polygon
   obstacles. The circles of `obstaclePair` wait for a disc `L_0`, which is
   separate derivation work
