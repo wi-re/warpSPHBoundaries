@@ -1,5 +1,6 @@
 """World-space elements indexed by the frontend's rigid-body roster."""
 
+import torch
 import warp as wp
 from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.radiusSearch.csr import validateParticleCounts
@@ -61,9 +62,16 @@ class ElementGroups:
                         wp.copy(radii, descriptor.radii, dest_offset=start)
                     counts[row] = size
                     start += size
+                offsets = [0]
+                for size in counts:
+                    offsets.append(offsets[-1] + size)
+                # The Core segmented reduction takes an index permutation.
+                # Element loads already follow body order, so this is the identity.
+                indices = torch.arange(count, dtype=torch.int64, device=wp.device_to_torch(self.device))
                 self._groups[kind] = ElementGroup(
                     kind, rest, wp.empty_like(rest), rows, radii,
-                    wp.array(counts, dtype=wp.int64, device=self.device), self._transforms,
+                    wp.array(offsets, dtype=wp.int64, device=self.device), wp.from_torch(indices),
+                    self._transforms,
                 )
 
     def update(self, transforms):
