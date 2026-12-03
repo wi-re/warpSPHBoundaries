@@ -85,8 +85,8 @@ NAMES = {
     "plane-axial": "Parallel plane axial component",
 }
 OPEN = (
-    ("Off-axis weighted bulk", "General occupancy, radial gradient, direct Laplacian, higher spatial moments and angular tensors. The fixed-height rim introduces an incomplete logarithm-weighted endpoint; the axial-odd exceptions are measured below."),
-    ("Kernel-weighted lateral trace", "The unweighted capped side is evaluated. Weighted traces split at fixed-height endpoints and remain open."),
+    ("Off-axis weighted bulk", "General occupancy, radial gradient, direct Laplacian, higher spatial moments and angular tensors. The fixed-height rim introduces an incomplete logarithm-weighted endpoint. Complete radial Gx has high-precision analytic references; its general Warp evaluator remains open."),
+    ("Kernel-weighted lateral trace", "Weighted side W has high-precision analytic references for all seven profiles, including mixed cap and sphere endpoints. The Warp side evaluator currently measures unweighted geometry."),
     ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. General measured Warp evaluation remains open."),
     ("General pressure and approach gates", "Positive-part affine pressure, oblique or axial-mixed rigid approach, and affine strain gates remain open beyond the listed special cuts."),
     ("General oblique cone and sectors", "The measured off-axis cone is axial. General sector axes and apertures remain open beyond the coaxial sectors."),
@@ -197,8 +197,11 @@ def scale_rows(family, term, kernel, device, precision):
     run = folder(family, device, precision)
     if family in ("coaxial", "coaxial-weighted"):
         rows = read_csv(RESULTS / SOURCES[family] / "operator-throughput.csv")
-        return {int(r["rows"]): (float(r["million_interactions_per_s"]), float(r["cuda_event_ms"] or r["host_wall_ms"]))
-                for r in rows if r["device_precision"] == device+"-"+precision and r["term"] == term and r["kernel"] == kernel}
+        merged = {int(r["rows"]): (float(r["million_interactions_per_s"]), float(r["cuda_event_ms"] or r["host_wall_ms"]))
+                  for r in rows if r["device_precision"].replace("/", "-").replace(":", "-") == device+"-"+precision
+                  and r["term"] == term and r["kernel"] == kernel}
+        if merged:
+            return merged
     timed_term = term
     if family == "surface":
         timed_term = term.replace("lower-cap-", "upper-cap-")
@@ -213,7 +216,7 @@ def allocation(family, term, kernel, device, precision):
     run = folder(family, device, precision)
     timed_term = term.replace("lower-cap-", "upper-cap-") if family == "surface" else term
     timed_dir = run / kernel
-    if family in ("surface", "cuts", "sector"):
+    if family in ("surface", "cuts", "sector", "coaxial", "coaxial-weighted"):
         timed_dir /= timed_term
     timed_path = timed_dir / "resources.json"
     timed = json.loads(timed_path.read_text()).get(timed_term,{}) if timed_path.is_file() else {}
@@ -444,6 +447,7 @@ def capability_section(all_cases):
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
         ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
         ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
+        ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
