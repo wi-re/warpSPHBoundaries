@@ -92,11 +92,11 @@ NAMES = {
     "pressure-offset-z-constant": "Off-axis positive axial pressure Z · constant contribution",
 }
 OPEN = (
-    ("Off-axis weighted bulk", "General occupancy, radial gradient, direct Laplacian, higher spatial moments and angular tensors. The fixed-height rim introduces an incomplete logarithm-weighted endpoint. Complete radial Gx has high-precision analytic references; its general Warp evaluator remains open."),
+    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. General Warp evaluation remains open beyond the measured components."),
     ("Kernel-weighted lateral trace", "Weighted side W has high-precision analytic references for all seven profiles, including mixed cap and sphere endpoints. The Warp side evaluator currently measures unweighted geometry."),
     ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. High-precision references cover the three oriented components for seven profiles. General Warp evaluation remains open."),
-    ("General pressure and approach gates", "Positive-part affine pressure, oblique or axial-mixed rigid approach, and affine strain gates remain open beyond the listed special cuts."),
-    ("General oblique cone and sectors", "The measured off-axis cone is axial. General sector axes and apertures remain open beyond the coaxial sectors."),
+    ("General pressure and approach gates", "The exact meridian reduction applies at fixed azimuth to general affine pressure and approach gates. Evaluation of the general outer azimuth integral remains open."),
+    ("General oblique cone and sectors", "Oblique-cone volume has high-precision geometric controls. Measured Warp coverage includes the off-axis axial cone and the listed coaxial sectors."),
 )
 NONNEGATIVE = {"side-area","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
                "lower-cap-xW","upper-cap-xW","volume","axial-cone"}
@@ -450,6 +450,16 @@ def reference_section():
         "reflected":"Reflected section · R = 1/2, axis (1/4, 1/8), caps [−1/4, 3/8], a = 1/8",
         "full-footprint":"Full footprint · R = 2, axis (0, 0), caps [−3, 3], a = 1/4",
     }
+    cone_geometry = {
+        "mixed":"Mixed side and cap · R = 3/8, d = 1/8, caps [−1/8, 5/8], n = (2/3, 2/3, 1/3), μ = 1/2",
+        "reflected":"Reflected · R = 3/8, d = 1/8, caps [−5/8, 1/8], n = (2/3, 2/3, −1/3), μ = 1/2",
+        "complement":"Complement · R = 3/8, d = 1/8, caps [−1/8, 5/8], n = (−2/3, −2/3, −1/3), μ = −1/2",
+        "elliptic-cap":"Elliptic cap · R = 2, d = 1/4, caps [−1/4, 1/8], n = (3/5, 0, 4/5), μ = 4/5",
+        "tilted-halfspace":"Tilted half-space · R = 3/8, d = 1/8, caps [−1/8, 1/8], n = (0, 3/5, 4/5), μ = 0",
+        "tilted-sphere-slab":"Tilted sphere slab · R = 2, d = 1/4, caps [−1/2, 1/2], n = (0, 3/5, 4/5), μ = 0",
+        "rim-sector":"Rim sector · R = d = 1/2, caps [0, 1], n = (0, 1, 0), μ = 0",
+        "wide-contained":"Wide cone in a contained support · R = 2, d = 1/4, caps [−2, 2], n = (2/3, 2/3, 1/3), μ = −1/3",
+    }
     normal = " · n = (3/5, 0, 4/5)"
     side_terms = {"gradient-x":"Transverse gradient hGx", "side-W":"Weighted lateral area h ∫ W dS"}
     plane_terms = {"0":"Tilted plane normal", "1":"Tilted plane Y tangent", "2":"Tilted plane XZ tangent"}
@@ -466,6 +476,11 @@ def reference_section():
         [plane_terms[row["component"]],row["kernel"],tilted_geometry[row["geometry"]]+normal,row["reference"]]
         for row in read_csv(RESULTS/"capped-cylinder-tilted"/"plane-values.csv")
     )
+    cone = read_csv(RESULTS/"capped-oblique-cone"/"euler.csv")
+    rows.extend(
+        ["Oblique cone volume", row["kernel"], cone_geometry[row["geometry"]], row["reference"]]
+        for row in cone
+    )
     payload = json.dumps(rows,separators=(",",":")).replace("<","\\u003c")
     pending = "" if any(row["geometry"] == "mixed" for row in bulk) else (
         '<p>The mixed off-axis bulk reference file is pending.</p>'
@@ -473,7 +488,8 @@ def reference_section():
     return (
         '<section id="offline-reference"><h2>Offline analytic reference values</h2>'
         '<p>Unit-support values from Maple-derived formulas evaluated at high precision. The device and precision '
-        'controls above apply only to the measured Warp fields. In the tilted-plane rows, <i>a</i> is the signed plane offset.</p>'
+        'controls above apply only to the measured Warp fields. In the tilted-plane rows, <i>a</i> is the signed plane offset. '
+        'For the oblique cone, the cylinder axis passes through (d, 0) and the gate is n·q ≥ μ|q|.</p>'
         + pending +
         '<div class="controls"><label>Reference term<select id="offline-term"></select></label>'
         '<label>Kernel<select id="offline-kernel"></select></label></div>'
@@ -503,7 +519,7 @@ def reference_section():
   function updateKernels() {
     const previous = kernel.value;
     const choices = [...new Set(rows.filter(row => row[0] === term.value).map(row => row[1]))];
-    kernel.replaceChildren(...choices.map(name => new Option(name)));
+    kernel.replaceChildren(...choices.map(name => new Option(name === "geometry" ? "Unweighted geometry" : name, name)));
     if (choices.includes(previous)) kernel.value = previous;
     render();
   }
@@ -574,11 +590,13 @@ def capability_section(all_cases):
         ("Radial and side Euler reference values (CSV)","capped-cylinder-euler/side-values.csv"),
         ("Tilted plane reference values (CSV)","capped-cylinder-tilted/plane-values.csv"),
         ("Full off-axis bulk reference values (CSV)","capped-flux-euler/bulk-values.csv"),
+        ("Oblique cone volume reference values (CSV)","capped-oblique-cone/euler.csv"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
     open_links = (("Tilted pressure plane quartic (Maple)", "capped_oblique_plane.mpl"),
                   ("Tilted plane Euler reference (Maple)", "capped_tilted_pressure_reference.mpl"),
+                  ("Oblique cone contour reference (Maple)", "capped_oblique_cone.mpl"),
                   ("General gated meridian (Maple)", "capped_gated_meridian.mpl"),
                   ("Ungated radial flux (Maple)", "capped_ungated_radial_flux.mpl"),
                   ("Exact bulk residual constructor (Maple)", "capped_flux_reference.mpl"))
@@ -595,8 +613,9 @@ def capability_section(all_cases):
             + table(("Family","Measured scope","Captured devices and precisions"),sources)
             + "<h3>Open requests</h3>" + table(("Request","Status"),OPEN)
             + (f"<p>Reference-only reductions · {open_evidence}</p>" if open_evidence else "")
-            + "<p>The Maple meridian solver also returns exact full-volume moments on the axis with combined axial pressure, "
-              "axial relative velocity, transverse-isotropic strain and an axial cone. General gates retain an outer azimuth integral.</p>"
+            + "<p>At fixed azimuth, Maple integrates the radius analytically and constructs exact rational meridian cells. "
+              "On-axis axial pressure, axial relative velocity, transverse-isotropic strain and an axial cone share a closed azimuthal moment, "
+              "giving exact full-volume moments. For general affine gates, evaluation of the outer azimuth integral remains open.</p>"
             + "<h3>Detailed field reports and derivations</h3><p>"+links+"</p></section>"
             + "<section id='sampled'><h2>Signed sampled errors and throughput</h2>"
             "<p>The worst sample maximizes absolute error. The denominator is the maximum absolute Maple value "
