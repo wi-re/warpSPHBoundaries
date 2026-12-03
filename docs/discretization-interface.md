@@ -522,16 +522,16 @@ replaces it later.
 
 **Shifting at an element wall (clarified 3 December 2026).** Qualify the
 zero-shift policy first, then replace it with the normal projection:
-1. A particle with an active element interaction gets no shift. This is
-   warpSPH's existing `zero` projection (`modules/shifting/wrapper.py`)
-   applied with the mask "has an active interaction in the boundary
-   adjacency", evaluated on the device.
+1. Start with warpSPH's computed shift. Using the existing element
+   interaction traversal, write zero to the read-only result for each
+   fluid particle with a live overlap. This applies the existing `zero`
+   policy to the element contact set.
 2. For each body the particle interacts with, its shift loses the component
    pointing into that body: `s ← s − min(0, s·n_ib) n_ib`, with
    `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the per-body contact point
-   used for the contact pressure. This is the existing projection of a shift
-   pointing into a surface (`_restrictSurfaceShift`), with the contact
-   normal in place of the free-surface normal.
+   used for the contact pressure. The direction test is the same one-sided
+   rule as warpSPH's free-surface projection, expressed here with a normal
+   pointing from the solid toward the query.
 
 Shifting runs at finalization on the accepted positions, so it needs a
 boundary adjacency valid there. As in PLAN step 7, that is the reused list
