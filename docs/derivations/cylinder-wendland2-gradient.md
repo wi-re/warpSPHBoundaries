@@ -127,6 +127,73 @@ a gap of $0.75h$. At radius 16 the result was $-51.968$ against
 $0.0132423$ in Maple. FP64 reached 15.08% at radius 128. These runs
 still give Warp the algebraic endpoint from Maple. [CUDA FP32 log](../../results/cylinder-wendland2-gradient/cuda-float32.log) · [CUDA FP64 log](../../results/cylinder-wendland2-gradient/cuda-float64.log)
 
+### Whole-ring Carlson contraction
+
+For $b\le1$, put $c=1-a$, $B=b-a$, $m=B/c$, and change to
+$t=\sin^2\theta$. After polynomial division by $a+Bt$, the algebraic
+correction has a polynomial times $t(1-t)$ plus a pole times that same
+factor. The polynomial uses the centered cosine moments shared with the
+lateral surface. The only rational moment needed is
+$P=\int t(1-t)/(1+nt)\,d\mu$, where $n=B/a$ and
+$d\mu=d\theta/\sqrt{1-m\sin^2\theta}$. For $a\ge B$ use
+\[
+P=\frac{(1+n)R_J(0,1-m,1,1+n)-R_D(0,1-m,1)}{3n}.
+\]
+This follows by subtracting the two Carlson integral kernels with
+$t=1/(1+z)$ in the Carlson integration variable $z$. Carry $n$ through
+duplication separately from the two coalescing poles. At duplication
+step $j$ the poles differ by $4^{-j}n$. Define
+$\alpha(p)=p(\sqrt x+\sqrt y+\sqrt z)+\sqrt{xyz}$ and
+$v^2=(p-x)(p-y)(p-z)/\alpha(p)^2$ for the shifted roots and pole.
+The circular term is $\arctan(v)/(v\alpha(p))$. Its difference from
+the coincident pole uses $(\arctan(v)/v-1)/v^2$ computed as
+$-R_J(1,1,1,1+v^2)/3$ using the existing Carlson duplication.
+The identity follows by substituting $s=1/\sqrt{1+z}$ in this
+repeated-root Carlson integral. Here $v^2\le n\le1$. The terminal
+Carlson polynomial carries the same divided difference. For $a<B$, the large
+negative characteristic uses the reciprocal identity from the
+[support volume](cylinder-moments.md#unweighted-support-volume).
+
+At $b=1$ the polynomial moments reduce to $1/(2j+1)$ in the variable
+$\sin\theta$. The pole term uses the same arctangent remainder when
+$a\ge B$. The logarithmic weight uses the dilogarithm limit and
+reduces to four times Catalan's constant at $a=0$. For other whole rings
+it uses the existing real Appell chart. The gradient vanishes on the axis
+and for a zero-radius cylinder. When $(R+d)^2$ rounds to zero, the
+$O(dR^2)$ gradient is also below representability. In the direct pole
+chart the final contraction keeps $d$ outside the elliptic terms. The
+smallest positive distance can therefore still carry a representable
+gradient at a normal radius.
+
+The CPU and CUDA sweeps each used 35,392 points per precision, including
+five subnormal controls per precision. Every output was finite. At
+$R=1/8$ with the smallest positive offset, both devices preserved the
+smallest positive scalar as the gradient. The CUDA FP32 peak-scaled
+discrepancy with FP64 on identical input coordinates was $0.00374\%$.
+At that point Maple returned $0.06760752$, against $0.06755147$ on FP32
+CUDA, a $0.0829\%$ signal-relative error. At $R=3/4$ and $d=2^{-20}$,
+FP32 CUDA returned $1.0124164\times10^{-6}$ against
+$1.0123851\times10^{-6}$ in Maple. Near the support rim, the largest
+negative CUDA FP32 output was $-3.36\times10^{-6}$ against the positive
+Maple value $8.30\times10^{-9}$. This residual is $0.000225\%$ of the
+planar peak but loses the signal. The original direct subtraction of
+third-kind integrals gave a $15.0\%$ peak error at an even smaller
+whole-ring gradient. These are standalone numerical controls. The
+whole-ring evaluator has no solver qualification.
+
+At 4,096, 65,536 and 1,048,576 CUDA interactions the warm rates were
+90.1, 1,293 and 2,088 M/s in FP32 and 4.11, 33.0 and 49.2 M/s in FP64.
+The corresponding 4,096-interaction kernel times were 0.042 and
+0.992 ms. The entry used 71/116 registers and 24/504 compiler local
+bytes per thread with 50.0/33.3% theoretical occupancy in FP32/FP64.
+Offline assembly reported zero spill loads and stores, and the entry
+allocated zero global scratch. Nsight Compute denied GPU counter
+access, so executed local-memory traffic and achieved occupancy remain
+unmeasured. Reproduce the CPU and CUDA batches with
+`python scripts/check_cylinder_gradient_whole.py --device cpu --maple`
+and `--device cuda:0 --maple` in each Core precision.
+[Fields, Maple probes and timings](../../results/cylinder-gradient/whole/)
+
 Run in the Warp environment. Use `--device cuda:0` for the GPU split.
 
 ```bash
