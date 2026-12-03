@@ -57,6 +57,35 @@ $$
 
 Split at $R,|c_\pm|,\sqrt{R^2+c_\pm^2}$ inside the layer. Every remaining differential is rational in $r$ and $\sqrt{r^2-R^2}$, hence elementary (for example use $r+\sqrt{r^2-R^2}$ on $r>R$). This also covers a half-space or a slab within support when $R\ge1$. For an offset rim, equation (1) is a shared one-dimensional residual. Its minimum special-function basis and its FP32/FP64 evaluation remain open.
 
+### Measured coaxial occupancy and axial gradient
+
+For a solid cylinder with $d=0$, take one kernel layer $P(r)$ with outer
+knot $k$. Its radial tail $T(q)=\int_q^k rP(r)\,dr$ vanishes for $q\ge k$.
+The area integral on a slice at $z$ and its two uses are
+
+$$
+C(z)=2\pi\big[T(|z|)-T(\sqrt{R^2+z^2})\big],\qquad
+\lambda=\int_{c_-}^{c_+}C(z)\,dz,\qquad
+hG_z=C(c_-)-C(c_+).
+$$
+
+Here $P$ includes the 3D normalization and lengths are in support units.
+The transverse gradient is zero by axial symmetry. For a layer power
+$(k-r)^j$, the tail polynomial is
+$k(k-q)^{j+1}/(j+1)-(k-q)^{j+2}/(j+2)$.
+Occupancy integrates that polynomial along two straight chords using the
+existing exact line moments at distances zero and $R$. The gradient evaluates
+the two cap values with a divided polynomial difference, using
+$R^2/(\sqrt{R^2+z^2}+|z|)$ for the radial interval width when the side limits the slice.
+
+The independent Maple reference integrates spherical shells. At fixed $r$, on
+the positive half from $0$ to cap height $c$, the occupied axial interval is
+$[\sqrt{\max(0,r^2-R^2)},\min(c,r)]$ when the endpoints are ordered.
+The shell measure is $2\pi r\,dr\,dz$. Integrating $W$ and $-zW'(r)/r$ over
+these bands checks the occupancy and the oriented gradient independently,
+including the sign when the nearer cap changes. The report includes seven
+kernel profiles and controls at additional lengths. [Measured fields](../../results/capped-cylinder/capped-cylinder.html) · [Warp terms](../../scripts/cylinder_moments/capped_axis.py) · [Maple reference](../../maple/capped_cylinder_axis.mpl)
+
 ## 2. Both caps, the side and a moving pressure plane
 
 For the cap at $z=c$, set $U=H^2-c^2$. Its unoriented surface moment for a ball endpoint is zero if $U\le0$. Otherwise it is

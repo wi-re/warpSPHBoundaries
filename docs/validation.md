@@ -696,3 +696,41 @@ The [fixed-gap comparison figure](../results/cylinder-gradient/clipped-gradient.
 also uses the archived CUDA logarithmic-split controls. Generate them
 with the [earlier split check](derivations/cylinder-wendland2-gradient.md)
 and run `python scripts/plot_cylinder_gradient.py`.
+
+
+### Solid capped cylinder on its axis
+
+The [capped-cylinder report](../results/capped-cylinder/capped-cylinder.html)
+compares occupancy and axial query gradient to Maple at every point of a
+radius–axial position grid. The cylinder length is $1.25h$. Each of seven
+kernels has 8,569 chart positions and seven additional controls for radius,
+length and support tangency. The peak for a percentage is the largest
+absolute Maple value of that same kernel and term on the chart.
+
+| Term | Worst CPU FP32 error / peak | Worst CUDA FP32 error / peak |
+| --- | ---: | ---: |
+| Occupancy | 0.00564% | 0.00450% |
+| Axial gradient | 0.00341% | 0.00364% |
+
+All four maxima are Wendland6. At $R/h=1/4096$ and cap heights $-1/8,3/4$,
+the Wendland6 CUDA FP32 occupancy is $-1.43\times10^{-5}$ against
+$4.89\times10^{-7}$ from Maple. Cancellation between the two radial
+endpoints can exceed the local mass for thin cylinders.
+The viewer includes every single-output timing, both precision modes and
+per-entry GPU resources. Each term dispatches the radial kernel by its Core
+identifier. This measures coaxial numerical functions. Off-axis finite
+cylinders and physical coupling remain open.
+
+Run from the checkout root in the Warp environment with local Maple and CUDA.
+Put the CUDA toolkit's `ptxas` on `PATH` to reproduce the offline spill counts.
+
+```bash
+mkdir -p results/capped-cylinder
+bash maple/verify_scripts.sh capped_cylinder_axis > results/capped-cylinder/maple.log
+for precision in float32 float64; do
+  export warpSPHCore_PRECISION="$precision"
+  python scripts/check_capped_cylinder.py --device cpu
+  python scripts/check_capped_cylinder.py --device cuda:0
+done
+python scripts/capped_cylinder_report.py
+```
