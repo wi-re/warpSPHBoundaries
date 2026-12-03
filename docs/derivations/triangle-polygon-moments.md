@@ -252,31 +252,56 @@ $$
 
 Both forms apply to triangles and oriented polygon loops, with holes contributing their outward solid normals. The compact formula also applies directly to an exterior solid using its occupied directions. An edge through the query carries zero radial flux away from the query. Use the angular correction at that point. At a vertex the **angular moment** matters. For $P=y_1y_2$ the full-circle angular integral vanishes, but the first-quadrant integral is $1/2$. Multiplying the full-support moment by the occupied angle fraction would miss this entry. Each angular integral is elementary, for example using $z=\tan(\theta/2)$ as in section 7.
 
-### Closed-contour projected viscosity and scalar Morris
+### Support-local projected viscosity and scalar Morris
 
 For the unweighted two-sided law, the radial primitive in unit-support
-coordinates is $w(r)-w(0)$ for $A_{jk}$ and its negative for scalar Morris.
-Here $w$ is extended by zero outside the support. Define
-$e=(s\,t+d\,n)/r$ for a unit tangent $t$, outward normal $n$ and
-$r^2=s^2+d^2$. The directed edge contributes
+coordinates is $w(r)-w(0)$ for $A_{jk}$ and its negative for scalar
+Morris. Use the compact form of the radial primitive by moving the
+constant into the occupied-direction correction. Define
+$e=(s\,t+d\,n)/r$ for a unit tangent $t$, outward normal $n$, and radius
+$r=\sqrt{s^2+d^2}$. The compact edge contributions are
 
 $$
-A_{jk,e}=d\int_{s_0}^{s_1}\frac{w(r)-w(0)}{r^2}\,e_j e_k\,ds,\qquad
-I_{0,e}[K_1]=-d\int_{s_0}^{s_1}\frac{w(r)-w(0)}{r^2}\,ds .
+A_{jk,e}=d\int_{e\cap B_1}\frac{w(r)}{r^2}\,e_j e_k\,ds,\qquad
+I_{0,e}[K_1]=-d\int_{e\cap B_1}\frac{w(r)}{r^2}\,ds.
 $$
 
-Each closed-element value has units $h^{-2}$ after multiplication by
-$C_2/h^2$. The primitive vanishes at the query, so an edge through the
-query has zero flux. Exterior segments supply the constant $-w(0)$.
-On a closed contour these segments also supply the anisotropic corner
-contribution when the query is a vertex. This form requires the whole
-oriented contour, including edges beyond support. The compact form with
-the occupied-direction correction is required if a search supplies only
-nearby edges.
+An edge through the query has zero flux. If the occupied directions have
+angle $\Theta$ and second moment $D_{jk}$, add $-w(0)D_{jk}$ to the
+projected sum and $w(0)\Theta$ to scalar Morris. Both values have units of
+$h^{-2}$ after multiplication by $C_2/h^2$.
 
-Translate one truncated layer to $\sum_j c_jr^j$ on its chord. Subtract
-the constant algebraically on that chord and integrate $-c_0$ on the
-remainder of the edge. Let $V_j=d\int r^{j-2}\,ds$,
+With a support candidate, choose the nearest point on the supplied
+oriented segments of the same solid. The sign of $d$ decides which side
+contains the query when the closest point is on a side. At a nearest
+vertex, the query displacement from the vertex has nonpositive dot
+product with both incident rays. It lies in their common normal cone, so
+the nonzero signed heights of the incident edges agree. Use the larger
+absolute height on a distance tie so a tangent continuation with zero
+height does not obscure the other edge's sign. An interior query
+has $\Theta=2\pi$ and $D=\pi I$. An exterior query has $\Theta=0$ and
+$D=0$. This classification makes no claim for a boundary-only empty row.
+Known containment supplied by a filled element separately gives the
+complete-circle values.
+
+At exact contour contact, let $a$ point along the outgoing ray and $b$
+point away from the query along the incoming side. The solid sweep
+counterclockwise from $a$ to $b$ gives $\Theta$, including the reflex
+angle at a reentrant or clockwise hole vertex. The angular entries are
+
+$$
+D_{xx}=\tfrac12(\Theta+b_xb_y-a_xa_y),\qquad
+D_{yy}=\tfrac12(\Theta-b_xb_y+a_xa_y),\qquad
+D_{xy}=\tfrac12(b_y^2-a_y^2).
+$$
+
+At a side contact $b=-a$, so $D=(\pi/2)I$. The same local scalar angle
+supplies occupancy, diagonal affine gradients, and quadratic Laplacian
+occupancy contributions. The vector angular correction for the weighted
+Laplacian comes from $(b_y-a_y,a_x-b_x)$.
+
+Translate one truncated layer to $\sum_j c_jr^j$ on its chord. Let
+$V_j=d\int r^{j-2}\,ds$,
 $N_j=d^3\int r^{j-4}\,ds$ and $X_j=d^2\int sr^{j-4}\,ds$.
 The projected contraction is
 $t_jt_k V+(n_jn_k-t_jt_k)N+(t_jn_k+n_jt_k)X$, with world axes as
@@ -299,9 +324,9 @@ $$
 
 Summing the projected diagonals gives $-I_0[K_1]$. The two diagonals
 are nonpositive and scalar Morris is nonnegative on a closed solid for
-the seven kernels. The final sum can show small sign errors near support
-misses because the constant exterior terms cancel across edges.
-[Maple pole-free endpoint and quadrant checks](../../maple/30_triangle_polygon_moments.mpl)
+the seven kernels. Near grazing, signed layer and contour contributions
+can cancel in floating point.
+[Maple endpoint and sector checks](../../maple/30_triangle_polygon_moments.mpl)
 
 ### What the line primitive actually integrates
 

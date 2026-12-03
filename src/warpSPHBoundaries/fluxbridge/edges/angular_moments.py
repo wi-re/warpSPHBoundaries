@@ -5,7 +5,7 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import kernel_layers
 from ..types.geometry import vec2
 from .laplacian import laplacian_flux
-from .line_moments import signed_chord_angle
+from .occupancy import LocalContour
 from .surface_moments import cutoff_tangent
 from .spatial_moments import clipped_line, compact_moment, radial_coefficients
 
@@ -43,10 +43,10 @@ def viscosity_angular_interval(d: scalar_t, lo: scalar_t, hi: scalar_t, angle: s
 @wp.func
 def viscosity_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, projected: bool,
                    tangent: vec2, normal: vec2, j: int, k: int) -> scalar_t:
-    """Regular flux on the whole directed edge; multiply by C₂/h² after summing.
+    """Compact flux on a directed edge, before the occupied-angle contribution.
 
     The projected profile has sign w'/r and the scalar Morris profile is -w'/r.
-    A projected component uses axes j,k in world space.
+    A projected component uses axes j,k in world space. Multiply the moment by C₂/h².
     """
     zero = scalar_t(0)
     if d == zero or hi <= lo:
@@ -63,26 +63,17 @@ def viscosity_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, project
         cross_weight = tangent[j] * normal[k] + normal[j] * tangent[k]
 
     d2 = d * d
-    r0 = wp.sqrt(d2 + lo * lo)
-    r1 = wp.sqrt(d2 + hi * hi)
-    full = viscosity_angular_interval(d, lo, hi, signed_chord_angle(d, lo, hi), r0, r1, projected,
-                                      trace_weight, normal_weight, cross_weight)
     result = zero
     for layer in range(layers.count):
         radius = layers.radii[layer]
-        poly = radial_coefficients(radius, layers.degree, layers.coefficients[layer])
         line = clipped_line(d, lo, hi, radius)
-        outside = full
         if line.hi > line.lo:
-            if lo == line.lo and hi == line.hi:
-                outside = zero
-            else:
-                outside -= viscosity_angular_interval(d, line.lo, line.hi, line.signed_angle,
-                                                      line.r0, line.r1, projected, trace_weight,
-                                                      normal_weight, cross_weight)
+            poly = radial_coefficients(radius, layers.degree, layers.coefficients[layer])
+            result += poly[0] * viscosity_angular_interval(d, line.lo, line.hi, line.signed_angle,
+                                                           line.r0, line.r1, projected, trace_weight,
+                                                           normal_weight, cross_weight)
 
             # V_j = d ∫ r^(j-2). NN_j = d² V_(j-2); TN_j uses s ds = r dr.
-            # The radial constant is cancelled analytically inside the layer.
             trace_odd = d * line.inverse
             first = trace_weight * trace_odd
             if projected:
@@ -117,8 +108,24 @@ def viscosity_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, project
                     trace_even = trace
                 else:
                     trace_odd = trace
-        result -= poly[0] * outside
     return result
+
+
+@wp.func
+def occupied_tensor_component(contour: LocalContour, angle: scalar_t, j: int, k: int) -> scalar_t:
+    """Integral of e_j e_k over the occupied unit directions in world axes."""
+    half = scalar_t(0.5)
+    value = scalar_t(0)
+    a = contour.outgoing
+    b = contour.incoming
+    if j == k:
+        value = half*angle
+        if contour.on_contour:
+            sign = scalar_t(1 - 2*j)
+            value += half*sign*(b[0]*b[1] - a[0]*a[1])
+    elif contour.on_contour:
+        value = half*(b[1]*b[1] - a[1]*a[1])
+    return value
 
 
 @wp.func

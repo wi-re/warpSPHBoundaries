@@ -62,12 +62,12 @@ def occupancy_interval(height: scalar_t, lower: scalar_t, upper: scalar_t, kerne
 
 
 @wp.func
-def occupancy_edge_chart(query: vec2, a: vec2, b: vec2, support: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+def directed_edge_chart(query: vec2, a: vec2, b: vec2, support: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t, vec2]:
     edge = b - a
     length = wp.length(edge)
     zero = scalar_t(0)
     if length == zero:
-        return zero, zero, zero
+        return zero, zero, zero, vec2(zero)
     offset_a = a - query
     offset_b = b - query
     # Form the signed height before normalizing the direction. At an exact
@@ -76,7 +76,71 @@ def occupancy_edge_chart(query: vec2, a: vec2, b: vec2, support: scalar_t) -> tu
     tangent = edge / length
     lower = wp.dot(offset_a, tangent) / support
     upper = wp.dot(offset_b, tangent) / support
+    return height, lower, upper, tangent
+
+
+@wp.func
+def occupancy_edge_chart(query: vec2, a: vec2, b: vec2, support: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+    height, lower, upper, tangent = directed_edge_chart(query, a, b, support)
     return height, lower, upper
+
+
+@wp.struct
+class LocalContour:
+    distance_sq: scalar_t
+    height: scalar_t
+    incoming: vec2
+    outgoing: vec2
+    found: bool
+    on_contour: bool
+
+
+@wp.func
+def observe_local_edge(contour: LocalContour, a: vec2, b: vec2, d: scalar_t,
+                       lo: scalar_t, hi: scalar_t, tangent: vec2) -> LocalContour:
+    """Reduce one support candidate. Endpoint offsets a,b are in support units."""
+    zero = scalar_t(0)
+    if hi <= lo:
+        return contour
+    distance_sq = d*d
+    if lo >= zero:
+        distance_sq = wp.dot(a, a)
+    elif hi <= zero:
+        distance_sq = wp.dot(b, b)
+
+    # When the minimum lies on a vertex, both incident segments see its
+    # same squared distance. A tangent continuation can give one zero
+    # height there, so keep the better-resolved signed height on a tie.
+    if not contour.found or distance_sq < contour.distance_sq or (
+        distance_sq == contour.distance_sq and wp.abs(d) > wp.abs(contour.height)
+    ):
+        contour.distance_sq = distance_sq
+        contour.height = d
+        contour.found = True
+    if d == zero and lo <= zero and hi >= zero:
+        contour.on_contour = True
+        if lo < zero:
+            contour.incoming = -tangent
+        if hi > zero:
+            contour.outgoing = tangent
+    return contour
+
+
+@wp.func
+def occupied_angle(contour: LocalContour, contained_without_edges: bool) -> scalar_t:
+    """Solid angle in radians from one body's oriented support candidates."""
+    zero = scalar_t(0)
+    pi = wp.atan2(zero, scalar_t(-1))
+    full = scalar_t(2)*pi
+    if contour.on_contour:
+        angle = wp.atan2(cross(contour.outgoing, contour.incoming),
+                         wp.dot(contour.outgoing, contour.incoming))
+        if angle < zero:
+            angle += full
+        return angle
+    if (contour.found and contour.height > zero) or (not contour.found and contained_without_edges):
+        return full
+    return zero
 
 
 @wp.func

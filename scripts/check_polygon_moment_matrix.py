@@ -54,13 +54,13 @@ def measure(args):
         is_cuda = wp.get_device().is_cuda
         for shape in SHAPES:
             points = vertices(shape)
-            v = wp.array(points.astype(dtype), dtype=vec2)
+            edges = wp.array(np.stack((points, np.roll(points, -1, axis=0)), axis=1).astype(dtype), dtype=vec2)
             for size in args.sizes:
                 x, y = [wp.array(a.astype(dtype), dtype=scalar_t) for a in grid(points, size)]
                 out = wp.empty((size, size), dtype=scalar_t)
                 for label, (term, component) in components(args).items():
                     for kernel in KERNELS:
-                        inputs = [v, x, y, KernelFunctions[kernel].value, term, component]
+                        inputs = [edges, x, y, KernelFunctions[kernel].value, term, component, False]
                         wp.launch(contour, out.shape, inputs=inputs, outputs=[out])
                         if is_cuda:
                             wp.synchronize_device()
