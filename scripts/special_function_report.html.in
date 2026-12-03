@@ -726,9 +726,9 @@ function scaling() {
   if(!sizes.includes(state.batch))state.batch=Math.max(0,...sizes);
   drawScaling("rate");drawScaling("time");
   const {workload,seed}=data[0]??run();
-  const description=matched
-    ?(newOnly()?"Finite values on inputs newly supported by the current revision":"Same ordered inputs for both revisions")
-    :workload;
+  const compareRevisions=data.some(r=>r.meta.label!==data[0]?.meta.label);
+  const description=newOnly()?"Finite values on inputs newly supported by the current revision"
+    :matched && compareRevisions?"Same ordered inputs for both revisions":workload;
   $("scaling-note").textContent=description+" · seed "+seed;
   const unit=matched?"finite values":"evaluations";
   $("batch-heading").textContent=state.batch?integer(state.batch)+" "+unit+" per launch":"Batch measurements";

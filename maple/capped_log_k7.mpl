@@ -21,6 +21,22 @@ for m from 0 to 4 do for n from 0 to 4 do
            /(m!*n!*pochhammer(9,m+n)));
 end do end do:
 
+u:=a+Delta*x:
+affineRoot:=sqrt(a+c^2+Delta*x):
+check("active cap logarithm differential",
+      diff(arcsinh(c/sqrt(u)),x)+c*Delta/(2*u*affineRoot)):
+check("affine-root moment ladder",diff(x^p*affineRoot,x)
+      -p*(a+c^2)*x^(p-1)/affineRoot-(p+1/2)*Delta*x^p/affineRoot):
+check("affine-root pole ladder",Delta*x^p/(u*affineRoot)-x^(p-1)/affineRoot
+      +a*x^(p-1)/(u*affineRoot)):
+G:=(1-v*x)^(13/2)/sqrt(1+r*x):
+P:=(1-v*x)*(1+r*x):
+A:=-(13*v+r)/2-6*v*r*x:
+check("short sphere smooth factor",P*diff(G,x)-A*G):
+B:=arctanh(sqrt(e*x))/sqrt(e*x):
+check("short sphere product ladder",
+      (1-e*x)*(2*x*P*diff(G*B,x)+(P-2*x*A)*G*B)-P*G):
+
 panel:=proc(name,a,b,U,cap,lo,hi,kind)
     local w,eta,u,L,H,A,B,pole,weight,j;
     if hi<=lo then return end if;

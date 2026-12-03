@@ -35,7 +35,8 @@ def grid(precision):
         return indices.setdefault(point, len(indices))
 
     gaps = [i/8 for i in range(8)]
-    heights = [0., .25, .5, .75, .8125, .84375, .875, .9375, 1.]
+    heights = [0., .03125, .0625, .125, .25, .375, .5, .625, .75,
+               .8125, .84375, .875, .9375, 1.]
     charts = {}
     for key, q, label in (("radius", 1/9, "Far rim · q = 1/9"),
                           ("clipped", .375, "Clipped rim · q = 3/8"),
@@ -49,14 +50,18 @@ def grid(precision):
         (0., .5, 1.), (.25, .5, 1.), (.875, .5, 1.), (1-2**-8, .375, 1.),
         (.25, 2.**-24, 1.), (0., .375, .875), (.25, .5, .875), (.25, .375, .875),
         (-.25, .375, .875), (0., .5, 0.),
+        (.25, 1/9, .5), (.25, 4/9, .5), (0., 1/9, 2.**-24), (0., 1/9, .03125),
+        (1-2.**-8, .375, .0625), (.25, .5, .6875), (.25, .375, .8125),
     ))
     rng = random.Random(SEED+1)
     for _ in range(48):
         add(*sample(rng, precision))
+        required.add(add(*sample_active(rng, precision)))
     for a in (.0625, .125, .25, .5):
         for kappa in (.5, .6, .624):
             far = math.sqrt(a+(1-a)/kappa)
-            add(math.sqrt(a), 1/(1+far), .875)
+            for c in (.0625, .25, .5, .75, .8125, .875):
+                required.add(add(math.sqrt(a), 1/(1+far), c))
     return list(indices), charts, required
 
 
@@ -114,6 +119,14 @@ def sample(rng, precision):
     return tuple(typed(value, precision) for value in (g, q, cap))
 
 
+def sample_active(rng, precision):
+    g = rng.uniform(-.95, .95)
+    q = rng.uniform(.015, .38)
+    height = min(math.sqrt((1-abs(g))*(1+abs(g))), math.sqrt(2/3))
+    return tuple(typed(value, precision) for value in (g, q, height*rng.uniform(.015, .995)))
+
+
 if __name__ == "__main__":
     run(NAME, OUT, grid, reference, sample, evaluate,
-        "Finite randomized saturated, high-cap and far-tangent K7 inputs")
+        "Finite randomized saturated, high-cap and far-tangent baseline inputs",
+        new_only=(sample_active, "Finite randomized newly supported active-cap K7 inputs"))

@@ -209,7 +209,8 @@ def read_run(folder, output):
         raw["Input pool classification"] = "coverage-pool.json"
         extra = folder / "new-only"
         if (extra / "throughput.csv").is_file():
-            new_only = read_scaling(extra)["Hyp2F1"]
+            name, = functions
+            new_only = read_scaling(extra)[name]
             raw.update({"Newly supported scaling CSV": "new-only/throughput.csv",
                         "Newly supported timing trials": "new-only/timing-trials.csv",
                         "Newly supported CUDA resources": "new-only/resources.json"})

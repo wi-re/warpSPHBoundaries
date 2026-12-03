@@ -146,7 +146,7 @@ def benchmark_points(capacity, device, precision, sample=mixed_point, kernel=eva
     return wp.array(selected[:capacity], dtype=scalar_t, device=device), len(selected), pool
 
 
-def run(name, root, grid, oracle, sample, kernel, workload):
+def run(name, root, grid, oracle, sample, kernel, workload, new_only=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--maple", default=os.getenv("MAPLE_BIN", "maple"))
@@ -154,12 +154,20 @@ def run(name, root, grid, oracle, sample, kernel, workload):
     parser.add_argument("--ptxas", help="Offline CUDA assembler for spill and stack statistics")
     parser.add_argument("--sizes", type=int, nargs="+", default=tuple(2**n for n in range(19)))
     parser.add_argument("--repeats", type=int, default=7)
+    if new_only is not None:
+        parser.add_argument("--new-only", action="store_true",
+                            help="Time the newly supported inputs in a separate cohort")
     args = parser.parse_args()
     if min(args.repeats, *args.sizes) < 1:
         parser.error("Repetitions and batch sizes must be positive")
     precision = {wp.float32:"float32", wp.float64:"float64"}[scalar_t]
     device = wp.get_device(args.device)
     output = root / f"{str(device).replace(':','-')}-{precision}"
+    if new_only is not None and args.new_only:
+        if not device.is_cuda:
+            parser.error("--new-only requires a CUDA device")
+        output /= "new-only"
+        sample, workload = new_only
     output.mkdir(parents=True, exist_ok=True)
     points, charts, required = grid(precision)
     cpu_reference = root / f"cpu-{precision}" / "maple-values.csv"
@@ -190,6 +198,8 @@ def run(name, root, grid, oracle, sample, kernel, workload):
             "repeats": args.repeats, "random_seed": SEED, "accuracy_limit": {"metric": "ulp", "value": ULP_LIMIT},
             "charts": charts, "workload": workload,
             "reference_method": "Independent Maple Euler panels on exact binary inputs"}
+    if device.is_cuda and new_only is not None and not args.new_only:
+        meta["coverage_benchmark"] = True
     (output / "run.json").write_text(json.dumps(meta, indent=2)+"\n")
 
 

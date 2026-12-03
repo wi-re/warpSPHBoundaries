@@ -249,10 +249,12 @@ The CPU/CUDA contraction measurements above cover Wendland2.
 `capped_cylinder_k7(g,q,c)` evaluates the positive prefix at Core
 precision. It takes $g=(d-R)/H$, $q=H/(H+d+R)$ and the nonnegative
 cap height $c$ in knot units. Its first chart uses $U=1$ and
-$0<q\le1/2$. It covers $0\le\kappa\le5/8$ and the exact
-far-rim tangency $q=1/2$. A cap that affects the side is included
-when $1-c^2\le c^2/2$. The remaining cap heights and the whole-rim
-chart require further work. A NaN marks an unresolved input.
+$0<q\le1/2$. It covers every cap height on $0\le\kappa\le5/8$,
+including all intersecting queries with $R\ge H$. Exact far-rim
+tangency $q=1/2$ also supports saturation and active caps with
+$(w-c^2)/w\le5/8$. The remaining tangent cap heights, wider clipped
+arcs and whole-rim chart require further work. A NaN marks an
+unresolved input.
 
 At saturation the seed is the shifted Appell value
 
@@ -303,6 +305,12 @@ with $d=1$ and omit the $D$ contraction altogether. The
 compare the Euler integral with the exact dilogarithm and
 elementary corrections at that tangency.
 
+The wide FP64 $D$ polynomial keeps its first five Taylor
+coefficients and fits the smooth remainder after division by
+$t^5$. This reduces cancellation in both the cap and sphere
+moment contractions. The shared polynomial generator includes the
+residual bound on $[0,5/8]$.
+
 For the high-cap chart the replaced part has $u\le1-c^2\le1/3$.
 The difference of the two logarithms on this part is
 $-\log c+P(u)-P_+(u/c^2)$, where
@@ -312,11 +320,50 @@ $P_+$ is generated and bounded on $[0,1/2]$ by the
 [same coefficient driver](../../scripts/generate_cylinder_appell_coefficients.py).
 The correction contracts the same elementary lower moments.
 
+For smaller active caps, let $\Delta=w-c^2$, $T_c=\Delta/w$ and
+$A=a+c^2$. The cap part uses $T=T_c x$ and $u=a+\Delta x$.
+For each power $p=j+15/2$ in the polynomial for $D(\kappa T_c x)$,
+integration by parts gives
+
+$$
+\begin{aligned}
+\int_0^1 x^{p-1}\operatorname{asinh}
+  \left(\frac{c}{\sqrt{a+\Delta x}}\right)dx
+ &= \frac{\operatorname{atanh}(c)+c F_p/2}{p},\\
+G_p &= \int_0^1\frac{x^{p-1}}{\sqrt{A+\Delta x}}\,dx,\\
+F_p &= \Delta\int_0^1\frac{x^p}{(a+\Delta x)\sqrt{A+\Delta x}}\,dx,\\
+(p+1/2)\Delta G_{p+1} &= 1-p A G_p,\qquad
+F_p=G_p-\frac{a}{\Delta}F_{p-1}.
+\end{aligned}
+$$
+
+When $a\le\Delta$, use the elementary $F_{1/2}$ and start
+$G_p$ from $G_{1/2}$ for $A\le\Delta$ or from the Gauss value
+$G_{15/2}$ for $A>\Delta$. Scale the forward contraction by powers
+of $\kappa T_c$ so the propagated multipliers are bounded.
+For $a>\Delta$, seed the highest $G_p$ with the Gauss value and
+$F_p$ with a product-beta moment about $x=1$, then run both
+recurrences backward. Its coefficients satisfy
+$h_0=1$, $h_n=\rho h_{n-1}+\binom{2n}{n}(\Delta/4)^n$ for
+$\rho=\Delta/(a+\Delta)<1/2$. The seed is
+$\rho\sum_n h_n\mathrm B(p+1,n+1)$. The bound
+$h_n\le(n+1)2^{-n}$ gives relative tails below $1.1\times10^{-8}$
+and $1.5\times10^{-15}$ at the fixed FP32 and FP64 degrees.
+
+The sphere contribution starts at $T_c$. For $v=c^2/w\le1/16$,
+scale $1-T=vx$ so the contribution retains its small factor $v^{3/2}$,
+or $v$ at exact tangency. The smooth product on $x\in[0,1]$ is
+$(1-vx)^{13/2}(1+r x)^{-1/2}B(c^2 x)$ with
+$r=v\kappa/(1-\kappa)\le5/48$, and $r=0$ at tangency.
+Its fixed polynomial differential recurrence gives the coefficients
+to integrate directly. This avoids cancellation in the beta seed.
+
 The [checker](../../scripts/check_capped_cylinder_k7.py) uses
 independent Maple Euler panels at the exact binary inputs. It
-includes the fixed-gap radius sweep, high caps, tangency controls
-and randomized inputs near the wide chart boundary. CUDA timing
-uses only finite randomized evaluations. The implemented seed
+includes small and intermediate cap heights, the fixed-gap radius
+sweep, tangency controls and randomized inputs near the wide chart
+boundary. CUDA timing separates the previously supported cohort
+from the newly supported active caps. The implemented seed
 is standalone. The seven elliptic corrections and their physical
 contraction still need a shared Warp evaluation.
 
@@ -324,7 +371,10 @@ contraction still need a shared Warp evaluation.
 for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_k7.py \
         --device cpu --maple ~/maple2026/bin/maple
-    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_k7.py --device cuda:0
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_k7.py \
+        --device cuda:0 --ptxas "$(command -v ptxas)"
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_k7.py \
+        --device cuda:0 --ptxas "$(command -v ptxas)" --new-only
 done
 python scripts/special_function_report.py --input results/capped-cylinder-k7 \
     --output results/capped-cylinder-k7/index.html
