@@ -5,7 +5,11 @@ left, or discs) are added to the cases' rosters beside their sampled walls.
 In region 14 of every Runge-Kutta stage the step evaluates, for each fluid
 row, the element-wall pressure acceleration with the per-body contact
 pressure `P^c = P_i + grad P_i . (x^c - x_i)` and adds each element's
-reaction to the element load section of the stage loads. Both are read-only:
+reaction to the element load section of the stage loads. Besides the
+default Antuono form, cases run the `symmetric` form (rest density as wall
+density) and the renormalized force, whose reaction torque adds the
+non-central part from C - λI; the renormalized cases switch on the case's
+surface detection (`freeSurface`), which supplies L_i. Both are read-only:
 the acceleration is returned beside the update and only the element bodies'
 loads change.
 
@@ -37,6 +41,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from test_continuity_wall import (_case_params, _check_terms, _gradient_tolerance, _probe_bodies,
                                   record_gradients)
+from test_affine_trace import trace_tolerance
 from test_registered_geometry import (_attach_probes, _maple_literal, _obstacle_body, _query_rows,
                                       _run_probe, maple)  # noqa: F401
 
@@ -130,7 +135,7 @@ def _near_rows(state, elements, radii, extent, periodic):
     return (near & (state.kinds.cpu() == 0)).nonzero().flatten()
 
 
-def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, full):
+def _capture(boundary, state, config, schemeConfig, gradients, acceleration, renormalization, *, full):
     domain, kernel = config.domain, config.kernel
     elements, radii, owners, offsets = _geometry(boundary)
     extent = (domain.max - domain.min).tolist()
@@ -161,6 +166,7 @@ def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, 
                       inputs=(wp.from_torch(slots),), outputs=(wp.from_torch(contacts),))
     rows = selected.to(device)
     surface = state.surfaceIndicators
+    matrices = [] if renormalization is None else renormalization.renormalizationMatrices[rows].tolist()
     return dict(
         kernel=kernel.name, form=schemeConfig.pressureForceTerm.name, full=full, selected=selected,
         restDensity=float(schemeConfig.fluid.restDensity),
@@ -170,6 +176,7 @@ def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, 
         densities=state.densities[rows].tolist(), masses=state.masses[rows].tolist(),
         pressures=state.pressures[rows].tolist(), gradients=gradients[rows].tolist(),
         surface=(surface[rows].tolist() if surface is not None else [0] * len(selected)),
+        matrices=matrices,
         terms=terms.cpu(), contacts=contacts.cpu(), acceleration=acceleration[rows].cpu(),
         nonfluid=acceleration[~fluid.to(device)].cpu(),
         live_rows=(acceleration.abs().sum(dim=1) > 0).nonzero().flatten().cpu(),
@@ -181,11 +188,12 @@ def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, 
 def _run_maple(maple, records):
     root = Path(__file__).resolve().parents[1] / "maple"
     source = [f'read "{root / name}":' for name in
-              ("26_registered_geometry.mpl", "27_continuity_wall.mpl", "61_pressure_wall.mpl")]
+              ("26_registered_geometry.mpl", "27_continuity_wall.mpl", "62_affine_trace.mpl",
+               "61_pressure_wall.mpl")]
     for record in records:
         arguments = ",".join(map(_maple_literal, [record[name] for name in (
             "queries", "supports", "elements", "radii", "owners", "centres", "extent", "periodic",
-            "densities", "masses", "pressures", "gradients", "surface")]))
+            "densities", "masses", "pressures", "gradients", "surface", "matrices")]))
         source.append(f'checkPressure("{record["kernel"]}","{record["form"]}",{arguments},'
                       f'{_maple_literal(record["restDensity"])},{_maple_literal(record["full"])}):')
     result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
@@ -202,7 +210,7 @@ def _parse(block, record):
     images = torch.zeros((rows, elements, 2), dtype=torch.float64)
     contacts = torch.zeros((rows, bodies, 3), dtype=torch.float64)
     acceleration = torch.zeros((rows, 2), dtype=torch.float64)
-    loads = torch.zeros((elements, 3), dtype=torch.float64)
+    loads = torch.zeros((elements, 4), dtype=torch.float64)
     fluid = torch.zeros((bodies, 3), dtype=torch.float64)
     for line in block.splitlines():
         fields = line.split(",")
@@ -217,7 +225,7 @@ def _parse(block, record):
         elif fields[0] == "accel":
             acceleration[int(fields[1])] = torch.tensor([float(fields[2]), float(fields[3])], dtype=torch.float64)
         elif fields[0] == "element":
-            loads[int(fields[1])] = torch.tensor(list(map(float, fields[2:5])), dtype=torch.float64)
+            loads[int(fields[1])] = torch.tensor(list(map(float, fields[2:6])), dtype=torch.float64)
         elif fields[0] == "fluid":
             fluid[int(fields[1])] = torch.tensor(list(map(float, fields[2:5])), dtype=torch.float64)
     return dict(terms=terms, images=images, contacts=contacts, acceleration=acceleration,
@@ -258,10 +266,13 @@ def _check_record(record, expected, eps):
 
     gradient_tolerance = _check_terms(record["terms"], expected["terms"], record, record["kernel"], eps)
 
-    # The step's contribution is G contracted with its own pair pressure.
+    # The step's contribution is G, times the renormalization matrix L_i of a
+    # renormalized force, contracted with its own pair pressure.
     owners = torch.tensor(record["owners"])
     live = expected["terms"][..., 2] > 0
-    G = expected["terms"][..., :2]
+    matrices = _matrices(record)
+    G = torch.einsum("rab,rkb->rka", matrices, expected["terms"][..., :2])
+    gradient_tolerance = gradient_tolerance * torch.linalg.matrix_norm(matrices)[:, None]
     offset = expected["contacts"][:, owners, :2]
     pressure = torch.tensor(record["pressures"], dtype=torch.float64)[:, None]
     gradient = torch.tensor(record["gradients"], dtype=torch.float64)[:, None, :]
@@ -290,10 +301,23 @@ def _check_record(record, expected, eps):
     assert (error <= acceleration_tolerance).all(), (
         worst, record["queries"][worst], record["acceleration"][worst].tolist(),
         expected["acceleration"][worst].tolist(), acceleration_tolerance[worst].item())
-    return term, term_tolerance, live, resolved
+    return term, term_tolerance, live, resolved, pair
 
 
-def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, eps):
+def _matrices(record):
+    """The rows' renormalization matrices, the identity without renormalization."""
+    rows = len(record["queries"])
+    if not record["matrices"]:
+        return torch.eye(2, dtype=torch.float64).expand(rows, 2, 2)
+    matrices = torch.tensor(record["matrices"], dtype=torch.float64)
+    # The torque drops the occupancy term because L_i is symmetric.
+    asymmetry = (matrices[:, 0, 1] - matrices[:, 1, 0]).abs()
+    eps = torch.finfo(record["acceleration"].dtype).eps
+    assert (asymmetry <= 8 * eps * torch.linalg.matrix_norm(matrices)).all(), asymmetry.max()
+    return matrices
+
+
+def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, pair, eps):
     """Element reactions and body loads of a full stage against Maple."""
     length = max(record["extent"])
     selected = set(record["selected"].tolist())
@@ -311,9 +335,23 @@ def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, ep
     force_tolerance = (volume * term_tolerance).sum(0) + 4 * count * eps * force_norm.sum(0)
     torque_tolerance = (volume * term_tolerance * lever.norm(dim=-1)).sum(0) + 8 * eps * length * force_norm.sum(0) \
         + 4 * count * eps * (force_norm * lever.norm(dim=-1)).sum(0)
-    error = (loads - expected["loads"]).abs()
+    if record["matrices"]:
+        # The non-central torque: |p| ||L|| times the C - λI tolerance and its
+        # rounding, and the occupancy term λ (L_yx - L_xy) Maple keeps for a
+        # triangle (λ <= 1).
+        matrices = _matrices(record)
+        norm = torch.linalg.matrix_norm(matrices)[:, None]
+        trace = trace_tolerance(record["kernel"], record, eps)
+        skew = (matrices[:, 0, 1] - matrices[:, 1, 0]).abs()[:, None]
+        torque_tolerance = torque_tolerance + (volume * pair.abs() * live * (norm * (trace + 8 * eps) + skew)).sum(0)
+    error = (loads - expected["loads"][:, :3]).abs()
     assert (error[:, :2].amax(1) <= force_tolerance).all(), (error, force_tolerance)
     assert (error[:, 2] <= torque_tolerance).all(), (error, torque_tolerance)
+    # The renormalized reaction's non-central torque against the torque
+    # tolerance: above 1, a reaction that left it out would fail.
+    noncentral = float((expected["loads"][:, 3].abs() / torque_tolerance.clamp_min(1e-300)).max())
+    if record["matrices"]:
+        print(f"non-central torque resolution: max {noncentral:.3e}")
     # Each element's reaction sums row contributions that can cancel (pressures
     # of both signs); the rows are resolved in _check_record. Here the Maple
     # load exceeds its tolerance on some element, so a missing or zero element
@@ -341,10 +379,11 @@ def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, ep
         print(f"body {body}: force {fluid[:2].tolist()}, residual "
               f"{float((measured[:2] + fluid[:2]).abs().max()):.3e}, tolerance {float(body_force):.3e}, "
               f"scale {float(force_norm[:, mine].sum()):.3e}")
-    return resolved
+    return resolved, noncentral
 
 
 def _observe(case, case_name, kind, tensor, monkeypatch, steps, form=None):
+    params = dict(_case_params(case, case_name, kind))
     if form is not None:
         registered = case.initialConditions
 
@@ -352,18 +391,27 @@ def _observe(case, case_name, kind, tensor, monkeypatch, steps, form=None):
             from warpSPH.enumTypes import PressureForceScheme
 
             registered(ctx, system)
-            ctx.schemeConfig.pressureForceTerm = PressureForceScheme[form]
+            if form == "renormalized":
+                ctx.schemeConfig.pressureForceRenormalized = True
+            else:
+                ctx.schemeConfig.pressureForceTerm = PressureForceScheme[form]
         case = replace(case, initialConditions=initial_conditions)
+        if form == "renormalized":
+            # The renormalization matrices come from the case's surface detection.
+            params["freeSurface"] = True
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
     original = delta.pressureWallAcceleration
     original_rhs = delta._deltaSPH_rhs
     records, returned = [], []
 
-    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None):
-        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads)
+    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None,
+                renormalizationState=None):
+        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads,
+                                renormalizationState=renormalizationState)
+        assert (renormalizationState is not None) == (form == "renormalized")
         # The fluid starts at rest: the last stage carries resolved pressures.
         records.append(_capture(boundary, state, config, schemeConfig, pressureGradients,
-                                acceleration, full=len(records) == 2 * steps - 1))
+                                acceleration, renormalizationState, full=len(records) == 2 * steps - 1))
         records[-1]["result"] = acceleration
         return acceleration
 
@@ -381,7 +429,7 @@ def _observe(case, case_name, kind, tensor, monkeypatch, steps, form=None):
     monkeypatch.setattr(delta, "pressureWallAcceleration", observe)
     monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
     _run_probe(case, tensor, monkeypatch, lambda ctx, state: _probe_bodies(ctx, state, case_name, kind),
-               steps=steps, params=_case_params(case, case_name, kind))
+               steps=steps, params=params)
     assert len(records) == len(returned) == 2 * steps
     return records
 
@@ -395,6 +443,9 @@ def _observe(case, case_name, kind, tensor, monkeypatch, steps, form=None):
     ("obstaclePair", 2, "discs", None),
     # The symmetric pair with the rest density as the wall density.
     ("movingObstacle", 2, "triangles", "symmetric"), ("obstaclePair", 2, "discs", "symmetric"),
+    # The renormalized force, with the case's surface detection supplying L_i.
+    ("movingObstacle", 2, "triangles", "renormalized"), ("movingObstacle", 2, "polygons", "renormalized"),
+    ("obstaclePair", 2, "discs", "renormalized"),
 ])
 def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeypatch, case_name, steps, kind,
                                                           form):
@@ -402,15 +453,16 @@ def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeyp
 
     case = importCase(case_name)
     records = _observe(case, case_name, kind, tensor, monkeypatch, steps, form)
-    assert all(record["form"] == (form or "Antuono") for record in records)
+    assert all(record["form"] == ("symmetric" if form == "symmetric" else "Antuono") for record in records)
+    assert all(bool(record["matrices"]) == (form == "renormalized") for record in records)
     eps = torch.finfo(records[0]["acceleration"].dtype).eps
     references = _run_maple(maple, records)
 
-    resolved_rows, resolved = 0, 0.0
+    resolved_rows, resolved, noncentral = 0, 0.0, 0.0
     for record, expected in zip(records, references):
         assert (record["nonfluid"] == 0).all(), "Only fluid rows take the element pressure"
         assert record["measured"][record["element_bodies"], PRESSURE].all()
-        term, term_tolerance, live, rows = _check_record(record, expected, eps)
+        term, term_tolerance, live, rows, pair = _check_record(record, expected, eps)
         resolved_rows += rows
         loads = torch.cat([record["element_loads"][kind] for kind in record["offsets"]])
         bodies = record["bodies"]
@@ -422,12 +474,20 @@ def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeyp
         residual = (record["fluid_force"] + total).abs().max()
         assert residual <= 8 * len(record["live_rows"]) * eps * scale, (residual, scale)
         if record["full"]:
-            resolved = max(resolved, _check_loads(record, expected, loads, bodies, term, term_tolerance, live, eps))
+            element, central = _check_loads(record, expected, loads, bodies, term, term_tolerance, live, pair, eps)
+            resolved, noncentral = max(resolved, element), max(noncentral, central)
     # Non-vacuous: per-row accelerations (each row's own contribution) resolved
     # 100 times above their tolerance, and element reactions above theirs.
     assert resolved_rows > 0
     assert any((reference["contacts"][..., 2] > 0).any() for reference in references)
     assert resolved > 1, resolved
+    if form == "renormalized" and eps < 1e-10 and kind != "discs":
+        # The non-central torque is resolved for the straight-sided bodies in
+        # FP64. In FP32 it lies below the torque's rounding tolerance at these
+        # pressures, and a disc's C - λI is nearly isotropic where L_i departs
+        # from the identity; both are reported, and the disc's C - λI is
+        # qualified on its own in test_affine_trace.py.
+        assert noncentral > 1, noncentral
 
 
 def _run_rhs(case, tensor, monkeypatch, *, probes, steps, params, graph=False, configure=None):
@@ -541,8 +601,10 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
     original = delta.pressureWallAcceleration
 
-    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None):
-        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads)
+    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None,
+                renormalizationState=None):
+        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads,
+                                renormalizationState=renormalizationState)
         domain, kernel = config.domain, config.kernel
         sections = {}
         for kind in boundary.lists:
@@ -587,34 +649,3 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
         assert ((a.bodies[1:, PRESSURE, :2] - b.bodies[1:, PRESSURE, :2]).double().abs().cpu()
                 <= body_tolerance).all()
     assert any(stage["loads"].elements[PRESSURE]["polygons"].abs().max() > 0 for stage in eager)
-
-
-@pytest.mark.parametrize("unsupported", ["renormalized"])
-def test_pressure_form_without_an_element_form_fails_at_setup(tensor, monkeypatch, unsupported):
-    from warpSPH.cases import importCase
-    from warpSPH.enumTypes import PressureForceScheme
-    from warpSPH.runner import RunConfiguration
-
-    def configure(schemeConfig):
-        if unsupported == "symmetric":
-            schemeConfig.pressureForceTerm = PressureForceScheme.symmetric
-        else:
-            schemeConfig.pressureForceRenormalized = True
-
-    case = importCase("obstaclePair")
-    params = RunConfiguration(case=case.name, variant="circleBox").resolve(case).params
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    calls = []
-    with monkeypatch.context() as patch:
-        rhs = delta._deltaSPH_rhs
-        patch.setattr(delta, "_deltaSPH_rhs", lambda *args, **kwargs: calls.append(1) or rhs(*args, **kwargs))
-        with pytest.raises(NotImplementedError, match="No element wall form"):
-            _run_rhs(case, tensor, monkeypatch, probes=_obstacle_probes("polygons"), steps=1, params=params,
-                     configure=configure)
-    assert not calls, "The request must fail before the first step"
-    if unsupported == "symmetric":
-        # Control: the same configuration runs without element bodies. (A
-        # renormalized force needs a renormalization state, which this case's
-        # surface detection does not provide, with or without bodies.)
-        stages, _ = _run_rhs(case, tensor, monkeypatch, probes=None, steps=1, params=params, configure=configure)
-        assert stages

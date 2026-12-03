@@ -611,24 +611,26 @@ which divides every form by `ρ_i`. For `symmetric` that gives
 Monaghan's form. This is reported to the user and not changed here; no
 registered case uses `symmetric`.
 
-A renormalized force applies the query's gated matrix `L_i`, constant along
-the row, so the element term is `−(1/ρ_i) p_iE L_i G_iE`. Its reaction torque
-needs the boundary trace of `C` (below); until that exists, a roster with
-element bodies is rejected at setup under the renormalized force
-(`requirePressureWall`). Sampled rosters keep running under it, with the
-sampled pressure channel unmeasured (`pressureReactionAvailable`).
+A renormalized force applies the query's gated matrix `L_i`, the one the
+sampled force uses (`_gatedPressureRenormalization`), constant along the
+row: the element term is `−(1/ρ_i) p_iE L_i G_iE` and the reaction
+`F_iE = (m_i/ρ_i) p_iE L_i G_iE`. The renormalized request adds `C − λI` to
+`G` (`pressureTerms`). The sampled rows' pressure channel stays unmeasured
+under it (`pressureReactionAvailable`); the element bodies' channel is
+measured. The case's surface detection supplies `L_i`, so a case without it
+cannot run the renormalized force, with or without element bodies.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient` and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` with `(Term.kernel_gradient,)` |
-| warpSPH | `modules/pressure/elementWall.py`: `requirePressureWall(state, config, schemeConfig)`, `requirePressureDomains(boundary, state)` (`PRESSURE_TERMS = (Term.kernel_gradient,)`) and `pressureWallAcceleration(boundary, state, domain, kernel, schemeConfig, pressureGradients, stageLoads)` |
+| this library | `fluxbridge.kernel_gradient`, `fluxbridge.kernel_affine_trace` (renormalized force) and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` |
+| warpSPH | `modules/pressure/elementWall.py`: `pressureTerms(schemeConfig)` (`G`, and `C − λI` with a renormalized force), `requirePressureWall(state, config, schemeConfig)`, `requirePressureDomains(boundary, state, schemeConfig)` and `pressureWallAcceleration(boundary, state, config, schemeConfig, pressureGradients, stageLoads, renormalizationState)` |
 | warpSPH | `runner._requireElementTerms` calls both checks beside the continuity checks, before any boundary search |
 | warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`; `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies, the two element entries `None` without element bodies |
 
 | Item | Value |
 | --- | --- |
 | Call site | Region 14, once per Runge–Kutta stage, eagerly or inside the captured RHS graph |
-| Inputs | positions, supports, kinds, masses, densities, pressures, `surfaceIndicators` (Antuono switch), the stage's `∇P_i` |
+| Inputs | positions, supports, kinds, masses, densities, pressures, `surfaceIndicators` (Antuono switch), the stage's `∇P_i`, `ρ_0` (`symmetric`) and the gated `L_i` (renormalized force) |
 | Output | Read-only `(N, d)` acceleration in m s⁻², summed over all element bodies and discretizations; zero on non-fluid rows. Element reactions in the stage loads' element section |
 | Evaluation | One thread per particle visits its row body by body: `body_contact` gives `x^c_ib − x_i`, then every active element of the run adds `p_iE G_iE`. Only fluid rows act |
 | Lifetime | Per stage. No host read and no per-interaction storage |
@@ -675,6 +677,16 @@ through `x_i`. The torque about the body centre is therefore exactly
 face, it is the piece's share of the boundary reduction: the body sum is
 exact, but the piece is not a local surface traction.
 
+Under a renormalized force the distributed reaction
+`(m_i/ρ_i) p_iE L_i K_1 y` is not central. With `y = s − x_i` its torque is
+`ℓ × F_iE + (m_i/ρ_i) p_iE Σ_ab C_ab (e_a × L_i e_b)`. Writing
+`C = λI + B` with `B = C − λI` (`B_ab = −∫ y_a W n_b dS`), the `λ` part is
+`λ (L_yx − L_xy) = 0` for the symmetric `L_i` (Core's spectral inverse), so
+
+    τ_iE = ℓ × F_iE + (m_i/ρ_i) p_iE [(L_i Bᵀ)_yx − (L_i Bᵀ)_xy],
+
+which needs no occupancy. A directed edge uses its share of `B`.
+
 **Accumulation (decided 2 December 2026).** Reactions sum over the particles
 touching an element, the transposed direction of the particle-major CSR.
 They are added into the element load section with device atomics, with no
@@ -699,9 +711,17 @@ central torque is checked as an absolute residual and reported against the
 body's torque scale. The same module checks that `obstaclePair`'s sampled
 updates, loads and fields are bitwise unchanged by element probes, that a
 `drivenSquare` CUDA replay matches eager element and body loads within
-`2 n ε Σ|F_iE|`, with everything else bitwise, and that the renormalized
-force fails at setup with element bodies. The Maple cases also
-run the `symmetric` form.
+`2 n ε Σ|F_iE|`, with everything else bitwise. The Maple cases also run the
+`symmetric` form and the renormalized force; the latter switch on the
+registered `freeSurface` parameter for `L_i`, since no registered case uses
+the renormalized force. Its Maple torque takes the full area moments `C`
+for a triangle (independently of `B` and of the symmetry of `L_i`, which
+the test asserts), the exact edge share for a directed edge and the tube
+model for a disc. The non-central torque is resolved above its tolerance
+for the straight-sided bodies in FP64. In FP32 it lies below the torque's
+rounding tolerance at these early pressures, and for the disc probe it is
+small because `C − λI` is nearly isotropic where `L_i` departs from the
+identity; both are reported, not asserted.
 
 ### Disc terms
 

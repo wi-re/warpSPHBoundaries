@@ -17,8 +17,17 @@
 # Element E of body b adds a_iE = -(1/rho_i) p G_iE to the fluid row and takes
 # F_iE = (m_i/rho_i) p G_iE with torque (x_i - c_b) x F_iE, the lever in the
 # image where the support overlaps the element. G is kernelGradient of
-# 27_continuity_wall.mpl. Read after 26_registered_geometry.mpl and
-# 27_continuity_wall.mpl. Inputs are binary-rational; values print at 30 digits.
+# 27_continuity_wall.mpl.
+#
+# A renormalized force applies the query's matrix L_i: a_iE = -(1/rho_i) p L_i G
+# and F_iE = (m_i/rho_i) p L_i G. The distributed reaction (m_i/rho_i) p L_i K_1 y
+# is not central; its torque about the body centre adds
+#   (m_i/rho_i) p sum_ab M_ab (e_a x L_i e_b),
+# with M = C, the area moments I_{e_a+e_b}[K_1], for a triangle; the directed
+# edge's share of C - lambda I for an edge; and the tube model of C - lambda I
+# for a disc (62_affine_trace.mpl). Read after 26_registered_geometry.mpl,
+# 27_continuity_wall.mpl and 62_affine_trace.mpl. Inputs are binary-rational;
+# values print at 30 digits.
 
 segmentOffset := proc(q,a,b)
     local d,t;
@@ -67,6 +76,17 @@ pairPressure := proc(form,P,Pc,s,rho,rho0)
     error "no element form of the %1 pressure force", form;
 end proc:
 
+# M of the torque correction (row-major): full C for a triangle, C - lambda I otherwise.
+torqueMoment := proc(q,h,points,radius,kernel)
+    local j,k,e;
+    e := [[1,0],[0,1]];
+    if nops(points)=3 then
+        return [seq(seq(evalf(MomentReference:-Moment(["triangle",points],q,h,kernel,"K1",e[j] +~ e[k])),
+                        k=1..2),j=1..2)];
+    end if;
+    return affineTrace(q,h,points,radius,kernel);
+end proc:
+
 inBounds := proc(q,h,points,radius)
     local j,w,lower,upper;
     lower := [seq(min(seq(w[j],w in points))-radius,j=1..2)];
@@ -79,14 +99,15 @@ end proc:
 #   term,i,k,sx,sy,Gx,Gy    for each live (query, element, image);
 #   accel,i,ax,ay           the element-wall acceleration of each query;
 # and with full = true, summed over the given queries:
-#   element,k,Fx,Fy,tau     each element's reaction and torque about its body centre;
+#   element,k,Fx,Fy,tau,nc  each element's reaction, its torque about its body centre
+#                           and that torque's non-central part (renormalized force);
 #   fluid,b,Fx,Fy,tau       the force sum_i m_i a_ib the fluid takes from body b and
 #                           its torque about the body centre.
 checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres,periods,periodic,
-                      densities,masses,pressures,gradients,surface,rho0,full)
-    local i,k,j,b,sx,sy,q,h,images,G,p,F,lever,tau,accel,loads,fluid,contact,best,o,d2,found,shift;
+                      densities,masses,pressures,gradients,surface,matrices,rho0,full)
+    local i,k,j,b,sx,sy,q,h,images,G,p,F,lever,tau,accel,loads,fluid,contact,best,o,d2,found,shift,L,M;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
-    loads := Array(1..nops(elements),1..3,fill=0);
+    loads := Array(1..nops(elements),1..4,fill=0);
     fluid := Array(1..nops(centres),1..3,fill=0);
     for i to nops(queries) do
         h := supports[i];
@@ -117,6 +138,11 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
                 q := queries[i] +~ shift;
                 if inBounds(q,h,elements[k],radii[k]) and overlaps(q,h,elements[k],radii[k]) then
                     G := kernelGradient(q,h,elements[k],radii[k],kernel);
+                    printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
+                    if nops(matrices) > 0 then
+                        L := matrices[i];
+                        G := [L[1][1]*G[1]+L[1][2]*G[2], L[2][1]*G[1]+L[2][2]*G[2]];
+                    end if;
                     p := pairPressure(form,pressures[i],
                                       pressures[i] + dot2(gradients[i],contact[b]),surface[i],
                                       densities[i],rho0);
@@ -124,13 +150,20 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
                     F := evalf((masses[i]*p/densities[i]) *~ G);
                     lever := q -~ centres[b];
                     tau := evalf(cross2(lever,F));
+                    if nops(matrices) > 0 then
+                        M := torqueMoment(q,h,elements[k],radii[k],kernel);
+                        # sum_ab M_ab (e_a x L e_b) = sum_b M_1b L_2b - M_2b L_1b.
+                        M := evalf(masses[i]*p/densities[i]
+                             *(M[1]*L[2][1] + M[2]*L[2][2] - M[3]*L[1][1] - M[4]*L[1][2]));
+                        tau := tau + M;
+                        loads[k,4] := loads[k,4] + M;
+                    end if;
                     loads[k,1] := loads[k,1] + F[1];
                     loads[k,2] := loads[k,2] + F[2];
                     loads[k,3] := loads[k,3] + tau;
                     fluid[b,1] := fluid[b,1] - F[1];
                     fluid[b,2] := fluid[b,2] - F[2];
                     fluid[b,3] := fluid[b,3] - tau;
-                    printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
                 end if;
             end do end do;
         end do;
@@ -138,7 +171,7 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
     end do;
     if full then
         for k to nops(elements) do
-            printf("element,%d,%.30e,%.30e,%.30e\n",k-1,loads[k,1],loads[k,2],loads[k,3]);
+            printf("element,%d,%.30e,%.30e,%.30e,%.30e\n",k-1,loads[k,1],loads[k,2],loads[k,3],loads[k,4]);
         end do;
         for b to nops(centres) do
             printf("fluid,%d,%.30e,%.30e,%.30e\n",b-1,fluid[b,1],fluid[b,2],fluid[b,3]);
