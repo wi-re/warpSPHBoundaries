@@ -99,6 +99,50 @@ The outward cap normals are $-e_z$ and $+e_z$. For matched scalar integrands, $\
 
 For physical pressure $p_0+g\cdot(s-x_i)$ let $g_u=h g$. On its zero plane with $g\ne0$ choose the unit-coordinate foot $q_0=-p_0 g_u/|g_u|^2$, and a unit in-plane direction $v(\phi)$. Then $\xi=q_0+\rho v$, $r^2=|q_0|^2+\rho^2$ and $d\widehat A=\rho\,d\rho\,d\phi$. At each angle intersect $\rho\ge0$ with the shell radii, cap heights and cylinder inequality (quadratic in $\rho$). A polyhedron uses its face crossings instead. Every inner monomial integral is a sum of $\int\rho^j(|q_0|^2+\rho^2)^{p/2}d\rho$, elementary by the same signed primitives. This leaves one angular integral for the actual moving surface. Restore its physical surface moment and divide by $|g|$. If $g=0$ the sign is constant and there is no regular moving plane.
 
+### Off-axis cap trace and axial gradient
+
+For the trace $C(c)$, take $c$ to be the absolute height of one cap in
+support units. For a layer with knot $k>c$, set
+$T(r)=\int_r^k q W(q)\,dq$ and $A(r)=T(c)-T(r)$. In the cap plane,
+the radial vector field $\boldsymbol\rho A(r)/|\boldsymbol\rho|^2$
+has divergence $W(r)$ and a regular limit at the projected query.
+Integrating over the intersection of the cap and the support cross-section gives
+
+$$
+C_k=2\Theta A(k)+2\int_0^\psi
+  \left[A(r)+(R^2-d^2)\frac{A(r)}{r^2-c^2}\right]dt,\qquad
+r^2=N^2+4Rd\sin^2 t,\quad N^2=(R-d)^2+c^2 .
+$$
+
+Here $2\Theta$ is the angle of the support-circle boundary inside the cap,
+and $2\psi$ is the angle from the nearest rim point to one intersection,
+measured at the cylinder axis. When the entire rim is in support,
+$\Theta=0$ and $\psi=\pi/2$. A complete support footprint uses the planar
+radial integral directly. The kernel-weighted upper-cap surface trace is a
+scalar request on its own. The oriented volume gradient uses
+$hG_z=C(|c_-|)-C(|c_+|)$.
+
+The polynomial $A$ vanishes at $r=c$. Dividing it by $r^2-c^2$ leaves a
+polynomial and one multiple of $1/(r+c)$. The polynomial uses the existing
+centered disc rim moments. For the single remaining pole, put
+$Q=r(\psi)$, $F^2=(R+d)^2+c^2$, and $S=2N/(Q+N)$. Change variable to
+$y=S(Q-r)/(r-N)$. The rim measure is proportional to $r$ times the Carlson
+measure with roots $S(F-Q)/(F-N)$, $S(F+Q)/(F+N)$ and $1$. The pole then uses
+
+$$
+\frac{r}{r+c}=\frac{N}{N+c}
++\frac{S c(Q-N)}{(N+c)^2}\frac{1}{y+p},
+\qquad p=\frac{S(Q+c)}{N+c},\quad 1\le p\le2.
+$$
+
+Thus one $R_J$ in addition to the disc periods suffices **per distinct cap
+and knot endpoint**, shared by every radial power. At $c=0$ the multiplier
+in the pole correction vanishes; at $d=R$ the entire quotient drops out.
+The partial-rim case needs ordinary elliptic integrals for these two terms.
+The finite-cylinder occupancy also needs the curved-side contribution.
+
+[Measured cap and gradient fields](../../results/capped-cylinder-rim/capped-cylinder-rim.html) · [Warp implementation](../../scripts/cylinder_moments/cap_trace.py) · [Independent Maple periods](../../maple/cap_trace_reference.mpl)
+
 ### A finite basis at an offset rim without field-dependent cuts
 
 The [Appell formulas for an infinite cylinder](infinite-cylinder-endpoints.md) use the entire half-arc from the nearest side point to the support sphere or farthest point. A fixed cap can partition that arc, leaving endpoint differences on shorter intervals. The following bound also covers those intervals.
