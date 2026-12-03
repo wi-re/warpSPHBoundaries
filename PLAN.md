@@ -36,12 +36,12 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Step 13 remains open. The initial shifting caller needs to return the
-  zero-shift result read-only at finalization, using live element contacts
-  at the accepted positions. The qualified normal projection will then
-  replace it. No-penetration needs a signed gap and exposed-boundary normal
-  at and inside filled bodies. Mirror viscosity on either `obstaclePair`
-  variant needs disc `L_0`.
+- Step 13 remains open. The initial zero-shift caller returns a read-only
+  result at finalization, using live element contacts at the accepted
+  positions. The qualified normal projection will replace it.
+  No-penetration needs a signed gap and exposed-boundary normal at and
+  inside filled bodies. Mirror viscosity on either `obstaclePair` variant
+  needs disc `L_0`.
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
   The standalone device-time port is on warpSPH `main`. Steps 11 and 12
