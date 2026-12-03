@@ -1,4 +1,5 @@
 """Build the self-contained straight-edge inventory viewer for a solid finite cylinder."""
+import argparse
 import csv
 import json
 from pathlib import Path
@@ -7,38 +8,40 @@ import numpy as np
 from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
-from check_capped_cylinder import KERNELS, OUT, POSITIONS, RADII
+from check_capped_cylinder import HALF_LENGTH, KERNELS, OUT, POSITIONS, RADII
+from check_capped_cylinder_rim import OFFSETS, OUT as RIM_OUT, POSITIONS as RIM_POSITIONS, RADIUS
 from disc_inventory_report import DEVICES, PRECISIONS, EXTRA_METRICS, metric_definitions, port_field
 from straight_moments.edge_report import standalone_report
 
 LABELS = {"occupancy": "Occupancy", "axial-gradient": "Axial gradient hGz"}
 
 
-def references():
-    log = (OUT / "maple.log").read_text()
-    if "PASS capped cylinder axis reference" not in log or "Error," in log:
+def references(directory, shape, pass_marker):
+    log = (directory / "maple.log").read_text()
+    if pass_marker not in log or "Error," in log:
         raise ValueError("Maple reference is incomplete")
-    shape = (len(RADII), len(POSITIONS), len(LABELS))
     grids = {k: np.full(shape, np.nan) for k in KERNELS}
     for line in log.splitlines():
         if line.startswith("FIELD "):
-            _, kernel, i, j, mass, gz = line.split()
-            row, column = int(i), int(j) + len(POSITIONS)//2
+            _, kernel, i, j, *values = line.split()
+            row, column = int(i), int(j) + shape[1]//2
+            if len(values) != shape[2] or not (0 <= row < shape[0] and 0 <= column < shape[1]):
+                raise ValueError("Maple field columns or indices do not match the chart")
             if np.isfinite(grids[kernel][row, column, 0]):
                 raise ValueError("duplicate Maple sample")
-            grids[kernel][row, column] = [float(mass), float(gz)]
+            grids[kernel][row, column] = [float(v) for v in values]
     if not all(np.isfinite(grid).all() for grid in grids.values()):
         raise ValueError("missing Maple field values")
     return grids
 
 
-def build_field(bundle, metrics, device, kernel, term, reference):
+def build_field(bundle, metrics, device, kernel, term, label, reference, positions, transverse, rim):
     key = term + "-" + kernel
     peak = float(np.max(abs(reference)))
     fields, rates, resources, diagnostics, probes = [], [], {}, [], {}
     errors_at = []
     for index, prec in enumerate(PRECISIONS):
-        folder = OUT / device / prec / kernel
+        folder = bundle.parent / device / prec / kernel
         values = np.load(folder / (term+".npy"))
         if values.shape != reference.shape or not np.isfinite(values).all():
             raise ValueError(f"{folder}/{term} has nonfinite values or the wrong chart")
@@ -48,7 +51,7 @@ def build_field(bundle, metrics, device, kernel, term, reference):
         errors_at.append((int(i), int(j)))
         magnitude = float(error[i, j])
         suffix, short = ("", "fp32") if index == 0 else ("-64", "fp64")
-        sign = np.ones_like(POSITIONS) if term == "occupancy" else -np.sign(POSITIONS)
+        sign = -np.sign(positions) if term == "axial-gradient" else np.ones_like(positions)
         violations = abs(values[(values*sign < 0) | ((sign == 0) & (values != 0))])
         worst_sign = float(violations.max(initial=0))
         diagnostics.append([len(violations), worst_sign])
@@ -68,8 +71,11 @@ def build_field(bundle, metrics, device, kernel, term, reference):
                 exact, actual = float(row["maple"]), float(row["value"])
                 if not np.isfinite(actual):
                     raise ValueError(f"nonfinite control {row}")
-                sample = probes.setdefault(row["case"], dict(sample=f"{row['case']} · length {(hi-lo):g} h",
-                    position=[-(lo+hi)/2, float(row["radius"])], maple=exact))
+                description = f"{row['case']} · length {(hi-lo):g} h"
+                if rim:
+                    description += f" · radius {row['radius']} h"
+                ordinate = float(row["distance" if rim else "radius"])
+                sample = probes.setdefault(row["case"], dict(sample=description, position=[-(lo+hi)/2, ordinate], maple=exact))
                 sample[short] = actual
                 sample[short+"_error"] = abs(exact-actual)
         if device == "cuda-0":
@@ -92,30 +98,38 @@ def build_field(bundle, metrics, device, kernel, term, reference):
     metrics["speed-ratio"]["values"][key] = timings[-1][3]
     samples = []
     for i,j in dict.fromkeys(errors_at):
-        row = dict(sample="Largest absolute error", position=[float(POSITIONS[j]), float(RADII[i])],
+        row = dict(sample="Largest absolute error", position=[float(positions[j]), float(transverse[i])],
                    maple=float(reference[i,j]))
         for short, field in zip(("fp32","fp64"), fields, strict=True):
             row[short] = float(field[i,j])
             row[short+"_error"] = abs(row[short]-row["maple"])
         samples.append(row)
-    return dict(label=LABELS[term], kernel=kernel, asset=port_field(bundle, device, key, [*fields, reference]),
+    return dict(label=label, kernel=kernel, asset=port_field(bundle, device, key, [*fields, reference]),
                 peak=peak, samples=samples, gap_point=[int(gj),int(gi)], diagnostics=diagnostics,
                 probes=list(probes.values()), probeNote="Additional cap lengths. Position is measured from the cylinder midpoint.",
-                referenceNote="Every grid cell has a 48-digit Maple spherical-shell reference stored in binary64. Percent of peak divides absolute error by the largest absolute Maple value of this term and kernel on this grid.",
+                referenceNote="Every grid cell has an independent Maple reference stored in binary64. Percent of peak divides absolute error by the largest absolute Maple value of this term and kernel on this grid.",
                 timings=timings, timingColumns=["Interactions","FP32 M/s","FP64 M/s","Speed ratio ×"],
-                timingNote="Median warmed wall time over five repeats on randomized interacting queries.",
+                timingNote="Median warmed wall time on randomized interacting queries.",
                 resources=resources, resourceNote="Each term has one CUDA entry shared across radial kernels. The driver reports allocations. Offline assembly supplies spill counts where available.")
 
 
-def report():
-    refs = references()
-    bundle = OUT / "inventory"
+def report(rim=False):
+    labels = {"upper-cap": "Upper cap surface trace hC", "axial-gradient": "Axial gradient hGz"} if rim else LABELS
+    positions, transverse = (RIM_POSITIONS, OFFSETS) if rim else (POSITIONS, RADII)
+    directory = RIM_OUT if rim else OUT
+    y_label = "Distance to axis / h" if rim else "Cylinder radius / h"
+    pass_marker = "PASS capped-cylinder off-axis gradient" if rim else "PASS capped cylinder axis reference"
+    refs = references(directory, (len(transverse),len(positions),len(labels)), pass_marker)
+    bundle = directory / "inventory"
     devices = []
-    chart = dict(title="Capped cylinder · coaxial terms", termHeading="Solid cylinder term",
-                 axes=["Axial query position / h", "Cylinder radius / h"], sampleColumns=["Query z / h","Radius / h"],
+    chart = dict(title="Capped cylinder · off-axis cap and gradient" if rim else "Capped cylinder · coaxial terms", termHeading="Solid cylinder term",
+                 axes=["Axial query position / h", y_label], sampleColumns=["Query z / h", y_label],
                  gridNote=" · cap planes at z/h = ±0.625", contactX=0.625, defaultMetric="maple-peak",
-                 defaultField="occupancy-Wendland2", defaultQuantity="maple", extraMetrics=EXTRA_METRICS,
+                 defaultField=next(iter(labels))+"-Wendland2", defaultQuantity="maple", extraMetrics=EXTRA_METRICS,
                  cudaMetrics=["registers","local-memory","spill-load","spill-store"])
+    if rim:
+        chart["cylinderOutline"] = dict(lower=-HALF_LENGTH, upper=HALF_LENGTH, radius=RADIUS)
+        chart["gridNote"] = " · dashed outline shows both caps and the cylindrical side"
     palettes = {p: [to_hex(colormaps[p](i/63)) for i in range(64)] for p in ("magma","viridis")}
     for device in DEVICES:
         (bundle / "fields" / device).mkdir(parents=True, exist_ok=True)
@@ -123,15 +137,19 @@ def report():
         for metric in metrics.values():
             for prop in ("title","unit"):
                 metric[prop] = metric[prop].replace("FP64 grid peak","Maple grid peak").replace("disc interactions","query–cylinder interactions")
-        fields = {term+"-"+k: build_field(bundle, metrics, device, k, term, refs[k][:,:,i])
-                  for i,term in enumerate(LABELS) for k in KERNELS}
-        devices.append(dict(device=device.replace("-", ":"), chart=chart, fields=fields, profiles=list(LABELS.items()),
+        fields = {term+"-"+k: build_field(bundle, metrics, device, k, term, labels[term], refs[k][:,:,i], positions, transverse, rim)
+                  for i,term in enumerate(labels) for k in KERNELS}
+        devices.append(dict(device=device.replace("-", ":"), chart=chart, fields=fields, profiles=list(labels.items()),
                             kernels=list(KERNELS), palettes=palettes, geometry=[], metrics=metrics,
-                            context="Queries on the axis · cylinder length 1.25 h · 8,569 geometries per field",
-                            x=POSITIONS.tolist(), y=RADII.tolist(), resources=""))
+                            context=("Meridional query plane · radius 0.75 h · length 1.25 h · 5,145 geometries per field"
+                                     if rim else "Queries on the axis · cylinder length 1.25 h · 8,569 geometries per field"),
+                            x=positions.tolist(), y=transverse.tolist(), resources=""))
     template = (Path(__file__).parent / "straight_moments/edge_report.html").read_text()
-    return standalone_report(bundle, template, devices, path=OUT/"capped-cylinder.html")
+    filename = "capped-cylinder-rim.html" if rim else "capped-cylinder.html"
+    return standalone_report(bundle, template, devices, path=directory/filename)
 
 
 if __name__ == "__main__":
-    print(report())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rim", action="store_true")
+    print(report(parser.parse_args().rim))

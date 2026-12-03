@@ -416,7 +416,13 @@ function draw() {
 function inspect() {
     const { a, b, x, y } = current, [i, j] = point, k = j * x.length + i;
     const horizontal = q => 100 * (q - x[0]) / (x.at(-1) - x[0]), vertical = q => 100 * (y.at(-1) - q) / (y.at(-1) - y[0]);
-    if (chart.contactX != null)
+    if (chart.cylinderOutline) {
+        const {lower, upper, radius} = chart.cylinderOutline;
+        const border = "1px dashed #405455";
+        Object.assign(el("edge").style, {left: horizontal(lower)+"%", top: vertical(radius)+"%",
+            width: (horizontal(upper)-horizontal(lower))+"%", height: (vertical(0)-vertical(radius))+"%",
+            borderLeft: border, borderRight: border, borderTop: border});
+    } else if (chart.contactX != null)
         el("edge").style.cssText="left:"+horizontal(chart.contactX)+"%;top:0;height:100%;border-left:1px dashed #405455";
     else el("edge").style.cssText = "left:" + horizontal(0) + "%;top:" + vertical(0) + "%;width:" + (horizontal(d.length) - horizontal(0)) + "%";
     el("cursor").style.cssText = "left:" + horizontal(x[i]) + "%;top:" + vertical(y[j]) + "%";

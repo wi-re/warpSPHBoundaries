@@ -718,8 +718,7 @@ $4.89\times10^{-7}$ from Maple. Cancellation between the two radial
 endpoints can exceed the local mass for thin cylinders.
 The viewer includes every single-output timing, both precision modes and
 per-entry GPU resources. Each term dispatches the radial kernel by its Core
-identifier. This measures coaxial numerical functions. Off-axis finite
-cylinders and physical coupling remain open.
+identifier. This measures coaxial numerical functions. The meridional slice below extends the axial gradient to offset queries.
 
 Run from the checkout root in the Warp environment with local Maple and CUDA.
 Put the CUDA toolkit's `ptxas` on `PATH` to reproduce the offline spill counts.
@@ -733,4 +732,52 @@ for precision in float32 float64; do
   python scripts/check_capped_cylinder.py --device cuda:0
 done
 python scripts/capped_cylinder_report.py
+```
+
+
+### Solid capped cylinder through the rim
+
+The [meridional field report](../results/capped-cylinder-rim/capped-cylinder-rim.html)
+shows the upper cap's positive surface trace $hC$ and the signed axial query
+gradient $hG_z$. In support units the cylinder radius is $3/4$, its caps lie at
+$\pm5/8$, and the chart spans both cap planes and the radial rim. Each scalar
+has 5,145 Maple comparisons per kernel, precision and device. The eleven
+additional configurations include a short cylinder, offsets on either side
+of $d=R$ and radii up to $2048h$. The Maple controls compare the zero-height
+trace to the independent 2D disc occupancy with the 3D normalization. At a
+nonzero height they compare the derivative with respect to radius to the
+weighted line integral on the rim for every kernel.
+
+| Single output | CPU FP32 max error / peak | CUDA FP32 max error / peak | CUDA FP32 M/s | CUDA FP64 M/s |
+| --- | ---: | ---: | ---: | ---: |
+| Upper cap trace | 0.00282% | 0.00217% | 192–796 | 6.57–24.2 |
+| Axial gradient | 0.00282% | 0.00217% | 105–403 | 3.69–11.9 |
+
+Each row uses its own kernel's peak absolute Maple field as the denominator.
+The largest errors are Wendland6 on the axis. At grazing a positive trace
+can acquire the wrong sign. The largest negative FP32 CUDA trace is
+approximately $-1.08\times10^{-5}$ at $d/h=1$, $z/h=-9/32$, against
+$2.52\times10^{-10}$ from Maple. GPU timings use a batch of
+1,048,576 randomized upper-cap contacts, with both compared operations
+measured on identical inputs. The FP64 entries each reach 255 registers and
+have offline compiler spills. The resource table gives per-entry local bytes
+and spills. Hardware spill traffic was unmeasured.
+
+CPU rates in M interactions/s were 0.057–0.105 (FP32) and 0.035–0.067
+(FP64) for the surface trace, and 0.032–0.080 and 0.022–0.051 for the
+gradient. To isolate the sub-million CPU rates, the driver times the same
+B7 cap heights wholly inside the disc and on the rim. FP32 falls from
+6.24 to 0.030 M/s when the clipped elliptic moments are required.
+[Exact cap reduction](derivations/capped-cylinder-and-one-sided-moments.md#off-axis-cap-trace-and-axial-gradient)
+
+```bash
+mkdir -p results/capped-cylinder-rim
+bash maple/verify_scripts.sh capped_cylinder_rim > results/capped-cylinder-rim/maple.log
+bash maple/verify_scripts.sh capped_cylinder_rim_controls > results/capped-cylinder-rim/trace-controls.log
+for precision in float32 float64; do
+  export warpSPHCore_PRECISION="$precision"
+  python scripts/check_capped_cylinder_rim.py --device cpu --bench
+  python scripts/check_capped_cylinder_rim.py --device cuda:0 --bench
+done
+python scripts/capped_cylinder_report.py --rim
 ```
