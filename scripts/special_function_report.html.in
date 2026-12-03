@@ -760,9 +760,12 @@ function scaling() {
     ["Registers / thread","registers_per_thread"],["Local bytes / thread","local_bytes_per_thread"],
     ["Static shared bytes / block","static_shared_bytes"],["Threads / block","block_dim"],
     ["Theoretical occupancy (%)","theoretical_occupancy_percent"],
+    ["Offline spill load bytes","offline_spill_load_bytes"],
+    ["Offline spill store bytes","offline_spill_store_bytes"],
     ["Measured occupancy","measured_occupancy"],
     ["Measured spill traffic","measured_spill_traffic"],
-  ].filter(()=>gpu.length>0).map(([label,key],i)=>({key:i,values:[label,...gpu.map(r=>fmt(scaledSeries(r).resources[key]))]})));
+  ].filter(([,key])=>gpu.some(r=>scaledSeries(r).resources[key]!==undefined))
+    .map(([label,key],i)=>({key:i,values:[label,...gpu.map(r=>fmt(scaledSeries(r).resources[key]))]})));
 }
 
 function chooseFunction(name) {

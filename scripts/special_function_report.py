@@ -31,6 +31,8 @@ FUNCTIONS = {
                    "axes": ["q", "r"], "log_output": True},
     "Hyp2F1": {"name": "₂F₁", "title": "Gauss hypergeometric function", "formula": "₂F₁(a, b; c; z)",
                "axes": ["z", "b"], "parameters": ["a", "c"], "coverage": True},
+    "CappedCylinderLog": {"name": "Cap ℒ", "title": "Capped-cylinder logarithmic period", "formula": "ℒ(g, q, z)",
+                          "axes": ["g", "z"], "parameters": ["q"], "coverage": True},
     "AppellLogClipped": {"name": "ℒ clipped", "title": "Cylinder Appell log weight", "formula": "ℒ · clipped half-arc",
                        "axes": ["a/s", "(s−a)/(b−a)"]},
     "AppellAngle0Clipped": {"name": "H𝒯₀ clipped", "title": "Cylinder Appell inverse-radius weight",
@@ -48,7 +50,7 @@ ELLIPTIC_WORK = ("rounds", "ops", "divisions", "square roots")
 SAMPLE_COLUMNS = (
     "x", "y", "sine", "output", "reference", "signed", "relative", "rounds", "ops", "divisions",
     "square_roots", "ulp", "log_abs", "logs", "atan2", "status", "exact_signed", "normal_reference", "extra",
-    "shared_ops", "parameter_a", "parameter_c",
+    "shared_ops", "parameter_a", "parameter_c", "parameter_q",
 )
 
 
@@ -121,7 +123,7 @@ def unpack_point(row, binary, normal_min, limit):
         optional_number(row.get("atan2")), status, str(signed) if signed else ("0" if signed is not None else None),
         reference.is_finite() and reference.copy_abs() >= normal_min, optional_number(row.get("extra")),
         optional_number(row.get("shared_estimated_ops")),
-        optional_number(row.get("a")), optional_number(row.get("c")),
+        optional_number(row.get("a")), optional_number(row.get("c")), optional_number(row.get("q")),
     ]
 
 
@@ -191,7 +193,8 @@ def read_run(folder, output):
     if cuda:
         raw.update({"Scaling CSV": "throughput.csv", "Timing trials": "timing-trials.csv",
                     "CUDA resources": "resources.json", "Shared timing trials": "shared/timing-trials.csv",
-                    "Shared CUDA resources": "shared/resources.json", "CUDA counter check": "counters.log"})
+                    "Shared CUDA resources": "shared/resources.json", "CUDA counter check": "counters.log",
+                    "Offline CUDA assembler": "allocation/ptxas.log"})
     if not any(function["work"]["mean"] for function in functions.values()):
         del raw[work_label]
     combined = folder / "shared"
@@ -235,7 +238,8 @@ def main(default_inputs=None, default_output=None):
     inputs.extend((Path(path), label) for label, path in args.compare or ())
     if not inputs:
         inputs = [(path, None) for path in default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
-                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder")]
+                                                              RESULTS / "carlson-third", RESULTS / "appell-cylinder",
+                                                              RESULTS / "capped-cylinder-log-warp")]
         if default_inputs is None:
             gauss = RESULTS / "gauss-hypergeometric"
             for directory in ("gauss-integer-gap-coverage", "gauss-near-one-coverage", "gauss-matched-coverage"):
