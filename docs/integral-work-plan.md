@@ -144,7 +144,38 @@ The exact basis column describes integration in real arithmetic. For the 2D occu
 | [3D tetrahedra][faces] | 🟡 Ordinary moments $\lambda,G,m_1,C,L_0,L_j,L_{jk}$ and the quadratic trace measured on seven kernels for one tetrahedron and a four-tetrahedron subdivision. [Support-local solid matrix](../results/polyhedral-accuracy/tet-local-moments.html) | Finite elementary edge and face integrals. The closed-solid diagnostic visits four faces per tetrahedron. | Wendland6 $L_{xz}$ reaches 0.1250% of the ordinary-height peak on CUDA and 0.1524% on CPU for both tet representations. Shared internal faces now cancel to accumulation roundoff. [Maple and timing results](validation.md#support-local-edge-and-face-rows) · Separate 3D projected viscosity requires a dilogarithm. |
 | [Oriented 3D triangle meshes][faces] | 🟡 Same ordinary matrix on an outward-wound tetrahedral skin. A separate cubical-skin control compares twelve triangles with six tetrahedra. [Closed-geometry controls](validation.md#independent-controls-for-closed-geometries) | Compact flux uses only support-intersecting faces. The nearest oriented feature supplies sidedness and incident faces give the occupied solid angle at contact. [Local-row checks](validation.md#support-local-edge-and-face-rows) | The largest sampled CUDA error is 0.1257% of ordinary peak in coplanar Wendland6 $L_{yz}$. A surface-only interaction with no candidate contributes zero. Physical loads and open surfaces remain outside these measurements. |
 | [Infinite cylinders][cylinders] | 🟡 [Numerical inventory](../results/cylinder-moments/cylinder-inventory.html) for unweighted support volume, side area and integrated outward normal at general offsets. On-axis occupancy and direct Laplacian measured for all seven kernels. [Whole-ring Wendland2 gradient](../results/cylinder-gradient/cylinder-gradient.html) runs from geometry alone and has a small signed grazing residual. | Complete elliptics for the geometric rows; a divided Carlson pole and logarithmic period for the whole-ring gradient. Axial terms are elementary. | The [clipped Wendland2 gradient](derivations/cylinder-gradient-appell.md) reduces to one bounded shifted $F_3$. Geometry and final scaling are measured with that value supplied offline. Its Warp evaluator, other off-axis weighted moments, caps and oblique cuts remain open. [Validation](validation.md#infinite-cylinder-inventory) |
-| [Solid capped cylinders](derivations/capped-cylinder-and-one-sided-moments.md) | 🟡 [Warp fields, rates and reference values](../results/capped-cylinder/capped-cylinder-capabilities.html). Coaxial bulk, sectors and axial strain; offset surface geometry and [constant-stress torque](derivations/capped-cylinder-stress.md), axial and mixed bulk moments, parallel/perpendicular pressure traces, support and axial cone volume. | [All 66 independent ungated bulk integrals](derivations/capped-flux-euler-export.md) at the mixed off-axis reference geometry. [Weighted side and cap references](derivations/capped-cylinder-surface.md#kernel-weighted-polynomial-fields-on-the-physical-surface) include quadratic spatial tests. The [cap-clipped logarithmic period](derivations/capped-cylinder-bulk.md#standalone-warp-evaluator-for-the-cap-and-mixed-arc) runs in Warp on part of the domain, including the mixed reference cylinder. Some regular cap heights still return NaN. General offset occupancy, transverse gradient and direct Laplacian assembly remain open. Aligned pressure and approach have full [offset reference vectors](derivations/capped-cylinder-axial-restrictions.md). General tilted material cuts retain an azimuth integral. | Largest sampled CUDA FP32 error is 0.0917% of peak. The CPU FP32 fourth-degree Wendland6 sector diagnostic reaches 0.1138% (absolute error 1.63e−7). [Domains and checks](validation.md#solid-capped-cylinder-capability-report) |
+| [Solid capped cylinders](derivations/capped-cylinder-and-one-sided-moments.md) | 🟡 [Warp fields, rates and reference values](../results/capped-cylinder/capped-cylinder-capabilities.html). Coaxial bulk, sectors and axial strain; offset surface geometry and [constant-stress torque](derivations/capped-cylinder-stress.md), axial and mixed bulk moments, parallel/perpendicular pressure traces, support and axial cone volume. [Three ungated Wendland2 finite-solid integrals](#ungated-wendland2-finite-solid-integrals) have standalone evaluators with partial coverage. | [All 66 independent ungated bulk integrals](derivations/capped-flux-euler-export.md) at the mixed off-axis reference geometry. [Weighted side and cap references](derivations/capped-cylinder-surface.md#kernel-weighted-polynomial-fields-on-the-physical-surface) include quadratic spatial tests. Aligned pressure and approach have full [offset reference vectors](derivations/capped-cylinder-axial-restrictions.md). General tilted material cuts retain an azimuth integral. | The cap-clipped logarithmic period still has gaps at regular cap heights. Other profiles and general weighted bulk assembly remain open. [Domains and checks](validation.md#solid-capped-cylinder-capability-report) |
+
+### Ungated Wendland2 finite-solid integrals
+
+The standalone Warp evaluator computes the occupancy $\lambda$, transverse
+query gradient $hG_x$ and direct Laplacian $h^2L_0$ at unit support. Positive
+$X$ points toward the cylinder axis. Occupancy uses the support-intersection
+volume and the residual flux on the side and both caps. The transverse
+gradient uses the side alone. The Laplacian uses the flux of $\nabla W$ on
+the side and caps. These are internal numerical operators. Capped-cylinder
+consumer qualification remains open. [Warp evaluator](../scripts/cylinder_moments/capped_wendland2.py) · [Radial flux](derivations/capped-ungated-radial-flux.md) · [Side-period derivation](derivations/capped-cylinder-side-period.md)
+
+The meridional chart shows dense Warp outputs and sparse signed Maple checks
+at the same representable inputs. The [cap-clipped logarithmic period](derivations/capped-cylinder-bulk.md#standalone-warp-evaluator-for-the-cap-and-mixed-arc)
+still returns NaN at regular cap heights. For every term, 2,053 of 4,899
+support-intersecting chart cells are finite in FP32 and 2,041 in FP64 on both
+devices. The report shows missing coverage separately from finite errors.
+At 1,048,576 CUDA interactions, the attempted rates for occupancy, gradient
+and Laplacian are 117, 264 and 151 million/s in FP32 and 5.30, 12.11 and 6.04
+million/s in FP64. The batch returned finite values for 38.75% and 38.48%
+of interactions respectively. A second workload repeats the same 1,536
+chart inputs across both precisions, selected for finite results and
+physical bounds on occupancy and gradient. Its respective rates are
+137, 350 and 164 million/s in FP32 and 5.13, 11.25 and 5.83 million/s in FP64.
+[Fields and throughput](../results/capped-cylinder/capped-cylinder-capabilities.html) · [Maple controls](../maple/capped_wendland2_reference.mpl) · [Measurement driver](../scripts/check_capped_wendland2.py)
+
+Finite results also fail some large-radius controls. At $R/h=8$,
+$d/h=8.25$ with both caps at support endpoints, CPU FP32 occupancy is
+$-13.06$ against $0.16838$ from Maple. At $R/h=128$, $d/h=128.25$ on
+the same signed cap interval, CPU FP64 occupancy is $-26.42$ against
+$0.17216$. The report gives the gradient and Laplacian controls on those
+same inputs. The large-radius conditioning and cap-prefix gaps remain open.
 
 ## Which operations integrate only part of an element?
 
