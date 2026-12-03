@@ -4,6 +4,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.axis import cylinder_axis_occupancy
+from disc_moments.factored import poly
 from warpSPHBoundaries.fluxbridge.edges.line_moments import integrate_layer
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 
@@ -13,9 +14,9 @@ CapTail = wp.types.vector(length=14, dtype=scalar_t)
 
 
 @wp.func
-def _tail_coefficients(knot: scalar_t, degree: int, profile: moments_t):
-    """Coefficients of integral from r to knot of s W(s) ds in u=knot-r."""
-    tail = CapTail()
+def radial_tail(knot: scalar_t, degree: int, profile: poly, shape: poly):
+    """Coefficients of integral from r to knot of s P(s) ds in u=knot-r."""
+    tail = type(shape)()
     for j in range(degree + 1):
         tail[j+1] += knot * profile[j] / scalar_t(j+1)
         tail[j+2] -= profile[j] / scalar_t(j+2)
@@ -23,7 +24,12 @@ def _tail_coefficients(knot: scalar_t, degree: int, profile: moments_t):
 
 
 @wp.func
-def _cap_slice(radius: scalar_t, z: scalar_t, knot: scalar_t, degree: int, tail: CapTail):
+def _tail_coefficients(knot: scalar_t, degree: int, profile: moments_t):
+    return radial_tail(knot, degree, profile, CapTail())
+
+
+@wp.func
+def _cap_slice(radius: scalar_t, z: scalar_t, knot: scalar_t, degree: int, tail: poly):
     height = wp.abs(z)
     if height >= knot:
         return scalar_t(0)
