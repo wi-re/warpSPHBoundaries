@@ -9,7 +9,7 @@ import subprocess
 
 import warp as wp
 
-from disc_moments.tensor import measure_tensor
+from disc_moments.tensor import measurement_kernel
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
@@ -58,7 +58,7 @@ def compare(rows, expected, device, folder, kernel):
     code = KernelFunctions[kernel].value
     chart = wp.array([[r,d,code,nx,ny] for r,d,nx,ny in rows],dtype=scalar_t,device=device)
     out = wp.empty((len(rows),9),dtype=scalar_t,device=device)
-    wp.launch(measure_tensor,len(rows),inputs=[chart],outputs=[out],device=device)
+    wp.launch(measurement_kernel(kernel),len(rows),inputs=[chart],outputs=[out],device=device)
     values = out.list()
     actual = [tuple(values[i+j] for j in (0,1,2,6,7,8)) for i in range(0,len(values),9)]
     # Diagnostic checks on a signal of order one detect a swapped gate or sign.
@@ -88,7 +88,7 @@ def compare(rows, expected, device, folder, kernel):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device",default="cpu")
-    parser.add_argument("--kernel",choices=("Wendland2","Wendland6"),default="Wendland2")
+    parser.add_argument("--kernel",choices=("Wendland2","Wendland4","Wendland6"),default="Wendland2")
     parser.add_argument("--maple",default=str(Path.home()/"maple2026/bin/maple"))
     args = parser.parse_args()
     device = wp.get_device(args.device)

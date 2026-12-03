@@ -3,7 +3,7 @@
 import warp as wp
 
 from disc_moments.arc import moments_at_endpoint, radial_coefficients
-from disc_moments.factored import integrate, radial_measure, times_linear
+from disc_moments.factored import integrate, poly, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 from warpSPHBoundaries.fluxbridge.math.elliptic import _DUPLICATION_LIMIT, _rf_weighted_rd, carlson_rf_rd
 from warpSPHCore.enumTypes import KernelFunctions
@@ -195,13 +195,14 @@ def endpoint(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, span: scalar_
     return angular_primitive,axial,transverse,mixed
 
 
-wendland_polynomial = wp.types.vector(length=14, dtype=scalar_t)
+wendland4_polynomial = wp.types.vector(length=11, dtype=scalar_t)
+wendland6_polynomial = wp.types.vector(length=14, dtype=scalar_t)
 
 
 @wp.func
-def wendland6_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: scalar_t,
-                     width: scalar_t, tail: scalar_t, sine: scalar_t, cosine: scalar_t,
-                     cartesian: bool):
+def wendland_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: scalar_t,
+                    width: scalar_t, tail: scalar_t, sine: scalar_t, cosine: scalar_t,
+                    cartesian: bool, kernel: int, coefficients: poly):
     """Projected prefix and optional Cartesian Hessian at one physical endpoint."""
     one = scalar_t(1)
     zero = scalar_t(0)
@@ -215,45 +216,60 @@ def wendland6_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: sc
     remainder = tail+half_width
     near_deficit = tail+width
 
-    profile = wendland_polynomial()
-    profile[0] = one+mid*(scalar_t(7)+scalar_t(16)*mid)
-    profile[1] = half_width*(scalar_t(7)+scalar_t(32)*mid)
-    profile[2] = scalar_t(16)*half_width*half_width
-    at_near = one+a*(scalar_t(7)+scalar_t(16)*a)
-    for j in range(7):
-        profile = times_linear(profile,2+j,remainder,-half_width)
+    power = 7
+    rate = scalar_t(22)
+    derivative_quadratic = scalar_t(16)
+    shape_quadratic = scalar_t(25)
+    shape_cubic = scalar_t(32)
+    base_degree = 2
+    if kernel == wp.static(KernelFunctions.Wendland4.value):
+        power = 5
+        rate = scalar_t(56)/scalar_t(3)
+        derivative_quadratic = zero
+        shape_quadratic = scalar_t(35)/scalar_t(3)
+        shape_cubic = zero
+        base_degree = 1
+    slope = scalar_t(power)
+    twice_quadratic = scalar_t(2)*derivative_quadratic
+    profile = type(coefficients)()
+    profile[0] = one+mid*(slope+derivative_quadratic*mid)
+    profile[1] = half_width*(slope+twice_quadratic*mid)
+    profile[2] = derivative_quadratic*half_width*half_width
+    at_near = one+a*(slope+derivative_quadratic*a)
+    for j in range(power):
+        profile = times_linear(profile,base_degree+j,remainder,-half_width)
         at_near *= near_deficit
 
     # F/r^2 = 1/r^2 + q2, F/r = 1/r + q1, (k-1)/r^2 = qk.
-    q2 = wendland_polynomial()
-    q2[0] = scalar_t(16)
-    q1 = wendland_polynomial()
-    q1[0] = scalar_t(7)+scalar_t(16)*mid
-    q1[1] = scalar_t(16)*half_width
-    qk = wendland_polynomial()
-    qk[0] = scalar_t(25)+scalar_t(32)*mid
-    qk[1] = scalar_t(32)*half_width
-    gauge_q = scalar_t(25)+scalar_t(32)*q
-    gauge_a = scalar_t(25)+scalar_t(32)*a
-    for j in range(8):
-        k = scalar_t(8-j)
-        qk = times_linear(qk,1+j,remainder,-half_width)
+    q2 = type(coefficients)()
+    q2[0] = derivative_quadratic
+    q1 = type(coefficients)()
+    q1[0] = slope+derivative_quadratic*mid
+    q1[1] = derivative_quadratic*half_width
+    qk = type(coefficients)()
+    qk[0] = shape_quadratic+shape_cubic*mid
+    qk[1] = shape_cubic*half_width
+    gauge_q = shape_quadratic+shape_cubic*q
+    gauge_a = shape_quadratic+shape_cubic*a
+    for j in range(power+1):
+        k = scalar_t(power+1-j)
+        qk = times_linear(qk,base_degree-1+j,remainder,-half_width)
         qk[0] -= k
         gauge_q = gauge_q*tail-k
         gauge_a = gauge_a*near_deficit-k
-        if j < 7:
+        if j < power:
             q2 = times_linear(q2,j,remainder,-half_width)
-            q2[0] -= scalar_t(7-j)
-            q1 = times_linear(q1,1+j,remainder,-half_width)
+            q2[0] -= scalar_t(power-j)
+            q1 = times_linear(q1,base_degree-1+j,remainder,-half_width)
             q1[0] -= one
 
     # s²(u) = ((r-a)/(q-a)) * (q-a)/(b-a) * (r+a)/(b+a).
-    t = wendland_polynomial()
+    t = type(coefficients)()
     ratio = half*(width/diameter)/(b+a)
     t[0] = ratio*(mid+a)
     t[1] = ratio*(mid+a+half_width)
     t[2] = ratio*half_width
-    angle_weight = wendland_polynomial()
+    angle_weight = type(coefficients)()
     for j in range(5):
         if j < 3:
             angle_weight[j] = t[j]
@@ -263,11 +279,11 @@ def wendland6_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: sc
 
     delta = (rho-d)*b
     regular = profile-delta*q2
-    axial = wendland_polynomial()
-    transverse = wendland_polynomial()
-    anisotropy = wendland_polynomial()
+    axial = type(coefficients)()
+    transverse = type(coefficients)()
+    anisotropy = type(coefficients)()
     mixed_polynomial = zero
-    for j in range(14):
+    for j in range(wp.static(len(coefficients))):
         for k in range(5):
             if k > j:
                 break
@@ -286,12 +302,15 @@ def wendland6_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: sc
     rf,moments = radial_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),profile)
     measure = scalar_t(2)*sine/(q+a)
     normal = scalar_t(2)*rho*(rho-d)
-    trace_poly = normal*qk+times_linear(times_linear(qk,9,half_width,half_width),10,mid+a,half_width)
+    gauge_degree = power+base_degree
+    trace_poly = normal*qk+times_linear(times_linear(qk,gauge_degree,half_width,half_width),
+                                        gauge_degree+1,mid+a,half_width)
     trace = measure*integrate(trace_poly,normal*gauge_a,a,width,rf,moments,False)
     inverse_square = inverse_square_angular(a,b,diameter,sine,cosine,wp.atan2(sine,cosine))
     x = (rho-d)-scalar_t(2)*rho*sine*sine
     y = scalar_t(2)*rho*sine*cosine
-    difference = gauge_q*x*y-scalar_t(88)*rho*rho*(measure*integrate(
+    four_rate = scalar_t(4)*rate
+    difference = gauge_q*x*y-four_rate*rho*rho*(measure*integrate(
         anisotropy,zero,a,width,rf,moments,False)-delta*inverse_square)
 
     # Integral of t(1-t)/r has a single log remainder. Here U=q²-a²
@@ -307,10 +326,10 @@ def wendland6_prefix(rho: scalar_t, d: scalar_t, a: scalar_t, b: scalar_t, q: sc
         ratio_log *= one-scalar_t(2)*v*complement*rd/scalar_t(3)
     sine2 = sine*sine
     mixed_rational = half*sine2*sine2*(ratio_log-half)
-    mixed = half*gauge_q*y*y+scalar_t(44)*rho*rho*(width*mixed_polynomial+mixed_rational)
+    mixed = half*gauge_q*y*y+scalar_t(2)*rate*rho*rho*(width*mixed_polynomial+mixed_rational)
     h = tensor3()
     if cartesian:
-        scale = -scalar_t(88)*rho*measure
+        scale = -four_rate*rho*measure
         h[0] = scale*integrate(axial,(rho-d)*at_near,a,width,rf,moments,False)
         h[1] = scale*scalar_t(4)*rho*integrate(transverse,zero,a,width,rf,moments,False)
     return tensor3(half*(trace+difference),half*(trace-difference),mixed),h
@@ -373,7 +392,8 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
         cut1 = wp.max(e0,e1)
 
     layers = kernel_layers(kernel)
-    factored = kernel == wp.static(KernelFunctions.Wendland6.value)
+    w4 = kernel == wp.static(KernelFunctions.Wendland4.value)
+    factored = w4 or kernel == wp.static(KernelFunctions.Wendland6.value)
     cpoly = moments_t()
     if not factored:
         for i in range(layers.count):
@@ -437,7 +457,12 @@ def disc_tensor(rho: scalar_t, d: scalar_t, kernel: int, nx: scalar_t, ny: scala
                 width = span*s*s/(q+a)
                 margin = (wp.max(one,wp.min(rho,d))-centre)+wp.min(one,wp.min(rho,d))
                 tail = wp.max(zero,margin-width)
-                next_prefix,cart = wendland6_prefix(rho,d,a,b,q,width,tail,s,c,phi==knot_phi)
+                if w4:
+                    next_prefix,cart = wendland_prefix(rho,d,a,b,q,width,tail,s,c,phi==knot_phi,
+                                                        kernel,wendland4_polynomial())
+                else:
+                    next_prefix,cart = wendland_prefix(rho,d,a,b,q,width,tail,s,c,phi==knot_phi,
+                                                        kernel,wendland6_polynomial())
                 if phi == knot_phi:
                     cap_prefix = next_prefix
                     cap_angle = e_ang

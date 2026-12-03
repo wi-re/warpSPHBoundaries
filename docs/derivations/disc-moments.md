@@ -91,10 +91,13 @@ $$
 
 For $P=vQ$, with $Q(z)=\sum_j q_j z^j$, its $du/r$ contraction is the arc prefactor times $\sum_j q_j\langle vz^j\rangle$. For $du$ use the coefficients of $rQ$. The three factors following $v$ are linear in $z$. For a degree-$k$ layer, the first mass moment therefore reaches degree $k+1+3$, and the quadratic gradient moment reaches $(k-1)+2+3$. At $k=11$ both require moments through $j=15$. For the other requests, the normal factor adds two degrees to $W$, $-W_r$, or $W_{rr}$, giving $k+2$ for occupancy, $k+1$ for Morris, and $k$ for the radial second derivative. The first Laplacian uses $rW_{rr}+W_r$ of degree $k-1$ times the three angular factors, giving $k+2$. A request of degree $j$ uses $j+1$ coefficients. [Centred measure and prefactor](disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) · [Symbolic check](../../maple/55_disc_arc_flux.mpl)
 
-For Wendland6, write $W=Cw$ at unit support, with $w(0)=1$ and $e=y/r$. The useful boundary integrand retains the factor
+For Wendland4 and Wendland6, write $W=Cw$ at unit support, with $w(0)=1$ and $e=y/r$. The boundary calculation uses $w_r/r=-A F$ and retains the deficit factors
 
 $$
-\frac{w_r}{r}=-22(1-r)^7(1+7r+16r^2).
+(A,F)=\begin{cases}
+(56/3,(1-r)^5(1+5r)), & \text{Wendland4},\\
+(22,(1-r)^7(1+7r+16r^2)), & \text{Wendland6}.
+\end{cases}
 $$
 
 Let $P_{jk}=\int_\Omega (W_r/r)e_je_k\,dA$ and $H^r_{jk}=\int_\Omega W_{rr}e_je_k\,dA$. Since $\partial_{xx}W=W_{rr}e_x^2+(W_r/r)e_y^2$, the divergence theorem gives
@@ -105,7 +108,7 @@ H^r_{xx}=\int_{\partial\Omega}\partial_x W\,n_x\,ds-P_{yy},
 H^r_{yy}=\int_{\partial\Omega}\partial_y W\,n_y\,ds-P_{xx}.
 $$
 
-The support circle contributes zero because $W_r(1)=0$. On the physical disc arc, the projected trace uses the exact polynomial $(w-1)/r^2$. The trace, diagonal difference and Cartesian Hessian flux share one set of centred radial moments at each arc endpoint. For the mixed component, the transverse coordinate changes the integration variable to $r$, leaving a finite polynomial integral and a logarithmic residual. Evaluating the primitive at the gate intersections also gives the restricted projection. This keeps the high-degree kernel out of the alternating sum of raw radial powers that lost the Wendland6 signal. [Maple identities for the fluxes and residuals](../../maple/59_disc_tensor_factorization.mpl)
+The support circle contributes zero because $W_r(1)=0$. On the physical disc arc, the projected trace uses the exact polynomial $(w-1)/r^2$. Its other factors separate the poles as $F/r=1/r+(F-1)/r$ and $F/r^2=1/r^2+(F-1)/r^2$. The remainders are polynomials since $F(0)=1$ and $F'(0)=0$. The trace, diagonal difference and Cartesian Hessian flux share one set of centred radial moments at each arc endpoint. For the mixed component, the transverse coordinate changes the integration variable to $r$, leaving a finite polynomial integral and a logarithmic residual. Evaluating the primitive at the gate intersections also gives the restricted projection. The factored evaluator carries 11 local coefficients for Wendland4 and 14 for Wendland6. It avoids the cancellation from summing raw radial powers. [Maple identities for the fluxes and residuals](../../maple/59_disc_tensor_factorization.mpl)
 
 The count of two independent elliptic integrals describes the symbolic reduction. The tensor evaluator also uses Carlson $R_D$ at repeated arguments to compute two elementary residuals stably. For example, substituting $v=(1+u)^{-1/2}$ gives
 
