@@ -13,11 +13,11 @@ live CSR candidates and the active (overlapping) subset. `--term laplacian`
 times the kernel Laplacian `fb.kernel_laplacian` instead, contracted with
 the particle velocity as the mirror wall viscosity will contract it; no
 warpSPH operation calls it yet, and discs have no Laplacian. `--term
-pressure` times the warpSPH pressure caller's kernel
-(`modules/pressure/elementWall._pressureWall`): the per-body closest-point
-scan, `G` and the atomic element reactions, on a hydrostatic pressure field
-with its exact gradient; `--renormalized` adds a fixed symmetric matrix L_i
-per row and the non-central torque from C - λI. Run once per precision, e.g.
+pressure` times the warpSPH pressure caller and load reduction, including
+the per-body closest-point scan, `G` and the atomic element reactions, on
+a hydrostatic pressure field with its exact gradient. `--renormalized`
+applies a fixed symmetric matrix L_i per row and leaves the reaction
+unmeasured. Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
@@ -110,14 +110,13 @@ def _channel(dx, dtype, device, geometry):
 def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
     from warpSPH.enumTypes import PressureForceScheme
     from warpSPH.modules.momentum.elementWall import _continuityWall
-    from warpSPH.modules.pressure.elementWall import _pressureWall
+    from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+    from warpSPH.rigidBody.loads import newStageLoads, reduceStageLoads
 
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
     positions, bodies, domain = _channel(dx, dtype, device, geometry)
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
     terms = (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,)
-    if renormalized:
-        terms += (fb.Term.affine_gradient_trace,)
     fb.require_terms(bodies, terms, kernel, domain)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
@@ -126,6 +125,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     adjacency = fb.build_adjacency(groups[geometry], positions, supports, domain)
     adjacencies = {geometry: adjacency}
     status = torch.zeros(1, dtype=torch.int32, device=device)
+    boundary = fb.BoundaryAdjacency(tuple(bodies), groups, adjacencies, status)
     densities = torch.ones(len(positions), dtype=dtype, device=device)
     velocities = torch.zeros_like(positions)
     velocities[:, 0] = 1
@@ -140,26 +140,24 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     pressures = 1 - positions[:, 1]
     gradients = torch.zeros_like(positions)
     gradients[:, 1] = -1
-    loads = torch.zeros((len(groups[geometry]), 3), dtype=dtype, device=device)
-    mat22 = wp.types.matrix(shape=(2, 2), dtype=scalar_t)
+    state = SimpleNamespace(positions=positions, supports=supports, velocities=velocities, kinds=kinds,
+                            masses=masses, densities=densities, pressures=pressures, surfaceIndicators=kinds,
+                            bodyPoses=body_velocities, rigidBodies=bodies,
+                            sampledWallRows=SimpleNamespace(lengths=kinds.new_zeros(len(bodies))))
+    config = SimpleNamespace(domain=domain, kernel=kernel)
+    scheme = SimpleNamespace(pressureForceRenormalized=renormalized, pressureForceTerm=PressureForceScheme.Antuono,
+                             fluid=SimpleNamespace(restDensity=1.0))
+    renorm = None
     if renormalized:
         matrices = torch.tensor([[1.1, 0.05], [0.05, 0.9]], dtype=dtype, device=device).expand(
             len(positions), 2, 2).contiguous()
-        matrices = wp.from_torch(matrices, dtype=mat22)
-    else:
-        matrices = wp.empty(0, dtype=mat22, device=device)
-    pressure_inputs = (wp.from_torch(kinds), wp.from_torch(masses), wp.from_torch(densities),
-                       wp.from_torch(pressures), wp.from_torch(gradients, dtype=vec2), wp.from_torch(kinds),
-                       matrices,
-                       int(PressureForceScheme.Antuono.value), scalar_t(1.0), int(kernel.value))
+        renorm = SimpleNamespace(renormalizationMatrices=matrices)
 
     def launch():
         if term == "pressure":
-            acceleration.zero_()
-            loads.zero_()
-            fb.evaluate(adjacencies, positions, supports, domain,
-                        operation={geometry: _pressureWall}, status=status, inputs=pressure_inputs,
-                        outputs=(wp.from_torch(acceleration, dtype=vec2), wp.from_torch(loads)))
+            loads = newStageLoads(state)
+            pressureWallAcceleration(boundary, state, config, scheme, gradients, loads, renorm)
+            reduceStageLoads(loads, state, boundary)
             return
         if term == "laplacian":
             fb.evaluate(adjacencies, positions, supports, domain,
@@ -200,7 +198,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian", "pressure"])
     parser.add_argument("--renormalized", action="store_true",
-                        help="With --term pressure: the renormalized force and its non-central torque")
+                        help="With --term pressure: renormalized acceleration with no measured reaction")
     arguments = parser.parse_args()
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]

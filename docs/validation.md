@@ -68,7 +68,10 @@ exact line share. `tests/test_pressure_wall.py` qualifies the read-only δ⁺
 pressure wall against `maple/61_pressure_wall.mpl`. For Warp throughput, run
 `scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
 `--levels` through large batches, with `--term laplacian` for `L_0` and
-`--term pressure` for the pressure caller. Set `WARPSPH_DEVELOPMENT_ROOT` to
+`--term pressure` for the pressure caller and its element-to-body load
+reduction. `--renormalized` measures the opt-in acceleration with its
+reaction channel unmeasured. The pressure timings reuse prepared element
+adjacencies. Set `WARPSPH_DEVELOPMENT_ROOT` to
 the checkout root to write new results under `results/continuity-wall/`,
 `results/wall-laplacian/` or `results/pressure-wall/`.
 [Benchmark policy](../AGENTS.md)
