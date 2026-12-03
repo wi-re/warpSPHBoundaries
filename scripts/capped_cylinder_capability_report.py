@@ -424,11 +424,13 @@ def capability_section(all_cases):
         ("Horizontal pressure plane derivation","../docs/derivations/cylinder-horizontal-pressure.md"),
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
         ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
+        ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
     open_links = (("Tilted pressure plane quartic (Maple)", "capped_oblique_plane.mpl"),
-                  ("General gated meridian (Maple)", "capped_gated_meridian.mpl"))
+                  ("General gated meridian (Maple)", "capped_gated_meridian.mpl"),
+                  ("Ungated radial flux (Maple)", "capped_ungated_radial_flux.mpl"))
     open_evidence = " · ".join(f"<a href='../../maple/{path}'>{escape(label)}</a>" for label,path in open_links
                                if (ROOT/"maple"/path).is_file())
     return ("<section id='capability'><h2>Capability and exact domain</h2>"
