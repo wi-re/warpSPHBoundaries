@@ -218,7 +218,7 @@ python scripts/check_polygon_moment_matrix.py compare
 
 ### Closed planar two-sided viscosity
 
-The oblique triangle and concave polygon add 56 cells for $P_{xx},P_{xy},P_{yy}$ and scalar Morris across the seven kernels. All 336 Maple probes fall below 0.1% of field peak. The largest error on the triangle is 0.03045% (CUDA FP32, Wendland6 $P_{xy}$) and on the polygon 0.00670% (CPU FP32, Wendland6 $P_{yy}$). Across both dense grids the largest FP32 residual in $P_{xx}+P_{yy}+M$ is 0.00418% of the scalar Morris peak. At $2049^2$ queries, one requested component on CUDA measures 693–4,839 M closed elements/s in FP32 and 199–1,146 M/s in FP64. Each query traverses every directed edge. [Matrix and reproduction](../results/planar-viscosity-final/README.md) · [Independent reflected-quadrant check](#independent-controls-for-closed-geometries)
+The earlier complete-contour sweep used an oblique triangle and concave polygon and added 56 cells for $P_{xx},P_{xy},P_{yy}$ and scalar Morris across the seven kernels. All 336 Maple probes fall below 0.1% of field peak. The largest error on the triangle is 0.03045% (CUDA FP32, Wendland6 $P_{xy}$) and on the polygon 0.00670% (CPU FP32, Wendland6 $P_{yy}$). Across both dense grids the largest FP32 residual in $P_{xx}+P_{yy}+M$ is 0.00418% of the scalar Morris peak. At $2049^2$ queries, one requested component on CUDA measures 693–4,839 M closed elements/s in FP32 and 199–1,146 M/s in FP64. Each query traverses every directed edge. [Matrix and reproduction](../results/planar-viscosity-final/README.md) · [Independent reflected-quadrant check](#independent-controls-for-closed-geometries)
 
 ### Quadratic Laplacian trace for planar rigid rotation
 
@@ -507,7 +507,7 @@ for the same-type and mixed-discretization checks.
 
 ## Ordinary moments on tetrahedra and closed triangle meshes
 
-The [closed-solid matrix](../results/polyhedral-face/tet-moments.html) compares a tetrahedron, a four-tet subdivision and its four outward faces on three $129^2$ slices. Each diagnostic returns 27 scalars together. Start with the [edge-only fields](../results/polyhedral-face/edge-fields.html) to isolate individual primitives. A separate [cubical control](#independent-controls-for-closed-geometries) changes both the shape and its triangulation.
+The earlier regular-flux [closed-solid matrix](../results/polyhedral-face/tet-moments.html) compares a tetrahedron, a four-tet subdivision and its four outward faces on three $129^2$ slices. Each diagnostic returns 27 scalars together. Start with the [edge-only fields](../results/polyhedral-face/edge-fields.html) to isolate individual primitives. A separate [cubical control](#independent-controls-for-closed-geometries) changes both the shape and its triangulation.
 
 Against Maple on CUDA FP32, the largest sampled Wendland6 errors on the closed solids occur in the quadratic Laplacian. For $L_{xy}$ at $z/h=0.875$, they reach 0.449% of the slice peak for one tet, 0.735% for the four-tet partition and 0.427% for its exterior skin. Relative to each representation’s $z/h=0.25$ peak, those same discrepancies are 0.0975%, 0.160% and 0.0928%. Another component, $L_{xz}$ on the coplanar partition slice, reaches 0.553% of its ordinary-height peak. The isolated grazing face has a much smaller signal. Its Wendland6 $C_{zy}$ discrepancy is over 32,000% of that slice’s peak and 0.0289% of the ordinary-height peak. [Partition probes](../results/polyhedral-face/slice-partition-matrix-Wendland6-cuda-0-n129-z0.875.json) · [Face probes](../results/polyhedral-face/slice-face-matrix-Wendland6-cuda-0-n129-z0.875.json)
 
@@ -552,4 +552,36 @@ Each device and precision yields 56 planar, 42 disc and 378 polyhedral signed co
 | Disc, including rotated components | 9.74e−6 | 6.88e−6 | 8.66e−15 | 8.44e−15 |
 | Six tetrahedra and twelve exterior faces | 4.26e−6 | 4.26e−6 | 3.97e−15 | 2.61e−15 |
 
-The regular planar viscosity flux and 3D occupancy flux can carry nonzero contributions on edges or faces outside the support. These checks exercise the complete loop or surface. Using only the edges or faces found by a local support search would require accounting for the omitted flux. [Planar derivation](derivations/triangle-polygon-moments.md) · [Polyhedral derivation](derivations/polyhedral-moments.md) · [Signed control results](../results/closed-moment-controls/)
+These measurements used the earlier regular flux on complete boundaries. The support-local implementation below is checked against the same closed-solid controls with its own result files. [Planar derivation](derivations/triangle-polygon-moments.md) · [Polyhedral derivation](derivations/polyhedral-moments.md) · [Signed control results](../results/closed-moment-controls/)
+
+## Support-local edge and face rows
+
+A surface row supplies the oriented edges or triangles of one solid that meet the particle support. The evaluator sums their compact flux and adds the occupied-direction correction once. The correction on a planar corner includes the mixed tensor component. In 3D its scalar fraction $f$ contributes $f$ to occupancy, $fI$ to the affine moment, $2fI$ to the quadratic Laplacian and $6f$ to its trace. A filled triangle or tetrahedron can determine full containment from its own vertices. For an empty surface-only row, the contact calculation contributes zero under the local-interaction convention. The same empty list can describe a remote exterior or a deeply penetrated interior. A finite facet touching the support at exactly $h$ still identifies the side. Its compact flux is zero. A facet whose infinite plane touches the support but whose triangle misses it supplies no side information. Each intersecting triangle still uses its own three vertices to describe the finite face.
+
+The [updated planar field matrix](../results/planar-local/matrix.png) has 308 cells. The largest sampled viscosity error is 0.0285% of the field peak. The two ordinary Wendland6 quadratic Laplacian flags remain at 0.126% and 0.184%. The compact viscosity requests span 3,089–9,725 M whole-element queries/s on CUDA FP32 and 284–1,396 M/s on CUDA FP64 at $2049^2$ queries. [Timing and resource measurements](../results/planar-local/README.md)
+
+In the [support-local 3D viewer](../results/polyhedral-face/tet-local-moments.html) the four-tet partition still has Wendland6 FP32 errors above 0.1%. The grazing $L_{xy}$ probe at $z/h=0.875$ reaches 0.766% of the slice peak on CUDA, or 0.167% of the ordinary-height peak. The largest sampled error on the ordinary-height scale is 0.469% for $L_{xz}$ on CUDA and 0.367% on CPU. The joint single-tet entry measures 59.6–213 M query–tet interactions/s on CUDA FP32 and 13.1–46.9 M/s on FP64. [FP32 timings](../results/polyhedral-face/matrix-local-timings-cuda-0-float32-z0.25.json) · [FP64 timings](../results/polyhedral-face/matrix-local-timings-cuda-0-float64-z0.25.json)
+
+The [local-row checker](../scripts/check_support_local_moments.py) physically withholds distant facets from Warp. Maple integrates the complete solid for each probe and its complement for each reversed row. The checks include straight walls from either side, two opposing walls, convex and reentrant corners, oblique features, and filled elements containing the support. The mesh inputs give each triangle independent indices, including copies of shared vertices at identical represented coordinates. With only three incident outward faces the orthogonal corner gives occupancy $1/8$, and reversing those faces gives $7/8$. With two faces at the edge it gives $1/4$ and $3/4$. [Signed values](../results/support-local-controls/)
+
+There are 29,232 signed comparisons in the local-row controls. The maximum errors below use a separate control peak for each kernel and component.
+
+| Local Warp input | Values per device and precision | CPU FP32 | CUDA FP32 | CPU FP64 | CUDA FP64 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Directed edges and filled-triangle control | 1,449 | 0.000657% | 0.000348% | 7.71e−13% | 7.36e−13% |
+| Oriented triangles and filled-tet control | 5,859 | 0.0183% | 0.0261% | 4.07e−11% | 2.16e−11% |
+
+From the checkout root in the Warp environment:
+
+```sh
+python scripts/check_support_local_moments.py reference
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        for dim in 2 3; do
+            env warpSPHCore_PRECISION="$precision" python scripts/check_support_local_moments.py measure --dim "$dim" --device "$device"
+        done
+    done
+done
+```
+
+Percentages from this checker divide each absolute error by the largest absolute Maple value for the **same kernel and component across these controls**. The dense inventory viewers use a field-grid peak. The independent reflected-quadrant and cubical controls can also be rerun with `check_closed_moment_controls.py --output results/support-local-controls/closed`.
