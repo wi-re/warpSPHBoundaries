@@ -568,6 +568,7 @@ def capability_section(all_cases):
         ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
         ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
         ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
+        ("Full bulk Euler reference derivation","../docs/derivations/capped-flux-euler-export.md"),
         ("Additional axial contractions","../docs/derivations/capped-cylinder-additional.md"),
         ("Axial pressure and approach restrictions","../docs/derivations/capped-cylinder-axial-restrictions.md"),
         ("Radial and side Euler reference values (CSV)","capped-cylinder-euler/side-values.csv"),
