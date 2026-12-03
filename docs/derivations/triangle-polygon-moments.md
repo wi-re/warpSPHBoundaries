@@ -150,6 +150,49 @@ The occupancy $\lambda$ already includes $C_2$. The result is dimensionless. A w
 
 For a truncated layer $c_k u^k$, $u=(R-q)_+$, the boundary profile inside its knot is $(k-2)c_k u^k-kR c_k u^{k-1}$. Combining these coefficients before integration reuses the ordinary line moments and evaluates just one scalar on the edge. The closed-element Maple check independently sums the two Cartesian second moments of $W_{rr}-K_1$. [Implementation and measurements](../validation.md#quadratic-laplacian-trace-for-planar-rigid-rotation)
 
+### Definite line moments for the polynomial edge flux
+
+With $T_k=\int (R-r)^k\,ds$ and $U_k=\int (R-r)^k/r\,ds$ on
+the clipped line interval, advance $D_k=R T_k-d^2U_k$ directly:
+
+$$
+T_{k+1}=\frac{[s(R-r)^{k+1}]+(k+1)D_k}{k+2},\qquad
+D_{k+1}=R(T_{k+1}+D_k)-(R^2-d^2)T_k.
+$$
+
+This follows from $U_{k+1}=R U_k-T_k$. It avoids reconstructing
+$D_k$ by subtracting the two independently rounded moments at
+every degree. The recurrence has exactly the degree of the radial
+polynomial. Evaluate $R^2-d^2$ as $(R-|d|)(R+|d|)$.
+
+For clipped endpoints $s_0,s_1$ let $\ell=s_1-s_0$,
+$Q=r_0+r_1$ and $P=Q-\ell=(r_0+s_0)+(r_1-s_1)$. Split the definite
+inverse-radius integral into two logarithmic increments:
+
+$$
+U_0=\log(1+\ell/Q)+\log(1+\ell/P),\qquad
+\frac{d^2}{P}=\frac{(r_0-s_0)(r_1+s_1)}{(r_0-s_0)+(r_1+s_1)}.
+$$
+
+Rationalize a cancelling endpoint sum using
+$(r_i-s_i)(r_i+s_i)=d^2$. The ratio on the right is half the
+harmonic mean. Set $\phi(x)=\log(1+x)/x$, continuously equal to one
+at zero. Factoring out $\ell$ and centering each logarithmic term
+on half the radius gives
+
+$$
+D_0=\ell\left[
+ \left(\frac R2-\frac{d^2}{Q}\phi(\ell/Q)\right)
++\left(\frac R2-\frac{d^2}{P}\phi(\ell/P)\right)\right].
+$$
+
+At $d=0$ take $D_0=R\ell$. The algebra applies to every layer and
+does not depend on the field or solid. It reduces absolute error in
+the quadratic flux and also affects the kernel trace and first mass
+flux through the same line evaluator. Relative error in a very small
+grazing signal can still be large.
+[Maple checks](../../maple/30_triangle_polygon_moments.mpl)
+
 ### Elementary seed for the constant Laplacian flux
 
 In support units let $a=|d|>0$, $r=\sqrt{a^2+s^2}$, and write the merged kernel profile $w'(r)/r=\sum_{j\ge-1}c_j r^j$ on a knot interval. The constant flux on that interval is $C_2 d/h^2$ times the corresponding sum of line primitives. For $F_j' = r^j$, the identity $(s r^j)'=(j+1)r^j-j a^2 r^{j-2}$ gives

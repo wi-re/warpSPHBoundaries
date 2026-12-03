@@ -91,6 +91,15 @@ for m from 1 to 11 do
     check("shifted line moment",diff(u*(R-rad)^m,u)
           -(m+1)*(R-rad)^m+m*R*(R-rad)^(m-1)-m*d^2*(R-rad)^(m-1)/rad);
 end do:
+# Definite log factors and their height scaling. The factors of the
+# logarithmic argument are verified algebraically before taking logs.
+check("split definite logarithm",
+      normal((1+width/radialSum)*(1+width/(radialSum-width))
+             -(radialSum+width)/(radialSum-width))):
+check("harmonic height factor",normal(d^2/(d^2/xa+d^2/xb)-xa*xb/(xa+xb))):
+check("combined line recurrence",expand(
+      R*Tnext-d^2*(R*Uprev-Tprev)
+      -(R*(Tnext+R*Tprev-d^2*Uprev)-(R^2-d^2)*Tprev))):
 
 # Exact 2D reference on a nonsymmetric triangle using its affine coordinates.
 areaRef := proc(f,V)

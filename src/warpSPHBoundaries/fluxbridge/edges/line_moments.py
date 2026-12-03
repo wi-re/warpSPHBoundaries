@@ -12,7 +12,8 @@ by parts,
     T_0 = [s],  U_0 = [asinh(s/|d|)].
 
 They are evaluated once per radius and contracted with that layer's
-coefficients.
+coefficients. When only T is needed, advance the combined moment
+D_k = R T_k - d² U_k in place of U_k.
 """
 
 from typing import Any
@@ -31,10 +32,58 @@ def asinh_over(s: scalar_t, r: scalar_t, log_distance: scalar_t) -> scalar_t:
 
 
 @wp.func
+def divided_log1p(x: scalar_t) -> scalar_t:
+    """Use the same rounded logarithm argument in the numerator and denominator."""
+    one = scalar_t(1)
+    rounded = one + x
+    if rounded == one:
+        return one
+    return wp.log(rounded) / (rounded - one)
+
+
+@wp.func
+def interval_deficit_seed(radius: scalar_t, distance: scalar_t, d2: scalar_t,
+                          s0: scalar_t, s1: scalar_t, r0: scalar_t, r1: scalar_t) -> scalar_t:
+    """R [s] - d² [asinh(s/|d|)], with the width factored before subtraction."""
+    width = s1 - s0
+    if d2 == scalar_t(0):
+        return radius * width
+    left = r0 + s0
+    right = r1 - s1
+    a = r0 - s0
+    b = r1 + s1
+    if s0 < scalar_t(0):
+        left = distance * (distance / a)
+    else:
+        a = distance * (distance / left)
+    if s1 > scalar_t(0):
+        right = distance * (distance / b)
+    else:
+        b = distance * (distance / right)
+
+    # The definite asinh increment is log1p(width/radial_sum) plus
+    # log1p(width/(radial_sum-width)). Form the second denominator without
+    # subtraction and d²/(radial_sum-width) as half a harmonic mean.
+    denominator = left + right
+    if denominator > scalar_t(0):
+        ratio = width / denominator
+        if wp.isfinite(ratio):
+            radial_sum = r0 + r1
+            near = divided_log1p(width / radial_sum)
+            far = divided_log1p(ratio)
+            small = wp.min(a, b)
+            reduced = small / (scalar_t(1) + small / wp.max(a, b))
+            half_radius = scalar_t(0.5) * radius
+            return width * ((half_radius - (d2 / radial_sum) * near) + (half_radius - reduced * far))
+    return radius * width - d2 * inverse_radius_interval(s0, s1, r0, r1, distance)
+
+
+@wp.func
 def integrate_layer(d2: scalar_t, start: scalar_t, end: scalar_t, radius: scalar_t,
                     degree: int, coefficients: Any) -> scalar_t:
     """sum_k c_k T_k, with T_k the integral of (radius - r)^k over [start, end], r < radius."""
-    chord2 = radius * radius - d2
+    distance = wp.sqrt(d2)
+    chord2 = (radius - distance) * (radius + distance)
     if chord2 <= scalar_t(0):
         return scalar_t(0)
     chord = wp.sqrt(chord2)
@@ -47,20 +96,16 @@ def integrate_layer(d2: scalar_t, start: scalar_t, end: scalar_t, radius: scalar
     # u = radius - r = (c - s)(c + s) / (radius + r), exact at the chord ends.
     u0 = (chord - s0) * (chord + s0) / (radius + r0)
     u1 = (chord - s1) * (chord + s1) / (radius + r1)
-    # U_k enters only through d^2 U_k, which vanishes with d.
-    inverse = scalar_t(0)
-    if d2 > scalar_t(0):
-        log_distance = scalar_t(0.5) * wp.log(d2)
-        inverse = asinh_over(s1, r1, log_distance) - asinh_over(s0, r0, log_distance)
     previous = s1 - s0
+    deficit = interval_deficit_seed(radius, distance, d2, s0, s1, r0, r1)
     total = coefficients[0] * previous
     p0 = s0
     p1 = s1
     for k in range(1, degree + 1):
         p0 = p0 * u0
         p1 = p1 * u1
-        current = (p1 - p0 + scalar_t(k) * (radius * previous - d2 * inverse)) / scalar_t(k + 1)
-        inverse = radius * inverse - previous
+        current = (p1 - p0 + scalar_t(k) * deficit) / scalar_t(k + 1)
+        deficit = radius * (current + deficit) - chord2 * previous
         previous = current
         total = total + coefficients[k] * current
     return total
