@@ -139,7 +139,7 @@ for device in cpu cuda:0; do
 done
 ```
 
-All 945 exact containment and tangency components per device and precision match the independent reference bit for bit. The maximum absolute error on the reentrant controls is $3.82\times10^{-5}$ for Warp CPU FP32, $2.18\times10^{-5}$ for CUDA FP32, and $4.39\times10^{-14}$ for FP64 on both devices. [CPU FP32](../../results/polyhedral-face/support-local-controls-cpu-float32.csv) · [CPU FP64](../../results/polyhedral-face/support-local-controls-cpu-float64.csv) · [CUDA FP32](../../results/polyhedral-face/support-local-controls-cuda-0-float32.csv) · [CUDA FP64](../../results/polyhedral-face/support-local-controls-cuda-0-float64.csv)
+All 945 exact containment and tangency components per device and precision match the independent reference exactly. The maximum absolute error on the reentrant controls is $3.82\times10^{-5}$ for Warp CPU FP32, $2.18\times10^{-5}$ for CUDA FP32, and $4.39\times10^{-14}$ for FP64 on both devices. [CPU FP32](../../results/polyhedral-face/support-local-controls-cpu-float32.csv) · [CPU FP64](../../results/polyhedral-face/support-local-controls-cpu-float64.csv) · [CUDA FP32](../../results/polyhedral-face/support-local-controls-cuda-0-float32.csv) · [CUDA FP64](../../results/polyhedral-face/support-local-controls-cuda-0-float64.csv)
 
 ### Independent reference evidence
 
