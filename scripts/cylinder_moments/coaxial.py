@@ -26,6 +26,7 @@ CONE = wp.constant(7)
 CONE_GRADIENT = wp.constant(8)  # 3/(πr), with the gradient factor in the index
 # Degree 11 W plus four spatial powers, r dr, and one primitive.
 coefficients_t = wp.types.vector(length=18, dtype=scalar_t)
+_poles_t = wp.types.vector(length=4, dtype=scalar_t)
 
 
 @wp.struct
@@ -45,25 +46,24 @@ def _times_radial(poly: coefficients_t, degree: int, knot: scalar_t):
 
 
 @wp.func
-def _tail(coeff: moments_t, degree: int, knot: scalar_t, transverse: int, family: int):
-    """Primitive from r to the knot after the radial Jacobian."""
+def _kernel_polynomial(coeff: moments_t, degree: int, family: int):
     derivative = int(0)
-    power = 2*transverse + 1
+    shift = int(0)
     sign = scalar_t(1)
     if family == K1:
         derivative = 1
-        power -= 1
+        shift = -1
     elif family == WRR:
         derivative = 2
     elif family == PROJECTED:
         derivative = 1
-        power -= 3
+        shift = -3
         sign = scalar_t(-1)
     elif family == ANGULAR:
         derivative = 2
-        power -= 2
+        shift = -2
     elif family == CONE_GRADIENT:
-        power -= 1
+        shift = -1
     poly = coefficients_t()
     n = degree - derivative
     for j in range(n+1):
@@ -73,29 +73,40 @@ def _tail(coeff: moments_t, degree: int, knot: scalar_t, transverse: int, family
         if derivative == 2:
             coefficient *= scalar_t(j+1)
         poly[j] = coefficient
-    log_term = scalar_t(0)
-    inverse_term = scalar_t(0)
-    for step in range(-power):
-        remainder = poly[n]
-        for j in range(n-1, -1, -1):
-            coefficient = poly[j]
-            poly[j] = -remainder
-            remainder = coefficient + knot * remainder
-        poly[n] = scalar_t(0)
-        n -= 1
-        if power == -2 and step == 0:
-            inverse_term = remainder
-        else:
-            log_term = remainder
+    return poly,n,shift
+
+
+@wp.func
+def _shift_radial(poly: coefficients_t, n: int, knot: scalar_t, power: int):
+    """Multiply a deficit polynomial by r**power, retaining the inverse poles."""
+    poles = _poles_t()
+    for order in range(-power,0,-1):
+        if n >= 0:
+            remainder = poly[n]
+            for j in range(n-1, -1, -1):
+                coefficient = poly[j]
+                poly[j] = -remainder
+                remainder = coefficient + knot * remainder
+            poly[n] = scalar_t(0)
+            n -= 1
+            poles[order] = remainder
     for _ in range(power):
         poly = _times_radial(poly, n, knot)
         n += 1
+    return poly,n,poles
+
+
+@wp.func
+def _tail(coeff: moments_t, degree: int, knot: scalar_t, transverse: int, family: int):
+    """Primitive from r to the knot after the radial Jacobian."""
+    poly,n,shift = _kernel_polynomial(coeff,degree,family)
+    poly,n,poles = _shift_radial(poly,n,knot,2*transverse+1+shift)
     result = Tail()
     result.degree = n+1
     for j in range(n+1):
         result.poly[j+1] = poly[j] / scalar_t(j+1)
-    result.log = log_term
-    result.inverse = inverse_term
+    result.log = poles[1]
+    result.inverse = poles[2]
     return result
 
 
