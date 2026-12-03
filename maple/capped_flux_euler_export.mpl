@@ -81,13 +81,18 @@ chart := proc(row)
     error "unknown logarithmic chart %1",kind;
 end proc;
 
-expandAtoms := proc(coefficient,map,jacobian)
+expandAtoms := proc(coefficient,map,jacobian,preserveJacobian)
     local expanded,part,pieces,rat,square,rows;
     # Expand the additive factors before combining distinct radicals.
-    expanded:=expand(subs(u=map,coefficient)*jacobian);
+    if preserveJacobian then
+        expanded:=expand(coefficient);
+    else
+        expanded:=expand(subs(u=map,coefficient)*jacobian);
+    end if;
     if type(expanded,`+`) then pieces:=[op(expanded)] else pieces:=[expanded] end if;
     rows:=[];
     for part in pieces do
+        if preserveJacobian then part:=subs(u=map,part)*jacobian end if;
         if part=0 then next end if;
         square:=normal(simplify(part^2,symbolic));
         if square=0 then next end if;
@@ -152,7 +157,9 @@ Atoms := proc(row)
     logs:=logWeights(kind,arg,map,logs,left,right);
     if not is(left<right) then error "invalid Euler chart bounds %1",row end if;
     result:=[];
-    for pieces in expandAtoms(row[3],map,jac) do
+    # At u=0 the fixed-asinh Jacobian cancels the near conic root.
+    # Keep the zero with each radial monomial through the substitution.
+    for pieces in expandAtoms(row[3],map,jac,evalb(kind="fixed-asinh" and row[2][1]=0)) do
         part,powers:=op(pieces);
         interval:=interior(powers,left,right);
         for j to nops(interval)-1 do
