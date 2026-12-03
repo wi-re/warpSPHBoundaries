@@ -77,7 +77,7 @@ def _run(case_name, tensor, monkeypatch, configure=None, steps=STEPS):
         result = original(system, dt, config, schemeConfig, *args, **kwargs)
         calls[0] += 1
         if calls[0] > 2 * (steps - 1):
-            adjacency, state, loads = result[1], result[2], result[5]
+            adjacency, state, loads = result[1], result[2], result[-1]
             stage = dict(bodies=loads.bodies.detach().cpu().double(), measured=loads.measured.detach().cpu(),
                          walls={channel: forces.detach().cpu().double() for channel, forces in loads.walls.items()})
             if configure is None:

@@ -206,8 +206,8 @@ particle's row in the thread, which is deterministic.
 
 Status: accepted 3 December 2026. Two terms exist in 2D: `G`
 (`kernel_gradient`) for triangles, directed edges and discs, and `L_0`
-(`kernel_laplacian`) for triangles and directed edges. Callers come in
-step 13.
+(`kernel_laplacian`) for triangles and directed edges. The first step 13
+caller is the [δ⁺ pressure force](#δ-pressure-force-plan-step-13).
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
 contraction that has an evaluator behind the shared entry point
@@ -602,13 +602,27 @@ pressure takes the same `pressureForceTerm` form with `P_j → P^c_ib`:
 | `i` / `j` | `P_i` / `P^c_ib` |
 | `symmetric` | needs a contact density; no element form |
 
-The `symmetric` form and a renormalized force (`L_i G`) leave the element
-pressure channel unmeasured, as `pressureReactionAvailable` does for sampled
-rows. Whether the fluid term is offered for them is a setup capability of
-the step 13 caller.
-The fluid contribution is computed in region 14 next to
-`computePressureForceSurfaceAware`. It stays read-only beside
-`dvdt_pressure` until step 15.
+The `symmetric` form and a renormalized force (`L_i G`) have no element
+form: the caller offers no fluid term for them, and a roster with element
+bodies is rejected at setup under either (`requirePressureWall`). Sampled
+rosters keep running under both, with the sampled pressure channel
+unmeasured (`pressureReactionAvailable`).
+
+| Owner | Entry point |
+| --- | --- |
+| this library | `fluxbridge.kernel_gradient` and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` with `(Term.kernel_gradient,)` |
+| warpSPH | `modules/pressure/elementWall.py`: `requirePressureWall(state, config, schemeConfig)`, `requirePressureDomains(boundary, state)` (`PRESSURE_TERMS = (Term.kernel_gradient,)`) and `pressureWallAcceleration(boundary, state, domain, kernel, schemeConfig, pressureGradients, stageLoads)` |
+| warpSPH | `runner._requireElementTerms` calls both checks beside the continuity checks, before any boundary search |
+| warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`; `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies, the two element entries `None` without element bodies |
+
+| Item | Value |
+| --- | --- |
+| Call site | Region 14, once per Runge–Kutta stage, eagerly or inside the captured RHS graph |
+| Inputs | positions, supports, kinds, masses, densities, pressures, `surfaceIndicators` (Antuono switch), the stage's `∇P_i` |
+| Output | Read-only `(N, d)` acceleration in m s⁻², summed over all element bodies and discretizations; zero on non-fluid rows. Element reactions in the stage loads' element section |
+| Evaluation | One thread per particle visits its row body by body: `body_contact` gives `x^c_ib − x_i`, then every active element of the run adds `p_iE G_iE`. Only fluid rows act |
+| Lifetime | Per stage. No host read and no per-interaction storage |
+| Assembly | Once active, added to `dvdt_pressure` |
 
 **Contact pressure (decided 2 December 2026).** One contact point and one
 extrapolated pressure per particle and body:
@@ -660,6 +674,24 @@ order `n ε Σ|F_iE|` for `n` contributions, in replay and eager comparisons.
 Fluid outputs and sampled-row loads stay bitwise. Loads only measure, so the
 variation never reaches the simulated state.
 
+**Checks.** [`tests/test_pressure_wall.py`](../tests/test_pressure_wall.py)
+adds triangle, polygon and disc bodies to `openFlow`, `movingObstacle`,
+`drivenSquare` and `obstaclePair` and observes the region 14 call and the
+step's return. [`maple/61_pressure_wall.mpl`](../maple/61_pressure_wall.mpl)
+evaluates on the same inputs, including the step's `∇P_i`: the closest point
+of each body in closed form, `G` per element, and the acceleration with the
+step's pair form, on stratified rows of every stage. On the last stage
+(the fluid starts at rest) it covers every fluid row in reach of an element
+and gives each element's reaction and each body's opposite fluid force and
+torque about its centre. The step's own outputs balance: the fluid's total
+element-wall force cancels the element bodies' total reaction. A disc's
+central torque is checked as an absolute residual and reported against the
+body's torque scale. The same module checks that `obstaclePair`'s sampled
+updates, loads and fields are bitwise unchanged by element probes, that a
+`drivenSquare` CUDA replay matches eager element and body loads within
+`2 n ε Σ|F_iE|`, with everything else bitwise, and that the `symmetric` and
+renormalized forms fail at setup with element bodies.
+
 ### Disc terms
 
 Every disc term is one function in `discs/` behind the shared entry point.
@@ -695,8 +727,12 @@ zeroed for that evaluation:
 - `walls`: for each channel measured on sampled wall rows, the `(P, d)`
   force per row, allocated by `wallForces(loads, state, channel)` on first
   use, in `SampledWallRows` order.
-- Element section (step 13): a force and a torque about the body centre per
-  element, for the channels its operation produces.
+- `elements`: for each channel measured on elements, a
+  `{discretization: (E, 3)}` load per element (force x, force y and torque
+  about its body's centre), in the element order of the boundary
+  adjacency's groups. `elementLoads(loads, boundary, channel)` allocates it
+  on first use and marks the element bodies' channel measured. The
+  pressure channel is the first that fills it.
 
 `withRoster(state, bodies, ...)` sets a roster together with its
 `SampledWallRows`. That holds the sampled bodies' wall, ghost and placed
@@ -705,10 +741,13 @@ element bodies), the rest levers and the sampled bodies' roster rows. It is
 built once. Attach, layout permutation and restore go through it, and a
 roster set without it is rejected at the first evaluation.
 
-`reduceStageLoads(loads, state)` sums each body's rows with warpSPH's
+`reduceStageLoads(loads, state, boundary)` sums each body's rows with warpSPH's
 `segment_sum` over the prepared row counts. Torques are `(x_b − c) × F_b`,
 from the lever `R(θ) r_b` of each sample's rest position. Element sections
-(step 13) reduce the same way over the per-body element counts. Loads are a step
+reduce the same way over each group's `body_counts`, fixed with the roster;
+their torques are already about the body centre. Element bodies' measured
+loads come from read-only terms until step 15: the fluid does not feel them
+yet. Loads are a step
 return: a rejected evaluation discards them with its update. They add no
 host read.
 
@@ -728,7 +767,9 @@ dynamic bodies before the first step):
   is `P_b`, the reference pressure is the fluid's share of `p_fb`, and the
   result is multiplied by `m_b`. With the `symmetric` form or a
   renormalized force (`pressureReactionAvailable`), the channel stays
-  unmeasured and the fluid solve is unchanged.
+  unmeasured and the fluid solve is unchanged. An element body's pressure
+  load is its elements' reactions
+  ([δ⁺ pressure force](#δ-pressure-force-plan-step-13)).
 - **Viscous.** No contribution yet.
 
 Pressure and viscous channels measure; they never move a body.

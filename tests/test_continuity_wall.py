@@ -294,7 +294,7 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
     def rhs(system, dt, config, schemeConfig, *args, **kwargs):
         # The step returns the stage's boundary adjacency and rate beside its update.
         result = original_rhs(system, dt, config, schemeConfig, *args, **kwargs)
-        update, adjacency, state, boundary, rate, _ = result
+        update, adjacency, state, boundary, rate, _, _ = result
         assert boundary is current["boundary"] and rate is current["rate"]
         # The module path, off in the scheme, adds the same rate to the
         # particle continuity rate of the same stage.

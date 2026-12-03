@@ -71,8 +71,8 @@ def _run(case_name, tensor, monkeypatch):
 
     def rhs(*args, **kwargs):
         result = original(*args, **kwargs)
-        observed["loads"].append(result[5].bodies.detach().cpu().clone())
-        observed.setdefault("measured", []).append(result[5].measured.detach().cpu().clone())
+        observed["loads"].append(result[-1].bodies.detach().cpu().clone())
+        observed.setdefault("measured", []).append(result[-1].measured.detach().cpu().clone())
         return result
 
     def initial_conditions(ctx, system):
@@ -158,13 +158,12 @@ def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case
         assert ((load[dynamic, 2] - weights[dynamic]).abs() <= 4 * eps * weights[dynamic].abs()).all()
         assert (load[~dynamic, 2] == 0).all(), "A prescribed body takes no weight"
 
-    # Coverage per body: pressure on the sampled bodies only (the element body's
-    # pressure is not evaluated, so its zero is no load), weight on the
+    # Coverage per body: pressure on every body (the sampled bodies' wall rows
+    # and the element body's read-only element reactions), weight on the
     # dynamic bodies, nothing viscous.
-    sampled = torch.tensor(observed["sampled"])
     for measured in observed["measured"]:
         assert measured.shape == (len(dynamic), 3)
-        assert torch.equal(measured[:, 0], sampled) and not measured[:, 1].any()
+        assert measured[:, 0].all() and not measured[:, 1].any()
         assert torch.equal(measured[:, 2], dynamic)
 
     # Rounding of STEPS accepted updates, each a few additions on the pose
