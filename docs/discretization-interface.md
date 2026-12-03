@@ -510,8 +510,20 @@ the pressure contact can return zero displacement. The impulse needs the
 closest point on the exposed solid boundary, its outward normal, and the
 signed gap there, including at a contour where the displacement is zero.
 For filled tessellations, that boundary excludes interior partition edges.
+For example, the exposed boundary of a square tiled by two triangles is
+its four sides. The shared diagonal is inside the solid, even when it is
+closer to the query than any of the four sides. The current triangle
+descriptor stores coordinates for each element. It carries no topology
+identifying which edges make up the exposed boundary.
 The parked gate `λ > 10⁻⁹` is implied by `d_ib < Δx/4` within the support,
 so the impulse needs no occupancy integral.
+
+The [exact signed-contact controls](../maple/63_signed_wall_contact.mpl)
+use the `obstaclePair` circle and square at their configured scale. They
+check exterior, on-surface and interior points and a point nearer the
+triangle partition than the exposed wall. The signed gap is positive
+outside and negative inside. The normal points out of the solid in both
+cases and at the surface.
 
 **Representation of the target obstacles (decided 2 December 2026).** For
 step 15, `obstaclePair` builds its obstacles as element bodies in place of
@@ -528,10 +540,11 @@ zero-shift policy first, then replace it with the normal projection:
    policy to the element contact set.
 2. For each body the particle interacts with, its shift loses the component
    pointing into that body: `s ← s − min(0, s·n_ib) n_ib`, with
-   `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the per-body contact point
-   used for the contact pressure. The direction test is the same one-sided
-   rule as warpSPH's free-surface projection, expressed here with a normal
-   pointing from the solid toward the query.
+   `n_ib` the outward normal at the nearest exposed wall surface.
+   For an exterior query this is `(x_i − x^c_ib)/|x_i − x^c_ib|` from
+   the pressure contact point. The projection also needs the signed
+   surface contact at and inside the wall before it can replace zero
+   shift.
 
 Shifting runs at finalization on the accepted positions, so it needs a
 boundary adjacency valid there. As in PLAN step 7, that is the reused list
