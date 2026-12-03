@@ -222,4 +222,16 @@ for axes in [[cos(theta)^2,Pi/4],[sin(theta)*cos(theta),1/2],[sin(theta)^2,Pi/4]
     check("quarter disk projected viscosity",quarter+7*axes[2]/(Pi*h^2));
 end do:
 check("quarter disk scalar Morris",-Pi/2*int(diff(wC,r),r=0..h)-7/(2*h^2)):
+# Angular primitive against direct Cartesian direction products on an
+# oriented sweep. A reflex sweep uses the same endpoint terms.
+for bounds in [[Pi/7, 3*Pi/5], [Pi/7, 8*Pi/5], [Pi/4, 5*Pi/4], [3*Pi/2, 11*Pi/4]] do
+    lo,hi := op(bounds);
+    ca,sa := cos(lo),sin(lo);
+    cb,sb := cos(hi),sin(hi);
+    check("local occupied xx",int(cos(theta)^2,theta=lo..hi)-(hi-lo+cb*sb-ca*sa)/2);
+    check("local occupied yy",int(sin(theta)^2,theta=lo..hi)-(hi-lo-cb*sb+ca*sa)/2);
+    check("local occupied xy",int(sin(theta)*cos(theta),theta=lo..hi)-(sb^2-sa^2)/2);
+    check("local occupied first x",int(cos(theta),theta=lo..hi)-(sb-sa));
+    check("local occupied first y",int(sin(theta),theta=lo..hi)-(ca-cb));
+end do:
 printf("PASS triangle and polygon moment identities\n"):
