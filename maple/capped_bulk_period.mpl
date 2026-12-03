@@ -7,6 +7,22 @@ check:=proc(label,residual)
 end proc:
 
 W:=1-10*r^2+20*r^3-15*r^4+4*r^5:
+# The implemented occupancy flux is compact, so its divergence differs
+# from the kernel by a constant inside the ball. Restore that volume once.
+Q:=expand(int(s^2*subs(r=s,W),s=0..r)/r^3):
+P:=expand(Q-subs(r=1,Q)):
+capProfile:=v/14+v^2/7+5*v^3/21+5*v^4/14-v^5/2:
+check("occupancy cap polynomial", P-subs(v=1-r,capProfile)):
+check("occupancy divergence and volume", 3*P+r*diff(P,r)+1/14-W):
+check("occupancy flux at sphere", subs(r=1,P)):
+lapProfile:=diff(W,r)/r:
+check("Laplacian cap tail",int(subs(r=s,lapProfile)*s,s=r..1)+W):
+check("Laplacian divergence",3*lapProfile+r*diff(lapProfile,r)-diff(W,r,r)-2*diff(W,r)/r):
+# dA = 2 R dz du/sqrt(D) includes the reflected half of the cylinder side.
+nx:=(u-dist^2-rad^2)/(2*rad*dist):
+x:=(u+dist^2-rad^2)/(2*dist):
+check("transverse query-gradient side measure",-2*rad*nx-(dist^2+rad^2-u)/dist):
+check("radial flux side measure",2*rad*(x*nx+(u-x^2)/rad)-(u+rad^2-dist^2)):
 axial:=add(coeff(W,r,j)*CylinderReference:-AxialPrimitive(0,j,u,z),j=0..5):
 logCoefficient:=15*u^2/2+5*u^3/4:
 check("side axial polynomial",
@@ -62,5 +78,24 @@ for radialDegree from 0 to 5 do
         check("even radial/axial primitive",diff(axialPolynomial,z)-z^axialPower*(u+z^2)^radialDegree);
     end do;
 end do:
+# Propagate one representable spacing of the bare period alone, keeping
+# every algebraic term exact. Both signed caps here saturate the same side.
+spacingImpact:=proc(R,d)
+    local a,span,t,ell,P,p,coeffs,avg,k,exp2,normalization;
+    a:=(d-R)^2; span:=4*d*R;
+    ell:=CylinderReference:-InfiniteWeight("log",d,R,1);
+    exp2:=floor(evalf(ln(ell)/ln(2)));
+    normalization:=2*21/(2*Pi);
+    for P in [[(u+R^2-d^2)*(5*u^2/4+5*u^3/32),"occupancy"],
+              [(d^2+R^2-u)/d*(15*u^2/2+5*u^3/4),"gradient-x"],
+              [(u+R^2-d^2)*(30*u+15*u^2/2),"laplacian"]] do
+        coeffs:=expand(subs(u=a+span*t,P[1]));
+        avg:=add(coeff(coeffs,t,k)*binomial(2*k,k)/4^k,k=0..degree(coeffs,t));
+        for p in [24,53] do
+            printf("SPACING %a %a %s %d %.10e\n",R,d,P[2],p,evalf(abs(normalization*avg)*2^(exp2+1-p)));
+        end do;
+    end do;
+end proc:
+spacingImpact(8,33/4): spacingImpact(128,513/4):
 printf("PASS W2 capped cylinder transverse gradient has nonzero log mean %a and incomplete derivative %.20e\n",
        mean,evalf(realDerivative)):

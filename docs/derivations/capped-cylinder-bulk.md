@@ -204,8 +204,7 @@ is continuous at zero height even though its derivative diverges.
 `capped_cylinder_log(g, q, z)` returns one signed bare period at Core
 precision. It handles the zero, coincident-root and saturated limits
 as well as bounded fixed-cap and mixed charts. A NaN marks an
-unresolved input. Its physical contraction into occupancy, transverse
-gradient and direct Laplacian is a separate integration step.
+unresolved input. The three assembled Wendland2 operators use each cap prefix with its signed height. See the [physical contractions](#assembled-wendland2-operators) below.
 
 For the general cap chart, set $t=\sqrt{u+c^2}$, with conic roots
 $t_a=\sqrt{a+c^2}$ and $t_b=\sqrt{b+c^2}$. The upper cap endpoint is
@@ -294,6 +293,22 @@ python scripts/special_function_report.py --input results/capped-cylinder-log-wa
 ```
 
 [Coverage, accuracy and CUDA scaling](../../results/capped-cylinder-log-warp/index.html)
+
+### Assembled Wendland2 operators
+
+Use the query-centred unit coordinate $y$, $r=|y|$, $C=21/(2\pi)$ and $w=W/C$ in support units. Let $S$ be the part of the solid in the unit ball. For a compact radial profile $P$, let $F(P)$ be the outward flux of $yP(r)$ on its physical side and caps. The upper cap contributes $c_+\int P\,dA$ and the lower cap contributes $-c_-\int P\,dA$. All three vector fields below vanish on the support sphere. The normal points out of the solid.
+
+| Requested scalar | Assembly in support units |
+| --- | --- |
+| Occupancy | $\lambda=C\,[F(Q-Q(1))+\operatorname{vol}(S)/14]$, where $Q=r^{-3}\int_0^r s^2 w(s)\,ds$ and $Q(1)=1/42$. The volume restores the constant removed from the divergence to make the flux vanish at $r=1$. |
+| Transverse query gradient, positive towards the axis | $hG_x=-C\int_{\rm side}w n_x\,dA$. The two end-cap normals have zero $x$ component. |
+| Integrated direct Laplacian | $h^2L_0=C F(w'/r)$. Its radial cap tail is $-w(r)$ since $w(1)=0$. |
+
+Each operator computes its own scalar from the geometry. Equal and opposite caps share one side prefix by reflection. The on-axis and full-footprint limits reuse the coaxial operators. Other offsets use the landed logarithmic period and finite algebraic endpoint terms. An unresolved period propagates to the assembled scalar when the side contributes. Finite outputs can also lose accuracy in the cancellation between those two terms, especially as cylinder radius increases at fixed wall distance.
+
+The large-radius controls quantify this loss even with exact endpoint arithmetic. Set $d=R+1/4$ and take the caps at $\pm1$. Multiplying the exact coefficient of the bare log period by the spacing of that period gives the change in $\lambda$ for one ULP. It is **21.03** at $R=8$ in FP32 and **9.20** at $R=128$ in FP64, both larger than the entire physical occupancy range $[0,1]$. On the latter control CUDA FP64 returns $-33.107$ for a Maple occupancy of $0.172159$. General offsets therefore remain unqualified. A reformulation needs to preserve the weighted side integral through this cancellation. [Maple sensitivity check](../../results/capped-wendland2/divergence.log)
+
+[Warp contractions](../../scripts/cylinder_moments/capped_wendland2.py) · [Side reduction](capped-cylinder-side-period.md) · [Maple identities](../../maple/capped_bulk_period.mpl) · [Measurement driver](../../scripts/check_capped_wendland2.py) · [Fields and signed controls](../../results/capped-cylinder/capped-cylinder-capabilities.html)
 
 ### A short far-rim expansion
 
