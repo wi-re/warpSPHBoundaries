@@ -102,7 +102,7 @@ NAMES = {
     "pressure-offset-z-constant": "Off-axis positive axial pressure Z · constant contribution",
 }
 OPEN = (
-    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. General Warp evaluation remains open beyond the measured components."),
+    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. The standalone logarithmic period runs in Warp at the mixed reference geometry. Some finite cap prefixes still return NaN. General off-axis occupancy, transverse gradient and direct Laplacian remain unassembled."),
     ("Kernel-weighted lateral trace", "High-precision references cover scalar, first and second weighted surface moments on each face for all seven profiles at the mixed cap and sphere geometry. The Warp side evaluator measures unweighted geometry."),
     ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. High-precision references cover the three oriented components for seven profiles. General Warp evaluation remains open."),
     ("General pressure and approach gates", "The exact meridian reduction applies at fixed azimuth to general affine pressure and approach gates. Evaluation of the general outer azimuth integral remains open."),
@@ -665,6 +665,7 @@ def capability_section(all_cases):
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
         ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
         ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
+        ("Warp capped logarithmic period · coverage and timings","capped-cylinder-log-warp/index.html"),
         ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
         ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
         ("Full bulk Euler reference derivation","../docs/derivations/capped-flux-euler-export.md"),
