@@ -2,7 +2,7 @@
 # Angles and inputs are exact. A returned row contains [v0,v1,f(v)].
 CappedMeridian:=module()
 option package;
-export Cells;
+export Cells, Axisymmetric;
 local events, dot;
 dot:=(x,y)->x[1]*y[1]+x[2]*y[2]+x[3]*y[3];
 events:=proc(P,v)
@@ -75,5 +75,31 @@ Cells:=proc(v::name,index::list(nonnegint),power::integer,knots::list,
         end if;
     end do;
     return rows;
+end proc;
+# Exact FULL volume at d=0 with axial pressure, an axial relative velocity,
+# transverse-isotropic strain, and an axial cone. Odd transverse moments vanish.
+Axisymmetric:=proc(index::list(nonnegint),power::integer,knots::list,R,caps::list,
+                  pressure::list,approach::list,cone::list)
+    local i,j,k,theta,he,v,cells,row,p,g,c,direction,b,st,sz,angular,value;
+    i,j,k:=op(index);
+    if irem(i,2)=1 or irem(j,2)=1 then return 0 end if;
+    angular:=2*Beta((i+1)/2,(j+1)/2);
+    # This representative has both transverse components nonzero. Remove
+    # its azimuthal monomial after integrating the two rational meridians.
+    direction:=[3/5,4/5]; p:=[]; g:=[]; c:=[];
+    if nops(pressure)>0 then p:=[pressure[1],[0,0,pressure[2]]] end if;
+    if nops(approach)>0 then
+        b,st,sz:=op(approach);
+        g:=[[0,0,b],Matrix([[st,0,0],[0,st,0],[0,0,sz]])];
+    end if;
+    if nops(cone)>0 then c:=[[0,0,1],cone[1]] end if;
+    value:=0;
+    for he in [-1,1] do
+        cells:=Cells(v,index,power,knots,R,0,caps,direction,he,p,g,c);
+        for row in cells do
+            value:=value+int(row[3],v=row[1]..row[2]);
+        end do;
+    end do;
+    return simplify(value*angular/(direction[1]^i*direction[2]^j));
 end proc;
 end module:

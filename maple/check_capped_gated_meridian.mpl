@@ -35,4 +35,13 @@ for row in cells do
     residual:=diff(prim,v)-row[3];
     check(eval(residual,v=(row[1]+row[2])/2),0);
 end do:
+# Isotropic unit strain and axial b=1/2 select a ball of radius 1/4,
+# centred at z=1/4, entirely inside the actual support and solid.
+for test in [[[0,0,0],Pi/48],[[0,0,1],Pi/192],[[2,0,0],Pi/3840]] do
+    check(CappedMeridian:-Axisymmetric(test[1],0,[0,1],2,[-2,2],[],[1/2,1,1],[]),test[2]);
+end do:
+# A nonisotropic ellipsoid b*z>St*s²+Sz*z² intersects the pressure plane
+# z=1/4. Direct horizontal ellipses give an independent exact first moment.
+exact:=int(z*Pi*(z/2-z^2)/2,z=1/4..1/2):
+check(CappedMeridian:-Axisymmetric([0,0,1],0,[0,1],2,[-2,2],[-1/4,1],[1/2,2,1],[]),exact):
 printf("PASS cap/side meridian with pressure, oblique sector and anisotropic affine strain\n"):
