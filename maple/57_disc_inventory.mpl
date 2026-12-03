@@ -13,10 +13,12 @@ for pt in points do
     R,d := op(pt):
     B := (p,i,j) -> Bulk(R,d,profileName,p,i,j):
     G := (i,j) -> Bulk(R,d,profileName,"Wr/r^3",i,j,gate):
+    L := (i,j) -> B("Wrr",i,j)-B("K1",i,j):
+    Lxx := L(2,0): Lyy := L(0,2):
     A := (p,i,j) -> Arc(R,d,profileName,p,i,j,0,Pi/2):
     C := (p,i,j) -> Cutoff(R,d,profileName,p,i,j):
     vol := [B("W",0,0),B("W",1,0),B("K1",0,0),B("K1",2,0),B("K1",0,2),
-            B("Wrr",0,0),B("Wrr",1,0)-B("K1",1,0)]:
+            B("Wrr",0,0),L(1,0),Lxx,Lyy,Lxx+Lyy]:
     ten := [B("Wr/r^3",2,0),B("Wr/r^3",0,2),B("Wr/r^3",1,1),
             B("Wrr/r^2",2,0),B("Wrr/r^2",0,2),B("Wrr/r^2",1,1),G(2,0),G(0,2),G(1,1)]:
     surf := [A("unit",0,0)/R,A("unit",0,0),A("unit",1,0),A("unit",0,1),

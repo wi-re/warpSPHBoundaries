@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from check_disc_inventory import FIELDS, KERNELS, OUT, ROOT, reference, reference_rows
+from check_disc_inventory import FIELDS, KERNELS, OUT, QUADRATIC_LABELS, ROOT, reference, reference_rows
 from check_disc_moments import GAPS, RADII
 
 DEVICES = ("cuda-0", "cpu")
@@ -73,7 +73,7 @@ def read_run(group, labels, kernel, device, precision):
 
 
 def extrema(name):
-    """Take each family's largest peak-scaled discrepancy, plus every nonfinite onset."""
+    """Check family extrema and each new quadratic Laplacian component."""
     selected = set()
     for dev in DEVICES:
         for group in FIELDS:
@@ -87,15 +87,21 @@ def extrema(name):
             peak = np.nanmax(abs(b),axis=(0,1))
             gap = abs(a.astype(float)-b)/np.where(peak>0,peak,1)
             gap[~np.isfinite(gap)] = -1
-            i,j,_ = np.unravel_index(np.argmax(gap),gap.shape)
-            selected.add(location(i,j))
             # Exact dyadic probes shared by both precisions, including nearby
             # tangencies that do not land on the regular grid.
             shared = sorted(high.keys() & low.keys())
             diff = np.array([abs(low[p].astype(float)-high[p]) for p in shared])
             scaled = diff/np.where(peak>0,peak,1)
             scaled[~np.isfinite(scaled)] = np.inf
+            i,j,_ = np.unravel_index(np.argmax(gap),gap.shape)
+            selected.add(location(i,j))
             selected.add(shared[np.unravel_index(np.argmax(scaled),scaled.shape)[0]])
+            if group == "volume":
+                for label in QUADRATIC_LABELS:
+                    slot = FIELDS[group].index(label)
+                    i,j = np.unravel_index(np.argmax(gap[:,:,slot]),gap.shape[:2])
+                    selected.add(location(i,j))
+                    selected.add(shared[np.argmax(scaled[:,slot])])
     return sorted(selected-set(reference_rows(name,name)))
 
 

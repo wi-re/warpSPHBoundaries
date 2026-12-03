@@ -13,10 +13,12 @@ from check_disc_moments import KERNELS, ROOT, measure_fields, probes
 
 OUT = ROOT / "results/disc-inventory"
 # Names match the component order of the Warp entry points and the Maple oracle.
+QUADRATIC_LABELS = ("Second Laplacian moment xx", "Second Laplacian moment yy",
+                    "Quadratic Laplacian trace")
 FIELDS = {
     "volume": ("Occupancy", "First mass moment x", "Morris scalar",
                "Gradient moment xx", "Gradient moment yy", "Radial second derivative",
-               "First Laplacian moment x"),
+               "First Laplacian moment x", *QUADRATIC_LABELS),
     "tensor": ("Projected xx", "Projected yy", "Projected xy", "Radial Hessian xx",
                "Radial Hessian yy", "Radial Hessian xy", "Approach projected xx",
                "Approach projected yy", "Approach projected xy"),
@@ -29,6 +31,8 @@ FIELDS = {
 
 
 VOLUME_REQUESTS = tuple(label.lower().replace(" ", "-") for label in FIELDS["volume"])
+EXTREMA_SUFFIX = "-extrema-volume-quadratic-"
+
 
 def run_reference(name, extra=None):
     OUT.mkdir(exist_ok=True, parents=True)
@@ -38,7 +42,7 @@ def run_reference(name, extra=None):
         if not extra:
             return
         digest = hashlib.sha256(repr([(float(r),float(d)) for r,d in extra]).encode()).hexdigest()[:12]
-        stem = f"{name}-extrema-{digest}"
+        stem = f"{name}{EXTREMA_SUFFIX}{digest}"
     script = OUT / (stem + ".mpl")
     lines = [f'profileName := "{name}":']
     if extra is not None:
@@ -73,7 +77,7 @@ def reference_rows(name, stem):
 
 def reference(name):
     rows = reference_rows(name,name)
-    for log in sorted(OUT.glob(name+"-extrema*.log")):
+    for log in sorted(OUT.glob(name+EXTREMA_SUFFIX+"*.log")):
         rows.update(reference_rows(name,log.stem))
     return rows
 
