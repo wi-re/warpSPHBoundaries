@@ -3,7 +3,7 @@
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from ..edges.contact import segment_contact_offset
+from ..math.bounds import segment_contact_offset
 from ..types.geometry import vec2
 from .search import point_in_triangle
 

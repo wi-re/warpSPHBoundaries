@@ -72,11 +72,18 @@ def bounds_distance_sq(query: point_t, lower: point_t, upper: point_t) -> scalar
 
 
 @wp.func
-def segment_distance_sq(query: point_t, start: point_t, end: point_t) -> scalar_t:
+def segment_contact_offset(query: point_t, start: point_t, end: point_t) -> point_t:
+    """Displacement from the query to the closest point on the closed segment."""
     edge = end - start
     delta = query - start
     length_sq = wp.dot(edge, edge)
     if length_sq > scalar_t(0):
         fraction = wp.clamp(wp.dot(delta, edge) / length_sq, scalar_t(0), scalar_t(1))
         delta = delta - fraction * edge
+    return -delta
+
+
+@wp.func
+def segment_distance_sq(query: point_t, start: point_t, end: point_t) -> scalar_t:
+    delta = segment_contact_offset(query, start, end)
     return wp.dot(delta, delta)

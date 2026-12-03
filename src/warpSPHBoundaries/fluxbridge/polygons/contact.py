@@ -2,7 +2,7 @@
 
 import warp as wp
 
-from ..edges.contact import segment_contact_offset
+from ..math.bounds import segment_contact_offset
 from ..types.geometry import vec2
 
 
