@@ -8,6 +8,7 @@ import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
 from benchmark_special_functions import time_evaluations
+from check_capped_cylinder_rim import HALF_LENGTH, OFFSETS, POSITIONS, RADIUS
 from check_straight_moments import ROOT
 from cylinder_moments.capped_surface import capped_cap_stress, capped_side_stress
 from straight_moments.edge_resources import capture
@@ -46,20 +47,25 @@ def shear_torque(tensor):
     return np.cross(tensor.T, stress.T).sum(axis=0)
 
 
+def evaluate(points, device):
+    count = len(points)
+    inputs = wp.array(points, dtype=scalar_t, device=device)
+    side = wp.empty((count, 3), dtype=scalar_t, device=device)
+    lower = wp.empty((count, 2), dtype=scalar_t, device=device)
+    upper = wp.empty_like(lower)
+    wp.launch(stress_side, count, inputs=[inputs], outputs=[side], device=device)
+    wp.launch(stress_cap, count, inputs=[inputs, 2, scalar_t(-1)], outputs=[lower], device=device)
+    wp.launch(stress_cap, count, inputs=[inputs, 3, scalar_t(1)], outputs=[upper], device=device)
+    return np.column_stack((side.numpy(), lower.numpy(), upper.numpy()))
+
+
 def verify(device, directory):
     text = (OUT / "maple.log").read_text()
     rows = [line.split()[1:] for line in text.splitlines() if line.startswith("CONTROL ")]
     if ("PASS finite-cylinder constant-stress tensor controls" not in text or "Error," in text
             or len(rows) != 19 or any(len(row) != 5 + len(TERMS) for row in rows)):
         raise ValueError("incomplete Maple stress tensor reference")
-    points = wp.array([[float(v) for v in row[1:5]] for row in rows], dtype=scalar_t, device=device)
-    side = wp.empty((len(rows), 3), dtype=scalar_t, device=device)
-    lower = wp.empty((len(rows), 2), dtype=scalar_t, device=device)
-    upper = wp.empty_like(lower)
-    wp.launch(stress_side, len(rows), inputs=[points], outputs=[side], device=device)
-    wp.launch(stress_cap, len(rows), inputs=[points, 2, scalar_t(-1)], outputs=[lower], device=device)
-    wp.launch(stress_cap, len(rows), inputs=[points, 3, scalar_t(1)], outputs=[upper], device=device)
-    actual = np.column_stack((side.numpy(), lower.numpy(), upper.numpy()))
+    actual = evaluate([[float(v) for v in row[1:5]] for row in rows], device)
     expected = np.array([[float(v) for v in row[5:]] for row in rows])
     if not np.isfinite(actual).all():
         raise ArithmeticError("nonfinite stress tensor")
@@ -98,6 +104,17 @@ def verify(device, directory):
     print(f"Maximum constant-shear torque residual {abs(torque-target).max():.9g}")
 
 
+def fields(device, directory):
+    distance, position = np.meshgrid(OFFSETS, POSITIONS, indexing="ij")
+    points = np.column_stack((np.full(distance.size, RADIUS), distance.ravel(),
+                              (-HALF_LENGTH-position).ravel(), (HALF_LENGTH-position).ravel()))
+    values = evaluate(points, device).reshape(*distance.shape, len(TERMS))
+    if not np.isfinite(values).all():
+        raise ArithmeticError("nonfinite stress tensor field")
+    np.savez_compressed(directory / "field.npz", values=values, terms=TERMS,
+                        offsets=OFFSETS, positions=POSITIONS, radius=RADIUS, half_length=HALF_LENGTH)
+
+
 def benchmark(device, directory):
     # Same dyadic, support-interacting population as the surface moment sweep.
     radius, distance, position = np.meshgrid(np.arange(10, 34) / 32, np.arange(1, 41) / 32,
@@ -125,11 +142,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--bench", action="store_true", help="capture timing and CUDA device resources")
+    parser.add_argument("--fields", action="store_true", help="capture the shared meridional field grid")
     args = parser.parse_args()
     device = wp.get_device(args.device)
     directory = OUT / str(device).replace(":", "-") / scalar_t.__name__
     directory.mkdir(parents=True, exist_ok=True)
-    verify(device, directory)
+    if args.fields:
+        fields(device, directory)
+    else:
+        verify(device, directory)
     if args.bench:
         benchmark(device, directory)
 

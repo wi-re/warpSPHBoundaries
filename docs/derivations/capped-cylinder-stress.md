@@ -102,6 +102,10 @@ for precision in float32 float64; do
 done
 ~~~
 
+Use `--fields` in place of `--bench` to export the seven stress tensor
+components on the shared $49\times105$ meridional surface grid. This writes
+`field.npz` beside the device and precision's `controls.csv`.
+
 At 1,048,576 interactions on the RTX PRO 6000 Blackwell, the side triplet
 took 0.529/30.881 ms (FP32/FP64), giving 1980.42/33.96 million interactions
 per second. The cap pair took 0.026/1.191 ms, giving 40743.65/880.49 million
