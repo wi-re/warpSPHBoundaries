@@ -96,16 +96,16 @@ def maple_reference(points, executable, folder):
         return [Decimal(mp.nstr(values[name], 43)) for name in names]
 
 
-def measure(points, device):
+def measure(points, device, kernel=evaluate):
     inputs = wp.array(points, dtype=scalar_t, device=device)
     out = wp.empty((len(points), 1), dtype=scalar_t, device=device)
-    wp.launch(evaluate, len(points), inputs=[inputs], outputs=[out], device=device)
+    wp.launch(kernel, len(points), inputs=[inputs], outputs=[out], device=device)
     return out.list()
 
 
-def validate(points, values, required, device, precision, output):
+def validate(points, values, required, device, precision, output, kernel=evaluate, name=NAME):
     binary = binary_format(precision)
-    results = measure(points, device)
+    results = measure(points, device, kernel)
     peak, count, failures = 0., 0, 0
     with (output / "accuracy.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
@@ -125,28 +125,28 @@ def validate(points, values, required, device, precision, output):
                 peak = max(peak, ulps)
                 status = "pass" if ulps <= ULP_LIMIT else "over ULP limit"
             failures += status not in ("pass", "unsupported")
-            writer.writerow((NAME,g,z,q,actual,expected,relative,ulps,status))
+            writer.writerow((name,g,z,q,actual,expected,relative,ulps,status))
     print(f"{count} finite of {len(points)} samples · peak {peak:.3f} ULP · {failures} failures")
     if failures:
         raise ArithmeticError(f"Failed capped-cylinder log checks in {output/'accuracy.csv'}")
 
 
-def benchmark_points(capacity, device, precision):
+def benchmark_points(capacity, device, precision, sample=mixed_point, kernel=evaluate):
     rng = random.Random(SEED)
     selected, pool = [], 0
     block = min(capacity, 65_536)
     while len(selected) < capacity and pool < 32*capacity:
-        candidates = [mixed_point(rng, precision) for _ in range(block)]
-        selected.extend(point for point, value in zip(candidates,measure(candidates, device),strict=True)
+        candidates = [sample(rng, precision) for _ in range(block)]
+        selected.extend(point for point, value in zip(candidates,measure(candidates, device, kernel),strict=True)
                         if math.isfinite(value))
         pool += block
     if len(selected) < capacity:
-        raise ArithmeticError(f"Only {len(selected):,} finite mixed points in a pool of {pool:,}")
-    print(f"{len(selected):,} finite mixed values in a randomized pool of {pool:,}")
+        raise ArithmeticError(f"Only {len(selected):,} finite points in a pool of {pool:,}")
+    print(f"{len(selected):,} finite values in a randomized pool of {pool:,}")
     return wp.array(selected[:capacity], dtype=scalar_t, device=device), len(selected), pool
 
 
-def main():
+def run(name, root, grid, oracle, sample, kernel, workload):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--maple", default=os.getenv("MAPLE_BIN", "maple"))
@@ -159,10 +159,10 @@ def main():
         parser.error("Repetitions and batch sizes must be positive")
     precision = {wp.float32:"float32", wp.float64:"float64"}[scalar_t]
     device = wp.get_device(args.device)
-    output = OUT / f"{str(device).replace(':','-')}-{precision}"
+    output = root / f"{str(device).replace(':','-')}-{precision}"
     output.mkdir(parents=True, exist_ok=True)
-    points, charts, required = validation_grid(precision)
-    cpu_reference = OUT / f"cpu-{precision}" / "maple-values.csv"
+    points, charts, required = grid(precision)
+    cpu_reference = root / f"cpu-{precision}" / "maple-values.csv"
     if device.is_cuda or args.reuse_reference:
         with cpu_reference.open(newline="") as stream:
             rows = list(csv.DictReader(stream))
@@ -170,28 +170,32 @@ def main():
             raise ValueError("Reference does not match the exact typed grid")
         values = [Decimal(row["maple"]) for row in rows]
     else:
-        values = maple_reference(points, args.maple, output)
+        values = oracle(points, args.maple, output)
         with cpu_reference.open("w", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(("g", "q", "z", "maple"))
             writer.writerows((*point,value) for point,value in zip(points,values,strict=True))
-    validate(points, values, required, device, precision, output)
-    workload = "Finite randomized mixed cap–sphere prefixes"
+    validate(points, values, required, device, precision, output, kernel, name)
     if device.is_cuda:
-        inputs, finite, pool = benchmark_points(max(args.sizes), device, precision)
-        time_evaluations(inputs, device, args.sizes, args.repeats, output, ((NAME, evaluate, 1),))
+        inputs, finite, pool = benchmark_points(max(args.sizes), device, precision, sample, kernel)
+        time_evaluations(inputs, device, args.sizes, args.repeats, output, ((name, kernel, 1),))
         allocation = output / "allocation"
         allocation.mkdir(exist_ok=True)
-        capture(evaluate, device, 256, allocation, ptxas=args.ptxas)
+        capture(kernel, device, 256, allocation, ptxas=args.ptxas)
         resources = json.loads((allocation / "inventory-resources.json").read_text())
         resources.update({f"offline_{key}": value for key, value in resources.get("offline_ptxas", {}).items()})
-        (output / "resources.json").write_text(json.dumps({NAME: resources}, indent=2)+"\n")
+        (output / "resources.json").write_text(json.dumps({name: resources}, indent=2)+"\n")
         workload += f" · {finite:,} of {pool:,} candidates returned a finite value"
     meta = {"device": str(device), "device_name": device.name, "precision": precision, "warp": wp.__version__,
             "repeats": args.repeats, "random_seed": SEED, "accuracy_limit": {"metric": "ulp", "value": ULP_LIMIT},
             "charts": charts, "workload": workload,
             "reference_method": "Independent Maple Euler panels on exact binary inputs"}
     (output / "run.json").write_text(json.dumps(meta, indent=2)+"\n")
+
+
+def main():
+    run(NAME, OUT, validation_grid, maple_reference, mixed_point, evaluate,
+        "Finite randomized mixed cap–sphere prefixes")
 
 
 if __name__ == "__main__":

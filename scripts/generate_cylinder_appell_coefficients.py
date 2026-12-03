@@ -12,6 +12,7 @@ def polynomials():
         "B": lambda z: mp.atanh(mp.sqrt(z)) / mp.sqrt(z),
         "C": lambda z: mp.asin(mp.sqrt(z)) / mp.sqrt(z * (1-z)),
         "P": lambda z: mp.log((1 + mp.sqrt(1-z)) / 2),
+        "P_CAP": lambda z: mp.log((1 + mp.sqrt(1+z)) / 2),
         "D": lambda z: 1 / mp.sqrt(1-z),
     }
     for name, function in {**factors, "UPPER_D": factors["D"]}.items():
@@ -31,6 +32,7 @@ def power_coefficients(count):
         "B": [1/mp.mpf(2*k+1) for k in range(count)],
         "C": [mp.fsum(a[j]*d[k-j] for j in range(k+1)) for k in range(count)],
         "P": [mp.mpf(0), *(-d[k]/(2*k) for k in range(1,count))],
+        "P_CAP": [mp.mpf(0), *((-1)**(k+1)*d[k]/(2*k) for k in range(1,count))],
         "D": d,
         "UPPER_D": d,
     }

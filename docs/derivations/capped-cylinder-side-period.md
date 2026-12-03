@@ -243,3 +243,91 @@ values, and their signed layer sum has its own conditioning.
 Maple verifies the degrees at all 15 knots across the seven kernels.
 The CPU/CUDA contraction measurements above cover Wendland2.
 [Symbolic degree check](../../maple/capped_kernel_log_orders.mpl)
+
+## Standalone Warp seed
+
+`capped_cylinder_k7(g,q,c)` evaluates the positive prefix at Core
+precision. It takes $g=(d-R)/H$, $q=H/(H+d+R)$ and the nonnegative
+cap height $c$ in knot units. Its first chart uses $U=1$ and
+$0<q\le1/2$. It covers $0\le\kappa\le5/8$ and the exact
+far-rim tangency $q=1/2$. A cap that affects the side is included
+when $1-c^2\le c^2/2$. The remaining cap heights and the whole-rim
+chart require further work. A NaN marks an unresolved input.
+
+At saturation the seed is the shifted Appell value
+
+$$
+K_7=\sqrt w\,\mathrm B(15/2,3/2)
+     F_3(1/2,1/2;15/2,1;9;\kappa,w).
+$$
+
+The evaluator uses the existing cylinder polynomials for
+$P(u)=\log((1+\sqrt{1-u})/2)$,
+$B(v)=\operatorname{atanh}(\sqrt v)/\sqrt v$ and
+$D(t)=(1-t)^{-1/2}$. It splits once at $u=1/2$ when that point
+is interior. Below the split, $T$ is at most $1/2$, even at far
+tangency, so $D(\kappa T)$ uses the short-argument polynomial.
+With $u=a+\Delta x$ and $p=j+15/2$, the affine log moment is
+
+$$
+\int_0^1x^{p-1}\log\frac{2}{\sqrt{a+\Delta x}}\,dx
+=\frac{\log(2/\sqrt{a+\Delta})+F_p(a/\Delta)/2}{p},
+\qquad
+F_p(r)=\int_0^1\frac{x^p}{r+x}\,dx.
+$$
+
+For $r\le1$, the recurrence $F_p=1/p-rF_{p-1}$ starts from
+$F_{1/2}=2[1-\sqrt r\arctan(1/\sqrt r)]$. For $r>1$, use a
+single unit-numerator Gauss fraction at $1/(1+r)$ for the highest
+order and reverse the recurrence. Polynomial terms in $P$ use
+elementary moments of $(a+\Delta x)^j$.
+
+Above the split, put $s=1-T$ and
+$I_{p,d}(v)=\int_0^v(1-s)^{p-1}s^{d-1}ds$.
+The weight starts at $p=15/2$, $d=3/2$. The $D$ polynomial
+raises $p$ and the $B$ polynomial raises $d$. An elementary
+half-integer seed and the two beta identities
+
+$$
+\begin{aligned}
+(p+d)I_{p+1,d}&=pI_{p,d}+v^d(1-v)^p,\\
+(p+d)I_{p,d+1}&=dI_{p,d}-v^d(1-v)^p
+\end{aligned}
+$$
+
+give the finite contraction. Scale the first recurrence by
+$\kappa^j$ and compensate its sum for the wide $D$ coefficients.
+At exact far tangency the square roots of $1-T$ cancel. Start
+with $d=1$ and omit the $D$ contraction altogether. The
+[independent Maple controls](../../maple/capped_log_k7.mpl)
+compare the Euler integral with the exact dilogarithm and
+elementary corrections at that tangency.
+
+For the high-cap chart the replaced part has $u\le1-c^2\le1/3$.
+The difference of the two logarithms on this part is
+$-\log c+P(u)-P_+(u/c^2)$, where
+$P_+(x)=\log((1+\sqrt{1+x})/2)$.
+The shared singularity has canceled. The fixed polynomial for
+$P_+$ is generated and bounded on $[0,1/2]$ by the
+[same coefficient driver](../../scripts/generate_cylinder_appell_coefficients.py).
+The correction contracts the same elementary lower moments.
+
+The [checker](../../scripts/check_capped_cylinder_k7.py) uses
+independent Maple Euler panels at the exact binary inputs. It
+includes the fixed-gap radius sweep, high caps, tangency controls
+and randomized inputs near the wide chart boundary. CUDA timing
+uses only finite randomized evaluations. The implemented seed
+is standalone. The seven elliptic corrections and their physical
+contraction still need a shared Warp evaluation.
+
+```sh
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_k7.py \
+        --device cpu --maple ~/maple2026/bin/maple
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_k7.py --device cuda:0
+done
+python scripts/special_function_report.py --input results/capped-cylinder-k7 \
+    --output results/capped-cylinder-k7/index.html
+```
+
+[Coverage, accuracy and CUDA scaling](../../results/capped-cylinder-k7/index.html)
