@@ -9,18 +9,18 @@ and adds no evaluator to the Warp path.
 ## Charts and phase
 
 A bare coefficient or a constant logarithm stays in $u$. For a
-fixed-cap $operatorname{asinh}$ row with signed height $c$, take
-$t=sqrt{u+c^2}+sqrt u$. Then
+fixed-cap $\operatorname{asinh}$ row with signed height $c$, take
+$t=\sqrt{u+c^2}+\sqrt u$. Then
 
 $$
-sqrt u=rac{t^2-c^2}{2t},qquad
-sqrt{u+c^2}=rac{t^2+c^2}{2t},qquad
-rac{sqrt{u+c^2}+c}{sqrt u}=rac{t+c}{t-c}.
+\sqrt u=\frac{t^2-c^2}{2t},\qquad
+\sqrt{u+c^2}=\frac{t^2+c^2}{2t},\qquad
+\frac{\sqrt{u+c^2}+c}{\sqrt u}=\frac{t+c}{t-c}.
 $$
 
-The fixed-height inverse tangent uses $t=sqrt u$. The radial log
-on a cap uses $t=sqrt{u+c^2}$. At a sphere endpoint of radius $K$,
-use $t=sqrt{K^2-u}/(K+sqrt u)$. This maps both $u$ and the signed
+The fixed-height inverse tangent uses $t=\sqrt u$. The radial log
+on a cap uses $t=\sqrt{u+c^2}$. At a sphere endpoint of radius $K$,
+use $t=\sqrt{K^2-u}/(K+\sqrt u)$. This maps both $u$ and the signed
 axial endpoint rationally and reverses the interval. Its positive
 oriented Jacobian is included in the coefficient. The signs and
 powers of the log factors come from the original signed endpoint,
@@ -52,9 +52,8 @@ exact panel boundary. A hyphen identifies an ordinary root. In the
 interior the differential is
 
 $$
-Cprod_j |t-r_j|^{
-u_j}
-left(L_m+sum_j n_j lograc{t-s_j}{m-s_j}ight),dt
+C\prod_j |t-r_j|^{\nu_j}
+\left(L_m+\sum_j n_j \log\frac{t-s_j}{m-s_j}\right)\,dt .
 $$
 
 for a log row, where $m$ is the midpoint. Omit the parenthesized
@@ -87,14 +86,29 @@ exercise the query-on-rim limit $u=0$.
 The checker verifies all six chart forms by reconstructing original
 side, cap and volume differentials at interior points distinct from
 their phase and log anchors. It also checks that independent reference
-values have negligible imaginary parts. Period evaluation and
-comparison against those values remain separate from the Maple export.
+values have negligible imaginary parts. The numerical evaluator reads these records and compares the signed totals with the independent values.
 
 ```sh
 mkdir -p results/capped-flux-euler/extra-verified
 bash maple/verify_scripts.sh capped_flux_euler_manifest > results/capped-flux-euler/moment-manifest.log
 bash maple/verify_scripts.sh check_capped_flux_euler > results/capped-flux-euler/base-final.log
 for kernel in Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7; do
-    CAPPED_EULER_EXPORT=extra CAPPED_EULER_KERNEL="$kernel"         bash maple/verify_scripts.sh check_capped_flux_euler > "results/capped-flux-euler/extra-verified/$kernel.log"
+    CAPPED_EULER_EXPORT=extra CAPPED_EULER_KERNEL="$kernel"  bash maple/verify_scripts.sh check_capped_flux_euler > "results/capped-flux-euler/extra-verified/$kernel.log"
 done
 ```
+
+## Complete numerical reference
+
+The [offline evaluator](../../scripts/capped_flux_euler_reference.py) computes the signed Euler integrals at 32 and 48 working digits. On this cylinder there are 66 independent bulk components per profile before Hessian assembly. The largest change of a reference value between precisions was below $7.5\times10^{-30}$. All 35 independent volume and cap checks passed. The direct Laplacian, the traces of both angular inputs, the two independently integrated weighted Hessians, and the independently constructed transverse gradient give another 168 checks. Their maximum absolute residual using the exported values was $8.0\times10^{-35}$. These precision comparisons apply at this geometry. [All 1,177 named values and their provenance](../../results/capped-flux-euler/bulk-values.csv) · [Check summary](../../results/capped-flux-euler/full-check.log)
+
+For example, Wendland2 gives occupancy $0.0588321696316522$, transverse gradient $0.3514209605670524$, axial gradient $0.1584625306358852$ and direct Laplacian $0.6476289557429764$ in support units. The construction covers a general off-axis cylinder symbolically. This numerical table exercises a mixed cap/side intersection. Its arbitrary-precision series runs outside Warp.
+
+Run these commands after the Maple exports above.
+
+~~~sh
+python scripts/capped_flux_euler_reference.py
+for source in results/capped-flux-euler/extra-verified/*.log; do
+    python scripts/capped_flux_euler_reference.py "$source"
+done
+python scripts/capped_flux_euler_reference.py --assemble results/capped-flux-euler/base-final.log results/capped-flux-euler/extra-verified/*.log
+~~~
