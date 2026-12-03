@@ -193,3 +193,21 @@ for precision in float32 float64; do
     --bench Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7
 done
 ```
+
+## Kernel-weighted polynomial fields on the physical surface
+
+`CappedFluxReference:-Surface(d,R,caps,alpha,kernel,face)` returns the integral of $q^\alpha W(|q|)$ on the requested side, lower cap or upper cap. Select `geometry` for an unweighted surface moment. The off-axis side uses the same transverse coordinate $u=x^2+y^2$ as the bulk reduction. Its surface measure for the two reflected halves is
+
+$$
+dA=\frac{2R\,du\,dz}{\sqrt{(u-(d-R)^2)((d+R)^2-u)}}.
+$$
+
+Each cap uses its own signed height $c$ in the polynomial test. Its scalar area measure is positive on both ends, including a cap through the query. The outward orientation enters a normal contraction separately. At the side, $n_x=(x-d)/R$ and $n_y=y/R$, so a normal factor adds at most one coordinate power. For a prescribed constant stress, the separate Warp evaluator integrates the lever times the normal on each physical surface. [Maple surface constructor](../../maple/capped_flux_reference.mpl) · [Constant-stress Warp terms](capped-cylinder-stress.md)
+
+The mixed reference uses $R=1/2$, $d=3/4$ and $[c_-,c_+]=[0,1/2]$. For each of seven kernels the table includes $1,x,z,x^2,y^2,xz,z^2$ on each of the three faces. The remaining polynomials through degree two are odd in $y$ and have zero integral. The independently computed weighted side area and transverse gradient check the side zeroth and first moments. The equation $(x-d)^2+y^2=R^2$ checks the diagonal side moments. All 14 cap traces matched their independent Legendre values within $10^{-25}$. The 63 side and fixed-height checks had a maximum absolute discrepancy of $4.13\times10^{-43}$. Across all 147 values the largest change between 32 and 48 working digits was $2.77\times10^{-30}$. [Maple controls](../../maple/check_capped_surface_moments.mpl) · [Signed surface values](../../results/capped-surface-euler/surface.csv)
+
+~~~sh
+mkdir -p results/capped-surface-euler
+bash maple/verify_scripts.sh check_capped_surface_moments > results/capped-surface-euler/surface.log
+python scripts/capped_flux_euler_reference.py results/capped-surface-euler/surface.log --check-surface
+~~~

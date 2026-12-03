@@ -4,9 +4,9 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__),"kernel_profiles.
 
 CappedFluxReference := module()
 option package;
-export Coordinate, Polynomial, Kernel, Reduce, ReduceFlux, DetailedFlux, Hessian;
+export Coordinate, Polynomial, Kernel, Reduce, ReduceFlux, DetailedFlux, Hessian, Surface;
 local u, exact, before, ordered, normalization, profilePower, prefixLayers, checkGeometry,
-      symmetryZero, ball, coaxial, appendRow, logRows, axialRows, sideRows, capRows, scaled, plain, reduced;
+      symmetryZero, ball, coaxial, appendRow, logRows, axialRows, sideRows, capRows, coaxialSurface, scaled, plain, reduced;
 Coordinate := () -> u;
 exact := x -> type(x,realcons) and indets(x,float)={};
 before := (x,y) -> is(x<y);
@@ -185,11 +185,11 @@ axialRows := proc(rows,bounds,z,k,p,weight)
     return logRows(rows,"side",bounds,F,weight,[kind,z]);
 end proc;
 
-sideRows := proc(d,R,caps,alpha,layers)
+sideRows := proc(d,R,caps,alpha,layers,normalMeasure)
     local a,b,D,weight,i,j,k,entry,lo,hi,powers,events,edge,cell,U,mid,high,low,
           bands,band,bottom,top,z,p,c,rows,term;
     i,j,k:=op(alpha); a:=(d-R)^2; b:=(d+R)^2; D:=(u-a)*(b-u);
-    weight:=((u+d^2-R^2)/(2*d))^i*(D/(4*d^2))^(j/2)*(u+R^2-d^2)/sqrt(D);
+    weight:=((u+d^2-R^2)/(2*d))^i*(D/(4*d^2))^(j/2)*normalMeasure/sqrt(D);
     rows:=[];
     for entry in layers do
         lo,hi,powers:=op(entry);
@@ -226,10 +226,10 @@ sideRows := proc(d,R,caps,alpha,layers)
     return rows;
 end proc;
 
-capRows := proc(d,R,cap,sign,alpha,layers,boundary)
+capRows := proc(d,R,cap,normalMeasure,alpha,layers,boundary)
     local a,b,D,v,r,lo,hi,powers,left,right,low,top,angular,mean,algebraic,rows,
           i,j,k,capFactor,entry,term,theta,p,c,H,current,prefix,n,m;
-    if is(cap=0) then return [] end if;
+    if normalMeasure=0 then return [] end if;
     i,j,k:=op(alpha); a:=(d-R)^2; b:=(d+R)^2; D:=(u-a)*(b-u);
     v:=(u+d^2-R^2)/(2*d*sqrt(u));
     r:=sqrt(u+cap^2);
@@ -237,7 +237,8 @@ capRows := proc(d,R,cap,sign,alpha,layers,boundary)
     mean:=simplify(subs(theta=Pi,angular)/Pi);
     algebraic:=simplify(subs(theta=0,subs({sin(theta)=sqrt(D)/(2*d*sqrt(u)),cos(theta)=v},
                                         angular-mean*theta)));
-    capFactor:=sign*cap^(k+1)/2; rows:=[]; prefix:=0;
+    capFactor:=normalMeasure*cap^k/2; rows:=[]; prefix:=0;
+    if capFactor=0 then return [] end if;
     for entry in layers do
         lo,hi,powers:=op(entry);
         left:=max(0,lo^2-cap^2); right:=min(b,hi^2-cap^2);
@@ -279,9 +280,64 @@ DetailedFlux := proc(d,R,caps::list,alpha::list,profile::list)
     if d=0 then return [coaxial(profile,alpha,R,caps),[]] end if;
     m:=add(k,k in alpha);
     layers:=prefixLayers(profile,m);
-    return [0,[op(sideRows(d,R,caps,alpha,layers)),
-               op(capRows(d,R,caps[1],-1,alpha,layers,"lower")),
-               op(capRows(d,R,caps[2],1,alpha,layers,"upper"))]];
+    return [0,[op(sideRows(d,R,caps,alpha,layers,u+R^2-d^2)),
+               op(capRows(d,R,caps[1],-caps[1],alpha,layers,"lower")),
+               op(capRows(d,R,caps[2],caps[2],alpha,layers,"upper"))]];
+end proc;
+
+# Scalar surface measure on one physical face. Cap orientation and stress
+# contractions belong to the caller. All inputs are in support units.
+coaxialSurface := proc(R,caps,alpha,layers,boundary)
+    local i,j,k,z,r,angular,total,layer,lo,hi,c,band,lower,upper,power,weight,F,term,L,H;
+    i,j,k:=op(alpha);
+    if irem(i,2)=1 or irem(j,2)=1 then return 0 end if;
+    angular:=CylinderReference:-AngularMoment(i,j,Pi); total:=0;
+    for layer in layers do
+        lo,hi:=op(layer[1..2]);
+        if boundary="side" then
+            if not before(R,hi) then next end if;
+            L:=sqrt(max(0,lo^2-R^2)); H:=sqrt(hi^2-R^2);
+            for band in [[-H,-L],[L,H]] do
+                lower:=max(caps[1],band[1]); upper:=min(caps[2],band[2]);
+                if not before(lower,upper) then next end if;
+                for term in layer[3] do
+                    power,weight:=op(term);
+                    F:=CylinderReference:-AxialPrimitive(k,power,R^2,z);
+                    total:=total+weight*R^(i+j+1)*(subs(z=upper,F)-subs(z=lower,F));
+                end do;
+            end do;
+        else
+            if boundary="lower" then c:=caps[1] else c:=caps[2] end if;
+            lower:=max(abs(c),lo); upper:=min(sqrt(R^2+c^2),hi);
+            if not before(lower,upper) then next end if;
+            for term in layer[3] do
+                power,weight:=op(term);
+                total:=total+weight*c^k*int(expand((r^2-c^2)^((i+j)/2)*r^(power+1)),r=lower..upper);
+            end do;
+        end if;
+    end do;
+    return simplify(angular*total);
+end proc;
+
+Surface := proc(d,R,caps::list,alpha::list,kernelName::string,boundary::string)
+    local profile,c,h;
+    if not member(boundary,{"side","upper","lower"}) then error "expected a physical side or cap" end if;
+    if kernelName="geometry" then profile:=Kernel(kernelName,"volume") else profile:=Kernel(kernelName,"W") end if;
+    checkGeometry(d,R,caps,alpha,profile);
+    if irem(alpha[2],2)=1 then return [0,[]] end if;
+    if d=0 then return [coaxialSurface(R,caps,alpha,profile,boundary),[]] end if;
+    if boundary="side" then
+        if symmetryZero(alpha,caps) then return [0,[]] end if;
+        return [0,sideRows(d,R,caps,alpha,profile,2*R)];
+    end if;
+    if boundary="lower" then c:=caps[1] else c:=caps[2] end if;
+    if is(c^2>=1) then return [0,[]] end if;
+    h:=sqrt(1-c^2);
+    if is(d>=R+h) then return [0,[]] end if;
+    if is(d+h<=R) then return [coaxialSurface(h,caps,alpha,profile,boundary),[]] end if;
+    # Beyond support the angular primitive is constant. Keep its remaining
+    # arc up to the far rim when integrating the angular mean by parts.
+    return [0,capRows(d,R,c,1,alpha,[op(profile),[1,infinity,[]]],boundary)];
 end proc;
 
 reduced := proc(d,R,caps::list,alpha::list,profile::list)

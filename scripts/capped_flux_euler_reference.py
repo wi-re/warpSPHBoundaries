@@ -81,6 +81,35 @@ def read(path, digits):
     return {key:mp.re(value) for key,value in result.items()},checks
 
 
+def check_surface(values):
+    """Check the swept side, the circle equation and the fixed height of each cap."""
+    with (OUT.parent/"capped-cylinder-euler"/"side-values.csv").open() as stream:
+        independent = {(r["kernel"],r["term"]):mp.mpf(r["reference"]) for r in csv.DictReader(stream)
+                       if r["geometry"]=="mixed"}
+    kernels = {name for name,term in independent if term=="side-W"}
+    if len(kernels)!=7 or len(values)!=21*len(kernels):
+        raise ValueError("Incomplete mixed surface inventory")
+    distance, radius = mp.mpf(".75"), mp.mpf(".5")
+    errors = []
+    for name in kernels:
+        def moment(face, powers):
+            return values["mixed",name,face+"-"+powers]
+        area = moment("side","000")
+        x = moment("side","100")
+        errors.extend((area-independent[name,"side-W"],
+                       distance*area-x-radius*independent[name,"gradient-x"],
+                       moment("side","200")+moment("side","020")-2*distance*x
+                       -(radius**2-distance**2)*area))
+        for face, height in (("lower",0),("upper",mp.mpf(".5"))):
+            errors.extend((moment(face,"001")-height*moment(face,"000"),
+                           moment(face,"101")-height*moment(face,"100"),
+                           moment(face,"002")-height**2*moment(face,"000")))
+    maximum = max(map(abs,errors))
+    if maximum>mp.mpf("1e-25"):
+        raise ArithmeticError(f"surface reference failed a cap, side or normal check: {maximum}")
+    print(len(errors),"surface checks; maximum absolute difference",mp.nstr(maximum,6))
+
+
 def assemble(paths, indices):
     """Join verified profiles, fill symmetry zeros, and contract the full Hessian."""
     values = {}
@@ -170,6 +199,7 @@ def main():
     parser.add_argument("source",type=Path,default=OUT/"base-final.log",nargs="?")
     parser.add_argument("--assemble",type=Path,nargs="+",metavar="MAPLE_LOG")
     parser.add_argument("--indices",type=Path,default=OUT/"moment-manifest.log")
+    parser.add_argument("--check-surface",action="store_true",help="validate the mixed solid's physical surface moments")
     args = parser.parse_args()
     if args.assemble:
         assemble(args.assemble,args.indices)
@@ -185,12 +215,14 @@ def main():
     for key,expected in checks.items():
         if abs(high[key]-expected)>mp.mpf("1e-25"):
             raise ArithmeticError(f"independent reference mismatch at {key}: {high[key]-expected}")
+    if args.check_surface:
+        check_surface(high)
     with args.source.with_suffix(".csv").open("w") as stream:
         table = csv.writer(stream)
         table.writerow(("geometry","kernel","term","reference"))
         for key,value in high.items():
             table.writerow((*key,mp.nstr(value,35)))
-    print(len(high),"bulk values;",len(checks),"independent identities")
+    print(len(high),"signed reference values;",len(checks),"independent identities")
     print("Maximum 32/48 digit difference",mp.nstr(differences[worst],5),"at",worst)
 
 
