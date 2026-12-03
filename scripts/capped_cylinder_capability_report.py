@@ -448,12 +448,15 @@ def capability_section(all_cases):
         ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
         ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
         ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
+        ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
+        ("Additional axial contractions","../docs/derivations/capped-cylinder-additional.md"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
     open_links = (("Tilted pressure plane quartic (Maple)", "capped_oblique_plane.mpl"),
                   ("General gated meridian (Maple)", "capped_gated_meridian.mpl"),
-                  ("Ungated radial flux (Maple)", "capped_ungated_radial_flux.mpl"))
+                  ("Ungated radial flux (Maple)", "capped_ungated_radial_flux.mpl"),
+                  ("Exact bulk residual constructor (Maple)", "capped_flux_reference.mpl"))
     open_evidence = " · ".join(f"<a href='../../maple/{path}'>{escape(label)}</a>" for label,path in open_links
                                if (ROOT/"maple"/path).is_file())
     return ("<section id='capability'><h2>Capability and exact domain</h2>"
