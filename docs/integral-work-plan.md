@@ -9,8 +9,8 @@ All specified integrals for the surveyed polynomial wall laws have elementary re
 | Level | What exists today |
 | --- | --- |
 | Solver call | 🟢 The integrated gradient $G$ runs for both geometries in the read-only δ⁺ continuity calculation. Constant-contact pressure, its central reaction and contact pressure projection reuse $G$. Their solver calls and physical checks are pending. |
-| Closed-element diagnostics | 🟡 The [interactive notebook](../notebooks/triangle_polygon_fields.ipynb) assembles occupancy, both gradient components, the direct Laplacian and its two first spatial moments on a triangle or simple polygon loop. It compares radial moments and Green’s identity for the first Laplacian moments. |
-| Individual edge diagnostics | 🟡 The 95 plotted fields cover 13 representative quantities on seven kernels plus four geometry-only quantities. The family table below identifies the components and domains exercised. |
+| Closed-element diagnostics | 🟡 The [interactive notebook](../notebooks/triangle_polygon_fields.ipynb) assembles occupancy, both gradient components, the direct Laplacian, its two first moments and its quadratic trace for planar rigid rotation. The quadratic trace has independent Maple checks on an oblique triangle, a square and a concave loop. |
+| Individual edge diagnostics | 🟡 The [current 102-field report](../results/straight-moments/rigid-rotation/edge-report-length-1-portable.html) covers 14 representative quantities on seven kernels plus four geometry-only quantities. The original 95-field grid and its measurements remain linked below. |
 | Remaining evaluator work | ⚪ Complete and check the requested tensor components and higher moments for affine fields, viscous torque and polynomial permeable loads. Restricted laws also need active and exposed intervals, including new cut edges, hole boundaries and the general affine approach cut. |
 
 The numerical work tracked here supplies geometry evaluators. The main rewrite owns the request interface, capability checks, warpSPH callers and physical qualification. Its first pressure caller can use the existing $G$ independently of the higher-moment work. Projection still needs its contact weights and a consistent pressure action, source and diagonal. [Steps 11–15](../PLAN.md#order-of-work)
@@ -25,7 +25,7 @@ On the notebook’s 513 × 513 CUDA grid for the oblique-28 triangle, Wendland6 
 | --- | --- | --- |
 | Occupancy and kernel traces | Occupancy deficit, scalar line integral and first tangential trace. The Wendland tangential trace uses its Bernstein form. | Grazing sign and the effect on the assembled density |
 | Spatial moments | Tangential mass moment, scalar Morris term, second tangential moment of $K_1$, and scalar $W_{rr}$ moment | Other tensor components, rotated assembly and field contractions |
-| Direct Laplacian | Constant flux and first tangential moment | Weighted Wendland6 has the largest grid disagreement, 0.596% of its field peak |
+| Direct Laplacian | Constant flux, first tangential moment and scalar quadratic trace for rigid rotation | Wendland6 grazing tails. The new trace has 0.104% sampled FP32 error relative to the edge field peak and 0.0887% at the largest discrepancy on the assembled oblique-triangle grid. The individual second moments for general affine velocities still need assembled checks. [Trace fields and measurements](validation.md#quadratic-laplacian-trace-for-planar-rigid-rotation) |
 | Angular moments | Tangential diagonal of projected viscosity and the radial Hessian contribution, including a half-plane approach cut | Complete tensor and general affine approach cuts |
 | Surface, cutoff and coverage | Exposed linear surface moment, tangential cutoff trace, area share, cone trace and half-disk area share | Exposed-interval selection, winding and contributions from new cut edges |
 
