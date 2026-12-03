@@ -16,7 +16,8 @@ warpSPH operation calls it yet, and discs have no Laplacian. `--term
 pressure` times the warpSPH pressure caller's kernel
 (`modules/pressure/elementWall._pressureWall`): the per-body closest-point
 scan, `G` and the atomic element reactions, on a hydrostatic pressure field
-with its exact gradient. Run once per precision, e.g.
+with its exact gradient; `--renormalized` adds a fixed symmetric matrix L_i
+per row and the non-central torque from C - λI. Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
@@ -106,7 +107,7 @@ def _channel(dx, dtype, device, geometry):
     return positions, bodies, domain
 
 
-def measure(dx, device, repeats, kernel, geometry, term="continuity"):
+def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
     from warpSPH.enumTypes import PressureForceScheme
     from warpSPH.modules.momentum.elementWall import _continuityWall
     from warpSPH.modules.pressure.elementWall import _pressureWall
@@ -115,6 +116,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity"):
     positions, bodies, domain = _channel(dx, dtype, device, geometry)
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
     terms = (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,)
+    if renormalized:
+        terms += (fb.Term.affine_gradient_trace,)
     fb.require_terms(bodies, terms, kernel, domain)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
@@ -138,8 +141,16 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity"):
     gradients = torch.zeros_like(positions)
     gradients[:, 1] = -1
     loads = torch.zeros((len(groups[geometry]), 3), dtype=dtype, device=device)
+    mat22 = wp.types.matrix(shape=(2, 2), dtype=scalar_t)
+    if renormalized:
+        matrices = torch.tensor([[1.1, 0.05], [0.05, 0.9]], dtype=dtype, device=device).expand(
+            len(positions), 2, 2).contiguous()
+        matrices = wp.from_torch(matrices, dtype=mat22)
+    else:
+        matrices = wp.empty(0, dtype=mat22, device=device)
     pressure_inputs = (wp.from_torch(kinds), wp.from_torch(masses), wp.from_torch(densities),
                        wp.from_torch(pressures), wp.from_torch(gradients, dtype=vec2), wp.from_torch(kinds),
+                       matrices,
                        int(PressureForceScheme.Antuono.value), scalar_t(1.0), int(kernel.value))
 
     def launch():
@@ -188,13 +199,15 @@ def main():
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian", "pressure"])
+    parser.add_argument("--renormalized", action="store_true",
+                        help="With --term pressure: the renormalized force and its non-central torque")
     arguments = parser.parse_args()
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
     for level in arguments.levels:
         result = measure(2.0 ** -level, arguments.device, arguments.repeats, kernel,
-                         arguments.geometry, arguments.term)
+                         arguments.geometry, arguments.term, arguments.renormalized)
         results.append(result)
         print(f"{precision} {arguments.device} dx=2^-{level} N={result['particles']} "
               f"active={result['active']} {result['seconds'] * 1e3:.3f} ms "
@@ -206,7 +219,8 @@ def main():
     out = root / "results" / {"laplacian": "wall-laplacian", "pressure": "pressure-wall"}.get(
         arguments.term, "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
-    name = (f"{arguments.geometry}-{precision}-{arguments.device.replace(':', '')}-"
+    name = (f"{arguments.geometry}{'-renormalized' if arguments.renormalized else ''}-{precision}-"
+            f"{arguments.device.replace(':', '')}-"
             f"{arguments.kernel}-{'_'.join(map(str, arguments.levels))}.json")
     (out / name).write_text(json.dumps(dict(precision=precision, device=arguments.device,
                                             kernel=arguments.kernel, results=results), indent=1))
