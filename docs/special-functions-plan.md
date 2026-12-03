@@ -33,7 +33,8 @@ offsets, and a Gauss endpoint chart. The tail and conditioning checks still
 decline some inputs at the outer edge of the near-one chart.
 [Interactive evaluation](../results/gauss-hypergeometric/index.html)
 
-**Capped-cylinder candidate.** The [shared incomplete logarithmic period](derivations/capped-cylinder-bulk.md#normalized-input-and-endpoint-charts)
-uses three bounded real coordinates per cap and knot. The far-rim chart
-has a short analytic contraction checked against independent Euler
-panels. The mixed interior chart and Warp roundoff checks remain open.
+**Capped-cylinder period.** A [standalone Warp evaluator](derivations/capped-cylinder-bulk.md#standalone-warp-evaluator-for-the-cap-and-mixed-arc)
+covers bounded mixed and fixed-cap charts, including the Wendland2 mixed
+witness. The wider far-rim expansion has independent analytic checks.
+Physical contractions and coverage outside the implemented charts remain open.
+[Interactive evaluation](../results/capped-cylinder-log-warp/index.html)
