@@ -210,12 +210,13 @@ runner's per-step read covers the maximum speed and the boundary-search
 status.
 Extend the existing setup chain from the runner through
 `requireContinuityWall` to `fluxbridge.require_terms`, rejecting other
-schemes before their setup uses the bodies. The placed element groups,
+schemes before their setup uses the bodies and checking the roster again
+after checkpoint restore. The placed element groups,
 reused by the first boundary search, supply `fluxbridge.require_term_domains`
 before any search work.
 **Acceptance:** the `openFlow` disc outside the live model's radius range
-fails at setup. The recorded probe accepts one step despite a NaN read-only
-rate on 156 fluid rows.
+fails at setup. Before this check, the recorded probe accepted one step
+despite a NaN read-only rate on 156 fluid rows.
 [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
 
 ### 13. Read-only term callers in the warpSPH operations
