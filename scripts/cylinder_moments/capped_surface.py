@@ -51,12 +51,12 @@ def cap_geometry(radius: scalar_t, distance: scalar_t, height: scalar_t):
 
 @wp.func
 def _side_endpoint(height: scalar_t, height2: scalar_t, span: scalar_t,
-                   kind: int) -> tuple[scalar_t, scalar_t, scalar_t, scalar_t]:
-    """Physical half-angle, elementary sin² moment, and two square-root moments."""
+                   kind: int) -> tuple[scalar_t, scalar_t, scalar_t, scalar_t, scalar_t, scalar_t]:
+    """Half-angle, elementary sin²/sin⁴ moments, and three square-root moments."""
     zero, one = scalar_t(0), scalar_t(1)
     available = height2-height*height
     if available <= zero:
-        return zero,zero,zero,zero
+        return zero,zero,zero,zero,zero,zero
     chart_span = wp.min(height2,span)
     s2 = wp.min(one,available/chart_span)
     c2 = wp.max(zero,(chart_span-height2+height*height)/chart_span)
@@ -66,25 +66,34 @@ def _side_endpoint(height: scalar_t, height2: scalar_t, span: scalar_t,
     physical_cosine = wp.sqrt(wp.max(zero,(span-height2+height*height)/span))
     angle = wp.atan2(physical_sine,physical_cosine)
     simple = zero
-    if kind != 0:
+    square = zero
+    if kind == 4:
+        p2 = physical_sine*physical_sine
+        elementary = carlson_coefficients(physical_cosine*physical_cosine,one,one,0,2)
+        simple = scalar_t(2)*physical_sine*p2*elementary[1]
+        square = (scalar_t(8)/scalar_t(3))*physical_sine*p2*p2*elementary[2]
+    elif kind != 0:
         simple = scalar_t(0.5)*_segment(one,physical_sine,physical_cosine)
     if kind == 3:
-        return angle,simple,zero,zero
+        return angle,simple,square,zero,zero,zero
     if span == height2:
-        return angle,simple,sine,sine*s2/scalar_t(3)
+        return angle,simple,square,sine,sine*s2/scalar_t(3),sine*s2*s2/scalar_t(5)
     parameter = chart_span/wp.max(height2,span)
     complement = (wp.max(height2,span)-chart_span)/wp.max(height2,span)
     radial = complement+parameter*c2
     degree = int(1)
     if kind != 0:
         degree = int(2)
+    if kind == 4:
+        degree = int(3)
     seeds = carlson_coefficients(c2,radial,one,0,degree)
     j0 = sine*seeds[0]
     j1 = scalar_t(2)*sine*s2*seeds[1]
     j2 = scalar_t(8)*sine*s2*s2*(seeds[2]/scalar_t(3))
+    j3 = (scalar_t(16)/scalar_t(5))*sine*s2*s2*s2*seeds[3]
     if span < height2:
-        return angle,simple,j0-parameter*j1,j1-parameter*j2
-    return angle,simple,mapping*(j0-j1),mapping*parameter*(j1-j2)
+        return angle,simple,square,j0-parameter*j1,j1-parameter*j2,j2-parameter*j3
+    return angle,simple,square,mapping*(j0-j1),mapping*parameter*(j1-j2),mapping*parameter*parameter*(j2-j3)
 
 
 @wp.func
@@ -104,8 +113,8 @@ def _side_positive(radius: scalar_t, distance: scalar_t, lo: scalar_t, hi: scala
         if kind == 3:
             return scalar_t(0.5)*(top+lo)*area
         return distance*area if kind == 2 else zero
-    start, elementary_start, root_start, mixed_start = _side_endpoint(hi,height2,span,kind)
-    end, elementary_end, root_end, mixed_end = _side_endpoint(lo,height2,span,kind)
+    start, elementary_start, unused_square_start, root_start, mixed_start, unused_root_start = _side_endpoint(hi,height2,span,kind)
+    end, elementary_end, unused_square_end, root_end, mixed_end, unused_root_end = _side_endpoint(lo,height2,span,kind)
     scale = scalar_t(4)*radius
     angular = end-start
     elementary = elementary_end-elementary_start
@@ -166,3 +175,52 @@ def cap_normal_z(radius: scalar_t, distance: scalar_t, height: scalar_t, outward
     """Integral of the axial unit normal, with orientation supplied by the cap."""
     area,x = cap_geometry(radius,distance,height)
     return outward*area
+
+
+@wp.func
+def _side_stress_positive(radius: scalar_t, distance: scalar_t, lo: scalar_t, hi: scalar_t,
+                          height2: scalar_t, span: scalar_t):
+    zero = scalar_t(0)
+    height = wp.sqrt(height2)
+    if hi <= lo or lo >= height:
+        return zero,zero,zero
+    if span == zero or hi*hi <= height2-span:
+        diagonal = scalar_t(wp.pi)*radius*radius*(wp.min(hi,height)-lo)
+        return diagonal,diagonal,zero
+    t_hi,p_hi,q_hi,j_hi,k_hi,m_hi = _side_endpoint(hi,height2,span,4)
+    t_lo,p_lo,q_lo,j_lo,k_lo,m_lo = _side_endpoint(lo,height2,span,4)
+    dt, dp, dq = t_lo-t_hi, p_lo-p_hi, q_lo-q_hi
+    slab = hi-lo
+    a = slab*t_hi+height*(j_lo-j_hi)-lo*dt
+    p = slab*p_hi+height*(k_lo-k_hi)-lo*dp
+    q = slab*q_hi+height*(m_lo-m_hi)-lo*dq
+    twice = scalar_t(2)
+    scale = scalar_t(4)*radius
+    normal = twice*p-a
+    xx = scale*((distance-radius)*normal+twice*radius*(twice*q-p))
+    yy = scale*(scalar_t(4)*radius*(p-q))
+    # The axial first moment uses z²/2 at the slab and sphere endpoints.
+    zx = scale*scalar_t(0.5)*(slab*(hi+lo)*(twice*p_hi-t_hi)
+                             +(height2-lo*lo)*(twice*dp-dt)-span*(twice*dq-dp))
+    return xx,yy,zx
+
+
+@wp.func
+def capped_side_stress(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t):
+    """Side lever-by-normal entries xx, yy and zx, with x towards the axis."""
+    zero, one = scalar_t(0), scalar_t(1)
+    margin = side_margin(radius,distance)
+    if radius <= zero or margin <= zero or upper <= lower or lower >= one or upper <= -one:
+        return zero,zero,zero
+    height2 = margin*(one+wp.abs(distance-radius))
+    span = scalar_t(4)*radius*distance
+    px,py,pz = _side_stress_positive(radius,distance,wp.max(lower,zero),wp.min(upper,one),height2,span)
+    nx,ny,nz = _side_stress_positive(radius,distance,wp.max(-upper,zero),wp.min(-lower,one),height2,span)
+    return px+nx,py+ny,pz-nz
+
+
+@wp.func
+def capped_cap_stress(radius: scalar_t, distance: scalar_t, height: scalar_t, outward: scalar_t):
+    """Cap lever-by-normal entries xz and zz, with orientation supplied by the cap."""
+    area,x = cap_geometry(radius,distance,height)
+    return outward*x,outward*height*area
