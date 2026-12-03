@@ -61,10 +61,12 @@ def measure_fields(device, destination, kernels, entry, label, batch_sizes, repe
     mask = d>=0
     with wp.ScopedDevice(dev):
         for name in kernels:
-            k = KernelFunctions[name].value
             tests = np.array(probe_points(name,dtype),dtype=dtype)
             coords = np.vstack([np.column_stack([rho[mask],d[mask]]),tests])
-            chart = np.column_stack([coords,np.full(len(coords),k)]).astype(dtype)
+            chart = coords.astype(dtype, copy=False)
+            if name != "Geometry":
+                k = KernelFunctions[name].value
+                chart = np.column_stack([coords,np.full(len(coords),k)]).astype(dtype)
             inputs = wp.array(chart,dtype=scalar_t)
             output = wp.empty((len(chart),width),dtype=scalar_t)
             wp.launch(entry,len(chart),inputs=[inputs,*extra_inputs],outputs=[output],device=dev)

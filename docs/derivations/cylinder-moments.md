@@ -16,7 +16,7 @@ For the ungated infinite cylinder the actual endpoint limits reduce all three we
 | Positive affine pressure, moving interface and approach-only viscosity | Exact side, plane and quadric cuts are described below. General oblique cuts have additional endpoint functions. The ungated basis has not been established for them. |
 | Prescribed surface traction, torque and membrane flux | On a rectangular patch in azimuth and axial coordinate, polynomial Cartesian traces are elementary. On a support-ball-clipped side even constant traction can require elliptic integrals. The load requires a patch or integrable trace and a specified torque origin. |
 
-The parked coverage matrix reports projected 3D profiles and a fixed-order circle baseline. Its sampled or truncated routes do not qualify these exact targets. No production Warp implementation or generic numerical oracle for the cylinder basis is claimed here. [Historical cylinder coverage](../../parked/docs/fluxbridge-coverage.md#weighted-diskcylinder-cross-section-checkpoint) · [Planar runtime contract](../discretization-interface.md)
+The parked coverage matrix reports projected 3D profiles and a fixed-order circle baseline. Its sampled or truncated routes do not qualify these exact targets. The [numerical inventory](../validation.md#infinite-cylinder-inventory) measures the unweighted support volume and two side integrals at general offsets. Kernel-weighted occupancy and direct Laplacian have a separate on-axis evaluator. The [off-axis Wendland2 gradient](cylinder-wendland2-gradient.md) is still open in finite precision. [Historical cylinder coverage](../../parked/docs/fluxbridge-coverage.md#weighted-diskcylinder-cross-section-checkpoint) · [Planar runtime contract](../discretization-interface.md)
 
 ## 1. Eliminate the infinite coordinate
 
@@ -199,3 +199,41 @@ The two precisions also lose the sign in exterior overlaps close to
 tangency. The [exact-input residuals](../../results/cylinder-support-volume/)
 are in units of $h^3$. The unweighted volume evaluator remains
 unqualified.
+
+## Support-clipped side area and integrated outward normal
+
+Let $R$ and $d$ be in support units. The azimuth $\phi$ starts at the
+side nearest the query. Write $s=1-(d-R)^2$, $b=4dR$. The half-height
+at azimuth $\phi$ is $Z=(s-b\sin^2(\phi/2))^{1/2}$ wherever the
+radicand is positive. The two independent geometric requests are
+
+$$
+ A=4R\int_0^{\phi_*} Z\,d\phi,\qquad
+ N=4R\int_0^{\phi_*} \cos\phi\, Z\,d\phi.
+$$
+
+$N$ is the component of the integrated outward normal along the
+direction from the cylinder axis to the query. Reflection cancels its
+other components. A constant vector traction gives $h^2 A\,\mathbf t$.
+An inward pressure gives $-h^2 p N\,\mathbf e$, with $\mathbf e$ in the
+stated radial direction. On the axis the resultant is zero.
+
+Define $Q=1-m\sin^2\theta$, and the two complete periods
+$J=\int_0^{\pi/2}\cos^2\theta/\sqrt Q\,d\theta$ and
+$B=\int_0^{\pi/2}\sin^2\theta\cos^2\theta/\sqrt Q\,d\theta$.
+If $s\le0$ the side misses the support up to a set of zero area.
+Otherwise $C=8R\sqrt{s}$ and the following evaluations apply.
+
+| Side inside support | Parameter | $A$ | $N$ |
+| --- | --- | --- | --- |
+| Complete azimuth, $b<s$ | $m=b/s$ | $C E(m)$ | $C m B$ |
+| Far side tangent, $b=s$ | $m=1$ | $C$ | $C/3$ |
+| Partial azimuth, $b>s$ | $m=s/b$ | $C\sqrt m J$ | $C\sqrt m(J-2mB)$ |
+
+The partial arc uses $\sin(\phi/2)=\sqrt m\sin\theta$. On the complete
+ring, integrating $\cos\phi\,Z$ by parts gives the explicit factor $m$
+in the normal and preserves its axis limit. For $q=1-m>0$,
+$J=qR_D(0,1,q)/3$. The existing centred Carlson moments with scale
+$q$ and roots $(0,q,1)$ supply $J$ and $J-2B$ as their first two
+coefficients. Only the normal requests both. The side-area entry uses
+the lower-cost scalar elliptic integral. [Warp evaluations](../../scripts/cylinder_moments/surface.py) · [Independent Maple beta integrals](../../maple/cylinder_side_reference.mpl)

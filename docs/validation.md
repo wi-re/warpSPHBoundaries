@@ -601,3 +601,57 @@ done
 ```
 
 Percentages from this checker divide each absolute error by the largest absolute Maple value for the **same kernel and component across these controls**. The dense inventory viewers use a field-grid peak. The independent reflected-quadrant and cubical controls can also be rerun with `check_closed_moment_controls.py --output results/support-local-controls/closed`.
+
+## Infinite cylinder inventory
+
+The [portable field report](../results/cylinder-moments/cylinder-inventory.html)
+uses the straight-edge viewer. Its three rows are single-output Warp calls
+for one uncapped cylinder and one query. The axes are signed gap
+$(d-R)/h$ and cylinder radius $R/h$. The dense grid uses 256 radii and
+513 gaps. Gray cells would place the query at negative axis distance.
+The Maple comparison samples ordinary cuts, near and far tangencies,
+the axis, thin cylinders, and the largest FP32–FP64 disagreement on
+each device. The dense disagreement and sampled reference error have
+separate controls. [Geometric operators](../scripts/cylinder_moments/surface.py)
+· [Volume operator](../scripts/cylinder_moments/volume.py)
+
+| Numerical capability | Coverage | Largest sampled FP32 error as a percentage of peak, across CPU and CUDA |
+| --- | --- | ---: |
+| Side area | Arbitrary offset, unweighted | 0.000031% |
+| Integrated outward normal | Arbitrary offset, constant pressure on the side | 0.000061% |
+| Support overlap volume | Arbitrary offset, unweighted | 0.000052% |
+| Kernel-weighted occupancy | On the axis, seven kernels | 0.00548% |
+| Direct Laplacian | On the axis, seven kernels | 0.0434% |
+| Wendland2 radial gradient | Off-axis endpoint split fails for increasing radius | 3,465% on CUDA at $R/h=16$ and gap $0.75h$, normalized by the planar peak |
+
+The first three rows use their own FP64 grid peak. The two axis rows
+use each kernel's own sampled Maple peak at unit support. All five
+returned finite values at the measured points. Thin and grazing volume
+intersections can still return zero or a small negative value, and
+the axial sweep includes small occupancy overshoots and Laplacian
+sign reversals near the rim. For the geometric rows, Maple also checks
+$\partial_R V=A$ and $-\partial_d V=N$ on whole and partial rings.
+The kernel-weighted checks independently integrate 3D bulk shells.
+The gradient split supplies one exact Maple endpoint to Warp, isolating
+the cancellation before further error from a device implementation of
+that endpoint. [Coaxial sweep and timing](../results/cylinder-axis/README.md)
+· [Off-axis gradient study](derivations/cylinder-wendland2-gradient.md)
+
+Run these from the checkout root in the Warp environment. Both devices
+are needed to select the combined reference extrema.
+
+```bash
+for precision in float32 float64; do
+  export warpSPHCore_PRECISION="$precision"
+  python scripts/check_cylinder_axis.py reference --output "results/cylinder-axis/reference-$precision"
+  for device in cpu cuda:0; do
+    python scripts/check_cylinder_geometry.py measure --device "$device"
+    python scripts/check_cylinder_axis.py measure --device "$device" \
+      --reference "results/cylinder-axis/reference-$precision/reference.csv"
+  done
+  python scripts/check_cylinder_axis.py bench --device cuda:0
+done
+python scripts/check_cylinder_geometry.py reference
+python scripts/check_cylinder_geometry.py reference --volume
+python scripts/cylinder_inventory_report.py
+```
