@@ -1,4 +1,4 @@
-"""Throughput of the delta+-SPH continuity wall operation per discretization.
+"""Throughput of delta+-SPH element-wall operations per discretization.
 
 Builds a periodic channel like `openFlow`: fluid particles at spacing dx
 fill [-2, 2] x [-1, 1] and supports are 4 dx. For `--geometry triangles`
@@ -17,12 +17,15 @@ pressure` times the warpSPH pressure caller and load reduction, including
 the per-body closest-point scan, `G` and the atomic element reactions, on
 a hydrostatic pressure field with its exact gradient. `--renormalized`
 applies a fixed symmetric matrix L_i per row and leaves the reaction
-unmeasured. Run once per precision, e.g.
+unmeasured. `--term zero-shift` times the read-only shift caller, including
+placement and eager validity checks of the prepared adjacency. It counts
+the candidates visited up to and including the first live overlap of each
+row. Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
 Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/`,
-`results/wall-laplacian/` or `results/pressure-wall/` (default
+`results/wall-laplacian/`, `results/pressure-wall/` or `results/zero-wall-shift/` (default
 `../warpSPHDevelopment/curvatureBoundaries`).
 """
 
@@ -44,11 +47,17 @@ from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
 
 @wp.kernel(enable_backward=False)
-def _active(rows: fb.InteractionRows, count: wp.array(dtype=wp.int32)):
+def _active(rows: fb.InteractionRows, firstOnly: bool, count: wp.array(dtype=wp.int32)):
     particle = wp.tid()
-    for candidate in range(fb.interaction_count(rows, particle)):
+    candidates = fb.interaction_count(rows, particle)
+    for candidate in range(candidates):
         if fb.element_interaction(rows, particle, candidate).active:
             wp.atomic_add(count, 0, 1)
+            if firstOnly:
+                candidates = candidate + 1
+                break
+    if firstOnly and candidates > 0:
+        wp.atomic_add(count, 1, candidates)
 
 
 @wp.kernel(enable_backward=False)
@@ -108,27 +117,35 @@ def _channel(dx, dtype, device, geometry):
 
 
 def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
+    from warpSPH.configurations.simulationConfig import SimulationConfig
     from warpSPH.enumTypes import PressureForceScheme
     from warpSPH.modules.momentum.elementWall import _continuityWall
     from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+    from warpSPH.modules.shifting.elementWall import elementWallShift
+    from warpSPH.rigidBody.elements import buildBoundaryAdjacency
     from warpSPH.rigidBody.loads import newStageLoads, reduceStageLoads
 
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
     positions, bodies, domain = _channel(dx, dtype, device, geometry)
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
+    config = SimulationConfig(domain=domain, device=positions.device, dtype=dtype, kernel=kernel)
+    verlet_scale = config.verletScale if term == "zero-shift" else 1.0
     terms = (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,)
+    if term == "zero-shift":
+        terms = ()
     fb.require_terms(bodies, terms, kernel, domain)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
     groups.update(poses)
     fb.require_term_domains(groups, terms, supports)
-    adjacency = fb.build_adjacency(groups[geometry], positions, supports, domain)
+    adjacency = fb.build_adjacency(groups[geometry], positions, supports, domain, verlet_scale=verlet_scale)
     adjacencies = {geometry: adjacency}
     status = torch.zeros(1, dtype=torch.int32, device=device)
     boundary = fb.BoundaryAdjacency(tuple(bodies), groups, adjacencies, status)
     densities = torch.ones(len(positions), dtype=dtype, device=device)
     velocities = torch.zeros_like(positions)
     velocities[:, 0] = 1
+    shift = 0.1 * dx * velocities if term == "zero-shift" else None
     body_velocities = torch.zeros((len(bodies), 3), dtype=dtype, device=device)
     rate = torch.zeros(len(positions), dtype=dtype, device=device)
     inputs = (wp.from_torch(densities), wp.from_torch(velocities, dtype=vec2),
@@ -144,7 +161,6 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                             masses=masses, densities=densities, pressures=pressures, surfaceIndicators=kinds,
                             bodyPoses=body_velocities, rigidBodies=bodies,
                             sampledWallRows=SimpleNamespace(lengths=kinds.new_zeros(len(bodies))))
-    config = SimpleNamespace(domain=domain, kernel=kernel)
     scheme = SimpleNamespace(pressureForceRenormalized=renormalized, pressureForceTerm=PressureForceScheme.Antuono,
                              fluid=SimpleNamespace(restDensity=1.0))
     renorm = None
@@ -154,6 +170,10 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         renorm = SimpleNamespace(renormalizationMatrices=matrices)
 
     def launch():
+        if term == "zero-shift":
+            live = buildBoundaryAdjacency(state, domain, boundary, verletScale=config.verletScale)
+            elementWallShift(live, state, domain, shift)
+            return
         if term == "pressure":
             loads = newStageLoads(state)
             pressureWallAcceleration(boundary, state, config, scheme, gradients, loads, renorm)
@@ -169,11 +189,11 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                     operation={geometry: _continuityWall}, status=status,
                     inputs=inputs, outputs=(wp.from_torch(rate),))
 
-    active = torch.zeros(1, dtype=torch.int32, device=device)
+    counts = torch.zeros(2, dtype=torch.int32, device=device)
     fb.evaluate(adjacencies, positions, supports, domain, operation={geometry: _active},
-                status=status, outputs=(wp.from_torch(active),))
-    candidates = int(adjacency.csr.numNeighbors.sum())
-    active = int(active.item())
+                status=status, inputs=(term == "zero-shift",), outputs=(wp.from_torch(counts),))
+    active, visited = counts.tolist()
+    candidates = visited if term == "zero-shift" else int(adjacency.csr.numNeighbors.sum())
 
     launch()
     wp.synchronize_device(device)
@@ -182,7 +202,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         launch()
     wp.synchronize_device(device)
     seconds = (time.perf_counter() - start) / repeats
-    return dict(dx=dx, particles=len(positions), elements=len(groups[geometry]),
+    return dict(dx=dx, particles=len(positions), elements=len(groups[geometry]), verlet_scale=verlet_scale,
                 candidates=candidates, active=active, seconds=seconds,
                 candidate_rate_M=candidates / seconds / 1e6,
                 active_rate_M=active / seconds / 1e6)
@@ -196,7 +216,7 @@ def main():
         "Wendland2", "Wendland4", "Wendland6", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7"])
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
-    parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian", "pressure"])
+    parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian", "pressure", "zero-shift"])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     arguments = parser.parse_args()
@@ -214,7 +234,8 @@ def main():
     root = Path(os.environ.get("WARPSPH_DEVELOPMENT_ROOT",
                                Path(__file__).resolve().parents[2]
                                / "warpSPHDevelopment" / "curvatureBoundaries"))
-    out = root / "results" / {"laplacian": "wall-laplacian", "pressure": "pressure-wall"}.get(
+    out = root / "results" / {"laplacian": "wall-laplacian", "pressure": "pressure-wall",
+                              "zero-shift": "zero-wall-shift"}.get(
         arguments.term, "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
     name = (f"{arguments.geometry}{'-renormalized' if arguments.renormalized else ''}-{precision}-"

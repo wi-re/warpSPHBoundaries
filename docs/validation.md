@@ -65,15 +65,22 @@ moments `I_0[W_rr]` and `I_0[K_1]`. `tests/test_affine_trace.py` checks
 `C − λI` the same way against `maple/62_affine_trace.mpl`: triangles from
 the area moments `I_{e_j+e_k}[K_1]` and `I_0[W]`, directed edges from their
 exact line share. `tests/test_pressure_wall.py` qualifies the read-only δ⁺
-pressure wall against `maple/61_pressure_wall.mpl`. For Warp throughput, run
+pressure wall against `maple/61_pressure_wall.mpl`. `tests/test_wall_shift.py`
+uses `maple/26_registered_geometry.mpl` to check the zero-shift contact set
+at the unshifted accepted positions of both `obstaclePair` variants. It
+checks the computed shift on both sides of the contact set and compares
+the returned step with a sampled-only run. A moving `drivenSquare` element
+checks the read-only shift on accepted CUDA replays. For Warp throughput, run
 `scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
 `--levels` through large batches, with `--term laplacian` for `L_0` and
 `--term pressure` for the pressure caller and its element-to-body load
 reduction. `--renormalized` measures the opt-in acceleration with its
 reaction channel unmeasured. The pressure timings reuse prepared element
-adjacencies. Set `WARPSPH_DEVELOPMENT_ROOT` to
+adjacencies. `--term zero-shift` includes placement, eager validity checks
+and the read-only output copy, counting only candidates visited before or at
+the first overlap in each row. Set `WARPSPH_DEVELOPMENT_ROOT` to
 the checkout root to write new results under `results/continuity-wall/`,
-`results/wall-laplacian/` or `results/pressure-wall/`.
+`results/wall-laplacian/`, `results/pressure-wall/` or `results/zero-wall-shift/`.
 [Benchmark policy](../AGENTS.md)
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
