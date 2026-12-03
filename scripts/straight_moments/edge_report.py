@@ -123,7 +123,7 @@ def write_html(folder, args, context, maps, spots, summary, timings):
                 iy, ix = np.unravel_index(np.abs(arrays[0].astype(np.float64) - arrays[1]).argmax(), arrays[0].shape)
                 speeds = []
                 for (nx, ny), pair in sorted(sizes.items(), key=lambda item: int(item[0][0])*int(item[0][1])):
-                    if set(pair) == {"float32", "float64"}:
+                    if all(key in pair.get(p, {}) for p in ("float32", "float64")):
                         a, b = [pair[p][key] for p in ("float32","float64")]
                         speeds.append([f"{nx} × {ny}", a["million_per_second"], b["million_per_second"],
                                        float(a["million_per_second"])/float(b["million_per_second"]),

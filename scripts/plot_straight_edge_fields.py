@@ -135,6 +135,8 @@ def measure(args):
         from straight_moments import edge_inventory
         inventory_kernel = edge_inventory.grid_kernel()
         fields = edge_inventory.FIELDS
+        if args.term:
+            fields = [entry for entry in fields if entry[0] == args.term]
     for kind, kernel, title in fields:
         inputs = list(coordinates)
         if args.inventory:
@@ -223,6 +225,8 @@ def measure(args):
     name = f"length-{args.length:g}"
     if args.timings_only:
         name += f"-{nx}x{ny}"
+        if args.term:
+            name += f"-{args.term}"
     else:
         np.savez_compressed(folder / f"{name}.npz", **data)
     with (folder / f"{name}-timing.csv").open("w", newline="") as f:
@@ -621,6 +625,7 @@ def main():
     views.add_argument("--inventory", action="store_true", help="Measure or plot basic per-edge term families")
     views.add_argument("--occupancy", action="store_true", help="Measure or plot the full signed occupancy flux")
     parser.add_argument("--timings-only", action="store_true", help="Record inventory scaling rates without storing fields")
+    parser.add_argument("--term", help="Limit timing or resource measurements to one inventory row")
     parser.add_argument("--maple", help="Maple executable for localized plot diagnostics")
     parser.add_argument("--ptxas", help="Offline CUDA assembler for the resource report")
     parser.add_argument("--output", type=Path)
@@ -629,6 +634,10 @@ def main():
         parser.error("resources requires --inventory, --precision and a CUDA device")
     if args.timings_only and (not args.inventory or args.mode != "measure"):
         parser.error("--timings-only applies to inventory measurement")
+    if args.term:
+        from straight_moments.edge_inventory import KINDS
+        if not (args.timings_only or args.mode == "field-resources") or args.term not in KINDS:
+            parser.error("--term requires an inventory row name and --timings-only or field-resources")
     if args.output is None:
         args.output = ROOT / "results/straight-moments" / ("inventory" if args.inventory else "occupancy-fields" if args.occupancy else "fields")
     if (not math.isfinite(args.length) or args.length <= 0 or args.nx < 2 or args.ny < 2
