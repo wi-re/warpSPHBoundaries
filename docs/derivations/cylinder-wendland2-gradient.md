@@ -121,8 +121,13 @@ contraction would need to resolve the axial and angular factors
 before assembling the gradient. The factored expression above gives
 the target but has no qualified Warp evaluator here.
 
-Run in the Warp environment. A CUDA device was unavailable for this
-diagnostic.
+On an RTX PRO 6000 Blackwell the same split gave FP32 errors of
+0.0827% of the planar peak at $R/h=2$ and 3,465% at $R/h=16$, both at
+a gap of $0.75h$. At radius 16 the result was $-51.968$ against
+$0.0132423$ in Maple. FP64 reached 15.08% at radius 128. These runs
+still give Warp the algebraic endpoint from Maple. [CUDA FP32 log](../../results/cylinder-wendland2-gradient/cuda-float32.log) · [CUDA FP64 log](../../results/cylinder-wendland2-gradient/cuda-float64.log)
+
+Run in the Warp environment. Use `--device cuda:0` for the GPU split.
 
 ```bash
 set -o pipefail
