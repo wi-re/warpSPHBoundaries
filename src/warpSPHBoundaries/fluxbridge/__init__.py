@@ -3,6 +3,7 @@
 from .adjacency import INVALID, STALE, BoundaryAdjacency, ElementAdjacency, build_adjacency
 from .elements import Discretization, ElementGroups
 from .interactions import InteractionRows, element_interaction, evaluate, interaction_count
+from .contact import BodyContact, body_contact, element_contact_offset
 from .terms import kernel_gradient, kernel_laplacian, require_term_domains, require_terms
 from .types.terms import Term
 
@@ -10,5 +11,6 @@ __all__ = [
     "BoundaryAdjacency", "Discretization", "ElementAdjacency", "ElementGroups",
     "build_adjacency", "evaluate",
     "InteractionRows", "element_interaction", "interaction_count", "STALE", "INVALID",
+    "BodyContact", "body_contact", "element_contact_offset",
     "Term", "kernel_gradient", "kernel_laplacian", "require_term_domains", "require_terms",
 ]

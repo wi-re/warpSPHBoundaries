@@ -46,13 +46,20 @@ class Discretization:
 
 @dataclass(frozen=True, slots=True)
 class ElementGroup:
-    """Device arrays for one kind, with each element's owning roster row."""
+    """Device arrays for one kind, with each element's owning roster row.
+
+    A body's elements are contiguous, in roster order. `body_counts` holds
+    the number of elements of each roster body in this group (zero for a
+    body of another kind or a sampled body), the run lengths of
+    `body_rows`.
+    """
 
     kind: str
     rest_points: wp.array
     world_points: wp.array
     body_rows: wp.array
     radii: wp.array
+    body_counts: wp.array
     _transforms: wp.array
 
     @property

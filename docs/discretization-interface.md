@@ -157,6 +157,40 @@ candidates, and `element_interaction` resolves each one:
 
 A failed stage has no usable interactions (`interaction_count` is zero).
 
+**Row order and body runs.** Each group stores a body's elements
+contiguously, body after body in roster order, and `ElementGroup.body_counts`
+holds each roster body's element count in that group (zero for other
+bodies). The search walks the bounds tree left first over leaves in
+element order, so a row lists its candidates in ascending element order
+and each body's candidates form one run.
+
+**Contact geometry.** `body_contact(rows, particle, first)` scans the run
+that starts at candidate `first` and returns the run's `body`, the
+candidate index `end` after the run, and `offset = x^c_ib − x_i` from the
+query to the body's closest point. Each element is measured in its own
+chart, so the offset does not depend on the periodic image. Every candidate
+of the run counts, active or not; when the body overlaps the support its
+closest point lies in the support, so its element is in the run. On a tie
+the earlier candidate is kept. The closest point of each element
+(`element_contact_offset`) is:
+
+| Discretization | Closest point to `x_i` |
+| --- | --- |
+| triangle (filled) | `x_i` inside the triangle; otherwise the nearest of the three clamped edge projections (`ab`, `bc`, `ca` on a tie) |
+| directed edge | the clamped projection on the edge: the closest contour point |
+| disc (filled) | `x_i` inside the disc; otherwise `c + R (x_i − c)/‖x_i − c‖` |
+
+A directed-edge body gives the closest contour point also for a query
+inside the solid; telling the two apart needs
+[solid classification](#volume-moments-on-boundary-only-geometry).
+A caller visits a row body by body:
+
+    candidate = 0
+    while candidate < interaction_count(rows, particle):
+        contact = body_contact(rows, particle, candidate)
+        for each candidate in [candidate, contact.end): element_interaction(...)
+        candidate = contact.end
+
 Body kinematics come from the state. Poses reach the kernel through
 `InteractionRows.poses`, which `buildBoundaryAdjacency` fills from
 `bodyPoses`. Velocities are the state's integrated `(B, 3)`
@@ -741,9 +775,12 @@ analytic first moment of its traction, and its contract says so.
 - `fluxbridge/types/`: boundary records and Warp layouts.
 - `fluxbridge/math/`: general helpers, including the shared truncated-power
   table of the simulation kernels.
-- Shape-specific integrals live in `triangles/`, `polygons/` and `discs/`.
+- Shape-specific integrals live in `triangles/`, `polygons/` and `discs/`,
+  and each shape's closest point in its `contact.py`. `fluxbridge/contact.py`
+  dispatches the closest point and scans a body's run.
 - Straight-edge integrals shared by triangles and polygons live in
   `fluxbridge/edges/`, one module per integral family with all its
   components and orders. As evaluators are adopted, occupancy goes in
   `occupancy.py`, affine traces in `affine_trace.py` and Laplacian fluxes in
-  `laplacian.py`.
+  `laplacian.py`. The segment closest point shared by triangles and
+  directed edges is `edges/contact.py`.

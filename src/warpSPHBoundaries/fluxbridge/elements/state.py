@@ -52,15 +52,18 @@ class ElementGroups:
                 rows = wp.empty(count, dtype=index_t, device=self.device)
                 radii = wp.empty(count if kind == "discs" else 0, dtype=scalar_t, device=self.device)
                 start = 0
+                counts = [0] * len(bodies)
                 for row, descriptor in entries:
                     size = descriptor.points.shape[0]
                     wp.copy(rest, descriptor.points, dest_offset=start * rest.shape[1])
                     rows[start:start + size].fill_(index_t(row))
                     if kind == "discs":
                         wp.copy(radii, descriptor.radii, dest_offset=start)
+                    counts[row] = size
                     start += size
                 self._groups[kind] = ElementGroup(
-                    kind, rest, wp.empty_like(rest), rows, radii, self._transforms,
+                    kind, rest, wp.empty_like(rest), rows, radii,
+                    wp.array(counts, dtype=wp.int64, device=self.device), self._transforms,
                 )
 
     def update(self, transforms):
