@@ -24,6 +24,8 @@ SOURCES = {
     "rim": "capped-cylinder-rim",
     "bulk": "capped-cylinder-bulk",
     "hessian": "capped-cylinder-hessian",
+    "additional": "capped-cylinder-additional",
+    "cone-gradient": "capped-cylinder-cone-z",
     "horizontal": "cylinder-horizontal-pressure",
     "cuts": "capped-cylinder-cuts",
     "coaxial": "capped-coaxial-moments",
@@ -35,6 +37,8 @@ SOURCE_NAMES = {
     "rim": "Off-axis axial gradient",
     "bulk": "Axial-odd bulk contractions",
     "hessian": "Hessian components from cap traces",
+    "additional": "Additional off-axis axial contractions",
+    "cone-gradient": "Linear-cone axial gradient",
     "horizontal": "Pressure plane perpendicular to axis",
     "cuts": "Support, cone and axis-parallel pressure plane",
     "coaxial": "Coaxial bulk",
@@ -46,10 +50,12 @@ DOMAINS = {
     "rim": "Off-axis finite cylinder with arbitrary ordered fixed caps. The axial gradient is the lower minus upper W cap trace. The dense report uses radius 0.75 h and length 1.25 h.",
     "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
     "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
+    "additional": "Off-axis, ungated finite cylinder with ordered signed caps. Selected mass XZ, direct Laplacian XZ, radial second Z and XZ, and the assembled Hessian components XZ tested by Z² and ZZ tested by Z.",
+    "cone-gradient": "Off-axis finite cylinder with ordered signed caps. Axial gradient of the normalized linear radial cone over the solid. This is separate from unweighted axial cone intersection volume.",
     "horizontal": "A moving plane z = c within the two signed caps, including coincidence with either cap. Outside planes give zero. Raw xK₁ and zK₁ area traces before the pressure caller divides by |∇p|.",
     "cuts": "Off-axis filled-cylinder support volume, support intersected with an axial cone through the query, and a pressure plane parallel to the cylinder axis. Plane output is the three raw components of the surface integral of qK₁.",
     "coaxial": "Query on the axis, ungated, signed planar caps. The measured 26 requests cover specified even transverse powers and axial factors through total degree four. Constant Hessian diagonal only.",
-    "coaxial-weighted": "Query on the axis, ungated, signed planar caps. The 45-request sweep adds selected even-transverse weighted Hessian components and higher projected, angular, and radial second-derivative moments through degree four.",
+    "coaxial-weighted": "Query on the axis, ungated, signed planar caps. The 45-request sweep adds selected even-transverse weighted Hessian components and higher projected, angular, and radial second-derivative moments through degree four. This timing sweep covers the 19 additions; the earlier 26 appear under Coaxial bulk.",
     "sector": "Query on the axis. Fixed azimuth sectors about the cylinder axis and rigid approach half-spaces with transverse normal. Selected odd components through degree four.",
 }
 NAMES = {
@@ -63,6 +69,13 @@ NAMES = {
     "gradient-xz": "Bulk affine gradient XZ",
     "hessian-xz": "Hessian XZ",
     "hessian-zz": "Hessian ZZ",
+    "mass-xz": "Bulk mass XZ",
+    "laplacian-xz": "Bulk Laplacian XZ",
+    "radial-second-z": "Radial second-derivative moment Z",
+    "radial-second-xz": "Radial second-derivative moment XZ",
+    "hessian-xz-z2": "Hessian XZ with Z² test",
+    "hessian-zz-z": "Hessian ZZ with Z test",
+    "cone-z": "Linear-cone gradient Z",
     "pressure-x": "Horizontal plane X trace",
     "pressure-z": "Horizontal plane Z trace",
     "volume": "Support volume",
@@ -176,7 +189,7 @@ def scale_rows(family, term, kernel, device, precision):
     timed_term = term
     if family == "surface":
         timed_term = term.replace("lower-cap-", "upper-cap-")
-    path = run / kernel / "throughput.csv" if family in ("bulk", "horizontal", "hessian", "rim") else run / kernel / timed_term / "throughput.csv"
+    path = run / kernel / "throughput.csv" if family in ("bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient") else run / kernel / timed_term / "throughput.csv"
     return {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
             float(r["cuda_event_ms"] or r["wall_ms"])) for r in read_csv(path) if r["function"] == timed_term}
 
@@ -209,7 +222,7 @@ def allocation(family, term, kernel, device, precision):
 
 
 def geometry_term(family, term, kernel):
-    return kernel == "geometry" or (family == "surface" and not term.endswith(("-W", "-xW", "-zW")))
+    return kernel in ("geometry","LinearCone") or (family == "surface" and not term.endswith(("-W", "-xW", "-zW")))
 
 
 @lru_cache(maxsize=None)
@@ -387,7 +400,8 @@ def capability_section(all_cases):
                 timing = scale_rows(family,term,kernel,device,precision)
                 resource = allocation(family,term,kernel,device,precision)
                 spill = resource.get("offline_ptxas",{})
-                rows.append((term_name(term),"Geometry" if geometry_term(family,term,kernel) else kernel,
+                profile = "Linear cone" if kernel == "LinearCone" else ("Geometry" if geometry_term(family,term,kernel) else kernel)
+                rows.append((term_name(term),profile,
                              device.upper(),precision.replace("float","FP"),len(readings),
                              sum(not np.isfinite(errors(row)[0]) for row in readings),describe(worst) if worst else "—",
                              number(value),number(reference),number(signed),
@@ -457,7 +471,7 @@ def report():
             m["title"] = m["title"].replace("the FP64 grid peak","sampled Maple peak")
             m["unit"] = m["unit"].replace("the FP64 grid peak","sampled Maple peak").replace("disc interactions","query–cylinder interactions")
         for family,term,kernel in sorted(set(data[0])|set(data[1])):
-            if family not in ("surface","rim","bulk","horizontal","hessian","cuts"):
+            if family not in ("surface","rim","bulk","horizontal","hessian","additional","cone-gradient","cuts"):
                 continue
             plain = geometry_term(family,term,kernel)
             if plain and family=="surface" and kernel!="Wendland2":
@@ -470,7 +484,7 @@ def report():
                 fields[key] = info
                 (geometry if plain else profiles).setdefault(key if plain else profile,term_name(term))
         if fields:
-            kernels = list(dict.fromkeys(k for _,_,k in sorted(set(data[0])|set(data[1])) if k!="geometry"))
+            kernels = list(dict.fromkeys(k for _,_,k in sorted(set(data[0])|set(data[1])) if k not in ("geometry","LinearCone")))
             devices.append(dict(device=device.replace("-",":"),chart=chart,fields=fields,metrics=metrics,palettes=palettes,
                                 profiles=list(profiles.items()),geometry=list(geometry.items()),kernels=kernels,
                                 context="Unit-support spatial fields, signed independent controls, and explicit domain limits",
