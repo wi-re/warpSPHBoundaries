@@ -213,10 +213,3 @@ def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, monkey
     if case_name == "movingObstacle":
         assert {(1, 0), (0, 1)} <= images
 
-
-def test_kernel_laplacian_rejects_discs():
-    fb.require_kernel_laplacian(("triangles", "polygons"), KernelFunctions.Wendland2, 2)
-    with pytest.raises(NotImplementedError, match="discs"):
-        fb.require_kernel_laplacian(("triangles", "discs"), KernelFunctions.Wendland2, 2)
-    with pytest.raises(NotImplementedError, match="2D"):
-        fb.require_kernel_laplacian(("triangles",), KernelFunctions.Wendland2, 3)

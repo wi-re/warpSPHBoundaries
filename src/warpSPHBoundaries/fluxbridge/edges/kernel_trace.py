@@ -27,7 +27,7 @@ def segment_kernel_integral(query: vec2, a: vec2, b: vec2, support: scalar_t,
     """Integral of Core's 2D kernel profile k(r/h) ds / h along segment ab.
 
     The normalization C_d / h^2 is left to the caller. A kernel without
-    layers returns NaN; callers resolve support with require_kernel_gradient.
+    layers returns NaN; callers resolve support with require_terms.
     """
     edge = b - a
     length = wp.length(edge)

@@ -166,12 +166,30 @@ particle's row in the thread, which is deterministic.
 
 ## Term requests (PLAN step 11)
 
-Status: contract for review. Two terms exist in 2D, each resolved at setup
-by its own check: `G` (`kernel_gradient`, `require_kernel_gradient`) for
-triangles, directed edges and discs, and `L_0` (`kernel_laplacian`,
-`require_kernel_laplacian`) for triangles and directed edges. Discs are
-rejected for `L_0`. The request type and its setup check come in step 12,
-and callers in step 13.
+Status: contract for review. Two terms exist in 2D: `G`
+(`kernel_gradient`) for triangles, directed edges and discs, and `L_0`
+(`kernel_laplacian`) for triangles and directed edges. Callers come in
+step 13.
+
+**Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
+contraction that has an evaluator behind the shared entry point
+(`kernel_gradient`, `kernel_laplacian`); a member is added with its
+evaluator. Each discretization declares the terms it evaluates in its
+`terms.py` (`TERMS`), its ambient dimension in `_ELEMENT_LAYOUTS`, and,
+where a term has one, the device check of its support domain. Every term
+supports the kernels with a truncated-power table (`LAYERED_KERNELS`).
+`require_terms(bodies, terms, kernel, dim, supports)` takes the roster,
+the operation's requests, the case's kernel, the Core domain's dimension
+and every query row's support. It rejects, with `NotImplementedError`, a
+term a populated discretization does not evaluate, another kernel, another
+dimension, or a body outside a term's support domain. Bodies are rigid and
+disc radii fixed, and δ⁺-SPH keeps supports constant
+(`WeaklyCompressibleState.supports` is a constant field), so the decision
+holds for the run. The support domain is decided on the device against the
+largest query support and read once, at setup; no step adds a read. Once a
+term is active, the step's existing non-finite check covers its output.
+The only support domain today is the disc gradient's `ρ ≥ 2` supports
+([Disc terms](#disc-terms)).
 
 An operation declares a set of typed bulk moment entries or named contractions
 from the table below. A scalar entry is `(profile, α)`. The profile selects
@@ -457,9 +475,9 @@ treatment of periodic seams, which shift like the interior.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_kernel_gradient(kinds, kernel, dim)` at setup |
-| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(bodies, config)` and `continuityWallRate(boundary, state, domain, kernel)` |
-| warpSPH | `runner._requireElementBodies` calls `requireContinuityWall` for the roster before any step |
+| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, dim, supports)` at setup |
+| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)`, which requests `CONTINUITY_TERMS = (Term.kernel_gradient,)` for the roster and supports of `state`, and `continuityWallRate(boundary, state, domain, kernel)` |
+| warpSPH | `runner._requireElementBodies` calls `requireContinuityWall` for the initial state before any step |
 | warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module when it is given; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
 | warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, stageLoads)` with rigid bodies; the two element entries are `None` without element bodies |
 
@@ -528,7 +546,8 @@ pressure takes the same `pressureForceTerm` form with `P_j → P^c_ib`:
 
 The `symmetric` form and a renormalized force (`L_i G`) leave the element
 pressure channel unmeasured, as `pressureReactionAvailable` does for sampled
-rows. Whether the fluid term is offered for them is a step 12 capability.
+rows. Whether the fluid term is offered for them is a setup capability of
+the step 13 caller.
 The fluid contribution is computed in region 14 next to
 `computePressureForceSurfaceAware`. It stays read-only beside
 `dvdt_pressure` until step 15.
@@ -596,9 +615,10 @@ only these:
 The live gradient `disc_kernel_gradient` (`discs/terms.py`) is a
 placeholder, the approved order-five tube-map model
 ([derivation and approval](derivations/circle-boundary.md)). It is defined
-for disc radii of at least two supports and returns NaN below. `openFlow`'s
-obstacle (one support) is outside that domain. Its read-only rate is NaN
-and the step is accepted until PLAN step 12 rejects it at setup. The
+for disc radii of at least two supports and returns NaN below;
+`require_terms` rejects a smaller disc at setup. `openFlow`'s obstacle (one
+support) is outside that domain, so `openFlow` with that disc fails before
+the first step ([`tests/test_term_requests.py`](../tests/test_term_requests.py)). The
 working direction is the exact reduction with shared Carlson endpoint values
 ([disc moments](derivations/disc-moments.md)).
 

@@ -213,7 +213,8 @@ def _probe_bodies(ctx, state, case_name, kind):
 
     if case_name == "openFlow":
         # The channel's disc obstacle has radius one support, below the
-        # approved tube-model domain (RHO_MIN supports); it is not probed.
+        # approved tube-model domain (RHO_MIN supports); it fails at setup
+        # (test_term_requests.py).
         channel = _channel_bodies(ctx, kind)
         assert channel[-1][0].discretization.kind == "discs"
         return channel[:-1]

@@ -13,6 +13,14 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
+# Core's kernels with a layer table below; every analytic term supports
+# exactly these.
+LAYERED_KERNELS = frozenset({
+    KernelFunctions.Wendland2, KernelFunctions.Wendland4, KernelFunctions.Wendland6,
+    KernelFunctions.CubicSpline, KernelFunctions.QuarticSpline,
+    KernelFunctions.QuinticSpline, KernelFunctions.B7,
+})
+
 # Powers 0..11 of u = R - q; Wendland6's degree 11 is the highest.
 moments_t = wp.types.vector(length=12, dtype=scalar_t)
 radii_t = wp.types.vector(length=4, dtype=scalar_t)

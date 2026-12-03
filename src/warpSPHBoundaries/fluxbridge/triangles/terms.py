@@ -7,7 +7,12 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_laplacian_flux
 from ..types.geometry import vec2
+from ..types.terms import Term
 from .search import cross
+
+
+# Requests this discretization evaluates for every supported kernel and support.
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian})
 
 
 @wp.func

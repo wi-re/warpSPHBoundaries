@@ -105,7 +105,7 @@ The decided wall viscosity for `obstaclePair` needs only $L_0$
   [`laplacian_flux`](../src/warpSPHBoundaries/fluxbridge/edges/laplacian.py),
   $d_e\int W_r/r\,d\ell$, for a triangle (three signed edges,
   orientation-corrected) and for a directed edge, for all seven kernels.
-  `require_kernel_laplacian` rejects discs at setup.
+  `require_terms` rejects an `L_0` request on discs at setup.
 - **Registered check.** `tests/test_wall_laplacian.py` compares $L_0$ with
   Maple (`maple/54_wall_laplacian.mpl`) on the boundary adjacencies and
   states of real δ⁺ stages: triangle and directed-edge bodies in `openFlow`,

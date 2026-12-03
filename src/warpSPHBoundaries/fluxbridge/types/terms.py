@@ -1,0 +1,14 @@
+"""Typed term requests (docs/discretization-interface.md#term-requests-plan-step-11)."""
+
+from enum import Enum
+
+
+class Term(Enum):
+    """A named contraction an operation requests, by its Warp entry point.
+
+    Members exist for contractions with an evaluator behind the shared entry
+    point; each discretization declares the members it evaluates.
+    """
+
+    kernel_gradient = "G"
+    kernel_laplacian = "L_0"

@@ -18,7 +18,8 @@ The approved model truncates f after z^5 (TUBE_ORDER). The coefficients
 decrease in magnitude, so the truncation is below
 |f_6| z^6 / (1 - z) relative to the straight-edge magnitude, with
 z <= 1/(4 rho (rho - 1)). The model is defined for rho >= 2 (RHO_MIN),
-where this bound is at most 1.2e-6. Smaller discs return NaN.
+where this bound is at most 1.2e-6. Smaller discs return NaN, and
+require_terms rejects them at setup.
 
 Each kernel layer c_k (R - r)^k_+ is integrated over the full chord
 |w| <= sqrt(R^2 - a), where u = R - r vanishes at both ends. The moments
@@ -34,15 +35,32 @@ with c = sqrt(R^2 - a). They are the straight-edge recurrences with an
 even weight and no endpoint terms.
 """
 
+import torch
 import warp as wp
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import vec2
+from ..types.terms import Term
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
+
+# Requests this discretization evaluates, each within its support domain.
+TERMS = frozenset({Term.kernel_gradient})
+
+
+def outside_domain(terms, radii, support):
+    """Device flag: whether a disc of `radii` is outside a requested term's domain.
+
+    `support` is the largest query support, a device scalar. The tube-map
+    gradient is defined for radii of at least RHO_MIN supports, the same
+    comparison `disc_kernel_gradient` makes at Core precision.
+    """
+    if Term.kernel_gradient not in terms:
+        return support.new_zeros((), dtype=torch.bool)
+    return (wp.to_torch(radii) < RHO_MIN * support).any()
 
 
 @wp.func

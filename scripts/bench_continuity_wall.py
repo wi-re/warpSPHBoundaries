@@ -108,6 +108,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity"):
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
     positions, bodies, domain = _channel(dx, dtype, device, geometry)
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
+    fb.require_terms(bodies, (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,),
+                     kernel, 2, supports)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
     groups.update(poses)
@@ -164,8 +166,6 @@ def main():
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian"])
     arguments = parser.parse_args()
-    if arguments.term == "laplacian":
-        fb.require_kernel_laplacian((arguments.geometry,), KernelFunctions[arguments.kernel], 2)
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
