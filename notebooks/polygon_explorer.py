@@ -27,7 +27,8 @@ PRESETS = {
 TERMS = {"Occupancy": (0, 0), "Gradient x": (1, 0), "Gradient y": (1, 1),
          "Direct Laplacian": (2, 0), "Weighted Laplacian x · radial moments": (3, 0),
          "Weighted Laplacian y · radial moments": (3, 1), "Weighted Laplacian x · Green": (4, 0),
-         "Weighted Laplacian y · Green": (4, 1)}
+         "Weighted Laplacian y · Green": (4, 1),
+         "Quadratic Laplacian trace · rigid rotation": (5, 0)}
 KERNELS = ("Wendland6", "Wendland4", "Wendland2", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7")
 
 
@@ -89,6 +90,8 @@ def maple_value(vertices, query, kernel, term, component):
         expr = f'MomentReference:-Moment({args},"W",[0,0])'
     elif term == 1:
         expr = f'MomentReference:-Gradient({args})[{component+1}]'
+    elif term == 5:
+        expr = f'MomentReference:-Laplacian({args},[2,0])+MomentReference:-Laplacian({args},[0,2])'
     else:
         powers = "[0,0]" if term == 2 else ("[1,0]" if component == 0 else "[0,1]")
         expr = f'MomentReference:-Laplacian({args},{powers})'

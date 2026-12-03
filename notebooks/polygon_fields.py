@@ -5,7 +5,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 from warpSPHBoundaries.fluxbridge.edges.kernel_trace import kernel_interval, segment_kernel_flux
-from warpSPHBoundaries.fluxbridge.edges.laplacian import laplacian_flux, laplacian_moment
+from warpSPHBoundaries.fluxbridge.edges.laplacian import laplacian_flux, laplacian_moment, quadratic_laplacian_trace_flux
 from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_edge_chart, occupancy_interval, signed_chord_angle
 from warpSPHBoundaries.fluxbridge.edges.surface_moments import cutoff_tangent
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
@@ -18,6 +18,7 @@ def contour(vertices: wp.array(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp
     q = vec2(xs[i], ys[j])
     one = scalar_t(1)
     total = scalar_t(0)
+    deficit = scalar_t(0)
     winding = int(0)
     boundary = bool(False)
     angle = scalar_t(0)
@@ -25,8 +26,10 @@ def contour(vertices: wp.array(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp
         a = vertices[edge]
         b = vertices[(edge + 1) % vertices.shape[0]]
         d, lo, hi = occupancy_edge_chart(q, a, b, one)
-        if term == 0:
-            total -= occupancy_interval(d, lo, hi, kernel)
+        if term == 0 or term == 5:
+            deficit += occupancy_interval(d, lo, hi, kernel)
+            if term == 5:
+                total += quadratic_laplacian_trace_flux(d, lo, hi, kernel)
             angle += signed_chord_angle(d, lo, hi)
             if d == scalar_t(0) and lo <= scalar_t(0) and hi >= scalar_t(0):
                 boundary = True
@@ -53,11 +56,15 @@ def contour(vertices: wp.array(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp
                 mt = -d * cutoff_tangent(d, lo, hi, kernel)
                 mn = d * laplacian_flux(d, lo, hi, kernel) - kernel_interval(d*d, lo, hi, kernel)
             total += tangent[component]*mt + normal[component]*mn
-    if term == 0:
+    if term == 0 or term == 5:
+        fraction = scalar_t(winding)
         if boundary:
-            total += angle / (scalar_t(2)*wp.atan2(scalar_t(0), scalar_t(-1)))
+            fraction = angle / (scalar_t(2)*wp.atan2(scalar_t(0), scalar_t(-1)))
+        occupancy = fraction - deficit
+        if term == 5:
+            total = eval_C_d(2, kernel)*total + scalar_t(4)*occupancy
         else:
-            total += scalar_t(winding)
+            total = occupancy
     else:
         total *= eval_C_d(2, kernel)
     out[j, i] = total

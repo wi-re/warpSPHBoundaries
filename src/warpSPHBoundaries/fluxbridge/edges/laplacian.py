@@ -5,7 +5,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers
 from ..types.geometry import vec2
-from .line_moments import tail_moments
+from .line_moments import integrate_layer, tail_moments
 from .spatial_moments import compact_moment
 
 
@@ -41,6 +41,31 @@ def laplacian_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scal
 def laplacian_moment(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, t: int, n: int) -> scalar_t:
     """Weighted compact flux for the planar Laplacian: Δ r^j = j² r^(j-2)."""
     return compact_moment(d,lo,hi,kernel,t,n,-2,0,0,1)
+
+
+@wp.func
+def quadratic_laplacian_trace_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> scalar_t:
+    """Boundary part of the rigid-rotation trace, d ∫ (r w' - 2w) ds in support units.
+
+    The dimensionless closed trace is C₂ times the oriented sum plus 4λ,
+    where λ is the normalized occupancy.
+    """
+    if d == scalar_t(0) or wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return scalar_t(0)
+    layers = kernel_layers(kernel)
+    if layers.count < 0:
+        return scalar_t(wp.nan)
+    total = scalar_t(0)
+    for layer in range(layers.count):
+        radius = layers.radii[layer]
+        if wp.abs(d) < radius:
+            # u = R-r. Each c_k u^k contributes (k-2)c_k u^k - k R c_k u^(k-1).
+            coeff = layers.coefficients[layer]
+            for k in range(layers.degree):
+                coeff[k] = scalar_t(k-2)*coeff[k] - scalar_t(k+1)*radius*coeff[k+1]
+            coeff[layers.degree] *= scalar_t(layers.degree-2)
+            total += integrate_layer(d*d, lo, hi, radius, layers.degree, coeff)
+    return d*total
 
 
 @wp.func

@@ -116,6 +116,18 @@ $$
 
 At $P=1$ the only trace is $d_e W_r/r$. At $P=y_j$ the second trace is $-W(n_e)_j$. At $P=y_jy_a$ the remaining volume term is $2\delta_{ja}\lambda$. These are exact straight-edge targets for the three degrees. The parked direct triangle path included a specialized FP32 Laplacian for fully supported, non-thin Wendland C2 triangles and a Hessian trace for other configurations. The weighted flux identity alone does not establish a dedicated evaluator for every degree or kernel. [Triangle direct Laplacian](../../parked/docs/fluxbridge-direct-triangles.md) · [Triangle derivative primitives](../../parked/src/warpSPHBoundaries/fluxbridge/_triangle_direct_jets.py)
 
+### Quadratic trace for planar rigid rotation
+
+Rigid viscous torque needs the scalar $L[|y|^2]=L_{11}+L_{22}$. In two dimensions $\Delta |y|^2=4$ and $\partial_n |y|^2=2y\cdot n$. Set $\eta_e=d_e/h$, let $s$ be the tangent coordinate divided by $h$, and write $q=\sqrt{s^2+\eta_e^2}$. With $W=C_2 w(q)/h^2$, Green's identity becomes
+
+$$
+L[|y|^2]=4\lambda+C_2\sum_e \eta_e\int_{e/h}\bigl(qw'(q)-2w(q)\bigr)\,ds .
+$$
+
+The occupancy $\lambda$ already includes $C_2$. The result is dimensionless. A whole support disc has $\lambda=1$, zero boundary flux and trace $4$. On a radial wedge whose other boundaries lie outside support the result is four times the occupied angle fraction.
+
+For a truncated layer $c_k u^k$, $u=(R-q)_+$, the boundary profile inside its knot is $(k-2)c_k u^k-kR c_k u^{k-1}$. Combining these coefficients before integration reuses the ordinary line moments and evaluates just one scalar on the edge. The closed-element Maple check independently sums the two Cartesian second moments of $W_{rr}-K_1$. [Implementation and measurements](../validation.md#quadratic-laplacian-trace-for-planar-rigid-rotation)
+
 ### Elementary seed for the constant Laplacian flux
 
 In support units let $a=|d|>0$, $r=\sqrt{a^2+s^2}$, and write the merged kernel profile $w'(r)/r=\sum_{j\ge-1}c_j r^j$ on a knot interval. The constant flux on that interval is $C_2 d/h^2$ times the corresponding sum of line primitives. For $F_j' = r^j$, the identity $(s r^j)'=(j+1)r^j-j a^2 r^{j-2}$ gives

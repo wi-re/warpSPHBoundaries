@@ -16,6 +16,7 @@ PROFILES = (
     ("hessian", "Radial Hessian, tangent squared"),
     ("approach", "Approach-only projected, s > 0"),
     ("cutoff", "Cutoff trace, tangent"),
+    ("rotation", "Quadratic Laplacian trace, boundary flux"),
 )
 GEOMETRY = (("area", "Area share"), ("cone", "Cone line trace"),
             ("surface", "Surface linear moment"), ("sector", "Half-disk area share"))
@@ -33,7 +34,7 @@ def grid_kernel(fixed_term=-1, fixed_profile=-1):
     from warpSPHBoundaries.fluxbridge.edges.angular_moments import projected_moment, hessian_radial_moment
     from warpSPHBoundaries.fluxbridge.edges.coverage import area_share, cone_trace, half_plane_span
     from warpSPHBoundaries.fluxbridge.edges.kernel_trace import kernel_interval
-    from warpSPHBoundaries.fluxbridge.edges.laplacian import laplacian_flux, laplacian_moment
+    from warpSPHBoundaries.fluxbridge.edges.laplacian import laplacian_flux, laplacian_moment, quadratic_laplacian_trace_flux
     from warpSPHBoundaries.fluxbridge.edges.occupancy import occupancy_interval
     from warpSPHBoundaries.fluxbridge.edges.spatial_moments import mass_moment, gradient_moment, radial_second_moment, clipped_line
     from warpSPHBoundaries.fluxbridge.edges.surface_moments import surface_moment, cutoff_tangent
@@ -75,6 +76,8 @@ def grid_kernel(fixed_term=-1, fixed_profile=-1):
             value = laplacian_flux(d,lo,hi,kernel)
         elif kind == wp.static(KINDS.index("weighted")):
             value = laplacian_moment(d,lo,hi,kernel,1,0)
+        elif kind == wp.static(KINDS.index("rotation")):
+            value = quadratic_laplacian_trace_flux(d,lo,hi,kernel)
         elif kind == wp.static(KINDS.index("projected")):
             value = projected_moment(d,lo,hi,kernel,2,0)
         elif kind == wp.static(KINDS.index("hessian")):

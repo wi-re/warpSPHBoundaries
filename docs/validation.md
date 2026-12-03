@@ -195,6 +195,24 @@ Repeat the command with `field-resources` in place of `resources` to collect iso
 
 All values use unit support. Occupancy includes Core's planar normalization and uses the positive-deficit sign for positive height. Other radial bulk fields show the **additive compact edge share** before kernel normalization. Completing an area moment requires the occupied-direction moment at the query. Surface fields use supplied exposed intervals, and the plot clips them to support. The example approach gate and half-disk sector use the half-plane $s>0$. A translated pressure cutoff can introduce new edges, and a general affine approach gate can introduce a conic arc. Those domain constructions belong to a separate comparison.
 
+### Quadratic Laplacian trace for planar rigid rotation
+
+Select **Quadratic Laplacian trace, boundary flux** in the [edge report](../results/straight-moments/rigid-rotation/edge-report-length-1-portable.html). The field is the signed edge integral before kernel normalization. Select **Quadratic Laplacian trace · rigid rotation** in the [polygon notebook](../notebooks/triangle_polygon_fields.ipynb) for the dimensionless closed result, including $4\lambda$. [Derivation](derivations/triangle-polygon-moments.md#quadratic-trace-for-planar-rigid-rotation)
+
+The 385 × 257 unit-edge grids were finite across seven kernels on CPU and CUDA in both precisions. At the largest sampled CUDA FP32 error, a partial Wendland6 chord with $d=-0.984375$ and $s_0=0.0546875$, Maple gives $1.32\times10^{-12}$ and Warp gives $3.01\times10^{-4}$. The absolute error is 0.104% of the peak magnitude of this edge field. The grazing probe at $d=0.875$ also loses the local Wendland6 signal. The largest sampled CUDA FP64 error was $2.87\times10^{-11}\%$ of peak.
+
+| Edge measurements across the seven kernels | FP32 | FP64 |
+| --- | ---: | ---: |
+| CPU throughput, 98,945 queries (M edge interactions/s) | 10.8–18.8 | 8.26–14.9 |
+| CUDA throughput, 1,575,425 queries (M edge interactions/s) | 12,262–20,272 | 1,595–3,380 |
+| CUDA registers/thread, separately compiled trace entries | 37–40 | 46–56 |
+
+The shared grid timings include support misses and exclude transfer and closed-loop assembly. CUDA was measured at 98,945, 394,497 and 1,575,425 queries. The isolated entries used zero driver-reported local bytes per thread and zero offline spill loads/stores. Repeat the inventory commands above with `--output results/straight-moments/rigid-rotation --nx 385 --ny 257`. For scaling use `measure --timings-only --term rotation` with 769 × 513 and 1537 × 1025. Use `field-resources --term rotation` at the stored field dimensions for the isolated entries.
+
+The independent closed-domain reference sums the $xx$ and $yy$ Cartesian Laplacian moments. At unit support the nine notebook probes were the oblique-28 triangle at $(-1/2,1/8)$ and $(-3/4,7/8)$, the square at $(0,0),(1,0),(1,1),(3,3),(7/8,5/8)$, and the concave loop at $(0,0),(1/8,1/4)$. Over all 63 kernel–query pairs the largest absolute error was $2.85\times10^{-4}$ in CPU FP32 and $2.79\times10^{-4}$ in CUDA FP32, both at $(1/8,1/4)$ on the concave loop against $2.6859559644$ in Maple. The CPU and CUDA FP64 maxima were $1.52\times10^{-13}$ and $1.69\times10^{-13}$. Whole support, half support, the square corner and the reentrant corner returned 4, 2, 1 and 3. Physical viscous loads remain unmeasured.
+
+On the notebook's 257 × 257 Wendland6 CUDA grids, the largest precision discrepancy on the [oblique triangle](../results/straight-moments/rigid-rotation/rotation-triangle.png) occurred at a grazing query. FP32 gave $1.3173\times10^{-3}$ against $3.38\times10^{-15}$ in Maple, or 0.0887% absolute error relative to the assembled field peak. On the [concave polygon](../results/straight-moments/rigid-rotation/rotation-concave.png), the largest discrepancy occurred at $(-1/32,-1/32)$. FP32 gave $3.06055$ against $3.05901$ in Maple, an error of 0.0421% of peak and 0.0505% of the local value. Both grids were finite in both precisions.
+
 ### Interactive triangle and polygon fields
 
 Open the [triangle and polygon notebook](../notebooks/triangle_polygon_fields.ipynb) in a live Jupyter session using the Warp environment with `ipympl` and `ipywidgets`. Drag a vertex or enter its coordinates to recompute the closed-element fields. The notebook compares occupancy, gradient components, the scalar Laplacian and the first spatial moments of the Laplacian. The two first-moment formulas can be compared at a fixed probe. Seven presets include the archived oblique triangle and a concave polygon. The triangle readout gives the minimum angle and longest-edge to shortest-altitude ratio.

@@ -51,16 +51,17 @@ Field := proc(kind,kernel,d,lo,hi)
     elif kind="area" or kind="sector" then
         if d=0 then return 0 end if;
         return d*PowerSpan((1-r^(-2))/2,0,d,left,right)
-    elif not member(kind,{"trace","affine","laplace","cutoff"}) then
+    elif not member(kind,{"trace","affine","laplace","cutoff","rotation"}) then
         return Compact(d,left,right,kernel,kind);
     end if;
     spec := profiles[kernel]; total := 0; inner := 0;
-    if d=0 and kind="laplace" then return 0 end if;
+    if d=0 and member(kind,{"laplace","rotation"}) then return 0 end if;
     for outer in spec[2] do
         w := expand(spec[3](r,(inner+outer)/2)); profile := w; power := 0;
         if kind="affine" then power := 1
         elif kind="cutoff" then power := 1; profile := expand(-diff(w,r)/r)
         elif kind="laplace" then profile := expand(d*diff(w,r)/r)
+        elif kind="rotation" then profile := expand(d*(r*diff(w,r)-2*w))
         end if;
         # Integrate each actual subinterval. At d=0 avoid evaluating an
         # individual outer polynomial's singular extension inside its inner knot.
