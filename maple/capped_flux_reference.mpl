@@ -4,9 +4,9 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__),"kernel_profiles.
 
 CappedFluxReference := module()
 option package;
-export Coordinate, Polynomial, Kernel, Reduce, ReduceFlux, Hessian;
+export Coordinate, Polynomial, Kernel, Reduce, ReduceFlux, DetailedFlux, Hessian;
 local u, exact, before, ordered, normalization, profilePower, prefixLayers, checkGeometry,
-      symmetryZero, ball, coaxial, appendRow, logRows, axialRows, sideRows, capRows, scaled;
+      symmetryZero, ball, coaxial, appendRow, logRows, axialRows, sideRows, capRows, scaled, plain, reduced;
 Coordinate := () -> u;
 exact := x -> type(x,realcons) and indets(x,float)={};
 before := (x,y) -> is(x<y);
@@ -153,14 +153,14 @@ coaxial := proc(profile,alpha,R,caps)
     return simplify(value);
 end proc;
 
-appendRow := proc(rows,boundary,bounds,coefficient,argument)
+appendRow := proc(rows,boundary,bounds,coefficient,argument,source::list:=[])
     if coefficient=0 then return rows end if;
-    return [op(rows),[boundary,bounds,coefficient,argument]];
+    return [op(rows),[boundary,bounds,coefficient,argument,source]];
 end proc;
 
 # Split affine combinations of log atoms without absorbing constant
 # logarithms into the algebraic coefficient.
-logRows := proc(rows,boundary,bounds,expression,weight)
+logRows := proc(rows,boundary,bounds,expression,weight,source)
     local atom,atoms,mark,linear,coef,arg,left;
     atoms:=indets(expression,specfunc(anything,ln));
     linear:=expression; left:=rows;
@@ -169,17 +169,20 @@ logRows := proc(rows,boundary,bounds,expression,weight)
         mark:=subs(atom='_fluxLog',expression);
         coef:=coeff(expand(mark),'_fluxLog',1);
         arg:=op(1,atom);
-        if arg<>1 then left:=appendRow(left,boundary,bounds,weight*coef,arg) end if;
+        if arg<>1 then left:=appendRow(left,boundary,bounds,weight*coef,arg,source) end if;
     end do;
     return appendRow(left,boundary,bounds,weight*linear,1);
 end proc;
 axialRows := proc(rows,bounds,z,k,p,weight)
-    local F;
+    local F,kind;
+    if irem(k,2)=1 then kind:="radial"
+    elif irem(p,2)=0 then kind:="atan"
+    else kind:="asinh" end if;
     F:=CylinderReference:-AxialPrimitive(k,p,u,'_fluxZ');
     F:=subs(arcsinh('_fluxZ'/sqrt(u))=ln((sqrt(u+'_fluxZ'^2)+'_fluxZ')/sqrt(u)),
             arctan('_fluxZ'/sqrt(u))=ln((sqrt(u)+I*'_fluxZ')/(sqrt(u)-I*'_fluxZ'))/(2*I),F);
     F:=subs('_fluxZ'=z,F);
-    return logRows(rows,"side",bounds,F,weight);
+    return logRows(rows,"side",bounds,F,weight,[kind,z]);
 end proc;
 
 sideRows := proc(d,R,caps,alpha,layers)
@@ -262,14 +265,14 @@ capRows := proc(d,R,cap,sign,alpha,layers,boundary)
         H:=prefix+H-subs(u=left,H);
         if before(low,top) then
             rows:=logRows(rows,boundary,[low,top],H,
-                          capFactor*mean*(u-d^2+R^2)/(2*u*sqrt(D)));
+                          capFactor*mean*(u-d^2+R^2)/(2*u*sqrt(D)),["radial",cap]);
         end if;
         prefix:=subs(u=right,H);
     end do;
     return rows;
 end proc;
 
-ReduceFlux := proc(d,R,caps::list,alpha::list,profile::list)
+DetailedFlux := proc(d,R,caps::list,alpha::list,profile::list)
     local m,layers,k;
     checkGeometry(d,R,caps,alpha,profile);
     if symmetryZero(alpha,caps) then return [0,[]] end if;
@@ -281,7 +284,7 @@ ReduceFlux := proc(d,R,caps::list,alpha::list,profile::list)
                op(capRows(d,R,caps[2],1,alpha,layers,"upper"))]];
 end proc;
 
-Reduce := proc(d,R,caps::list,alpha::list,profile::list)
+reduced := proc(d,R,caps::list,alpha::list,profile::list)
     checkGeometry(d,R,caps,alpha,profile);
     if symmetryZero(alpha,caps) or is(max(d-R,0)^2+max(caps[1],-caps[2],0)^2>=1) then
         return [0,[]];
@@ -289,23 +292,33 @@ Reduce := proc(d,R,caps::list,alpha::list,profile::list)
     if is(d+1<=R) and is(caps[1]<=-1) and is(caps[2]>=1) then
         return [ball(profile,alpha),[]];
     end if;
-    return ReduceFlux(d,R,caps,alpha,profile);
+    return DetailedFlux(d,R,caps,alpha,profile);
 end proc;
+
+plain := proc(result)
+    local row;
+    return [result[1],[seq(row[1..4],row in result[2])]];
+end proc;
+ReduceFlux := (d,R,caps,alpha,profile) -> plain(DetailedFlux(d,R,caps,alpha,profile));
+Reduce := (d,R,caps,alpha,profile) -> plain(reduced(d,R,caps,alpha,profile));
 
 scaled := proc(result,factor)
     local row;
-    return [factor*result[1],[seq([row[1],row[2],factor*row[3],row[4]],row in result[2])]];
+    return [factor*result[1],[seq([row[1],row[2],factor*row[3],row[4],row[5]],row in result[2])]];
 end proc;
-Hessian := proc(d,R,caps::list,kernelName::string,beta::list,axes::list)
+Hessian := proc(d,R,caps::list,kernelName::string,beta::list,axes::list,detail::truefalse:=false)
     local angular,j,index,diagonal;
     if not type(axes,[posint,posint]) or max(op(axes))>3
         or not type(beta,[nonnegint,nonnegint,nonnegint]) or add(j,j in beta)>2 then
         error "expected Hessian component indices and a spatial test through degree two";
     end if;
     index:=[seq(beta[j]+piecewise(j=axes[1],1,0)+piecewise(j=axes[2],1,0),j=1..3)];
-    angular:=Reduce(d,R,caps,index,Kernel(kernelName,"HAngular"));
-    if axes[1]<>axes[2] then return angular end if;
-    diagonal:=scaled(Reduce(d,R,caps,beta,Kernel(kernelName,"K1")),-1);
-    return [angular[1]+diagonal[1],[op(angular[2]),op(diagonal[2])]];
+    angular:=reduced(d,R,caps,index,Kernel(kernelName,"HAngular"));
+    if axes[1]=axes[2] then
+        diagonal:=scaled(reduced(d,R,caps,beta,Kernel(kernelName,"K1")),-1);
+        angular:=[angular[1]+diagonal[1],[op(angular[2]),op(diagonal[2])]];
+    end if;
+    if detail then return angular end if;
+    return plain(angular);
 end proc;
 end module:

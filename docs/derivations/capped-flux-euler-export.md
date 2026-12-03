@@ -1,0 +1,100 @@
+# Export of capped-cylinder flux rows to Euler factors
+
+The [Maple exporter](../../maple/capped_flux_euler_export.mpl) turns
+the [exact side and cap rows](capped-flux-reference.md) into powers
+of distances from algebraic roots and at most one continuous
+logarithm. This is an offline representation. It uses no quadrature
+and adds no evaluator to the Warp path.
+
+## Charts and phase
+
+A bare coefficient or a constant logarithm stays in $u$. For a
+fixed-cap $operatorname{asinh}$ row with signed height $c$, take
+$t=sqrt{u+c^2}+sqrt u$. Then
+
+$$
+sqrt u=rac{t^2-c^2}{2t},qquad
+sqrt{u+c^2}=rac{t^2+c^2}{2t},qquad
+rac{sqrt{u+c^2}+c}{sqrt u}=rac{t+c}{t-c}.
+$$
+
+The fixed-height inverse tangent uses $t=sqrt u$. The radial log
+on a cap uses $t=sqrt{u+c^2}$. At a sphere endpoint of radius $K$,
+use $t=sqrt{K^2-u}/(K+sqrt u)$. This maps both $u$ and the signed
+axial endpoint rationally and reverses the interval. Its positive
+oriented Jacobian is included in the coefficient. The signs and
+powers of the log factors come from the original signed endpoint,
+including for the two complex roots of the inverse tangent.
+
+The exporter expands additive coefficients before squaring each
+individual algebraic atom. Its square is rational in the selected
+chart. Exact polynomial factorization supplies roots and divides
+their signed multiplicities by two to recover the original powers.
+It splits at interior real roots, and determines each remaining
+constant phase by evaluating the unsquared atom at the panel's
+interior midpoint. For the logarithm, the original branch value at
+that midpoint anchors the sum of root logarithms. Exact algebraic
+equality identifies roots that are panel endpoints before decimal
+output.
+
+## Record formats
+
+`REQUEST case kernel term constant` declares a scalar even when its
+value is elementary or symmetry gives zero. An Euler row is
+
+```text
+EULER case kernel term boundary chart left right CRe CIm logFlag logRe logIm | rootRe rootIm exponent endpoint ... | rootRe rootIm multiplicity endpoint ...
+```
+
+The first root list belongs to the algebraic atom. The second belongs
+to the optional log. An endpoint tag `L` or `R` identifies the
+exact panel boundary. A hyphen identifies an ordinary root. In the
+interior the differential is
+
+$$
+Cprod_j |t-r_j|^{
+u_j}
+left(L_m+sum_j n_j lograc{t-s_j}{m-s_j}ight),dt
+$$
+
+for a log row, where $m$ is the midpoint. Omit the parenthesized
+factor when the log flag is zero. Exact rationals are serialized as
+rationals, and other numbers are printed to 72 digits.
+
+`REF case kernel term value` supplies an independent value from the
+[horizontal cap periods](../../maple/capped_bulk_reference.mpl), the
+[exact cap trace](../../maple/cap_trace_reference.mpl), or the
+[Legendre clipped-volume reference](../../maple/capped_cut_volume_reference.mpl).
+The manifest `MOMENT term family i j k` identifies an independent
+radial component. For a weighted Hessian use
+`HESSIAN case kernel term Dterm Aterm K1term` as $D-A-K_1$, with
+a hyphen for the absent diagonal term. `ZERO` records the Cartesian
+components that vanish by reflection across the transverse plane.
+
+## Mixed-geometry export and checks
+
+The export uses $d=3/4$, $R=1/2$ and cap interval $[0,1/2]$ in
+unit-support coordinates. The base contains 23 scalar requests per
+kernel with five independent references per kernel. The expansion
+adds 50 independent nonzero Cartesian components per kernel and one
+kernel-independent axial cone-gradient component. Together they cover
+all 66 even-transverse-index components of $W$, $K_1$, $W_{rr}$ and
+the Laplacian through degree two, plus the projected and angular inputs
+at ranks two through four. The manifest assembles 34 independent
+weighted Hessian components per kernel. The off-axis test does not
+exercise the query-on-rim limit $u=0$.
+
+The checker verifies all six chart forms by reconstructing original
+side, cap and volume differentials at interior points distinct from
+their phase and log anchors. It also checks that independent reference
+values have negligible imaginary parts. Period evaluation and
+comparison against those values remain separate from the Maple export.
+
+```sh
+mkdir -p results/capped-flux-euler/extra-verified
+bash maple/verify_scripts.sh capped_flux_euler_manifest > results/capped-flux-euler/moment-manifest.log
+bash maple/verify_scripts.sh check_capped_flux_euler > results/capped-flux-euler/base-final.log
+for kernel in Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7; do
+    CAPPED_EULER_EXPORT=extra CAPPED_EULER_KERNEL="$kernel"         bash maple/verify_scripts.sh check_capped_flux_euler > "results/capped-flux-euler/extra-verified/$kernel.log"
+done
+```
