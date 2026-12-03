@@ -1,6 +1,7 @@
 """Publish the finite-cylinder capability, signed controls and measured fields."""
 
 import csv
+from fractions import Fraction
 from functools import lru_cache
 from html import escape
 import json
@@ -23,6 +24,7 @@ SOURCES = {
     "surface": "capped-cylinder-surface",
     "stress": "capped-cylinder-stress",
     "rim": "capped-cylinder-rim",
+    "wendland2-bulk": "capped-wendland2",
     "bulk": "capped-cylinder-bulk",
     "hessian": "capped-cylinder-hessian",
     "additional": "capped-cylinder-additional",
@@ -38,6 +40,7 @@ SOURCE_NAMES = {
     "surface": "Side and end caps",
     "stress": "Surface lever-by-normal moments",
     "rim": "Off-axis axial gradient",
+    "wendland2-bulk": "Wendland2 finite-solid occupancy, transverse gradient and Laplacian",
     "bulk": "Axial-odd bulk contractions",
     "hessian": "Hessian components from cap traces",
     "additional": "Additional off-axis axial contractions",
@@ -53,6 +56,7 @@ DOMAINS = {
     "surface": "Finite filled cylinder and unit support, with arbitrary transverse distance and signed axial caps. Unweighted side and cap geometry plus scalar and first W moments on each cap.",
     "stress": "Unweighted constant-stress lever-by-normal tensor ∫ q⊗n dS. The side evaluates XX, YY and ZX together. Each cap evaluates XZ and ZZ together with its outward normal. Transverse reflection gives the omitted zero components.",
     "rim": "Off-axis finite cylinder with arbitrary ordered fixed caps. The axial gradient is the lower minus upper W cap trace. The dense report uses radius 0.75 h and length 1.25 h.",
+    "wendland2-bulk": "Ungated Wendland2 integrals over the filled cylinder. The chart uses radius 0.75 h and length 1.25 h. Positive X points towards the cylinder axis. Cap-clipped logarithmic prefixes limit the finite domain.",
     "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
     "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
     "additional": "Off-axis, ungated finite cylinder with ordered signed caps. Selected mass XZ, direct Laplacian XZ, radial second Z and XZ, and the assembled Hessian components XZ tested by Z² and ZZ tested by Z.",
@@ -77,6 +81,9 @@ NAMES = {
     "upper-xz": "Upper cap lever-by-normal XZ",
     "upper-zz": "Upper cap lever-by-normal ZZ",
     "axial-gradient": "Axial gradient Gz",
+    "occupancy": "Finite-solid occupancy λ",
+    "gradient-x": "Finite-solid transverse query gradient hGx",
+    "laplacian": "Finite-solid direct Laplacian h²L₀",
     "mass-z": "Bulk first mass Z",
     "laplacian-z": "Bulk first Laplacian Z",
     "gradient-xz": "Bulk affine gradient XZ",
@@ -102,13 +109,13 @@ NAMES = {
     "pressure-offset-z-constant": "Off-axis positive axial pressure Z · constant contribution",
 }
 OPEN = (
-    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. The standalone logarithmic period runs in Warp at the mixed reference geometry. Some finite cap prefixes still return NaN. General off-axis occupancy, transverse gradient and direct Laplacian remain unassembled."),
+    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. The three assembled Wendland2 scalars have partial primitive coverage. Completing the cap-prefix domain and extending the assembly to other profiles and weighted requests remain open."),
     ("Kernel-weighted lateral trace", "High-precision references cover scalar, first and second weighted surface moments on each face for all seven profiles at the mixed cap and sphere geometry. The Warp side evaluator measures unweighted geometry."),
     ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. High-precision references cover the three oriented components for seven profiles. General Warp evaluation remains open."),
     ("General pressure and approach gates", "The exact meridian reduction applies at fixed azimuth to general affine pressure and approach gates. Evaluation of the general outer azimuth integral remains open."),
     ("General oblique cone and sectors", "Oblique-cone volume has high-precision geometric controls. Measured Warp coverage includes the off-axis axial cone and the listed coaxial sectors."),
 )
-NONNEGATIVE = {"side-area","side-yy","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
+NONNEGATIVE = {"occupancy","side-area","side-yy","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
                "lower-cap-xW","upper-cap-xW","volume","axial-cone"}
 COAXIAL_RESTRICTIONS = {"pressure-coaxial-z","approach-coaxial-z"}
 STRESS_ENTRIES = {
@@ -139,6 +146,12 @@ def read_csv(path):
 
 def folder(family, device, precision):
     return RESULTS / SOURCES[family] / device / precision
+
+
+@lru_cache(maxsize=None)
+def wendland2_coverage(directory):
+    path = directory / "coverage.json"
+    return json.loads(path.read_text()) if path.is_file() else {}
 
 
 @lru_cache(maxsize=None)
@@ -204,18 +217,24 @@ def worst_sample(rows):
     return max(finite, key=lambda row: abs(errors(row)[2]), default=None)
 
 
-def evidence_status(rows, worst, peak):
+def evidence_status(rows, worst, peak, family):
     if not rows:
         return "Unavailable"
-    if any(not np.isfinite(errors(row)[0]) for row in rows):
+    values = np.asarray([errors(row)[0] for row in rows])
+    coverage_gap = family == "wendland2-bulk" and np.isnan(values).any()
+    if coverage_gap and np.isinf(values).any():
+        return "Review · infinite result and incomplete coverage"
+    if not coverage_gap and not np.isfinite(values).all():
         return "Review · nonfinite result"
-    if worst is not None:
-        error = abs(errors(worst)[2])
-        if peak == 0 and error:
-            return "Review · nonzero result at zero sampled peak"
-        if peak and error > 0.001*peak:
-            return "Review · exceeds 0.1% of sampled peak"
-    return "Measured"
+    if worst is None:
+        return "Incomplete coverage · no finite controls" if coverage_gap else "Unavailable"
+    error = abs(errors(worst)[2])
+    status = "Incomplete coverage" if coverage_gap else "Review"
+    if peak == 0 and error:
+        return status + " · nonzero result at zero sampled peak"
+    if peak and error > 0.001*peak:
+        return status + " · finite error exceeds 0.1% of sampled peak"
+    return status if coverage_gap else "Measured"
 
 
 def stress_entry(term):
@@ -238,7 +257,7 @@ def scale_rows(family, term, kernel, device, precision):
     if family == "stress":
         timed_term = stress_entry(term)
         path = run / timed_term / "throughput.csv"
-    elif family in ("bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient"):
+    elif family in ("wendland2-bulk", "bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient"):
         path = run / kernel / "throughput.csv"
     else:
         path = run / kernel / timed_term / "throughput.csv"
@@ -319,10 +338,10 @@ def exact_position(row, family, x, y):
             i,j = divmod(index,len(x))
             return (float(x[j]), float(y[i]))
         return None
-    lo,hi = float(row["lower"]),float(row["upper"])
+    parse = Fraction if family == "wendland2-bulk" else float
+    lo,hi = map(parse,(row["lower"],row["upper"]))
     height = -(lo+hi)/2
-    distance = float(row["distance"])
-    radius = float(row["radius"])
+    distance,radius = map(parse,(row["distance"],row["radius"]))
     coaxial = row["term"] in COAXIAL_RESTRICTIONS
     if family == "restrictions":
         coefficients = (float(row["constant"]),float(row["slope"]))
@@ -333,7 +352,7 @@ def exact_position(row, family, x, y):
     ordinate = radius if coaxial else distance
     if (coaxial or radius == RADIUS) and hi-lo == 2*HALF_LENGTH:
         if height in x and ordinate in y:
-            return height,ordinate
+            return float(height),float(ordinate)
     return None
 
 
@@ -358,7 +377,7 @@ def detail_rows(rows, family, x, y):
     samples, probes = {}, {}
     for precision, readings in zip(("fp32","fp64"), rows, strict=True):
         worst = worst_sample(readings)
-        selected = readings if len(readings) <= 30 else [worst,*readings[len(x)*len(y):]]
+        selected = readings if family == "wendland2-bulk" or len(readings) <= 30 else [worst,*readings[len(x)*len(y):]]
         for row in readings:
             position = exact_position(row,family,x,y)
             if position is not None:
@@ -374,11 +393,16 @@ def detail_rows(rows, family, x, y):
                     entry["position"] = position
                 elif family != "cuts" and "distance" in row:
                     ordinate = "radius" if row["term"] in COAXIAL_RESTRICTIONS else "distance"
-                    entry["position"] = [-(float(row["lower"])+float(row["upper"]))/2,float(row[ordinate])]
+                    parse = Fraction if family == "wendland2-bulk" else float
+                    lo,hi,value_at_axis = map(parse,(row["lower"],row["upper"],row[ordinate]))
+                    entry["position"] = [float(-(lo+hi)/2),float(value_at_axis)]
                 entry[precision] = value if np.isfinite(value) else None
                 entry[precision+"_error"] = abs(delta) if np.isfinite(delta) else None
                 if not np.isfinite(value):
-                    entry[precision+"_status"] = "Nonfinite"
+                    entry[precision+"_status"] = (
+                        "Incomplete coverage (NaN)" if family == "wendland2-bulk" and np.isnan(value)
+                        else "Nonfinite"
+                    )
     return reference, list(samples.values()), list(probes.values())
 
 
@@ -393,20 +417,25 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
     if family == "rim" and kernel in rim_references():
         reference = rim_references()[kernel][:,:,1]
     arrays = [np.asarray(grid,dtype=dtype) for grid,dtype in zip(grids,("<f4","<f8"),strict=True)]
-    if np.isfinite(reference).any():
+    if family != "wendland2-bulk" and np.isfinite(reference).any():
         arrays.append(reference.astype("<f8"))
     peak = max(sampled_peak(r) for r in rows)
-    difference = abs(grids[0].astype(float)-grids[1])
-    i,j = np.unravel_index(np.nanargmax(difference),difference.shape)
-    if peak:
-        metrics["precision-gap"]["values"][key] = float(100*difference[i,j]/peak)
+    comparable = np.isfinite(grids[0]) & np.isfinite(grids[1])
+    gap_point = None
+    if comparable.any():
+        difference = np.full(grids[0].shape, -1.)
+        difference[comparable] = abs(grids[0][comparable].astype(float)-grids[1][comparable])
+        i,j = np.unravel_index(np.argmax(difference),difference.shape)
+        gap_point = [int(j),int(i)]
+        if peak:
+            metrics["precision-gap"]["values"][key] = float(100*difference[i,j]/peak)
     rates,resources,diagnostics,review = [],{},[],[]
     for prec,short,suffix,r,grid in zip(PRECISIONS,("fp32","fp64"),("","-64"),rows,grids,strict=True):
         worst = worst_sample(r)
         error = abs(errors(worst)[2]) if worst else None
         local = abs(errors(worst)[1]) if worst else 0.
-        status = evidence_status(r,worst,sampled_peak(r))
-        if status.startswith("Review"):
+        status = evidence_status(r,worst,sampled_peak(r),family)
+        if status.startswith(("Review", "Incomplete coverage")):
             review.append(prec.replace("float","FP")+" "+status.lower())
         for metric,value in (("maple-error",error),("maple-peak",100*error/peak if error is not None and peak else None),
                              ("maple-local",100*error/local if local else None),
@@ -443,8 +472,44 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
         extra += " " + ". ".join(review) + "."
     timing_note = ("Warmed CUDA batch sweep, with one selected scalar per interaction." if device=="cuda-0"
                    else "Single-threaded Warp CPU timings for diagnostic comparison.")
+    timing_columns = ["Interactions","FP32 M/s","FP64 M/s","Speed ratio ×",
+                      "FP32 event ms" if device=="cuda-0" else "FP32 wall ms",
+                      "FP64 event ms" if device=="cuda-0" else "FP64 wall ms"]
     reference_note = (f"Signed error is Warp minus Maple. The sampled peak {peak:.8g} is the largest absolute "
                       "Maple control for this term and kernel. Spatial reference errors appear at matched inputs.")
+    if family == "wendland2-bulk":
+        coverage, batch_finite = [], []
+        for precision,grid in zip(PRECISIONS,grids,strict=True):
+            directory = folder(family,device,precision)/kernel
+            path = directory/"chart-intersects.npy"
+            intersects = np.load(path, allow_pickle=False)
+            if intersects.shape != grid.shape or intersects.dtype != bool:
+                raise ValueError(f"Invalid intersection mask in {path}")
+            active = int(np.count_nonzero(intersects))
+            finite = int(np.count_nonzero(intersects & np.isfinite(grid)))
+            receipt = wendland2_coverage(directory)
+            label = precision.replace("float","FP")
+            coverage.append(f"{label} has {finite:,}/{active:,} finite support-intersecting grid cells")
+            outside = receipt.get("terms",{}).get(term,{}).get("outside_physical_range")
+            if outside:
+                coverage.append(f"{label} has {outside:,} finite values outside the expected range")
+            batch_finite.append(dict(zip(receipt.get("timing_sizes",[]),
+                                         receipt.get("timing_sample_finite",{}).get(term,[]),strict=True)))
+        extra += " " + ". ".join(coverage) + "."
+        reference_note += (" The dense grid contains Warp outputs. Maple checks are sparse. The error statistics use finite "
+                           "Warp values and the reference peak includes every control.")
+        if device == "cuda-0":
+            timing_note += (" Batches repeat a fixed pool of off-axis, support-intersecting chart inputs "
+                            "with an active cap and side. Rates count all interactions over synchronized wall time. "
+                            "The latency columns show CUDA event times. Finite counts report the portion returning "
+                            "a value at each precision.")
+            timing_columns += ["FP32 finite results","FP64 finite results"]
+            for row in timing:
+                row.extend(counts.get(row[0]) for counts in batch_finite)
+            axes["timingCountColumns"] = [6,7]
+        else:
+            timing_note = "CPU runs measure fields and controls. Batch throughput is reported on CUDA."
+        axes["nonfiniteLabel"] = "Incomplete coverage (NaN)"
     if family == "stress":
         face,_,count = STRESS_ENTRIES[stress_entry(term)]
         timing_note = f"{face} evaluates {count} tensor components together per query–surface interaction."
@@ -454,13 +519,11 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
             reference_note += " The independent Maple controls for this tensor component appear in the probe table."
     return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
                 asset=port_field(bundle,device,key,arrays),x=x.tolist(),y=y.tolist(),
-                note=DOMAINS[family]+extra,peak=peak,gap_point=[int(j),int(i)],samples=samples,probes=probes,
+                note=DOMAINS[family]+extra,peak=peak,gap_point=gap_point,samples=samples,probes=probes,
                 probeNote="Exact Maple controls at additional geometry inputs. Labels include their physical cap heights.",
                 referenceNote=reference_note,
                 signedErrors=True,diagnostics=diagnostics,timings=timing,resources=resources,
-                timingColumns=["Interactions","FP32 M/s","FP64 M/s","Speed ratio ×",
-                               "FP32 event ms" if device=="cuda-0" else "FP32 wall ms",
-                               "FP64 event ms" if device=="cuda-0" else "FP64 wall ms"],
+                timingColumns=timing_columns,
                 timingNote=timing_note,
                 resourceNote="CUDA allocation and available offline compiler data on the recorded entry.",**axes)
 
@@ -636,7 +699,7 @@ def capability_section(all_cases):
                 resource = {} if family == "stress" else allocation(family,term,kernel,device,precision)
                 spill = resource.get("offline_ptxas",{})
                 profile = "Linear cone" if kernel == "LinearCone" else ("Geometry" if geometry_term(family,term,kernel) else kernel)
-                status = evidence_status(readings,worst,peak)
+                status = evidence_status(readings,worst,peak,family)
                 row = (term_name(term),profile,device.upper(),precision.replace("float","FP"),
                        status,len(readings),sum(not np.isfinite(errors(row)[0]) for row in readings),
                        describe(worst) if worst else "—",number(value),number(reference),number(signed),
@@ -665,6 +728,10 @@ def capability_section(all_cases):
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
         ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
         ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
+        ("Wendland2 side-period derivation","../docs/derivations/capped-cylinder-side-period.md"),
+        ("Wendland2 finite-solid Warp evaluator","../scripts/cylinder_moments/capped_wendland2.py"),
+        ("Wendland2 finite-solid Maple controls","../maple/capped_wendland2_reference.mpl"),
+        ("Wendland2 measurement driver","../scripts/check_capped_wendland2.py"),
         ("Warp capped logarithmic period · coverage and timings","capped-cylinder-log-warp/index.html"),
         ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
         ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
@@ -737,8 +804,11 @@ def report():
         for m in metrics.values():
             m["title"] = m["title"].replace("the FP64 grid peak","sampled Maple peak")
             m["unit"] = m["unit"].replace("the FP64 grid peak","sampled Maple peak").replace("disc interactions","query–cylinder interactions")
+        metrics["precision-gap"]["description"] = "Maximum over dense grid cells finite in both precisions."
+        for metric in ("nonfinite","nonfinite-64"):
+            metrics[metric]["description"] = "Dense grid cells with NaN or infinite Warp values."
         for family,term,kernel in sorted(set(data[0])|set(data[1])):
-            if family not in ("surface","stress","rim","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
+            if family not in ("surface","stress","rim","wendland2-bulk","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
                 continue
             plain = geometry_term(family,term,kernel)
             if plain and family=="surface" and kernel!="Wendland2":

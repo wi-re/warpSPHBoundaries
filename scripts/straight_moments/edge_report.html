@@ -157,7 +157,9 @@ function details() {
     if (f.timingNote) el("timing-note").textContent=f.timingNote;
     const heads = f.timingColumns || [chart.batchHeading || "Grid", "FP32 M/s", "FP64 M/s", "Speed ratio ×", ...(d.resources ? ["FP32 event ms", "FP64 event ms"] : [])];
     function timings(id, rows) {
-        table(id, heads, rows.map(r => [r[0], ...r.slice(1, heads.length).map(x => fmt(x))]));
+        const counts = f.timingCountColumns || [];
+        table(id, heads, rows.map(r => [r[0], ...r.slice(1, heads.length).map((v,i) =>
+            counts.includes(i+1) && Number.isInteger(v) ? v.toLocaleString("en-US") : fmt(v))]));
     }
     function resourceTable(id, resources) {
         const attributes = [["Threads / block","block_dim"], ["Registers / thread","registers_per_thread"], ["Local bytes / thread","local_bytes_per_thread"],
@@ -248,6 +250,13 @@ function aim() {
     if (metric.startsWith("maple")) {
         for (const r of f.samples)
             if (r[p+"_error"] != null && (!sample || r[p+"_error"] > sample[p+"_error"])) sample=r;
+    }
+    if (!sample && !f.gap_point) {
+        point = [0, 0];
+        el("location").textContent = "No comparable finite FP32 and FP64 values on the displayed grid";
+        el("anchor").hidden = true;
+        inspect();
+        return;
     }
     const xy = sample ? sampleXY(sample) : [x[f.gap_point[0]],y[f.gap_point[1]]];
     point = [nearest(x,xy[0]), nearest(y,xy[1])];
@@ -366,6 +375,7 @@ function draw() {
     const { a, b, x, y } = current, w = x.length, h = y.length, mode = el("quantity").value, is32 = el("precision").value === "FP32";
     const signed = mode === "signed", sampled = mode === "maple";
     const marked = sampled && !current.referenceGrid;
+    const {nonfiniteLabel} = d.fields[field];
     function value(i) {
         if (signed) return is32 ? a[i] : b[i];
         if (sampled) return percentOfReferenceError(i, is32);
@@ -392,9 +402,12 @@ function draw() {
     const logMin = Math.log(min), logSpan = Math.log(peak) - logMin;
     for (let j = 0; j < cv.height; j++)
         for (let i = 0; i < cv.width; i++) {
-            const v = value((h-1-j)*w+i), s = peak ? v / peak : 0;
+            const k = (h-1-j)*w+i, v = value(k), s = peak ? v / peak : 0;
+            const missing = nonfiniteLabel && (signed || sampled ? Number.isNaN((is32 ? a : b)[k]) :
+                Number.isNaN(a[k]) || Number.isNaN(b[k]));
             let rgb;
-            if (!Number.isFinite(v)) rgb = [194, 201, 201];
+            if (missing) rgb = [74, 77, 82];
+            else if (!Number.isFinite(v)) rgb = [194, 201, 201];
             else if (mode === "signed") {
                 const t = Math.min(1, Math.abs(s)), end = v < 0 ? [36, 82, 159] : [162, 36, 53];
                 rgb = end.map(c => 248 + (c - 248) * t);
@@ -423,13 +436,14 @@ function draw() {
     const axes = d.fields[field].axes || axisNames;
     el("scale").textContent = el("quantity").selectedOptions[0].textContent + (signed ? " · linear" : " · logarithmic · white = zero") +
         (sampled ? " · gray = no matching finite measurement and reference" : !signed ? " · gray = undefined" : "") +
+        (nonfiniteLabel ? " · dark gray = " + nonfiniteLabel.toLowerCase() : "") +
         ".  "+axes[0]+" "+fmt(x[0])+" to "+fmt(x.at(-1))+", "+axes[1]+" "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
     inspect();
 }
 function inspect() {
     const { a, b, x, y } = current, [i, j] = point, k = j * x.length + i;
     const horizontal = q => 100 * (q - x[0]) / (x.at(-1) - x[0]), vertical = q => 100 * (y.at(-1) - q) / (y.at(-1) - y[0]);
-    const outline = d.fields[field].cylinderOutline;
+    const f = d.fields[field], outline = f.cylinderOutline;
     el("edge").hidden = outline === null;
     if (outline || chart.cylinderOutline) {
         const {lower, upper, radius} = outline || chart.cylinderOutline;
@@ -444,15 +458,15 @@ function inspect() {
     const gap = Math.abs(a[k]-b[k]);
     el("read-x").textContent = fmt(x[i],8);
     el("read-y").textContent = fmt(y[j],8);
-    el("read-low").textContent = fmt(a[k],9);
-    el("read-high").textContent = fmt(b[k],13);
+    const measured = (v, places) => f.nonfiniteLabel && Number.isNaN(v) ? f.nonfiniteLabel : fmt(v,places);
+    el("read-low").textContent = measured(a[k],9);
+    el("read-high").textContent = measured(b[k],13);
     el("read-gap").textContent = fmt(gap,6);
     const percent = n => Number.isFinite(n) ? fmt(n,5)+"%" : "—";
     el("read-percent").textContent = percent(percentOfPeak(gap));
     const sampled = el("quantity").value === "maple";
     el("read-maple-group").hidden = !sampled;
     if (sampled) {
-        const f = d.fields[field];
         el("read-maple").previousElementSibling.textContent = "Error vs " + (f.referenceLabel || "Maple") +
             " / " + (chart.peakLabel || "grid peak");
         const reference = current.referenceGrid ? current.referenceGrid[k] : current.references.get(k)?.maple;
