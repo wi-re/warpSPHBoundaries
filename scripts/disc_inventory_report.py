@@ -348,10 +348,11 @@ def report():
         path = standalone_report(bundle,template,devices,kernel,path=OUT/("disc-inventory"+suffix+".html"))
         print(f"{path} ({path.stat().st_size/1e6:.1f} MB)")
 
-    # Compact portable views of the reviewed tensor and scalar measurements.
+    # Compact portable views of individual measurements.
     for request, kernel, filename in (
         ("radial-hessian-xx", "Wendland6", "disc-hessian-xx-Wendland6.html"),
         ("occupancy", "B7", "disc-occupancy-B7.html"),
+        ("quadratic-laplacian-trace", "Wendland6", "disc-quadratic-laplacian-trace-Wendland6.html"),
     ):
         key = request+"-"+kernel
         focus = [dict(d, profiles=[(request, d["fields"][key]["label"])],
