@@ -13,8 +13,17 @@ edge_values = wp.types.vector(length=7, dtype=scalar_t)
 
 
 @wp.func
+def solid_interval(a: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
+                   c: scalar_t, r0: scalar_t, r1: scalar_t) -> scalar_t:
+    v0 = wp.abs(w)/(c+a) * (lo/(r0+c))
+    v1 = wp.abs(w)/(c+a) * (hi/(r1+c))
+    return wp.sign(w)*(scalar_t(2)*wp.atan2(v1-v0, scalar_t(1)+v0*v1))
+
+
+@wp.func
 def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
-                 layers: KernelLayers, layer: int, inventory: bool) -> edge_values:
+                 layers: KernelLayers, layer: int, inventory: bool,
+                 regular_volume: bool) -> edge_values:
     """Return T[1], U[1], line W, line tW, line J, face J and compact occupancy.
 
     The historical face probe requests only T and U. The isolated edge probe
@@ -25,8 +34,6 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
     one = scalar_t(1)
     a = wp.abs(height)
     result = edge_values(zero)
-    if a >= radius:
-        return result
     if not inventory and w == zero:
         return result
 
@@ -41,6 +48,11 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
             tail = radius*tail + layers.coefficients[layer,k]/(n*(n+one)*(n+scalar_t(2)))
             volume[k] = n*(n+one)*tail
     mass = radius*radius*radius*volume[0]
+    if a >= radius:
+        if regular_volume and w != zero:
+            result[6] = wp.sign(height)*mass*solid_interval(
+                a,w,lo,hi,c,wp.sqrt(c*c+lo*lo),wp.sqrt(c*c+hi*hi))
+        return result
     # On the interior use the divided difference (A^k-u^k)/(A-u),
     # A=R-a, u=R-r. The exterior carries the saturated radial primitive.
     A = radius - a
@@ -67,9 +79,7 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
         if c > zero:
             inverse = inverse_radius_interval(left, right, r0, r1, c)
             # Both the occupancy flux and the weighted seed use this angle.
-            v0 = wp.abs(w)/(c+a) * (left/(r0+c))
-            v1 = wp.abs(w)/(c+a) * (right/(r1+c))
-            solid = wp.sign(w)*(scalar_t(2)*wp.atan2(v1-v0, one+v0*v1))
+            solid = solid_interval(a,w,left,right,c,r0,r1)
             weighted = w*inverse - a*solid
 
     powerA = one
@@ -77,9 +87,17 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
     end0 = left
     end1 = right
     if inventory and w != zero and height != zero:
-        # Compact volume flux uses F(r) - mass/r^3. The interior
-        # solid angle stays on this edge; winding is a separate solid term.
-        result[6] = wp.sign(height)*mass*((a/radius-one)*outside - solid)
+        if regular_volume:
+            # Add the solid angle on each exterior interval. On the clipped
+            # interval its contribution cancels the compact solid angle.
+            exterior_solid = zero
+            if left > lo:
+                exterior_solid += solid_interval(a,w,lo,left,c,wp.sqrt(c*c+lo*lo),wp.sqrt(c*c+left*left))
+            if hi > right:
+                exterior_solid += solid_interval(a,w,right,hi,c,wp.sqrt(c*c+right*right),wp.sqrt(c*c+hi*hi))
+            result[6] = wp.sign(height)*mass*((a/radius-one)*outside + exterior_solid)
+        else:
+            result[6] = wp.sign(height)*mass*((a/radius-one)*outside - solid)
     h_prev = zero
     h_prev2 = zero
     power0 = one
@@ -141,5 +159,5 @@ def edge_grid(points: wp.array(dtype=vec3), queries: wp.array(dtype=vec3),
     layers = kernel_layers(kernel)
     total = edge_values(scalar_t(0))
     for layer in range(layers.count):
-        total += edge_moments(a, q[1], lo, hi, layers, layer, True)
+        total += edge_moments(a, q[1], lo, hi, layers, layer, True, False)
     values[i] = eval_C_d(3, kernel) * total

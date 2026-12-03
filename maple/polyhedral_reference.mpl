@@ -4,8 +4,10 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 PolyhedralReference := module()
 option package;
-export EdgeInventory, EdgeTraces, FaceTraces, GradientLaplacian, TetMoments;
-local dot, cross, shape, dividedPower, edgeIntegral, face, validate, inventoryProfiles, chordMoment;
+export EdgeInventory, EdgeTraces, FaceTraces, GradientLaplacian, TetMoments,
+       FaceMatrix, SolidMatrix, TetMatrix;
+local dot, cross, shape, dividedPower, edgeIntegral, face, validate, inventoryProfiles,
+      chordMoment, lineInventory, faceMatrix;
 dot := (a,b) -> a[1]*b[1]+a[2]*b[2]+a[3]*b[3];
 cross := (a,b) -> [a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]];
 
@@ -139,16 +141,8 @@ chordMoment := proc(P,j,L,H,c)
                n=0..degree(p,r));
 end proc;
 
-EdgeInventory := proc(q::list(rational),length::positive,kernel)
-    local a,w,c,lo,hi,line,faces,pieces,C,T,V,entry,old,cap,
-          L,H,total,j,k,P,sections,e;
-    validate(q,1,kernel);
-    a := -q[3]; w := q[2]; lo := -q[1]; hi := length-q[1];
-    if abs(a)>=1 then return [0$7] end if;
-    pieces,C := shape(kernel); line,faces := inventoryProfiles(kernel);
-    T := edgeIntegral(w,abs(a),lo,hi,pieces);
-    if a=0 then faces := map(e->[e[1],e[2],x->0],faces) end if;
-    V := edgeIntegral(w,abs(a),lo,hi,faces);
+lineInventory := proc(a,w,lo,hi,line)
+    local c,entry,old,cap,L,H,total,j,k,P,sections,e;
     c := sqrt(a^2+w^2); total := [0,0,0]; old := 0;
     for entry in line do
         if is(entry[1]<=c) then next end if;
@@ -165,7 +159,19 @@ EdgeInventory := proc(q::list(rational),length::positive,kernel)
         end do;
         old := cap;
     end do;
-    return C *~ [op(T),op(total),V[1],a*V[2]];
+    return total;
+end proc;
+
+EdgeInventory := proc(q::list(rational),length::positive,kernel)
+    local a,w,lo,hi,line,faces,pieces,C,T,V;
+    validate(q,1,kernel);
+    a := -q[3]; w := q[2]; lo := -q[1]; hi := length-q[1];
+    if abs(a)>=1 then return [0$7] end if;
+    pieces,C := shape(kernel); line,faces := inventoryProfiles(kernel);
+    T := edgeIntegral(w,abs(a),lo,hi,pieces);
+    if a=0 then faces := map(e->[e[1],e[2],x->0],faces) end if;
+    V := edgeIntegral(w,abs(a),lo,hi,faces);
+    return C *~ [op(T),op(lineInventory(a,w,lo,hi,line)),V[1],a*V[2]];
 end proc;
 
 FaceTraces := proc(vertices::list([rational,rational,rational]),query,h,kernel)
@@ -194,5 +200,82 @@ TetMoments := proc(vertices::list([rational,rational,rational]),query,h,kernel)
 end proc;
 GradientLaplacian := proc(vertices,query,h,kernel)
     return TetMoments(vertices,query,h,kernel)[1..2];
+end proc;
+
+# Exact radial power integrals with a separate signed solid angle for the
+# regular occupancy. This reference never uses the Warp edge recurrence.
+faceMatrix := proc(v,h,kernel)
+    local N,n,ell,a,c,d,t,w,mu,lo,hi,pieces,profiles,C,radial,line,res,T,U,J,
+          m,Tq,Uq,Uqq,Ty,Uy,Uyy,Id,A,G,L,L1,L2,j,k,f,s,uv,omega,den;
+    N := cross(v[2]-~v[1],v[3]-~v[1]); ell := sqrt(dot(N,N));
+    if ell=0 then error "triangle has zero area" end if;
+    n := N /~ ell;
+    a := simplify(dot(n,v[1]));
+    pieces,C := shape(kernel);
+    line,profiles := inventoryProfiles(kernel);
+    radial := [seq([op(pieces[j]),op(profiles[j][2..3])],j=1..nops(pieces))];
+    if a=0 then radial := map(f->[op(f[1..4]),x->0],radial) end if;
+    T,U,J,m := 0,0,0,0;
+    Tq,Uq := [0,0,0],[0,0,0];
+    Uqq := Matrix(3,3,0);
+    for j to 3 do
+        k := irem(j,3)+1;
+        d := v[k]-~v[j];
+        c := sqrt(dot(d,d));
+        t := d /~ c;
+        mu := cross(t,n);
+        w := simplify(dot(v[j],mu));
+        lo := simplify(dot(v[j],t)); hi := simplify(dot(v[k],t));
+        res := C *~ edgeIntegral(w,abs(a),lo,hi,radial);
+        uv := C *~ lineInventory(a,w,lo,hi,line);
+        T,U,J,m := T+res[1],U+res[2],J+res[3],m+a*res[4];
+        Tq := Tq +~ (uv[3] *~ mu);
+        Uq := Uq -~ (uv[1] *~ mu);
+        s := (uv[2] *~ t) +~ ((w*uv[1]) *~ mu);
+        Uqq := Uqq - Matrix(3,3,(f,k)->mu[f]*s[k]);
+    end do;
+    if a<>0 then
+        s := map(p->sqrt(dot(p,p)),v);
+        den := s[1]*s[2]*s[3] + dot(v[1],v[2])*s[3] + dot(v[2],v[3])*s[1] + dot(v[3],v[1])*s[2];
+        omega := 2*arctan(simplify(dot(v[1],cross(v[2],v[3]))),den);
+        m := m+omega/(4*Pi);
+    end if;
+    Id := LinearAlgebra:-IdentityMatrix(3);
+    Ty := Tq +~ ((a*T) *~ n);
+    Uy := Uq +~ ((a*U) *~ n);
+    Uyy := Uqq + Matrix(3,3,(j,k)->(Id[j,k]-n[j]*n[k])*T+
+                                        a*(n[j]*Uq[k]+Uq[j]*n[k])+a^2*n[j]*n[k]*U);
+    A := m*Id - Matrix(3,3,(j,k)->n[j]*Ty[k]);
+    G := (-T/h) *~ n;
+    L := -a*U/h^2;
+    L1 := (-a/h) *~ Uy +~ G;
+    L2 := -a*Uyy - Matrix(3,3,(j,k)->n[j]*Ty[k]+Ty[j]*n[k]) + 2*m*Id;
+    return [m,op(G),op((h*J) *~ n),seq(seq(A[j,k],k=1..3),j=1..3),L,op(L1),
+            seq(seq(L2[j,k],k=j..3),j=1..3),LinearAlgebra:-Trace(L2)];
+end proc;
+
+FaceMatrix := proc(vertices::list([rational,rational,rational]),query,h,kernel)
+    validate(query,h,kernel);
+    return faceMatrix(map(p->(p-~query)/~h,vertices),h,kernel);
+end proc;
+
+SolidMatrix := proc(vertices::list([rational,rational,rational]),faces,query,h,kernel)
+    local v,f,total;
+    validate(query,h,kernel);
+    v := map(p->(p-~query)/~h,vertices);
+    total := [0$27];
+    for f in faces do
+        total := total +~ faceMatrix(map(i->v[i],f),h,kernel);
+    end do;
+    return total;
+end proc;
+
+TetMatrix := proc(vertices::list([rational,rational,rational]),query,h,kernel)
+    local det,faces;
+    det := dot(vertices[2]-~vertices[1],cross(vertices[3]-~vertices[1],vertices[4]-~vertices[1]));
+    if det=0 then error "tetrahedron has zero volume" end if;
+    faces := [[1,3,2],[1,2,4],[1,4,3],[2,3,4]];
+    if det<0 then faces := map(f->ListTools:-Reverse(f),faces) end if;
+    return SolidMatrix(vertices,faces,query,h,kernel);
 end proc;
 end module:

@@ -187,3 +187,52 @@ for profileName in kernelNames do
     check("collinear J",axialEdge[5],lineJ);
 end do:
 printf("PASS clipped cap occupancy and axial line moments for every simulation kernel\n"):
+
+# All ordinary matrix components on an octant, using angular integrals
+# and independent radial powers. The face through the query checks the
+# regular occupancy limit without a mesh containment predicate.
+for profileName in kernelNames do
+    spec := profiles[profileName]; lo := 0;
+    rw := [0,0,0]; rk := 0; rl := [0,0,0];
+    for hi in spec[2] do
+        w := expand(C3[profileName]*spec[3](r,(lo+hi)/2));
+        lap := diff(w,r$2)+2*diff(w,r)/r;
+        for j from 0 to 2 do
+            rw[j+1] := rw[j+1]+int(r^(j+1)*w,r=lo..hi);
+            rl[j+1] := rl[j+1]+int(expand(r^(j+2)*lap),r=lo..hi);
+        end do;
+        rk := rk-int(r^3*diff(w,r),r=lo..hi);
+        lo := hi;
+    end do;
+    S2 := (j,k)->`if`(j=k,Pi/6,1/3);
+    expected := [Pi*rw[2]/2,(Pi*rw[1]/2)$3,(Pi*rw[3]/4)$3,
+                 seq(seq(rk*S2(j,k),k=1..3),j=1..3),
+                 Pi*rl[1]/2,(Pi*rl[2]/4)$3,seq(seq(rl[3]*S2(j,k),k=j..3),j=1..3),Pi*rl[3]/2];
+    measured := PolyhedralReference:-TetMatrix(octant,[0,0,0],1,profileName);
+    for j to nops(expected) do check("ordinary octant matrix",measured[j],expected[j]) end do;
+end do:
+printf("PASS ordinary octant matrix for seven kernels\n"):
+
+# Nonunit support and oblique placement in the central B7 polynomial,
+# checked directly in Cartesian simplex coordinates.
+lap := add(diff(W,coords[j]$2),j=1..3):
+direct := f->jacV*cartesianIntegral(f,3):
+expected := [direct(W),seq(direct(coords[j]*K1),j=1..3),seq(direct(coords[j]*W),j=1..3),
+             seq(seq(direct(coords[j]*coords[k]*K1),k=1..3),j=1..3),direct(lap),
+             seq(direct(coords[j]*lap),j=1..3),
+             seq(seq(direct(coords[j]*coords[k]*lap),k=j..3),j=1..3),direct(y2*lap)]:
+skin := [[2,3,4],[1,4,3],[1,2,4],[1,3,2]]:
+centroid := [seq(add(vertices[j][k],j=1..4)/4,k=1..3)]:
+single := PolyhedralReference:-TetMatrix(vertices,query,h,"B7"):
+boundary := PolyhedralReference:-SolidMatrix(vertices,skin,query,h,"B7"):
+subdivided := [0$27]:
+for triangle in skin do
+    cell := [seq(vertices[j],j in triangle),centroid];
+    subdivided := subdivided +~ PolyhedralReference:-TetMatrix(cell,query,h,"B7");
+end do:
+for j to nops(expected) do
+    check("oblique ordinary tet matrix",single[j],expected[j]);
+    check("oblique ordinary closed mesh matrix",boundary[j],expected[j]);
+    check("oblique ordinary partition matrix",subdivided[j],expected[j]);
+end do:
+printf("PASS oblique ordinary matrix on one tet, a four-tet partition and its exterior mesh\n"):
