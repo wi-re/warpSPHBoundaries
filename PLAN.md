@@ -26,6 +26,8 @@ step is qualified for the element body.
   (`fluxbridge.body_contact`), the read-only region 14 caller with the
   contact pressure, and the element load section
   ([contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)).
+  On 3 December 2026 the user requested the query-density correction for
+  the optional symmetric pressure equation across element and sampled paths.
 - First target: the fixed obstacles of `obstaclePair`. The user's decisions
   of 2 December 2026 are recorded in the
   [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):

@@ -602,14 +602,13 @@ pressure takes the same `pressureForceTerm` form with `P_j → P^c_ib`:
 | `nonConservative` | `P^c_ib + P_i` |
 | `Antuono` | `P^c_ib + P_i` if `P_i ≥ 0` or `i` is on the surface, else `P^c_ib − P_i` |
 | `i` / `j` | `P_i` / `P^c_ib` |
-| `symmetric` | `(P^c_ib/ρ_0² + P_i/ρ_i²) ρ_0`, with the rest density `ρ_0` as the wall density (decided 3 December 2026, as omniSPH) |
+| `symmetric` | `(P^c_ib/ρ_0² + P_i/ρ_i²) ρ_i ρ_0`, with the rest density `ρ_0` as the wall density (decided 3 December 2026, as omniSPH) |
 
 Every form is constant on the body for a query, so it factors out of the
-element integral. The element form keeps the sampled operator's scaling,
-which divides every form by `ρ_i`. For `symmetric` that gives
-`m_j (P_j/ρ_j² + P_i/ρ_i²) ∇W / ρ_i`, one factor `1/ρ_i` more than
-Monaghan's form. This is reported to the user and not changed here; no
-registered case uses `symmetric`.
+element integral. The outer `−1/ρ_i` cancels the query density in the
+symmetric coefficient, giving `−ρ_0 (P^c_ib/ρ_0² + P_i/ρ_i²) G_iE`.
+In the sampled operator, `V_j = m_j/ρ_j` and the same cancellation give
+`−m_j (P_j/ρ_j² + P_i/ρ_i²) ∇_i W_ij` per neighbour.
 
 A renormalized force applies the query's gated matrix `L_i`, the one the
 sampled force uses (`_gatedPressureRenormalization`), constant along the
