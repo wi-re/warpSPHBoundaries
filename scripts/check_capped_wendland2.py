@@ -8,6 +8,8 @@ Generate the independent references from the checkout root:
 Run measure separately at warpSPHCore_PRECISION=float32 and float64 on cpu
 and cuda:0. CUDA runs also time finite and unresolved chart interactions on
 the same fixed input batches, with their counts reported separately.
+After both CUDA chart runs, repeat measure with --common-finite in each
+precision for timings on their shared finite, physically bounded chart subset.
 """
 
 import argparse
@@ -62,7 +64,7 @@ def reference():
     print(f"{len(expected)} independent references, maximum 32/48-digit change {mp.nstr(delta, 6)}")
 
 
-def measure(device_name, sizes, repeats, ptxas):
+def measure(device_name, sizes, repeats, ptxas, common_finite=False):
     import warp as wp
     from warpSPHCore.wp_type_config import scalar_t
 
@@ -102,6 +104,35 @@ def measure(device_name, sizes, repeats, ptxas):
     cap = near_xy**2 + np.minimum(lower**2, upper**2) < 1
     active = intersects & side & cap & (d > 0) & (z != 0)
     points = np.column_stack((np.full(d.size, RADIUS), d.ravel(), lower.ravel(), upper.ravel()))
+    if common_finite:
+        for precision in ("float32", "float64"):
+            chart = directory.parent / precision / KERNEL
+            for term in entries:
+                grid = np.load(chart / f"{term}.npy")
+                active &= np.isfinite(grid)
+                if term == "occupancy":
+                    active &= (grid >= 0) & (grid <= 1)
+                if term == "gradient-x":
+                    active &= (grid >= 0) & (grid <= 1.5)
+        target = folder / "common-finite"
+        target.mkdir(exist_ok=True)
+        np.save(target / "chart-pool.npy", active)
+        pool = np.flatnonzero(active.ravel())
+        sampled = np.random.default_rng(402).choice(pool, size=max(sizes), replace=True)
+        batch = wp.array(points[sampled], dtype=scalar_t, device=device)
+        checked = wp.empty((len(pool), 1), dtype=scalar_t, device=device)
+        pool_inputs = wp.array(points[pool], dtype=scalar_t, device=device)
+        for term, entry in entries.items():
+            wp.launch(entry, len(pool), inputs=[pool_inputs], outputs=[checked], device=device)
+            if not np.isfinite(checked.numpy()).all():
+                raise ValueError(f"Saved chart coverage does not match the current {term} evaluator")
+        metadata = dict(timing_pool=len(pool), timing_sizes=sizes,
+                        timing_sample_finite={term: sizes for term in entries},
+                        timing_selection="Off-axis asymmetric side+cap rows finite in both CUDA precisions for all "
+                                         "terms, with occupancy in [0,1] and gradient in [0,1.5] in both.")
+        (target / "coverage.json").write_text(json.dumps(metadata, indent=2) + "\n")
+        time_evaluations(batch, device, sizes, repeats, target, [(term, entry, 1) for term, entry in entries.items()])
+        return
     inputs = wp.array(points, dtype=scalar_t, device=device)
     output = wp.empty((len(points), 1), dtype=scalar_t, device=device)
     np.save(folder / "chart-intersects.npy", intersects)
@@ -177,14 +208,18 @@ def main():
     run.add_argument("--sizes", type=int, nargs="+", default=[1, 4096, 65536, 1048576])
     run.add_argument("--repeats", type=int, default=5)
     run.add_argument("--ptxas")
-    run.add_argument("--skip-timing", action="store_true")
+    timing = run.add_mutually_exclusive_group()
+    timing.add_argument("--skip-timing", action="store_true")
+    timing.add_argument("--common-finite", action="store_true")
     args = parser.parse_args()
     if args.command == "reference":
         reference()
     else:
         if args.repeats <= 0 or any(size <= 0 for size in args.sizes):
             parser.error("sizes and repetitions must be positive")
-        measure(args.device, [] if args.skip_timing else args.sizes, args.repeats, args.ptxas)
+        if args.common_finite and not args.device.startswith("cuda"):
+            parser.error("--common-finite requires a CUDA device with saved charts in both precisions")
+        measure(args.device, [] if args.skip_timing else args.sizes, args.repeats, args.ptxas, args.common_finite)
 
 
 if __name__ == "__main__":

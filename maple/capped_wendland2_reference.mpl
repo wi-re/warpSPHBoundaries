@@ -7,6 +7,8 @@ kernel:="Wendland2":
 terms:=[["occupancy","W",[0,0,0]],["gradient-x","K1",[1,0,0]],
         ["laplacian","L",[0,0,0]]]:
 controls:=[["mixed",1/2,3/4,0,1/2],
+           ["two-caps",3/4,1/2,-3/4,1/2],
+           ["two-caps-tangent",3/4,1/4,-7/8,3/8],
            ["interior-offset",3/4,1/2,-9/8,1/8],
            ["outside-one-cap",3/4,1,-13/8,-3/8],
            ["log-period-gap",9/16,11/16,0,1/16],
