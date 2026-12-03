@@ -119,3 +119,4 @@ moment, the endpoint transformations, and translated-cylinder flux
 identities against direct Cartesian polynomial integration.
 The result is a symbolic reduction for ungated moments. A stable
 bounded-cost general endpoint evaluator is a separate requirement.
+[Exact Maple constructor](capped-flux-reference.md)
