@@ -85,3 +85,124 @@ $s$ even when the physical interval is short. In that regime the
 bare log and elliptic contributions can lose accuracy on subtraction.
 The internal path also inherits unresolved inputs from the bare log
 evaluator.
+
+## Log moments on the intersecting arc
+
+For a positive side prefix take $s=4Rd>0$, $a=(d-R)^2<1$ and
+$w=\min(s,1-a)$. Measure position by $T=(u-a)/w$, so $0\le T\le1$,
+and put $\eta=\sqrt{w/s}$. With $u=a+wT$ and
+$z=\min(|c|,\sqrt{1-u})$, define the four dimensionless moments
+
+$$
+J_k=\int_0^1\frac{T^k u\,\operatorname{asinh}(z/\sqrt u)}
+                         {\sqrt{T(1-\eta^2 T)}}\,dT,
+\qquad k=0,1,2,3.
+$$
+
+They share one nonnegative weight. At $u=0$ the product with the log has limit zero.
+On the sphere write $v=\sqrt{1-u}$. Since
+$\operatorname{atanh}v=\int_0^v (1-t^2)^{-1}\,dt\le v/(1-v^2)$,
+the numerator without $T^k$ is at most one on either piece.
+The measure is bounded above by the arcsine measure, giving
+$0\le J_3\le J_2\le J_1\le J_0\le\pi$ for every intersecting radius and cap height.
+
+Let $H(u)=p_1/2+3p_3u/8+5p_5u^2/16$ and $D=2R\eta$. The exact logarithmic
+side contribution before applying the kernel normalization is
+
+$$
+\sum_{k=0}^{3}[T^k]\bigl(V(T)H(a+wT)\bigr)\,J_k,\qquad
+V_G=D(1-2\eta^2 T),\qquad V_{O,L}=-(d-R)D+\eta w T .
+$$
+
+$D$ is the straight-line distance on the transverse disk between the
+nearest rim point and the end of the intersecting arc. Both points lie
+in the unit support footprint, so $D\le2$. The sum of absolute
+coefficients of $V$ is therefore at most 6 for the gradient and 3 for
+the other operators. All coefficients of $H(a+wT)$ are nonnegative and
+$a+w\le1$. Its coefficient sum is at most $45/32$ for occupancy, $35/4$
+for the gradient and $75/2$ for the Laplacian. For $C=21/(2\pi)$,
+errors bounded by $\epsilon$ in each $J_k$ thus change the full
+normalized operators, including both signed cap prefixes, by at most
+
+| Operator | Absolute change due to the four moment errors per prefix |
+| --- | ---: |
+| $\lambda$ | $2C\,(3)(45/32)\,\epsilon$ |
+| $hG_x$ | $2C\,(6)(35/4)\,\epsilon$ |
+| $h^2L_0$ | $2C\,(3)(75/2)\,\epsilon$ |
+
+These are radius-independent absolute conditioning bounds for the log
+contraction. The remaining algebraic terms and the cap and volume
+arithmetic have their own roundoff. Empty arcs, zero-height prefixes
+and the coaxial limit retain their existing geometric evaluations.
+
+### One non-elementary value per positive cap prefix
+
+Put $U=a+w$, $\kappa=\eta^2$, $d\nu=dT/\sqrt{T(1-\kappa T)}$ and
+$\ell=\operatorname{asinh}(z/\sqrt u)$. Define
+$K_j=U\int_0^1 T^j\ell\,d\nu$. Only **$K_4$** needs a logarithmic
+integral. For $j=3,2,1,0$ integrate the derivative of
+$T^j\sqrt{T(1-\kappa T)}$ by parts to obtain
+
+$$
+\begin{aligned}
+D_j &= \tfrac{Uw}{2}\int_0^1
+         T^{j+1}(1-\kappa T)\frac{f(u)}{u}\,d\nu,\\
+K_j &= \frac{\kappa(j+1)K_{j+1}+D_j}{j+1/2},\qquad
+J_j=\frac{a}{U}K_j+\frac{w}{U}K_{j+1}.
+\end{aligned}
+$$
+
+Here $f=|c|/\sqrt{u+c^2}$ on the cap and $f=1/\sqrt{1-u}$ on the
+sphere. The endpoint product vanishes at the near root and at the
+far root or support sphere. The log is continuous across the cap
+junction. Each $D_j$ is a nonnegative algebraic integral over a
+cubic root with at most a simple pole, an ordinary elliptic reduction.
+Endpoint factors that coincide must be cancelled before evaluation.
+
+The four reverse steps use additions of nonnegative terms.
+An absolute error in $K_4$ propagates to any $K_j$ by at most
+$\prod_{i=0}^3(i+1)/(i+1/2)=128/35$, independently of radius.
+The final $J_j$ is a convex combination. The seed itself is bounded:
+$u\ge UT$ and $\ell\le\log(2/\sqrt u)$ imply
+$U\ell\le\log2-\tfrac12\log T$. Integration against the arcsine
+measure gives $0\le K_4\le2\pi\log2$ even as both $R$ and $d$ vanish.
+
+On the radius sweep the cap is beyond the side and the support cuts the
+rim. Then $U=1$, $w=1-a$ and the seed is a single shifted Appell value
+in the same convention as the [infinite-cylinder gradient](cylinder-gradient-appell.md):
+
+$$
+K_4=\sqrt{w}\,\mathrm B(9/2,3/2)\,
+ F_3(1/2,1/2;9/2,1;6;\kappa,w).
+$$
+
+Indeed $\ell=\sqrt{w(1-T)}\,{}_2F_1(1/2,1;3/2;w(1-T))$.
+Expanding both factors and taking beta moments with weight
+$T^{7/2}(1-T)^{1/2}$ yields the stated parameters. Continuity gives
+the integrable endpoint limits. A cap inside the side uses the original
+$K_4$ with its cap and sphere pieces.
+
+### What was evaluated
+
+Maple exports the four moments after $t=\sqrt{u+c^2}$ on a cap and
+$t=\sqrt{1-u}$ on the sphere. Each piece is a polynomial times
+$t\log|(t+p)/(t-p)|$ over a quartic root, with $p=|c|$ or $p=1$.
+One Euler evaluation per piece supplies the powers for all four moments.
+A separate Maple construction integrates the physical volume for each
+of the three comparison values. Both exports are evaluated at 32 and
+48 decimal digits. The Warp diagnostic receives the four moments per
+prefix rounded to Core precision and computes the other terms from geometry.
+A separate high-precision check recovers them from $K_4$ and the four
+algebraic $D_j$, evaluated on the original $u$ interval. Geometry-only
+Warp evaluation still needs the bounded seed and a stable contraction
+of the ordinary elliptic corrections at the cap and sphere endpoints.
+
+Across 24 controls the largest CUDA FP32 absolute errors, as percentages
+of each term's largest sampled absolute Maple value, were 0.000062% for
+occupancy, 0.000991% for the transverse gradient and 0.000328% for the
+Laplacian. The CPU FP32 maxima were 0.000282%, 0.001729% and 0.000239%.
+The controls include a fixed-gap sweep through $R/h=128$, shortened
+arcs, a near-axis query, a query on the side, tangency and a thin slab
+between caps on the same side of the query.
+
+[Maple export](../../maple/capped_weighted_side.mpl) · [Reproduce the comparison](../../scripts/check_capped_weighted_side.py) · [Radius sweep plot](../../results/capped-weighted-side/occupancy-by-radius.png) · [CUDA FP32 results](../../results/capped-weighted-side/cuda-0-float32.csv)
