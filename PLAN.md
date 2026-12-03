@@ -23,7 +23,8 @@ step is qualified for the element body.
 - Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
   [Step 11](#11-term-interface-from-the-derivations)'s contract
   ([term requests](docs/discretization-interface.md#term-requests-plan-step-11))
-  awaits user review.
+  and [step 12](#12-capability-contract-and-setup-rejection)'s setup check
+  (`fluxbridge.require_terms`) await user review.
 - First target: the fixed obstacles of `obstaclePair`. The user's decisions
   of 2 December 2026 are recorded in the
   [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):
@@ -33,7 +34,7 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Ready once step 11 is accepted: step 12, and the step 13 rows for pressure,
+- Ready once steps 11 and 12 are accepted: the step 13 rows for pressure,
   element loads, shifting and no-penetration. `L_0` exists and is checked for
   triangles and directed edges, so the viscosity row can start on polygon
   obstacles. The circles of `obstaclePair` wait for a disc `L_0`, which is
@@ -124,7 +125,7 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 9 | Simulation time as a device tensor | Done |
 | 10 | Whole-step CUDA graph replay with bodies | Done |
 | 11 | Term interface from the derivations | In review |
-| 12 | Capability contract and setup rejection | Open |
+| 12 | Capability contract and setup rejection | In review |
 | 13 | Read-only term callers in the warpSPH operations | Open |
 | 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
 | 15 | Activation in a solver | Open |
