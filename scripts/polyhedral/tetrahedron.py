@@ -34,21 +34,34 @@ def tetrahedron_grid(points: wp.array(dtype=vec3), cells: wp.array(dtype=wp.vec4
         for opposite in range(4):
             # Cyclic remaining vertices alternate winding in a 3-simplex.
             x,y,z = ids[(opposite+1)%4],ids[(opposite+2)%4],ids[(opposite+3)%4]
+            # Shared faces have one numerical chart. Reverse the moment for
+            # inward winding and use the outward height for the cone test.
+            outward_sign = scalar_t(1)
             if (opposite%2 == 1) != reversed_cell:
+                outward_sign = -outward_sign
+            if x > y:
+                x,y = y,x
+                outward_sign = -outward_sign
+            if y > z:
                 y,z = z,y
+                outward_sign = -outward_sign
+            if x > y:
+                x,y = y,x
+                outward_sign = -outward_sign
             a = points[x]
             b = points[y]
             c = points[z]
             contact = triangle_contact(a,b,c,q,wp.vec3i(x,y,z))
-            if contact.height < zero:
+            outward_height = outward_sign*contact.height
+            if outward_height < zero:
                 inside = False
-            elif contact.height == zero:
+            elif outward_height == zero:
                 boundary_faces += 1
                 n0 = n1
-                n1 = contact.normal
+                n1 = outward_sign*contact.normal
             else:
                 opposite_vertex = opposite
-            total += face_moments(a,b,c,q,kernel,True,contact)
+            total += outward_sign*face_moments(a,b,c,q,kernel,True,contact)
         if inside:
             fraction = scalar_t(1)
             if boundary_faces == 1:
