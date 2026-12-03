@@ -170,7 +170,7 @@ particle's row in the thread, which is deterministic.
 
 ## Term requests (PLAN step 11)
 
-Status: contract for review. Two terms exist in 2D: `G`
+Status: accepted 3 December 2026. Two terms exist in 2D: `G`
 (`kernel_gradient`) for triangles, directed edges and discs, and `L_0`
 (`kernel_laplacian`) for triangles and directed edges. Callers come in
 step 13.

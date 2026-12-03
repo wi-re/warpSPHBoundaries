@@ -20,11 +20,8 @@ step is qualified for the element body.
 
 ## Where we are (3 Dec 2026)
 
-- Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
-  [Step 11](#11-term-interface-from-the-derivations)'s contract
-  ([term requests](docs/discretization-interface.md#term-requests-plan-step-11))
-  and [step 12](#12-capability-contract-and-setup-rejection)'s setup check
-  (`fluxbridge.require_terms`) await user review.
+- Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
+  and 11 and 12 on 3 December 2026. Step 13 is next.
 - First target: the fixed obstacles of `obstaclePair`. The user's decisions
   of 2 December 2026 are recorded in the
   [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):
@@ -34,15 +31,15 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Ready once steps 11 and 12 are accepted: the step 13 rows for pressure,
-  element loads, shifting and no-penetration. `L_0` exists and is checked for
+- Ready: the step 13 rows for pressure, element loads, shifting and
+  no-penetration. `L_0` exists and is checked for
   triangles and directed edges, so the viscosity row can start on polygon
   obstacles. The circles of `obstaclePair` wait for a disc `L_0`, which is
   separate derivation work
   ([integral work plan](docs/integral-work-plan.md#direct-laplacian-for-the-first-target)).
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
   The standalone device-time port is on warpSPH `main`. Steps 11 and 12
-  leave warpSPHCore and warpSPHIntegrators unchanged.
+  left warpSPHCore and warpSPHIntegrators unchanged.
 - On warpSPH `main`, sampled bodies use RHS-only graph replay with eager
   finalization (user-approved 2 December 2026: stock `main` made no
   successful whole-step replay of `drivenSquare`). The boundary branch's
@@ -122,9 +119,9 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 8 | Sampled-body setup built once | Done |
 | 9 | Simulation time as a device tensor | Done |
 | 10 | Whole-step CUDA graph replay with bodies | Done |
-| 11 | Term interface from the derivations | In review |
-| 12 | Capability contract and setup rejection | In review |
-| 13 | Read-only term callers in the warpSPH operations | Open |
+| 11 | Term interface from the derivations | Done |
+| 12 | Capability contract and setup rejection | Done |
+| 13 | Read-only term callers in the warpSPH operations | In progress |
 | 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
 | 15 | Activation in a solver | Open |
 
