@@ -206,3 +206,40 @@ arcs, a near-axis query, a query on the side, tangency and a thin slab
 between caps on the same side of the query.
 
 [Maple export](../../maple/capped_weighted_side.mpl) · [Reproduce the comparison](../../scripts/check_capped_weighted_side.py) · [Radius sweep plot](../../results/capped-weighted-side/occupancy-by-radius.png) · [CUDA FP32 results](../../results/capped-weighted-side/cuda-0-float32.csv)
+
+## Orders for the other kernels
+
+For occupancy, transverse query gradient and direct Laplacian, every
+polynomial layer uses the same $K_j$ family in units of its knot radius.
+The table gives the highest order in the exact side contraction on a
+generic intersecting arc. Each column can be read independently when
+only one operator is requested.
+
+| Kernel | Knot radii in support units | Occupancy or transverse gradient | Direct Laplacian |
+| --- | --- | --- | --- |
+| Wendland2 | 1 | $K_4$ | $K_3$ |
+| Wendland4 | 1 | $K_5$ | $K_4$ |
+| Wendland6 | 1 | $K_7$ | $K_6$ |
+| Cubic spline | 1/2, 1 | $K_3$ | $K_2$ |
+| Quartic spline | 1/5, 3/5, 1 | $K_3$ | $K_2$ |
+| Quintic spline | 1/3, 2/3, 1 | $K_4$ | $K_3$ |
+| B7 | 1/7, 3/7, 5/7, 1 | $K_4$ | $K_3$ |
+
+An odd radial power $r^{2m-1}$ gives a log coefficient proportional to
+$u^m$ in the axial primitive. Even nonnegative powers have polynomial
+axial primitives. The linear side weight raises the highest log degree
+by one. The occupancy flux preserves the odd powers of $W$, and the
+Laplacian flux uses $W'/r$, lowering each odd power by two. A linear
+term in an individual spline layer gives $r^{-1}$ in that last profile,
+whose axial primitive is the bare log. Its coefficient need not carry
+the factor $u$ used in the Wendland2 contraction.
+
+One $K_7$ per distinct active knot and positive cap prefix suffices to
+recover every order in the table by backward recurrence. The maximum
+gain from seed error alone through seven steps is
+$4^7/\binom{14}{7}<4.78$. Spline knots generally have different
+intersecting arcs and cap heights in knot units. They require separate
+values, and their signed layer sum has its own conditioning.
+Maple verifies the degrees at all 15 knots across the seven kernels.
+The CPU/CUDA contraction measurements above cover Wendland2.
+[Symbolic degree check](../../maple/capped_kernel_log_orders.mpl)
