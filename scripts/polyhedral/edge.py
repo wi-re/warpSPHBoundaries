@@ -2,7 +2,9 @@
 import warp as wp
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
-from warpSPHBoundaries.fluxbridge.edges.line_moments import inverse_radius_interval, signed_chord_angle
+from warpSPHBoundaries.fluxbridge.edges.line_moments import (
+    divided_log1p, inverse_radius_interval, signed_chord_angle,
+)
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers, moments_t
 
 vec3 = wp.types.vector(length=3, dtype=scalar_t)
@@ -18,6 +20,52 @@ def solid_interval(a: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
     v0 = wp.abs(w)/(c+a) * (lo/(r0+c))
     v1 = wp.abs(w)/(c+a) * (hi/(r1+c))
     return wp.sign(w)*(scalar_t(2)*wp.atan2(v1-v0, scalar_t(1)+v0*v1))
+
+
+@wp.func
+def scaled_seeds(radius: scalar_t, a: scalar_t, c: scalar_t, w: scalar_t,
+                 lo: scalar_t, hi: scalar_t, r0: scalar_t, r1: scalar_t) -> vec3:
+    width = hi-lo
+    length = r0+r1
+    left,right = r0+lo,r1-hi
+    if lo < scalar_t(0):
+        left = c*(c/(r0-lo))
+    if hi > scalar_t(0):
+        right = c*(c/(r1+hi))
+    cross = left+right
+    # Split the definite inverse-radius logarithm into two positive
+    # increments, then evaluate the deficit with the common width factored.
+    if cross > scalar_t(0) and wp.isfinite(width/cross):
+        x = width/length
+        plus = divided_log1p(x)
+        minus = divided_log1p(width/cross)
+        one = scalar_t(1)
+        h_excess = scalar_t(0.5)*((plus-one)+(minus-one+x)*(length/cross))
+        radial_delta = lo*(lo/(r0+c))+hi*(hi/(r1+c))
+        line_deficit = (radius-c)+c*(radial_delta-scalar_t(2)*c*h_excess)/length
+
+        product = (lo/(r0+c))*(hi/(r1+c))
+        eta = wp.abs(w)/(c+a)
+        etasq = eta*eta
+        angle_den = scalar_t(1)+etasq*product
+        angle_deficit = scalar_t(0)
+        angle = scalar_t(0)
+        eta_x = eta*x
+        if eta_x != scalar_t(0):
+            numerator = eta_x*(scalar_t(1)-product)
+            argument = numerator/angle_den
+            if argument > scalar_t(0) and wp.isfinite(argument):
+                angle = wp.atan(argument)
+                angle_deficit = ((one+etasq)*product
+                                 +(one-product)*(argument-angle)/argument)/angle_den
+            else:
+                angle = wp.atan2(numerator,angle_den)
+                angle_deficit = one-angle/eta_x
+        weighted_deficit = (scalar_t(2)*w/length)*((c+a)*h_excess-scalar_t(0.5)*radial_delta+a*angle_deficit)
+        return vec3(line_deficit,weighted_deficit,scalar_t(2)*wp.sign(w)*angle)
+    inverse = inverse_radius_interval(lo,hi,r0,r1,c)/width
+    solid = solid_interval(a,w,lo,hi,c,r0,r1)
+    return vec3(radius-c*c*inverse,(c+a)*(w*inverse-a*(solid/width))-w,solid)
 
 
 @wp.func
@@ -59,27 +107,33 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
         left = wp.clamp(-chord, lo, hi)
         right = wp.clamp(chord, lo, hi)
     outside = signed_chord_angle(w, lo, left) + signed_chord_angle(w, right, hi)
-    trace = right-left
-    inverse = zero
+    length = right-left
+    trace = zero
+    deficit = zero
     weighted = zero
+    weighted_deficit = zero
     u0 = zero
     u1 = zero
     solid = zero
+    delta_u = zero
     if right > left:
+        trace = one
+        deficit = radius
         r0 = wp.sqrt(c*c + left*left)
         r1 = wp.sqrt(c*c + right*right)
         u0 = (chord-left)*(chord+left)/(radius+r0)
         u1 = (chord-right)*(chord+right)/(radius+r1)
+        delta_u = -(left+right)/(r0+r1)
         if c > zero:
-            inverse = inverse_radius_interval(left, right, r0, r1, c)
-            # Both the occupancy flux and the weighted seed use this angle.
-            solid = solid_interval(a,w,left,right,c,r0,r1)
-            weighted = w*inverse - a*solid
+            seed = scaled_seeds(radius,a,c,w,left,right,r0,r1)
+            deficit = seed[0]
+            weighted_deficit = seed[1]
+            solid = seed[2]
+            weighted = (weighted_deficit+w*trace)/(c+a)
 
     powerA = one
     divdiff = zero
-    end0 = left
-    end1 = right
+    difference = zero
     if inventory and w != zero and height != zero:
         result[6] = wp.sign(height)*mass*((a/radius-one)*outside - solid)
     h_prev = zero
@@ -90,7 +144,7 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
     if inventory:
         degree_limit += 2
     for k in range(degree_limit):
-        basis = powerA*outside + divdiff
+        basis = powerA*outside + divdiff*length
         # F_U(u)=u^j, F_T(u)=R*u^(j+1)/(j+1)-u^(j+2)/(j+2).
         if k <= layers.degree:
             result[1] += layers.coefficients[layer,k]*basis
@@ -106,7 +160,7 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
             h = coef/scalar_t(k)
             result[0] += coef*basis/scalar_t(k)
             if inventory:
-                result[3] += h*(power0-power1)
+                result[3] -= h*difference
                 result[4] -= h*trace
                 result[5] += (h_prev2-radius*h_prev)*basis/scalar_t(k)
                 flux = zero
@@ -117,17 +171,25 @@ def edge_moments(height: scalar_t, w: scalar_t, lo: scalar_t, hi: scalar_t,
                 result[6] += height*flux*basis/scalar_t(k)
         h_prev2 = h_prev
         h_prev = h
+        # Divide the endpoint differences by the chord width before
+        # propagating the moments. Recover the physical line measure once.
+        difference = u0*difference+delta_u*power1
         power0 *= u0
         power1 *= u1
         order = scalar_t(k+1)
         divdiff = A*divdiff + weighted
-        weighted = (radius+a)*weighted - w*trace
-        end0 *= u0
-        end1 *= u1
-        next_trace = ((end1-end0) + order*(radius*trace - c*c*inverse))/(order+one)
-        inverse = radius*inverse - trace
+        next_trace = (power0+right*difference + order*deficit)/(order+one)
+        # Evolve the line and weighted deficits with the same trace state.
+        # They differ from the original moments by exact linear combinations.
+        deficit = radius*(next_trace+deficit)-chord2*trace
+        weighted_deficit = (radius+a)*weighted_deficit+w*((radius-c)*trace-next_trace)
+        if c+a > zero:
+            weighted = (weighted_deficit+w*next_trace)/(c+a)
         trace = next_trace
         powerA *= A
+    result[2] *= length
+    result[3] *= length
+    result[4] *= length
     return result
 
 

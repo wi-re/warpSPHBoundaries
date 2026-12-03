@@ -255,3 +255,45 @@ for profileName in kernelNames do
     end do;
 end do:
 printf("PASS compact support-only faces and local occupied fractions for seven kernels\n"):
+
+# Exact interval-scaled line and angular deficit identities. The
+# logarithms can be split before dividing by width because both vanish
+# at x=0 and their derivatives agree with 2*arctanh(x).
+split := ln(1+x)+ln(1+x/(1-x)):
+check("split inverse-radius logarithm derivative",simplify(diff(split-2*arctanh(x),x)),0):
+check("split inverse-radius logarithm origin",subs(x=0,split),0):
+Hsplit := ((ln(1+x)/x-1)+((ln(1+x/(1-x))/(x/(1-x)))-1+x)/(1-x))/2:
+check("normalized split logarithm",simplify(Hsplit-(split/(2*x)-1)),0):
+
+# The stereographic line parameter makes the solid-angle difference
+# proportional to the same interval width as the inverse-radius seed.
+rr := u->c*(1+u^2)/(1-u^2):
+tt := u->2*c*u/(1-u^2):
+check("stereographic endpoint difference",
+      normal(v-u-(tt(v)-tt(u))*(1-u*v)/(rr(u)+rr(v))),0):
+gammaFactor := (1-p)/(1+eta^2*p):
+angleDeficit := ((1+eta^2)*p+(1-p)*(1-M))/(1+eta^2*p):
+check("angular mean deficit",normal(angleDeficit-(1-gammaFactor*M)),0):
+
+radialSum := 2*c+dr:
+inverseSeed := 2*width*(1+H)/radialSum:
+solidSeed := 2*w*width*gammaFactor*M/((c+a)*radialSum):
+check("normalized line deficit seed",
+      normal((R*width-c^2*inverseSeed)/width-
+             (R-c+c*(dr-2*c*H)/radialSum)),0):
+check("normalized angular deficit seed",
+      normal(((c+a)*(w*inverseSeed-a*solidSeed)-w*width)/width-
+             2*w*((c+a)*H-dr/2+a*angleDeficit)/radialSum),0):
+
+lineDeficit := R*T-c^2*U:
+check("coupled line deficit recurrence",
+      expand((R*Tnext-c^2*(R*U-T))-(R*(Tnext+lineDeficit)-(R^2-c^2)*T)),0):
+weightedDeficit := (c+a)*Q-w*T:
+check("coupled angular deficit recurrence",
+      expand(((c+a)*((R+a)*Q-w*T)-w*Tnext)
+             -((R+a)*weightedDeficit+w*((R-c)*T-Tnext))),0):
+for j from 0 to 15 do
+    check("chord endpoint divided difference",
+          expand((t1*u1^j-t0*u0^j)-(t1-t0)*u0^j-t1*(u1^j-u0^j)),0);
+end do:
+printf("PASS exact scaled line and angular deficit identities\n"):
