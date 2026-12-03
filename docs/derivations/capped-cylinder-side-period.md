@@ -246,6 +246,11 @@ The CPU/CUDA contraction measurements above cover Wendland2.
 
 ## Standalone Warp seed
 
+The [K₇ domain and call examples](capped-cylinder-k7-domain.md) specify the
+full input range for the special-function implementation, including whole
+rims, cap equalities and the caller-owned limits. The examples run the same
+inputs through Warp and the independent Maple reference.
+
 `capped_cylinder_k7(g,q,c)` evaluates the positive prefix at Core
 precision. It takes $g=(d-R)/H$, $q=H/(H+d+R)$ and the nonnegative
 cap height $c$ in knot units. Its first chart uses $U=1$ and
