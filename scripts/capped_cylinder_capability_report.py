@@ -180,6 +180,19 @@ def worst_sample(rows):
     return max(finite, key=lambda row: abs(errors(row)[2]), default=None)
 
 
+def evidence_status(key, device, precision, rows, worst, peak):
+    if not rows:
+        return "Unavailable"
+    if any(not np.isfinite(errors(row)[0]) for row in rows):
+        return "Rejected · nonfinite result"
+    # This CUDA candidate lost essentially the entire resolved FP64
+    # signal. Keep the diagnostic visible with its timings if present.
+    if (key[:2] == ("additional","hessian-xz-z2") and device == "cuda-0" and precision == "float64"
+            and worst is not None and peak and abs(errors(worst)[2]) > 1.e-8*peak):
+        return "Rejected · CUDA FP64 lost the resolved signal"
+    return "Measured"
+
+
 def scale_rows(family, term, kernel, device, precision):
     run = folder(family, device, precision)
     if family in ("coaxial", "coaxial-weighted"):
@@ -325,11 +338,14 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
     i,j = np.unravel_index(np.nanargmax(difference),difference.shape)
     if peak:
         metrics["precision-gap"]["values"][key] = float(100*difference[i,j]/peak)
-    rates,resources,diagnostics = [],{},[]
+    rates,resources,diagnostics,rejected = [],{},[],[]
     for prec,short,suffix,r,grid in zip(PRECISIONS,("fp32","fp64"),("","-64"),rows,grids,strict=True):
         worst = worst_sample(r)
         error = abs(errors(worst)[2]) if worst else None
         local = abs(errors(worst)[1]) if worst else 0.
+        status = evidence_status((family,term,kernel),device,prec,r,worst,peak)
+        if status.startswith("Rejected"):
+            rejected.append(prec.replace("float","FP")+": "+status)
         for metric,value in (("maple-error",error),("maple-peak",100*error/peak if error is not None and peak else None),
                              ("maple-local",100*error/local if local else None),
                              ("nonfinite",int(np.count_nonzero(~np.isfinite(grid))))):
@@ -352,6 +368,8 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
             metrics["throughput-"+short]["values"][key] = timing[-1][col]
         metrics["speed-ratio"]["values"][key] = timing[-1][3]
     extra = " Plane height c/h = 0.625 − the displayed axial coordinate." if family == "horizontal" else ""
+    if rejected:
+        extra += " " + ". ".join(rejected) + ". Timings describe the rejected candidate."
     return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
                 asset=port_field(bundle,device,key,arrays),x=x.tolist(),y=y.tolist(),
                 note=DOMAINS[family]+extra,peak=peak,gap_point=[int(j),int(i)],samples=samples,probes=probes,
@@ -401,8 +419,9 @@ def capability_section(all_cases):
                 resource = allocation(family,term,kernel,device,precision)
                 spill = resource.get("offline_ptxas",{})
                 profile = "Linear cone" if kernel == "LinearCone" else ("Geometry" if geometry_term(family,term,kernel) else kernel)
+                status = evidence_status(key,device,precision,readings,worst,peak)
                 rows.append((term_name(term),profile,
-                             device.upper(),precision.replace("float","FP"),len(readings),
+                             device.upper(),precision.replace("float","FP"),status,len(readings),
                              sum(not np.isfinite(errors(row)[0]) for row in readings),describe(worst) if worst else "—",
                              number(value),number(reference),number(signed),
                              number(100*abs(signed)/peak if signed is not None and peak else None),
@@ -411,7 +430,7 @@ def capability_section(all_cases):
                              number(resource.get("theoretical_occupancy_percent")),
                              number(spill.get("spill_load_bytes")),number(spill.get("spill_store_bytes"))))
         details.append("<details><summary>"+escape(SOURCE_NAMES[family])+"</summary>"+
-                       table(("Scalar request","Kernel","Device","Precision","References","Nonfinite","Worst sampled input",
+                       table(("Scalar request","Kernel","Device","Precision","Evidence status","References","Nonfinite","Worst sampled input",
                               "Warp","Maple","Warp − Maple","|Error| / sampled peak (%)","M/s at largest batch",
                               "CUDA registers/thread","CUDA local B/thread","Occupancy ceiling (%)",
                               "Offline spill load B","Offline spill store B"),rows)+"</details>")
