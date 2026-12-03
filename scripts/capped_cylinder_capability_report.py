@@ -21,6 +21,7 @@ RESULTS = ROOT / "results"
 OUTPUT = RESULTS / "capped-cylinder" / "capped-cylinder-capabilities.html"
 SOURCES = {
     "surface": "capped-cylinder-surface",
+    "stress": "capped-cylinder-stress",
     "rim": "capped-cylinder-rim",
     "bulk": "capped-cylinder-bulk",
     "hessian": "capped-cylinder-hessian",
@@ -35,6 +36,7 @@ SOURCES = {
 }
 SOURCE_NAMES = {
     "surface": "Side and end caps",
+    "stress": "Surface lever-by-normal moments",
     "rim": "Off-axis axial gradient",
     "bulk": "Axial-odd bulk contractions",
     "hessian": "Hessian components from cap traces",
@@ -49,6 +51,7 @@ SOURCE_NAMES = {
 }
 DOMAINS = {
     "surface": "Finite filled cylinder and unit support, with arbitrary transverse distance and signed axial caps. Unweighted side and cap geometry plus scalar and first W moments on each cap.",
+    "stress": "Unweighted constant-stress lever-by-normal tensor ∫ q⊗n dS. The side evaluates XX, YY and ZX together. Each cap evaluates XZ and ZZ together with its outward normal. Transverse reflection gives the omitted zero components.",
     "rim": "Off-axis finite cylinder with arbitrary ordered fixed caps. The axial gradient is the lower minus upper W cap trace. The dense report uses radius 0.75 h and length 1.25 h.",
     "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
     "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
@@ -66,6 +69,13 @@ NAMES = {
     "side-normal-x": "Side integrated normal X",
     "side-first-x": "Side first X",
     "side-first-z": "Side first Z",
+    "side-xx": "Side lever-by-normal XX",
+    "side-yy": "Side lever-by-normal YY",
+    "side-zx": "Side lever-by-normal ZX",
+    "lower-xz": "Lower cap lever-by-normal XZ",
+    "lower-zz": "Lower cap lever-by-normal ZZ",
+    "upper-xz": "Upper cap lever-by-normal XZ",
+    "upper-zz": "Upper cap lever-by-normal ZZ",
     "axial-gradient": "Axial gradient Gz",
     "mass-z": "Bulk first mass Z",
     "laplacian-z": "Bulk first Laplacian Z",
@@ -93,14 +103,18 @@ NAMES = {
 }
 OPEN = (
     ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. General Warp evaluation remains open beyond the measured components."),
-    ("Kernel-weighted lateral trace", "Weighted side W has high-precision analytic references for all seven profiles, including mixed cap and sphere endpoints. The Warp side evaluator currently measures unweighted geometry."),
+    ("Kernel-weighted lateral trace", "High-precision references cover scalar, first and second weighted surface moments on each face for all seven profiles at the mixed cap and sphere geometry. The Warp side evaluator measures unweighted geometry."),
     ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. High-precision references cover the three oriented components for seven profiles. General Warp evaluation remains open."),
     ("General pressure and approach gates", "The exact meridian reduction applies at fixed azimuth to general affine pressure and approach gates. Evaluation of the general outer azimuth integral remains open."),
     ("General oblique cone and sectors", "Oblique-cone volume has high-precision geometric controls. Measured Warp coverage includes the off-axis axial cone and the listed coaxial sectors."),
 )
-NONNEGATIVE = {"side-area","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
+NONNEGATIVE = {"side-area","side-yy","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
                "lower-cap-xW","upper-cap-xW","volume","axial-cone"}
 COAXIAL_RESTRICTIONS = {"pressure-coaxial-z","approach-coaxial-z"}
+STRESS_ENTRIES = {
+    "side-stress-tensor":("Side",("side-",),3),
+    "cap-stress-tensor":("One cap",("lower-","upper-"),2),
+}
 
 
 def term_name(term):
@@ -152,8 +166,8 @@ def cases(device, precision):
     grouped = {}
     for family in SOURCES:
         run = folder(family, device, precision)
-        if family in ("surface", "cuts", "coaxial", "coaxial-weighted", "sector"):
-            name = {"surface": "controls.csv", "cuts": "comparisons.csv",
+        if family in ("surface", "stress", "cuts", "coaxial", "coaxial-weighted", "sector"):
+            name = {"surface": "controls.csv", "stress": "controls.csv", "cuts": "comparisons.csv",
                     "coaxial": "signed-errors.csv", "coaxial-weighted": "signed-errors.csv",
                     "sector": "signed-errors.csv"}[family]
             inputs = [(None, run / name)]
@@ -204,6 +218,11 @@ def evidence_status(rows, worst, peak):
     return "Measured"
 
 
+def stress_entry(term):
+    return next(name for name,(_,prefix,_) in STRESS_ENTRIES.items()
+                if term == name or term.startswith(prefix))
+
+
 def scale_rows(family, term, kernel, device, precision):
     run = folder(family, device, precision)
     if family in ("coaxial", "coaxial-weighted"):
@@ -216,7 +235,13 @@ def scale_rows(family, term, kernel, device, precision):
     timed_term = term
     if family == "surface":
         timed_term = term.replace("lower-cap-", "upper-cap-")
-    path = run / kernel / "throughput.csv" if family in ("bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient") else run / kernel / timed_term / "throughput.csv"
+    if family == "stress":
+        timed_term = stress_entry(term)
+        path = run / timed_term / "throughput.csv"
+    elif family in ("bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient"):
+        path = run / kernel / "throughput.csv"
+    else:
+        path = run / kernel / timed_term / "throughput.csv"
     return {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
             float(r["cuda_event_ms"] or r["wall_ms"])) for r in read_csv(path) if r["function"] == timed_term}
 
@@ -226,12 +251,16 @@ def allocation(family, term, kernel, device, precision):
         return {}
     run = folder(family, device, precision)
     timed_term = term.replace("lower-cap-", "upper-cap-") if family == "surface" else term
-    timed_dir = run / kernel
+    if family == "stress":
+        timed_term = stress_entry(term)
+    timed_dir = run / timed_term if family == "stress" else run / kernel
     if family in ("surface", "cuts", "sector", "coaxial", "coaxial-weighted", "restrictions"):
         timed_dir /= timed_term
     timed_path = timed_dir / "resources.json"
     timed = json.loads(timed_path.read_text()).get(timed_term,{}) if timed_path.is_file() else {}
-    if family == "surface":
+    if family == "stress":
+        path = timed_dir / "inventory-resources.json"
+    elif family == "surface":
         path = run / "inventory-resources.json"
     else:
         directory = {"axial-cone": "cone", "volume": "volume"}.get(term, term)
@@ -266,6 +295,8 @@ def surface_fields(path):
 
 def field_grid(family, term, kernel, device, precision):
     run = folder(family, device, precision)
+    if family == "stress":
+        return surface_fields(run/"field.npz").get(term)
     if family == "surface":
         return surface_fields(run/kernel/"field.npz").get(term)
     path = (run if family == "cuts" else run/kernel)/(term+".npy")
@@ -410,17 +441,27 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
                         cylinderOutline=None,gridNote=" · on-axis radius sweep · cap planes at z/h = ±0.625")
     if review:
         extra += " " + ". ".join(review) + "."
+    timing_note = ("Warmed CUDA batch sweep, with one selected scalar per interaction." if device=="cuda-0"
+                   else "Single-threaded Warp CPU timings for diagnostic comparison.")
+    reference_note = (f"Signed error is Warp minus Maple. The sampled peak {peak:.8g} is the largest absolute "
+                      "Maple control for this term and kernel. Spatial reference errors appear at matched inputs.")
+    if family == "stress":
+        face,_,count = STRESS_ENTRIES[stress_entry(term)]
+        timing_note = f"{face} evaluates {count} tensor components together per query–surface interaction."
+        if device != "cuda-0":
+            timing_note += " Single-threaded Warp CPU timings are diagnostic."
+        if not np.isfinite(reference).any():
+            reference_note += " The independent Maple controls for this tensor component appear in the probe table."
     return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
                 asset=port_field(bundle,device,key,arrays),x=x.tolist(),y=y.tolist(),
                 note=DOMAINS[family]+extra,peak=peak,gap_point=[int(j),int(i)],samples=samples,probes=probes,
                 probeNote="Exact Maple controls at additional geometry inputs. Labels include their physical cap heights.",
-                referenceNote=f"Signed error is Warp minus Maple. The sampled peak {peak:.8g} is the largest absolute Maple control for this term and kernel. Spatial reference errors are shown only where the measurement matches a Maple chart coordinate.",
+                referenceNote=reference_note,
                 signedErrors=True,diagnostics=diagnostics,timings=timing,resources=resources,
                 timingColumns=["Interactions","FP32 M/s","FP64 M/s","Speed ratio ×",
                                "FP32 event ms" if device=="cuda-0" else "FP32 wall ms",
                                "FP64 event ms" if device=="cuda-0" else "FP64 wall ms"],
-                timingNote=("Warmed CUDA batch sweep, with one selected scalar per interaction." if device=="cuda-0"
-                            else "Single-threaded Warp CPU timings for diagnostic comparison."),
+                timingNote=timing_note,
                 resourceNote="CUDA allocation and available offline compiler data on the recorded entry.",**axes)
 
 
@@ -472,6 +513,15 @@ def reference_section():
         [side_terms[row["term"]],row["kernel"],side_geometry[row["geometry"]],row["reference"]]
         for row in read_csv(RESULTS/"capped-cylinder-euler"/"side-values.csv")
     )
+    face_names = {"side":"Side", "lower":"Lower cap", "upper":"Upper cap"}
+    surface = read_csv(RESULTS/"capped-surface-euler"/"surface.csv")
+    for row in surface:
+        face, index = row["term"].split("-")
+        rows.append([f"{face_names[face]} · W moment {index}", row["kernel"], mixed, row["reference"]])
+    gated = read_csv(RESULTS/"capped-offset-axial-restrictions"/"mixed-vectors.csv")
+    for row in gated:
+        gate, component = row["term"].split("-")
+        rows.append([f"Offset axial {gate} {component.upper()}", row["kernel"],row["geometry"],row["reference"]])
     rows.extend(
         [plane_terms[row["component"]],row["kernel"],tilted_geometry[row["geometry"]]+normal,row["reference"]]
         for row in read_csv(RESULTS/"capped-cylinder-tilted"/"plane-values.csv")
@@ -485,11 +535,15 @@ def reference_section():
     pending = "" if any(row["geometry"] == "mixed" for row in bulk) else (
         '<p>The mixed off-axis bulk reference file is pending.</p>'
     )
+    if not surface:
+        pending += '<p>The weighted face moment reference file is pending.</p>'
     return (
         '<section id="offline-reference"><h2>Offline analytic reference values</h2>'
         '<p>Unit-support values from Maple-derived formulas evaluated at high precision. The device and precision '
         'controls above apply only to the measured Warp fields. In the tilted-plane rows, <i>a</i> is the signed plane offset. '
-        'For the oblique cone, the cylinder axis passes through (d, 0) and the gate is n·q ≥ μ|q|.</p>'
+        'Surface moment indices are powers of X, Y and Z in spatial order. In offset axial pressure and '
+        'approach rows, “bands” lists the signed intervals retained by the positive gate. For the oblique cone, '
+        'the cylinder axis passes through (d, 0) and the gate is n·q ≥ μ|q|.</p>'
         + pending +
         '<div class="controls"><label>Reference term<select id="offline-term"></select></label>'
         '<label>Kernel<select id="offline-kernel"></select></label></div>'
@@ -532,6 +586,31 @@ def reference_section():
     )
 
 
+def stress_scaling(configurations):
+    rows = []
+    for term,(face,_,count) in STRESS_ENTRIES.items():
+        for device,precision in configurations:
+            timing = scale_rows("stress",term,"geometry",device,precision)
+            resource = allocation("stress",term,"geometry",device,precision)
+            spill = resource.get("offline_ptxas",{})
+            for batch,(rate,latency) in sorted(timing.items()):
+                rows.append((f"{face} · {count} tensor components",device.upper(),precision.replace("float","FP"),f"{batch:,}",
+                             number(rate),number(latency),number(resource.get("registers_per_thread")),
+                             number(resource.get("local_bytes_per_thread")),
+                             number(resource.get("theoretical_occupancy_percent")),
+                             number(spill.get("spill_load_bytes")),number(spill.get("spill_store_bytes"))))
+    if not rows:
+        return ""
+    return (
+        "<h4>Tensor batch scaling</h4><p>Each interaction evaluates three components for the side or "
+        "two for one signed cap. Rates count interactions; CPU timings are wall latency and CUDA latencies "
+        "are device events. CUDA resource values describe the whole tensor entry.</p>"
+        + table(("Tensor request","Device","Precision","Interactions","Million interactions/s","Latency (ms)",
+                 "CUDA registers/thread","CUDA local B/thread","Occupancy ceiling (%)",
+                 "Offline spill load B","Offline spill store B"),rows)
+    )
+
+
 def capability_section(all_cases):
     sources = []
     details = []
@@ -553,30 +632,34 @@ def capability_section(all_cases):
                 worst = worst_sample(readings)
                 peak = sampled_peak(readings)
                 value, reference, signed = errors(worst) if worst else (None,None,None)
-                timing = scale_rows(family,term,kernel,device,precision)
-                resource = allocation(family,term,kernel,device,precision)
+                timing = {} if family == "stress" else scale_rows(family,term,kernel,device,precision)
+                resource = {} if family == "stress" else allocation(family,term,kernel,device,precision)
                 spill = resource.get("offline_ptxas",{})
                 profile = "Linear cone" if kernel == "LinearCone" else ("Geometry" if geometry_term(family,term,kernel) else kernel)
                 status = evidence_status(readings,worst,peak)
-                rows.append((term_name(term),profile,
-                             device.upper(),precision.replace("float","FP"),status,len(readings),
-                             sum(not np.isfinite(errors(row)[0]) for row in readings),describe(worst) if worst else "—",
-                             number(value),number(reference),number(signed),
-                             number(100*abs(signed)/peak if signed is not None and peak else None),
-                             f"{number(timing[max(timing)][0])} at {max(timing):,}" if timing else "—",
-                             number(resource.get("registers_per_thread")),number(resource.get("local_bytes_per_thread")),
-                             number(resource.get("theoretical_occupancy_percent")),
-                             number(spill.get("spill_load_bytes")),number(spill.get("spill_store_bytes"))))
-        details.append("<details><summary>"+escape(SOURCE_NAMES[family])+"</summary>"+
-                       table(("Scalar request","Kernel","Device","Precision","Evidence status","References","Nonfinite","Worst sampled input",
-                              "Warp","Maple","Warp − Maple","|Error| / sampled peak (%)","M/s at largest batch",
-                              "CUDA registers/thread","CUDA local B/thread","Occupancy ceiling (%)",
-                              "Offline spill load B","Offline spill store B"),rows)+"</details>")
+                row = (term_name(term),profile,device.upper(),precision.replace("float","FP"),
+                       status,len(readings),sum(not np.isfinite(errors(row)[0]) for row in readings),
+                       describe(worst) if worst else "—",number(value),number(reference),number(signed),
+                       number(100*abs(signed)/peak if signed is not None and peak else None))
+                if family != "stress":
+                    row += (f"{number(timing[max(timing)][0])} at {max(timing):,}" if timing else "—",
+                            number(resource.get("registers_per_thread")),number(resource.get("local_bytes_per_thread")),
+                            number(resource.get("theoretical_occupancy_percent")),
+                            number(spill.get("spill_load_bytes")),number(spill.get("spill_store_bytes")))
+                rows.append(row)
+        columns = ("Scalar request","Kernel","Device","Precision","Evidence status","References","Nonfinite","Worst sampled input",
+                   "Warp","Maple","Warp − Maple","|Error| / sampled peak (%)")
+        if family != "stress":
+            columns += ("M/s at largest batch","CUDA registers/thread","CUDA local B/thread","Occupancy ceiling (%)",
+                        "Offline spill load B","Offline spill store B")
+        details.append("<details><summary>"+escape(SOURCE_NAMES[family])+"</summary>"+table(columns,rows)
+                       +(stress_scaling(all_cases) if family == "stress" else "")+"</details>")
     links = [
         ("Coaxial occupancy and axial gradient fields","capped-cylinder/capped-cylinder.html"),
         ("Off-axis cap and axial gradient fields","capped-cylinder-rim/capped-cylinder-rim.html"),
         ("Coaxial moments and timings","capped-coaxial-moments/README.md"),
         ("Surface derivation and checks","../docs/derivations/capped-cylinder-surface.md"),
+        ("Surface lever-by-normal derivation","../docs/derivations/capped-cylinder-stress.md"),
         ("Axial-odd bulk derivation","../docs/derivations/capped-cylinder-bulk.md"),
         ("Horizontal pressure plane derivation","../docs/derivations/cylinder-horizontal-pressure.md"),
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
@@ -590,6 +673,8 @@ def capability_section(all_cases):
         ("Radial and side Euler reference values (CSV)","capped-cylinder-euler/side-values.csv"),
         ("Tilted plane reference values (CSV)","capped-cylinder-tilted/plane-values.csv"),
         ("Full off-axis bulk reference values (CSV)","capped-flux-euler/bulk-values.csv"),
+        ("Weighted face moment reference values (CSV)","capped-surface-euler/surface.csv"),
+        ("Offset axial gate reference vectors (CSV)","capped-offset-axial-restrictions/mixed-vectors.csv"),
         ("Oblique cone volume reference values (CSV)","capped-oblique-cone/euler.csv"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
@@ -652,7 +737,7 @@ def report():
             m["title"] = m["title"].replace("the FP64 grid peak","sampled Maple peak")
             m["unit"] = m["unit"].replace("the FP64 grid peak","sampled Maple peak").replace("disc interactions","query–cylinder interactions")
         for family,term,kernel in sorted(set(data[0])|set(data[1])):
-            if family not in ("surface","rim","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
+            if family not in ("surface","stress","rim","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
                 continue
             plain = geometry_term(family,term,kernel)
             if plain and family=="surface" and kernel!="Wendland2":
