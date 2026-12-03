@@ -216,6 +216,10 @@ done
 python scripts/check_polygon_moment_matrix.py compare
 ```
 
+### Closed planar two-sided viscosity
+
+The oblique triangle and concave polygon add 56 cells for $P_{xx},P_{xy},P_{yy}$ and scalar Morris across the seven kernels. All 336 Maple probes fall below 0.1% of field peak. The largest error on the triangle is 0.03045% (CUDA FP32, Wendland6 $P_{xy}$) and on the polygon 0.00670% (CPU FP32, Wendland6 $P_{yy}$). Across both dense grids the largest FP32 residual in $P_{xx}+P_{yy}+M$ is 0.00418% of the scalar Morris peak. At $2049^2$ queries, one requested component on CUDA measures 693–4,839 M closed elements/s in FP32 and 199–1,146 M/s in FP64. Each query traverses every directed edge. [Matrix and reproduction](../results/planar-viscosity-final/README.md) · [Independent reflected-quadrant check](#independent-controls-for-closed-geometries)
+
 ### Quadratic Laplacian trace for planar rigid rotation
 
 Select **Quadratic Laplacian trace, boundary flux** in the [edge report](../results/straight-moments/rigid-rotation/edge-report-length-1-portable.html). The field is the signed edge integral before kernel normalization. Select **Quadratic Laplacian trace · rigid rotation** in the [polygon notebook](../notebooks/triangle_polygon_fields.ipynb) for the dimensionless closed result, including $4\lambda$. [Derivation](derivations/triangle-polygon-moments.md#quadratic-trace-for-planar-rigid-rotation)
@@ -414,10 +418,11 @@ The normalized Maple suite checks the centre, both tangencies, an independently 
 
 ## Disc equivalents of the straight-edge inventory
 
-The disc report uses the straight-edge inventory viewer. Its matrix covers 38 components and seven kernels on CPU and CUDA. Selecting a cell opens its measured field alongside the matrix. Each field contains both precisions on 127,360 valid grid positions. The horizontal axis is the signed gap $(d-R)/h$ and the vertical axis is $R/h$. The default matrix shows the largest sampled absolute FP32 error against Maple, divided by that component’s FP64 grid peak. The default spatial plot uses the same denominator for the dense FP32–FP64 difference. A diamond marks the selected extremum and the pointer reads the original floating-point values. The sample table identifies off-grid probes.
+The disc report uses the straight-edge inventory viewer. Its matrix covers 41 components and seven kernels on CPU and CUDA. Selecting a cell opens its measured field alongside the matrix. Each field contains both precisions on 127,360 valid grid positions. The horizontal axis is the signed gap $(d-R)/h$ and the vertical axis is $R/h$. The default matrix shows the largest sampled absolute FP32 error against Maple, divided by that component’s FP64 grid peak. The default spatial plot uses the same denominator for the dense FP32–FP64 difference. A diamond marks the selected extremum and the pointer reads the original floating-point values. The sample table identifies off-grid probes.
 
 | Open the report | Contents |
 | --- | --- |
+| [Wendland6 quadratic Laplacian trace](../results/disc-inventory/disc-quadratic-laplacian-trace-Wendland6.html) | Single scalar trace with measured field, timing and compiler resources. |
 | [B7 occupancy](../results/disc-inventory/disc-occupancy-B7.html) | Single-output request with occupancy measurements, timings and compiler resources. |
 | [Wendland6 radial Hessian $xx$](../results/disc-inventory/disc-hessian-xx-Wendland6.html) | Small standalone file with both devices, Maple checks, the full field and timings for the tensor entry. |
 | [Wendland6 inventory](../results/disc-inventory/disc-inventory-Wendland6.html) · [All seven kernels](../results/disc-inventory/disc-inventory.html) | Standalone HTML with every selected grid embedded. |
@@ -450,13 +455,18 @@ The largest sampled FP32 errors use each component’s maximum absolute FP64 gri
 | Measured group | CUDA error / peak | CPU error / peak | Component giving the CUDA maximum |
 | --- | ---: | ---: | --- |
 | Radial gradient and direct Laplacian | 0.000815% | 0.000828% | B7 radial gradient |
-| Volume, seven independent scalar requests | 0.00282% | 0.00410% | Wendland6 Morris scalar |
+| Original seven independent scalar volume requests | 0.00282% | 0.00410% | Wendland6 Morris scalar |
+| Three additional scalar quadratic Laplacian requests | 0.00517% | 0.00553% | Wendland6 $L_{xx}$ on a concentric disc |
 | Tensor, nine outputs | 0.111% | 0.0779% | Wendland4 radial Hessian $xx$ |
 | Surface and cuts, twenty outputs | 0.0147% | 0.0148% | Quintic cutoff $xK_1$ |
 
+Across all seven kernels at 1,048,576 disc interactions the two new scalar diagonals and the trace span 176–1,090 M/s on CUDA FP32 and 8.03–42.25 M/s on CUDA FP64. These numbers time each quantity individually. The existing joint flux, split-tensor and surface entries display their respective combined costs in the viewer. [Per-request timings and resources](../results/disc-inventory/volume/)
+
+The oblique world-frame check compares $L_{xx}, L_{xy}, L_{yy}$, the quadratic trace and all three assembled kernel Hessian components at seven physical probes per kernel. At $R=1/4$, $x=25/128$, $y=0$, $h=1/16$, Maple's two Wendland4 contributions to $H_{xx}$ are $-2303.99958$ and $2303.22103$ in inverse length squared. Their exact sum is $-0.77856$. CUDA FP32 gives $-0.74341$. The absolute error is 4.51% of this small difference and 0.00212% of the probe peak. [World-coordinate checker](../scripts/check_disc_world_moments.py) · [Physical probes](../results/disc-inventory/world/) · [Separate Maple contributions](../results/disc-inventory/world/Wendland4-cancellation.log)
+
 At $(R/h,d/h)=(15/16,3/64)$ the old CUDA FP32 Wendland6 radial Hessian $xx$ was 11.297025. The factored entry gives 11.142599 and Maple gives 11.142593785. The largest sampled CUDA FP32 error for this component fell from 1.386% to 0.000105% of its grid peak. The reformulation keeps the derivative in powers of the support deficit and shares the arc moments among the projected, gated and Hessian outputs. All nine components were finite on the measured chart. Small sign errors persist in projected diagonals near zero. The matrix reports their largest magnitude and the detail panel reports the count. [Symbolic identities](../maple/59_disc_tensor_factorization.mpl) · [Matched field and timing comparison](../results/disc-inventory/tensor-factor-trial/compare-cuda.txt)
 
-The disc volume inventory binds the smoothing kernel and one scalar request at setup. For example, `measurement_kernel("B7", OCCUPANCY)` uses the B7 layer degree 6 and the occupancy degree gain 2, so it carries nine coefficients through Carlson duplication. Each interaction in that launch evaluates B7 occupancy and writes one Core scalar. The full inventory compiles 49 combinations per precision from the same equations. A caller selecting B7 occupancy needs only that entry. Each cost cell uses timing and compiler receipts for its own specialization. [Scalar evaluator](../scripts/disc_moments/volume.py) · [Polynomial degrees](derivations/disc-moments.md#normalized-evaluator)
+The disc volume inventory binds the smoothing kernel and one scalar request at setup. For example, `measurement_kernel("B7", OCCUPANCY)` uses the B7 layer degree 6 and the occupancy degree gain 2, so it carries nine coefficients through Carlson duplication. Each interaction in that launch evaluates B7 occupancy and writes one Core scalar. The ten volume requests compile 70 combinations per precision from the same equations. A caller selecting B7 occupancy needs only that entry. Each cost cell uses timing and compiler receipts for its own specialization. [Scalar evaluator](../scripts/disc_moments/volume.py) · [Polynomial degrees](derivations/disc-moments.md#normalized-evaluator)
 
 The CUDA timing batches contain 4,096, 65,536 and 1,048,576 shuffled interactions. CPU batches contain 4,096, 16,384 and 65,536. Rates use warmed wall time. To measure one request, run `python scripts/check_disc_inventory.py measure --device cuda:0 --kernels B7 --volume-terms occupancy` in the chosen Core precision. [Field grids, scaling sweeps and resource receipts](../results/disc-inventory/volume/)
 
@@ -494,3 +504,52 @@ See the [registered geometry results](../../warpSPHDevelopment/curvatureBoundari
 for the CPU, CUDA and replay receipts and the
 [obstacle-pair results](../../warpSPHDevelopment/curvatureBoundaries/results/registered-obstacle-pair-20261129/README.md)
 for the same-type and mixed-discretization checks.
+
+## Ordinary moments on tetrahedra and closed triangle meshes
+
+The [closed-solid matrix](../results/polyhedral-face/tet-moments.html) compares a tetrahedron, a four-tet subdivision and its four outward faces on three $129^2$ slices. Each diagnostic returns 27 scalars together. Start with the [edge-only fields](../results/polyhedral-face/edge-fields.html) to isolate individual primitives. A separate [cubical control](#independent-controls-for-closed-geometries) changes both the shape and its triangulation.
+
+Against Maple on CUDA FP32, the largest sampled Wendland6 errors on the closed solids occur in the quadratic Laplacian. For $L_{xy}$ at $z/h=0.875$, they reach 0.449% of the slice peak for one tet, 0.735% for the four-tet partition and 0.427% for its exterior skin. Relative to each representation’s $z/h=0.25$ peak, those same discrepancies are 0.0975%, 0.160% and 0.0928%. Another component, $L_{xz}$ on the coplanar partition slice, reaches 0.553% of its ordinary-height peak. The isolated grazing face has a much smaller signal. Its Wendland6 $C_{zy}$ discrepancy is over 32,000% of that slice’s peak and 0.0289% of the ordinary-height peak. [Partition probes](../results/polyhedral-face/slice-partition-matrix-Wendland6-cuda-0-n129-z0.875.json) · [Face probes](../results/polyhedral-face/slice-face-matrix-Wendland6-cuda-0-n129-z0.875.json)
+
+In the direct representation comparison, 45 of 1,134 CPU FP32 entries and 44 of 1,134 CUDA FP32 entries differ by more than 0.1% of the corresponding mesh slice peak. Each entry compares one component, kernel, height and volume representation with the skin. The maxima are 0.466% and 0.456%, both Wendland6 $L_{xy}$ at $z/h=0.875$. All FP64 representation differences fall below $9\times10^{-10}$% of peak. The viewer separately reports each representation's error against Maple. [CPU differences](../results/polyhedral-face/matrix-comparison-cpu.json) · [CUDA differences](../results/polyhedral-face/matrix-comparison-cuda-0.json)
+
+| Complete diagnostic at 1,048,576 queries, M whole queries/s across the seven kernels | CUDA FP32 | CUDA FP64 |
+| --- | ---: | ---: |
+| One face's contribution | 220–901 | 61.5–181 |
+| One tetrahedron | 51.1–249 | 13.3–46.5 |
+| Same solid, four tetrahedra | 12.8–63.7 | 2.84–12.0 |
+| Same solid, four exterior faces | 50.5–251 | 13.7–48.1 |
+
+Each row times the whole joint calculation. The CUDA tetrahedron entry used 167/255 registers and 480/776 local bytes per thread in FP32/FP64. Its FP64 cold compile/load took 230 seconds. [FP32 timing sweep](../results/polyhedral-face/matrix-timings-cuda-0-float32-z0.25.json) · [FP64 timing sweep](../results/polyhedral-face/matrix-timings-cuda-0-float64-z0.25.json)
+
+## Independent controls for closed geometries
+
+The [Maple controls](../maple/closed_moment_controls.mpl) use the seven kernel profiles and direct angular and radial integration. They bypass the runtime edge, Carlson and face formulas. The coordinates are exactly representable in both Core precisions. The [checker](../scripts/check_closed_moment_controls.py) records every signed component and its absolute error.
+
+| Control at unit support | What the comparison exercises |
+| --- | --- |
+| Reflected quadrant | A triangle and a square each fill the same quadrant of the support disk. Reflection fixes the sign of projected $xy$. Both projected diagonals and scalar Morris have independent closed values. |
+| Disc with $R=d=5/8$ | On a radial shell the two angular weights are $\arccos z\pm z\sqrt{1-z^2}$ with $z=4r/5$. Integrating them against $r^3\Delta W$ gives the two diagonal quadratic Laplacian moments and their trace without Carlson functions. A rotation with direction $(3/5,-4/5)$ also fixes all three world-frame components. |
+| Reflected octant of a cube | Six tetrahedra with alternating input windings and twelve independently constructed outward faces describe the same cube. Exact spherical octant moments at its corner check all 27 stored components, including mixed Cartesian signs, the zero constant Laplacian and occupancy $1/8$. |
+
+From the checkout root in the Warp environment, generate the oracle and run each precision on the desired device.
+
+```sh
+mkdir -p results/closed-moment-controls
+maple -q maple/closed_moment_controls.mpl > results/closed-moment-controls/reference.csv
+for geometry in planar disc polyhedron; do
+    for precision in float32 float64; do
+        env warpSPHCore_PRECISION="$precision" python scripts/check_closed_moment_controls.py "$geometry" --device cpu
+    done
+done
+```
+
+Each device and precision yields 56 planar, 42 disc and 378 polyhedral signed comparisons, for 1,904 in total. Every resolved control has the expected sign. Each geometry below uses unit support and each component retains its own units.
+
+| Largest absolute control error | CPU FP32 | CUDA FP32 | CPU FP64 | CUDA FP64 |
+| --- | ---: | ---: | ---: | ---: |
+| Triangle and square | 8.58e−6 | 8.58e−6 | 1.60e−14 | 1.60e−14 |
+| Disc, including rotated components | 9.74e−6 | 6.88e−6 | 8.66e−15 | 8.44e−15 |
+| Six tetrahedra and twelve exterior faces | 4.26e−6 | 4.26e−6 | 3.97e−15 | 2.61e−15 |
+
+The regular planar viscosity flux and 3D occupancy flux can carry nonzero contributions on edges or faces outside the support. These checks exercise the complete loop or surface. Using only the edges or faces found by a local support search would require accounting for the omitted flux. [Planar derivation](derivations/triangle-polygon-moments.md) · [Polyhedral derivation](derivations/polyhedral-moments.md) · [Signed control results](../results/closed-moment-controls/)
