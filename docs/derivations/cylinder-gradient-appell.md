@@ -125,3 +125,51 @@ mkdir -p results/cylinder-gradient-appell
 bash maple/verify_scripts.sh cylinder_gradient_appell \
   | tee results/cylinder-gradient-appell/maple.log
 ```
+
+## Conditioning across the clipped chart
+
+The half-space peak $3/2$ bounds the gradient component for any solid at
+unit support. Indeed $K_1=20C_3(1-r)^3$ is nonnegative, so integrating
+$X K_1$ over the positive $X$ half-ball maximizes that component. Its
+integral is $20\pi C_3\int_0^1 r^3(1-r)^3dr=3/2$.
+
+The two arguments of the shifted function also have bounded sensitivity.
+The positive Euler integral gives
+$|F_x|\le (35/16)\mathrm B(5/2,4)/\mathrm B(3/2,9/2)<0.706$
+by applying $g\le35/8$ and $1-xt\ge1-t$ after differentiating.
+The other derivative is nonnegative and maximal at $(x,\delta)=(0,1)$.
+Gauss summation gives $0\le F_\delta\le32/7$ there. Together with
+$F\ge65536/(24255\pi)$ this bounds the relative change of $F$ by
+$6.136\max(|\Delta x|,|\Delta\delta|)$ between any two points of the
+unit square. At exact arguments a relative error in the supplied $F$
+carries unchanged into $G$ and its absolute effect divided by $3/2$ can
+only be smaller. This gives a radius-independent accuracy target for the
+missing special-function evaluator.
+
+## Finite-precision assembly on clipped arcs
+
+The dense reference sums the defining Appell function in the angular
+argument $x$. Write $F=\sum_{n\ge0}w_n x^n H_n(\delta)$, where
+$w_n=(-1/2)_n(3/2)_n/[(6)_n n!]$ and
+$H_n={}_2F_1(2,3/2;6+n;\delta)$. Euler's integral, or its positive
+series coefficients, gives $1\le H_n\le H_0(1)=16/7$.
+For $n\ge1$, the weights have one sign and
+$|w_{n+1}/w_n|<n/(n+6)$. The absolute tail starting at $n$ is therefore
+at most $(16/7)|w_n|x^n(n+5)/5$. The offline checker uses 40 digits
+and a $10^{-19}$ absolute tail budget for $F$. At $x=\delta=1$ the
+direct sum needs 35 terms for relative error below $2^{-24}$ and
+2,024 for $2^{-53}$, as checked against the Catalan value. This cost
+rules out porting this summation to Warp. [Reference implementation](../../scripts/cylinder_gradient_reference.py)
+
+On the 123,392 clipped chart cells, Warp computes $x$, $\delta$ and
+the physical scale in Core precision. The experiment evaluates the
+shifted $F_3$ offline at those *rounded* arguments, rounds its result
+once to the same precision, and multiplies on the device. The maximum
+absolute FP32 error was $0.0000283\%$ of the unit-support planar peak
+of $1.5$, on both CPU and CUDA. FP64 reached $5.93\times10^{-14}\%$
+against the binary64-stored reference. At $R/h=16$ and signed gap
+$+0.75h$, FP32 CUDA gave $0.01324232947$ against $0.01324232779$.
+The clipped chart covers $R/h\le8$; extra probes extend to 2,048.
+The experiment isolates geometric rounding and final scaling. Complete
+clipped throughput and the accuracy of a device implementation of
+this shifted $F_3$ remain open. [Per-query fields](../../results/cylinder-gradient/cylinder-gradient.html) · [Radius sweep](../../results/cylinder-gradient/clipped-gradient.png) · [Independent elementary enclosure](cylinder-gradient-bounds.md)

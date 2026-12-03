@@ -29,6 +29,13 @@ check("axial Gauss upper bound",GAMMA(9/2)/(GAMMA(5/2)*GAMMA(3))-35/8):
 wallRatio:=simplify(Beta(3/2,5)/Beta(3/2,9/2)):
 check("tangent outer chart scale",wallRatio-65536/(24255*Pi)):
 
+# Uniform component and argument sensitivity bounds for the clipped function.
+check("half-space upper bound for any solid",20*Pi*normalization*int(r^3*(1-r)^3,r=0..1)-3/2):
+check("delta derivative bound at x=0",simplify(1/2*GAMMA(7)*GAMMA(3/2)
+      /(GAMMA(4)*GAMMA(9/2)))-32/7):
+xSlope:=simplify(35/16*Beta(5/2,4)/Beta(3/2,9/2)):
+if not is(evalf((xSlope+32/7)/wallRatio)<6.136) then error "argument sensitivity" end if:
+
 branchValue := proc(xx, delta)
     return evalf(AppellF3(-1/2,2,3/2,3/2,6,evalf(xx),evalf(delta)));
 end proc:
@@ -89,4 +96,13 @@ for R in [1/4,1] do
 end do:
 assertClose("on-side far tangent",21/64*tangentValue(1)/(1/2),
       normalization*(7295/448-555*Catalan/32),10^(-45)):
+# Independent positive-volume controls for the real whole-ring reference.
+# Include the largest disagreement with Maple's general complex continuation.
+Digits:=70:
+for configuration in [[7/256,1/4,1200],[19/128,27/32,160],[25/128,25/32,200]] do
+    d,R,count:=op(configuration);
+    bulk,tail:=op(volumeOracle(d,R,count));
+    if not is(tail<10^(-25)) then error "unresolved bulk control",d,R end if;
+    printf("BULK %a %a %.35e %.6e\n",d,R,bulk,tail);
+end do:
 printf("PASS shifted cylinder gradient Appell identity and real continuation\n"):

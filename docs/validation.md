@@ -622,7 +622,8 @@ separate controls. [Geometric operators](../scripts/cylinder_moments/surface.py)
 | Support overlap volume | Arbitrary offset, unweighted | 0.000052% |
 | Kernel-weighted occupancy | On the axis, seven kernels | 0.00548% |
 | Direct Laplacian | On the axis, seven kernels | 0.0434% |
-| Wendland2 radial gradient | Off-axis endpoint split fails for increasing radius | 3,465% on CUDA at $R/h=16$ and gap $0.75h$, normalized by the planar peak |
+| Wendland2 radial gradient | Whole ring inside support, including far tangency | 0.00395% of the planar peak on CPU and 0.00374% on CUDA (Maple at the stress extrema) |
+| Wendland2 radial gradient | Support-clipped arc, geometric assembly with shifted $F_3$ supplied offline | 0.0000283% of the planar peak; complete device evaluation remains open |
 
 The first three rows use their own FP64 grid peak. The two axis rows
 use each kernel's own sampled Maple peak at unit support. All five
@@ -632,9 +633,13 @@ the axial sweep includes small occupancy overshoots and Laplacian
 sign reversals near the rim. For the geometric rows, Maple also checks
 $\partial_R V=A$ and $-\partial_d V=N$ on whole and partial rings.
 The kernel-weighted checks independently integrate 3D bulk shells.
-The gradient split supplies one exact Maple endpoint to Warp, isolating
-the cancellation before further error from a device implementation of
-that endpoint. [Coaxial sweep and timing](../results/cylinder-axis/README.md)
+The whole-ring gradient runs from geometry alone and can still have the
+wrong sign at grazing. On a clipped arc, the former logarithmic split
+gave 3,465% of planar peak error on CUDA at radius 16 and gap 0.75.
+The new direct expression has one bounded special-function factor. The
+[gradient report](../results/cylinder-gradient/cylinder-gradient.html)
+distinguishes the measured whole-ring operation and the partial clipped
+calculation with the supplied factor. [Coaxial sweep and timing](../results/cylinder-axis/README.md)
 · [Off-axis gradient study](derivations/cylinder-wendland2-gradient.md)
 
 Run these from the checkout root in the Warp environment. Both devices
@@ -655,3 +660,39 @@ python scripts/check_cylinder_geometry.py reference
 python scripts/check_cylinder_geometry.py reference --volume
 python scripts/cylinder_inventory_report.py
 ```
+
+### Reproducing the off-axis cylinder gradient
+
+The viewer compares all 4,000 whole-ring cells with the real elliptic
+endpoint reference. Three independent positive volume integrals check that
+reference, including the point at which Maple's direct complex continuation
+differs most ($3.25\times10^{-12}$ at $R/h=1/4$, $d/h=7/256$).
+The viewer retains the direct Maple values as a separate comparison.
+On clipped arcs, 247 overlapping Maple values agree after rounding to
+binary64. All 123,392 clipped reference cells also satisfy the elementary
+enclosure. The report gives end-to-end timings for the whole-ring gradient.
+
+```bash
+set -o pipefail
+mkdir -p results/cylinder-gradient results/cylinder-gradient-appell
+bash maple/verify_scripts.sh cylinder_gradient_appell > results/cylinder-gradient-appell/maple.log
+bash maple/verify_scripts.sh cylinder_gradient_bounds
+bash maple/verify_scripts.sh cylinder_gradient_field > results/cylinder-gradient/direct-maple.log
+python scripts/cylinder_whole_reference.py
+python scripts/cylinder_gradient_reference.py
+python scripts/cylinder_gradient_reference.py --verify
+for precision in float32 float64; do
+  export warpSPHCore_PRECISION="$precision"
+  for device in cpu cuda:0; do
+    python scripts/check_cylinder_gradient_clipped.py --device "$device"
+    python scripts/check_cylinder_gradient_whole.py --device "$device" --maple
+  done
+done
+python scripts/cylinder_gradient_report.py
+python scripts/cylinder_inventory_report.py
+```
+
+The [fixed-gap comparison figure](../results/cylinder-gradient/clipped-gradient.png)
+also uses the archived CUDA logarithmic-split controls. Generate them
+with the [earlier split check](derivations/cylinder-wendland2-gradient.md)
+and run `python scripts/plot_cylinder_gradient.py`.
