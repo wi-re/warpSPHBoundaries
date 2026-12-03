@@ -12,8 +12,8 @@ realRoots:=proc(f,t,a,b)
                 r in [solve(numer(normal(f)),t)])};
 end proc;
 
-addPiece:=proc(X,Y,t,a,b,left,right,h,pieces,j)
-    local q2,events,knots,row,r,k,v,mid,rr,P,P0,expr,cut,answer,s,i,A;
+addPiece:=proc(X,Y,t,a,b,left,right,h,pieces,j,split)
+    local q2,events,knots,row,r,k,v,mid,rr,P,P0,expr,cut,answer,s,i,A,w,rrPoly;
     q2:=normal(X^2+Y^2); rr:=h^2+q2;
     events:={a,b,op(realRoots(X-left,t,a,b)),op(realRoots(X-right,t,a,b))};
     P0:=0;
@@ -34,7 +34,7 @@ addPiece:=proc(X,Y,t,a,b,left,right,h,pieces,j)
         P:=0;
         for row in pieces do
             if is(eval(rr,t=mid)<row[1]^2) then
-                P:=row[2](sqrt(rr)); break;
+                P:=row[2](w); break;
             end if;
         end do;
         if j=0 then
@@ -43,14 +43,21 @@ addPiece:=proc(X,Y,t,a,b,left,right,h,pieces,j)
         elif j=1 then expr:=-P*diff(Y,t);
         else expr:=P*diff(X,t);
         end if;
-        if expr<>0 then answer:=[op(answer),[cut[i],cut[i+1],normal(expr)]] end if;
+        if expr<>0 then
+            rrPoly:=rem(expand(expr),w^2-rr,w);
+            if split then
+                answer:=[op(answer),[cut[i],cut[i+1],normal(coeff(rrPoly,w,0)),normal(coeff(rrPoly,w,1)),normal(rr)]];
+            else
+                answer:=[op(answer),[cut[i],cut[i+1],normal(eval(rrPoly,w=sqrt(rr))) ]];
+            end if;
+        end if;
     end do;
     return answer;
 end proc;
 
 # In global coordinates n=(nt,0,nz), cylinder axis at (cx,cy).
 # In-plane coordinates are along (nz,0,-nt) and (0,1,0).
-Contour:=proc(t::name,R,cx,cy,lower,upper,h,nt,nz,pieces::list,j::nonnegint)
+Contour:=proc(t::name,R,cx,cy,lower,upper,h,nt,nz,pieces::list,j::nonnegint,split::boolean:=false)
     local left,right,o,a,b,x,y,H,sgn,answer,v,dir,u;
     if not is(nt^2+nz^2=1) or not is(nt>0) or nz=0 or j>2 then
         error "expected tilted unit normal with positive transverse component and component 0..2";
@@ -63,13 +70,13 @@ Contour:=proc(t::name,R,cx,cy,lower,upper,h,nt,nz,pieces::list,j::nonnegint)
     # Two finite charts (-1..1) together traverse the ellipse counterclockwise.
     for sgn in [1,-1] do
         x:=o+sgn*a*(1-t^2)/(1+t^2); y:=cy+sgn*b*2*t/(1+t^2);
-        answer:=[op(answer),op(addPiece(x,y,t,-1,1,left,right,h,pieces,j))];
+        answer:=[op(answer),op(addPiece(x,y,t,-1,1,left,right,h,pieces,j,split))];
     end do;
     for dir in [-1,1] do
         u:=`if`(dir=-1,left,right);
         if is(abs(u-o)<a) then
             H:=b*sqrt(1-((u-o)/a)^2);
-            answer:=[op(answer),op(addPiece(u,cy+dir*H*t,t,-1,1,left,right,h,pieces,j))];
+            answer:=[op(answer),op(addPiece(u,cy+dir*H*t,t,-1,1,left,right,h,pieces,j,split))];
         end if;
     end do;
     return answer;

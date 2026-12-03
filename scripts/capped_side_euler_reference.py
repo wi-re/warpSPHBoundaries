@@ -19,14 +19,19 @@ def multiply_linear(poly, x):
     return [poly[0], *(poly[i]-x*poly[i-1] for i in range(1,len(poly))), -x*poly[-1]]
 
 
-def euler_panel(left, right, powers, logs, degree):
+def euler_panel(left, right, powers, logs, degree, anchor=None):
     """Integrate monomials against the Euler density, with and without the log ratio."""
+    has_log = any(logs.values())
     width = right-left
     a, b = 1+powers[left], 1+powers[right]
     if a<=0 or b<=0:
         raise ArithmeticError("uncombined singularity in the side differential")
     prefactor = width**(a+b-1)
     log0 = (logs[left]+logs[right])*mp.log(width)
+    if anchor is not None:
+        for endpoint in (left,right):
+            if logs[endpoint]:
+                log0 -= logs[endpoint]*mp.log(abs(anchor-endpoint))
     factors = []
     for root in powers.keys() | logs.keys():
         if root == left or root == right:
@@ -40,12 +45,14 @@ def euler_panel(left, right, powers, logs, degree):
             mid = (left+right)/2
             if mid==left or mid==right:
                 raise ArithmeticError(f"coincident Euler endpoint {left} {right} {root} {x}")
-            first = euler_panel(left,mid,powers,logs,degree)
-            second = euler_panel(mid,right,powers,logs,degree)
+            first = euler_panel(left,mid,powers,logs,degree,anchor)
+            second = euler_panel(mid,right,powers,logs,degree,anchor)
             return tuple([u+v for u,v in zip(f,g)] for f,g in zip(first,second))
         factors.append((x,power,weight))
         prefactor *= abs(root-left)**power
-        log0 += weight*mp.log(abs(root-left))
+        if weight:
+            log0 += weight*(mp.log(abs(root-left)) if anchor is None else
+                            mp.log((left-root)/(anchor-root)))
 
     # D(s) f'(s)=T(s)f(s); its exponent derivative yields f times the log ratio.
     den = [mp.mpf(1)]
@@ -65,29 +72,34 @@ def euler_panel(left, right, powers, logs, degree):
     # at either endpoint. Only the independent arbitrary-precision reference uses this series.
     terms = 3*mp.mp.dps+24
     beta = [mp.beta(a,b)]
-    left_log = [mp.digamma(a)-mp.digamma(a+b)]
-    right_log = [mp.digamma(b)-mp.digamma(a+b)]
+    left_log = [mp.digamma(a)-mp.digamma(a+b)] if has_log else []
+    right_log = [mp.digamma(b)-mp.digamma(a+b)] if has_log else []
     for j in range(terms+degree):
         beta.append(beta[-1]*(a+j)/(a+b+j))
-        left_log.append(left_log[-1]+1/(a+j)-1/(a+b+j))
-        right_log.append(right_log[-1]-1/(a+b+j))
+        if has_log:
+            left_log.append(left_log[-1]+1/(a+j)-1/(a+b+j))
+            right_log.append(right_log[-1]-1/(a+b+j))
     f, df = [mp.mpf(1)], [mp.mpf(0)]
     # With all conjugate roots present the coefficient recurrences are real.
-    den,t,dt = ([mp.re(v) for v in poly] for poly in (den,t,dt))
+    den,t,dt = ([mp.chop(v) for v in poly] for poly in (den,t,dt))
     for n in range(1,terms):
         normal = mp.mpf(0)
         derivative = mp.mpf(0)
         for j in range(1,min(order,n)+1):
             scale = t[j-1]-(n-j)*den[j]
             normal += scale*f[n-j]
-            derivative += scale*df[n-j]+dt[j-1]*f[n-j]
+            if has_log:
+                derivative += scale*df[n-j]+dt[j-1]*f[n-j]
         f.append(normal/n)
         df.append(derivative/n)
     plain, logged = [], []
     for j in range(degree+1):
         plain.append(prefactor*mp.fdot(f,beta[j:j+terms]))
-        logged.append(prefactor*mp.fsum(beta[n+j]*(df[n]+f[n]*(
-            log0+logs[left]*left_log[n+j]+logs[right]*right_log[n+j])) for n in range(terms)))
+        if has_log:
+            logged.append(prefactor*mp.fsum(beta[n+j]*(df[n]+f[n]*(
+                log0+logs[left]*left_log[n+j]+logs[right]*right_log[n+j])) for n in range(terms)))
+        else:
+            logged.append(mp.mpf(0))
     # Return physical t^j moments so adjacent continuations add with the same basis.
     def unscale(series):
         return [mp.fsum(comb(k,j)*left**(k-j)*width**j*series[j] for j in range(k+1))
@@ -165,7 +177,7 @@ def main():
         writer = csv.writer(stream)
         writer.writerow(("geometry","kernel","term","reference"))
         for key,value in high.items():
-            writer.writerow((*key,mp.nstr(value,digits-8)))
+            writer.writerow((*key,mp.nstr(mp.chop(value),digits-8)))
     print(f"{len(high)} signed references; largest precision change {mp.nstr(worst,5)}")
     print("Wendland2 mixed cap/sphere Gx =",mp.nstr(high["mixed","Wendland2","gradient-x"],30))
 
