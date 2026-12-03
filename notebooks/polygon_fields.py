@@ -4,7 +4,7 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
-from warpSPHBoundaries.fluxbridge.edges.angular_moments import hessian_component_flux
+from warpSPHBoundaries.fluxbridge.edges.angular_moments import hessian_component_flux, viscosity_flux
 from warpSPHBoundaries.fluxbridge.edges.affine_trace import affine_gradient_flux
 from warpSPHBoundaries.fluxbridge.edges.spatial_moments import first_mass_flux
 from warpSPHBoundaries.fluxbridge.edges.kernel_trace import kernel_interval, segment_kernel_flux
@@ -80,6 +80,8 @@ def contour(vertices: wp.array(dtype=vec2), xs: wp.array(dtype=scalar_t), ys: wp
                 total += quadratic_laplacian_component_flux(d, lo, hi, kernel, tangent, normal, row, col)
             elif term == 9:
                 total += hessian_component_flux(d, lo, hi, kernel, tangent, normal, row, col)
+            elif term == 10 or term == 11:
+                total += viscosity_flux(d, lo, hi, kernel, term == 10, tangent, normal, row, col)
     total *= eval_C_d(2, kernel)
     if occupancy_weight != 0:
         fraction = scalar_t(winding)

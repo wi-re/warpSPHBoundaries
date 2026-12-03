@@ -12,7 +12,7 @@ def area_share(d: scalar_t, lo: scalar_t, hi: scalar_t) -> scalar_t:
     line = clipped_line(d,lo,hi,scalar_t(1))
     if line.hi <= line.lo or d == scalar_t(0):
         return scalar_t(0)
-    return d*(line.hi-line.lo-line.angle)/scalar_t(2)
+    return d*(line.hi-line.lo-line.signed_angle/d)/scalar_t(2)
 
 
 @wp.func

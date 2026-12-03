@@ -11,7 +11,7 @@ The ordinary moments reduce to finite combinations of powers, square roots, loga
 | Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the continuity calculation. Constant-pressure forces and contact projection require the same vector. |
 | Occupancy, linear fields and polynomial bulk drag | **Internal Warp baseline** for occupancy, both first value moments and the three affine-gradient components. Higher polynomial material products remain partial. |
 | Direct Laplacian for viscosity | **Implemented, not yet called.** The constant term $L_0$ is assembled for both geometries and all seven simulation kernels (`kernel_laplacian`) and checked against Maple on registered bodies. No solver operation calls it yet. The internal numerical inventory measures the first moments, all three second moments and the rigid-rotation trace. [Status](../integral-work-plan.md#direct-laplacian-for-the-first-target) |
-| Unregularized Morris, projected viscosity and split Hessian | **Internal Warp baseline** for the full unweighted Hessian. Individual projected and radial terms have edge diagnostics. Their traces and components recover the unregularized Morris and radial second-derivative moments. The named parked Morris operator itself uses a shifted denominator. Projected moments cover field weights through degree two. |
+| Unregularized Morris, projected viscosity and split Hessian | **Internal Warp baseline** for scalar unregularized Morris, the separate two-sided projected components and the full unweighted Hessian. The weighted projected and radial terms have edge diagnostics through field degree two. The named parked Morris operator uses a shifted denominator. |
 | Cone gradient, support area and wedge area | **Parked** for triangles and polygons. |
 | Positive affine pressure, active gradient and moving pressure chord | **Parked for one case** with a nonperiodic convex polygon container, exterior solid and Wendland C2. The general straight-sided clipping formula is derived. |
 | Approach-only projected viscosity | **Derived only.** Rigid motion gives a half-plane cut. General affine motion gives an elementary rational integral. A general evaluator still needs stable handling of the changing interval endpoints. |
@@ -251,6 +251,57 @@ I_\alpha[K]=M_m\int_{D_x} P(e_\theta)\,d\theta+
 $$
 
 Both forms apply to triangles and oriented polygon loops, with holes contributing their outward solid normals. The compact formula also applies directly to an exterior solid using its occupied directions. An edge through the query carries zero radial flux away from the query. Use the angular correction at that point. At a vertex the **angular moment** matters. For $P=y_1y_2$ the full-circle angular integral vanishes, but the first-quadrant integral is $1/2$. Multiplying the full-support moment by the occupied angle fraction would miss this entry. Each angular integral is elementary, for example using $z=\tan(\theta/2)$ as in section 7.
+
+### Closed-contour projected viscosity and scalar Morris
+
+For the unweighted two-sided law, the radial primitive in unit-support
+coordinates is $w(r)-w(0)$ for $A_{jk}$ and its negative for scalar Morris.
+Here $w$ is extended by zero outside the support. Define
+$e=(s\,t+d\,n)/r$ for a unit tangent $t$, outward normal $n$ and
+$r^2=s^2+d^2$. The directed edge contributes
+
+$$
+A_{jk,e}=d\int_{s_0}^{s_1}\frac{w(r)-w(0)}{r^2}\,e_j e_k\,ds,\qquad
+I_{0,e}[K_1]=-d\int_{s_0}^{s_1}\frac{w(r)-w(0)}{r^2}\,ds .
+$$
+
+Each closed-element value has units $h^{-2}$ after multiplication by
+$C_2/h^2$. The primitive vanishes at the query, so an edge through the
+query has zero flux. Exterior segments supply the constant $-w(0)$.
+On a closed contour these segments also supply the anisotropic corner
+contribution when the query is a vertex. This form requires the whole
+oriented contour, including edges beyond support. The compact form with
+the occupied-direction correction is required if a search supplies only
+nearby edges.
+
+Translate one truncated layer to $\sum_j c_jr^j$ on its chord. Subtract
+the constant algebraically on that chord and integrate $-c_0$ on the
+remainder of the edge. Let $V_j=d\int r^{j-2}\,ds$,
+$N_j=d^3\int r^{j-4}\,ds$ and $X_j=d^2\int sr^{j-4}\,ds$.
+The projected contraction is
+$t_jt_k V+(n_jn_k-t_jt_k)N+(t_jn_k+n_jt_k)X$, with world axes as
+subscripts on the frame vectors. Scalar Morris uses $-V$.
+The constant seeds are the signed chord angle $\Theta$,
+$N_0=(\Theta+[ds/r^2])/2$ and $X_0=-[d^2/r^2]/2$.
+The remaining identities are
+
+$$
+V_1=d[\operatorname{asinh}(s/|d|)],\quad V_2=d[s],\quad
+V_j=\frac{d[sr^{j-2}]+(j-2)d^2V_{j-2}}{j-1}\quad(j\geq3),
+$$
+$$
+N_1=d[s/r],\quad N_j=d^2V_{j-2}\quad(j\geq2),\qquad
+X_j=\begin{cases}
+d^2[\log r],&j=2,\\
+d^2[r^{j-2}]/(j-2),&j\ne2 .
+\end{cases}
+$$
+
+Summing the projected diagonals gives $-I_0[K_1]$. The two diagonals
+are nonpositive and scalar Morris is nonnegative on a closed solid for
+the seven kernels. The final sum can show small sign errors near support
+misses because the constant exterior terms cancel across edges.
+[Maple pole-free endpoint and quadrant checks](../../maple/30_triangle_polygon_moments.mpl)
 
 ### What the line primitive actually integrates
 

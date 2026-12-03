@@ -20,7 +20,7 @@ class LineInterval:
     r0: scalar_t
     r1: scalar_t
     inverse: scalar_t
-    angle: scalar_t
+    signed_angle: scalar_t
 
 
 @wp.func
@@ -36,7 +36,7 @@ def clipped_line(d: scalar_t, lo: scalar_t, hi: scalar_t, radius: scalar_t) -> L
             line.r1 = wp.sqrt(d*d + line.hi*line.hi)
             if d != scalar_t(0):
                 line.inverse = inverse_radius_interval(line.lo, line.hi, line.r0, line.r1, wp.abs(d))
-                line.angle = signed_chord_angle(d, line.lo, line.hi)/d
+                line.signed_angle = signed_chord_angle(d, line.lo, line.hi)
     return line
 
 
@@ -51,7 +51,7 @@ def radius_power(line: LineInterval, exponent: int) -> scalar_t:
         value = line.inverse
     elif exponent < 0:
         power = -2
-        value = line.angle
+        value = line.signed_angle / line.d
     d2 = line.d*line.d
     while power < exponent:
         power += 2

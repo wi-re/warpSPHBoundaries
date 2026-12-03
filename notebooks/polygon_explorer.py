@@ -30,8 +30,10 @@ TERMS = {"Occupancy": (0, 0), "Gradient x": (1, 0), "Gradient y": (1, 1),
          "Weighted Laplacian y · Green": (4, 1),
          "Quadratic Laplacian trace · rigid rotation": (5, 0)}
 TERMS.update({f"First mass moment {axis}": (6, i) for i, axis in enumerate(("x", "y"))})
-for label, term in (("Affine gradient", 7), ("Quadratic Laplacian", 8), ("Kernel Hessian", 9)):
+for label, term in (("Affine gradient", 7), ("Quadratic Laplacian", 8), ("Kernel Hessian", 9),
+                    ("Projected viscosity", 10)):
     TERMS.update({f"{label} {axes}": (term, i) for i, axes in enumerate(("xx", "xy", "yy"))})
+TERMS["Scalar Morris"] = (11, 0)
 KERNELS = ("Wendland6", "Wendland4", "Wendland2", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7")
 
 
@@ -99,6 +101,10 @@ def maple_expression(args, term, component):
         return f'MomentReference:-HessianComponent({args},{component//2+1},{(component+1)//2+1})'
     if term == 8:
         return f'MomentReference:-Laplacian({args},{quadratic[component]})'
+    if term == 10:
+        return f'MomentReference:-Moment({args},"Wr/r^3",{quadratic[component]})'
+    if term == 11:
+        return f'MomentReference:-Moment({args},"K1",[0,0])'
     powers = "[0,0]" if term == 2 else linear[component]
     return f'MomentReference:-Laplacian({args},{powers})'
 
