@@ -39,7 +39,7 @@ def _occupancy_layer(a: scalar_t, knot: scalar_t, degree: int, coefficients: mom
 
     trace = chord
     scaled_trace = a * (a * trace)
-    mass_seed = knot * seed + scaled_trace
+    mass_seed = knot * knot * seed + scaled_trace
     total = coefficients[0] * (mass_seed / scalar_t(3))
     for k in range(1, degree + 1):
         order = scalar_t(k)
