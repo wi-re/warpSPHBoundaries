@@ -73,6 +73,33 @@ $$
 
 Subtracting $R^3 f_0/r^3$ gives the compact profile. Its solid-angle term uses the same half-angle as the face basis. The collinear limit uses $r=|t|$ and $c^2\int dt/r\to 0$ for $c^2=a^2+w^2$; the line integrals can remain nonzero there. The independent Maple reference instead integrates radial powers on their exact knot intervals.
 
+### Interval-scaled edge recurrences
+
+On the clipped interval $[t_0,t_1]$, let $\ell=t_1-t_0$, $a$ be the absolute face height, and $\overline T_k,\overline U_k,\overline Q_k$ be the interval averages of $(R-r)^k$, $(R-r)^k/r$, and $w(R-r)^k/(r+a)$. Evolve the line deficit $D_k=R\overline T_k-c^2\overline U_k$ and the angular deficit $B_k=(c+a)\overline Q_k-w\overline T_k$. If $u_i=R-r_i$, define $b_k=(u_1^k-u_0^k)/\ell$. The exact updates are
+
+$$
+\begin{aligned}
+b_{k+1}&=u_0 b_k-\frac{t_0+t_1}{r_0+r_1}u_1^k,\\
+\overline T_{k+1}&=\frac{u_0^{k+1}+t_1 b_{k+1}+(k+1)D_k}{k+2},\\
+D_{k+1}&=R(\overline T_{k+1}+D_k)-(R^2-c^2)\overline T_k,\\
+B_{k+1}&=(R+a)B_k+w\bigl((R-c)\overline T_k-\overline T_{k+1}\bigr).
+\end{aligned}
+$$
+
+The radial divided differences consume $\overline Q_k=(B_k+w\overline T_k)/(c+a)$. Factoring $\ell$ also lets the tangent line moment use $-b_k$ directly in its primitive. The area contribution outside the clipped chord still carries the saturated radial primitive. The regular limits at a zero-width chord or at $c=0$ supply the collinear cases.
+
+Let $L=r_0+r_1$, $x=\ell/L$, and $H=\operatorname{atanh}(x)/x-1$. The exact logarithm identity $2\operatorname{atanh}(x)=\log(1+x)+\log(1+x/(1-x))$ gives $H$ as a combination of divided logarithms. Rationalizing the denominator $L-\ell$ avoids subtracting nearly equal lengths. Put $\Delta_r=t_0^2/(r_0+c)+t_1^2/(r_1+c)$. The first line deficit is $D_0=(R-c)+c(\Delta_r-2cH)/L$.
+
+For the angular seed, let $v_i=t_i/(r_i+c)$, $p=v_0v_1$, and $\eta=|w|/(c+a)$. Then $\gamma=(1-p)/(1+\eta^2p)$ and $z=\eta x\gamma$. The signed solid-angle term is $2\operatorname{sign}(w)\arctan z$. With $M=\arctan(z)/z$, write $1-\gamma M=((1+\eta^2)p+(1-p)(1-M))/(1+\eta^2p)$. The normalized angular deficit is
+
+$$
+B_0=\frac{2w}{L}\left((c+a)H-\frac{\Delta_r}{2}+a(1-\gamma M)\right).
+$$
+
+The shared arctangent supplies the compact occupancy solid-angle term and the angular deficit. These are finite polynomial moment updates at Core precision. Maple checks the exact seed identities and the recurrences. [Edge calculation](../../scripts/polyhedral/edge.py) · [Independent identities](../../maple/51_polyhedral_face_traces.mpl)
+
+At $z/h=0.875$, the matched $129^2$ CUDA FP32 Wendland6 partition has a maximum gap of 0.1250% of the ordinary-height FP64 field peak. The archived evaluator reached 0.4690% against the same field. The single-tet and exterior-mesh maxima are 0.1250% and 0.1223%, respectively. These values exceed the 0.1% comparison threshold. The new comparison includes the shared-face ordering change in the tetrahedral partition. The isolated face maximum moves from 0.0992% to 0.0504%. [Targeted matrices and Maple controls](../../results/polyhedral-accuracy/targeted/) · [Archived support-local matrices](../../results/polyhedral-face/)
+
 ### Ordinary moment matrix
 
 The [internal Warp driver](../../scripts/plot_polyhedral_face.py) assembles 27 scalar components at unit support. It records occupancy, $G$, $m_1$, the nine entries of $C$, $L_0$, the three entries of $L_j$, the six independent entries of the symmetric $L_{jk}$, and its trace. The auxiliary vector field in the viewer shows $\lVert m_1\rVert$. The matrix is a joint diagnostic. Each output's rate covers the measured shared launch for its geometry.
