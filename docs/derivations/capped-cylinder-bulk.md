@@ -137,6 +137,137 @@ period. The witness identifies the additional dependency in this
 reduction. A stable general Warp evaluator remains open.
 [Exact Maple witness](../../maple/capped_bulk_period.mpl)
 
+### Normalized input and endpoint charts
+
+For one knot of radius $H$, use $g=(d-R)/H$, $q=H/(H+d+R)$ and
+$z=\operatorname{clamp}(c/H,-1,1)$. Set $A=|g|$ and $B=(1-q)/q$.
+Then $R/H=(B-g)/2$ and $d/H=(B+g)/2$. A knot that reaches the side has
+$A\le1$ and $0<q\le 1/(1+A)$. For a positive-radius cylinder, equality
+in the $q$ bound occurs on the axis with $g<0$. The equality with $g\ge0$
+is a zero-radius limit. The bare period is even in $g$ and odd in $z$.
+Geometry prefactors in the physical terms still use the sign of $g$.
+
+Put $a=A^2$, $b=B^2$, $c=|z|$, $U=\min(b,1)$ and
+$V=\min(U,\max(a,1-c^2))$. For $A<B$ the positive cap prefix is
+
+$$
+\mathcal L_+(g,q,c)=\int_a^U
+\frac{\ell_c(u)}{\sqrt{(u-a)(b-u)}}\,du,
+\qquad
+\ell_c(u)=\operatorname{asinh}\frac{\min(c,\sqrt{1-u})}{\sqrt u}.
+$$
+
+| Geometry | Evaluation of the bare period |
+| --- | --- |
+| $z=0$ or $A=1$ | Zero. |
+| $A=B>0$ | The conic interval collapses at fixed total measure $\pi$. The positive prefix is $\pi\operatorname{asinh}(\min(c,\sqrt{1-a})/A)$. |
+| $a+c^2\ge1$ | The cap lies outside the knot at every point of the arc. The [existing Appell log weight](cylinder-appell-evaluator.md) gives the saturated sphere prefix. |
+| $b+c^2\le1$ | The fixed cap supplies every endpoint of the whole ring. |
+| $a+c^2<1<b+c^2$ | The cap supplies the endpoint through $V$ and the sphere supplies the rest. |
+
+The far-rim tangency $q=1/2$ separates whole and knot-clipped rings.
+For $A=0$ and $B>0$ the logarithm at the near wall is integrable.
+For $A=B\to0$ at a fixed positive cap height the bare period diverges.
+For $q\to0$ the bare period tends to zero. Its nontrivial finite limit
+uses the scaling below.
+
+On the cap-controlled interval, the deficit relative to the saturated
+sphere prefix has the common $\log u$ singularity canceled exactly.
+With $\delta=1-c^2-u$, the pointwise deficit is
+
+$$
+\ell_{\sqrt{1-u}}(u)-\ell_c(u)=
+\operatorname{asinh}\frac{\delta}{\sqrt{(1-u)(u+c^2)}+c}.
+$$
+
+Squaring the numerator of the hyperbolic subtraction gives the
+identity $(1-u)(u+c^2)-c^2=u\delta$. The rationalized form is zero
+at the cap/sphere junction and tends to $-\log c$ at $u=0$ for $c>0$.
+It is a candidate for the cap correction near saturation. At small
+$c$ the full sphere period and its correction can nearly cancel.
+On the wall, the height derivative of the direct prefix behaves as
+
+$$
+\frac{2}{B}\log\frac{4B\tan(\theta_U/2)}{c}+o(1),
+\qquad \theta_U=\arcsin\min(1,1/B),\qquad c\to0^+.
+$$
+
+Indeed the derivative in half-angle coordinates is
+$2/B$ times the integral of $((c/B)^2+\sin^2\theta)^{-1/2}$.
+Subtracting $((c/B)^2+\theta^2)^{-1/2}$ leaves a convergent integral
+with limit $\log(2\tan(\theta_U/2)/\theta_U)$. The subtracted piece
+integrates to $\operatorname{asinh}(B\theta_U/c)$. The prefix itself
+is continuous at zero height even though its derivative diverges.
+
+### A short far-rim expansion
+
+For $q\le1/5$, $B\ge4$ and $U=1$. Use $\beta=q/(1-q)=1/B$ and
+the scaled positive period $\widehat{\mathcal L}=B\mathcal L_+$.
+The conic denominator contributes $(1-\beta^2u)^{-1/2}$. With
+$C_n=\binom{2n}{n}/4^n$ and
+$M_n=\int_a^1 u^n\ell_c(u)\,du/\sqrt{u-a}$,
+
+$$
+\widehat{\mathcal L}=\sum_{n\ge0} C_n\beta^{2n}M_n,
+\qquad
+0\le\frac{\widehat{\mathcal L}-\sum_{n=0}^{N-1}C_n\beta^{2n}M_n}
+{\widehat{\mathcal L}}
+\le\frac{C_N\tau^N}{1-\tau},
+\qquad \tau=\beta^2\le1/16.
+$$
+
+The bound follows pointwise from the decrease of $C_n$, then from
+integrating against the nonnegative weight. It applies when the
+period is nonzero. It takes six terms to bound relative truncation
+at $1.44\times10^{-8}$ and thirteen to bound it at
+$3.68\times10^{-17}$. At $q=0$, the scaled limit is exactly $M_0$.
+These are truncation bounds. A Warp implementation still needs a
+roundoff check for the elementary contractions.
+
+The individual $M_n$ are elementary. Let $t=\sqrt{u-a}$, set
+$S=\sqrt{1-a}$, $c\leftarrow\min(c,S)$ and $T=\sqrt{S^2-c^2}$.
+Integration by parts uses the odd antiderivative
+$P_n(t)=t\sum_{j=0}^n\binom nj a^{n-j}t^{2j}/(2j+1)$.
+The internal boundary term cancels at $T$. Write
+$X P_n(\sqrt X)/\sqrt X=(X+a)Q_n(X)-aQ_n(0)$.
+The pole piece can then be absorbed into $M_0$, giving
+
+$$
+\begin{aligned}
+M_0&=2\left[c\operatorname{asinh}\frac{T}{\sqrt{a+c^2}}
+    +\operatorname{atan2}(c,T)-A\operatorname{atan2}(c,AT)\right],\\
+M_n&=Q_n(0)M_0+2\sum_{j=1}^n [X^j]Q_n(X)\,(cK_j+E_j),\\
+K_j&=\int_0^T \frac{t^{2j}}{\sqrt{a+c^2+t^2}}\,dt,
+\qquad
+E_j=\int_T^S \frac{t^{2j}}{\sqrt{S^2-t^2}}\,dt .
+\end{aligned}
+$$
+
+For $c=0$ all moments are zero. The angle difference in $M_0$ can
+be evaluated as $(1-A)\operatorname{atan2}(c,T)
+-A\operatorname{atan2}((1-A)cT,AT^2+c^2)$. The cases $A=0$ and
+$T=0$ are resolved by the same expression for $c>0$.
+
+The $K_j,E_j$ recurrences follow by differentiating
+$t^{2j-1}\sqrt{a+c^2+t^2}$ and $t^{2j-1}\sqrt{S^2-t^2}$.
+Multiplying the moments by $\beta^{2j}$ before recurrence bounds the
+homogeneous propagation factors by $\tau$. The normalized coefficients
+of $Q_n$ are positive through the required degree 12. Maple checks
+the pole extraction and both moment recurrences, then compares the
+elementary contraction with the independently exported quartic Euler
+panels. The mixed reference in the original witness has $q=4/9$ and
+needs another chart.
+
+```sh
+mkdir -p results/capped-log-period
+bash maple/verify_scripts.sh capped_log_period > results/capped-log-period/maple.log
+python scripts/check_capped_log_period.py
+```
+
+[Maple identities and controls](../../maple/capped_log_period.mpl) ·
+[Bare period values](../../results/capped-log-period/values.csv) ·
+[Far-rim truncation checks](../../results/capped-log-period/far-rim.csv)
+
 ## Even powers before kernel assembly
 
 Nonnegative even radial powers give only algebraic axial endpoints,
