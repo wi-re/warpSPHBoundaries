@@ -10,6 +10,8 @@ and cuda:0. CUDA runs also time finite and unresolved chart interactions on
 the same fixed input batches, with their counts reported separately.
 After both CUDA chart runs, repeat measure with --common-finite in each
 precision for timings on their shared finite, physically bounded chart subset.
+Use --cpu-timing for a separate single-threaded CPU diagnostic on the attempted
+workload, with smaller batches.
 """
 
 import argparse
@@ -64,7 +66,7 @@ def reference():
     print(f"{len(expected)} independent references, maximum 32/48-digit change {mp.nstr(delta, 6)}")
 
 
-def measure(device_name, sizes, repeats, ptxas, common_finite=False):
+def measure(device_name, sizes, repeats, ptxas, common_finite=False, cpu_timing=False):
     import warp as wp
     from warpSPHCore.wp_type_config import scalar_t
 
@@ -181,22 +183,31 @@ def measure(device_name, sizes, repeats, ptxas, common_finite=False):
     metadata = dict(chart_points=d.size, chart_shape=list(d.shape), chart_intersecting=int(intersects.sum()),
                     offsets=OFFSETS.tolist(), positions=POSITIONS.tolist(), radius=RADIUS, half_length=HALF_LENGTH,
                     terms=counts)
-    if device.is_cuda and sizes:
+    if (device.is_cuda or cpu_timing) and sizes:
         # This pool is selected by dyadic geometry alone, identically on all devices and precisions.
         pool = np.flatnonzero(active.ravel())
         sampled = np.random.default_rng(402).choice(pool, size=max(sizes), replace=True)
         batch = wp.array(points[sampled], dtype=scalar_t, device=device)
-        metadata.update(timing_pool=len(pool), timing_sizes=sizes,
-                        timing_sample_finite={term: [int(masks[term].ravel()[sampled[:n]].sum()) for n in sizes]
-                                              for term in entries})
+        timing_metadata = dict(timing_pool=len(pool), timing_sizes=sizes,
+                               timing_sample_finite={term: [int(masks[term].ravel()[sampled[:n]].sum()) for n in sizes]
+                                                     for term in entries})
+        if device.is_cuda:
+            metadata.update(timing_metadata)
     (folder / "coverage.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
-    if device.is_cuda and sizes:
-        time_evaluations(batch, device, sizes, repeats, folder, [(term, entry, 1) for term, entry in entries.items()])
-        for term, entry in entries.items():
-            target = directory / term
-            target.mkdir(exist_ok=True)
-            capture(entry, device, 256, target, ptxas=ptxas)
+    if (device.is_cuda or cpu_timing) and sizes:
+        timing_folder = folder / "cpu-diagnostic" if cpu_timing else folder
+        if cpu_timing:
+            timing_folder.mkdir(exist_ok=True)
+            timing_metadata["timing_note"] = "Single-threaded Warp CPU diagnostic of attempted interactions."
+            (timing_folder / "coverage.json").write_text(json.dumps(timing_metadata, indent=2) + "\n")
+        time_evaluations(batch, device, sizes, repeats, timing_folder,
+                         [(term, entry, 1) for term, entry in entries.items()])
+        if device.is_cuda:
+            for term, entry in entries.items():
+                target = directory / term
+                target.mkdir(exist_ok=True)
+                capture(entry, device, 256, target, ptxas=ptxas)
 
 
 def main():
@@ -205,21 +216,26 @@ def main():
     commands.add_parser("reference", help="evaluate exported exact Maple controls at 32 and 48 digits")
     run = commands.add_parser("measure", help="emit chart fields, control errors and CUDA timings")
     run.add_argument("--device", default="cpu")
-    run.add_argument("--sizes", type=int, nargs="+", default=[1, 4096, 65536, 1048576])
+    run.add_argument("--sizes", type=int, nargs="+")
     run.add_argument("--repeats", type=int, default=5)
     run.add_argument("--ptxas")
     timing = run.add_mutually_exclusive_group()
     timing.add_argument("--skip-timing", action="store_true")
     timing.add_argument("--common-finite", action="store_true")
+    timing.add_argument("--cpu-timing", action="store_true")
     args = parser.parse_args()
     if args.command == "reference":
         reference()
     else:
-        if args.repeats <= 0 or any(size <= 0 for size in args.sizes):
+        sizes = args.sizes or ([1, 256, 1024, 4096] if args.cpu_timing else [1, 4096, 65536, 1048576])
+        if args.repeats <= 0 or any(size <= 0 for size in sizes):
             parser.error("sizes and repetitions must be positive")
         if args.common_finite and not args.device.startswith("cuda"):
             parser.error("--common-finite requires a CUDA device with saved charts in both precisions")
-        measure(args.device, [] if args.skip_timing else args.sizes, args.repeats, args.ptxas, args.common_finite)
+        if args.cpu_timing and args.device != "cpu":
+            parser.error("--cpu-timing requires the CPU device")
+        measure(args.device, [] if args.skip_timing else sizes, args.repeats, args.ptxas,
+                args.common_finite, args.cpu_timing)
 
 
 if __name__ == "__main__":
