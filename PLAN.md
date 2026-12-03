@@ -18,7 +18,7 @@ over the element adjacency, and warpSPH assembles the physical outputs.
 Keep element results read-only until every wall dependency of a solver
 step is qualified for the element body.
 
-## Where we are (2 Dec 2026)
+## Where we are (3 Dec 2026)
 
 - Steps 1–10 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026.
   [Step 11](#11-term-interface-from-the-derivations)'s contract
@@ -40,11 +40,9 @@ step is qualified for the element body.
   obstacles. The circles of `obstaclePair` wait for a disc `L_0`, which is
   separate derivation work
   ([integral work plan](docs/integral-work-plan.md#direct-laplacian-for-the-first-target)).
-- Heads, all local and unpushed: warpSPH `main` `4663dbd6` (the device-time
-  port), warpSPHIntegrators `main` `ae6e47d`, warpSPHCore `main` `74035f2`
-  (unchanged). Boundary work in warpSPH continues on
-  `codex/analytic-boundary-ad` (`f358d7b9`), which contains `main` and merges
-  into it without conflicts.
+- Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
+  The standalone device-time port is on warpSPH `main`. Steps 11 and 12
+  leave warpSPHCore and warpSPHIntegrators unchanged.
 - On warpSPH `main`, sampled bodies use RHS-only graph replay with eager
   finalization (user-approved 2 December 2026: stock `main` made no
   successful whole-step replay of `drivenSquare`). The boundary branch's
