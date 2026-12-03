@@ -133,7 +133,7 @@ function details() {
     el("field-note").hidden = !f.note;
     el("reference-title").textContent = reference + " checks";
     el("denom").textContent = f.referenceNote || ("These are numerical diagnostics. FP32 acceptance depends on density, pressure or load error in the configured consumer. Grid peak = " + fmt(peak, 8) + " (maximum |FP64| anywhere on this grid). Local percentages use |Maple| at that sample. A zero reference has no relative percentage. A zero field has no peak percentage. The stored Maple references are rounded to binary64.");
-    const coordinates = chart.sampleColumns || ["Signed height","Tangent span"];
+    const coordinates = f.sampleColumns || chart.sampleColumns || ["Signed height","Tangent span"];
     const headers = name => ["Sample", ...coordinates, p.toUpperCase(), name, ...(f.signedErrors ? ["Warp − reference"] : []),
         "Absolute error", "% of local reference magnitude", "% of " + scale];
     function sampleRows(rows, witness = false) { return rows.map(r => {
@@ -270,6 +270,9 @@ function aim() {
 async function chooseField(k) {
     field = k; el("field").value=k;
     const f = d.fields[k], x = f.x || d.x, y = f.y || d.y;
+    const axes = f.axes || axisNames;
+    el("axis-x").textContent = axes[0];
+    el("axis-y").textContent = axes[1];
     heatmap(); details();
     current=null; point=null;
     for (const item of el("inspect").querySelectorAll("dd")) item.textContent="—";
@@ -296,7 +299,7 @@ async function chooseField(k) {
         option.textContent = "Error vs " + (f.referenceLabel || "Maple") + " / " + (chart.peakLabel || "grid peak") +
             " (%)" + (referenceGrid ? "" : " · sampled points");
         if (!hasReference && el("quantity").value === "maple") el("quantity").value = "peak";
-        el("resolution").textContent="Measured grid · "+x.length+" × "+y.length+ (chart.gridNote || " · dashed edge from (0, 0) to ("+d.length+", 0).");
+        el("resolution").textContent="Measured grid · "+x.length+" × "+y.length+ (f.gridNote || chart.gridNote || " · dashed edge from (0, 0) to ("+d.length+", 0).");
         aim(); draw();
     } catch (err) {
         if(t===token) el("resolution").textContent="Could not open this field. "+err.message;
@@ -417,16 +420,19 @@ function draw() {
     const percent = ["rel","peak","maple"].includes(mode);
     spatialScale = {signed, lower:signed ? -peak : peak ? min : 0, upper:peak, unit:percent ? "%" : "", empty:defined===0};
     renderColorbar();
+    const axes = d.fields[field].axes || axisNames;
     el("scale").textContent = el("quantity").selectedOptions[0].textContent + (signed ? " · linear" : " · logarithmic · white = zero") +
         (sampled ? " · gray = no matching finite measurement and reference" : !signed ? " · gray = undefined" : "") +
-        ".  "+axisNames[0]+" "+fmt(x[0])+" to "+fmt(x.at(-1))+", "+axisNames[1]+" "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
+        ".  "+axes[0]+" "+fmt(x[0])+" to "+fmt(x.at(-1))+", "+axes[1]+" "+fmt(y[0])+" to "+fmt(y.at(-1))+".";
     inspect();
 }
 function inspect() {
     const { a, b, x, y } = current, [i, j] = point, k = j * x.length + i;
     const horizontal = q => 100 * (q - x[0]) / (x.at(-1) - x[0]), vertical = q => 100 * (y.at(-1) - q) / (y.at(-1) - y[0]);
-    if (chart.cylinderOutline) {
-        const {lower, upper, radius} = chart.cylinderOutline;
+    const outline = d.fields[field].cylinderOutline;
+    el("edge").hidden = outline === null;
+    if (outline || chart.cylinderOutline) {
+        const {lower, upper, radius} = outline || chart.cylinderOutline;
         const border = "1px dashed #405455";
         Object.assign(el("edge").style, {left: horizontal(lower)+"%", top: vertical(radius)+"%",
             width: (horizontal(upper)-horizontal(lower))+"%", height: (vertical(0)-vertical(radius))+"%",

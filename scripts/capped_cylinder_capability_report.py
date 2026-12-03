@@ -28,6 +28,7 @@ SOURCES = {
     "cone-gradient": "capped-cylinder-cone-z",
     "horizontal": "cylinder-horizontal-pressure",
     "cuts": "capped-cylinder-cuts",
+    "restrictions": "capped-axial-restrictions",
     "coaxial": "capped-coaxial-moments",
     "coaxial-weighted": "capped-coaxial-moments/weighted",
     "sector": "capped-coaxial-sector",
@@ -41,6 +42,7 @@ SOURCE_NAMES = {
     "cone-gradient": "Linear-cone axial gradient",
     "horizontal": "Pressure plane perpendicular to axis",
     "cuts": "Support, cone and axis-parallel pressure plane",
+    "restrictions": "Axial pressure and approach restrictions",
     "coaxial": "Coaxial bulk",
     "coaxial-weighted": "Expanded coaxial bulk and weighted Hessian",
     "sector": "Coaxial sectors and transverse approach",
@@ -54,6 +56,7 @@ DOMAINS = {
     "cone-gradient": "Off-axis finite cylinder with ordered signed caps. Axial gradient of the normalized linear radial cone over the solid. This is separate from unweighted axial cone intersection volume.",
     "horizontal": "A moving plane z = c within the two signed caps, including coincidence with either cap. Outside planes give zero. Raw xK₁ and zK₁ area traces before the pressure caller divides by |∇p|.",
     "cuts": "Off-axis filled-cylinder support volume, support intersected with an axial cone through the query, and a pressure plane parallel to the cylinder axis. Plane output is the three raw components of the surface integral of qK₁.",
+    "restrictions": "Coaxial axial-pressure Z and projected axial-strain approach Z. Off-axis positive axial pressure has two separately measured contributions, the slope contribution to X and constant contribution to Z. General pressure vectors and off-axis projected approach remain open.",
     "coaxial": "Query on the axis, ungated, signed planar caps. The measured 26 requests cover specified even transverse powers and axial factors through total degree four. Constant Hessian diagonal only.",
     "coaxial-weighted": "Query on the axis, ungated, signed planar caps. The 45-request sweep adds selected even-transverse weighted Hessian components and higher projected, angular, and radial second-derivative moments through degree four. This timing sweep covers the 19 additions; the earlier 26 appear under Coaxial bulk.",
     "sector": "Query on the axis. Fixed azimuth sectors about the cylinder axis and rigid approach half-spaces with transverse normal. Selected odd components through degree four.",
@@ -83,6 +86,10 @@ NAMES = {
     "plane-normal": "Parallel plane normal component",
     "plane-tangent": "Parallel plane tangent component",
     "plane-axial": "Parallel plane axial component",
+    "pressure-coaxial-z": "Coaxial positive axial pressure Z",
+    "approach-coaxial-z": "Coaxial projected approach Z",
+    "pressure-offset-x-slope": "Off-axis positive axial pressure X · slope contribution",
+    "pressure-offset-z-constant": "Off-axis positive axial pressure Z · constant contribution",
 }
 OPEN = (
     ("Off-axis weighted bulk", "General occupancy, radial gradient, direct Laplacian, higher spatial moments and angular tensors. The fixed-height rim introduces an incomplete logarithm-weighted endpoint. Complete radial Gx has high-precision analytic references; its general Warp evaluator remains open."),
@@ -93,6 +100,7 @@ OPEN = (
 )
 NONNEGATIVE = {"side-area","lower-cap-area","upper-cap-area","lower-cap-W","upper-cap-W",
                "lower-cap-xW","upper-cap-xW","volume","axial-cone"}
+COAXIAL_RESTRICTIONS = {"pressure-coaxial-z","approach-coaxial-z"}
 
 
 def term_name(term):
@@ -161,6 +169,8 @@ def cases(device, precision):
                     coordinates = cut_coordinates().get(key[2],[])
                     if index < len(coordinates):
                         row = dict(row,**coordinates[index])
+                if family == "restrictions" and row["term"] in COAXIAL_RESTRICTIONS:
+                    row = dict(row,distance="0")
                 grouped.setdefault(key, []).append(row)
     return grouped
 
@@ -216,7 +226,7 @@ def allocation(family, term, kernel, device, precision):
     run = folder(family, device, precision)
     timed_term = term.replace("lower-cap-", "upper-cap-") if family == "surface" else term
     timed_dir = run / kernel
-    if family in ("surface", "cuts", "sector", "coaxial", "coaxial-weighted"):
+    if family in ("surface", "cuts", "sector", "coaxial", "coaxial-weighted", "restrictions"):
         timed_dir /= timed_term
     timed_path = timed_dir / "resources.json"
     timed = json.loads(timed_path.read_text()).get(timed_term,{}) if timed_path.is_file() else {}
@@ -226,6 +236,8 @@ def allocation(family, term, kernel, device, precision):
         directory = {"axial-cone": "cone", "volume": "volume"}.get(term, term)
         if family == "cuts" and term.startswith("plane-"):
             directory = "plane"
+        if family == "restrictions":
+            directory = {"pressure-coaxial-z":"pressure_coaxial", "approach-coaxial-z":"approach_coaxial"}.get(term,"pressure_offset")
         path = run / directory / "inventory-resources.json"
     if not path.is_file():
         path = run / "inventory-resources.json"
@@ -275,15 +287,26 @@ def exact_position(row, family, x, y):
             i,j = divmod(index,len(x))
             return (float(x[j]), float(y[i]))
         return None
-    distance = float(row["distance"])
     lo,hi = float(row["lower"]),float(row["upper"])
     height = -(lo+hi)/2
+    distance = float(row["distance"])
+    radius = float(row["radius"])
+    coaxial = row["term"] in COAXIAL_RESTRICTIONS
+    if family == "restrictions":
+        coefficients = (float(row["constant"]),float(row["slope"]))
+        if coefficients != restriction_coefficients(row["term"]):
+            return None
     if family == "horizontal" and float(row.get("height") or hi) != hi:
         return None
-    if float(row["radius"]) == RADIUS and hi-lo == 2*HALF_LENGTH:
-        if height in x and distance in y:
-            return height,distance
+    ordinate = radius if coaxial else distance
+    if (coaxial or radius == RADIUS) and hi-lo == 2*HALF_LENGTH:
+        if height in x and ordinate in y:
+            return height,ordinate
     return None
+
+
+def restriction_coefficients(term):
+    return (0.25,-1.) if term == "approach-coaxial-z" else (0.125,0.75)
 
 
 def describe(row):
@@ -292,6 +315,9 @@ def describe(row):
         ("R","radius"),("d","distance"),("c₋","lower"),("c₊","upper"),("cone cos","cone_cos"),
         ("axis N","normal_center"),("axis T","tangent_center"),("plane c","plane_height"),
         ("plane c","height"),("approach","approach"),("u","u"),("v","v")) if key in row]
+    if "constant" in row and "slope" in row:
+        tags = ("bZ","SZZ") if row["term"] == "approach-coaxial-z" else ("p₀","gZ")
+        geometry.extend(f"{tag}={row[key]}" for tag,key in zip(tags,("constant","slope"),strict=True))
     return " · ".join((label,*geometry))
 
 
@@ -315,7 +341,8 @@ def detail_rows(rows, family, x, y):
                 if position is not None:
                     entry["position"] = position
                 elif family != "cuts" and "distance" in row:
-                    entry["position"] = [-(float(row["lower"])+float(row["upper"]))/2,float(row["distance"])]
+                    ordinate = "radius" if row["term"] in COAXIAL_RESTRICTIONS else "distance"
+                    entry["position"] = [-(float(row["lower"])+float(row["upper"]))/2,float(row[ordinate])]
                 entry[precision] = value if np.isfinite(value) else None
                 entry[precision+"_error"] = abs(delta) if np.isfinite(delta) else None
                 if not np.isfinite(value):
@@ -371,6 +398,15 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
             metrics["throughput-"+short]["values"][key] = timing[-1][col]
         metrics["speed-ratio"]["values"][key] = timing[-1][3]
     extra = " Plane height c/h = 0.625 − the displayed axial coordinate." if family == "horizontal" else ""
+    axes = {}
+    if family == "restrictions":
+        a,b = restriction_coefficients(term)
+        labels = ("bZ","SZZ") if term == "approach-coaxial-z" else ("p₀","gZ")
+        extra += f" Chart coefficients are {labels[0]} = {a:g} and {labels[1]} = {b:g}."
+        if term in COAXIAL_RESTRICTIONS:
+            axes = dict(axes=["Axial query position / h","Cylinder radius / h"],
+                        sampleColumns=["Query z / h","Cylinder radius / h"],
+                        cylinderOutline=None,gridNote=" · on-axis radius sweep · cap planes at z/h = ±0.625")
     if rejected:
         extra += " " + ". ".join(rejected) + ". Timings describe the rejected candidate."
     return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
@@ -384,7 +420,7 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
                                "FP64 event ms" if device=="cuda-0" else "FP64 wall ms"],
                 timingNote=("Warmed CUDA batch sweep, with one selected scalar per interaction." if device=="cuda-0"
                             else "Single-threaded Warp CPU timings for diagnostic comparison."),
-                resourceNote="CUDA allocation and available offline compiler data on the recorded entry.")
+                resourceNote="CUDA allocation and available offline compiler data on the recorded entry.",**axes)
 
 
 def table(headers, rows):
@@ -395,6 +431,84 @@ def table(headers, rows):
 
 def number(value):
     return "—" if value is None else f"{value:.8g}"
+
+
+def reference_section():
+    mixed = "Mixed cap and sphere · R = 1/2, d = 3/4, caps [0, 1/2]"
+    side_geometry = {
+        "mixed":mixed,
+        "cap-plus":"Raised cap · R = 1/2, d = 3/4, caps [0, 1/2 + 2⁻³⁰]",
+        "cap-minus":"Lowered cap · R = 1/2, d = 3/4, caps [0, 1/2 − 2⁻³⁰]",
+        "no-caps":"Caps beyond support · R = 1/2, d = 3/4, caps [−2, 2]",
+        "on-side":"Query on side · R = 3/4, d = 3/4, caps [0, 1/4]",
+        "coalesced":"Coalesced roots · R = 1/2, d = 1/2, caps [−2, 2]",
+        "whole-rim":"Whole rim · R = 1/4, d = 1/8, caps [−1/4, 3/8]",
+    }
+    tilted_geometry = {
+        "mixed":"Mixed section · R = 1/2, axis (1/4, −1/8), caps [−1/4, 3/8], a = 1/8",
+        "reflected":"Reflected section · R = 1/2, axis (1/4, 1/8), caps [−1/4, 3/8], a = 1/8",
+        "full-footprint":"Full footprint · R = 2, axis (0, 0), caps [−3, 3], a = 1/4",
+    }
+    normal = " · n = (3/5, 0, 4/5)"
+    side_terms = {"gradient-x":"Transverse gradient hGx", "side-W":"Weighted lateral area h ∫ W dS"}
+    plane_terms = {"0":"Tilted plane normal", "1":"Tilted plane Y tangent", "2":"Tilted plane XZ tangent"}
+    bulk = read_csv(RESULTS/"capped-flux-euler"/"bulk-values.csv")
+    rows = [
+        [f"Bulk · {row['term']}",row["kernel"],mixed,row["reference"]]
+        for row in bulk if row["geometry"] == "mixed"
+    ]
+    rows.extend(
+        [side_terms[row["term"]],row["kernel"],side_geometry[row["geometry"]],row["reference"]]
+        for row in read_csv(RESULTS/"capped-cylinder-euler"/"side-values.csv")
+    )
+    rows.extend(
+        [plane_terms[row["component"]],row["kernel"],tilted_geometry[row["geometry"]]+normal,row["reference"]]
+        for row in read_csv(RESULTS/"capped-cylinder-tilted"/"plane-values.csv")
+    )
+    payload = json.dumps(rows,separators=(",",":")).replace("<","\\u003c")
+    return (
+        '<section id="offline-reference"><h2>Offline analytic reference values</h2>'
+        '<p>Unit-support values from Maple-derived formulas evaluated at high precision. The device and precision '
+        'controls above apply only to the measured Warp fields. In the tilted-plane rows, <i>a</i> is the signed plane offset.</p>'
+        '<div class="controls"><label>Reference term<select id="offline-term"></select></label>'
+        '<label>Kernel<select id="offline-kernel"></select></label></div>'
+        '<p id="offline-status" role="status"></p><div class="scroll"><table><thead><tr>'
+        '<th scope="col">Exact geometry</th><th scope="col">Signed reference</th></tr></thead>'
+        '<tbody id="offline-values"></tbody></table></div>'
+        f'<script type="application/json" id="offline-data">{payload}</script>'
+        """<script>
+(() => {
+  const rows = JSON.parse(document.getElementById("offline-data").textContent);
+  const term = document.getElementById("offline-term");
+  const kernel = document.getElementById("offline-kernel");
+  const body = document.getElementById("offline-values");
+  const status = document.getElementById("offline-status");
+  for (const name of new Set(rows.map(row => row[0]))) term.add(new Option(name));
+  function render() {
+    const selected = rows.filter(row => row[0] === term.value && row[1] === kernel.value);
+    body.replaceChildren(...selected.map(([, , geometry, value]) => {
+      const row = document.createElement("tr");
+      row.insertCell().textContent = geometry;
+      row.insertCell().textContent = value;
+      return row;
+    }));
+    status.textContent = selected.length === 1 ? "1 reference value" :
+      selected.length ? selected.length + " reference values" : "No reference values available";
+  }
+  function updateKernels() {
+    const previous = kernel.value;
+    const choices = [...new Set(rows.filter(row => row[0] === term.value).map(row => row[1]))];
+    kernel.replaceChildren(...choices.map(name => new Option(name)));
+    if (choices.includes(previous)) kernel.value = previous;
+    render();
+  }
+  term.addEventListener("change", updateKernels);
+  kernel.addEventListener("change", render);
+  updateKernels();
+})();
+</script>"""
+        '</section>'
+    )
 
 
 def capability_section(all_cases):
@@ -452,6 +566,7 @@ def capability_section(all_cases):
         ("Additional axial contractions","../docs/derivations/capped-cylinder-additional.md"),
         ("Radial and side Euler reference values (CSV)","capped-cylinder-euler/side-values.csv"),
         ("Tilted plane reference values (CSV)","capped-cylinder-tilted/plane-values.csv"),
+        ("Full off-axis bulk reference values (CSV)","capped-flux-euler/bulk-values.csv"),
     ]
     links = " · ".join(f"<a href='../{escape(path)}'>{escape(label)}</a>" for label,path in links
                        if (RESULTS/path).is_file())
@@ -467,6 +582,8 @@ def capability_section(all_cases):
             + table(("Family","Measured scope","Captured devices and precisions"),sources)
             + "<h3>Open requests</h3>" + table(("Request","Status"),OPEN)
             + (f"<p>Reference-only reductions · {open_evidence}</p>" if open_evidence else "")
+            + "<p>The Maple meridian solver also returns exact full-volume moments on the axis with combined axial pressure, "
+              "axial relative velocity, transverse-isotropic strain and an axial cone. General gates retain an outer azimuth integral.</p>"
             + "<h3>Detailed field reports and derivations</h3><p>"+links+"</p></section>"
             + "<section id='sampled'><h2>Signed sampled errors and throughput</h2>"
             "<p>The worst sample maximizes absolute error. The denominator is the maximum absolute Maple value "
@@ -502,7 +619,7 @@ def report():
             m["title"] = m["title"].replace("the FP64 grid peak","sampled Maple peak")
             m["unit"] = m["unit"].replace("the FP64 grid peak","sampled Maple peak").replace("disc interactions","query–cylinder interactions")
         for family,term,kernel in sorted(set(data[0])|set(data[1])):
-            if family not in ("surface","rim","bulk","horizontal","hessian","additional","cone-gradient","cuts"):
+            if family not in ("surface","rim","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
                 continue
             plain = geometry_term(family,term,kernel)
             if plain and family=="surface" and kernel!="Wendland2":
@@ -526,9 +643,11 @@ def report():
     if not devices:
         raise ValueError("No paired finite-cylinder fields available")
     template = (Path(__file__).parent/"straight_moments"/"edge_report.html").read_text()
-    navigation = '<p><a href="#capability">Capability and open requests</a> · <a href="#sampled">Signed controls and throughput</a></p>'
+    navigation = ('<p><a href="#capability">Capability and open requests</a> · '
+                  '<a href="#sampled">Signed controls and throughput</a> · '
+                  '<a href="#offline-reference">Offline analytic reference values</a></p>')
     template = template.replace('<p id="context"></p>','<p id="context"></p>'+navigation)
-    return standalone_report(bundle,template.replace("</main>",capability_section(all_cases)+"</main>"),
+    return standalone_report(bundle,template.replace("</main>",capability_section(all_cases)+reference_section()+"</main>"),
                              devices,path=OUTPUT)
 
 
