@@ -90,6 +90,7 @@ def main():
     parser.add_argument("geometry", choices=("planar", "disc", "polyhedron"))
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--reference", type=Path, default=OUT / "reference.csv")
+    parser.add_argument("--output", type=Path, default=OUT)
     args = parser.parse_args()
     reference = {}
     with args.reference.open() as stream:
@@ -98,8 +99,8 @@ def main():
     control, evaluate = {"planar": ("quadrant", planar), "disc": ("contact-disc", disc),
                          "polyhedron": ("octant", polyhedron)}[args.geometry]
     precision = scalar_t.__name__
-    OUT.mkdir(parents=True, exist_ok=True)
-    dest = OUT / f"{args.geometry}-{args.device.replace(':', '-')}-{precision}.csv"
+    args.output.mkdir(parents=True, exist_ok=True)
+    dest = args.output / f"{args.geometry}-{args.device.replace(':', '-')}-{precision}.csv"
     rows = []
     for (shape, profile), expected in reference.items():
         if shape != control:
