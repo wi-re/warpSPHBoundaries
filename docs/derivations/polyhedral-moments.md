@@ -2,7 +2,7 @@
 
 A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh use **one volume-to-face reduction**. Each planar face then uses the same face-to-edge integral, regardless of its number of sides. A single exposed triangle carrying traction uses that face calculation directly with surface measure. [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Infinite cylinders](cylinder-moments.md) · [Shared affine approach contraction and cut intervals](capped-cylinder-and-one-sided-moments.md#3-a-common-radial-cut-for-rigid-and-straining-walls)
 
-[Open the interactive 3D field report](../../results/polyhedral-face/tetrahedral-fields.html) for the measured slices, term formulas, reference frame and Maple probes. Rebuild it with `python scripts/polyhedral_report.py` after gathering the measurements.
+[Open the interactive 3D field report](../../results/polyhedral-face/tetrahedral-local-fields.html) for the measured slices, term formulas, reference frame and Maple probes. Rebuild it with `python scripts/polyhedral_report.py` after gathering the measurements.
 
 **The six [step 11 wall requests](../discretization-interface.md) are elementary.** They request neither the split projected tensor nor the Hessian. The separate particle projected-viscosity law in warpSPH contracts the projected tensor with relative velocity. Constant slip along coordinate $k$ selects column $k$, so returning only the contracted vector still requires the exceptional integral for that law. Both dilogarithm arguments fit the existing imaginary-part evaluator. [Particle operator](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Endpoint arguments](boundary-coupling-integrals.md#dilogarithm-inputs-for-planar-faces) · [Warp special function](../../src/warpSPHBoundaries/fluxbridge/math/dilogarithm.py)
 
@@ -77,9 +77,29 @@ Subtracting $R^3 f_0/r^3$ gives the compact profile. Its solid-angle term uses t
 
 The [internal Warp driver](../../scripts/plot_polyhedral_face.py) assembles 27 scalar components at unit support. It records occupancy, $G$, $m_1$, the nine entries of $C$, $L_0$, the three entries of $L_j$, the six independent entries of the symmetric $L_{jk}$, and its trace. The auxiliary vector field in the viewer shows $\lVert m_1\rVert$. The matrix is a joint diagnostic. Each output's rate covers the measured shared launch for its geometry.
 
-The compact occupancy edge field is still available in isolation. In the face matrix, the evaluator adds the solid angle on each exterior interval to the compact flux and cancels the two solid-angle contributions inside each radial layer analytically. This is the regular occupancy flux. A whole face outside the support can supply its radial tail, while a face through the query has zero occupancy flux. The tetrahedron and the closed exterior mesh therefore assemble whole oriented faces without a separate winding evaluation. The mesh path assumes a closed consistently oriented skin. A single face's matrix gives its signed share of these volume identities. Its two optional area traces are measured separately.
+The face matrix supplies the compact volume-flux share. A face that misses support supplies zero. Closed assembly adds the occupied fraction once per tetrahedron or per local mesh row. This fraction also enters $C$ as $I\lambda$ and $L_{jk}$ as $2\delta_{jk}\lambda$. At exact contact the fraction is the area of the local material cone on the unit sphere divided by $4\pi$. A single face's matrix displays its signed compact share. Its two area traces are measured separately.
 
-The existing oblique tetrahedron is measured in three representations. The four-cell partition connects its four exterior triangles to the centroid and visits 16 faces per query. The single tetrahedron visits four faces and determines their winding from its vertices. The exterior mesh visits the four supplied oriented triangles. Query–element rates count tetrahedra for the volume representations and triangles for the skin representation. The [viewer](../../results/polyhedral-face/tetrahedral-fields.html) shows the joint matrix by component and kernel, the absolute difference, the error relative to the FP64 peak, and the sampled Maple comparisons. The flag marks errors above 0.1% of the selected peak. The [focused report](../../results/polyhedral-face/tet-moments.html) contains the three solid representations. The [dense cross-representation checks](../../results/polyhedral-face/) separately compare both volume decompositions to the exterior mesh in each precision.
+Remove a radius-$\varepsilon$ sphere about the query and integrate the compact radial field. Its divergence is $W$ away from the query. On the inner sphere the punctured solid has outward normal $-y/r$. The inner flux tends to $(4\pi)^{-1}$ times the area of the occupied directions because the full normalized kernel mass is one. This gives
+
+$$
+\lambda=\sum_{f\cap B_1\ne\varnothing} a_f E_f[F]+\frac{\Omega_{\mathrm{local}}}{4\pi}.
+$$
+
+The whole-face regular integral remains the independent Maple solid reference. Maple checks the compact share separately when displaying an individual face.
+
+A tetrahedron determines interior and exterior by its four outward plane signs even if the support misses its faces. At face contact it contributes a hemisphere. At edge contact it contributes the convex wedge angle and at vertex contact the solid angle of the other three vertex rays.
+
+For a mesh row with support-intersecting faces, the row includes the global closest boundary point and every triangle incident to its feature. For off-boundary queries the nearest point's outward pseudonormal is the face normal, the sum of the two normals at an edge, or the angle-weighted sum of normals at a vertex. Its dot product with the displacement from the feature to the query gives the side. The implementation matches by exact represented endpoint coordinates, which allows both shared vertex indices and separately indexed triangles. An exactly tangent finite face qualifies for sidedness and has zero compact flux. A row without support candidates produces zero for the surface-only scope. [Nearest-feature side theorem](https://orbit.dtu.dk/en/publications/signed-distance-computation-using-the-angle-weighted-pseudonormal/)
+
+At an edge the fraction is $(\pi-\operatorname{atan2}(t\cdot(n_1\times n_2),n_1\cdot n_2))/(2\pi)$, where the first face traverses the shared edge along $t$. At a vertex the incident directed great-circle arcs bound the material link. For an outward face with outgoing and incoming unit rays $u,v$, the link direction is $v\to u$. The signed fan triangle with anchor $b$ contributes
+
+$$
+2\operatorname{atan2}\bigl(b\cdot(v\times u),1+b\cdot v+v\cdot u+u\cdot b\bigr).
+$$
+
+The anchor is opposite the midpoint of the first arc. Its antipode is in that arc's interior and away from every other link arc on an embedded manifold. The limiting first triangle contributes $2\pi$ modulo $4\pi$. Summing once over the incident arcs and reducing modulo $4\pi$ gives the material solid angle, including reentrant vertices. The face scans are linear in the supplied row. This calculation assumes a closed, embedded, consistently oriented manifold in the feature neighborhood.
+
+The existing oblique tetrahedron is measured in three representations. The four-cell partition connects its four exterior triangles to the centroid and visits 16 faces per query. The single tetrahedron visits four faces and determines their winding from its vertices. The exterior mesh visits the four supplied oriented triangles. Query–element rates count tetrahedra for the volume representations and triangles for the skin representation. The [viewer](../../results/polyhedral-face/tetrahedral-local-fields.html) shows the joint matrix by component and kernel, the absolute difference, the error relative to the FP64 peak, and the sampled Maple comparisons. The flag marks errors above 0.1% of the selected peak. The [focused report](../../results/polyhedral-face/tet-local-moments.html) contains the three solid representations. The [dense cross-representation checks](../../results/polyhedral-face/) separately compare both volume decompositions to the exterior mesh in each precision.
 
 ```bash
 bash maple/verify_scripts.sh 51_polyhedral_face_traces
@@ -100,9 +120,20 @@ python scripts/polyhedral_report.py --tet-only
 
 The matrix chart has $129^2$ queries at each of $z/h=0, 0.25, 0.875$. The CUDA sweep times 4,096 to 1,048,576 queries, while the CPU sweep reports wall time. The `probe` action compares all three representations against Maple at a rotated query, with power-of-two support preserving the represented unit chart. Use `--rotate --vertex 0 --support .5` for a coincident vertex. With `--rotate --point .13 -.17 .27 --support 2` it checks a translated off-grid query. Each run uses Core's selected scalar type.
 
-The largest dense FP32 discrepancy between the exterior mesh and a tetrahedral representation is 0.466% of the slice peak on CPU and 0.456% on CUDA. Both are Wendland6 $L_{xy}$ at $z/h=0.875$, with absolute difference at most $2.01\times10^{-4}$. The FP64 maximum is below $9\times10^{-10}$% of the slice peak. The percentage flags and local-errors view retain the grazing cases for follow-up. [CPU comparison](../../results/polyhedral-face/matrix-comparison-cpu.json) · [CUDA comparison](../../results/polyhedral-face/matrix-comparison-cuda-0.json)
+The former regular whole-face diagnostic and its timing files remain available with the archived [focused report](../../results/polyhedral-face/tet-moments.html). The support-local measurements use the `*-local-*` files in the same results directory. The timing sweep includes the closest-feature scan over the supplied faces and compact evaluation only on the support-intersecting faces. [FP32 CUDA scaling](../../results/polyhedral-face/matrix-local-timings-cuda-0-float32-z0.25.json) · [FP64 CUDA scaling](../../results/polyhedral-face/matrix-local-timings-cuda-0-float64-z0.25.json)
 
-At 1,048,576 queries on the RTX PRO 6000, the one-tet entry measures 51–249 million query–tet interactions/s in FP32 and 13–47 million/s in FP64 across the kernels. The exterior mesh measures 202–1002 million query–face interactions/s in FP32 and 55–192 million/s in FP64. The sweep records face, tet, partition and closed mesh launches separately. These joint launches retain no global scratch. Compiled register counts and static local bytes per thread rise from 155 registers and 240 bytes to 255 registers and 672 bytes for the direct face entry, and from 167 registers and 480 bytes to 255 registers and 776 bytes for the tet entry. The FP64 compile reports static spills. Theoretical occupancy is 16.7% at block size 256. The initial FP64 tetrahedral module load took 230 seconds, followed by a 42 millisecond cached load. [FP32 CUDA scaling](../../results/polyhedral-face/matrix-timings-cuda-0-float32-z0.25.json) · [FP64 CUDA scaling](../../results/polyhedral-face/matrix-timings-cuda-0-float64-z0.25.json)
+The [support-only controls](../../scripts/check_polyhedral_local.py) supply only the four notch-wall triangles at and near a reentrant edge, and the ten incident top and notch triangles at the reentrant vertex. Indexed and separately indexed triangles use the same exact represented coordinates. Reflected spherical sectors give independent analytic references at the contact points. The off-surface interior probe uses Maple's regular full-surface reference. An enclosing filled tetrahedron with no support-intersecting faces and a surface row with interior tangency both give the exact full-ball moment matrix. Exterior tangency, a finite triangle that misses in the tangent plane, and the empty surface row all give the exact zero matrix.
+
+```bash
+mkdir -p results/closed-moment-controls
+maple -q maple/closed_moment_controls.mpl > results/closed-moment-controls/final-reference.csv
+python scripts/check_polyhedral_local.py --build-reference
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        warpSPHCore_PRECISION="$precision" python scripts/check_polyhedral_local.py --device "$device"
+    done
+done
+```
 
 ### Independent reference evidence
 
