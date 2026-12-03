@@ -10,6 +10,7 @@ from matplotlib import colormaps
 from matplotlib.colors import to_hex
 import numpy as np
 
+from capped_cylinder_report import references as capped_field_references
 from check_capped_cylinder_rim import HALF_LENGTH, OFFSETS, POSITIONS, RADIUS
 from check_straight_moments import ROOT
 from disc_inventory_report import DEVICES, PRECISIONS, metric_definitions, port_field, timing_rows
@@ -20,6 +21,7 @@ RESULTS = ROOT / "results"
 OUTPUT = RESULTS / "capped-cylinder" / "capped-cylinder-capabilities.html"
 SOURCES = {
     "surface": "capped-cylinder-surface",
+    "rim": "capped-cylinder-rim",
     "bulk": "capped-cylinder-bulk",
     "hessian": "capped-cylinder-hessian",
     "horizontal": "cylinder-horizontal-pressure",
@@ -29,6 +31,7 @@ SOURCES = {
 }
 SOURCE_NAMES = {
     "surface": "Side and end caps",
+    "rim": "Off-axis axial gradient",
     "bulk": "Axial-odd bulk contractions",
     "hessian": "Hessian components from cap traces",
     "horizontal": "Pressure plane perpendicular to axis",
@@ -38,6 +41,7 @@ SOURCE_NAMES = {
 }
 DOMAINS = {
     "surface": "Finite filled cylinder and unit support, with arbitrary transverse distance and signed axial caps. Unweighted side and cap geometry plus scalar and first W moments on each cap.",
+    "rim": "Off-axis finite cylinder with arbitrary ordered fixed caps. The axial gradient is the lower minus upper W cap trace. The dense report uses radius 0.75 h and length 1.25 h.",
     "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
     "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
     "horizontal": "A moving plane z = c in the interior of the capped solid. Raw xK₁ and zK₁ area traces. The pressure caller supplies the axial bounds and division by |∇p|.",
@@ -50,6 +54,7 @@ NAMES = {
     "side-normal-x": "Side integrated normal X",
     "side-first-x": "Side first X",
     "side-first-z": "Side first Z",
+    "axial-gradient": "Axial gradient Gz",
     "mass-z": "Bulk first mass Z",
     "laplacian-z": "Bulk first Laplacian Z",
     "gradient-xz": "Bulk affine gradient XZ",
@@ -131,6 +136,8 @@ def cases(device, precision):
             inputs = [(path.parent.name, path) for path in sorted(run.glob("*/controls.csv"))]
         for kernel, csv_path in inputs:
             for row in read_csv(csv_path):
+                if family == "rim" and row["term"] != "axial-gradient":
+                    continue
                 key = family, row["term"], kernel or row["kernel"]
                 if family == "cuts":
                     index = int(row["sample"])
@@ -165,7 +172,7 @@ def scale_rows(family, term, kernel, device, precision):
     timed_term = term
     if family == "surface":
         timed_term = term.replace("lower-cap-", "upper-cap-")
-    path = run / kernel / "throughput.csv" if family in ("bulk", "horizontal", "hessian") else run / kernel / timed_term / "throughput.csv"
+    path = run / kernel / "throughput.csv" if family in ("bulk", "horizontal", "hessian", "rim") else run / kernel / timed_term / "throughput.csv"
     return {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
             float(r["cuda_event_ms"] or r["wall_ms"])) for r in read_csv(path) if r["function"] == timed_term}
 
@@ -205,6 +212,15 @@ def field_grid(family, term, kernel, device, precision):
         return surface_fields(run/kernel/"field.npz").get(term)
     path = (run if family == "cuts" else run/kernel)/(term+".npy")
     return np.load(path, allow_pickle=False) if path.is_file() else None
+
+
+@lru_cache(maxsize=1)
+def rim_references():
+    directory = RESULTS / SOURCES["rim"]
+    if not (directory / "maple.log").is_file():
+        return {}
+    return capped_field_references(directory,(len(OFFSETS),len(POSITIONS),2),
+                                   "PASS capped-cylinder off-axis gradient")
 
 
 def exact_position(row, family, x, y):
@@ -267,6 +283,8 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
     if any(grid.shape != (len(y),len(x)) for grid in grids):
         raise ValueError(f"Unexpected {family}/{term}/{kernel} field dimensions")
     reference,samples,probes = detail_rows(rows,family,x,y)
+    if family == "rim" and kernel in rim_references():
+        reference = rim_references()[kernel][:,:,1]
     arrays = [np.asarray(grid,dtype=dtype) for grid,dtype in zip(grids,("<f4","<f8"),strict=True)]
     if np.isfinite(reference).any():
         arrays.append(reference.astype("<f8"))
@@ -406,7 +424,7 @@ def report():
             m["title"] = m["title"].replace("the FP64 grid peak","sampled Maple peak")
             m["unit"] = m["unit"].replace("the FP64 grid peak","sampled Maple peak").replace("disc interactions","query–cylinder interactions")
         for family,term,kernel in sorted(set(data[0])|set(data[1])):
-            if family not in ("surface","bulk","horizontal","hessian","cuts"):
+            if family not in ("surface","rim","bulk","horizontal","hessian","cuts"):
                 continue
             plain = geometry_term(family,term,kernel)
             if plain and family=="surface" and kernel!="Wendland2":
