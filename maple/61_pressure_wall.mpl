@@ -12,8 +12,9 @@
 # pair pressure p takes the step's form with P_j -> P^c:
 #   conservative P^c - P_i, nonConservative P^c + P_i,
 #   Antuono P^c + P_i if P_i >= 0 or i is on the surface, else P^c - P_i,
-#   i P_i, j P^c, symmetric (P^c/rho_0^2 + P_i/rho_i^2) rho_0 with the rest
-#   density rho_0 as the wall density.
+#   i P_i, j P^c, symmetric (P^c/rho_0^2 + P_i/rho_i^2) rho_i rho_0 (Monaghan's
+#   form after the common -(1/rho_i)) with the rest density rho_0 as the wall
+#   density.
 # Element E of body b adds a_iE = -(1/rho_i) p G_iE to the fluid row and takes
 # F_iE = (m_i/rho_i) p G_iE with torque (x_i - c_b) x F_iE, the lever in the
 # image where the support overlaps the element. G is kernelGradient of
@@ -64,7 +65,7 @@ contactOffset := proc(q,points,radius)
 end proc:
 
 pairPressure := proc(form,P,Pc,s,rho,rho0)
-    if form = "symmetric" then return (Pc/rho0^2 + P/rho^2)*rho0 end if;
+    if form = "symmetric" then return (Pc/rho0^2 + P/rho^2)*rho*rho0 end if;
     if form = "conservative" then return Pc - P end if;
     if form = "nonConservative" then return Pc + P end if;
     if form = "Antuono" then

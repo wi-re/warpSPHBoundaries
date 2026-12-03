@@ -710,17 +710,12 @@ central torque is checked as an absolute residual and reported against the
 body's torque scale. The same module checks that `obstaclePair`'s sampled
 updates, loads and fields are bitwise unchanged by element probes, that a
 `drivenSquare` CUDA replay matches eager element and body loads within
-`2 n ε Σ|F_iE|`, with everything else bitwise. The Maple cases also run the
-`symmetric` form and the renormalized force; the latter switch on the
-registered `freeSurface` parameter for `L_i`, since no registered case uses
-the renormalized force. Its Maple torque takes the full area moments `C`
-for a triangle (independently of `B` and of the symmetry of `L_i`, which
-the test asserts), the exact edge share for a directed edge and the tube
-model for a disc. The non-central torque is resolved above its tolerance
-for the straight-sided bodies in FP64. In FP32 it lies below the torque's
-rounding tolerance at these early pressures, and for the disc probe it is
-small because `C − λI` is nearly isotropic where `L_i` departs from the
-identity; both are reported, not asserted.
+`2 n ε Σ|F_iE|`, with everything else bitwise. The cases run with their
+configured pressure form (Antuono). No registered case uses the `symmetric`
+form or the renormalized force, so their element forms, including the
+renormalized reaction's non-central torque, have no registered-case
+qualification; the `C − λI` term itself is checked in
+[`tests/test_affine_trace.py`](../tests/test_affine_trace.py).
 
 ### Disc terms
 
