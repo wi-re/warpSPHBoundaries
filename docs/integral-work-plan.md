@@ -175,7 +175,14 @@ $d/h=8.25$ with both caps at support endpoints, CPU FP32 occupancy is
 $-13.06$ against $0.16838$ from Maple. At $R/h=128$, $d/h=128.25$ on
 the same signed cap interval, CPU FP64 occupancy is $-26.42$ against
 $0.17216$. The report gives the gradient and Laplacian controls on those
-same inputs. The large-radius conditioning and cap-prefix gaps remain open.
+same inputs. The geometry-only evaluator still fails these controls.
+A [physical-arc formulation](derivations/capped-cylinder-side-period.md#log-moments-on-the-intersecting-arc)
+has a radius-independent sensitivity bound. With four rounded Maple
+moments supplied, all three Warp contractions stay below 0.002% of
+their sampled peaks over 24 controls on CPU and CUDA in FP32.
+Maple reduces those moments to one bounded logarithmic integral per cap
+prefix and ordinary elliptic corrections. Their geometry-only Warp
+evaluation remains open. [Radius sweep](../results/capped-weighted-side/occupancy-by-radius.png)
 
 ## Which operations integrate only part of an element?
 
