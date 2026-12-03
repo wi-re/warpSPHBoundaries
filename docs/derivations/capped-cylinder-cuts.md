@@ -6,8 +6,9 @@ All lengths below are divided by the support radius. The solid has radius $R$, t
 | --- | --- | --- |
 | Support volume $V$ | Horizontal circular lens integrated between the caps | Warp, full normalized grid |
 | Axial cone volume, $z\ge\mu r$ | Cone below $z=\mu$, ordinary spherical slab above | Warp, full grid at $\mu=1/2$ plus signed-aperture controls |
+| Oblique cone volume, $n\cdot\xi\ge\mu r$ | Compact radial flux on the physical side and caps, plus the solid angle at the query | [Arbitrary-precision reference](capped-oblique-cone.md) on eight geometries, including a mixed cap and side. General Warp evaluation is open. |
 | Moving pressure plane parallel to axis | Rectangle in a plane, four existing straight-edge primitives | Warp, five signed controls per kernel |
-| Moving pressure plane tilted to axis | Two clipped ellipse arcs and up to two chords, one quartic radical | Maple contour and identities. General Warp elliptic reduction open |
+| Moving pressure plane tilted to axis | Clipped ellipse arcs and up to two chords, one quartic radical | Three signed reference components on three geometries for all seven kernels. General Warp evaluation is open. |
 | Affine pressure, affine approach and directional sector together | Ray intersection and exact rational meridian cells | Maple inner integral. General outer azimuth evaluator open |
 
 ## The support lens

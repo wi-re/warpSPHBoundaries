@@ -707,7 +707,7 @@ and run `python scripts/plot_cylinder_gradient.py`.
 
 Open the [standalone HTML](../results/capped-cylinder/capped-cylinder-capabilities.html) for measured Warp fields, signed Maple controls, FP32/FP64 CPU and CUDA rates, and the separate offline values for the mixed off-axis solid. Run `python scripts/capped_cylinder_capability_report.py` after generating the measurements. The report bundles its fields, controls and reference values. An error percentage divides by the largest absolute reference of the same term and kernel on the indicated samples.
 
-The [general Euler reference](derivations/capped-flux-euler-export.md) and the [independent side](derivations/capped-side-euler.md) and [pressure-plane](derivations/capped-cylinder-cuts.md) checks give the derivations and reproduction steps. The full mixed-geometry bulk comparison uses one solid with its query displaced from the axis and a cap inside support. The coaxial and meridional Warp sweeps explore different families of geometries. Consumer qualification remains a separate step.
+The full bulk comparison uses one solid with its query displaced from the axis and a cap inside support. Its 66 independent Cartesian moments per kernel share the same geometry. The coaxial and meridional Warp sweeps explore different families of geometries. The oblique cone has separate controls for a reflected axis, a complementary aperture and five known volumes. Consumer qualification remains a separate step. [Bulk reference](derivations/capped-flux-euler-export.md) · [Lateral trace](derivations/capped-side-euler.md) · [Pressure plane](derivations/capped-cylinder-cuts.md) · [Oblique cone](derivations/capped-oblique-cone.md)
 
 ### Solid capped cylinder on its axis
 
