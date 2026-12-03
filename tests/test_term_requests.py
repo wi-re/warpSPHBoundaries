@@ -73,12 +73,43 @@ def test_openflow_disc_outside_the_gradient_domain_fails_at_setup(tensor):
     assert error is None and BOUNDARY_SEARCH in sections
 
     sections, probed, error = _run_openflow(tensor, with_disc=True)
-    # The registered obstacle is one support across, below the approved domain.
+    # The registered obstacle's radius is one support, below the approved domain.
     assert probed["radius"] < APPROVED_RHO * probed["support"]
     assert error is not None and "outside the evaluated domain of discs" in str(error)
-    # No stage ran: neither the step's particle search nor its boundary
-    # search (the setup search runs outside the step's sections).
     assert not any("deltaSPH" in name for name in sections), sorted(sections)
+
+
+@pytest.mark.registered_case
+def test_openflow_rejects_element_bodies_attached_during_dfsph_restore(tensor, tmp_path):
+    from warpSPH.cases import importCase
+    from warpSPH.io.export import exportSimulationSystem
+    from warpSPH.runner import run
+
+    case = importCase("openFlow")
+    state_type = tensor(0)
+    options = dict(scheme="dfsph", device=str(state_type.device),
+                   precision=str(state_type.dtype).rsplit(".", 1)[-1], nSteps=1,
+                   cudaGraph=False, plot=False, video=False, store=False,
+                   show=False, progress=False, quiet=True)
+
+    class SavedInitialState(Exception):
+        pass
+
+    def save_initial_state(ctx, system):
+        case.initialConditions(ctx, system)
+        exportSimulationSystem(tmp_path, "initial", ctx.scheme, system)
+        raise SavedInitialState
+
+    with pytest.raises(SavedInitialState):
+        run(replace(case, initialConditions=save_initial_state), **options)
+
+    def restore_elements(ctx, system, _checkpoint):
+        channel_walls = _channel_bodies(ctx, "polygons")[:-1]
+        system.state, _ = _attach_probes(system.state, channel_walls)
+
+    checkpoint = tmp_path / "trajectory" / "initial.h5"
+    with pytest.raises(NotImplementedError, match="Non-particle body discretizations.*dfsph"):
+        run(replace(case, restoreCheckpoint=restore_elements), resumeFrom=str(checkpoint), **options)
 
 
 def _roster(*descriptors):
