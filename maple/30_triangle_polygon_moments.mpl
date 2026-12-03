@@ -77,6 +77,16 @@ end do:
 check("asinh seed",simplify(diff(arcsinh(u/d),u)-1/rad) assuming d>0,u::real):
 check("angle seed",diff(arctan(u/d)/d,u)-1/rad^2):
 check("odd logarithmic seed",diff(ln(rad),u)-u/rad^2):
+# The closed-contour viscosity path keeps the signed powers of height in
+# the line seeds. Differentiate the endpoint primitives directly.
+check("viscosity normal angular seed",
+      diff((arctan(u/d)+d*u/rad^2)/2,u)-d^3/rad^4):
+check("viscosity mixed angular seed",diff(-d^2/(2*rad^2),u)-d^2*u/rad^4):
+check("viscosity first normal seed",diff(d*u/rad,u)-d^3/rad^3):
+for j from 0 to 11 do
+    primitive := if j=2 then d^2*ln(rad) else d^2*rad^(j-2)/(j-2) end if:
+    check("viscosity mixed endpoint",diff(primitive,u)-d^2*u*rad^(j-4));
+end do:
 for m from 1 to 11 do
     check("shifted line moment",diff(u*(R-rad)^m,u)
           -(m+1)*(R-rad)^m+m*R*(R-rad)^(m-1)-m*d^2*(R-rad)^(m-1)/rad);
@@ -207,4 +217,9 @@ check("half disk occupancy",Pi*int(r*wC,r=0..h)-1/2):
 check("half disk gradient",-2*int(r*diff(wC,r),r=0..h)-14/(3*Pi*h)):
 check("half disk K1",-Pi*int(diff(wC,r),r=0..h)-7/h^2):
 check("half disk Laplacian",Pi*int(expand(r*diff(wC,r$2)+diff(wC,r)),r=0..h)):
+for axes in [[cos(theta)^2,Pi/4],[sin(theta)*cos(theta),1/2],[sin(theta)^2,Pi/4]] do
+    quarter := int(diff(wC,r),r=0..h)*int(axes[1],theta=0..Pi/2);
+    check("quarter disk projected viscosity",quarter+7*axes[2]/(Pi*h^2));
+end do:
+check("quarter disk scalar Morris",-Pi/2*int(diff(wC,r),r=0..h)-7/(2*h^2)):
 printf("PASS triangle and polygon moment identities\n"):
