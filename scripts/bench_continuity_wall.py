@@ -140,7 +140,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity"):
     loads = torch.zeros((len(groups[geometry]), 3), dtype=dtype, device=device)
     pressure_inputs = (wp.from_torch(kinds), wp.from_torch(masses), wp.from_torch(densities),
                        wp.from_torch(pressures), wp.from_torch(gradients, dtype=vec2), wp.from_torch(kinds),
-                       int(PressureForceScheme.Antuono.value), int(kernel.value))
+                       int(PressureForceScheme.Antuono.value), scalar_t(1.0), int(kernel.value))
 
     def launch():
         if term == "pressure":

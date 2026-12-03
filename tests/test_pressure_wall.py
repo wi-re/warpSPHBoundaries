@@ -130,7 +130,8 @@ def _near_rows(state, elements, radii, extent, periodic):
     return (near & (state.kinds.cpu() == 0)).nonzero().flatten()
 
 
-def _capture(boundary, state, domain, kernel, schemeConfig, gradients, acceleration, *, full):
+def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, full):
+    domain, kernel = config.domain, config.kernel
     elements, radii, owners, offsets = _geometry(boundary)
     extent = (domain.max - domain.min).tolist()
     periodic = domain.periodic.tolist()
@@ -162,6 +163,7 @@ def _capture(boundary, state, domain, kernel, schemeConfig, gradients, accelerat
     surface = state.surfaceIndicators
     return dict(
         kernel=kernel.name, form=schemeConfig.pressureForceTerm.name, full=full, selected=selected,
+        restDensity=float(schemeConfig.fluid.restDensity),
         queries=state.positions[rows].tolist(), supports=state.supports[rows].tolist(),
         elements=elements, radii=radii, owners=owners, offsets=offsets,
         centres=state.bodyPoses[:, :2].tolist(), extent=extent, periodic=periodic,
@@ -185,7 +187,7 @@ def _run_maple(maple, records):
             "queries", "supports", "elements", "radii", "owners", "centres", "extent", "periodic",
             "densities", "masses", "pressures", "gradients", "surface")]))
         source.append(f'checkPressure("{record["kernel"]}","{record["form"]}",{arguments},'
-                      f'{_maple_literal(record["full"])}):')
+                      f'{_maple_literal(record["restDensity"])},{_maple_literal(record["full"])}):')
     result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
                             text=True, capture_output=True, check=True, timeout=3600)
     assert not result.stderr, result.stderr
@@ -222,7 +224,9 @@ def _parse(block, record):
                 loads=loads, fluid=fluid)
 
 
-def _pair_pressure(form, pressure, contact, surface):
+def _pair_pressure(form, pressure, contact, surface, density, rest):
+    if form == "symmetric":
+        return (contact / rest ** 2 + pressure / density ** 2) * rest
     if form == "conservative":
         return contact - pressure
     if form == "nonConservative":
@@ -263,13 +267,21 @@ def _check_record(record, expected, eps):
     gradient = torch.tensor(record["gradients"], dtype=torch.float64)[:, None, :]
     surface = torch.tensor(record["surface"])[:, None]
     contact = pressure + (gradient * offset).sum(-1)
-    pair = _pair_pressure(record["form"], pressure, contact, surface) * live
-    magnitude = (pressure.abs() + contact.abs()) * live
+    density = torch.tensor(record["densities"], dtype=torch.float64)
+    rest = record["restDensity"]
+    pair = _pair_pressure(record["form"], pressure, contact, surface, density[:, None], rest) * live
+    # |p| bound and the pair pressure's sensitivity to the contact pressure.
+    if record["form"] == "symmetric":
+        magnitude = (contact.abs() / rest + pressure.abs() * rest / density[:, None] ** 2) * live
+        sensitivity = 1 / rest
+    else:
+        magnitude = (pressure.abs() + contact.abs()) * live
+        sensitivity = 1
     G_norm = G.norm(dim=-1)
     term_tolerance = (magnitude * gradient_tolerance
-                      + gradient.norm(dim=-1) * contact_tolerance * G_norm
-                      + 8 * eps * (pressure.abs() + gradient.norm(dim=-1) * offset.norm(dim=-1)) * G_norm) * live
-    density = torch.tensor(record["densities"], dtype=torch.float64)
+                      + sensitivity * gradient.norm(dim=-1) * contact_tolerance * G_norm
+                      + 8 * eps * (magnitude + sensitivity * gradient.norm(dim=-1) * offset.norm(dim=-1)) * G_norm
+                      ) * live
     term = pair[..., None] * G
     acceleration_tolerance = (term_tolerance.sum(1) + 8 * eps * term.norm(dim=-1).sum(1)) / density
     resolved = int((expected["acceleration"].abs().amax(dim=1) > 100 * acceleration_tolerance).sum())
@@ -302,9 +314,14 @@ def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, ep
     error = (loads - expected["loads"]).abs()
     assert (error[:, :2].amax(1) <= force_tolerance).all(), (error, force_tolerance)
     assert (error[:, 2] <= torque_tolerance).all(), (error, torque_tolerance)
-    # The individual contributions are resolved well above their tolerance;
-    # a body's net force can nearly balance.
-    resolved = int((expected["loads"][:, :2].abs().amax(1) > 100 * force_tolerance).sum())
+    # Each element's reaction sums row contributions that can cancel (pressures
+    # of both signs); the rows are resolved in _check_record. Here the Maple
+    # load exceeds its tolerance on some element, so a missing or zero element
+    # load cannot pass.
+    loaded = force_tolerance > 0
+    ratio = expected["loads"][loaded, :2].abs().amax(1) / force_tolerance[loaded]
+    print(f"element resolution: max {float(ratio.max()):.3e}, median {float(ratio.median()):.3e}")
+    resolved = float(ratio.max())
 
     for body in owners.unique().tolist():
         mine = owners == body
@@ -327,16 +344,25 @@ def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, ep
     return resolved
 
 
-def _observe(case, case_name, kind, tensor, monkeypatch, steps):
+def _observe(case, case_name, kind, tensor, monkeypatch, steps, form=None):
+    if form is not None:
+        registered = case.initialConditions
+
+        def initial_conditions(ctx, system):
+            from warpSPH.enumTypes import PressureForceScheme
+
+            registered(ctx, system)
+            ctx.schemeConfig.pressureForceTerm = PressureForceScheme[form]
+        case = replace(case, initialConditions=initial_conditions)
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
     original = delta.pressureWallAcceleration
     original_rhs = delta._deltaSPH_rhs
     records, returned = [], []
 
-    def observe(boundary, state, domain, kernel, schemeConfig, pressureGradients, stageLoads=None):
-        acceleration = original(boundary, state, domain, kernel, schemeConfig, pressureGradients, stageLoads)
+    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None):
+        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads)
         # The fluid starts at rest: the last stage carries resolved pressures.
-        records.append(_capture(boundary, state, domain, kernel, schemeConfig, pressureGradients,
+        records.append(_capture(boundary, state, config, schemeConfig, pressureGradients,
                                 acceleration, full=len(records) == 2 * steps - 1))
         records[-1]["result"] = acceleration
         return acceleration
@@ -360,23 +386,27 @@ def _observe(case, case_name, kind, tensor, monkeypatch, steps):
     return records
 
 
-@pytest.mark.parametrize(("case_name", "steps", "kind"), [
-    ("openFlow", 1, "triangles"), ("openFlow", 1, "polygons"),
-    ("movingObstacle", 2, "triangles"), ("movingObstacle", 2, "polygons"),
-    ("movingObstacle", 2, "discs"),
-    ("drivenSquare", 2, "polygons"),
-    ("obstaclePair", 2, "triangles"), ("obstaclePair", 2, "polygons"),
-    ("obstaclePair", 2, "discs"),
+@pytest.mark.parametrize(("case_name", "steps", "kind", "form"), [
+    ("openFlow", 1, "triangles", None), ("openFlow", 1, "polygons", None),
+    ("movingObstacle", 2, "triangles", None), ("movingObstacle", 2, "polygons", None),
+    ("movingObstacle", 2, "discs", None),
+    ("drivenSquare", 2, "polygons", None),
+    ("obstaclePair", 2, "triangles", None), ("obstaclePair", 2, "polygons", None),
+    ("obstaclePair", 2, "discs", None),
+    # The symmetric pair with the rest density as the wall density.
+    ("movingObstacle", 2, "triangles", "symmetric"), ("obstaclePair", 2, "discs", "symmetric"),
 ])
-def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeypatch, case_name, steps, kind):
+def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeypatch, case_name, steps, kind,
+                                                          form):
     from warpSPH.cases import importCase
 
     case = importCase(case_name)
-    records = _observe(case, case_name, kind, tensor, monkeypatch, steps)
+    records = _observe(case, case_name, kind, tensor, monkeypatch, steps, form)
+    assert all(record["form"] == (form or "Antuono") for record in records)
     eps = torch.finfo(records[0]["acceleration"].dtype).eps
     references = _run_maple(maple, records)
 
-    resolved_rows = resolved = 0
+    resolved_rows, resolved = 0, 0.0
     for record, expected in zip(records, references):
         assert (record["nonfluid"] == 0).all(), "Only fluid rows take the element pressure"
         assert record["measured"][record["element_bodies"], PRESSURE].all()
@@ -392,14 +422,12 @@ def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, monkeyp
         residual = (record["fluid_force"] + total).abs().max()
         assert residual <= 8 * len(record["live_rows"]) * eps * scale, (residual, scale)
         if record["full"]:
-            resolved += _check_loads(record, expected, loads, bodies, term, term_tolerance, live, eps)
-    # Non-vacuous: resolved per-row accelerations (each row's own
-    # contribution) and, on the full stage, resolved element reactions or,
-    # for a body of one element (a disc) whose net load nearly balances,
-    # resolved rows of that stage.
+            resolved = max(resolved, _check_loads(record, expected, loads, bodies, term, term_tolerance, live, eps))
+    # Non-vacuous: per-row accelerations (each row's own contribution) resolved
+    # 100 times above their tolerance, and element reactions above theirs.
     assert resolved_rows > 0
     assert any((reference["contacts"][..., 2] > 0).any() for reference in references)
-    assert resolved > 0 or all(len(record["elements"]) == len(set(record["owners"])) for record in records)
+    assert resolved > 1, resolved
 
 
 def _run_rhs(case, tensor, monkeypatch, *, probes, steps, params, graph=False, configure=None):
@@ -513,8 +541,9 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
     delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
     original = delta.pressureWallAcceleration
 
-    def observe(boundary, state, domain, kernel, schemeConfig, pressureGradients, stageLoads=None):
-        acceleration = original(boundary, state, domain, kernel, schemeConfig, pressureGradients, stageLoads)
+    def observe(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None):
+        acceleration = original(boundary, state, config, schemeConfig, pressureGradients, stageLoads)
+        domain, kernel = config.domain, config.kernel
         sections = {}
         for kind in boundary.lists:
             values = state.positions.new_zeros((len(boundary.groups[kind]), 3))
@@ -560,7 +589,7 @@ def test_driven_square_replay_matches_eager_element_loads(tensor, monkeypatch):
     assert any(stage["loads"].elements[PRESSURE]["polygons"].abs().max() > 0 for stage in eager)
 
 
-@pytest.mark.parametrize("unsupported", ["symmetric", "renormalized"])
+@pytest.mark.parametrize("unsupported", ["renormalized"])
 def test_pressure_form_without_an_element_form_fails_at_setup(tensor, monkeypatch, unsupported):
     from warpSPH.cases import importCase
     from warpSPH.enumTypes import PressureForceScheme

@@ -600,13 +600,21 @@ pressure takes the same `pressureForceTerm` form with `P_j → P^c_ib`:
 | `nonConservative` | `P^c_ib + P_i` |
 | `Antuono` | `P^c_ib + P_i` if `P_i ≥ 0` or `i` is on the surface, else `P^c_ib − P_i` |
 | `i` / `j` | `P_i` / `P^c_ib` |
-| `symmetric` | needs a contact density; no element form |
+| `symmetric` | `(P^c_ib/ρ_0² + P_i/ρ_i²) ρ_0`, with the rest density `ρ_0` as the wall density (decided 3 December 2026, as omniSPH) |
 
-The `symmetric` form and a renormalized force (`L_i G`) have no element
-form: the caller offers no fluid term for them, and a roster with element
-bodies is rejected at setup under either (`requirePressureWall`). Sampled
-rosters keep running under both, with the sampled pressure channel
-unmeasured (`pressureReactionAvailable`).
+Every form is constant on the body for a query, so it factors out of the
+element integral. The element form keeps the sampled operator's scaling,
+which divides every form by `ρ_i`. For `symmetric` that gives
+`m_j (P_j/ρ_j² + P_i/ρ_i²) ∇W / ρ_i`, one factor `1/ρ_i` more than
+Monaghan's form. This is reported to the user and not changed here; no
+registered case uses `symmetric`.
+
+A renormalized force applies the query's gated matrix `L_i`, constant along
+the row, so the element term is `−(1/ρ_i) p_iE L_i G_iE`. Its reaction torque
+needs the boundary trace of `C` (below); until that exists, a roster with
+element bodies is rejected at setup under the renormalized force
+(`requirePressureWall`). Sampled rosters keep running under it, with the
+sampled pressure channel unmeasured (`pressureReactionAvailable`).
 
 | Owner | Entry point |
 | --- | --- |
@@ -689,8 +697,9 @@ central torque is checked as an absolute residual and reported against the
 body's torque scale. The same module checks that `obstaclePair`'s sampled
 updates, loads and fields are bitwise unchanged by element probes, that a
 `drivenSquare` CUDA replay matches eager element and body loads within
-`2 n ε Σ|F_iE|`, with everything else bitwise, and that the `symmetric` and
-renormalized forms fail at setup with element bodies.
+`2 n ε Σ|F_iE|`, with everything else bitwise, and that the renormalized
+force fails at setup with element bodies. The Maple cases also
+run the `symmetric` form.
 
 ### Disc terms
 

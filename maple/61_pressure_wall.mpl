@@ -12,7 +12,8 @@
 # pair pressure p takes the step's form with P_j -> P^c:
 #   conservative P^c - P_i, nonConservative P^c + P_i,
 #   Antuono P^c + P_i if P_i >= 0 or i is on the surface, else P^c - P_i,
-#   i P_i, j P^c.
+#   i P_i, j P^c, symmetric (P^c/rho_0^2 + P_i/rho_i^2) rho_0 with the rest
+#   density rho_0 as the wall density.
 # Element E of body b adds a_iE = -(1/rho_i) p G_iE to the fluid row and takes
 # F_iE = (m_i/rho_i) p G_iE with torque (x_i - c_b) x F_iE, the lever in the
 # image where the support overlaps the element. G is kernelGradient of
@@ -53,7 +54,8 @@ contactOffset := proc(q,points,radius)
     return best;
 end proc:
 
-pairPressure := proc(form,P,Pc,s)
+pairPressure := proc(form,P,Pc,s,rho,rho0)
+    if form = "symmetric" then return (Pc/rho0^2 + P/rho^2)*rho0 end if;
     if form = "conservative" then return Pc - P end if;
     if form = "nonConservative" then return Pc + P end if;
     if form = "Antuono" then
@@ -81,7 +83,7 @@ end proc:
 #   fluid,b,Fx,Fy,tau       the force sum_i m_i a_ib the fluid takes from body b and
 #                           its torque about the body centre.
 checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres,periods,periodic,
-                      densities,masses,pressures,gradients,surface,full)
+                      densities,masses,pressures,gradients,surface,rho0,full)
     local i,k,j,b,sx,sy,q,h,images,G,p,F,lever,tau,accel,loads,fluid,contact,best,o,d2,found,shift;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     loads := Array(1..nops(elements),1..3,fill=0);
@@ -116,7 +118,8 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
                 if inBounds(q,h,elements[k],radii[k]) and overlaps(q,h,elements[k],radii[k]) then
                     G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     p := pairPressure(form,pressures[i],
-                                      pressures[i] + dot2(gradients[i],contact[b]),surface[i]);
+                                      pressures[i] + dot2(gradients[i],contact[b]),surface[i],
+                                      densities[i],rho0);
                     accel := accel -~ (p/densities[i]) *~ G;
                     F := evalf((masses[i]*p/densities[i]) *~ G);
                     lever := q -~ centres[b];
