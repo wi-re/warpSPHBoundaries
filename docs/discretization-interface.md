@@ -538,6 +538,16 @@ boundary adjacency valid there. As in PLAN step 7, that is the reused list
 after its validity check, or a rebuilt one. Neither stage changes the
 treatment of periodic seams, which shift like the interior.
 
+The initial policy is live in `modules/shifting/elementWall.py`. After
+`shiftTransport` restores the unshifted accepted positions, finalization
+places the elements at the accepted poses and checks the existing lists.
+The caller takes the computed shift and returns `elementWallShift` on the
+finalized system, an `(N, 2)` tensor in length units. The solver applies its
+original shift. The read-only result is absent if shifting is inactive or
+the roster has no element bodies. Whole-step CUDA replay returns its own
+copy of the result and uses the runner's existing decision check for stale
+lists.
+
 ### δ⁺ continuity (live, read-only)
 
 | Owner | Entry point |
