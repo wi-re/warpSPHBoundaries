@@ -6,7 +6,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
-from .discs.terms import disc_kernel_gradient
+from .discs.terms import disc_affine_trace, disc_kernel_gradient
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import edge_affine_trace, edge_kernel_gradient, edge_kernel_laplacian
@@ -132,8 +132,9 @@ def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementIntera
 
     C_jk = integral of y_j y_k K_1 and λ = integral of W over the solid, with
     y = s - x and K_1 = -W_r/r; dimensionless. For a filled element the result
-    is symmetric; a directed edge gives its share. Callers resolve support with
-    require_terms.
+    is symmetric; a directed edge gives its share. Discs use the tube-map
+    expansion on the gradient's radius range and return NaN below
+    (discs/terms.py). Callers resolve support with require_terms.
     """
     if rows.points.shape[1] == 3:
         return triangle_affine_trace(hit.query, rows.supports[particle], rows.points,
@@ -141,4 +142,6 @@ def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementIntera
     if rows.points.shape[1] == 2:
         return edge_affine_trace(hit.query, rows.supports[particle], rows.points,
                                  int(hit.element), kernel)
-    return mat22(scalar_t(wp.nan))
+    element = int(hit.element)
+    return disc_affine_trace(hit.query, rows.supports[particle], rows.points[element, 0],
+                             rows.radii[element], kernel)

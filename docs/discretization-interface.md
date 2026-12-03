@@ -205,9 +205,9 @@ particle's row in the thread, which is deterministic.
 ## Term requests (PLAN step 11)
 
 Status: accepted 3 December 2026. Three terms exist in 2D: `G`
-(`kernel_gradient`) for triangles, directed edges and discs, and `L_0`
-(`kernel_laplacian`) and `C − λI` (`kernel_affine_trace`, added in step 13)
-for triangles and directed edges. The first step 13 caller is the
+(`kernel_gradient`) and `C − λI` (`kernel_affine_trace`, added in step 13)
+for triangles, directed edges and discs, and `L_0` (`kernel_laplacian`) for
+triangles and directed edges. The first step 13 caller is the
 [δ⁺ pressure force](#δ-pressure-force-plan-step-13).
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
@@ -231,7 +231,7 @@ once, at setup; no step adds a read. Bodies are rigid and disc radii fixed,
 and δ⁺-SPH keeps supports constant (`WeaklyCompressibleState.supports` is a
 constant field), so the decision made on the state that takes the first
 step holds for the run. The only support domain today is the disc
-gradient's `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
+terms' `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
 
 Nothing at run time checks a term's output. The runner's per-step read
 covers the maximum speed (its non-finite check) and the boundary-search
@@ -722,6 +722,20 @@ support) is outside that domain, so `openFlow` with that disc fails before
 the first step ([`tests/test_term_requests.py`](../tests/test_term_requests.py)). The
 working direction is the exact reduction with shared Carlson endpoint values
 ([disc moments](derivations/disc-moments.md)).
+
+`disc_affine_trace` gives `C − λI` in the same tube-map model, on the same
+radius range (added 3 December 2026 for the renormalized pressure torque).
+With `â` from the disc centre to the query and `b̂ ⊥ â`,
+`C − λI = −C ρ [(ρ J_d − (A − ρ) I_c) â âᵀ + ρ I_ss b̂ b̂ᵀ]`. Here `I_c` is the
+gradient's arc integral of `k cos φ`, `J_d` that of `k (cos²φ − cos φ)` and
+`I_ss` that of `k sin²φ`. Each uses the gradient's moments with its own tube
+weight, truncated after `z⁵`.
+[`tests/test_affine_trace.py`](../tests/test_affine_trace.py) compares it
+with the same expansion in [`maple/62_affine_trace.mpl`](../maple/62_affine_trace.mpl)
+and bounds the truncation against the exact area moments
+`I_{e_j+e_k}[K_1]` and `I_0[W]`. What is missing for an exact disc term is,
+as for the gradient, the elliptic reduction; and outside `ρ ≥ 2` there is
+no disc term.
 
 ## Body loads
 

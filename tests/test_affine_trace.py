@@ -9,7 +9,10 @@ element call for each stage's boundary adjacency and state, evaluates
 interaction on those inputs, and compares it with maple/62_affine_trace.mpl.
 For triangles Maple forms C - λI from the area moments I_{e_j+e_k}[K_1] and
 I_0[W], not from the boundary form the Warp evaluator uses; for a directed
-edge it integrates the edge's own share exactly.
+edge it integrates the edge's own share exactly. Discs use the approved
+tube-map model on the gradient's radius range; Maple derives the same
+expansion, and a diagnostic bounds its truncation against the exact area
+moments.
 """
 
 from importlib import import_module
@@ -23,6 +26,8 @@ import warp as wp
 from warpSPHBoundaries import fluxbridge as fb
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
+
+from warpSPHBoundaries.fluxbridge.discs.terms import TUBE_ORDER
 
 from test_continuity_wall import _KERNELS, _case_params, _geometry_arguments, _probe_bodies
 from test_registered_geometry import _query_rows, _run_probe, maple  # noqa: F401
@@ -93,7 +98,8 @@ def _maple_reference(maple, record, kernels, with_discs):
     root = Path(__file__).resolve().parents[1] / "maple"
     arguments = _geometry_arguments(record, "queries", "supports", "elements", "radii", "extent", "periodic")
     flag = "true" if with_discs else "false"
-    source = [f'read "{root / "26_registered_geometry.mpl"}":', f'read "{root / "62_affine_trace.mpl"}":',
+    source = [f'read "{root / "26_registered_geometry.mpl"}":', f'read "{root / "27_continuity_wall.mpl"}":',
+              f'read "{root / "62_affine_trace.mpl"}":',
               *[f'checkAffineTrace("{name}",{arguments},{flag}):' for name in kernels]]
     result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
                             text=True, capture_output=True, check=True, timeout=3600)
@@ -120,12 +126,18 @@ def trace_tolerance(kernel, record, eps):
 
     Up to three edges each run the truncated-power recurrences of the zeroth
     and first tangential traces over the kernel's degree, with moments bounded
-    by 2, scaled by C (the trace is dimensionless). The periodic chart shift
-    moves the query by a few ulps of the domain.
+    by 2, scaled by C (the trace is dimensionless). A disc runs the recurrence
+    over the tube order's even weights for its three weight families, scaled
+    by rho^2. The periodic chart shift moves the query by a few ulps of the
+    domain.
     """
     normalization, degree, mass = _KERNELS[kernel]
     h = torch.tensor(record["supports"], dtype=torch.float64)[:, None]
-    return eps * normalization * (12 * (degree + 1) * mass + 8 * max(record["extent"]) / h)
+    radii = torch.tensor(record["radii"], dtype=torch.float64)[None, :]
+    discs = torch.tensor([len(points) == 1 for points in record["elements"]])[None, :]
+    rho = torch.where(discs, radii / h, torch.ones_like(radii / h))
+    steps = (degree + 1) + 2 * TUBE_ORDER * discs
+    return eps * normalization * rho * rho * (12 * steps * mass + 8 * max(record["extent"]) / h)
 
 
 def check_traces(observed, expected, record, kernel, eps):
@@ -192,3 +204,43 @@ def test_affine_trace_matches_maple_on_registered_bodies(tensor, maple, monkeypa
         assert {(-1, 0), (1, 0)} <= images
     if kind == "polygons":
         assert asymmetric > 0
+
+
+def _disc_truncation(maple, record):
+    root = Path(__file__).resolve().parents[1] / "maple"
+    arguments = _geometry_arguments(record, "queries", "supports", "elements", "radii", "extent", "periodic")
+    source = [f'read "{root / "26_registered_geometry.mpl"}":', f'read "{root / "27_continuity_wall.mpl"}":',
+              f'read "{root / "62_affine_trace.mpl"}":', f'checkDiscTruncation("{record["kernel"]}",{arguments}):']
+    result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
+                            text=True, capture_output=True, check=True, timeout=3600)
+    assert not result.stderr, result.stderr
+    rows = [list(map(float, line.split(",")[3:])) for line in result.stdout.splitlines()
+            if line.startswith("model,")]
+    return torch.tensor(rows, dtype=torch.float64).reshape(-1, 9)
+
+
+@pytest.mark.parametrize(("case_name", "steps"), [
+    ("movingObstacle", 2), ("drivenSquare", 2), ("obstaclePair", 2),
+])
+def test_disc_affine_trace_matches_the_tube_model_and_its_bound(tensor, maple, monkeypatch, case_name, steps):
+    records = observe_traces(case_name, steps, "discs", tensor, monkeypatch, with_discs=True)
+    eps = torch.finfo(records[0]["terms"].dtype).eps
+    hits = 0
+    for record in records:
+        (expected, _), = _maple_reference(maple, record, [record["kernel"]], True)
+        hits += int(expected[..., 4].sum())
+        check_traces(record["terms"], expected, record, record["kernel"], eps)
+    first = records[0]
+    references = _maple_reference(maple, first, list(first["sweep"]), True)
+    for name, (expected, _) in zip(first["sweep"], references):
+        check_traces(first["sweep"][name], expected, first, name, eps)
+    assert hits > 0
+
+    # Diagnostic of the model: its truncation against the exact area moments
+    # stays within the coefficient bound (discs/terms.py).
+    model = _disc_truncation(maple, first)
+    assert len(model)
+    truncation = (model[:, :4] - model[:, 4:8]).abs().amax(dim=1)
+    worst = int((truncation / model[:, 8].clamp_min(1e-300)).argmax())
+    assert (truncation <= model[:, 8]).all(), (worst, model[worst].tolist(), truncation[worst].item())
+    assert model[:, 4:8].abs().max() > 0

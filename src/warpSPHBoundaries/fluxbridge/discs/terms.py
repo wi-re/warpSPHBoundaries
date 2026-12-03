@@ -33,6 +33,23 @@ T(n,k) of w^(2n) u^k and a V(n,k) of a w^(2n) u^k / r then satisfy
 
 with c = sqrt(R^2 - a). They are the straight-edge recurrences with an
 even weight and no endpoint terms.
+
+C - λI = -int_(arc) y W n^T ds (docs/discretization-interface.md) uses the
+same moments. With a = (x - c)/|x - c|, b perpendicular to it, the arc point
+s = c + rho h e(phi) and its normal e,
+
+    C - λI = -C rho [(rho J_d - (A - rho) I_c) a a^T + rho I_ss b b^T],
+
+with I_c = int k cos(phi) dphi (the gradient's integral),
+J_d = int k (cos^2(phi) - cos(phi)) dphi and I_ss = int k sin^2(phi) dphi.
+Each is (2/sqrt(b)) int k(sqrt(a + w^2)) f(w^2/b) dw with its own weight:
+f_c(z) = (1 - 2z)(1 - z)^(-1/2), f_d(z) = -2z(1 - 2z)(1 - z)^(-1/2) and
+f_s(z) = 4z(1 - z)^(1/2). The model truncates each after z^5, on the same
+radius range. Beyond z^5 the coefficients of each weight keep one sign and
+decrease in magnitude, so each truncation is below |f_6| z^6 / (1 - z)
+relative to (2/sqrt(b)) int k dw; |f_6| is 273/1024, 77/128 and 7/64 for c, d, s.
+What is missing for an exact disc term is the elliptic reduction of
+docs/derivations/disc-moments.md, as for the gradient.
 """
 
 import warp as wp
@@ -40,14 +57,17 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers, moments_t
-from ..types.geometry import vec2
+from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
 
 # Requests this discretization evaluates, each within its support domain.
-TERMS = frozenset({Term.kernel_gradient})
+TERMS = frozenset({Term.kernel_gradient, Term.affine_gradient_trace})
+
+# Weight families of the tube expansion.
+_COS, _DIFFERENCE, _SINE = 0, 1, 2
 
 
 @wp.kernel(enable_backward=False)
@@ -62,17 +82,44 @@ def _gradient_domain(supports: wp.array(dtype=scalar_t), radii: wp.array(dtype=s
 def check_domain(terms, group, supports, slot, flags):
     """Set `flags[slot]` if a disc of `group` is outside a requested term's domain.
 
-    `supports` holds every query row's support. The tube-map gradient is
-    defined for radii of at least RHO_MIN supports of the query.
+    `supports` holds every query row's support. The tube-map gradient and
+    C - λI are defined for radii of at least RHO_MIN supports of the query.
     """
-    if Term.kernel_gradient in terms:
+    if Term.kernel_gradient in terms or Term.affine_gradient_trace in terms:
         wp.launch(_gradient_domain, (supports.shape[0], len(group)), inputs=[supports, group.radii, slot],
                   outputs=[flags], device=group.device)
 
 
 @wp.func
-def _tube_weight(n: int) -> scalar_t:
-    """Coefficient of z^n in (1 - 2z)(1 - z)^(-1/2)."""
+def _tube_weight(n: int, family: int) -> scalar_t:
+    """Coefficient of z^n in the weight of `family` (module docstring)."""
+    if family == _DIFFERENCE:
+        # -2z (1 - 2z)(1 - z)^(-1/2)
+        if n == 0:
+            return scalar_t(0)
+        if n == 1:
+            return scalar_t(-2)
+        if n == 2:
+            return scalar_t(3)
+        if n == 3:
+            return scalar_t(5.0) / scalar_t(4.0)
+        if n == 4:
+            return scalar_t(7.0) / scalar_t(8.0)
+        return scalar_t(45.0) / scalar_t(64.0)
+    if family == _SINE:
+        # 4z (1 - z)^(1/2)
+        if n == 0:
+            return scalar_t(0)
+        if n == 1:
+            return scalar_t(4)
+        if n == 2:
+            return scalar_t(-2)
+        if n == 3:
+            return scalar_t(-1.0) / scalar_t(2.0)
+        if n == 4:
+            return scalar_t(-1.0) / scalar_t(4.0)
+        return scalar_t(-5.0) / scalar_t(32.0)
+    # (1 - 2z)(1 - z)^(-1/2)
     if n == 0:
         return scalar_t(1)
     if n == 1:
@@ -88,8 +135,8 @@ def _tube_weight(n: int) -> scalar_t:
 
 @wp.func
 def _arc_layer(a: scalar_t, inverse_b: scalar_t, radius: scalar_t, degree: int,
-               coefficients: moments_t) -> scalar_t:
-    """sum_n f_n b^-n sum_k c_k T(n,k) on the chord r < radius."""
+               coefficients: moments_t, family: int) -> scalar_t:
+    """sum_n f_n b^-n sum_k c_k T(n,k) on the chord r < radius, f of `family`."""
     chord2 = radius * radius - a
     if chord2 <= scalar_t(0):
         return scalar_t(0)
@@ -114,7 +161,7 @@ def _arc_layer(a: scalar_t, inverse_b: scalar_t, radius: scalar_t, degree: int,
             inverse = radius * inverse - a * moment
             moment = current
             layer = layer + coefficients[k] * moment
-        total = total + _tube_weight(n) * scale * layer
+        total = total + _tube_weight(n, family) * scale * layer
         lower_power = odd_power
         odd_power = odd_power * chord2
         scale = scale * inverse_b
@@ -143,6 +190,45 @@ def disc_kernel_gradient(query: vec2, support: scalar_t, centre: vec2, radius: s
     total = scalar_t(0)
     for layer in range(layers.count):
         total = total + _arc_layer(a, inverse_b, layers.radii[layer], layers.degree,
-                                   layers.coefficients[layer])
+                                   layers.coefficients[layer], _COS)
     magnitude = -eval_C_d(2, kernel) / support * wp.sqrt(radius / distance) * total
     return delta * (magnitude / distance)
+
+
+@wp.func
+def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                      kernel: wp.int32) -> mat22:
+    """Tube-map C - λI of a disc of radius >= 2 h for the query (module docstring)."""
+    zero = mat22(scalar_t(0))
+    if radius < scalar_t(RHO_MIN) * support:
+        return mat22(scalar_t(wp.nan))
+    delta = query - centre
+    distance = wp.length(delta)
+    if distance == scalar_t(0):
+        return zero
+    gap = (distance - radius) / support
+    a = gap * gap
+    if a >= scalar_t(1):
+        return zero
+    layers = kernel_layers(kernel)
+    if layers.count < 0:
+        return mat22(scalar_t(wp.nan))
+    inverse_b = support * support / (scalar_t(4) * distance * radius)
+    cosine = scalar_t(0)
+    difference = scalar_t(0)
+    sine = scalar_t(0)
+    for layer in range(layers.count):
+        cosine = cosine + _arc_layer(a, inverse_b, layers.radii[layer], layers.degree,
+                                     layers.coefficients[layer], _COS)
+        difference = difference + _arc_layer(a, inverse_b, layers.radii[layer], layers.degree,
+                                             layers.coefficients[layer], _DIFFERENCE)
+        sine = sine + _arc_layer(a, inverse_b, layers.radii[layer], layers.degree,
+                                 layers.coefficients[layer], _SINE)
+    rho = radius / support
+    # 2/sqrt(b), b = 4 A rho in support units.
+    scale = scalar_t(1) / wp.sqrt(distance * radius / (support * support))
+    weight = -eval_C_d(2, kernel) * rho * scale
+    axis = delta / distance
+    normal = vec2(-axis[1], axis[0])
+    return (wp.outer(axis, axis) * (weight * (rho * difference - gap * cosine))
+            + wp.outer(normal, normal) * (weight * rho * sine))
