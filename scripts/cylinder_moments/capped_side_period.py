@@ -134,6 +134,29 @@ def _coincident_sphere(even_and_odd: coeffs_t, primitive: coeffs_t, a: scalar_t,
 
 
 @wp.func
+def _side_profile(operator: int):
+    profile = coeffs_t()
+    if operator == wp.static(SIDE_GRADIENT):
+        profile[0] = scalar_t(1)
+        profile[2] = scalar_t(-10)
+        profile[3] = scalar_t(20)
+        profile[4] = scalar_t(-15)
+        profile[5] = scalar_t(4)
+    elif operator == wp.static(SIDE_OCCUPANCY):
+        profile[0] = scalar_t(13) / scalar_t(42)
+        profile[2] = scalar_t(-2)
+        profile[3] = scalar_t(10) / scalar_t(3)
+        profile[4] = scalar_t(-15) / scalar_t(7)
+        profile[5] = scalar_t(0.5)
+    else:
+        profile[0] = scalar_t(-20)
+        profile[1] = scalar_t(60)
+        profile[2] = scalar_t(-60)
+        profile[3] = scalar_t(20)
+    return profile
+
+
+@wp.func
 def side_prefix(radius: scalar_t, distance: scalar_t, height: scalar_t, operator: int):
     """Side flux from z=0 to height>=0 at unit support, without W normalization.
 
@@ -154,28 +177,12 @@ def side_prefix(radius: scalar_t, distance: scalar_t, height: scalar_t, operator
     available = (one - gap) * (one + gap)
     capped_width = wp.min(span, wp.max(zero, available - height * height))
     sphere_width = wp.min(span, available) - capped_width
-    profile = coeffs_t()
+    profile = _side_profile(operator)
     weight0 = -scalar_t(2) * radius * signed_gap
     weight1 = one
     if operator == wp.static(SIDE_GRADIENT):
-        profile[0] = one
-        profile[2] = scalar_t(-10)
-        profile[3] = scalar_t(20)
-        profile[4] = scalar_t(-15)
-        profile[5] = scalar_t(4)
         weight0 = scalar_t(2) * radius
         weight1 = -one / distance
-    elif operator == wp.static(SIDE_OCCUPANCY):
-        profile[0] = scalar_t(13) / scalar_t(42)
-        profile[2] = scalar_t(-2)
-        profile[3] = scalar_t(10) / scalar_t(3)
-        profile[4] = scalar_t(-15) / scalar_t(7)
-        profile[5] = half
-    else:
-        profile[0] = scalar_t(-20)
-        profile[1] = scalar_t(60)
-        profile[2] = scalar_t(-60)
-        profile[3] = scalar_t(20)
     log_cubic = (scalar_t(5) / scalar_t(16)) * profile[5]
     log_quadratic = (scalar_t(3) / scalar_t(8)) * profile[3]
     log_linear = half * profile[1]

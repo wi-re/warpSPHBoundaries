@@ -66,6 +66,24 @@ def capped_wendland2_gradient_x(radius: scalar_t, distance: scalar_t, lower: sca
 
 
 @wp.func
+def _occupancy_from_side(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t, side: scalar_t):
+    one = scalar_t(1)
+    # q P has divergence W/C - 1/14 and vanishes on the support sphere.
+    # Coefficients of P=(integral_0^r s² W(s)/C ds)/r³ - 1/42 in powers of 1-r.
+    profile = CapTail()
+    profile[1] = one/scalar_t(14)
+    profile[2] = one/scalar_t(7)
+    profile[3] = scalar_t(5)/scalar_t(21)
+    profile[4] = scalar_t(5)/scalar_t(14)
+    profile[5] = -scalar_t(.5)
+    tail = radial_tail(one,5,profile,CapTail())
+    flux = _both_caps(radius,distance,lower,upper,tail,7)
+    flux += side
+    volume = capped_support_volume(radius,distance,lower,upper)
+    return eval_C_d(3,wp.static(KernelFunctions.Wendland2.value))*(flux+volume/scalar_t(14))
+
+
+@wp.func
 def capped_wendland2_occupancy(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t):
     """Integral of W over the intersection of the filled cylinder and the support ball."""
     zero,one = scalar_t(0),scalar_t(1)
@@ -77,19 +95,19 @@ def capped_wendland2_occupancy(radius: scalar_t, distance: scalar_t, lower: scal
         return capped_axis_occupancy(one,lower,upper,wp.static(KernelFunctions.Wendland2.value))
     if distance == zero:
         return capped_axis_occupancy(radius,lower,upper,wp.static(KernelFunctions.Wendland2.value))
-    # q P has divergence W/C - 1/14 and vanishes on the support sphere.
-    # Coefficients of P=(integral_0^r s² W(s)/C ds)/r³ - 1/42 in powers of 1-r.
-    profile = CapTail()
-    profile[1] = one/scalar_t(14)
-    profile[2] = one/scalar_t(7)
-    profile[3] = scalar_t(5)/scalar_t(21)
-    profile[4] = scalar_t(5)/scalar_t(14)
-    profile[5] = -scalar_t(.5)
-    tail = radial_tail(one,5,profile,CapTail())
-    flux = _both_caps(radius,distance,lower,upper,tail,7)
-    flux += _side_flux(radius,distance,lower,upper,wp.static(SIDE_OCCUPANCY))
-    volume = capped_support_volume(radius,distance,lower,upper)
-    return eval_C_d(3,wp.static(KernelFunctions.Wendland2.value))*(flux+volume/scalar_t(14))
+    side = _side_flux(radius,distance,lower,upper,wp.static(SIDE_OCCUPANCY))
+    return _occupancy_from_side(radius,distance,lower,upper,side)
+
+
+@wp.func
+def _laplacian_from_side(radius: scalar_t, distance: scalar_t, lower: scalar_t, upper: scalar_t, side: scalar_t):
+    # The radial tail of P=W'/r is -W (all profiles here omit C).
+    tail = CapTail()
+    tail[4] = -scalar_t(5)
+    tail[5] = scalar_t(4)
+    flux = _both_caps(radius,distance,lower,upper,tail,5)
+    flux += side
+    return eval_C_d(3,wp.static(KernelFunctions.Wendland2.value))*flux
 
 
 @wp.func
@@ -102,10 +120,5 @@ def capped_wendland2_laplacian(radius: scalar_t, distance: scalar_t, lower: scal
         return coaxial_constant_laplacian(one,lower,upper,wp.static(KernelFunctions.Wendland2.value))
     if distance == zero:
         return coaxial_constant_laplacian(radius,lower,upper,wp.static(KernelFunctions.Wendland2.value))
-    # The radial tail of P=W'/r is -W (all profiles here omit C).
-    tail = CapTail()
-    tail[4] = -scalar_t(5)
-    tail[5] = scalar_t(4)
-    flux = _both_caps(radius,distance,lower,upper,tail,5)
-    flux += _side_flux(radius,distance,lower,upper,wp.static(SIDE_LAPLACIAN))
-    return eval_C_d(3,wp.static(KernelFunctions.Wendland2.value))*flux
+    side = _side_flux(radius,distance,lower,upper,wp.static(SIDE_LAPLACIAN))
+    return _laplacian_from_side(radius,distance,lower,upper,side)
