@@ -208,8 +208,11 @@ decided at setup, on the state that takes the first step (after any
 checkpoint restore). No run-time check inspects a term's output: the
 runner's per-step read covers the maximum speed and the boundary-search
 status.
-Extend the existing setup chain from `runner._requireElementBodies`
-through `requireContinuityWall` to `fluxbridge.require_terms`.
+Extend the existing setup chain from the runner through
+`requireContinuityWall` to `fluxbridge.require_terms`, rejecting other
+schemes before their setup uses the bodies. The placed element groups,
+reused by the first boundary search, supply `fluxbridge.require_term_domains`
+before any search work.
 **Acceptance:** the `openFlow` disc outside the live model's radius range
 fails at setup. The recorded probe accepts one step despite a NaN read-only
 rate on 156 fluid rows.
