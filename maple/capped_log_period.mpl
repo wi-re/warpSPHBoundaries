@@ -34,6 +34,21 @@ check("sphere pole primitive",
       diff(arctan(t/(sqrt(a)*sqrt(1-a-t^2)))/sqrt(a),t)
       -1/((a+t^2)*sqrt(1-a-t^2))):
 
+# The Warp cap contraction carries both positive roots in conic moments.
+Conic:=(s-L)*(R-s):
+for n from 1 to 18 do
+    check("centered conic moment",
+          sqrt(Conic)*diff(s^(n-1)*sqrt(Conic),s)
+          -((n-1/2)*(L+R)*s^(n-1)-(n-1)*L*R*s^(n-2)-n*s^n)):
+end do:
+P:=(1+alpha*s)*(1+beta*s):
+G:=1/sqrt(P): F:=G*ln(1+s):
+check("smooth cap weight differential",P*diff(G,s)+diff(P,s)*G/2):
+check("smooth cap logarithm differential",
+      (1+s)*(P*diff(F,s)+diff(P,s)*F/2)-P*G):
+check("direct short-span cap differential",
+      diff(arcsinh(c/sqrt(m*(1+s))),s)+c/(2*(1+s)*sqrt(m*(1+s)+c^2))):
+
 for j from 1 to 12 do
     check("cap power recurrence",diff(t^(2*j-1)*sqrt(a+c^2+t^2),t)
           -((2*j-1)*(a+c^2)*t^(2*j-2)+2*j*t^(2*j))/sqrt(a+c^2+t^2)):

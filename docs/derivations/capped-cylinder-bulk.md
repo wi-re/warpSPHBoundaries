@@ -199,6 +199,102 @@ with limit $\log(2\tan(\theta_U/2)/\theta_U)$. The subtracted piece
 integrates to $\operatorname{asinh}(B\theta_U/c)$. The prefix itself
 is continuous at zero height even though its derivative diverges.
 
+### Standalone Warp evaluator for the cap and mixed arc
+
+`capped_cylinder_log(g, q, z)` returns one signed bare period at Core
+precision. It handles the zero, coincident-root and saturated limits
+as well as bounded fixed-cap and mixed charts. A NaN marks an
+unresolved input. Its physical contraction into occupancy, transverse
+gradient and direct Laplacian is a separate integration step.
+
+For the general cap chart, set $t=\sqrt{u+c^2}$, with conic roots
+$t_a=\sqrt{a+c^2}$ and $t_b=\sqrt{b+c^2}$. The upper cap endpoint is
+$t_e=\sqrt{V+c^2}$. Split $[t_a,t_e]$ at its midpoint. On each half
+let $m$ be its centre, $k=m+c$, and $s=(t-m)/k$. Then
+
+$$
+\ell_c(u)=\log\frac{k}{\sqrt u}+\log(1+s),
+\qquad
+\frac{du}{\sqrt{(u-a)(b-u)}}=
+\frac{2(m+ks)}{\sqrt{(m+t_a)(m+t_b)}}
+\frac{G(s)\,ds}{\sqrt{(s-L)(R-s)}} ,
+$$
+
+where $L=(t_a-m)/k$, $R=(t_b-m)/k$ and
+$G(s)=(1+\alpha s)^{-1/2}(1+\beta s)^{-1/2}$ with
+$\alpha=k/(m+t_a)$ and $\beta=k/(m+t_b)$. The first logarithm
+uses the [existing conic dilogarithm primitive](infinite-cylinder-endpoints.md#5-a-bounded-real-approximation-of-the-three-cylinder-weights)
+over the whole cap, plus constant corrections for the two values
+of $k$.
+
+Put $P=(1+\alpha s)(1+\beta s)$ and $F=G\log(1+s)$.
+The power coefficients follow from $PG'=-P'G/2$ and
+$(1+s)PF'=-(1+s)P'F/2+PG$. Only the last three pairs are needed.
+Write $I_n$ for the conic moment of $s^n$ on one half. With $I_0$
+given by its angle span, the remaining moments follow from
+
+$$
+n I_n=(n-\tfrac12)(L+R)I_{n-1}-(n-1)LR I_{n-2}
+       -[s^{n-1}\sqrt{(s-L)(R-s)}].
+$$
+
+The root guard $\max(-L,R)\le3/4$ bounds the sum of the magnitudes
+of the homogeneous recurrence coefficients by $3/4$. On either
+half $|s|\le\sigma\le1/8$ and $0\le\alpha,\beta\le1$. Thus the
+coefficients of $G$ have magnitude at most one and those of $F$
+at most the harmonic numbers $H_n$. Truncating after degree $N$
+gives a tail bounded by $H_{N+1}\sigma^{N+1}/(1-\sigma)^2$.
+Conversion back to the original conic measure multiplies this by
+at most $1+\sigma$. The evaluator uses degrees 8 and 17 at FP32
+and FP64. Each half's pointwise error bound must fit within eight unit
+roundoffs times $c$, which is a lower bound for $\ell_c$ on the cap.
+The direct cap sum also screens cancellation between its dilogarithm,
+constant and smooth contributions.
+
+On short squared-radius spans, expand the cap value directly about
+$m=(a+V)/2$, with $s=(u-m)/m$, to retain shallow cap signals.
+The derivative in this coordinate is
+
+$$
+\frac{d\ell_c}{ds}
+=-\frac{c}{2\sqrt{m+c^2}}
+  (1+s)^{-1}(1+\lambda s)^{-1/2},
+\qquad \lambda=\frac{m}{m+c^2}.
+$$
+
+Its integrated coefficients, after the constant factor, have magnitude
+at most one. The direct chart uses $|s|\le9/64$ and the same conic
+root bound. Its constant term is $\operatorname{asinh}(c/\sqrt m)$
+and the centered terms use the same finite moment recurrence.
+
+For $c^2\le1/2$ with an active spherical portion, the sphere runs
+over $1-u\le c^2$. It uses the existing upper Appell contraction,
+including the Carlson seeds at the shortened endpoint. When $c^2>1/2$
+the cap replaces only part of the lower sphere arc. Add the cap
+correction to the saturated Appell log using the existing polynomial
+for $\log((1+\sqrt{1-u})/2)$ and cancel the common $\log u$ term.
+
+The [standalone checker](../../scripts/check_capped_cylinder_log.py)
+compares CPU and CUDA against independent Euler panels from Maple at
+the exact binary inputs. Three slices cover clipped rings, tangency
+and whole rings. Extra controls exercise reflection, on-side
+geometry, both adjacent representations at far tangency, a fixed
+cap, and shallow caps near side tangency. The CUDA workload is the
+finite cohort from randomized mixed inputs.
+
+```sh
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_log.py \
+        --device cpu --maple ~/maple2026/bin/maple
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_log.py \
+        --device cuda:0
+done
+python scripts/special_function_report.py --input results/capped-cylinder-log-warp \
+    --output results/capped-cylinder-log-warp/index.html
+```
+
+[Coverage, accuracy and CUDA scaling](../../results/capped-cylinder-log-warp/index.html)
+
 ### A short far-rim expansion
 
 For $q\le1/5$, $B\ge4$ and $U=1$. Use $\beta=q/(1-q)=1/B$ and

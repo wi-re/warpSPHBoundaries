@@ -236,8 +236,8 @@ def _clipped_upper_beta(x: scalar_t, y: scalar_t, end: scalar_t,
 
 
 @wp.func
-def _clipped_upper(x: scalar_t, y: scalar_t, remaining: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
-    end = wp.min(y, scalar_t(0.5))
+def _clipped_upper(x: scalar_t, y: scalar_t, end: scalar_t,
+                   remaining: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
     if x <= scalar_t(wp.static(_BACKWARD_LIMIT)):
         return _clipped_upper_beta(x, y, end, remaining)
     root_remaining = wp.sqrt(remaining)
@@ -260,6 +260,19 @@ def _clipped_upper(x: scalar_t, y: scalar_t, remaining: scalar_t) -> tuple[scala
 
 
 @wp.func
+def _whole_upper(lo: scalar_t, width: scalar_t, hi: scalar_t, sine: scalar_t,
+                 cosine: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+    inv, base = _affine_square_root_seeds(sine, cosine, hi, lo/hi)
+    top = lo+width
+    alpha = -lo*top
+    alpha_previous = scalar_t(0)
+    if lo > scalar_t(0):
+        alpha_previous = alpha*inv
+    bound = wp.sqrt(hi)*width*sine*cosine
+    return _upper_moments(alpha, lo+top, hi, bound, alpha_previous, base)
+
+
+@wp.func
 def cylinder_appell_clipped(a: scalar_t, x: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
     """L, H*T0, T1/H for a=(d-R)²/H² and x=(H²-(d-R)²)/(4*d*R)."""
     zero = scalar_t(0)
@@ -268,7 +281,7 @@ def cylinder_appell_clipped(a: scalar_t, x: scalar_t) -> tuple[scalar_t, scalar_
     y = scalar_t(1)-a
     # Resolve the distance to the split even when 1-a rounds to 1/2.
     remaining = wp.max(scalar_t(0.5)-a, zero)
-    log, angle0, angle1 = _clipped_upper(x, y, remaining)
+    log, angle0, angle1 = _clipped_upper(x, y, wp.min(y, scalar_t(0.5)), remaining)
     if a < scalar_t(0.5):
         forward = remaining/y
         sqrt_x = wp.sqrt(x)
@@ -321,13 +334,7 @@ def cylinder_appell_whole(lam: scalar_t, q: scalar_t) -> tuple[scalar_t, scalar_
         if not full:
             sine = wp.sqrt((q-scalar_t(0.5))/width)
             cosine = wp.sqrt(split_gap/width)
-        inv, base = _affine_square_root_seeds(sine, cosine, hi, lo/hi)
-        alpha = -lo*top
-        alpha_previous = zero
-        if lo > zero:
-            alpha_previous = alpha*inv
-        bound = wp.sqrt(hi) * width * sine * cosine
-        l, a0, a1 = _upper_moments(alpha, lo+top, hi, bound, alpha_previous, base)
+        l, a0, a1 = _whole_upper(lo, width, hi, sine, cosine)
         log, angle0, angle1 = log+l, angle0+a0, angle1+a1
     if q == one:
         root_a = wp.sqrt(lam)
