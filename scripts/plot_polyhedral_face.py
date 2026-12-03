@@ -288,6 +288,66 @@ def plot(args, render=True):
     print(data["terms"])
 
 
+def compare_slice(args):
+    """Check the extrema of both revisions against Maple and draw them on one scale."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    labels = ("Lxy", "Lxz", "Lyz")
+    components = [TERMS[args.geometry].index(label) for label in labels]
+    stem = paths(args,"float64").name
+    ordinary = copy(args)
+    ordinary.height = .25
+    with np.load(args.baseline/paths(ordinary,"float64").name) as base:
+        peaks = np.max(abs(base["grid"][:,:,components]),axis=(0,1))
+        coords = base["coords"]
+    revisions = []
+    locations = set()
+    for folder in (args.baseline, OUT):
+        with np.load(folder/stem) as hi, np.load(folder/paths(args,"float32").name) as lo:
+            if any(not np.array_equal(coords,item["coords"]) for item in (lo,hi)):
+                raise ValueError("Revisions must have identical grids")
+            low = lo["grid"][:,:,components].astype(float)
+            high = hi["grid"][:,:,components]
+        if not (np.isfinite(low).all() and np.isfinite(high).all()):
+            raise ValueError("Nonfinite mixed Laplacian")
+        gap = 100*abs(low-high)/peaks
+        worst = [np.unravel_index(gap[:,:,k].argmax(),gap.shape[:2]) for k in range(len(labels))]
+        locations.update(worst)
+        revisions.append((low,high,gap,worst))
+    oracle = maple_values(args,GEOMETRY[args.geometry],
+                          {p:[coords[p[1]],coords[p[0]],np.float32(args.height)] for p in locations},1)
+    fig,axes = plt.subplots(len(labels),2,figsize=(8,9),sharex=True,sharey=True,layout="constrained")
+    rows = []
+    step = float(coords[1]-coords[0])
+    extent = [coords[0]-step/2,coords[-1]+step/2]*2
+    for k,(label,component) in enumerate(zip(labels,components,strict=True)):
+        limit = max(float(rev[2][:,:,k].max()) for rev in revisions)
+        for col,(low,high,gap,worst) in enumerate(revisions):
+            ax = axes[k,col]
+            im = ax.imshow(gap[:,:,k],origin="lower",extent=extent,cmap="magma",
+                           interpolation="nearest",vmin=0,vmax=limit)
+            j,i = worst[k]
+            ax.scatter(coords[i],coords[j],color="cyan",marker="+",s=80)
+            ax.set_title(f"{label} · {'Before' if col==0 else 'After'} · max {gap[j,i,k]:.3g}%")
+            for (y,x),v in sorted(oracle.items()):
+                ref = v[component]
+                rows.append(dict(term=label,revision=("before","after")[col],xy=[float(coords[x]),float(coords[y])],
+                                 maple=ref,fp32=float(low[y,x,k]),fp64=float(high[y,x,k]),
+                                 percent_of_ordinary_peak=100*abs(float(low[y,x,k])-ref)/peaks[k]))
+        fig.colorbar(im,ax=axes[k,:],label="Difference / ordinary peak (%)",shrink=.86)
+    fig.supxlabel("x/h")
+    fig.supylabel("y/h")
+    fig.suptitle(f"{args.kernel} · {args.geometry} · {args.device} · z/h = {args.height:g}\n"
+                 "FP32–FP64 difference on the grid · + Maple-checked maximum")
+    dest = OUT/("compare-"+stem.removesuffix(".npz").replace("-float64",""))
+    fig.savefig(str(dest)+".png",dpi=150)
+    plt.close(fig)
+    Path(str(dest)+".json").write_text(json.dumps(rows,indent=2)+"\n")
+    print(dest)
+
+
 def off_grid_probe(args):
     """Compare an oblique rotated chart or an exact represented vertex with Maple."""
     import warp as wp
@@ -405,7 +465,9 @@ def compare_representations(args):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["measure","plot","edge-timings","matrix-timings","compare-matrix","probe"])
+    parser.add_argument("action",choices=["measure","plot","edge-timings","matrix-timings","compare-matrix","compare-slice","probe"])
+    parser.add_argument("--results", type=Path, default=OUT, help="Directory for this measurement revision")
+    parser.add_argument("--baseline", type=Path, help="Previous grid directory for compare-slice")
     parser.add_argument("--kernel",choices=KERNELS,default="Wendland2")
     parser.add_argument("--device",default="cuda:0")
     parser.add_argument("--size",type=int,default=513)
@@ -426,8 +488,13 @@ if __name__=="__main__":
     args = parser.parse_args()
     if args.size<3 or args.size%2!=1 or not np.isfinite(args.height):
         parser.error("use an odd grid side >= 3 and a finite height")
+    OUT = args.results
     OUT.mkdir(parents=True,exist_ok=True)
-    if args.action=="edge-timings":
+    if args.action=="compare-slice":
+        if args.baseline is None or args.geometry not in MATRIX:
+            parser.error("compare-slice requires --baseline and a face or solid moment geometry")
+        compare_slice(args)
+    elif args.action=="edge-timings":
         benchmark_edges(args)
     elif args.action=="matrix-timings":
         benchmark_matrix(args)
