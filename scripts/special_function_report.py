@@ -33,6 +33,8 @@ FUNCTIONS = {
                "axes": ["z", "b"], "parameters": ["a", "c"], "coverage": True},
     "CappedCylinderLog": {"name": "Cap ℒ", "title": "Capped-cylinder logarithmic period", "formula": "ℒ(g, q, z)",
                           "axes": ["g", "z"], "parameters": ["q"], "coverage": True},
+    "CappedCylinderK7": {"name": "Cylinder K₇", "title": "Capped-cylinder logarithmic seed", "formula": "K₇(g, q, c)",
+                         "axes": ["g", "c"], "parameters": ["q"], "coverage": True},
     "AppellLogClipped": {"name": "ℒ clipped", "title": "Cylinder Appell log weight", "formula": "ℒ · clipped half-arc",
                        "axes": ["a/s", "(s−a)/(b−a)"]},
     "AppellAngle0Clipped": {"name": "H𝒯₀ clipped", "title": "Cylinder Appell inverse-radius weight",
@@ -239,7 +241,8 @@ def main(default_inputs=None, default_output=None):
     if not inputs:
         inputs = [(path, None) for path in default_inputs or (RESULTS / "carlson" / "isolated", RESULTS / "dilogarithm",
                                                               RESULTS / "carlson-third", RESULTS / "appell-cylinder",
-                                                              RESULTS / "capped-cylinder-log-warp")]
+                                                              RESULTS / "capped-cylinder-log-warp",
+                                                              RESULTS / "capped-cylinder-k7")]
         if default_inputs is None:
             gauss = RESULTS / "gauss-hypergeometric"
             for directory in ("gauss-integer-gap-coverage", "gauss-near-one-coverage", "gauss-matched-coverage"):
