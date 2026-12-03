@@ -8,6 +8,7 @@ import numpy as np
 from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
+from cylinder_gradient_report import FILENAME as GRADIENT_REPORT, OUT as GRADIENT_RESULTS
 from check_cylinder_geometry import LABELS, OUT
 from check_cylinder_axis import KERNELS
 from check_disc_moments import GAPS, RADII
@@ -144,6 +145,13 @@ def report():
                 '<p>Lines show GPU FP32 values at unit support. Each percentage divides the largest sampled absolute error '
                 'by the largest absolute Maple value of that same kernel and term, with the Laplacian scaled by h². '
                 'The axis sweep includes 79 queries per kernel and precision.</p></section>')
+    if (GRADIENT_RESULTS/GRADIENT_REPORT).is_file():
+        appendix += (
+            f'<section><h2>Off-axis Wendland2 gradient</h2><p>Explore the '
+            f'<a href="../{GRADIENT_RESULTS.name}/{GRADIENT_REPORT}">cylinder gradient measurements</a>, '
+            'including spatial reference errors, the clipped assembly with a supplied Appell value and '
+            'the whole-ring CUDA timing sweep.</p></section>'
+        )
     page = template.read_text().replace('</main>',appendix+'</main>')
     return standalone_report(bundle,page,devices,path=OUT/"cylinder-inventory.html")
 
