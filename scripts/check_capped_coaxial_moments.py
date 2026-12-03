@@ -14,7 +14,7 @@ from check_cylinder_axis import KERNELS
 from check_straight_moments import ROOT
 from cylinder_moments.capped_axis import capped_axis_gradient_z, capped_axis_occupancy
 from cylinder_moments.coaxial import (coaxial_constant_laplacian, coaxial_diagonal_hessian,
-                                      coaxial_moment)
+                                      coaxial_hessian_moment, coaxial_moment)
 
 OUT = ROOT / "results/capped-coaxial-moments"
 REQUESTS = {
@@ -32,13 +32,32 @@ REQUESTS = {
     "hessian-xx": (9, 2, 0, 0), "hessian-zz": (9, 0, 0, 2),
 }
 
+WEIGHTED_REQUESTS = {
+    "wrr-xx": (2, 2, 0, 0), "projected-zzz": (3, 0, 0, 3),
+    "projected-xxxx": (3, 4, 0, 0), "projected-xxzz": (3, 2, 0, 2), "projected-zzzz": (3, 0, 0, 4),
+    "angular-xxz": (4, 2, 0, 1), "angular-zzz": (4, 0, 0, 3),
+    "angular-xxxx": (4, 4, 0, 0), "angular-xxzz": (4, 2, 0, 2), "angular-zzzz": (4, 0, 0, 4),
+    "hessian-xx-z": (10,0,0,1,0,0), "hessian-zz-z": (10,0,0,1,2,2),
+    "hessian-xx-xx": (10,2,0,0,0,0), "hessian-xx-zz": (10,0,0,2,0,0),
+    "hessian-zz-xx": (10,2,0,0,2,2), "hessian-zz-zz": (10,0,0,2,2,2),
+    "hessian-xz-x": (10,1,0,0,0,2), "hessian-xz-xz": (10,1,0,1,0,2),
+    "hessian-xy-xy": (10,1,1,0,0,1),
+}
+REQUESTS.update(WEIGHTED_REQUESTS)
+
+
+def arguments(request):
+    return (*request, 0, 0) if len(request) == 4 else request
+
 
 @wp.kernel(enable_backward=False)
 def evaluate(inputs: wp.array2d(dtype=scalar_t), kernel: int, family: int,
-             x: int, y: int, z: int, out: wp.array2d(dtype=scalar_t)):
+             x: int, y: int, z: int, a: int, b: int, out: wp.array2d(dtype=scalar_t)):
     i = wp.tid()
     radius, lower, upper = inputs[i, 0], inputs[i, 1], inputs[i, 2]
-    if family == 9:
+    if family == 10:
+        out[i, 0] = coaxial_hessian_moment(radius,lower,upper,kernel,a,b,x,y,z)
+    elif family == 9:
         out[i, 0] = coaxial_diagonal_hessian(radius, lower, upper, kernel, z)
     elif family == 5 and x+y+z == 0:
         out[i, 0] = coaxial_constant_laplacian(radius, lower, upper, kernel)
@@ -74,7 +93,7 @@ def check(reference_path, device, output):
             inputs = wp.array(points,dtype=scalar_t,device=device)
             result = wp.empty((len(cases),1),dtype=scalar_t,device=device)
             selected = getattr(KernelFunctions,name).value
-            wp.launch(evaluate,len(cases),inputs=[inputs,selected,*REQUESTS[term]],
+            wp.launch(evaluate,len(cases),inputs=[inputs,selected,*arguments(REQUESTS[term])],
                       outputs=[result],device=device)
             peak = max(abs(float(c[-1])) for c in cases)
             errors = []
@@ -105,7 +124,7 @@ def check(reference_path, device, output):
     print(f"Worst peak-relative: {max((r['percent_of_peak'] or 0,k,r['location']) for k,r in summary.items())}")
 
 
-def bench(device, output, sizes, repeats):
+def bench(device, output, sizes, repeats, requested):
     # Same fixed, asymmetric set of interacting layouts for each timed scalar.
     points = []
     for i in range(max(sizes)):
@@ -116,7 +135,8 @@ def bench(device, output, sizes, repeats):
     inputs = wp.array(points,dtype=scalar_t,device=device)
     for name in KERNELS:
         selected = getattr(KernelFunctions,name).value
-        for term, request in REQUESTS.items():
+        for term in requested:
+            request = arguments(REQUESTS[term])
             folder = output / name / term
             folder.mkdir(parents=True,exist_ok=True)
             time_evaluations(inputs,device,sizes,repeats,folder,
@@ -127,14 +147,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check","bench"))
     parser.add_argument("--device",default="cpu")
-    parser.add_argument("--reference", type=Path,default=OUT/"maple.log")
+    parser.add_argument("--reference", type=Path,default=OUT/"weighted"/"maple.log")
+    parser.add_argument("--output",type=Path)
     parser.add_argument("--sizes",type=int,nargs="+",default=[4096,65536,1048576])
     parser.add_argument("--repeats",type=int,default=3)
+    parser.add_argument("--weighted-only",action="store_true")
     args = parser.parse_args()
     device = wp.get_device(args.device)
-    folder = OUT / args.device.replace(":","-") / scalar_t.__name__
+    folder = args.output or OUT / "weighted" / args.device.replace(":","-") / scalar_t.__name__
     folder.mkdir(parents=True,exist_ok=True)
     if args.action == "check":
         check(args.reference,device,folder)
     else:
-        bench(device,folder,args.sizes,args.repeats)
+        requested = WEIGHTED_REQUESTS if args.weighted_only else REQUESTS
+        bench(device,folder,args.sizes,args.repeats,requested)

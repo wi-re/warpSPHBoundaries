@@ -78,7 +78,16 @@ requested:=[
     ["laplacian",5,[0,0,0]],["laplacian-z",5,[0,0,1]],["laplacian-xx",5,[2,0,0]],
     ["laplacian-zz",5,[0,0,2]],["laplacian-zzzz",5,[0,0,4]],
     ["volume",6,[0,0,0]],["cone",7,[0,0,0]],["cone-z",8,[0,0,1]],
-    ["hessian-xx",9,[2,0,0]],["hessian-zz",9,[0,0,2]]
+    ["hessian-xx",9,[2,0,0]],["hessian-zz",9,[0,0,2]],
+    ["wrr-xx",2,[2,0,0]],["projected-zzz",3,[0,0,3]],["projected-xxxx",3,[4,0,0]],
+    ["projected-xxzz",3,[2,0,2]],["projected-zzzz",3,[0,0,4]],["angular-xxz",4,[2,0,1]],
+    ["angular-zzz",4,[0,0,3]],["angular-xxxx",4,[4,0,0]],["angular-xxzz",4,[2,0,2]],
+    ["angular-zzzz",4,[0,0,4]],
+    ["hessian-xx-z",10,[0,0,1],[1,1]],["hessian-zz-z",10,[0,0,1],[3,3]],
+    ["hessian-xx-xx",10,[2,0,0],[1,1]],["hessian-xx-zz",10,[0,0,2],[1,1]],
+    ["hessian-zz-xx",10,[2,0,0],[3,3]],["hessian-zz-zz",10,[0,0,2],[3,3]],
+    ["hessian-xz-x",10,[1,0,0],[1,3]],["hessian-xz-xz",10,[1,0,1],[1,3]],
+    ["hessian-xy-xy",10,[1,1,0],[1,2]]
 ]:
 cases:=[
     ["long",3/4,-2,2],["short",1/4,-1/64,1/32],["half-ball",2,0,2],
@@ -97,7 +106,7 @@ coefficient := proc(f,n)
     end if;
 end proc:
 evaluate := proc(kernelName,entry,coords)
-    local lo,hi,r,w,n,weight,result,norm,f,index,power;
+    local lo,hi,r,w,n,weight,result,norm,f,index,power,axes,angularIndex,j;
     f:=entry[2]; index:=entry[3];
     if f=6 then return moment(index,0,[0,1],coords) end if;
     if f=7 then return 3/Pi*(moment(index,0,[0,1],coords)-moment(index,1,[0,1],coords)) end if;
@@ -105,6 +114,13 @@ evaluate := proc(kernelName,entry,coords)
     if f=9 then
         return -evaluate(kernelName,["",1,[0,0,0]],coords)
               +evaluate(kernelName,["",4,index],coords)-evaluate(kernelName,["",3,index],coords);
+    end if;
+    if f=10 then
+        axes:=entry[4];
+        angularIndex:=[seq(index[j]+piecewise(j=axes[1],1,0)+piecewise(j=axes[2],1,0),j=1..3)];
+        result:=evaluate(kernelName,["",4,angularIndex],coords)-evaluate(kernelName,["",3,angularIndex],coords);
+        if axes[1]=axes[2] then result:=result-evaluate(kernelName,["",1,index],coords) end if;
+        return result;
     end if;
     lo:=0; result:=0; norm:=0;
     for hi in profiles[kernelName][2] do
@@ -123,7 +139,16 @@ evaluate := proc(kernelName,entry,coords)
     end do;
     return result/(4*Pi*norm);
 end proc:
+# Integrate the test by parts twice on a complete support ball.
 for kernelName in kernelNames do
+    for control in [["hessian-xx-xx",2],["hessian-xx-zz",0],["hessian-zz-xx",0],
+                    ["hessian-zz-zz",2],["hessian-xz-xz",1],["hessian-xy-xy",1]] do
+        entry:=select(e->e[1]=control[1],requested)[1];
+        result:=evaluate(kernelName,entry,[2,-2,2]);
+        if abs(result-control[2])>1e-75 then
+            error "weighted Hessian full-ball identity %1 %2",kernelName,control;
+        end if;
+    end do;
     for caseEntry in cases do
         coords:=caseEntry[2..4];
         for entry in requested do

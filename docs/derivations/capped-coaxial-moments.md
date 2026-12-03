@@ -77,15 +77,33 @@ The Warp prototype handles ungated coaxial moments through four spatial
 powers, including the factors selecting the gradient and tensor
 components. It returns normalized unit-support values. Use the
 [shared scaling contract](../discretization-interface.md#term-requests-plan-step-11)
-to restore physical powers of $h$. Odd total transverse powers under a
-directional azimuth cut and weighted Hessian contractions remain outside
-this check. The coaxial prototype has no solver capability registration.
+to restore physical powers of $h$. The separate [sector evaluator](capped-coaxial-sector.md) handles odd
+transverse powers under fixed azimuth cuts. The coaxial prototype has
+no solver capability registration.
+
+For a constant or polynomial spatial test $x^\beta$ with degree at most
+two, the weighted Hessian is
+
+$$
+H_{ab,\beta}
+=I_{\beta+e_a+e_b}[W_{rr}/r^2-W_r/r^3]
+ -\delta_{ab}I_\beta[K_1].
+$$
+
+The angular subtraction shares one tail contraction for each knot.
+Cartesian reflection still applies to the assembled index. It can leave
+a nonzero off-diagonal component for a mixed spatial test, such as the
+$xz$ component tested against $xz$. On a complete support ball,
+integration by parts twice gives $H_{ab,\beta}=I[W\,\partial_{ab}x^\beta]$,
+so the mixed example equals one and the $xx$ component tested against
+$x^2$ equals two. The weighted checks use signed caps and cover both
+diagonal and mixed tests.
 
 The [Maple checker](../../maple/capped_coaxial_moments.mpl) uses high-precision
 spherical shells with exact binary-fraction inputs. It first compares
 18 signed monomials against the exact angular-band
 [coaxial reference](../../maple/cylinder_reference.mpl). The test driver
-then checks 26 components on 13 geometries for each of the seven
+then checks the original 26 components on 13 geometries for each of the seven
 profiles and four device/precision combinations. The controls include
 full and half support, reflected caps, a thin cap, thin radius and
 near-tangency. All 9,464 results were finite. The largest sampled errors
@@ -95,3 +113,5 @@ FP32 still has signed discrepancies in low-signal tails.
 [Comparison and timing receipts](../../results/capped-coaxial-moments/README.md) ·
 [Warp prototype](../../scripts/cylinder_moments/coaxial.py) ·
 [Driver](../../scripts/check_capped_coaxial_moments.py)
+
+[Weighted test and timing receipts](../../results/capped-coaxial-moments/weighted/README.md)

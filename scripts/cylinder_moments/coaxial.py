@@ -15,6 +15,7 @@ from warpSPHBoundaries.fluxbridge.edges.spatial_moments import LineInterval, cli
 from warpSPHBoundaries.fluxbridge.math.elementary import log1p
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 
+_HESSIAN_ANGULAR = wp.constant(-1)
 VALUE = wp.constant(0)
 K1 = wp.constant(1)
 WRR = wp.constant(2)
@@ -230,6 +231,9 @@ def _profile_moment(radius: scalar_t, lower: scalar_t, upper: scalar_t,
         if family == LAPLACIAN:
             tail = _add_tail(_tail(coeff,degree,knot,j,WRR),
                              _tail(coeff,degree,knot,j,K1),scalar_t(-2))
+        elif family == _HESSIAN_ANGULAR:
+            tail = _add_tail(_tail(coeff,degree,knot,j,ANGULAR),
+                             _tail(coeff,degree,knot,j,PROJECTED),scalar_t(-1))
         else:
             tail = _tail(coeff,degree,knot,j,family)
         total += factor * _interval(tail,radius,lower,upper,knot,axial+2*(transverse-j))
@@ -312,3 +316,24 @@ def coaxial_constant_laplacian(radius: scalar_t, lower: scalar_t, upper: scalar_
     cap = _cap_hessian_flux(radius,upper,kernel)-_cap_hessian_flux(radius,lower,kernel)
     side = radius*laplacian_flux(radius,lower,upper,kernel)
     return scalar_t(2)*scalar_t(wp.pi)*eval_C_d(3,kernel)*(side+cap)
+
+
+@wp.func
+def coaxial_hessian_moment(radius: scalar_t, lower: scalar_t, upper: scalar_t,
+                           kernel: int, a: int, b: int, i: int, j: int, k: int):
+    """Hessian component (a,b) with a unit-support spatial test x^i y^j z^k.
+
+    The test degree is at most two. The angular scalar includes both
+    Cartesian factors of the selected Hessian component.
+    """
+    if i+j+k == 0:
+        if a != b:
+            return scalar_t(0)
+        return coaxial_diagonal_hessian(radius,lower,upper,kernel,a)
+    x = i+int(a == 0)+int(b == 0)
+    y = j+int(a == 1)+int(b == 1)
+    z = k+int(a == 2)+int(b == 2)
+    angular = coaxial_moment(radius,lower,upper,kernel,x,y,z,_HESSIAN_ANGULAR)
+    if a == b:
+        angular -= coaxial_moment(radius,lower,upper,kernel,i,j,k,K1)
+    return angular
