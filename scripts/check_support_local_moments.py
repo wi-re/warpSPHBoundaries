@@ -30,16 +30,19 @@ FACES = [(0, 2, 1), (0, 1, 3), (0, 3, 2)]
 
 
 def cases(dim):
+    heights = ((-1, "outer-tangent"), (-.25, "outside"), (0, "on"),
+               (.25, "inside"), (1, "inner-tangent"))
     if dim == 2:
-        for height, loc in ((-.25, "outside"), (0, "on"), (.25, "inside")):
+        for height, loc in heights:
             yield f"side-{loc}", TRI, [(0, 1)], (2, height)
         for point, loc in (((0, 0), "on"), ((.25, .25), "inside"), ((-.25, -.25), "outside"),
                            ((-.25, .25), "along-extension")):
             yield f"corner-{loc}", TRI, [(2, 0), (0, 1)], point
         yield "two-opposing-sides", STRIP, [(3, 0), (1, 2)], (.125, .25)
         yield "contained-volume", TRI, [], (2, 2)
+        yield "padded-miss", TRI, [(0, 1)], (-2, 1)
     else:
-        for height, loc in ((-.25, "outside"), (0, "on"), (.25, "inside")):
+        for height, loc in heights:
             yield f"face-{loc}", TET, FACES[:1], (2, 2, height)
         for point, loc in (((2, 0, 0), "on"), ((2, .25, .25), "inside"),
                            ((2, -.25, -.25), "outside")):
@@ -47,6 +50,7 @@ def cases(dim):
         for point, loc in (((0, 0, 0), "on"), ((.25, .25, .25), "inside"),
                            ((-.25, -.25, -.25), "outside"), ((0, -.25, .25), "along-extension")):
             yield f"vertex-{loc}", TET, FACES, point
+        yield "padded-miss", TET, FACES[:1], (-2, 2, 1)
         yield "oblique-vertex", SKEW, FACES[::-1], (0, 0, 0)
         yield "oblique-edge", SKEW, FACES[:2], (2, .5, 0)
         yield "contained-volume", [(0, 0, 0), (16, 0, 0), (0, 16, 0), (0, 0, 16)], [], (3, 3, 3)
@@ -120,7 +124,9 @@ def measure(dim, profiles, device):
                 ref.setdefault((case, orientation), []).append(float(value))
         labels = [name for name, _, _ in PLANAR] if dim == 2 else SPATIAL
         for case, vertices, facets, query in cases(dim):
-            for orientation in ("solid", "cavity"):
+            # A padded miss provides no information about a distant surrounding body.
+            orientations = ("solid",) if case == "padded-miss" else ("solid", "cavity")
+            for orientation in orientations:
                 oriented = facets if orientation == "solid" else [f[::-1] for f in facets]
                 filled = case == "contained-volume" and orientation == "solid"
                 values = local_values(dim, profile, vertices, oriented, query, device, filled)
