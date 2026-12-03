@@ -89,10 +89,18 @@ def occupancy_edge_chart(query: vec2, a: vec2, b: vec2, support: scalar_t) -> tu
 class LocalContour:
     distance_sq: scalar_t
     height: scalar_t
+    nearest_start: vec2
+    nearest_end: vec2
     incoming: vec2
     outgoing: vec2
     found: bool
     on_contour: bool
+    nearest_is_side: bool
+
+
+@wp.func
+def same_endpoint(a: vec2, b: vec2) -> bool:
+    return a[0] == b[0] and a[1] == b[1]
 
 
 @wp.func
@@ -103,19 +111,36 @@ def observe_local_edge(contour: LocalContour, a: vec2, b: vec2, d: scalar_t,
     if hi <= lo:
         return contour
     distance_sq = d*d
+    endpoint = a
+    on_side = lo < zero and hi > zero
     if lo >= zero:
         distance_sq = wp.dot(a, a)
     elif hi <= zero:
+        endpoint = b
         distance_sq = wp.dot(b, b)
 
     # When the minimum lies on a vertex, both incident segments see its
     # same squared distance. A tangent continuation can give one zero
     # height there, so keep the better-resolved signed height on a tie.
-    if not contour.found or distance_sq < contour.distance_sq or (
+    use_edge = not contour.found or distance_sq < contour.distance_sq or (
         distance_sq == contour.distance_sq and wp.abs(d) > wp.abs(contour.height)
-    ):
+    )
+    if contour.found and on_side != contour.nearest_is_side:
+        # An interior foot is strictly closer than either endpoint of its
+        # edge by Pythagoras, even when the two rounded distances coincide.
+        if on_side and (same_endpoint(contour.nearest_start, a) or same_endpoint(contour.nearest_start, b)):
+            use_edge = True
+        elif not on_side and (
+            same_endpoint(endpoint, contour.nearest_start) or same_endpoint(endpoint, contour.nearest_end)
+        ):
+            use_edge = False
+    if use_edge:
         contour.distance_sq = distance_sq
         contour.height = d
+        contour.nearest_is_side = on_side
+        contour.nearest_start = endpoint
+        if on_side:
+            contour.nearest_end = b
         contour.found = True
     if d == zero and lo <= zero and hi >= zero:
         contour.on_contour = True

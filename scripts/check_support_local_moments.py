@@ -23,6 +23,7 @@ SPATIAL = ("occupancy", "Gx", "Gy", "Gz", "mx", "my", "mz",
 # Only the listed local facets are supplied to Warp. Maple always receives the closed shape.
 TRI = [(0, 0), (8, 0), (0, 8)]
 STRIP = [(-.25, -4), (.25, -4), (.25, 4), (-.25, 4)]
+OBLIQUE = [(1/64, -5/4), (-65/64, 95/64), (-79/64, 5/8)]
 TET = [(0, 0, 0), (8, 0, 0), (0, 8, 0), (0, 0, 8)]
 SKEW = [(0, 0, 0), (8, 2, 0), (0, 8, 2), (2, 0, 8)]
 # Outward winding for the three coordinate faces of a positive tetrahedron.
@@ -39,6 +40,11 @@ def cases(dim):
                            ((-.25, .25), "along-extension")):
             yield f"corner-{loc}", TRI, [(2, 0), (0, 1)], point
         yield "two-opposing-sides", STRIP, [(3, 0), (1, 2)], (.125, .25)
+        # The foot on edge (1, 2) is inside the open side and strictly closer
+        # than its initial vertex, which is the minimum on edge (0, 1).
+        near_foot = (-247/128, 56259/32768)
+        yield "oblique-near-foot", OBLIQUE, [(0, 1), (1, 2)], near_foot
+        yield "oblique-near-foot-reordered", OBLIQUE, [(1, 2), (0, 1)], near_foot
         yield "contained-volume", TRI, [], (2, 2)
         yield "padded-miss", TRI, [(0, 1)], (-2, 1)
     else:

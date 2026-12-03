@@ -222,6 +222,22 @@ for axes in [[cos(theta)^2,Pi/4],[sin(theta)*cos(theta),1/2],[sin(theta)^2,Pi/4]
     check("quarter disk projected viscosity",quarter+7*axes[2]/(Pi*h^2));
 end do:
 check("quarter disk scalar Morris",-Pi/2*int(diff(wC,r),r=0..h)-7/(2*h^2)):
+# A shared vertex and the adjacent open side can have distances that
+# compare incorrectly after rounding, even when their signed heights disagree.
+A := Vector([1/64,-5/4]): B := Vector([-65/64,95/64]): C := Vector([-79/64,5/8]):
+Q := Vector([-247/128,56259/32768]):
+dot2 := (a,b) -> a[1]*b[1]+a[2]*b[2]:
+cross2 := (a,b) -> a[1]*b[2]-a[2]*b[1]:
+tAB := dot2(Q-A,B-A)/dot2(B-A,B-A):
+tBC := dot2(Q-B,C-B)/dot2(C-B,C-B):
+foot := B+tBC*(C-B):
+gapSq := dot2(Q-B,Q-B)-dot2(Q-foot,Q-foot):
+if not (tAB>1 and tBC>0 and tBC<1 and gapSq>0 and dot2(Q-foot,Q-foot)<1) then
+    error "expected a nearer open side incident to the clamped vertex";
+end if:
+if not (cross2(B-A,Q-A)>0 and cross2(C-B,Q-B)<0) then
+    error "expected opposite oriented half planes";
+end if:
 # Angular primitive against direct Cartesian direction products on an
 # oriented sweep. A reflex sweep uses the same endpoint terms.
 for bounds in [[Pi/7, 3*Pi/5], [Pi/7, 8*Pi/5], [Pi/4, 5*Pi/4], [3*Pi/2, 11*Pi/4]] do

@@ -278,7 +278,16 @@ vertex, the query displacement from the vertex has nonpositive dot
 product with both incident rays. It lies in their common normal cone, so
 the nonzero signed heights of the incident edges agree. Use the larger
 absolute height on a distance tie so a tangent continuation with zero
-height does not obscure the other edge's sign. An interior query
+height does not obscure the other edge's sign. If an open-side foot and
+one of that side's endpoints compete, the foot is strictly closer by
+Pythagoras. Endpoint identity gives that ordering even if the squared
+distances round equal or reverse. At the oblique triangle's dense-grid
+query $(-247/128,56259/32768)$, the nearer exterior foot is on the side
+incident to the other candidate's closest vertex. The rounded vertex
+comparison previously added one to the exterior occupancy and two to
+each diagonal quadratic Laplacian component. Maple checks the exact
+feature ordering and the complete solid and cavity integrals.
+An interior query
 has $\Theta=2\pi$ and $D=\pi I$. An exterior query has $\Theta=0$ and
 $D=0$. This classification makes no claim for a boundary-only empty row.
 Known containment supplied by a filled element separately gives the
