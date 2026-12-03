@@ -5,7 +5,7 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 MomentReference := module()
 option package;
-export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeLaplacian, OccupancyFlux,
+export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeTrace, EdgeLaplacian, OccupancyFlux,
        radialLayers, ballTrace, circlePower, r;
 local edgeTerm, sinePower, discTerm, pointOK, checkInput;
 pointOK := p -> type(p,[rational,rational]):
@@ -229,6 +229,13 @@ EdgeLaplacian := proc(a,b,query,h,kernel)
     if not pointOK(a) or not pointOK(b) then error "expected rational directed edge endpoints" end if;
     return edgeTerm(a -~ query,b -~ query,[0,0],radialLayers(h,kernel,"Wrr",0,false),false)
           -edgeTerm(a -~ query,b -~ query,[0,0],radialLayers(h,kernel,"K1",0,false),false);
+end proc:
+# -n int_(ab) y^alpha W dl for a directed edge, y = s - query and n its
+# right-hand (outward) normal. alpha = [0,0] is EdgeGradient.
+EdgeTrace := proc(a,b,query,h,kernel,alpha::list(nonnegint))
+    checkInput(query,h,kernel);
+    if not pointOK(a) or not pointOK(b) then error "expected rational directed edge endpoints" end if;
+    return edgeTerm(a -~ query,b -~ query,alpha,radialLayers(h,kernel,"W",0,true),true);
 end proc:
 EdgeGradient := proc(a,b,query,h,kernel)
     checkInput(query,h,kernel);

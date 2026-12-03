@@ -61,11 +61,16 @@ It evaluates the term read-only at the scheme's region-13 call in `openFlow`,
 stages' boundary adjacencies for triangle and directed-edge bodies in
 `openFlow`, `movingObstacle` and `obstaclePair`. Its reference is
 `maple/54_wall_laplacian.mpl`, which forms `L_0` from the separate area
-moments `I_0[W_rr]` and `I_0[K_1]`. For Warp throughput, run
+moments `I_0[W_rr]` and `I_0[K_1]`. `tests/test_affine_trace.py` checks
+`C − λI` the same way against `maple/62_affine_trace.mpl`: triangles from
+the area moments `I_{e_j+e_k}[K_1]` and `I_0[W]`, directed edges from their
+exact line share. `tests/test_pressure_wall.py` qualifies the read-only δ⁺
+pressure wall against `maple/61_pressure_wall.mpl`. For Warp throughput, run
 `scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
-`--levels` through large batches, with `--term laplacian` for `L_0`. Set
-`WARPSPH_DEVELOPMENT_ROOT` to the checkout root to write new results under
-`results/continuity-wall/` or `results/wall-laplacian/`.
+`--levels` through large batches, with `--term laplacian` for `L_0` and
+`--term pressure` for the pressure caller. Set `WARPSPH_DEVELOPMENT_ROOT` to
+the checkout root to write new results under `results/continuity-wall/`,
+`results/wall-laplacian/` or `results/pressure-wall/`.
 [Benchmark policy](../AGENTS.md)
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).

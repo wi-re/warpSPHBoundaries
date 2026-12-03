@@ -10,4 +10,5 @@ transform_t = wp.types.matrix(shape=(Any, Any), dtype=scalar_t)
 
 # The currently registered element predicates and interaction ABI are planar.
 vec2 = wp.types.vector(length=2, dtype=scalar_t)
+mat22 = wp.types.matrix(shape=(2, 2), dtype=scalar_t)
 mat33 = wp.types.matrix(shape=(3, 3), dtype=scalar_t)

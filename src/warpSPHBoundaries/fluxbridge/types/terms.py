@@ -12,3 +12,4 @@ class Term(Enum):
 
     kernel_gradient = "G"
     kernel_laplacian = "L_0"
+    affine_gradient_trace = "C - λI"

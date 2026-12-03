@@ -204,14 +204,15 @@ particle's row in the thread, which is deterministic.
 
 ## Term requests (PLAN step 11)
 
-Status: accepted 3 December 2026. Two terms exist in 2D: `G`
+Status: accepted 3 December 2026. Three terms exist in 2D: `G`
 (`kernel_gradient`) for triangles, directed edges and discs, and `L_0`
-(`kernel_laplacian`) for triangles and directed edges. The first step 13
-caller is the [δ⁺ pressure force](#δ-pressure-force-plan-step-13).
+(`kernel_laplacian`) and `C − λI` (`kernel_affine_trace`, added in step 13)
+for triangles and directed edges. The first step 13 caller is the
+[δ⁺ pressure force](#δ-pressure-force-plan-step-13).
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
 contraction that has an evaluator behind the shared entry point
-(`kernel_gradient`, `kernel_laplacian`); a member is added with its
+(`kernel_gradient`, `kernel_laplacian`, `kernel_affine_trace`); a member is added with its
 evaluator. Each discretization declares the terms it evaluates in its
 `terms.py` (`TERMS`) and, where a term has one, the Warp check of its
 support domain. Every term supports the kernels with a truncated-power
@@ -279,6 +280,7 @@ the contraction may use an equivalent analytic reduction.
 | `λ`, occupancy | `I_0[W]` | 1 | 1 | `(W, 0)` |
 | `m_1`, first value moment | `(m_1)_a = I_{e_a}[W]` | L | `d` | `(W, e_a)` |
 | `C`, affine gradient | `C_ja = I_{e_j+e_a}[K_1]`, symmetric | 1 | `d(d+1)/2` | `(K_1, e_j+e_a)` |
+| `C − λI`, boundary trace of `C` (exists) | `C_ja − δ_ja λ = −∫_{∂E∩B} y_j W n_a dS`, since `K_1 y_a = −∂_a W` and `W(h_i) = 0`. Symmetric for a filled element; a directed edge's share is not | 1 | `d²` | `(K_1, e_j+e_a)`, `(W, 0)` |
 | `L_0`, direct Laplacian | `I_0[W_rr] − (d−1) I_0[K_1] = ∫_S Δ_i W dV` | L⁻² | 1 | `(W_rr, 0)`, `(K_1, 0)` |
 | `L_j`, first Laplacian moment | `I_{e_j}[W_rr] − (d−1) G_j` | L⁻¹ | `d` | `(W_rr, e_j)`, `(K_1, e_j)` |
 | `L_ja`, second Laplacian moment | `I_{e_j+e_a}[K_Δ] = I_{e_j+e_a}[W_rr] − (d−1) C_ja`, symmetric | 1 | `d(d+1)/2` | `(W_rr, e_j+e_a)`, `(K_1, e_j+e_a)` |

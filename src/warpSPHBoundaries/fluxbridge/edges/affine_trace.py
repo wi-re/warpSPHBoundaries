@@ -5,7 +5,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers, moments_t
-from ..types.geometry import vec2
+from ..types.geometry import mat22, vec2
 from .kernel_trace import kernel_interval
 
 
@@ -142,3 +142,32 @@ def affine_gradient_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
     first = tangent[k]*first_kernel_trace(d, lo, hi, kernel)
     first += normal[k]*d*kernel_interval(d*d, lo, hi, kernel)
     return -normal[j]*first
+
+
+@wp.func
+def segment_affine_trace(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                         kernel: wp.int32) -> mat22:
+    """Boundary share of C - λI on segment ab in support units, before C_d.
+
+    B_jk = -int_(ab within support) y_j k(r/h) n_k ds / h with y = s - query
+    in support units and n the right-hand unit normal of ab, the outward
+    normal of a solid on its left. Summed over a solid's boundary and times
+    C_d this is C - λI, since K_1 y_k = -d_k W and W vanishes on the
+    support boundary. A single edge's share is not symmetric.
+    """
+    edge = b - a
+    length = wp.length(edge)
+    if length == scalar_t(0):
+        return mat22(scalar_t(0))
+    tangent = edge / length
+    normal = vec2(tangent[1], -tangent[0])
+    offset = (a - query) / support
+    height = wp.dot(offset, normal)
+    if wp.abs(height) >= scalar_t(1):
+        return mat22(scalar_t(0))
+    lower = wp.dot(offset, tangent)
+    upper = lower + length / support
+    # int y k ds = t int s k ds + n d int k ds, with y = d n + s t.
+    moment = (tangent * first_kernel_trace(height, lower, upper, kernel)
+              + normal * (height * kernel_interval(height * height, lower, upper, kernel)))
+    return -wp.outer(moment, normal)

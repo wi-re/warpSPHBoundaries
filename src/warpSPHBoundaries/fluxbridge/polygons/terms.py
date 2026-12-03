@@ -8,14 +8,15 @@ import warp as wp
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
+from ..edges.affine_trace import segment_affine_trace
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_laplacian_flux
-from ..types.geometry import vec2
+from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 
 
 # Requests this discretization evaluates for every supported kernel and support.
-TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian})
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace})
 
 
 @wp.func
@@ -42,3 +43,15 @@ def edge_kernel_laplacian(query: vec2, support: scalar_t, points: wp.array2d(dty
     """
     flux = segment_laplacian_flux(query, points[element, 0], points[element, 1], support, kernel)
     return flux * (eval_C_d(2, kernel) / (support * support))
+
+
+@wp.func
+def edge_affine_trace(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                      element: int, kernel: wp.int32) -> mat22:
+    """This edge's share of C - λI of the solid: minus its integral of y W n^T.
+
+    Summed over the solid's boundary edges within the support the shares
+    give C - λI. One edge's share is not symmetric. Dimensionless.
+    """
+    return segment_affine_trace(query, points[element, 0], points[element, 1], support,
+                                kernel) * eval_C_d(2, kernel)

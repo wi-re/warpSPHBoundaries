@@ -9,11 +9,11 @@ from .discs import terms as disc_terms
 from .discs.terms import disc_kernel_gradient
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
-from .polygons.terms import edge_kernel_gradient, edge_kernel_laplacian
+from .polygons.terms import edge_affine_trace, edge_kernel_gradient, edge_kernel_laplacian
 from .triangles import terms as triangle_terms
-from .triangles.terms import triangle_kernel_gradient, triangle_kernel_laplacian
+from .triangles.terms import triangle_affine_trace, triangle_kernel_gradient, triangle_kernel_laplacian
 from .types.elements import _ELEMENT_LAYOUTS
-from .types.geometry import vec2
+from .types.geometry import mat22, vec2
 from .types.interactions import ElementInteraction, InteractionRows
 from .types.terms import Term
 from .types.views import array_view
@@ -123,3 +123,22 @@ def kernel_laplacian(rows: InteractionRows, particle: int, hit: ElementInteracti
         return edge_kernel_laplacian(hit.query, rows.supports[particle], rows.points,
                                      int(hit.element), kernel)
     return scalar_t(wp.nan)
+
+
+@wp.func
+def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                        kernel: wp.int32) -> mat22:
+    """C - λI of the element's solid within the support: minus the boundary integral of y W n^T.
+
+    C_jk = integral of y_j y_k K_1 and λ = integral of W over the solid, with
+    y = s - x and K_1 = -W_r/r; dimensionless. For a filled element the result
+    is symmetric; a directed edge gives its share. Callers resolve support with
+    require_terms.
+    """
+    if rows.points.shape[1] == 3:
+        return triangle_affine_trace(hit.query, rows.supports[particle], rows.points,
+                                     int(hit.element), kernel)
+    if rows.points.shape[1] == 2:
+        return edge_affine_trace(hit.query, rows.supports[particle], rows.points,
+                                 int(hit.element), kernel)
+    return mat22(scalar_t(wp.nan))
