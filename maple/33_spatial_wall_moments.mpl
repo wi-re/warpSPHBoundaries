@@ -160,6 +160,12 @@ solidAngle := 4*int(1-sin(v),v=0..Pi/2):
 side := int((1-cos(v))*cos(v/2)/2,v=-Pi..Pi):
 check("off-axis volume from two boundaries",(solidAngle+side)/3-columns):
 check("off-axis volume exact value",columns-(2*Pi/3-8/9)):
+# Independent horizontal-slice endpoint formula used by the Warp comparison.
+read "maple/cylinder_volume_reference.mpl":
+check("horizontal slices at the Viviani intersection",CylinderVolume(1/2,1/2)-columns):
+check("horizontal slices at the coaxial intersection",CylinderVolume(3/5,0)-4*Pi*(1-(4/5)^3)/3):
+check("horizontal slices at exterior tangency",CylinderVolume(3/10,13/10)):
+check("horizontal slices at interior tangency",CylinderVolume(13/10,3/10)-4*Pi/3):
 # Generic d=2,R=1,H=2 lateral surface area: transform the axial thickness
 # with t=sqrt(8/3)*sin(phi/2) and differentiate its elliptic antiderivative.
 modulus := sqrt(3/8):

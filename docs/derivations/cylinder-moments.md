@@ -123,3 +123,79 @@ For $d=0$, $u=R^2$ on the side and the azimuthal integration is elementary. If t
 - **Coverage and loads.** For a specified normalized 3D linear cone use $3y/(\pi h^4 r)$. Clip counts to the actual solid angle in the consumer's law. A conical side through the query has zero radial flux but changes which axial intervals are occupied. For a lateral traction use $R\int\tau\,dz\,d\phi$ and $R\int(s-c_b)\times\tau\,dz\,d\phi$. A prescribed membrane uses $R\int N_A j_n\,dz\,d\phi$. The patch or support must give a finite load; a uniform load on an entire infinite cylinder generally needs a per-unit-length convention. A finite support interaction already supplies a finite patch. Projection-based shifting adds no kernel moment.
 
 **Verification.** Maple checks the axial recurrences and both weight derivatives, a 3D kernel gradient sign on a flat-wall control, the volume and axial second moment of a support ball clipped by a coaxial cylinder, and an off-axis cylinder/sphere intersection from two independent exact parameterizations. These are analytic checks, not runtime qualification. [Maple checks](../../maple/33_spatial_wall_moments.mpl)
+
+## Unweighted support volume
+
+Let the unit ball be centered at the query. Its projection onto the
+transverse plane has column thickness $2\sqrt{(1-u)_+}$, where $u$ is
+the squared transverse radius. The radial planar vector field
+$2x(1-(1-u)_+^{3/2})/(3u)$ has that divergence. The flux across the
+cylinder's projected circle can therefore be split into the constant
+winding contribution and a correction supported on its clipped arc.
+With $a=(d-R)^2$, $b=(d+R)^2$, $c=1-a$, and $g=d^2-R^2$, the normalized
+volume for a non-coaxial overlap is
+\[
+V=\frac43\left[B-\int_0^{\phi_{\max}/2}
+                 (1-g/u)(1-u)^{3/2}\,dt\right],
+\qquad u=a+(b-a)\sin^2t.
+\]
+Here $B=\pi$ inside the cylinder, $B=0$ outside, and $B=\pi/2$ on the
+side, with the pole absent on the side. Multiply by $h^3$ to recover
+physical volume.
+
+Set $L=\min(c,b-a)$, $m=L/\max(c,b-a)$, $e=L/c$, and
+$\chi=1$ for $b\le1$ or $\sqrt m$ for $b>1$. Change variables by
+$\sin t=\sqrt{L/(b-a)}\sin\theta$. In the complete elliptic chart
+$0\le\theta\le\pi/2$, let $S_j$ be the integral of
+$\sin^{2j}\theta/\sqrt{1-m\sin^2\theta}$, and let $K=S_0$. The regular
+and pole contributions before the outer factor of $4/3$ are
+\[
+\begin{aligned}
+A&=\chi c^{3/2}(K-2e S_1+e^2 S_2),\\
+G&=\frac{g\chi}{\sqrt c}
+ \left[\frac{\Pi(-L/a\mid m)}{a}-(2-a)K+L S_1\right],\\
+V&=\tfrac43(B-A+G).
+\end{aligned}
+\]
+The evaluator forms $A$ from the cosine moments shared with the lateral
+surface. In the bracket for $G$, the direct characteristic is used
+for $a\ge L$. Its form
+$(c^2/a)K+L\{S_1-R_J(0,1-m,1,1+L/a)/(3a^2)\}$
+keeps the factor $L$ when an exterior overlap approaches tangency.
+
+For $0<a<L$, the reciprocal characteristic $-ma/L$ avoids the
+subtraction of two almost equal complete integrals in the large negative
+characteristic. With $n=-L/a$, the complete third-kind identity is
+\[
+\Pi(n\mid m)+\Pi(m/n\mid m)-K
+=\frac\pi2\sqrt{\frac{n}{(n-1)(m-n)}}.
+\]
+In $G$ its right-hand side reduces to $\operatorname{sgn}(d-R)\pi/2$.
+The remaining Carlson evaluation combines with $B$ to give exactly
+$\pi/2$ plus the regular and third-kind corrections. At $b=1$ the
+substitution $v=\sin\theta$ gives an elementary correction with
+$\arctan(\sqrt{c/a})$. At $d=0$, the coaxial volume is
+$4\pi[1-(1-R^2)^{3/2}]/3$ for $R\le 1$. Zero and full overlaps have
+their exact geometric values.
+
+The [independent Maple expression](../../maple/cylinder_volume_reference.mpl)
+starts from the circular overlap $A_z$ in a horizontal plane at height
+$z$. If $u=1-z^2$, the derivative of $A_z$ with respect to $u$ is the
+half-angle $\gamma=\arccos((u+g)/(2d\sqrt u))$ of the ball circle's
+covered arc; the full and empty sections give $\pi$ and zero. Integrating
+$2\int_0^1 A_z\,dz$ by parts gives $4\int_0^1 z^2\gamma\,dz$. On a
+partial section
+$d\gamma/dz=z(u-g)/(u\sqrt{(u-a)(b-u)})$.
+A second integration by parts gives the winding term and a single
+explicit elliptic contraction. Maple uses $S_1=(K-E)/m$ and
+$3m S_2=(2+2m)S_1-K$ in that contraction.
+
+The compact volume is a difference of signed fluxes. Thin off-axis
+cylinders can give a volume much smaller than either flux, and exterior
+grazing can lose the sign in the pole correction. On the CPU FP32
+diagnostic with $R=2^{-24}$ and $d=1/4$ the output is
+$4.77\times10^{-7}$ against the Maple volume $2.16\times10^{-14}$.
+The two precisions also lose the sign in exterior overlaps close to
+tangency. The [exact-input residuals](../../results/cylinder-support-volume/)
+are in units of $h^3$. The unweighted volume evaluator remains
+unqualified.
