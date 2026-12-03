@@ -118,12 +118,26 @@ def assemble(paths, indices):
         if line.startswith("MOMENT "):
             _,term,family,i,j,k = line.split()
             moments[family,(int(i),int(j),int(k))] = term
-    if len(kernels)!=7 or not moments or len(hessians)!=34*7:
+    if len(kernels)!=7 or len(moments)!=66 or len(hessians)!=34*7:
         raise ValueError("Incomplete physical component or Hessian manifest")
     errors = []
     for kernel in kernels:
         def value(family, index):
             return values["mixed",kernel,moments[family,index]]
+        # In the mixed cylinder x >= 1/4, |y| <= 1/2 and 0 <= z <= 1/2.
+        # W and -W_r are positive in its interior. The sign and coordinate
+        # bounds apply to each separately integrated moment before assembly.
+        for (family,index),term in moments.items():
+            if family not in ("W","K1","A"):
+                continue
+            sign = -1 if family=="A" else 1
+            current = sign*value(family,index)
+            if current<=0:
+                raise ArithmeticError(f"wrong sign of mixed {kernel} {term}: {value(family,index)}")
+            for axis,step,lower,upper in ((0,1,mp.mpf(".25"),1),(1,2,0,mp.mpf(".25")),(2,1,0,mp.mpf(".5"))):
+                higher = tuple(n+(step if i==axis else 0) for i,n in enumerate(index))
+                if (family,higher) in moments and not lower*current < sign*value(family,higher) < upper*current:
+                    raise ArithmeticError(f"moment bound failed for mixed {kernel} {family}, {index} to {higher}")
         for family,index in moments:
             if family!="W" or sum(index)>2 or index[1]%2:
                 continue
