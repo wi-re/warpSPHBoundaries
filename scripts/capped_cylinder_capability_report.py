@@ -242,6 +242,11 @@ def stress_entry(term):
                 if term == name or term.startswith(prefix))
 
 
+def scalar_scale_rows(path, term):
+    return {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
+            float(r["cuda_event_ms"] or r["wall_ms"])) for r in read_csv(path) if r["function"] == term}
+
+
 def scale_rows(family, term, kernel, device, precision):
     run = folder(family, device, precision)
     if family in ("coaxial", "coaxial-weighted"):
@@ -261,8 +266,26 @@ def scale_rows(family, term, kernel, device, precision):
         path = run / kernel / "throughput.csv"
     else:
         path = run / kernel / timed_term / "throughput.csv"
-    return {int(r["endpoint_evaluations"]): (float(r["million_endpoints_per_s"]),
-            float(r["cuda_event_ms"] or r["wall_ms"])) for r in read_csv(path) if r["function"] == timed_term}
+    return scalar_scale_rows(path,timed_term)
+
+
+def wendland2_common_scaling(family, term, kernel, device):
+    dirs = [folder(family,device,p)/kernel/"common-finite" for p in PRECISIONS]
+    rates = [scalar_scale_rows(path/"throughput.csv",term) for path in dirs]
+    if not all(rates):
+        return {}
+    pools = [np.load(path/"chart-pool.npy",allow_pickle=False) for path in dirs]
+    if not np.array_equal(*pools):
+        raise ValueError(f"Unmatched common-finite timing workloads for {term}")
+    timing = timing_rows(*rates)
+    for row in timing:
+        row.extend([row[0],row[0]])
+    count = np.count_nonzero(pools[0])
+    return dict(partTitle="CUDA batch scaling on common finite inputs",partTimings=timing,partResources={},
+                partNote=f"The matched pool has {count:,} active side-and-cap chart inputs. All three outputs are "
+                         "finite in both precisions, with occupancy in [0, 1] and hGx in [0, 1.5]. "
+                         "Rates count sampled repetitions over synchronized wall time. See the Maple controls "
+                         "above for accuracy evidence.")
 
 
 def allocation(family, term, kernel, device, precision):
@@ -507,6 +530,7 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
             for row in timing:
                 row.extend(counts.get(row[0]) for counts in batch_finite)
             axes["timingCountColumns"] = [6,7]
+            axes.update(wendland2_common_scaling(family,term,kernel,device))
         else:
             timing_note = "CPU runs measure fields and controls. Batch throughput is reported on CUDA."
         axes["nonfiniteLabel"] = "Incomplete coverage (NaN)"
