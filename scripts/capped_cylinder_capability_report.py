@@ -190,16 +190,17 @@ def worst_sample(rows):
     return max(finite, key=lambda row: abs(errors(row)[2]), default=None)
 
 
-def evidence_status(key, device, precision, rows, worst, peak):
+def evidence_status(rows, worst, peak):
     if not rows:
         return "Unavailable"
     if any(not np.isfinite(errors(row)[0]) for row in rows):
-        return "Rejected · nonfinite result"
-    # This CUDA candidate lost essentially the entire resolved FP64
-    # signal. Keep the diagnostic visible with its timings if present.
-    if (key[:2] == ("additional","hessian-xz-z2") and device == "cuda-0" and precision == "float64"
-            and worst is not None and peak and abs(errors(worst)[2]) > 1.e-8*peak):
-        return "Rejected · CUDA FP64 lost the resolved signal"
+        return "Review · nonfinite result"
+    if worst is not None:
+        error = abs(errors(worst)[2])
+        if peak == 0 and error:
+            return "Review · nonzero result at zero sampled peak"
+        if peak and error > 0.001*peak:
+            return "Review · exceeds 0.1% of sampled peak"
     return "Measured"
 
 
@@ -368,14 +369,14 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
     i,j = np.unravel_index(np.nanargmax(difference),difference.shape)
     if peak:
         metrics["precision-gap"]["values"][key] = float(100*difference[i,j]/peak)
-    rates,resources,diagnostics,rejected = [],{},[],[]
+    rates,resources,diagnostics,review = [],{},[],[]
     for prec,short,suffix,r,grid in zip(PRECISIONS,("fp32","fp64"),("","-64"),rows,grids,strict=True):
         worst = worst_sample(r)
         error = abs(errors(worst)[2]) if worst else None
         local = abs(errors(worst)[1]) if worst else 0.
-        status = evidence_status((family,term,kernel),device,prec,r,worst,peak)
-        if status.startswith("Rejected"):
-            rejected.append(prec.replace("float","FP")+": "+status)
+        status = evidence_status(r,worst,sampled_peak(r))
+        if status.startswith("Review"):
+            review.append(prec.replace("float","FP")+" "+status.lower())
         for metric,value in (("maple-error",error),("maple-peak",100*error/peak if error is not None and peak else None),
                              ("maple-local",100*error/local if local else None),
                              ("nonfinite",int(np.count_nonzero(~np.isfinite(grid))))):
@@ -407,8 +408,8 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
             axes = dict(axes=["Axial query position / h","Cylinder radius / h"],
                         sampleColumns=["Query z / h","Cylinder radius / h"],
                         cylinderOutline=None,gridNote=" · on-axis radius sweep · cap planes at z/h = ±0.625")
-    if rejected:
-        extra += " " + ". ".join(rejected) + ". Timings describe the rejected candidate."
+    if review:
+        extra += " " + ". ".join(review) + "."
     return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
                 asset=port_field(bundle,device,key,arrays),x=x.tolist(),y=y.tolist(),
                 note=DOMAINS[family]+extra,peak=peak,gap_point=[int(j),int(i)],samples=samples,probes=probes,
@@ -540,7 +541,7 @@ def capability_section(all_cases):
                 resource = allocation(family,term,kernel,device,precision)
                 spill = resource.get("offline_ptxas",{})
                 profile = "Linear cone" if kernel == "LinearCone" else ("Geometry" if geometry_term(family,term,kernel) else kernel)
-                status = evidence_status(key,device,precision,readings,worst,peak)
+                status = evidence_status(readings,worst,peak)
                 rows.append((term_name(term),profile,
                              device.upper(),precision.replace("float","FP"),status,len(readings),
                              sum(not np.isfinite(errors(row)[0]) for row in readings),describe(worst) if worst else "—",
@@ -582,6 +583,12 @@ def capability_section(all_cases):
                   ("Exact bulk residual constructor (Maple)", "capped_flux_reference.mpl"))
     open_evidence = " · ".join(f"<a href='../../maple/{path}'>{escape(label)}</a>" for label,path in open_links
                                if (ROOT/"maple"/path).is_file())
+    archive = "capped-cylinder-additional/width17/cuda-0/float64"
+    archived_note = (
+        f"<p>The <a href='../{archive}'>archived width-17 CUDA FP64 trial</a> lost the resolved Hessian XZ signal "
+        "with the Z² test across all seven profiles. The current measurements use the repaired capture.</p>"
+        if (RESULTS/archive).is_dir() else ""
+    )
     return ("<section id='capability'><h2>Capability and exact domain</h2>"
             "<p>These are standalone Warp measurements at unit support. Generic solver use remains open.</p>"
             + table(("Family","Measured scope","Captured devices and precisions"),sources)
@@ -592,10 +599,11 @@ def capability_section(all_cases):
             + "<h3>Detailed field reports and derivations</h3><p>"+links+"</p></section>"
             + "<section id='sampled'><h2>Signed sampled errors and throughput</h2>"
             "<p>The worst sample maximizes absolute error. The denominator is the maximum absolute Maple value "
-            "over the controls for that exact term and kernel. CPU timing is diagnostic. An em dash marks unavailable "
+            "over the controls for that exact term and kernel. Absolute errors above 0.1% of that peak and nonfinite "
+            "samples are flagged for review. Solver qualification remains open. CPU timing is diagnostic. An em dash marks unavailable "
             "data or an undefined percentage. CUDA resource columns show allocations and static compiler results. "
             "Entire control sets remain in their measurement folders.</p>"
-            + "".join(details) + "</section>")
+            + archived_note + "".join(details) + "</section>")
 
 
 def report():
