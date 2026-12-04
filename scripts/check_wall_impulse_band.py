@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import sys
+from time import perf_counter
 
 import torch
 from warpSPH.cases import importCase
@@ -20,7 +21,7 @@ from warpSPHCore import OperationDirection, OperationProperties, SupportScheme
 from warpSPHCore.wp_type_config import scalar_t
 
 
-def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
+def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None):
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
@@ -40,7 +41,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
         if (frame.f_code is computeLiuMatricesWarp.__code__
                 and frame.f_back.f_code is computeMdbcDensityEnglish2025.__code__):
             _, rhs, matrix, _ = values
-            ghost_fit = rhs, matrix
+            ghost_fit = rhs, matrix, frame.f_locals["referenceQuantities"]
         elif frame.f_code is computeMdbcDensityEnglish2025.__code__:
             fields = frame.f_locals
             pressure_clone = (fields["P_g"], fields["P_b"], fields["nNbFluid"],
@@ -90,7 +91,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
                               pressures=p.tolist(), at_rest_count=int((rho == rho0).sum()))
                 if clone is not None:
                     ghost = state.ghostIndices[neighbors].long()
-                    ghost_pressure, wall_pressure, count, ghost_rows, (rhs, matrix) = clone
+                    ghost_pressure, wall_pressure, count, ghost_rows, (rhs, matrix, field) = clone
                     detail.update(ghost_pressures=ghost_pressure[ghost].tolist(),
                                   mdbc_wall_pressures=wall_pressure[ghost].tolist(),
                                   ghost_fluid_counts=count[ghost].tolist())
@@ -104,7 +105,14 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
                     scaled_condition = (config.dx**2 * torch.linalg.matrix_norm(local, ord=float("inf"))
                                         * torch.linalg.matrix_norm(inverse, ord=float("inf")))
                     accepted = (info == 0) & (scaled_condition <= 50)
-                    centered_rhs = rhs[ids] - rho0 * local[:, :, 0]
+                    fluid = state.kinds == 0
+                    centered_rhs = rhs[ids]
+                    if torch.equal(field[fluid], state.densities[fluid]):
+                        # Older runs assembled the uncentred density system.
+                        centered_rhs = centered_rhs - rho0 * local[:, :, 0]
+                    else:
+                        torch.testing.assert_close(field[fluid], state.densities[fluid] - rho0,
+                                                   rtol=0, atol=0)
                     matrix_pressure = c0**2 * (inverse[:, 0] * centered_rhs).sum(1)
                     # Eq. (8) falls back to Shepard for poorly conditioned rows.
                     eq8_pressure = torch.where(accepted, matrix_pressure, ghost_pressure[ghost])
@@ -196,14 +204,18 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
     previous = sys.getprofile()
     if trace_shift:
         sys.setprofile(trace)
+    start = perf_counter()
     try:
         result = run(replace(case, initialConditions=initialize, postStep=observe),
                      params=params, nSteps=steps, device=device,
-                     precision=scalar_t.__name__, cudaGraph=False, plot=False, store=False,
-                     video=False, show=False, progress=False, quiet=True)
+                     precision=scalar_t.__name__, cudaGraph=False, plot=video_root is not None,
+                     video=video_root is not None, exportRoot=video_root, plotBackend="vispy",
+                     store=False, show=False, progress=True, quiet=True,
+                     stallProgress=1e-3, velocityAlarmPlotInterval=1)
     finally:
         if trace_shift:
             sys.setprofile(previous)
+    wall_seconds = perf_counter() - start
     if result.diverged or len(history) != steps or result.ctx.spec.nx != 128:
         raise RuntimeError("Expected a complete run at obstaclePair's configured resolution")
     bodies = []
@@ -225,6 +237,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
     return dict(variant=variant, mode=mode, nx=result.ctx.spec.nx, steps=steps,
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
+                wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / steps,
                 time=float(result.state.t), **applied, bodies=bodies, first_crossings=crossings)
 
 
@@ -238,13 +251,14 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--trace-shift", action="store_true",
                         help="Compare gaps immediately before and after shifting at the first crossing")
+    parser.add_argument("--video", action="store_true", help="Save the registered case video with the diagnostics")
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1]
                         / "results" / "step13-normal-shift")
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
     report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
-                                args.mdbc_density),
+                                args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None),
                         indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""

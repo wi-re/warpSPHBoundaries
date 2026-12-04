@@ -202,10 +202,11 @@ change to the volume weight at these crossings.
 
 English et al. (2025), §2.1, reconstructs ghost density from the first
 component of the matrix solve in Eq. (8). Shepard averaging is the fallback
-for an ill-conditioned fit. The existing warpSPH option uses Shepard
-averaging for the ghost density and gathers the matrix system for its
-neighbour count. At the two first crossings, all sampled wall candidates
-passed the paper's scaled condition-number criterion on both RK stages.
+for an ill-conditioned fit. The previous warpSPH option used Shepard
+averaging for the ghost density and gathered the matrix system for its
+neighbour count. At the two first crossings of that baseline, all sampled
+wall candidates passed the paper's scaled condition-number criterion on
+both RK stages.
 Using the recorded matrices changed individual ghost pressures by up to
 0.044 at the circle and 0.059 at the square. At the first RK stage of
 each crossing, the wall pressure acceleration changed from 46.74 to
@@ -215,6 +216,28 @@ These evaluations use the frozen stock stages.
 [Paper](https://doi.org/10.1016/j.compfluid.2025.106870)
 [DualSPHysics mDBC2](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a861fda961f0e2f9ec4cd317b19de99086/src/source/JSphCpu_mdbc.cpp#L338-L362)
 [Equation 8 trace](../results/step13-english2025/final/)
+
+The restored `english2025` path evaluates the `ρ−ρ₀` value component
+from the existing Liu system for `Δx²‖A_g‖∞‖A_g⁻¹‖∞ ≤ 50`. It keeps the
+centred Shepard estimate and neighbour-count ramp for rejected matrices,
+the rest-density fallback for unsupported ghost rows, and the existing
+wall extension in Eqs. (9)–(11).
+The fit uses the underlying CSR order of the existing ghost rows. Both
+driven-body CUDA replay checks passed in FP32 and FP64.
+With the fallback disabled, the restored case crossed the circle at step
+215 and the square at step 220 in FP32 and FP64. The first-circle crossing
+of the Shepard baseline was step 181. Over 2,000 FP32 steps, restoring the
+fit reduced the number of steps with fluid inside the circle from 438 to
+278. At the square it increased that count from 826 to 1038 and the maximum
+depth from `0.294 Δx` to `0.313 Δx`. The restored reconstruction remains
+unqualified for primary wall containment.
+The full runs with video took about 37 s in FP32 and 48 s in FP64. For the
+timing comparison, warm both versions and run this probe with `--mode off
+--steps 160` at each revision without the tracing and video options.
+The median wall time was 16.08 to 16.61 ms/step in FP32 and 21.61 to
+22.17 ms/step in FP64, including the probe's measurements.
+[Restored solver runs and videos](../results/step13-english2025/restored/csr/)
+[Timing records](../results/step13-english2025/restored/)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
