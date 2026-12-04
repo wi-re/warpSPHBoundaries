@@ -189,7 +189,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         if diagnostic is not None:
             impulse, active = diagnostic
             before = before - impulse
-            corrections.append(torch.stack((active.any(dim=1).sum(), impulse.norm(dim=1).max())))
+            corrections.append((len(history) + 1,
+                                torch.stack((active.any(dim=1).sum(), impulse.norm(dim=1).max()))))
         summaries = []
         with torch.enable_grad():
             for body, sdf in enumerate(sdfs):
@@ -245,11 +246,15 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                            max_approach_speed=float(inward.max()), steps_inside=len(inside_steps),
                            first_step_inside=int(inside_steps[0]) + 1 if len(inside_steps) else None,
                            max_rows_inside=int(inside.max())))
-    applied = dict(steps_with_correction=0, corrected_row_steps=0, max_velocity_correction=0.0)
+    applied = dict(steps_with_correction=0, first_correction_step=None,
+                   corrected_row_steps=0, max_velocity_correction=0.0)
     if corrections:
-        count, magnitude = torch.stack(corrections).cpu().unbind(1)
-        applied = dict(steps_with_correction=int((count > 0).sum()), corrected_row_steps=int(count.sum()),
-                       max_velocity_correction=float(magnitude.max()))
+        correction_steps, readings = zip(*corrections)
+        count, magnitude = torch.stack(readings).cpu().unbind(1)
+        active_steps = (count > 0).nonzero().flatten()
+        applied.update(steps_with_correction=len(active_steps),
+                       first_correction_step=correction_steps[int(active_steps[0])] if len(active_steps) else None,
+                       corrected_row_steps=int(count.sum()), max_velocity_correction=float(magnitude.max()))
     scheme = result.ctx.schemeConfig
     return dict(case=case.name, variant="single-disc" if single_disc else variant,
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,

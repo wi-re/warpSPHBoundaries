@@ -245,9 +245,13 @@ and the pair's RK2 integrator. With English 2025 reconstruction at `nx=128`,
 the uncorrected single disc first crossed at step 182, versus step 215 for
 the lower disc in the pair. Over 2,000 FP32 steps it had fluid inside on 263
 steps and a maximum depth of `0.0683 Δx`. With the fallback enabled, the
-minimum clearance was `0.127 Δx` and the impulse applied on 1,806 steps.
+minimum clearance was `0.127 Δx` and the impulse applied on 1,806 steps,
+starting at step 1. The probe checks the exact disc gap after every step.
+The impulse uses sampled-wall proximity and inward relative velocity, so
+it can act while the exact gap is positive.
 The runs with video took 34.1 s with the fallback off and 34.8 s with it on.
 [Single-disc runs and videos](../results/step13-single-disc/)
+[Impulse onset rerun](../results/step13-single-disc/onset/)
 
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
