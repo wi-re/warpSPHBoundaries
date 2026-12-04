@@ -68,6 +68,17 @@ def linear_root(slope: scalar_t, a: poly):
 
 
 @wp.func
+def carlson_s_reflection(accum: poly, determinant: poly, power: scalar_t):
+    return accum + root(product(accum, accum) + power * determinant)
+
+
+@wp.func
+def carlson_s_update(reflected: poly, determinant: poly, fraction: poly, power: scalar_t, unit: poly):
+    return scalar_t(.5) * quotient(reflected - power * product(fraction, determinant),
+                                    unit + product(fraction, reflected))
+
+
+@wp.func
 def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
     """RF(AY, AZ, 1) and coefficients of A RJ/(3(1+t)); scale=A, lower=Y, upper=Z.
 
@@ -104,7 +115,7 @@ def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
         sz = wp.sqrt(z)
         if step>0:
             # Carlson-FitzSimons A.3 with S scaled by the original pole.
-            reflected = accum + root(product(accum,accum) + quarter_power*determinant)
+            reflected = carlson_s_reflection(accum, determinant, quarter_power)
             fraction = type(a)()
             if scale>scalar_t(0):
                 # Form A*4^-m/d_m as three bounded ratios to avoid a tiny product.
@@ -116,8 +127,7 @@ def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
                 denom = product(product(f,g),h)
                 weight = ((scale/(sp+sx))/(sp+sy))*(quarter_power/(sp+sz))
                 fraction = quotient(weight*constant,denom)
-            accum = half*quotient(reflected-quarter_power*product(fraction,determinant),
-                                   constant+product(fraction,reflected))
+            accum = carlson_s_update(reflected, determinant, fraction, quarter_power, constant)
         nx,ny,nz,unused,pivot = _duplication_step(x,y,z)
         p = scalar_t(.25)*(p+sx*(sy+sz)+sy*sz)
         x = nx

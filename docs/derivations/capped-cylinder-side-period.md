@@ -193,9 +193,7 @@ of the three comparison values. Both exports are evaluated at 32 and
 48 decimal digits. The Warp diagnostic receives the four moments per
 prefix rounded to Core precision and computes the other terms from geometry.
 A separate high-precision check recovers them from $K_4$ and the four
-algebraic $D_j$, evaluated on the original $u$ interval. Geometry-only
-Warp evaluation still needs the bounded seed and a stable contraction
-of the ordinary elliptic corrections at the cap and sphere endpoints.
+algebraic $D_j$, evaluated on the original $u$ interval. The [geometry-only implementation](#physical-operators-from-the-seed) computes both the seed and the corrections in Warp.
 
 Across 24 controls the largest CUDA FP32 absolute errors, as percentages
 of each term's largest sampled absolute Maple value, were 0.000062% for
@@ -415,9 +413,7 @@ endpoints approach each other. The grid requires an answer for
 every point and includes the whole-rim slice, the call-guide
 cases, and representable neighbors of the geometry and cap
 transitions. CUDA timing separates the matched cohort from the
-newly covered wide, tangent and whole-rim inputs. The seed
-is standalone. The seven elliptic corrections and their physical
-contraction still need a shared Warp evaluation.
+newly covered wide, tangent and whole-rim inputs. The standalone measurements isolate the seed. The physical comparison below includes all seven corrections and the cap and volume terms.
 
 ```sh
 for precision in float32 float64; do
@@ -433,3 +429,22 @@ python scripts/special_function_report.py --input results/capped-cylinder-k7 \
 ```
 
 [Coverage, accuracy and CUDA scaling](../../results/capped-cylinder-k7/index.html)
+
+
+## Physical operators from the seed
+
+The [solid evaluator](../../scripts/cylinder_moments/capped_solid.py) assembles one of $\lambda$, $hG_x$ and $h^2L_0$ from geometry. For a layer of radius $H$ in support units it evaluates the profile at $r/H$ and restores $H^3$, $H^2$ and $H$, respectively. A signed difference of two axial prefixes covers both end caps. Symmetric caps share one evaluation. For a whole rim the caller passes $4Rd$ directly to the existing K₇ whole-rim chart. Forming $q$ first can round a near-axis query outside its represented domain.
+
+The [side moments](../../scripts/cylinder_moments/side_log_moments.py) recover $K_0$ through $K_6$ from one $K_7$ per knot and positive prefix using the reverse recurrence above. Each algebraic interval uses $T=T_0+sv$, $0\le v\le1$. In Carlson coordinates $v=y/(t+y)$. The coefficients through degree seven of $R_F(x,1,y(1-z))$ insert $v^j\binom{2j}{j}/4^j$ in its measure. The corresponding $R_J(x,1,y(1-z),p)/3$ coefficients insert the same powers with the additional factor $1/(t+p)$. Here $p=y u(1)/u(0)$, with the endpoints expressed in $v$. This finite differentiation of the Carlson duplication supplies the ordinary powers and their pole-weighted integrals together. At far tangency the conic and sphere roots cancel before integration.
+
+For a cap starting at $T=0$ put $u=a+\Delta v$ and $n=\Delta/a$. When $n\ge1$, polynomial division generates $M_j=\int v^j n v/(1+nv)\,d\mu$ as $M_j=\int v^j d\mu-M_{j-1}/n$. Its error multiplier is at most one. To obtain $M_0$ without a large Carlson pole, write $d\mu\propto dv/\sqrt{v(1-lv)(1+mv)}$ and use
+
+$$
+Y^2=\frac{v(1-lv)}{1+mv},\qquad
+b^2=\frac{n-m}{1+l/n},\qquad
+n'=-\frac{l(n-m)}{n+l}.
+$$
+
+Differentiating $\arctan(bY)$ gives the reciprocal characteristic $n'$ and an elementary endpoint angle. The Carlson pole $y(1+n')$ then lies between $x=y(1-l)$ and $y$. At $a=0$ the weight $nv/(1+nv)$ has the exact limiting value one almost everywhere. [Maple differential and physical controls](../../maple/capped_solid_controls.mpl)
+
+The [capability report](../../results/capped-cylinder/capped-cylinder-capabilities.html) shows the measured error and CUDA throughput for each operator and kernel. The dense fields use Warp, with independent Maple references at the marked controls. [Reproduce the measurements](../validation.md#solid-capped-cylinder-capability-report)

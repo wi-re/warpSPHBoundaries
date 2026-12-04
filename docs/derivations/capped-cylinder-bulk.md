@@ -204,7 +204,7 @@ is continuous at zero height even though its derivative diverges.
 `capped_cylinder_log(g, q, z)` returns one signed bare period at Core
 precision. It handles the zero, coincident-root and saturated limits
 as well as bounded fixed-cap and mixed charts. A NaN marks an
-unresolved input. The three assembled Wendland2 operators use each cap prefix with its signed height. See the [physical contractions](#assembled-wendland2-operators) below.
+unresolved input. The current physical operators use the weighted K₇ seed for each signed cap prefix. See the [physical contractions](#assembled-wendland2-operators) below.
 
 For the general cap chart, set $t=\sqrt{u+c^2}$, with conic roots
 $t_a=\sqrt{a+c^2}$ and $t_b=\sqrt{b+c^2}$. The upper cap endpoint is
@@ -304,11 +304,9 @@ Use the query-centred unit coordinate $y$, $r=|y|$, $C=21/(2\pi)$ and $w=W/C$ in
 | Transverse query gradient, positive towards the axis | $hG_x=-C\int_{\rm side}w n_x\,dA$. The two end-cap normals have zero $x$ component. |
 | Integrated direct Laplacian | $h^2L_0=C F(w'/r)$. Its radial cap tail is $-w(r)$ since $w(1)=0$. |
 
-Each operator computes its own scalar from the geometry. Equal and opposite caps share one side prefix by reflection. The on-axis and full-footprint limits reuse the coaxial operators. Other offsets use the landed logarithmic period and finite algebraic endpoint terms. An unresolved period propagates to the assembled scalar when the side contributes. Finite outputs can also lose accuracy in the cancellation between those two terms, especially as cylinder radius increases at fixed wall distance.
+The [current Warp implementation](../../scripts/cylinder_moments/capped_solid.py) uses the normalized weighted logarithmic moments and the full K₇ seed for every simulation kernel. Equal and opposite caps share one side prefix. The on-axis and full-footprint limits reuse the coaxial operators. [Cap and sphere algebra](capped-cylinder-side-period.md#physical-operators-from-the-seed) · [Measured fields and signed controls](../../results/capped-cylinder/capped-cylinder-capabilities.html)
 
-The large-radius controls quantify this loss even with exact endpoint arithmetic. Set $d=R+1/4$ and take the caps at $\pm1$. Multiplying the exact coefficient of the bare log period by the spacing of that period gives the change in $\lambda$ for one ULP. It is **21.03** at $R=8$ in FP32 and **9.20** at $R=128$ in FP64, both larger than the entire physical occupancy range $[0,1]$. On the latter control CUDA FP64 returns $-33.107$ for a Maple occupancy of $0.172159$. General offsets therefore remain unqualified. A reformulation needs to preserve the weighted side integral through this cancellation. [Maple sensitivity check](../../results/capped-wendland2/divergence.log)
-
-[Warp contractions](../../scripts/cylinder_moments/capped_wendland2.py) · [Side reduction](capped-cylinder-side-period.md) · [Maple identities](../../maple/capped_bulk_period.mpl) · [Measurement driver](../../scripts/check_capped_wendland2.py) · [Fields and signed controls](../../results/capped-cylinder/capped-cylinder-capabilities.html)
+The earlier bare-period reduction amplified a one-ULP perturbation of the logarithmic period into an absolute occupancy change of 21.03 at $R=8$ in FP32 and 9.20 at $R=128$ in FP64, at fixed $d-R=1/4$ and cap heights $\pm1$. Both absolute changes exceed the full occupancy range. This motivated the change to moments on the actual intersecting arc. [Maple sensitivity check](../../results/capped-wendland2/divergence.log)
 
 ### A short far-rim expansion
 

@@ -18,6 +18,8 @@ $$
 
 The strict upper bound on $q$ is exactly $B>A$. Conversely every such point gives a physical cylinder and query via $R/H=(B-g)/2$ and $d/H=(B+g)/2$. The seed is even in $g$. Heights $c\ge1$ all give the value at $c=1$, so $0\le c\le1$ suffices as the canonical range. For signed bounds $Z_-\le Z_+$ the caller differences the two signed prefixes, $\operatorname{sgn}(Z_+)K_7(c_+)-\operatorname{sgn}(Z_-)K_7(c_-)$, with $g,q$ fixed.
 
+On a whole rim ($B<1$), the physical operator already knows $r=R/H$ and $s=d/H$. It calls the same seed as `capped_cylinder_k7_whole(g*g, B, 4*r*s, (1-A)*(1+A), (1-B)*(1+B), c)`. Passing the span $4rs$ directly preserves narrow rims near the axis. For example, $r=3/4$, $s=2^{-24}$ is a nonempty rim whose rounded FP32 compact coordinate can fall outside the strict inequality above.
+
 | Boundary | Caller or seed behavior |
 |---|---|
 | $c=0$, or $A=1$ with $B>A$ | Return zero. For $A>1$ the caller skips the side. |
