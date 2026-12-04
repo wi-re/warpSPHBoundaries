@@ -39,8 +39,10 @@ step is qualified for the element body.
 - Step 13 remains open. Exterior projection runs at finalization and has
   registered-case and CUDA replay checks. The read-only artificial mirror
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
-  No-penetration needs a signed gap and outward normal at and inside the
-  exposed surface.
+  The no-penetration fallback needs a signed gap and outward normal at and
+  inside the exposed surface. Primary wall containment remains open:
+  the sampled circle-and-square case crosses both walls with the fallback
+  disabled.
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
@@ -293,7 +295,10 @@ used by the selected solver configuration is covered and qualified, and the
 open model choices on those rows are decided by the user, including
 the call sites used by alternate stages and finalization. Review the
 registered case's physical outputs against the sampled baseline on
-matched inputs.
+matched inputs. Check containment with the no-penetration fallback
+disabled, and report the frequency and magnitude of actual corrections
+with it enabled. Investigate reproducible crossings as wall-solver
+failures before relying on the fallback in a comparison.
 
 ## Ownership
 
