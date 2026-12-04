@@ -58,10 +58,14 @@ It evaluates the term read-only at the scheme's region-13 call in `openFlow`,
 `movingObstacle`, `drivenSquare` and `obstaclePair`, and compares it against
 `maple/27_continuity_wall.mpl` on the same inputs.
 `tests/test_wall_laplacian.py` checks the kernel Laplacian `L_0` on the same
-stages' boundary adjacencies for triangle and directed-edge bodies in
-`openFlow`, `movingObstacle` and `obstaclePair`. Its reference is
+stages' boundary adjacencies for triangles and directed edges in
+`openFlow`, `movingObstacle` and `obstaclePair`, and for discs in
+`obstaclePair`. Its reference is
 `maple/54_wall_laplacian.mpl`, which forms `L_0` from the separate area
-moments `I_0[W_rr]` and `I_0[K_1]`. `tests/test_affine_trace.py` checks
+moments `I_0[W_rr]` and `I_0[K_1]`. `tests/test_wall_viscosity.py` uses
+those area moments to check the returned mirror acceleration, each
+element's reaction and the reductions by body in both `obstaclePair`
+variants. `tests/test_affine_trace.py` checks
 `C − λI` the same way against `maple/62_affine_trace.mpl`: triangles from
 the area moments `I_{e_j+e_k}[K_1]` and `I_0[W]`, directed edges from their
 exact line share. `tests/test_pressure_wall.py` qualifies the read-only δ⁺
@@ -73,7 +77,8 @@ shift agrees with Maple, and compares the step with a sampled-only run.
 A moving `drivenSquare` element checks the projection on accepted CUDA
 replays. For Warp throughput, run
 `scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
-`--levels` through large batches, with `--term laplacian` for `L_0` and
+`--levels` through large batches, with `--term laplacian` for `L_0`,
+`--term viscosity` for mirror acceleration and reaction reduction, and
 `--term pressure` for the pressure caller and its element-to-body load
 reduction. `--renormalized` measures the opt-in acceleration with its
 reaction channel unmeasured. The pressure timings reuse prepared element
@@ -81,8 +86,12 @@ adjacencies. `--term shift` measures the contact-normal projection,
 including placement, eager validity checks and the read-only output copy.
 Set `WARPSPH_DEVELOPMENT_ROOT` to
 the checkout root to write new results under `results/continuity-wall/`,
-`results/wall-laplacian/`, `results/pressure-wall/` or `results/normal-wall-shift/`.
+`results/wall-laplacian/`, `results/mirror-wall-viscosity/`,
+`results/pressure-wall/` or `results/normal-wall-shift/`.
+For viscosity, `--allocation` records the compiled CUDA function attributes
+and offline spill counts when `ptxas` is available.
 [Benchmark policy](../AGENTS.md)
+[Viscosity measurements](../results/step13-normal-shift/tuned/results/mirror-wall-viscosity/)
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
@@ -147,6 +156,14 @@ All four tested spacings agreed with Maple on which rows touched the box
 support. The nearest captured contacting row had a `0.400 Δx` gap, so these
 rows measure exterior shifting beyond the no-penetration cutoff.
 [Registered SDF comparison](../results/step13-normal-shift/sdf/)
+[`check_wall_impulse_band.py`](../scripts/check_wall_impulse_band.py)
+locates the impulse band on the stock sampled trajectory after the
+configured shift. During the first 100 steps of `circleBox` at `nx=128`,
+the disc's minimum gap was `0.139 Δx` and approaching fluid entered its
+impulse band on every step. The box's minimum gap was `0.335 Δx`.
+The disc supplies a nonzero exterior impulse probe
+for the later signed-contact check.
+[Impulse-band survey](../results/step13-normal-shift/impulse-band-circleBox-float32.json)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)

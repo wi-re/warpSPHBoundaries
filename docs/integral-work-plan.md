@@ -92,25 +92,24 @@ On six captured polygon queries, the CUDA FP32 maximum raw summation-density err
 | --- | --- | --- |
 | Occupancy | Keep the elementary baseline and measure the density impact before investing in a grazing residual. | Match the resolved single-edge signal at `drivenSquare` query 13491 and check the same full-domain grids, including short partial chords and spline knots. |
 | Affine trace and bulk | Verify elementary endpoint formulas and the small diagonal before assessing a replacement. | Across-knot strip and the offset cap whose FP32 normal trace is 122 times its Wendland2 reference. |
-| Direct Laplacian | Straight edges are implemented ([first target](#direct-laplacian-for-the-first-target)). Measure the viscous output through the step 13 caller; connect the measured disc term in the separate interface work. | `obstaclePair` wall viscosity. |
+| Direct Laplacian | Straight edges and discs are connected to the read-only artificial mirror caller ([first target](#direct-laplacian-for-the-first-target)). | `obstaclePair` wall viscosity. |
 
 ### Direct Laplacian for the first target
 
 The decided wall viscosity for `obstaclePair` needs only $L_0$
-([contract](discretization-interface.md#δ-wall-dependencies)). State on
-2 December 2026:
+([contract](discretization-interface.md#δ-wall-dependencies)).
 
-- **Straight edges: implemented, not yet called by a solver.**
+- **Straight edges.**
   `kernel_laplacian` assembles the edge flux
   [`laplacian_flux`](../src/warpSPHBoundaries/fluxbridge/edges/laplacian.py),
   $d_e\int W_r/r\,d\ell$, for a triangle (three signed edges,
   orientation-corrected) and for a directed edge, for all seven kernels.
-  `require_terms` rejects an `L_0` request on discs at setup.
 - **Registered check.** `tests/test_wall_laplacian.py` compares $L_0$ with
   Maple (`maple/54_wall_laplacian.mpl`) on the boundary adjacencies and
   states of real δ⁺ stages: triangle and directed-edge bodies in `openFlow`,
-  `movingObstacle` and `obstaclePair`, with all seven kernels. Accuracy is
-  judged on the viscous output once the step 13 caller exists.
+  `movingObstacle` and `obstaclePair`, plus the discs in `obstaclePair`,
+  with all seven kernels. The viscosity check uses the same Maple area
+  moments to validate the contracted acceleration and reaction.
 - **Known weak spot.** In FP32, chords that only graze the support lose
   their relative accuracy (absolute error about $10^{-4}$ of the
   unit-support scale, sometimes with the wrong sign), as for the $G$ trace.
@@ -127,8 +126,9 @@ The decided wall viscosity for `obstaclePair` needs only $L_0$
 
   These match the live continuity operation measured in the same run.
   [Benchmark log](../results/wall-laplacian/bench-cuda.log)
-- **Disc $L_0$ still needs a frontend implementation.** The three Wendlands
-  and all four splines now have factored gradient and Laplacian diagnostics.
+- **Disc $L_0$.** The shared request evaluates the factored Carlson arc
+  flux. The three Wendlands and all four splines have factored gradient
+  and Laplacian diagnostic checks.
   All seven passed the normalized sign, magnitude and tangency checks on CPU
   and CUDA in both precisions. [Fields, Maple comparisons and timings](../results/disc-moments/disc-fields.html)
 
@@ -162,7 +162,7 @@ Rates count 1,048,576 off-axis interactions with an active side and cap. B7 has 
 
 ## Which operations integrate only part of an element?
 
-Ordinary mirror viscosity integrates the whole solid within the particle support, $S=E\cap B_h(x_i)$. Kernel support clipping is already included. The registered `openFlow` case defaults to δ-SPH artificial viscosity with the approach switch off. Under the decided artificial-viscosity mirror closure its wall acceleration needs $L_0$ on $S$. All seven kernels have numerical evaluators for $L_0$ on 2D triangles, polygon loops and discs, and on 3D tetrahedra, closed oriented triangle meshes and solid capped cylinders. The public Laplacian accepts the first two geometries. The δ-SPH, IISPH and DFSPH diffusion calls still use particle adjacency. ACSPH selects two-sided Monaghan–Gingold viscosity, a separate projected law when integrated literally. [Case defaults](../../warpSPH/src/warpSPH/cases/boundaries/channelFlow.py) · [Diffusion selection](../../warpSPH/src/warpSPH/modules/deltaSPH/velocityDissipation.py) · [ACSPH viscosity](../../warpSPH/src/warpSPH/modules/artificialCompressible/residual.py) · [Mirror closure](discretization-interface.md#δ-wall-dependencies)
+Ordinary mirror viscosity integrates the whole solid within the particle support, $S=E\cap B_h(x_i)$. Kernel support clipping is already included. The registered `openFlow` case defaults to δ-SPH artificial viscosity with the approach switch off. Under the decided artificial-viscosity mirror closure its wall acceleration needs $L_0$ on $S$. All seven kernels have numerical evaluators for $L_0$ on 2D triangles, polygon loops and discs, and on 3D tetrahedra, closed oriented triangle meshes and solid capped cylinders. The public Laplacian serves all three 2D geometries. The δ-SPH stage returns its mirror-viscosity contribution read-only beside the sampled solver update. ACSPH selects two-sided Monaghan–Gingold viscosity, a separate projected law when integrated literally. [Case defaults](../../warpSPH/src/warpSPH/cases/boundaries/channelFlow.py) · [Diffusion selection](../../warpSPH/src/warpSPH/modules/deltaSPH/velocityDissipation.py) · [ACSPH viscosity](../../warpSPH/src/warpSPH/modules/artificialCompressible/residual.py) · [Mirror closure](discretization-interface.md#δ-wall-dependencies)
 
 For a Morris mirror force the scalar is $I_0[K_1]$, with $K_1=-W_r/r$. A literal Monaghan–Gingold projected force needs the angular tensor. The planar closed-loop diagnostic now measures that projected tensor independently and checks $P_{xx}+P_{yy}=-I_0[K_1]$. [Viscosity moments](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
 

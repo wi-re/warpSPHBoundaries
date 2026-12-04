@@ -204,10 +204,10 @@ particle's row in the thread, which is deterministic.
 
 ## Term requests (PLAN step 11)
 
-Status: accepted 3 December 2026. Three terms exist in 2D: `G`
-(`kernel_gradient`) and `C − λI` (`kernel_affine_trace`, added in step 13)
-for triangles, directed edges and discs, and `L_0` (`kernel_laplacian`) for
-triangles and directed edges. The first step 13 caller is the
+Status: accepted 3 December 2026. The 2D terms for triangles, directed
+edges and discs are `G` (`kernel_gradient`), `C − λI`
+(`kernel_affine_trace`, added in step 13) and `L_0` (`kernel_laplacian`,
+extended to discs in step 13). The first step 13 caller is the
 [δ⁺ pressure force](#δ-pressure-force-plan-step-13).
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
@@ -482,17 +482,18 @@ Neither variant carries a regularization or a lattice calibration (decided
 `n_h = 4`. Whether either is needed, and what further work follows, is
 decided from the runs.
 
-`L_0` is available through the live triangle and directed-edge evaluators.
-Both registered `obstaclePair` variants include a disc, which still needs
-an evaluator behind the shared request before either variant can measure
-the full mirror-viscosity row
-([integral work plan](integral-work-plan.md#direct-laplacian-for-the-first-target)).
+`L_0` is available through the triangle, directed-edge and factored disc
+evaluators. The artificial mirror caller reports a read-only acceleration
+for the constant and no-slip element walls in the two registered
+`obstaclePair` variants. The selected physical viscosity and other wall
+velocity conditions require their own evaluated wall terms at setup.
+[Laplacian coverage](integral-work-plan.md#direct-laplacian-for-the-first-target)
 
-The reaction force is the opposite of `m_i a_i` per element, which is all
-the drag comparison needs. The term is not central, so its exact torque
-needs the first moments `L_j` (or the Morris equivalent; see
-[Reactions](#reactions)). Until those are evaluated, the viscous torque is
-not reported.
+The reaction force is the opposite of `m_i a_i` per element. The artificial
+mirror caller returns its two force components in the viscous element load
+section. The section has a third component only for operators with an
+evaluated torque. Distributed viscous torque needs the first moments
+`L_j` (or the Morris equivalent). [Reactions](#reactions)
 
 **No-penetration at an element wall (decided 2 December 2026).** This is a
 geometric correction, not an integral. Use the parked contact-normal impulse
@@ -517,6 +518,11 @@ descriptor stores coordinates for each element. It carries no topology
 identifying which edges make up the exposed boundary.
 The parked gate `λ > 10⁻⁹` is implied by `d_ib < Δx/4` within the support,
 so the impulse needs no occupancy integral.
+The existing impulse runs after the configured transport shift. Its
+element adjacency must be valid at the shifted positions. A directed-edge
+list has no candidates for a particle inside a closed body and more than
+one support from its contour. Recovering such a particle also requires
+knowing which solid contains it and where its nearest exposed surface lies.
 
 The [exact signed-contact controls](../maple/63_signed_wall_contact.mpl)
 use the `obstaclePair` circle and square at their configured scale. They
@@ -791,17 +797,17 @@ zeroed for that evaluation:
   in N m, per channel `BodyLoadChannel.pressure`, `viscous` and `gravity`.
   Values are per unit depth in 2D; this is the planar packing of a
   `d`-component force and a torque.
-- `measured`, `(B, C)`: whether some operation evaluated that body's
-  channel. An unmeasured zero is not a load.
+- `measured`, `(B, C)`: whether some operation evaluated the force on that
+  body in the channel. For an element torque, check the section's width.
 - `walls`: for each channel measured on sampled wall rows, the `(P, d)`
   force per row, allocated by `wallForces(loads, state, channel)` on first
   use, in `SampledWallRows` order.
 - `elements`: for each channel measured on elements, a
-  `{discretization: (E, 3)}` load per element (force x, force y and torque
-  about its body's centre), in the element order of the boundary
-  adjacency's groups. `elementLoads(loads, boundary, channel)` allocates it
-  on first use and marks the element bodies' channel measured. The
-  pressure channel is the first that fills it.
+  `{discretization: (E, components)}` load per element in the boundary
+  adjacency's element order. It has force x and y and, when evaluated,
+  torque about the body centre in its third component. The body packing
+  keeps its third slot even for a force-only element channel.
+  `elementLoads` allocates the section and marks the force measured.
 
 `withRoster(state, bodies, ...)` sets a roster together with its
 `SampledWallRows`. That holds the sampled bodies' wall, ghost and placed
@@ -844,7 +850,8 @@ dynamic bodies before the first step):
   unmeasured and the fluid solve is unchanged. An element body's pressure
   load is its elements' reactions
   ([δ⁺ pressure force](#δ-pressure-force-plan-step-13)).
-- **Viscous.** No contribution yet.
+- **Viscous.** The element artificial mirror caller returns the force
+  opposite to its fluid contribution. It fills the two force components.
 
 Pressure and viscous channels measure; they never move a body.
 `bodyRates(state, loads.bodies)` gives a dynamic body `dv/dt = F_g / m` and
