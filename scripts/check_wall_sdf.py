@@ -172,6 +172,8 @@ def wall_probes(contour, selected, *, box):
 def maple_literal(value):
     if isinstance(value, (tuple, list)):
         return "[" + ",".join(map(maple_literal, value)) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
     return str(Fraction(value))
 
 
@@ -196,12 +198,13 @@ def exact_reference(maple, contour, inputs, output):
     return [rows[i] for i in range(len(inputs))]
 
 
-def bake_grid(contour, divisor, device, repeats):
+def bake_grid(contour, divisor, device, repeats, *, padding_dx=2):
     spacing = DX / divisor
     axes = list(zip(*contour))
     # Offset both grid axes from the box edges to test interpolation off-node.
-    origin = tuple(min(axis) - 2*DX - phase*spacing for axis, phase in zip(axes, (0.375, 0.625)))
-    shape = tuple(ceil((max(axis) + 2*DX - low)/spacing) + 3 for axis, low in zip(axes, origin))
+    padding = padding_dx * DX
+    origin = tuple(min(axis) - padding - phase*spacing for axis, phase in zip(axes, (0.375, 0.625)))
+    shape = tuple(ceil((max(axis) + padding - low)/spacing) + 3 for axis, low in zip(axes, origin))
     field = wp.empty(shape, dtype=scalar_t, device=device)
     anchors = vec2(*origin)
     command = wp.launch(bake, dim=shape, inputs=[wp.array(contour, dtype=vec2, device=device),
