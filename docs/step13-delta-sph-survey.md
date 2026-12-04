@@ -401,3 +401,52 @@ states with physical zero wall velocity gave `+2.909` and `+2.910`.
 To reproduce, use `--steps 2000 --target-dt 0.00025 --sound-speed
 17.271244667215353 --trace-density --trace-shift` in the freely decaying,
 impulse-off case, with `--tait` for the nonlinear EOS.
+
+The wake uses `Δx=0.015625`, support radius `H=4 Δx=0.0625`, and the
+2D Wendland C4 kernel scale `s=2.171239`. warpSPH's acoustic CFL is
+`Δt c₀ s/H`. It is `0.300` at `Δt=0.0005` and `0.150` at
+`Δt=0.00025` for both EOS at rest. On the unscaled support radius
+the values are `0.1382` and `0.0691`. The advective CFL `Δt U/Δx`
+at the initial freestream speed `U=1` is `0.032` and `0.016`.
+[Timestep formula](../../warpSPH/src/warpSPH/modules/timestep/weaklyCompressible.py)
+
+The registered case back-solves `c₀=17.271244667` from the coarse
+timestep and its nominal acoustic CFL. All subsequent comparisons pin
+that value. The freestream starts at `U/c₀=0.0579`, while the startup
+field near the disc reaches a logged maximum of `2.584`, or `0.150 c₀`.
+
+The linear EOS keeps its local acoustic speed at `c₀`. For Tait the
+local acoustic CFL multiplies the nominal value by `(ρ/ρ₀)³`. The
+coarse Tait run at `t=0.494` had peak fluid density `2.245 ρ₀`,
+corresponding to a local acoustic CFL of about `3.39`.
+The fine Tait result at `t=0.5` had peak fluid density `1.031 ρ₀`,
+corresponding to `0.164`. The probe used prescribed steps throughout.
+Shifting also runs each step, with both a per-step displacement model
+and a timestep-dependent cap, so changing the timestep changes the
+cadence of the particle redistribution as well as the acoustics.
+
+### Wake through four cylinder advection times
+
+The `t=0.5` comparisons were one-advection-time startup diagnostics
+(`D/U=0.5`). The wake was rerun with a target of `t=2`, using 8,000
+prescribed steps at `Δt=0.00025`, the same `c₀=17.271244667`, and the
+same Antuono pressure force. The probe retained the full wall stencil,
+shifting, and the freely decaying initial condition. Use `--steps 8000
+--target-dt 0.00025 --sound-speed 17.271244667215353 --trace-density
+--video --closeup` with the freely decaying impulse-off case, and add
+`--tait` for the nonlinear EOS.
+
+| EOS | Finite observations | End time | Peak count inside | Deepest entry (`Δx`) | Outcome | Wall time |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Linear | 8,000 | 1.99990 | 16 | 15.714 | Completed with deep penetration | 428.9 s |
+| Tait | 7,028 | 1.75717 | 19 | 13.395 | Non-finite velocities | 378.6 s |
+
+The linear run's peak logged fluid density was `9.462 ρ₀` at `t≈1.158`,
+and its top speed was `24.32`, or `1.41 c₀`. Its deepest entry was nearly
+the disc's `16 Δx` radius. Tait reached `38.76` (`2.24 c₀`) at `t≈0.841`
+before the later terminal runaway. These speed ratios use the same
+reference `c₀`. The shorter run missed both late failures. Both EOS
+fail to contain the fluid at the sampled disc under this setup.
+[Linear trace](../results/step13-decaying-wake/t2/linear/impulse-band-cylinder-wake-decay-off-8000-dt0.00025-float32.json)
+· [Tait trace](../results/step13-decaying-wake/t2/tait/impulse-band-cylinder-wake-decay-tait-off-8000-dt0.00025-float32.json)
+· [Logged density and speed](../results/step13-decaying-wake/t2/wake-stability-to-t2.png)
