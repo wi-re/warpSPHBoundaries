@@ -174,3 +174,86 @@ invocation. The probe saves containment measurements through the finite
 portion of a diverged run and returns a failure status. It preserves the
 registered wall model and controls the impulse and particle shifting
 independently. [Run data, logs and videos](../results/step13-freestream/)
+
+## Volume loss and collective wall failure
+
+In the compact runs with the impulse off, the maximum observed counts were
+254 particles inside the disc with shifting and 313 without it. Those
+maxima include the approach to divergence. The first recorded crossings
+involved two particles, and the later trajectories show collective loss of
+containment.
+
+The compact impulse-on replay completed 2,000 steps, but its represented
+fluid volume `V=Σ_i m_i/ρ_i` fell to `0.987741 V(0)` by step 1,951, or
+`t=0.9755`. With constant particle masses this is a density increase even
+though the signed gap stayed positive. The volume budget uses the
+midpoint-stage rates `V̇_i=−m_i ρ̇_i/ρ_i²`. Trapezoidal integration of the
+samples spaced 50 steps apart gives the following changes, in percentage
+points of the initial represented volume.
+
+| Particle locations at the sampled midpoint | Continuity | Density diffusion |
+| --- | ---: | ---: |
+| Within one kernel support of the disc | −0.029 | +0.002 |
+| Streamwise seam buffer | −0.074 | −0.047 |
+| Remaining fluid | −1.077 | +0.019 |
+| **Total** | **−1.180** | **−0.025** |
+
+The integrated estimate is `−1.21%`, compared with the measured `−1.23%`.
+The kinematic continuity rate dominates the loss, and most of its integral
+is carried by fluid outside the two boundary bands. In the continuity
+sum, exchanging a fluid pair reverses both the velocity difference and
+the kernel gradient. The two contributions to the volume rate have the
+same sign, so pair symmetry provides no discrete global volume constraint.
+The regional budget locates the compression in the sampled states.
+Its source could still be a boundary disturbance that propagates through
+the box.
+
+There is a separate equation mismatch at the wall. The single sampled
+boundary velocity field supplies both continuity and viscosity in warpSPH.
+English 2025 uses the physical wall velocity in continuity and the mirrored
+tangential value in viscosity. On the frozen compact stages, replacing
+sampled wall velocities by the physical zero velocity in continuity gives
+an estimated additional `0.23` percentage points of contraction over the
+interval. That algebraic substitution changes the near-wall rate. Its
+effect on an evolved trajectory is open. [Volume and continuity samples](../results/step13-wake-audit/compact/)
+
+## Low-blockage sampled cylinder wake
+
+The registered sampled `cylinderWake` uses a `30D × 15D` periodic domain
+with the disc centre `10D` from the streamwise inlet and `20D` from the
+downstream edge. Each streamwise edge has a one-support Dirichlet buffer
+for the streamwise velocity. The transverse seam remains freely periodic.
+The case keeps `D=0.5`, `Δx=D/32`, and the sampled δ-SPH operators and
+startup field of the compact comparison. This changes the room for the
+flow to develop while preserving the near-disc resolution and physical
+parameters. [Registered setup](../../warpSPH/src/warpSPH/cases/wallBounded/cylinderWake.py)
+
+With the impulse off, 1,000 FP32 steps reached `t=0.5` in 57.3 s
+(`57.3 ms/step` with video and volume diagnostics). The first crossing was
+at step 363. Up to 36 fluid particles were inside at once, and the deepest
+reached `13.57 Δx` inside a disc of radius `16 Δx`. The inlet speed and
+rigid wall velocity remained exact in the final state. By step 951 the
+represented fluid volume had fallen by `0.0249%` across the larger box.
+The global density statistic averages over much more fluid, while the
+disc still loses containment locally. The run covers startup through one
+disc-diameter advection time. [Low-blockage measurements and video](../results/step13-wake-audit/wake/)
+
+At step 363 the first particle pair is already `0.00324 Δx` inside before
+the shift, which moves it outward to `0.00085 Δx` inside. At the midpoint
+the first particle has negative pressure and uses the Antuono difference
+force. The outward-normal acceleration from wall pressure is `+13.81`,
+from fluid pressure `−15.08`, and from viscosity `+0.245`, giving a net
+acceleration of `−1.02` with zero body forcing. The local ghost fits all
+pass the matrix conditioning check. Re-evaluating the same states with the
+older wall-density extrapolation slightly weakens the outward wall term.
+This identifies a pressure-balance failure at the first crossing. It
+does not establish which earlier change in the flow created that pressure
+field. The 400-step replay took 29.5 s (`73.9 ms/step`) with tracing and
+video. [Low-blockage crossing trace](../results/step13-wake-audit/wake-crossing/)
+
+Run `scripts/check_wall_impulse_band.py --cylinder-wake --mode off --steps
+1000 --trace-density --video` to reproduce the larger case. The density
+trace samples the midpoint stage every 50 steps. For each region it
+records continuity, density diffusion, and the difference between the
+actual continuity rate and the rate evaluated with zero velocity on the
+solid samples, expressed as rates of change of initial fluid volume.

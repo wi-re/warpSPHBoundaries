@@ -23,13 +23,19 @@ from warpSPHCore.wp_type_config import scalar_t
 
 
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
-            *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None, freestream=False):
+            *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
+            freestream=False, cylinder_wake=False, trace_density=False):
+    from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
     pair = importCase("obstaclePair")
     case_overrides = {}
-    if single_disc:
+    if cylinder_wake:
+        case = importCase("cylinderWake")
+        params = dict(case.params)
+        single_disc = freestream = True
+    elif single_disc:
         case = importCase("movingObstacle")
         params = dict(case.params)
         # Keep the lower obstacle of circleBox at its original site.
@@ -46,6 +52,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
     if target_dt is not None:
         params = dict(params, targetDt=target_dt, soundSpeed=sound_speed)
     history, corrections, sdfs = [], [], []
+    density_history = []
+    initial_volume = None
     crossings = {}
     before_shift = None
     stages = []
@@ -56,22 +64,22 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         nonlocal before_shift, pressure_clone, ghost_fit
         if event != "return" or values is None:
             return
-        if (frame.f_code is computeLiuMatricesWarp.__code__
+        if (trace_shift and frame.f_code is computeLiuMatricesWarp.__code__
                 and frame.f_back.f_code is computeMdbcDensityEnglish2025.__code__):
             _, rhs, matrix, _ = values
             ghost_fit = rhs, matrix, frame.f_locals["referenceQuantities"]
-        elif frame.f_code is computeMdbcDensityEnglish2025.__code__:
+        elif trace_shift and frame.f_code is computeMdbcDensityEnglish2025.__code__:
             fields = frame.f_locals
             pressure_clone = (fields["P_g"], fields["P_b"], fields["nNbFluid"],
                               fields["ghostRows"], ghost_fit)
             ghost_fit = None
-        elif frame.f_code is _deltaSPH_rhs.__code__:
+        elif frame.f_code is _deltaSPH_rhs.__code__ and (trace_shift or len(history) % 50 == 0):
             args = frame.f_locals
             stages.append((args["currentState"], args["adjacency"], args["dvdt_pressure"],
                            args["dvdt_diss"], args["dvdt_forcing"], args["densityPerturbation"],
                            pressure_clone, args["drhodt"], args["drhodt_diss"]))
             pressure_clone = None
-        elif frame.f_code is shiftTransport.__code__:
+        elif trace_shift and frame.f_code is shiftTransport.__code__:
             before_shift = frame.f_locals["self"].state.positions.detach().clone()
 
     def acceleration_at_crossing(ctx, rows, normals):
@@ -181,6 +189,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         return result
 
     def initialize(ctx, system):
+        nonlocal initial_volume
         case.initialConditions(ctx, system)
         if single_disc:
             body, = system.state.rigidBodies
@@ -194,6 +203,29 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             ctx.schemeConfig.shiftProperties.active = False
         if mdbc_density is not None:
             ctx.schemeConfig.mdbcDensityScheme = mdbc_density
+        if trace_density:
+            state = system.state
+            fluid = state.kinds == 0
+            initial_volume = (state.masses[fluid] / state.densities[fluid]).double().sum()
+
+    def record_density(ctx, accepted):
+        state, adjacency, _, _, _, _, _, continuity, diffusion = stages[-1]
+        config, scheme = ctx.config, ctx.schemeConfig
+        domain = config.domain
+        positions = periodic_positions(state.positions, domain.periodic, domain.min, domain.max)
+        fluid = state.kinds == 0
+        seam = fluid & (scheme.boundaryConditions[0].sdf(positions)[0] < 0)
+        with torch.enable_grad():
+            wall = fluid & (sdfs[0](positions)[0] < state.supports)
+        rigid_velocity = torch.where((state.kinds == 1).unsqueeze(1), 0, state.velocities)
+        rigid_continuity = computeMomentum(replace(state, velocities=rigid_velocity), config, scheme, adjacency)
+        volume_weight = -state.masses / state.densities.square()
+        terms = torch.stack((continuity, diffusion, continuity - rigid_continuity)) * volume_weight
+        rates = torch.stack([terms[:, rows].double().sum(dim=1) for rows in (wall, seam, fluid & ~(wall | seam))])
+        accepted_fluid = accepted.kinds == 0
+        volume = (accepted.masses[accepted_fluid] / accepted.densities[accepted_fluid]).double().sum()
+        values = torch.cat(((volume / initial_volume).view(1), (rates / initial_volume).flatten()))
+        density_history.append((len(history) + 1, values))
 
     def observe(ctx, system, step):
         if case.postStep is not None:
@@ -205,6 +237,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         if no_shifting:
             assert not ctx.schemeConfig.shiftProperties.active
         state = system.state
+        if trace_density and stages and len(history) % 50 == 0:
+            record_density(ctx, state)
         dx = ctx.spec.L / ctx.spec.nx
         _, fluid, diagnostic = system.stepDiagnostics.raw
         # This mode updates velocity only. Recover the input velocity from the
@@ -244,7 +278,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         stages.clear()
 
     previous = sys.getprofile()
-    if trace_shift:
+    if trace_shift or trace_density:
         sys.setprofile(trace)
     start = perf_counter()
     try:
@@ -255,10 +289,10 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                      store=False, show=False, progress=True, quiet=True,
                      stallProgress=1e-3, velocityAlarmPlotInterval=1, **case_overrides)
     finally:
-        if trace_shift:
+        if trace_shift or trace_density:
             sys.setprofile(previous)
     wall_seconds = perf_counter() - start
-    if not history or result.ctx.spec.nx != pair.defaults["nx"] or (len(history) != steps and not result.diverged):
+    if not history or result.ctx.spec.nx != case.defaults["nx"] or (len(history) != steps and not result.diverged):
         raise RuntimeError("Expected measured steps at the matched obstacle resolution")
     readings = torch.stack(history).cpu()
     nonfinite_steps = (~readings.isfinite().all(dim=(1, 2))).nonzero().flatten()
@@ -286,6 +320,16 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                        first_correction_step=correction_steps[int(active_steps[0])] if len(active_steps) else None,
                        corrected_row_steps=int(count.sum()), max_velocity_correction=float(magnitude.max()))
     scheme = result.ctx.schemeConfig
+    if density_history:
+        sample_steps, values = zip(*density_history)
+        density_samples = []
+        for step, row in zip(sample_steps, torch.stack(values).cpu().tolist()):
+            if step > observed_steps:
+                break
+            density_samples.append(dict(step=step, fluid_volume_ratio=row[0], wall=row[1:4],
+                                        seam=row[4:7], bulk=row[7:10]))
+    else:
+        density_samples = []
     inlet = {}
     if freestream and not result.diverged:
         boundary, = scheme.boundaryConditions
@@ -298,7 +342,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         inlet = dict(inlet_fluid_rows=error.numel(), inlet_speed_error=float(error.abs().max()),
                      wall_body_speed=float(state.bodyVelocities.abs().max()))
         assert inlet["inlet_speed_error"] == inlet["wall_body_speed"] == 0
-    return dict(case=case.name, variant="single-disc" if single_disc else variant,
+    return dict(case=case.name, variant="cylinder-wake" if cylinder_wake else ("single-disc" if single_disc else variant),
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,
                 observed_steps=observed_steps, diverged=result.diverged, stop_reason=result.stopReason,
                 flow_drive="freestream" if freestream else "mean",
@@ -309,7 +353,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / len(history),
-                time=float(result.state.t), **inlet, **applied, bodies=bodies, first_crossings=crossings)
+                time=float(result.state.t), **inlet, **applied, bodies=bodies, first_crossings=crossings,
+                density_samples=density_samples)
 
 
 if __name__ == "__main__":
@@ -318,6 +363,7 @@ if __name__ == "__main__":
     geometry.add_argument("--variant", choices=("default", "circleBox"), default="circleBox")
     geometry.add_argument("--single-disc", action="store_true",
                           help="Use the registered movingObstacle with the lower disc fixed in place")
+    geometry.add_argument("--cylinder-wake", action="store_true", help="Use the registered low-blockage cylinder wake")
     parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
     parser.add_argument("--freestream", action="store_true", help="Use the streamwise inlet buffer")
     parser.add_argument("--no-shifting", action="store_true", help="Disable particle shifting")
@@ -329,6 +375,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--trace-shift", action="store_true",
                         help="Compare gaps immediately before and after shifting at the first crossing")
+    parser.add_argument("--trace-density", action="store_true", help="Sample fluid volume and its stage rates")
     parser.add_argument("--video", action="store_true", help="Save the registered case video with the diagnostics")
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1]
                         / "results" / "step13-normal-shift")
@@ -337,20 +384,23 @@ if __name__ == "__main__":
         parser.error("--steps must be positive")
     if args.freestream and not args.single_disc:
         parser.error("--freestream requires --single-disc")
+    if args.trace_density and not (args.freestream or args.cylinder_wake):
+        parser.error("--trace-density requires a freestream case")
     if (args.target_dt is None) != (args.sound_speed is None):
         parser.error("--target-dt and --sound-speed must be supplied together")
-    if args.target_dt is not None and not args.single_disc:
-        parser.error("fixed timestep comparisons use --single-disc")
+    if args.target_dt is not None and not (args.single_disc or args.cylinder_wake):
+        parser.error("fixed timestep comparisons require --single-disc or --cylinder-wake")
     if args.target_dt is not None and not (args.target_dt > 0 and args.sound_speed > 0):
         parser.error("timestep and sound speed must be positive")
     measurements = measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
                            args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
                            single_disc=args.single_disc, no_shifting=args.no_shifting,
-                           target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream)
+                           target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream,
+                           cylinder_wake=args.cylinder_wake, trace_density=args.trace_density)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
-    geometry_name = "single-disc" if args.single_disc else args.variant
+    geometry_name = measurements["variant"]
     drive = "-freestream" if args.freestream else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
