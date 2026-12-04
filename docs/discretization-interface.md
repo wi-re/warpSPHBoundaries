@@ -421,7 +421,7 @@ PLAN steps 13 and 15 work through the rows.
 | 01 search | wall rows in Core's adjacency | boundary search | triangle lists per cell | `BoundaryAdjacency` (live) |
 | 02–06 density, mDBC, Dirichlet, EOS | density, velocity and pressure of the wall rows | none: no wall rows; `λ` only where a summation density is used | `λ` added to the summation density | none for continuity density. Wall pressure becomes the contact pressure (region 14) |
 | 08 free surface and `L_i` | wall rows fill the support in the Barecasco cone count, neighbour count and covariance | cone-weighted gradient, clipped support area and sector area; `C` added to the fluid covariance before the pseudo-inverse | openMaelstrom: boundary value and gradient in surface detection | cone coverage and clipped areas ([derivation](derivations/boundary-coupling-integrals.md#cone-coverage-and-directional-count)) and `C`. Open: required, or fluid-only detection |
-| 09–11 ∇ρ, density diffusion | wall rows in the pair sums | uses the wall-completed `L_i`; no wall term in density diffusion | — | `L_i` row above. No diffusion term needed for parity with the parked consumer |
+| 09–11 ∇ρ, density diffusion | the default Fourtakas variant sums fluid pairs and uses no fitted gradients. The renormalized δ-SPH variant sums fluid pairs with gradients computed using the sampled wall rows | uses the wall-completed `L_i`; no wall term in density diffusion | — | `L_i` row above for a configuration using renormalized δ-SPH diffusion |
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
 | 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
@@ -437,10 +437,9 @@ moments only appear for affine fields, drag and distributed torque.
 periodic domain, starting with the registered `obstaclePair` (two circles,
 or a circle and a square with `circleBox`). It is fully periodic, driven by
 mean-flow forcing, and runs with `freeSurface=False` and no gravity. That
-removes these rows:
-- free-surface detection (region 08 is inactive);
-- the hydrostatic and `C` pressure terms;
-- the surface-aware pressure switch.
+turns off free-surface detection and the hydrostatic `C` pressure correction.
+The selected Antuono pressure form still switches on negative query
+pressure. [Equation survey](step13-delta-sph-survey.md)
 
 What remains:
 - `G` for continuity (live) and for pressure with the per-body contact
