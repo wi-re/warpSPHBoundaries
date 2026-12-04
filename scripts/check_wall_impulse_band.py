@@ -10,13 +10,16 @@ import torch
 from warpSPH.cases import importCase
 from warpSPH.cases.common.weaklyCompressible import shapeArgs, shapeSdf
 from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
+from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
+from warpSPH.modules.mdbc.density2025 import computeMdbcDensity
+from warpSPH.modules.mdbc.english2025 import computeMdbcDensityEnglish2025
 from warpSPH.modules.pressure.wp_surfaceAware import computePressureSurfaceAwareWarp
 from warpSPH.runner import RunConfiguration, run
 from warpSPHCore import OperationDirection, OperationProperties, SupportScheme
 from warpSPHCore.wp_type_config import scalar_t
 
 
-def measure(variant, steps, device, mode, trace_shift):
+def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
@@ -26,15 +29,21 @@ def measure(variant, steps, device, mode, trace_shift):
     crossings = {}
     before_shift = None
     stages = []
+    pressure_clone = None
 
     def trace(frame, event, values):
-        nonlocal before_shift
+        nonlocal before_shift, pressure_clone
         if event != "return" or values is None:
             return
-        if frame.f_code is _deltaSPH_rhs.__code__:
+        if frame.f_code is computeMdbcDensityEnglish2025.__code__:
+            fields = frame.f_locals
+            pressure_clone = (fields["P_g"], fields["P_b"], fields["nNbFluid"])
+        elif frame.f_code is _deltaSPH_rhs.__code__:
             args = frame.f_locals
             stages.append((args["currentState"], args["adjacency"], args["dvdt_pressure"],
-                           args["dvdt_diss"], args["dvdt_forcing"]))
+                           args["dvdt_diss"], args["dvdt_forcing"], args["densityPerturbation"],
+                           pressure_clone))
+            pressure_clone = None
         elif frame.f_code is shiftTransport.__code__:
             before_shift = frame.f_locals["self"].state.positions.detach().clone()
 
@@ -43,23 +52,65 @@ def measure(variant, steps, device, mode, trace_shift):
         properties = OperationProperties(kernel=config.kernel, supportMode=SupportScheme.SuperSymmetric,
                                          operationMode=OperationDirection.BoundaryToFluid)
         result = []
-        for state, adjacency, pressure, viscosity, forcing in stages:
-            wall = computePressureSurfaceAwareWarp(
-                state, properties, config.domain, pressureTerm=scheme.pressureForceTerm,
-                queryPressures=state.pressures, querySurfaceMask=state.surfaceIndicators,
-                adjacency=adjacency,
-            )
-            result.append(dict(pressure=(pressure[rows] * normals).sum(1).tolist(),
-                               sampled_wall_pressure=(wall[rows] * normals).sum(1).tolist(),
-                               viscosity=(viscosity[rows] * normals).sum(1).tolist(),
-                               forcing=(forcing[rows] * normals).sum(1).tolist(),
-                               density=state.densities[rows].tolist()))
+        rho0, c0 = scheme.fluid.restDensity, scheme.fluid.fixedSoundSpeed
+        for state, adjacency, pressure, viscosity, forcing, perturbation, clone in stages:
+            def wall_acceleration(reference, reference_pressures):
+                return computePressureSurfaceAwareWarp(
+                    state, properties, config.domain, pressureTerm=scheme.pressureForceTerm,
+                    queryPressures=state.pressures, querySurfaceMask=state.surfaceIndicators,
+                    adjacency=adjacency, referenceParticles=reference, referencePressures=reference_pressures,
+                )
+
+            wall = wall_acceleration(state, state.pressures)
+            # Change only the reference volume in a fresh evaluation of this
+            # frozen stage. The pair pressure, query density and geometry are
+            # the same as in the baseline.
+            reference = replace(state, densities=torch.where(state.kinds == 1, rho0, state.densities))
+            wall_at_rest = wall_acceleration(reference, state.pressures)
+            wall_candidates = []
+            for row in rows.tolist():
+                first, count = int(adjacency.edgeOffsets[row]), int(adjacency.numNeighbors[row])
+                neighbors = adjacency.paddedJ[first:first + count].long()
+                neighbors = neighbors[state.kinds[neighbors] == 1]
+                rho = state.densities[neighbors].double()
+                p = state.pressures[neighbors].double()
+                detail = dict(row=row, neighbor_rows=neighbors.tolist(), densities=rho.tolist(),
+                              pressures=p.tolist(), at_rest_count=int((rho == rho0).sum()))
+                if clone is not None:
+                    ghost = state.ghostIndices[neighbors].long()
+                    ghost_pressure, wall_pressure, count = clone
+                    detail.update(ghost_pressures=ghost_pressure[ghost].tolist(),
+                                  mdbc_wall_pressures=wall_pressure[ghost].tolist(),
+                                  ghost_fluid_counts=count[ghost].tolist())
+                if perturbation is not None:
+                    mdbc_delta = perturbation[neighbors].double()
+                    detail.update(mdbc_density_perturbations=mdbc_delta.tolist(),
+                                  density_minus_mdbc_inverse=(rho - rho0 - mdbc_delta).tolist())
+                if scheme.fluid.eosType.name == "isoThermal":
+                    inverse = (p - scheme.fluid.backgroundPressure) / c0**2
+                    detail["density_minus_pressure_inverse"] = (rho - rho0 - inverse).tolist()
+                wall_candidates.append(detail)
+            stage = dict(pressure=(pressure[rows] * normals).sum(1).tolist(),
+                         sampled_wall_pressure=(wall[rows] * normals).sum(1).tolist(),
+                         sampled_wall_pressure_at_rest_density=(wall_at_rest[rows] * normals).sum(1).tolist(),
+                         viscosity=(viscosity[rows] * normals).sum(1).tolist(),
+                         forcing=(forcing[rows] * normals).sum(1).tolist(),
+                         density=state.densities[rows].tolist(), wall_candidates=wall_candidates)
+            if clone is not None:
+                ramped_density = computeMdbcDensity(state, config, scheme, adjacency)
+                ramped = replace(state, densities=ramped_density)
+                ramped_pressure = weaklyCompressibleEOS(ramped, scheme)
+                wall_ramped = wall_acceleration(ramped, ramped_pressure)
+                stage["sampled_wall_pressure_ramped_mdbc"] = (wall_ramped[rows] * normals).sum(1).tolist()
+            result.append(stage)
         return result
 
     def initialize(ctx, system):
         case.initialConditions(ctx, system)
         if mode == "off":
             ctx.schemeConfig.mdbcNoPenShiftMode = "off"
+        if mdbc_density is not None:
+            ctx.schemeConfig.mdbcDensityScheme = mdbc_density
 
     def observe(ctx, system, step):
         if case.postStep is not None:
@@ -134,7 +185,10 @@ def measure(variant, steps, device, mode, trace_shift):
         count, magnitude = torch.stack(corrections).cpu().unbind(1)
         applied = dict(steps_with_correction=int((count > 0).sum()), corrected_row_steps=int(count.sum()),
                        max_velocity_correction=float(magnitude.max()))
+    scheme = result.ctx.schemeConfig
     return dict(variant=variant, mode=mode, nx=result.ctx.spec.nx, steps=steps,
+                mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
+                rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 time=float(result.state.t), **applied, bodies=bodies, first_crossings=crossings)
 
 
@@ -142,6 +196,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant", choices=("default", "circleBox"), default="circleBox")
     parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
+    parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
+                        help="Compare an existing sampled-wall density scheme on matched inputs")
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--trace-shift", action="store_true",
@@ -151,9 +207,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
-    report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift),
+    report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
+                                args.mdbc_density),
                         indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
-    name = f"impulse-band-{args.variant}-{args.mode}-{args.steps}-{scalar_t.__name__}.json"
+    scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
+    name = f"impulse-band-{args.variant}-{args.mode}-{args.steps}{scheme}-{scalar_t.__name__}.json"
     (args.output / name).write_text(report)
     print(report, end="")

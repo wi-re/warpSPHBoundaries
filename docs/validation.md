@@ -174,6 +174,27 @@ stage.
 [Fallback disabled](../results/step13-normal-shift/impulse-band-circleBox-off-2000-float32.json)
 [First crossings](../results/step13-normal-shift/impulse-band-circleBox-off-250-float32.json)
 [FP64 first crossings](../results/step13-normal-shift/impulse-band-circleBox-off-250-float64.json)
+
+The sampled case uses the English 2025 pressure-cloning mDBC scheme and
+the isothermal EOS. At the first crossings, each sampled wall candidate
+had a derived density above `ρ₀`. Stored wall density agreed with the
+inverse EOS applied to wall pressure to within the rounding of density.
+The reconstructed wall pressure equalled the ghost pressure at those
+rows. The ghost-to-wall correction uses gravity and wall acceleration,
+and the case's mean-flow forcing enters the momentum equation separately.
+In a frozen-stage evaluation, replacing only the wall reference density
+in the volume weight `m_b/ρ_b` changed the outward pressure acceleration
+by about 0.27% at the circle and 0.07% at the square. The pressure force had
+the same net normal direction at both crossings.
+
+Recomputing the existing ramped mDBC reconstruction on the same stages
+changed the wall pressure acceleration from about 46.7 to 49.4 outward at
+the circle and from 7.1 to 4.9 outward at the square. On a matched FP32 run
+with the fallback disabled, the ramped reconstruction delayed the first
+circle crossing from step 181 to 875 and advanced the square crossing from
+220 to 212. The density scheme influences containment through the boundary
+pressure field. The direct volume-weight effect was small in this case.
+[Density and pressure measurements](../results/step13-wall-density/)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
