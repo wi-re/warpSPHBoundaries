@@ -40,10 +40,9 @@ step is qualified for the element body.
   registered-case and CUDA replay checks. The read-only artificial mirror
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
   The no-penetration fallback needs a signed gap and outward normal at and
-  inside the exposed surface. The sampled disc crosses during momentum
-  integration with the fallback disabled, even at half the timestep.
-  The pressure-clone treatment of the mean-flow drive and the sampled
-  velocity closure remain open.
+  inside the exposed surface. The sampled disc still crosses with the
+  fallback disabled under streamwise Dirichlet inflow and stationary
+  no-slip. The run with the fallback enabled applied it on every step.
   [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
