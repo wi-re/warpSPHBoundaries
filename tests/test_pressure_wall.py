@@ -59,11 +59,7 @@ def record_contacts(rows: fb.InteractionRows, query_slots: wp.array(dtype=wp.int
     count = fb.interaction_count(rows, particle)
     while candidate < count:
         contact = fb.body_contact(rows, particle, candidate)
-        active = int(0)
-        for neighbor in range(candidate, int(contact.end)):
-            if fb.element_interaction(rows, particle, neighbor).active:
-                active = int(1)
-        if active != 0:
+        if contact.active:
             body = int(contact.body)
             contacts[slot, body, 0] = contact.offset[0]
             contacts[slot, body, 1] = contact.offset[1]

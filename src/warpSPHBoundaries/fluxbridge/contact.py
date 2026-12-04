@@ -24,11 +24,13 @@ class BodyContact:
     `body` is the roster row and `end` the candidate index after the body's
     run in the particle's row. `offset` points from the query to the body's
     closest point, `x^c - x_i`; it does not depend on the periodic chart.
+    `active` records whether the body overlaps the live support.
     """
 
     body: index_t
     end: wp.int32
     offset: vec2
+    active: bool
 
 
 @wp.func
@@ -55,6 +57,7 @@ def body_contact(rows: InteractionRows, particle: int, first: int) -> BodyContac
     hit = element_interaction(rows, particle, first)
     result.body = hit.body
     result.offset = element_contact_offset(rows, hit)
+    result.active = hit.active
     best = wp.dot(result.offset, result.offset)
     count = interaction_count(rows, particle)
     candidate = first + 1
@@ -62,6 +65,7 @@ def body_contact(rows: InteractionRows, particle: int, first: int) -> BodyContac
         hit = element_interaction(rows, particle, candidate)
         if hit.body != result.body:
             break
+        result.active = result.active or hit.active
         offset = element_contact_offset(rows, hit)
         distance_sq = wp.dot(offset, offset)
         if distance_sq < best:
