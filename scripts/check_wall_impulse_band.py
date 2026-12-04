@@ -11,6 +11,7 @@ from warpSPH.cases import importCase
 from warpSPH.cases.common.weaklyCompressible import shapeArgs, shapeSdf
 from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
 from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
+from warpSPH.modules.liu.wp_mat import computeLiuMatricesWarp
 from warpSPH.modules.mdbc.density2025 import computeMdbcDensity
 from warpSPH.modules.mdbc.english2025 import computeMdbcDensityEnglish2025
 from warpSPH.modules.pressure.wp_surfaceAware import computePressureSurfaceAwareWarp
@@ -30,14 +31,21 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
     before_shift = None
     stages = []
     pressure_clone = None
+    ghost_fit = None
 
     def trace(frame, event, values):
-        nonlocal before_shift, pressure_clone
+        nonlocal before_shift, pressure_clone, ghost_fit
         if event != "return" or values is None:
             return
-        if frame.f_code is computeMdbcDensityEnglish2025.__code__:
+        if (frame.f_code is computeLiuMatricesWarp.__code__
+                and frame.f_back.f_code is computeMdbcDensityEnglish2025.__code__):
+            _, rhs, matrix, _ = values
+            ghost_fit = rhs, matrix
+        elif frame.f_code is computeMdbcDensityEnglish2025.__code__:
             fields = frame.f_locals
-            pressure_clone = (fields["P_g"], fields["P_b"], fields["nNbFluid"])
+            pressure_clone = (fields["P_g"], fields["P_b"], fields["nNbFluid"],
+                              fields["ghostRows"], ghost_fit)
+            ghost_fit = None
         elif frame.f_code is _deltaSPH_rhs.__code__:
             args = frame.f_locals
             stages.append((args["currentState"], args["adjacency"], args["dvdt_pressure"],
@@ -67,6 +75,10 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
             # the same as in the baseline.
             reference = replace(state, densities=torch.where(state.kinds == 1, rho0, state.densities))
             wall_at_rest = wall_acceleration(reference, state.pressures)
+            if clone is not None:
+                assert scheme.fluid.eosType.name == "isoThermal"
+                eq8_densities = state.densities.clone()
+                eq8_pressures = state.pressures.clone()
             wall_candidates = []
             for row in rows.tolist():
                 first, count = int(adjacency.edgeOffsets[row]), int(adjacency.numNeighbors[row])
@@ -78,10 +90,31 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
                               pressures=p.tolist(), at_rest_count=int((rho == rho0).sum()))
                 if clone is not None:
                     ghost = state.ghostIndices[neighbors].long()
-                    ghost_pressure, wall_pressure, count = clone
+                    ghost_pressure, wall_pressure, count, ghost_rows, (rhs, matrix) = clone
                     detail.update(ghost_pressures=ghost_pressure[ghost].tolist(),
                                   mdbc_wall_pressures=wall_pressure[ghost].tolist(),
                                   ghost_fluid_counts=count[ghost].tolist())
+                    # The runtime already gathers this Eq. (8) system for its
+                    # neighbour count. Evaluate the corrected ghost value on
+                    # those recorded matrices. The trajectory is stock.
+                    ids = torch.searchsorted(ghost_rows, ghost)
+                    assert torch.equal(ghost_rows[ids], ghost)
+                    local = matrix[ids]
+                    inverse, info = torch.linalg.inv_ex(local)
+                    scaled_condition = (config.dx**2 * torch.linalg.matrix_norm(local, ord=float("inf"))
+                                        * torch.linalg.matrix_norm(inverse, ord=float("inf")))
+                    accepted = (info == 0) & (scaled_condition <= 50)
+                    centered_rhs = rhs[ids] - rho0 * local[:, :, 0]
+                    matrix_pressure = c0**2 * (inverse[:, 0] * centered_rhs).sum(1)
+                    # Eq. (8) falls back to Shepard for poorly conditioned rows.
+                    eq8_pressure = torch.where(accepted, matrix_pressure, ghost_pressure[ghost])
+                    detail.update(eq8_scaled_condition=scaled_condition.tolist(),
+                                  eq8_matrix_fit=accepted.tolist(), eq8_ghost_pressure=eq8_pressure.tolist(),
+                                  eq8_kernel_sum=local[:, 0, 0].tolist(),
+                                  eq8_determinant=torch.linalg.det(local).tolist())
+                    increment = eq8_pressure - ghost_pressure[ghost]
+                    eq8_densities[neighbors] = state.densities[neighbors] + increment / c0**2
+                    eq8_pressures[neighbors] = state.pressures[neighbors] + increment
                 if perturbation is not None:
                     mdbc_delta = perturbation[neighbors].double()
                     detail.update(mdbc_density_perturbations=mdbc_delta.tolist(),
@@ -97,6 +130,9 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None):
                          forcing=(forcing[rows] * normals).sum(1).tolist(),
                          density=state.densities[rows].tolist(), wall_candidates=wall_candidates)
             if clone is not None:
+                corrected = replace(state, densities=eq8_densities)
+                wall_eq8 = wall_acceleration(corrected, eq8_pressures)
+                stage["sampled_wall_pressure_eq8"] = (wall_eq8[rows] * normals).sum(1).tolist()
                 ramped_density = computeMdbcDensity(state, config, scheme, adjacency)
                 ramped = replace(state, densities=ramped_density)
                 ramped_pressure = weaklyCompressibleEOS(ramped, scheme)

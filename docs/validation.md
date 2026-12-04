@@ -175,7 +175,7 @@ stage.
 [First crossings](../results/step13-normal-shift/impulse-band-circleBox-off-250-float32.json)
 [FP64 first crossings](../results/step13-normal-shift/impulse-band-circleBox-off-250-float64.json)
 
-The sampled case uses the English 2025 pressure-cloning mDBC scheme and
+The sampled case uses warpSPH's `english2025` mDBC option and
 the isothermal EOS. At the first crossings, each sampled wall candidate
 had a derived density above `ρ₀`. Stored wall density agreed with the
 inverse EOS applied to wall pressure to within the rounding of density.
@@ -199,6 +199,22 @@ circle crossing from step 181 to 875 and advanced the square crossing from
 pressure field, with a larger effect on the wall pressure force than the
 change to the volume weight at these crossings.
 [Density and pressure measurements](../results/step13-wall-density/)
+
+English et al. (2025), §2.1, reconstructs ghost density from the first
+component of the matrix solve in Eq. (8). Shepard averaging is the fallback
+for an ill-conditioned fit. The existing warpSPH option uses Shepard
+averaging for the ghost density and gathers the matrix system for its
+neighbour count. At the two first crossings, all sampled wall candidates
+passed the paper's scaled condition-number criterion on both RK stages.
+Using the recorded matrices changed individual ghost pressures by up to
+0.044 at the circle and 0.059 at the square. At the first RK stage of
+each crossing, the wall pressure acceleration changed from 46.74 to
+47.09 outward at the circle and from 7.10 to 6.61 outward at the square.
+The combined pressure acceleration at the square was about 5.50 inward.
+These evaluations use the frozen stock stages.
+[Paper](https://doi.org/10.1016/j.compfluid.2025.106870)
+[DualSPHysics mDBC2](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a861fda961f0e2f9ec4cd317b19de99086/src/source/JSphCpu_mdbc.cpp#L338-L362)
+[Equation 8 trace](../results/step13-english2025/final/)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
