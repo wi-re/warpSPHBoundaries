@@ -24,7 +24,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
-            freestream=False, cylinder_wake=False, trace_density=False):
+            freestream=False, cylinder_wake=False, trace_density=False, closeup=False):
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
@@ -51,6 +51,12 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         params = RunConfiguration(case=pair.name, variant=variant).resolve(pair).params
     if target_dt is not None:
         params = dict(params, targetDt=target_dt, soundSpeed=sound_speed)
+    if closeup:
+        from plot_wake_closeup import wake_closeup
+
+        setup_plot, update_plot = wake_closeup()
+        case = replace(case, setupPlot=setup_plot, updatePlot=update_plot)
+        case_overrides["plotInterval"] = 20
     history, corrections, sdfs = [], [], []
     density_history = []
     initial_volume = None
@@ -377,6 +383,7 @@ if __name__ == "__main__":
                         help="Compare gaps immediately before and after shifting at the first crossing")
     parser.add_argument("--trace-density", action="store_true", help="Sample fluid volume and its stage rates")
     parser.add_argument("--video", action="store_true", help="Save the registered case video with the diagnostics")
+    parser.add_argument("--closeup", action="store_true", help="Render density and penetrated fluid near the disc")
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1]
                         / "results" / "step13-normal-shift")
     args = parser.parse_args()
@@ -386,6 +393,8 @@ if __name__ == "__main__":
         parser.error("--freestream requires --single-disc")
     if args.trace_density and not (args.freestream or args.cylinder_wake):
         parser.error("--trace-density requires a freestream case")
+    if args.closeup and not (args.cylinder_wake and args.video and args.mode == "off"):
+        parser.error("--closeup requires --cylinder-wake --video --mode off")
     if (args.target_dt is None) != (args.sound_speed is None):
         parser.error("--target-dt and --sound-speed must be supplied together")
     if args.target_dt is not None and not (args.single_disc or args.cylinder_wake):
@@ -396,7 +405,7 @@ if __name__ == "__main__":
                            args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
                            single_disc=args.single_disc, no_shifting=args.no_shifting,
                            target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream,
-                           cylinder_wake=args.cylinder_wake, trace_density=args.trace_density)
+                           cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""

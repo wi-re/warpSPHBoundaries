@@ -257,3 +257,11 @@ trace samples the midpoint stage every 50 steps. For each region it
 records continuity, density diffusion, and the difference between the
 actual continuity rate and the rate evaluated with zero velocity on the
 solid samples, expressed as rates of change of initial fluid volume.
+
+Add `--closeup` to the impulse-off video run for a disc-centred particle
+view. The left panel shows fluid density on a fixed `0.90–1.10` scale. The
+right panel marks fluid rows with strictly negative signed distance in red.
+The black curve is the disc surface in both panels, and the axes are in
+disc diameters. The 1,000-step close-up replay took 50.0 s (`50.0 ms/step`)
+and reproduced the original containment measurements exactly.
+[Close-up images and video](../results/step13-wake-closeup/)
