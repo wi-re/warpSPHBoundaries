@@ -10,10 +10,10 @@ For each resolution it times the
 warpSPH operation kernel (`elementWall._continuityWall`) over the Core CSR
 and reports millions of query-element interactions per second, counting
 live CSR candidates and the active (overlapping) subset. `--term laplacian`
-times the kernel Laplacian `fb.kernel_laplacian` instead, contracted with
-the particle velocity as the mirror wall viscosity will contract it; no
-warpSPH operation calls it yet, and discs have no Laplacian. `--term
-pressure` times the warpSPH pressure caller and load reduction, including
+times the kernel Laplacian `fb.kernel_laplacian` contracted with the
+particle velocity. `--term viscosity` measures the full artificial
+mirror-viscosity caller and reaction force reduction. `--term pressure`
+times the warpSPH pressure caller and load reduction, including
 the per-body closest-point scan, `G` and the atomic element reactions, on
 a hydrostatic pressure field with its exact gradient. `--renormalized`
 applies a fixed symmetric matrix L_i per row and leaves the reaction
@@ -24,7 +24,8 @@ Run once per precision, e.g.
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
 Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/`,
-`results/wall-laplacian/`, `results/pressure-wall/` or `results/normal-wall-shift/` (default
+`results/wall-laplacian/`, `results/mirror-wall-viscosity/`,
+`results/pressure-wall/` or `results/normal-wall-shift/` (default
 `../warpSPHDevelopment/curvatureBoundaries`).
 """
 
@@ -112,6 +113,7 @@ def _channel(dx, dtype, device, geometry):
 def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
     from warpSPH.configurations.simulationConfig import SimulationConfig
     from warpSPH.enumTypes import PressureForceScheme
+    from warpSPH.modules.deltaSPH.elementWall import viscosityWallAcceleration
     from warpSPH.modules.momentum.elementWall import _continuityWall
     from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
     from warpSPH.modules.shifting.elementWall import elementWallShift
@@ -123,7 +125,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
     config = SimulationConfig(domain=domain, device=positions.device, dtype=dtype, kernel=kernel)
     verlet_scale = config.verletScale if term == "shift" else 1.0
-    terms = (fb.Term.kernel_laplacian if term == "laplacian" else fb.Term.kernel_gradient,)
+    terms = (fb.Term.kernel_laplacian if term in ("laplacian", "viscosity")
+             else fb.Term.kernel_gradient,)
     if term == "shift":
         terms = ()
     fb.require_terms(bodies, terms, kernel, domain)
@@ -156,10 +159,11 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     gradients[:, 1] = -1
     state = SimpleNamespace(positions=positions, supports=supports, velocities=velocities, kinds=kinds,
                             masses=masses, densities=densities, pressures=pressures, surfaceIndicators=kinds,
-                            bodyPoses=body_velocities, rigidBodies=bodies,
+                            bodyPoses=body_velocities, bodyVelocities=body_velocities, rigidBodies=bodies,
                             sampledWallRows=SimpleNamespace(lengths=kinds.new_zeros(len(bodies))))
     scheme = SimpleNamespace(pressureForceRenormalized=renormalized, pressureForceTerm=PressureForceScheme.Antuono,
-                             fluid=SimpleNamespace(restDensity=1.0))
+                             fluid=SimpleNamespace(restDensity=1.0, fixedSoundSpeed=10.0),
+                             diffusionParams=SimpleNamespace(inviscid=True, inviscidAlpha=0.01))
     renorm = None
     if renormalized:
         matrices = torch.tensor([[1.1, 0.05], [0.05, 0.9]], dtype=dtype, device=device).expand(
@@ -174,6 +178,11 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         if term == "pressure":
             loads = newStageLoads(state)
             pressureWallAcceleration(boundary, state, config, scheme, gradients, loads, renorm)
+            reduceStageLoads(loads, state, boundary)
+            return
+        if term == "viscosity":
+            loads = newStageLoads(state)
+            viscosityWallAcceleration(boundary, state, config, scheme, loads)
             reduceStageLoads(loads, state, boundary)
             return
         if term == "laplacian":
@@ -213,10 +222,15 @@ def main():
         "Wendland2", "Wendland4", "Wendland6", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7"])
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
-    parser.add_argument("--term", default="continuity", choices=["continuity", "laplacian", "pressure", "shift"])
+    parser.add_argument("--term", default="continuity",
+                        choices=["continuity", "laplacian", "viscosity", "pressure", "shift"])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
+    parser.add_argument("--allocation", action="store_true",
+                        help="With CUDA --term viscosity: record compiled kernel resources")
     arguments = parser.parse_args()
+    if arguments.allocation and (arguments.term != "viscosity" or not wp.get_device(arguments.device).is_cuda):
+        parser.error("--allocation needs the CUDA viscosity caller")
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
@@ -231,7 +245,8 @@ def main():
     root = Path(os.environ.get("WARPSPH_DEVELOPMENT_ROOT",
                                Path(__file__).resolve().parents[2]
                                / "warpSPHDevelopment" / "curvatureBoundaries"))
-    out = root / "results" / {"laplacian": "wall-laplacian", "pressure": "pressure-wall",
+    out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity",
+                              "pressure": "pressure-wall",
                               "shift": "normal-wall-shift"}.get(
         arguments.term, "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
@@ -240,6 +255,13 @@ def main():
             f"{arguments.kernel}-{'_'.join(map(str, arguments.levels))}.json")
     (out / name).write_text(json.dumps(dict(precision=precision, device=arguments.device,
                                             kernel=arguments.kernel, results=results), indent=1))
+    if arguments.allocation:
+        from straight_moments.edge_resources import capture
+        from warpSPH.modules.deltaSPH.elementWall import _viscosityWall
+
+        folder = out / Path(name).stem
+        folder.mkdir(exist_ok=True)
+        capture(_viscosityWall, wp.get_device(arguments.device), 256, folder)
     print(out / name)
 
 
