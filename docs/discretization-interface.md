@@ -532,27 +532,22 @@ change inside the case's existing setup. It adds no body, pose or
 kinematics abstraction beside the roster, and the Body→Geometry builder
 replaces it later.
 
-**Shifting at an element wall (clarified 3 December 2026).** Qualify the
-zero-shift policy first, then replace it with the normal projection:
-1. Start with warpSPH's computed shift. Using the existing element
-   interaction traversal, write zero to the read-only result for each
-   fluid particle with a live overlap. This applies the existing `zero`
-   policy to the element contact set.
-2. For each body the particle interacts with, its shift loses the component
-   pointing into that body: `s ← s − min(0, s·n_ib) n_ib`, with
-   `n_ib` the outward normal at the nearest exposed wall surface.
-   For an exterior query this is `(x_i − x^c_ib)/|x_i − x^c_ib|` from
-   the pressure contact point. The projection also needs the signed
-   surface contact at and inside the wall before it can replace zero
-   shift.
+**Shifting at an element wall.** The exterior normal projection follows the
+qualified zero-shift policy in `modules/shifting/elementWall.py`. It visits
+each body whose elements overlap the live particle support. In the order
+of the existing discretization and body runs, it removes the part of the
+shift pointing into that body using `s ← s − min(0, s·n_ib) n_ib`. An
+exterior query takes `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the existing
+per-body pressure contact. A zero contact offset has no direction, so the
+read-only shift is zero there. The qualified domain is exterior fluid.
+Interior recovery needs the separate signed surface geometry above.
 
 Shifting runs at finalization on the accepted positions, so it needs a
 boundary adjacency valid there. As in PLAN step 7, that is the reused list
 after its validity check, or a rebuilt one. Neither stage changes the
 treatment of periodic seams, which shift like the interior.
 
-The initial policy is live in `modules/shifting/elementWall.py`. After
-`shiftTransport` restores the unshifted accepted positions, finalization
+After `shiftTransport` restores the unshifted accepted positions, finalization
 places the elements at the accepted poses and checks the existing lists.
 The caller takes the computed shift and returns `elementWallShift` on the
 finalized system, an `(N, 2)` tensor in length units. The solver applies its

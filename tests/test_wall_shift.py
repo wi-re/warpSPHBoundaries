@@ -2,18 +2,38 @@
 
 from dataclasses import replace
 from math import ceil
+from pathlib import Path
+import subprocess
 import sys
 
 import pytest
 import torch
 
-from test_registered_geometry import _attach_probes, _compare, _obstacle_body, _snapshot, maple
+from test_registered_geometry import _attach_probes, _maple_literal, _obstacle_body, _snapshot, maple
 
 pytestmark = pytest.mark.registered_case
 
 
 def _same_bits(a, b):
     return torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8))
+
+
+def _reference_shift(maple, geometry, shift):
+    args = geometry[0]
+    groups = [[group.elements, group.radii, group.owners] for group in geometry]
+    source = ",".join(map(_maple_literal, (args.queries, args.supports, shift.tolist(),
+                                           groups, args.extent, args.periodic)))
+    path = Path(__file__).resolve().parents[1] / "maple" / "65_element_wall_shift.mpl"
+    result = subprocess.run([maple, "-q"], input=f'read "{path}":\nreportWallShifts({source}):\nquit:\n',
+                            text=True, capture_output=True, check=True, cwd=path.parents[1], timeout=90)
+    assert not result.stderr and "Error" not in result.stdout, result.stdout + result.stderr
+    rows = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("SHIFT "):
+            _, i, x, y, gap, live = line.split()
+            rows[int(i)] = (float(x), float(y), float(gap), int(live))
+    assert set(rows) == set(range(len(shift)))
+    return torch.tensor([rows[i] for i in range(len(shift))], dtype=torch.float64)
 
 
 def _run(case, tensor, *, steps, probes=None, params=None, graph=False, observe=None):
@@ -62,7 +82,7 @@ def _run(case, tensor, *, steps, probes=None, params=None, graph=False, observe=
 @pytest.mark.parametrize(("variant", "upper_kind"), [
     ("default", "discs"), ("circleBox", "polygons"), ("circleBox", "triangles"),
 ])
-def test_obstacle_pair_zero_shift_on_live_wall_contacts(tensor, maple, variant, upper_kind):
+def test_obstacle_pair_project_shift_on_live_wall_contacts(tensor, maple, variant, upper_kind):
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
     from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
@@ -95,23 +115,37 @@ def test_obstacle_pair_zero_shift_on_live_wall_contacts(tensor, maple, variant, 
 
     (state, original, observed, data), = snapshots
     _, _, selected = next(iter(data.values()))
-    live = torch.zeros(len(selected), dtype=torch.bool)
-    for (counts, _), (_, _, rows) in zip(_compare(maple, list(data.values()))[2], data.values(), strict=True):
+    geometry = []
+    for inputs, _, rows in data.values():
         assert torch.equal(rows, selected)
-        live |= counts > 0
+        geometry.append(inputs)
     kinds = state.kinds.cpu()
     fluid = kinds[selected] == 0
-    restricted = live & fluid
     unshifted = original[selected]
+    reference = _reference_shift(maple, geometry, unshifted)
+    gap, counts = reference[:, 2:].T
+    restricted = (counts > 0) & fluid
+    assert (gap[restricted] > 0).all(), "The registered probe exercises the exterior projection"
+    expected = torch.where(restricted[:, None], reference[:, :2], unshifted.double())
+
+    # Position roundoff changes the unit normal by O(eps*length/gap).
+    # Apply that bound to the shift scale for each body's projection.
+    speed = unshifted.double().norm(dim=1)
+    eps = torch.finfo(unshifted.dtype).eps
+    extent = max(geometry[0].extent)
+    tolerance = torch.zeros_like(speed)
+    tolerance[restricted] = 16 * eps * speed[restricted] * counts[restricted] * (1 + extent/gap[restricted])
     resolved = unshifted.abs().amax(1) > 0
-    assert (restricted & resolved).any(), "Fluid in contact must have a nonzero original shift"
+    removed = (unshifted.double() - expected).norm(dim=1)
+    assert (restricted & (removed > 8*tolerance)).any(), "The case exercises inward shift removal"
+    assert (restricted & (expected.norm(dim=1) > 8*tolerance)).any(), "The case retains resolved shift at contact"
     assert (~restricted & fluid & resolved).any(), "The case must also shift fluid away from contact"
-    expected = torch.where(restricted[:, None], torch.zeros_like(unshifted), unshifted)
-    torch.testing.assert_close(observed[selected], expected, atol=0, rtol=0)
+    err = (observed[selected].double() - expected).norm(dim=1)
+    assert (err <= tolerance).all(), (err.max(), (err-tolerance).max())
     assert torch.equal(observed[kinds != 0], original[kinds != 0])
 
 
-def test_driven_square_replays_zero_shift(tensor):
+def test_driven_square_replays_projected_shift(tensor):
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
 
