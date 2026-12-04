@@ -1,0 +1,127 @@
+# Step 13 sampled-wall δ-SPH survey
+
+The measured case is the registered `movingObstacle` with one fixed sampled
+disc, radius `0.25`, centre `(0, −0.296875)`, and no rotation. It retains the
+periodic box of side `2`, `nx=128`, `Δx=1/64`, rest density `1`, mean-flow
+target `1` and relaxation time `0.5`. The probe selects the same midpoint
+RK2 as `obstaclePair`. The active scheme is the generic `deltaSPH`, with
+Wendland C4, compact support `H=4Δx`, `c₀=17.271244667215353`, and
+`Δt=0.0005`. The configuration has no gravity or free surface. The wall
+velocity mode is `constant`, which leaves the sampled wall at its physical
+velocity of zero. [Case](../../warpSPH/src/warpSPH/cases/wallBounded/movingObstacle.py)
+· [Shared defaults](../../warpSPH/src/warpSPH/cases/common/weaklyCompressible.py)
+· [Run configurations and traces](../results/step13-delta-sph-survey/)
+
+## Equation audit
+
+Write `xᵢⱼ=xᵢ−xⱼ`, `uᵢⱼ=uᵢ−uⱼ`, `Vⱼ=mⱼ/ρⱼ`, and `∇W=∇ᵢWᵢⱼ`. Core
+uses the periodic minimum image and the physical kernel support. The force
+and continuity sums include fluid and solid sample rows. The reflected
+interpolation nodes serve the boundary reconstruction. They are filtered
+out of those physical sums. The pair operators request super-symmetric
+support, which agrees with gather/scatter at the case's equal supports.
+[Stage order](../../warpSPH/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py)
+· [Kind filter](../../warpSPHCore/src/warpSPHCore/util/directionality.py)
+
+| Equation or step | Active implementation and comparison |
+| --- | --- |
+| Sampling and initial state | A regular lattice fills the fluid and the solid. The SDF partitions it at zero. `m=ρ₀Δx²`, `ρ=ρ₀` and `u=0` initially. The first RHS uses the initial density, and RK advances fluid density thereafter. `gridsnap` sets the ghost depth to half-integer multiples of `Δx` outside the contour, with a depth cap. This differs from the exact nearest-surface reflection `x_g=2x_s−x_b` in the original fixed-ghost construction. [Sampling](../../warpSPH/src/warpSPH/regions/sample.py) · [Initial state](../../warpSPH/src/warpSPH/initializers/weaklyCompressible.py) · [Ghost placement](../../warpSPH/src/warpSPH/rigidBody/ghostParticles.py) · [Marrone et al. 2011 §2.1](https://doi.org/10.1016/j.cma.2010.12.016) |
+| Continuity | `dρᵢ/dt=ρᵢ∑ⱼ Vⱼ uᵢⱼ·∇W + Dᵢ`. The kinematic term matches Sun 2017 Eq. (1), including the query density. English 2025 Eq. (5) uses `mⱼ` in place of `ρᵢVⱼ`. Its wall term uses the rigid velocity, which is zero here. Marrone's reflected normal velocity would give a different wall contribution. [Continuity call](../../warpSPH/src/warpSPH/modules/momentum/inconsistent.py) · [Sun et al. 2017](https://doi.org/10.1016/j.cma.2016.10.028) · [English et al. 2025](https://doi.org/10.1016/j.compfluid.2025.106870) |
+| Density diffusion | Default `fourtakas2019` uses `Dᵢ=δc₀(H/ξ)∑_{j∈fluid} Vⱼ ψᵢⱼ·∇W`, with `ψᵢⱼ=−2(ρⱼ−ρᵢ)xᵢⱼ/‖xᵢⱼ‖²` here. The hydrostatic term vanishes with gravity off. The original δ-SPH/Sun 2017 Eq. (4) also subtracts the two renormalized density gradients in `ψᵢⱼ`. That subtraction cancels an affine density field pair by pair. The default difference alone generally leaves a residual at a truncated fluid stencil. The existing `deltaSPH` diffusion option restores the gradient term, retains the fluid-only outer sum, and obtains the gradients with sampled walls. Both use `δ=0.1` and the Core factor `H/ξ` (`ξ≈3.56735` for 2D Wendland C4). [Prefactor and filtering](../../warpSPH/src/warpSPH/modules/deltaSPH/densityDiffusion.py) · [Fluxes](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py) · [Fourtakas et al. 2019 Eqs. (15)–(19)](https://www.sciencedirect.com/science/article/pii/S0045793019301859) |
+| EOS | The active relation is `p=c₀²(ρ−ρ₀)` with zero background pressure, matching Marrone 2011 and Sun 2017. English 2025 uses the Tait EOS for the fluid and the linearized conversion in its wall clone. The sampled path carries the wall density perturbation directly into the stage EOS to retain small pressure signals in FP32. [EOS](../../warpSPH/src/warpSPH/modules/eos/weaklyCompressible.py) · [English et al. 2025 Eqs. (7) and (9)–(11)](https://doi.org/10.1016/j.compfluid.2025.106870) |
+| Ghost density and wall pressure | The centred Liu system supplies the value component `ρ_g−ρ₀` at the ghost, with the paper's scaled infinity-norm criterion `Δx² ‖A_g‖∞‖A_g⁻¹‖∞ ≤50`. Adding `ρ₀(g−a_b)·(x_b−x_g)` to `p_g` follows the DualSPHysics implementation, including its displacement sign. The wall density is reconstructed as `ρ₀+p_b/c₀²`. Ill-conditioned rows use a repository-specific neighbour-count ramp on the Shepard estimate. DualSPHysics checks kernel sum and determinant as well. On this fixed disc `g=a_b=0`; `p_b=p_g` and the fit's gradient is not carried to the wall by Eq. (10). The older mDBC density Taylor extrapolation is a separate closure. [Warp reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/english2025.py) · [English et al. 2022](../../warpSPH/literature/english2022_mdbc-general-purpose-sph.pdf) · [DualSPHysics pressure cloning and fit](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a861fda961f0e2f9ec4cd317b19de99086/src/source/JSphCpu_mdbc.cpp#L338-L522) |
+| Pressure acceleration | `aᵖᵢ=−∑ⱼ Vⱼ Cᵢⱼ∇W/ρᵢ`, with `Cᵢⱼ=pⱼ+pᵢ` for `pᵢ≥0` or near free surface and `pⱼ−pᵢ` otherwise. The former matches the original δ-SPH pressure and English 2025 Eq. (6); the switch matches Sun 2018 Eq. (9). The lack of a free surface does not disable the negative-pressure branch. Both crossing particles use the positive-pressure branch at both stages. Pressure-gradient renormalization is off. [Pair force](../../warpSPH/src/warpSPH/modules/pressure/_warp_surfaceAware.py) · [Sun et al. 2018](https://doi.org/10.1016/j.cpc.2017.11.016) |
+| Wall velocity and viscosity | The sampled force uses `αc₀(H/ξ)ρ₀∑ⱼ Vⱼ [uᵢⱼ·xᵢⱼ/(‖xᵢⱼ‖²+10⁻¹⁴H²)]∇W/[(ρᵢ+ρⱼ)/2]`, with the mean-density denominator applied **per pair**. `α=0.01` and both approaching and separating pairs contribute. The projected velocity factor and `α` match Sun 2017 Eqs. (1), (3), while the pair denominator and length convention differ. The case uses `uⱼ=0` at the sampled wall for continuity and viscosity. This is English's **vel 0** comparison. Its newer closure uses the physical wall velocity in continuity and the reflected tangential ghost velocity in viscosity. The paper's viscosity is also a physical shear-carrying term, unlike this projected artificial viscosity. [Sampled viscosity](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Velocity modes](../../warpSPH/src/warpSPH/modules/mdbc/velocity.py) · [English et al. 2025 §2.1](https://doi.org/10.1016/j.compfluid.2025.106870) |
+| Applied force | `a_drive=((U_target−mean(u_x)),−mean(u_y))/τ`. This vector is uniform over the fluid at each RK stage. It acts in momentum and is absent from the pressure clone's `g−a_b`. Treating this drive as a uniform body force in wall-normal pressure balance would contribute `ρ₀ a_drive·(x_b−x_g)`. The full pressure gradient also depends on the unsteady flow, wall curvature and viscous balance. [Mean-flow forcing](../../warpSPH/src/warpSPH/cases/common/weaklyCompressible.py) · [RHS force assembly](../../warpSPH/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py) |
+| Time integration and loads | `ẋ=u`, `ρ̇=continuity+diffusion`, `u̇=pressure+viscosity+forcing` in these impulse-off traces. Kinematics, EOS, forcing, and diffusion are recomputed at the midpoint. The full step uses the midpoint slope. Sun 2017 uses RK4 with density and velocity diffusion frozen across stages. The case back-solves `c₀` from its configured timestep and acoustic CFL. The fixed wall rows have no fluid rates, and the pressure reaction is recorded separately from pose integration. The sampled δ-SPH viscosity call supplies no sampled viscous reaction in `StageLoads`. [Assembly](../../warpSPH/src/warpSPH/modules/deltaSPH/updates.py) · [Diffusion stages](../../warpSPH/src/warpSPH/modules/deltaSPH/stages.py) · [Midpoint tableau](../../warpSPHIntegrators/src/warpSPHIntegrators/schemes/coefficients/explicit.py) |
+| Particle shifting | The active update is post-step, as in Sun 2017. The raw term is `∑ⱼ [0.5mⱼ/(ρᵢ+ρⱼ)] [1+R(Wᵢⱼ/W_ref)^4]∇W`, scaled by `−2 CFL Ma (H/kernelScale)²` with `R=0.25`. Sun 2017 uses `R=0.2`, `W(Δx)`, and `(2h)²` with `h` the paper's smoothing length. The paper prints `mⱼ/(ρᵢ+ρⱼ)` in Eq. (7) and describes `2mⱼ/(ρᵢ+ρⱼ)` in §3. At the same `h` the current coefficient is one quarter of the printed result or one eighth of the prose result, before the differing kernel reference, CFL and limiter. The actual raw kernel uses `W_ref=W(Δx/kernelScale)`, including in the named Sun 2017 preset. The wall participates in the sum, but the `freeSurface=False` branch skips projection, and there is no sampled solid-normal restriction. The active config also leaves both of Sun 2019's transport corrections off. [Raw sum](../../warpSPH/src/warpSPH/sample/_warp_deltaShift.py) · [Scaling](../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Transport](../../warpSPH/src/warpSPH/modules/shifting/transport.py) · [Sun et al. 2019 Eqs. (7)–(9) and §2.5](https://iris.cnr.it/bitstream/20.500.14243/387033/2/prod_411129-doc_184199.pdf) |
+| No-penetration impulse | The enabled mode adds an averaged wall-neighbour velocity adjustment after shifting. It uses distance and inward relative velocity, with `r_ib < 1.25Δx`, a signed normal-distance threshold and a length limit on the ghost offset. It acts along each normal as a vector; English 2025 Eq. (13) gives componentwise scaling and a distance threshold based on the ghost offset length. The impulse can operate outside the true contour and does not move the particle. The exact disc gap is evaluated separately by the probe. [Eligibility and impulse](../../warpSPH/src/warpSPH/modules/mdbc/_warp_nopenshift.py) · [Finalization](../../warpSPH/src/warpSPH/modules/mdbc/corrections.py) |
+
+## First crossing
+
+In both traces the same two symmetric upstream particles are already inside
+at the end of RK integration. With shifting on, the first particle is at
+`−0.000827 Δx` immediately before the shift and `−0.000586 Δx` after it. The
+shift pushes it slightly outward. Without shifting, the crossing is earlier
+and the gap is `−0.000629 Δx`. At the crossing, the two particles have
+positive query pressure and all logged wall candidates use the matrix fit.
+The scaled condition number is at most `0.868`, and measured wall densities
+agree with `ρ₀+p_b/c₀²` within `6×10⁻⁸` absolute.
+
+Normal accelerations below are for one of the two particles at the first
+crossing, at the midpoint stage. Positive points out of the solid. Fluid
+pressure is the total pressure force minus the measured sampled wall term.
+The other particle has the same budget to the shown precision except for
+rounding in the pressure terms.
+
+| Shifting | Step | Wall pressure | Fluid pressure | Viscosity | Mean-flow drive | Net | Accepted inward speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| On | 182 | +25.515 | −23.927 | +0.149 | −1.613 | +0.124 | 0.0294 |
+| Off | 169 | +27.808 | −26.075 | +0.138 | −1.633 | +0.238 | 0.0278 |
+
+The small net outward acceleration changes normal velocity by roughly
+`0.000062` and `0.000119`, respectively, over one step. The particles still
+carry substantial inward velocity when they reach the contour. At the
+unshifted midpoint, continuity adds `+0.02173` density per unit time and
+diffusion contributes `−0.03207`; with shifting on the rates are `+0.00663`
+and `−0.03721`. Both midpoints have `p_b=p_g` on the recorded rows.
+
+Two sensitivity evaluations reuse the recorded states. Using `ρ₀` only for
+wall **volume** increases the sampled wall acceleration by about `0.036`
+with shifting or `0.044` without it. Including the pressure increment from
+the mean-flow acceleration, and updating the wall volume consistently,
+increases the outward wall acceleration by about `1.60` or `1.62`. The latter
+is comparable to the local normal drive and much larger than the residual
+braking acceleration. It is a frozen-stage calculation with the same
+particle positions and fluid solution. Neither sensitivity changes the
+trajectory. [Shifted trace](../results/step13-delta-sph-survey/rates-shifted/)
+· [Unshifted trace](../results/step13-delta-sph-survey/rates-unshifted/)
+
+Halving the timestep with shifting and the impulse off and holding `c₀`
+fixed gives the first crossing at `t=0.08425` (step 337), compared with
+`t=0.08450` (step 169) at the stock timestep. Both have a maximum depth
+of `0.06705 Δx` over the same `0.125` time units. The shifted, unshifted,
+and half-timestep traces with video took `12.7`, `11.9`, and `20.2 s`
+(`50.8`, `47.6`, and `40.5 ms/step`), including the tracing overhead.
+[Half-timestep trace](../results/step13-delta-sph-survey/half-timestep/)
+
+Switching only the existing density diffusion to `deltaSPH`, with shifting
+and impulse off, moves the first crossing from step 169 to 170. Over 2,000
+steps the number inside changes from 763 to 760 and the maximum depth from
+`0.1035 Δx` to `0.1016 Δx`. The run took `34.6 s` (`17.3 ms/step`) with
+video. [Renormalized diffusion comparison](../results/step13-delta-sph-survey/antuono-diffusion/)
+
+## Consequences for the Step 13 callers
+
+- The sampled baseline has a weak near-wall normal force balance even with
+  well-conditioned ghost matrix fits. The mean-flow term in the pressure clone
+  and the sampled wall-velocity closure are two concrete model differences
+  to isolate. The measured acceleration cancellation establishes how the
+  crossing occurs. It does not identify a unique upstream cause.
+- The read-only element pressure uses `p_c=p_i+∇p_i·(x_c−x_i)` with the
+  existing renormalized field gradient and contracts the selected pair
+  pressure with `G`. This is a different pressure closure from sampled
+  mDBC. The optional renormalization of the **force** gradient is separate
+  and remains opt-in. Its reaction is unmeasured. [Element pressure](../../warpSPH/src/warpSPH/modules/pressure/elementWall.py)
+- The read-only element continuity rate `−ρ_i(u_b(x_i)−u_i)·G` follows the
+  rigid-wall velocity convention in the sampled target. The mirror
+  viscosity `−2ρ₀ν_α L₀(u_i−u_b(x_i))/ρ_i` supplies the selected analytic
+  closure and its force reaction. It differs from the zero-velocity,
+  pair-projected sampled viscosity, and its distributed torque is open.
+  [Continuity](../../warpSPH/src/warpSPH/modules/momentum/elementWall.py)
+  · [Viscosity](../../warpSPH/src/warpSPH/modules/deltaSPH/elementWall.py)
+- The element shift only projects an existing displacement. It cannot fix
+  a crossing already present after RK advection. The exact disc gap verifies
+  containment independently of corrections, and the signed surface normal
+  requirement for recovery remains open. [Projection](../../warpSPH/src/warpSPH/modules/shifting/elementWall.py)
+
+## Reproduce the CUDA traces
+
+Run the existing probe in FP32 with `--single-disc --mode off --video`.
+Use `--trace-shift --steps 250` for the two stage traces, adding
+`--no-shifting` for the unshifted leg. Use `--steps 500 --trace-shift
+--no-shifting --target-dt 0.00025 --sound-speed 17.271244667215353` for the
+half-timestep leg. Use `WARPSPH_DEFAULT_DDT=deltaSPH` with `--steps 2000
+--no-shifting` for the existing renormalized diffusion option. Pass a
+separate `--output` directory for each leg. The wall-pressure sensitivities
+are computed only on the recorded crossing stages. [Probe](../scripts/check_wall_impulse_band.py)

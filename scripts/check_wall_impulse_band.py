@@ -22,7 +22,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
-            *, single_disc=False, no_shifting=False):
+            *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None):
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
@@ -40,6 +40,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
     else:
         case = pair
         params = RunConfiguration(case=pair.name, variant=variant).resolve(pair).params
+    if target_dt is not None:
+        params = dict(params, targetDt=target_dt, soundSpeed=sound_speed)
     history, corrections, sdfs = [], [], []
     crossings = {}
     before_shift = None
@@ -64,7 +66,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             args = frame.f_locals
             stages.append((args["currentState"], args["adjacency"], args["dvdt_pressure"],
                            args["dvdt_diss"], args["dvdt_forcing"], args["densityPerturbation"],
-                           pressure_clone))
+                           pressure_clone, args["drhodt"], args["drhodt_diss"]))
             pressure_clone = None
         elif frame.f_code is shiftTransport.__code__:
             before_shift = frame.f_locals["self"].state.positions.detach().clone()
@@ -75,7 +77,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                                          operationMode=OperationDirection.BoundaryToFluid)
         result = []
         rho0, c0 = scheme.fluid.restDensity, scheme.fluid.fixedSoundSpeed
-        for state, adjacency, pressure, viscosity, forcing, perturbation, clone in stages:
+        for state, adjacency, pressure, viscosity, forcing, perturbation, clone, continuity, diffusion in stages:
             def wall_acceleration(reference, reference_pressures):
                 return computePressureSurfaceAwareWarp(
                     state, properties, config.domain, pressureTerm=scheme.pressureForceTerm,
@@ -149,6 +151,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                          sampled_wall_pressure_at_rest_density=(wall_at_rest[rows] * normals).sum(1).tolist(),
                          viscosity=(viscosity[rows] * normals).sum(1).tolist(),
                          forcing=(forcing[rows] * normals).sum(1).tolist(),
+                         velocities=state.velocities[rows].tolist(),
+                         continuity_rate=continuity[rows].tolist(), density_diffusion_rate=diffusion[rows].tolist(),
                          density=state.densities[rows].tolist(), wall_candidates=wall_candidates)
             if clone is not None:
                 corrected = replace(state, densities=eq8_densities)
@@ -159,6 +163,17 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 ramped_pressure = weaklyCompressibleEOS(ramped, scheme)
                 wall_ramped = wall_acceleration(ramped, ramped_pressure)
                 stage["sampled_wall_pressure_ramped_mdbc"] = (wall_ramped[rows] * normals).sum(1).tolist()
+                if single_disc:
+                    wall_rows = state.sampledWallRows.rows
+                    # The case's stage drive is uniform on the fluid. Evaluate
+                    # its pressure-clone contribution on this frozen state.
+                    increment = rho0 * (state.ghostOffsets[wall_rows] * forcing[rows[0]]).sum(dim=1)
+                    reference_pressure = state.pressures.clone()
+                    reference_pressure[wall_rows] += increment
+                    reference_density = state.densities.clone()
+                    reference_density[wall_rows] += increment / c0**2
+                    driven_wall = wall_acceleration(replace(state, densities=reference_density), reference_pressure)
+                    stage["sampled_wall_pressure_with_drive"] = (driven_wall[rows] * normals).sum(1).tolist()
             result.append(stage)
         return result
 
@@ -262,8 +277,10 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
     scheme = result.ctx.schemeConfig
     return dict(case=case.name, variant="single-disc" if single_disc else variant,
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,
+                dt=float(result.ctx.config.dt),
                 integration_scheme=result.ctx.spec.integrationScheme,
                 shifting=scheme.shiftProperties.active,
+                density_diffusion=scheme.diffusionParams.densityDiffusionTerm.name,
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / steps,
@@ -281,6 +298,8 @@ if __name__ == "__main__":
     parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
                         help="Compare an existing sampled-wall density scheme on matched inputs")
     parser.add_argument("--steps", type=int, default=100)
+    parser.add_argument("--target-dt", type=float, help="Prescribe a timestep with unchanged acoustics")
+    parser.add_argument("--sound-speed", type=float, help="Fixed sound speed for a timestep comparison")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--trace-shift", action="store_true",
                         help="Compare gaps immediately before and after shifting at the first crossing")
@@ -290,14 +309,22 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
+    if (args.target_dt is None) != (args.sound_speed is None):
+        parser.error("--target-dt and --sound-speed must be supplied together")
+    if args.target_dt is not None and not args.single_disc:
+        parser.error("fixed timestep comparisons use --single-disc")
+    if args.target_dt is not None and not (args.target_dt > 0 and args.sound_speed > 0):
+        parser.error("timestep and sound speed must be positive")
     report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
                                 args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
-                                single_disc=args.single_disc, no_shifting=args.no_shifting),
+                                single_disc=args.single_disc, no_shifting=args.no_shifting,
+                                target_dt=args.target_dt, sound_speed=args.sound_speed),
                         indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
     geometry_name = "single-disc" if args.single_disc else args.variant
     shifting = "-no-shifting" if args.no_shifting else ""
-    name = f"impulse-band-{geometry_name}{shifting}-{args.mode}-{args.steps}{scheme}-{scalar_t.__name__}.json"
+    timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
+    name = f"impulse-band-{geometry_name}{shifting}-{args.mode}-{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json"
     (args.output / name).write_text(report)
     print(report, end="")
