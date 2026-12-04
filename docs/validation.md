@@ -184,16 +184,20 @@ rows. The ghost-to-wall correction uses gravity and wall acceleration,
 and the case's mean-flow forcing enters the momentum equation separately.
 In a frozen-stage evaluation, replacing only the wall reference density
 in the volume weight `m_b/ρ_b` changed the outward pressure acceleration
-by about 0.27% at the circle and 0.07% at the square. The pressure force had
-the same net normal direction at both crossings.
+from the sampled wall by about 0.27% at the circle and 0.07% at the square.
+At the first Runge–Kutta stage of the circle crossing, the full outward
+normal acceleration was about 0.32 with mDBC densities and 0.45 with the
+rest-density weight. At the square it was about 6.64 inward with either
+weight.
 
 Recomputing the existing ramped mDBC reconstruction on the same stages
 changed the wall pressure acceleration from about 46.7 to 49.4 outward at
-the circle and from 7.1 to 4.9 outward at the square. On a matched FP32 run
-with the fallback disabled, the ramped reconstruction delayed the first
+the circle and from 7.1 to 4.9 outward at the square. With the fallback
+disabled in both precisions, the ramped reconstruction delayed the first
 circle crossing from step 181 to 875 and advanced the square crossing from
 220 to 212. The density scheme influences containment through the boundary
-pressure field. The direct volume-weight effect was small in this case.
+pressure field, with a larger effect on the wall pressure force than the
+change to the volume weight at these crossings.
 [Density and pressure measurements](../results/step13-wall-density/)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
