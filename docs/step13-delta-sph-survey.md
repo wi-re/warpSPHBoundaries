@@ -265,3 +265,62 @@ The black curve is the disc surface in both panels, and the axes are in
 disc diameters. The 1,000-step close-up replay took 50.0 s (`50.0 ms/step`)
 and reproduced the original containment measurements exactly.
 [Close-up images and video](../results/step13-wake-closeup/)
+
+## Freely decaying wake ablations
+
+`--cylinder-wake --freely-decaying --mode off` releases the registered wake
+from the same velocity and density fields as the freestream run. The
+streamwise Dirichlet buffer is cleared before the first RK stage. Both seams
+remain periodic, and the stationary sampled no-slip wall remains active.
+The experiment retains the same `D/32` spacing, FP32 precision, midpoint
+RK2, sound speed and `Δt=0.0005`. Each ablation runs from the same initial
+condition through the same requested 1,000 steps.
+
+The probe's `--ablate` option changes one term in an eager diagnostic run.
+The pressure ablations select either fluid-to-fluid or wall-to-fluid pairs
+in the existing pressure operator. The wall-continuity ablation selects
+fluid-to-fluid pairs in the existing divergence. The wall-drag ablation
+uses the existing fluid-only viscosity operator. The full continuity cut
+is a deliberately degenerate control. With uniform density and zero
+initial pressure, it removes the compression that generates pressure.
+Density diffusion and shifting use their existing configuration controls.
+
+The freely decaying baseline reproduced the driven run's containment
+measurements exactly through step 1,000. First entry was at step 363, the
+maximum simultaneous interior count was 36, and the deepest entry was
+`13.57 Δx`. The final represented fluid volume was `0.999738 V(0)` and
+the fluid kinetic energy was `0.999901 K(0)`. The saved configuration
+has no boundary forcing conditions, body force or gravity. [Decaying baseline](../results/step13-decaying-wake/baseline/)
+
+| Term omitted | First step inside | Peak count inside | Deepest entry (`Δx`) | Final volume change | End of run | Wall time |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Reference | 363 | 36 | 13.571 | −0.0262% | `t=0.5` | 56.3 s |
+| Wall pressure | 77 | 441 | 15.925 | — | Non-finite velocities at `t=0.2440` | 29.6 s |
+| Fluid–fluid pressure | 131 | 2 | 0.250 | −1.3227% | `t=0.5` | 54.6 s |
+| Wall continuity | 318 | 91 | 15.982 | −0.0814% | `t=0.5` | 56.8 s |
+| All continuity | 434 | 126 | 5.976 | 0 | `t=0.5` | 53.5 s |
+| Wall drag | 345 | 30 | 15.511 | −0.0292% | `t=0.5` | 56.4 s |
+| Density diffusion | 246 | 26 | 15.317 | −0.0326% | `t=0.5` | 56.4 s |
+| Particle shifting | 206 | 359 | 15.929 | — | Non-finite velocities at `t=0.4545` | 49.8 s |
+
+Peak counts and depths cover the observed finite measurements before
+stopping. The two runs that diverged ran at `60.7 ms/step` and
+`54.8 ms/step`, respectively, including the probe and video. For completed
+runs of 1,000 steps, the wall times in seconds equal milliseconds per step.
+[Wall-pressure stop log](../results/step13-decaying-wake/wall-pressure.log)
+· [Shifting stop log](../results/step13-decaying-wake/shifting.log)
+
+Removing wall pressure greatly worsened both containment and boundedness.
+Removing fluid–fluid pressure allowed an earlier crossing, then limited
+the depth to one quarter of a spacing. The cost was a `1.32%` loss in the
+volume sum and a peak density of `16.49 ρ₀` by the final step. The paired
+close-ups show the density accumulation that accompanies that cut.
+[Pressure comparison at t=0.5](../results/step13-decaying-wake/fluid-pressure-comparison.png)
+
+Removing wall continuity made penetration deeper and increased the number
+of particles inside. Removing all continuity held the volume sum exactly
+constant under this initial condition, yet 126 fluid particles entered the
+disc at once. Removing wall drag or density diffusion still allowed
+particles to approach the disc centre. Removing shifting moved the first
+crossing 157 steps earlier and led to divergence within the test window.
+The upstream cause of the near-wall pressure imbalance remains unresolved.

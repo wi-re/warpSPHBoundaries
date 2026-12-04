@@ -1,6 +1,7 @@
 """Measure sampled-wall impulses and containment in the registered obstacle cases."""
 
 import argparse
+from contextlib import nullcontext
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -24,7 +25,8 @@ from warpSPHCore.wp_type_config import scalar_t
 
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
-            freestream=False, cylinder_wake=False, trace_density=False, closeup=False):
+            freestream=False, cylinder_wake=False, trace_density=False, closeup=False,
+            freely_decaying=False, ablation=None):
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
@@ -60,6 +62,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
     history, corrections, sdfs = [], [], []
     density_history = []
     initial_volume = None
+    initial_energy = None
     crossings = {}
     before_shift = None
     stages = []
@@ -195,7 +198,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         return result
 
     def initialize(ctx, system):
-        nonlocal initial_volume
+        nonlocal initial_volume, initial_energy
         case.initialConditions(ctx, system)
         if single_disc:
             body, = system.state.rigidBodies
@@ -205,14 +208,20 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             sdfs.append(paramShapeSdf(ctx))
         if mode == "off":
             ctx.schemeConfig.mdbcNoPenShiftMode = "off"
-        if no_shifting:
+        if freely_decaying:
+            ctx.schemeConfig.boundaryConditions = []
+        if no_shifting or ablation == "shifting":
             ctx.schemeConfig.shiftProperties.active = False
+        if ablation == "density-diffusion":
+            ctx.schemeConfig.diffusionParams.densityDelta = 0.
         if mdbc_density is not None:
             ctx.schemeConfig.mdbcDensityScheme = mdbc_density
-        if trace_density:
+        if trace_density or freely_decaying:
             state = system.state
             fluid = state.kinds == 0
             initial_volume = (state.masses[fluid] / state.densities[fluid]).double().sum()
+            if freely_decaying:
+                initial_energy = 0.5 * (state.masses[fluid] * state.velocities[fluid].square().sum(dim=1)).double().sum()
 
     def record_density(ctx, accepted):
         state, adjacency, _, _, _, _, _, continuity, diffusion = stages[-1]
@@ -220,11 +229,13 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         domain = config.domain
         positions = periodic_positions(state.positions, domain.periodic, domain.min, domain.max)
         fluid = state.kinds == 0
-        seam = fluid & (scheme.boundaryConditions[0].sdf(positions)[0] < 0)
+        seam = (fluid & (scheme.boundaryConditions[0].sdf(positions)[0] < 0)
+                if scheme.boundaryConditions else torch.zeros_like(fluid))
         with torch.enable_grad():
             wall = fluid & (sdfs[0](positions)[0] < state.supports)
         rigid_velocity = torch.where((state.kinds == 1).unsqueeze(1), 0, state.velocities)
-        rigid_continuity = computeMomentum(replace(state, velocities=rigid_velocity), config, scheme, adjacency)
+        rigid_continuity = (continuity if ablation == "continuity"
+                            else computeMomentum(replace(state, velocities=rigid_velocity), config, scheme, adjacency))
         volume_weight = -state.masses / state.densities.square()
         terms = torch.stack((continuity, diffusion, continuity - rigid_continuity)) * volume_weight
         rates = torch.stack([terms[:, rows].double().sum(dim=1) for rows in (wall, seam, fluid & ~(wall | seam))])
@@ -288,12 +299,19 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         sys.setprofile(trace)
     start = perf_counter()
     try:
-        result = run(replace(case, initialConditions=initialize, postStep=observe),
-                     params=params, nSteps=steps, device=device,
-                     precision=scalar_t.__name__, cudaGraph=False, plot=video_root is not None,
-                     video=video_root is not None, exportRoot=video_root, plotBackend="vispy",
-                     store=False, show=False, progress=True, quiet=True,
-                     stallProgress=1e-3, velocityAlarmPlotInterval=1, **case_overrides)
+        if ablation in (None, "density-diffusion", "shifting"):
+            substitution = nullcontext()
+        else:
+            from wake_ablations import operator_ablation
+
+            substitution = operator_ablation(ablation)
+        with substitution:
+            result = run(replace(case, initialConditions=initialize, postStep=observe),
+                         params=params, nSteps=steps, device=device,
+                         precision=scalar_t.__name__, cudaGraph=False, plot=video_root is not None,
+                         video=video_root is not None, exportRoot=video_root, plotBackend="vispy",
+                         store=False, show=False, progress=True, quiet=True,
+                         stallProgress=1e-3, velocityAlarmPlotInterval=1, **case_overrides)
     finally:
         if trace_shift or trace_density:
             sys.setprofile(previous)
@@ -336,8 +354,19 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                                         seam=row[4:7], bulk=row[7:10]))
     else:
         density_samples = []
-    inlet = {}
-    if freestream and not result.diverged:
+    end_state = {}
+    if freely_decaying:
+        from warpSPH.modules.gravity import bodyForceVector
+
+        assert not scheme.boundaryConditions and not scheme.gravityConfig.active and bodyForceVector(scheme) is None
+        if not result.diverged:
+            state = result.state.state
+            fluid = state.kinds == 0
+            volume = (state.masses[fluid] / state.densities[fluid]).double().sum()
+            energy = 0.5 * (state.masses[fluid] * state.velocities[fluid].square().sum(dim=1)).double().sum()
+            end_state.update(final_fluid_volume_ratio=float(volume / initial_volume),
+                             final_fluid_kinetic_energy_ratio=float(energy / initial_energy))
+    elif freestream and not result.diverged:
         boundary, = scheme.boundaryConditions
         assert not boundary.forcingFunctions
         state = result.state.state
@@ -345,13 +374,14 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         positions = periodic_positions(state.positions, domain.periodic, domain.min, domain.max)
         in_buffer = (boundary.sdf(positions)[0] < 0) & (state.kinds == 0)
         error = state.velocities[in_buffer, 0] - result.ctx.param("U_target")
-        inlet = dict(inlet_fluid_rows=error.numel(), inlet_speed_error=float(error.abs().max()),
-                     wall_body_speed=float(state.bodyVelocities.abs().max()))
-        assert inlet["inlet_speed_error"] == inlet["wall_body_speed"] == 0
+        end_state = dict(inlet_fluid_rows=error.numel(), inlet_speed_error=float(error.abs().max()),
+                         wall_body_speed=float(state.bodyVelocities.abs().max()))
+        assert end_state["inlet_speed_error"] == end_state["wall_body_speed"] == 0
     return dict(case=case.name, variant="cylinder-wake" if cylinder_wake else ("single-disc" if single_disc else variant),
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,
                 observed_steps=observed_steps, diverged=result.diverged, stop_reason=result.stopReason,
-                flow_drive="freestream" if freestream else "mean",
+                flow_drive="decay" if freely_decaying else ("freestream" if freestream else "mean"),
+                ablation=ablation,
                 dt=float(result.ctx.config.dt),
                 integration_scheme=result.ctx.spec.integrationScheme,
                 shifting=scheme.shiftProperties.active,
@@ -359,11 +389,13 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / len(history),
-                time=float(result.state.t), **inlet, **applied, bodies=bodies, first_crossings=crossings,
+                time=float(result.state.t), **end_state, **applied, bodies=bodies, first_crossings=crossings,
                 density_samples=density_samples)
 
 
 if __name__ == "__main__":
+    from wake_ablations import ABLATIONS
+
     parser = argparse.ArgumentParser(description=__doc__)
     geometry = parser.add_mutually_exclusive_group()
     geometry.add_argument("--variant", choices=("default", "circleBox"), default="circleBox")
@@ -372,6 +404,8 @@ if __name__ == "__main__":
     geometry.add_argument("--cylinder-wake", action="store_true", help="Use the registered low-blockage cylinder wake")
     parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
     parser.add_argument("--freestream", action="store_true", help="Use the streamwise inlet buffer")
+    parser.add_argument("--freely-decaying", action="store_true", help="Release the wake without its streamwise inlet buffer")
+    parser.add_argument("--ablate", choices=ABLATIONS, help="Omit one term from the freely decaying wake")
     parser.add_argument("--no-shifting", action="store_true", help="Disable particle shifting")
     parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
                         help="Compare an existing sampled-wall density scheme on matched inputs")
@@ -391,6 +425,10 @@ if __name__ == "__main__":
         parser.error("--steps must be positive")
     if args.freestream and not args.single_disc:
         parser.error("--freestream requires --single-disc")
+    if args.freely_decaying and not (args.cylinder_wake and args.mode == "off"):
+        parser.error("--freely-decaying requires --cylinder-wake --mode off")
+    if args.ablate and not args.freely_decaying:
+        parser.error("--ablate requires --freely-decaying")
     if args.trace_density and not (args.freestream or args.cylinder_wake):
         parser.error("--trace-density requires a freestream case")
     if args.closeup and not (args.cylinder_wake and args.video and args.mode == "off"):
@@ -405,15 +443,17 @@ if __name__ == "__main__":
                            args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
                            single_disc=args.single_disc, no_shifting=args.no_shifting,
                            target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream,
-                           cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup)
+                           cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup,
+                           freely_decaying=args.freely_decaying, ablation=args.ablate)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
     geometry_name = measurements["variant"]
-    drive = "-freestream" if args.freestream else ""
+    drive = "-decay" if args.freely_decaying else ("-freestream" if args.freestream else "")
+    ablation = f"-no-{args.ablate}" if args.ablate else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
-    name = f"impulse-band-{geometry_name}{drive}{shifting}-{args.mode}-{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json"
+    name = f"impulse-band-{geometry_name}{drive}{ablation}{shifting}-{args.mode}-{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json"
     (args.output / name).write_text(report)
     print(report, end="")
     if measurements["diverged"]:
