@@ -26,7 +26,8 @@ from warpSPHCore.wp_type_config import scalar_t
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
             freestream=False, cylinder_wake=False, trace_density=False, closeup=False,
-            freely_decaying=False, ablation=None):
+            freely_decaying=False, ablation=None, pressure_form=None, tait=False):
+    from warpSPH.enumTypes import EquationOfState, PressureForceScheme
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
@@ -97,22 +98,25 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                                          operationMode=OperationDirection.BoundaryToFluid)
         result = []
         rho0, c0 = scheme.fluid.restDensity, scheme.fluid.fixedSoundSpeed
+        linear_eos = scheme.fluid.eosType == EquationOfState.isoThermal
         for state, adjacency, pressure, viscosity, forcing, perturbation, clone, continuity, diffusion in stages:
-            def wall_acceleration(reference, reference_pressures):
+            def pressure_acceleration(reference, reference_pressures, *,
+                                      direction=OperationDirection.BoundaryToFluid,
+                                      form=scheme.pressureForceTerm, query_pressures=state.pressures):
                 return computePressureSurfaceAwareWarp(
-                    state, properties, config.domain, pressureTerm=scheme.pressureForceTerm,
-                    queryPressures=state.pressures, querySurfaceMask=state.surfaceIndicators,
+                    state, replace(properties, operationMode=direction), config.domain, pressureTerm=form,
+                    queryPressures=query_pressures, querySurfaceMask=state.surfaceIndicators,
                     adjacency=adjacency, referenceParticles=reference, referencePressures=reference_pressures,
                 )
 
-            wall = wall_acceleration(state, state.pressures)
+            wall = pressure_acceleration(state, state.pressures)
             # Change only the reference volume in a fresh evaluation of this
             # frozen stage. The pair pressure, query density and geometry are
             # the same as in the baseline.
             reference = replace(state, densities=torch.where(state.kinds == 1, rho0, state.densities))
-            wall_at_rest = wall_acceleration(reference, state.pressures)
-            if clone is not None:
-                assert scheme.fluid.eosType.name == "isoThermal"
+            wall_at_rest = pressure_acceleration(reference, state.pressures)
+            linear_wall_fit = linear_eos and clone is not None
+            if linear_wall_fit:
                 eq8_densities = state.densities.clone()
                 eq8_pressures = state.pressures.clone()
             wall_candidates = []
@@ -124,7 +128,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 p = state.pressures[neighbors].double()
                 detail = dict(row=row, neighbor_rows=neighbors.tolist(), densities=rho.tolist(),
                               pressures=p.tolist(), at_rest_count=int((rho == rho0).sum()))
-                if clone is not None:
+                if linear_wall_fit:
                     ghost = state.ghostIndices[neighbors].long()
                     ghost_pressure, wall_pressure, count, ghost_rows, (rhs, matrix, field) = clone
                     detail.update(ghost_pressures=ghost_pressure[ghost].tolist(),
@@ -162,7 +166,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                     mdbc_delta = perturbation[neighbors].double()
                     detail.update(mdbc_density_perturbations=mdbc_delta.tolist(),
                                   density_minus_mdbc_inverse=(rho - rho0 - mdbc_delta).tolist())
-                if scheme.fluid.eosType.name == "isoThermal":
+                if linear_eos:
                     inverse = (p - scheme.fluid.backgroundPressure) / c0**2
                     detail["density_minus_pressure_inverse"] = (rho - rho0 - inverse).tolist()
                 wall_candidates.append(detail)
@@ -174,14 +178,49 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                          velocities=state.velocities[rows].tolist(),
                          continuity_rate=continuity[rows].tolist(), density_diffusion_rate=diffusion[rows].tolist(),
                          density=state.densities[rows].tolist(), wall_candidates=wall_candidates)
-            if clone is not None:
+            if freely_decaying and ablation is None:
+                from warpSPHCore.math import periodic_difference
+
+                def full_pressure(field, form):
+                    return pressure_acceleration(state, field, direction=OperationDirection.AllToAll,
+                                                 form=form, query_pressures=field)
+
+                def outward(acceleration):
+                    return (acceleration[rows] * normals).sum(dim=1).tolist()
+
+                difference = PressureForceScheme.conservative  # p_j - p_i
+                sum_form = PressureForceScheme.nonConservative  # p_j + p_i
+                unit = torch.ones_like(state.pressures)
+                domain = config.domain
+                affine_response = []
+                for row, normal in zip(rows, normals):
+                    offsets = periodic_difference(state.positions, state.positions[row], domain.periodic,
+                                                  domain.max - domain.min)
+                    field = (offsets * normal).sum(dim=1)
+                    gradient = -state.densities[row] * full_pressure(field, difference)[row]
+                    magnitude_normal = (gradient * normal).sum()
+                    magnitude_tangent = (gradient - magnitude_normal * normal).norm()
+                    affine_response.append(dict(normal=float(magnitude_normal), tangent=float(magnitude_tangent)))
+                rigid_velocity = torch.where((state.kinds == 1).unsqueeze(1), 0., state.velocities)
+                rigid_continuity = computeMomentum(replace(state, velocities=rigid_velocity), config, scheme, adjacency)
+                stage["pressure_stencil"] = dict(
+                    query_pressure=state.pressures[rows].tolist(),
+                    fluid_pressure=outward(pressure - wall),
+                    difference_pressure=outward(full_pressure(state.pressures, difference)),
+                    sum_pressure=outward(full_pressure(state.pressures, sum_form)),
+                    constant_difference_pressure=outward(full_pressure(unit, difference)),
+                    constant_sum_pressure=outward(full_pressure(unit, sum_form)),
+                    unit_affine_gradient=affine_response,
+                    rigid_wall_continuity_rate=rigid_continuity[rows].tolist(),
+                )
+            if linear_wall_fit:
                 corrected = replace(state, densities=eq8_densities)
-                wall_eq8 = wall_acceleration(corrected, eq8_pressures)
+                wall_eq8 = pressure_acceleration(corrected, eq8_pressures)
                 stage["sampled_wall_pressure_eq8"] = (wall_eq8[rows] * normals).sum(1).tolist()
                 ramped_density = computeMdbcDensity(state, config, scheme, adjacency)
                 ramped = replace(state, densities=ramped_density)
                 ramped_pressure = weaklyCompressibleEOS(ramped, scheme)
-                wall_ramped = wall_acceleration(ramped, ramped_pressure)
+                wall_ramped = pressure_acceleration(ramped, ramped_pressure)
                 stage["sampled_wall_pressure_ramped_mdbc"] = (wall_ramped[rows] * normals).sum(1).tolist()
                 if single_disc and not freestream:
                     wall_rows = state.sampledWallRows.rows
@@ -192,7 +231,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                     reference_pressure[wall_rows] += increment
                     reference_density = state.densities.clone()
                     reference_density[wall_rows] += increment / c0**2
-                    driven_wall = wall_acceleration(replace(state, densities=reference_density), reference_pressure)
+                    driven_wall = pressure_acceleration(replace(state, densities=reference_density), reference_pressure)
                     stage["sampled_wall_pressure_with_drive"] = (driven_wall[rows] * normals).sum(1).tolist()
             result.append(stage)
         return result
@@ -214,6 +253,11 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             ctx.schemeConfig.shiftProperties.active = False
         if ablation == "density-diffusion":
             ctx.schemeConfig.diffusionParams.densityDelta = 0.
+        if pressure_form is not None:
+            ctx.schemeConfig.pressureForceTerm = (PressureForceScheme.nonConservative if pressure_form == "sum"
+                                                 else PressureForceScheme.conservative)
+        if tait:
+            ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
         if mdbc_density is not None:
             ctx.schemeConfig.mdbcDensityScheme = mdbc_density
         if trace_density or freely_decaying:
@@ -382,6 +426,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 observed_steps=observed_steps, diverged=result.diverged, stop_reason=result.stopReason,
                 flow_drive="decay" if freely_decaying else ("freestream" if freestream else "mean"),
                 ablation=ablation,
+                pressure_form=scheme.pressureForceTerm.name,
                 dt=float(result.ctx.config.dt),
                 integration_scheme=result.ctx.spec.integrationScheme,
                 shifting=scheme.shiftProperties.active,
@@ -406,6 +451,8 @@ if __name__ == "__main__":
     parser.add_argument("--freestream", action="store_true", help="Use the streamwise inlet buffer")
     parser.add_argument("--freely-decaying", action="store_true", help="Release the wake without its streamwise inlet buffer")
     parser.add_argument("--ablate", choices=ABLATIONS, help="Omit one term from the freely decaying wake")
+    parser.add_argument("--pressure-form", choices=("sum", "difference"), help="Select a pressure form on the full stencil")
+    parser.add_argument("--tait", action="store_true", help="Use the existing stiff Tait EOS")
     parser.add_argument("--no-shifting", action="store_true", help="Disable particle shifting")
     parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
                         help="Compare an existing sampled-wall density scheme on matched inputs")
@@ -429,6 +476,8 @@ if __name__ == "__main__":
         parser.error("--freely-decaying requires --cylinder-wake --mode off")
     if args.ablate and not args.freely_decaying:
         parser.error("--ablate requires --freely-decaying")
+    if (args.pressure_form or args.tait) and not args.freely_decaying:
+        parser.error("pressure form and EOS comparisons require --freely-decaying")
     if args.trace_density and not (args.freestream or args.cylinder_wake):
         parser.error("--trace-density requires a freestream case")
     if args.closeup and not (args.cylinder_wake and args.video and args.mode == "off"):
@@ -444,16 +493,20 @@ if __name__ == "__main__":
                            single_disc=args.single_disc, no_shifting=args.no_shifting,
                            target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream,
                            cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup,
-                           freely_decaying=args.freely_decaying, ablation=args.ablate)
+                           freely_decaying=args.freely_decaying, ablation=args.ablate,
+                           pressure_form=args.pressure_form, tait=args.tait)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
     geometry_name = measurements["variant"]
     drive = "-decay" if args.freely_decaying else ("-freestream" if args.freestream else "")
     ablation = f"-no-{args.ablate}" if args.ablate else ""
+    pressure = f"-pressure-{args.pressure_form}" if args.pressure_form else ""
+    eos = "-tait" if args.tait else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
-    name = f"impulse-band-{geometry_name}{drive}{ablation}{shifting}-{args.mode}-{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json"
+    name = (f"impulse-band-{geometry_name}{drive}{ablation}{pressure}{eos}{shifting}-{args.mode}-"
+            f"{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json")
     (args.output / name).write_text(report)
     print(report, end="")
     if measurements["diverged"]:

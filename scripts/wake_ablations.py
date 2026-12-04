@@ -8,22 +8,20 @@ import torch
 from warpSPHCore import OperationDirection
 
 
-ABLATIONS = ("wall-pressure", "fluid-pressure", "wall-continuity",
+ABLATIONS = ("wall-pressure", "wall-continuity",
              "continuity", "wall-drag", "density-diffusion", "shifting")
 
 
 def operator_ablation(term):
-    if term in ("wall-pressure", "fluid-pressure"):
+    if term == "wall-pressure":
         from warpSPH.modules.pressure import surfaceAware
 
         evaluate = surfaceAware.computePressureSurfaceAwareWarp
-        direction = (OperationDirection.FluidToFluid if term == "wall-pressure"
-                     else OperationDirection.BoundaryToFluid)
 
         def pressure_pairs(state, operationProperties, domain, **kwargs):
             if operationProperties.operationMode == OperationDirection.AllToAll:
-                operationProperties = replace(operationProperties, operationMode=direction)
-            elif term == "wall-pressure" and operationProperties.operationMode == OperationDirection.FluidToBoundary:
+                operationProperties = replace(operationProperties, operationMode=OperationDirection.FluidToFluid)
+            elif operationProperties.operationMode == OperationDirection.FluidToBoundary:
                 return torch.zeros_like(state.velocities)
             return evaluate(state, operationProperties, domain, **kwargs)
 
