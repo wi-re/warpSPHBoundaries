@@ -9,7 +9,7 @@ from warpSPHCore import DomainDescription, ParticleState
 from warpSPHPlotting import DivergingColorMap, PlottingOptions, VisualizeOptions, visualize
 
 
-def wake_closeup():
+def wake_closeup(step_window=None):
     lower, upper = (-0.9, -1.0), (1.6, 1.0)
     view = DomainDescription(torch.tensor(lower), torch.tensor(upper), torch.zeros(2, dtype=torch.bool), 2)
     options = {
@@ -59,13 +59,17 @@ def wake_closeup():
             outline.order = 10
         markers = visuals.Markers(parent=plotter.plotStates["B"].view.scene)
         markers.order = 11
-        export(ctx, plotter, 0, crossed)
+        if step_window is None:
+            export(ctx, plotter, 0, crossed)
         return plotter
 
     def update(ctx, system, plotter, step):
+        completed_step = step + 1
+        if step_window is not None and not step_window[0] <= completed_step <= step_window[1]:
+            return
         particles, quantities, crossed, title = frame(ctx, system)
         plotter.updateQuantities(quantities, newParticleState=particles, redraw=False)
-        plotter.updateTitle(title)
-        export(ctx, plotter, step, crossed)
+        plotter.updateTitle(f"Step {completed_step} · {title}")
+        export(ctx, plotter, completed_step if step_window is not None else step, crossed)
 
     return setup, update

@@ -26,7 +26,7 @@ from warpSPHCore.wp_type_config import scalar_t
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
             freestream=False, cylinder_wake=False, trace_density=False, closeup=False,
-            freely_decaying=False, ablation=None, pressure_form=None, tait=False):
+            freely_decaying=False, ablation=None, pressure_form=None, tait=False, closeup_window=None):
     from warpSPH.enumTypes import EquationOfState, PressureForceScheme
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
@@ -57,9 +57,9 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
     if closeup:
         from plot_wake_closeup import wake_closeup
 
-        setup_plot, update_plot = wake_closeup()
+        setup_plot, update_plot = wake_closeup(closeup_window)
         case = replace(case, setupPlot=setup_plot, updatePlot=update_plot)
-        case_overrides["plotInterval"] = 20
+        case_overrides["plotInterval"] = 1 if closeup_window is not None else 20
     history, corrections, sdfs = [], [], []
     density_history = []
     initial_volume = None
@@ -377,6 +377,14 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                            max_approach_speed=float(inward.max()), steps_inside=len(inside_steps),
                            first_step_inside=int(inside_steps[0]) + 1 if len(inside_steps) else None,
                            max_rows_inside=int(inside.max())))
+    window_report = {}
+    if closeup_window is not None:
+        first, last = closeup_window
+        window_rows = readings[first - 1:min(last, observed_steps), 0].tolist()
+        window_report["closeup_samples"] = [
+            dict(step=step, min_gap_over_dx=gap, rows_inside=int(inside))
+            for step, (gap, _, _, inside) in enumerate(window_rows, start=first)
+        ]
     applied = dict(steps_with_correction=0, first_correction_step=None,
                    corrected_row_steps=0, max_velocity_correction=0.0)
     corrections = [(step, row) for step, row in corrections if step <= observed_steps]
@@ -435,7 +443,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / len(history),
                 time=float(result.state.t), **end_state, **applied, bodies=bodies, first_crossings=crossings,
-                density_samples=density_samples)
+                density_samples=density_samples, **window_report)
 
 
 if __name__ == "__main__":
@@ -465,6 +473,8 @@ if __name__ == "__main__":
     parser.add_argument("--trace-density", action="store_true", help="Sample fluid volume and its stage rates")
     parser.add_argument("--video", action="store_true", help="Save the registered case video with the diagnostics")
     parser.add_argument("--closeup", action="store_true", help="Render density and penetrated fluid near the disc")
+    parser.add_argument("--closeup-window", nargs=2, type=int, metavar=("FIRST", "LAST"),
+                        help="Render each completed step in this inclusive close-up window")
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1]
                         / "results" / "step13-normal-shift")
     args = parser.parse_args()
@@ -482,6 +492,10 @@ if __name__ == "__main__":
         parser.error("--trace-density requires a freestream case")
     if args.closeup and not (args.cylinder_wake and args.video and args.mode == "off"):
         parser.error("--closeup requires --cylinder-wake --video --mode off")
+    if args.closeup_window is not None:
+        first, last = args.closeup_window
+        if not args.closeup or not 2 <= first <= last <= args.steps:
+            parser.error("--closeup-window requires --closeup and 2 <= FIRST <= LAST <= --steps")
     if (args.target_dt is None) != (args.sound_speed is None):
         parser.error("--target-dt and --sound-speed must be supplied together")
     if args.target_dt is not None and not (args.single_disc or args.cylinder_wake):
@@ -494,7 +508,7 @@ if __name__ == "__main__":
                            target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream,
                            cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup,
                            freely_decaying=args.freely_decaying, ablation=args.ablate,
-                           pressure_form=args.pressure_form, tait=args.tait)
+                           pressure_form=args.pressure_form, tait=args.tait, closeup_window=args.closeup_window)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
@@ -505,8 +519,9 @@ if __name__ == "__main__":
     eos = "-tait" if args.tait else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
+    window = f"-steps{first}-{last}" if args.closeup_window is not None else ""
     name = (f"impulse-band-{geometry_name}{drive}{ablation}{pressure}{eos}{shifting}-{args.mode}-"
-            f"{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json")
+            f"{args.steps}{scheme}{timestep}{window}-{scalar_t.__name__}.json")
     (args.output / name).write_text(report)
     print(report, end="")
     if measurements["diverged"]:

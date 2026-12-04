@@ -450,3 +450,19 @@ fail to contain the fluid at the sampled disc under this setup.
 [Linear trace](../results/step13-decaying-wake/t2/linear/impulse-band-cylinder-wake-decay-off-8000-dt0.00025-float32.json)
 · [Tait trace](../results/step13-decaying-wake/t2/tait/impulse-band-cylinder-wake-decay-tait-off-8000-dt0.00025-float32.json)
 · [Logged density and speed](../results/step13-decaying-wake/t2/wake-stability-to-t2.png)
+
+The first crossings were replayed at the same resolution, `Δt` and
+reference sound speed with a frame for every completed step from 780
+through 840. The linear EOS first admits two fluid centres on the
+downstream shoulders at step 800 (`t=0.20000`). Tait admits the same
+pair at step 803 (`t=0.20075`). Both pairs are already inside before
+shifting. Shifting moves them outward but leaves their signed gaps
+negative. The close-up marks the centres in red and the plot resolves
+the signed gaps in thousandths of a particle spacing.
+[First-crossing video](../results/step13-decaying-wake/first-crossings/first-crossings.mp4)
+· [First-crossing frames and signed gaps](../results/step13-decaying-wake/first-crossings/first-crossings.png)
+
+To reproduce the frame sequence and gap data, use `--steps 840
+--target-dt 0.00025 --sound-speed 17.271244667215353 --trace-shift
+--video --closeup --closeup-window 780 840` in the freely decaying,
+impulse-off case, adding `--tait` for the nonlinear EOS.
