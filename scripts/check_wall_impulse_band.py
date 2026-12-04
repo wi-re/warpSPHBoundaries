@@ -245,8 +245,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             if freestream:
                 assert body.kind.name == "noSlip"
             sdfs.append(paramShapeSdf(ctx))
-        if mode == "off":
-            ctx.schemeConfig.mdbcNoPenShiftMode = "off"
+        ctx.schemeConfig.mdbcNoPenShiftMode = mode
         if freely_decaying:
             ctx.schemeConfig.boundaryConditions = []
         if no_shifting or ablation == "shifting":
@@ -482,16 +481,16 @@ if __name__ == "__main__":
         parser.error("--steps must be positive")
     if args.freestream and not args.single_disc:
         parser.error("--freestream requires --single-disc")
-    if args.freely_decaying and not (args.cylinder_wake and args.mode == "off"):
-        parser.error("--freely-decaying requires --cylinder-wake --mode off")
+    if args.freely_decaying and not args.cylinder_wake:
+        parser.error("--freely-decaying requires --cylinder-wake")
     if args.ablate and not args.freely_decaying:
         parser.error("--ablate requires --freely-decaying")
     if (args.pressure_form or args.tait) and not args.freely_decaying:
         parser.error("pressure form and EOS comparisons require --freely-decaying")
     if args.trace_density and not (args.freestream or args.cylinder_wake):
         parser.error("--trace-density requires a freestream case")
-    if args.closeup and not (args.cylinder_wake and args.video and args.mode == "off"):
-        parser.error("--closeup requires --cylinder-wake --video --mode off")
+    if args.closeup and not (args.cylinder_wake and args.video):
+        parser.error("--closeup requires --cylinder-wake --video")
     if args.closeup_window is not None:
         first, last = args.closeup_window
         if not args.closeup or not 2 <= first <= last <= args.steps:

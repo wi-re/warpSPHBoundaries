@@ -35,8 +35,9 @@ def wake_closeup(step_window=None):
         with torch.enable_grad():
             inside = gap(state.positions[rows])[0] < 0
         crossed = particle_view.positions[inside].detach().cpu().numpy()
+        impulse = "on" if ctx.schemeConfig.mdbcNoPenShiftMode == "impulse" else "off"
         title = (f"Cylinder wake · t = {ctx.readTime(system):.4f} · {len(crossed)} fluid particles inside\n"
-                 "Disc-centred coordinates in diameters · no-penetration impulse off")
+                 f"Disc-centred coordinates in diameters · no-penetration impulse {impulse}")
         return particle_view, {"A": particle_view.densities, "B": particle_view.densities}, crossed, title
 
     def export(ctx, plotter, step, crossed):
