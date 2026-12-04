@@ -157,13 +157,23 @@ support. The nearest captured contacting row had a `0.400 Δx` gap, so these
 rows measure exterior shifting beyond the no-penetration cutoff.
 [Registered SDF comparison](../results/step13-normal-shift/sdf/)
 [`check_wall_impulse_band.py`](../scripts/check_wall_impulse_band.py)
-locates the impulse band on the stock sampled trajectory after the
-configured shift. During the first 100 steps of `circleBox` at `nx=128`,
-the disc's minimum gap was `0.139 Δx` and approaching fluid entered its
-impulse band on every step. The box's minimum gap was `0.335 Δx`.
-The disc supplies a nonzero exterior impulse probe
-for the later signed-contact check.
-[Impulse-band survey](../results/step13-normal-shift/impulse-band-circleBox-float32.json)
+reports approaching fluid in the impulse band, actual velocity corrections,
+and crossings of the analytic surface separately. In the sampled
+`obstaclePair` variant with a lower circle and an upper square
+(`circleBox`, `nx=128`), the stock correction fired on all 2,000 steps of
+the first second. The square still had a fluid particle inside on 11 steps.
+With `--mode off`, crossings began at steps 181 and 220 for the circle
+and square, respectively. At each first crossing, a particle was already
+inside at the end of momentum integration and before shifting. The trace
+uses the configured solver and wall geometry. At the first square crossing
+in FP32, the sampled-wall pressure contributed about 7.1 units of outward
+acceleration. The pressure from fluid neighbors outweighed it, leaving
+about 5.0 units of inward pressure acceleration at the first Runge–Kutta
+stage.
+[Stock run](../results/step13-normal-shift/impulse-band-circleBox-impulse-2000-float32.json)
+[Fallback disabled](../results/step13-normal-shift/impulse-band-circleBox-off-2000-float32.json)
+[First crossings](../results/step13-normal-shift/impulse-band-circleBox-off-250-float32.json)
+[FP64 first crossings](../results/step13-normal-shift/impulse-band-circleBox-off-250-float64.json)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)

@@ -495,8 +495,9 @@ section. The section has a third component only for operators with an
 evaluated torque. Distributed viscous torque needs the first moments
 `L_j` (or the Morris equivalent). [Reactions](#reactions)
 
-**No-penetration at an element wall (decided 2 December 2026).** This is a
-geometric correction, not an integral. Use the parked contact-normal impulse
+**No-penetration at an element wall.** The primary wall terms must contain
+the fluid in ordinary operation. The contact-normal impulse is a geometric
+fallback for exceptional contacts. Use it
 in warpSPH's existing once-per-step `impulse` placement
 (`mdbcNoPenShiftMode`), which today acts only through sampled wall rows.
 For each body with signed distance `d_ib = (x_i − x^c_ib) · n_ib < Δx/4`:
@@ -523,6 +524,9 @@ element adjacency must be valid at the shifted positions. A directed-edge
 list has no candidates for a particle inside a closed body and more than
 one support from its contour. Recovering such a particle also requires
 knowing which solid contains it and where its nearest exposed surface lies.
+For qualification, compare containment with the fallback disabled. Report
+signed crossings separately from exterior particles inside the impulse band,
+and count applied velocity corrections from the step's diagnostic.
 
 The [exact signed-contact controls](../maple/63_signed_wall_contact.mpl)
 use the `obstaclePair` circle and square at their configured scale. They
