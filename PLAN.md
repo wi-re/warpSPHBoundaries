@@ -40,7 +40,9 @@ step is qualified for the element body.
   result at finalization, using live element contacts at the accepted
   positions. Normal projection and no-penetration need the signed gap
   and an outward normal on the exposed surface, including at and inside
-  filled bodies. The exact controls cover the circle and tessellated box.
+  filled bodies. The sampled SDF resolved the gap more readily than the
+  normal and impulse near the airfoil tips.
+  [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   Mirror viscosity on either `obstaclePair` variant needs disc `L_0`.
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
