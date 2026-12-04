@@ -125,3 +125,43 @@ half-timestep leg. Use `WARPSPH_DEFAULT_DDT=deltaSPH` with `--steps 2000
 --no-shifting` for the existing renormalized diffusion option. Pass a
 separate `--output` directory for each leg. The wall-pressure sensitivities
 are computed only on the recorded crossing stages. [Probe](../scripts/check_wall_impulse_band.py)
+
+## Freestream and stationary no-slip disc
+
+The registered `movingObstacle` case accepts `--flowDrive freestream` with
+`--obstacleShape circle --obstacleOmega 0`. In this setup `U_target` is the
+freestream speed. A standard Dirichlet condition prescribes only the
+streamwise velocity within one support of the streamwise periodic seam.
+The flow has no bulk drive. The initial velocity is the curl of a smooth
+streamfunction from the parked `cylinderWake`, which gives zero velocity
+on the disc contour and uniform freestream beyond the blend region.
+The stationary disc uses the existing sampled mDBC no-slip closure during
+the solve. [Case setup](../../warpSPH/src/warpSPH/cases/wallBounded/movingObstacle.py)
+· [No-slip reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/velocity.py)
+
+At the same FP32 resolution, RK2 timestep and disc position as above, the
+completed run recorded exactly zero rigid-body velocity and zero streamwise
+speed error on all 1,021 fluid rows in the inlet buffer at the final step.
+The sampled boundary still crosses with its geometric impulse disabled.
+
+| Particle shift | Impulse | First penetration step | Outcome | Wall time |
+| --- | --- | ---: | --- | ---: |
+| On | Off | 326 | Non-finite velocities at `t=0.5715` | 21.7 s |
+| Off | Off | 183 | Non-finite velocities at `t=0.3050` | 12.5 s |
+| On | On | — | Completed 2,000 steps. The impulse fired on every step. Minimum clearance `0.00686 Δx`. | 35.6 s |
+
+The first-crossing traces show zero body-force acceleration for both
+particles on both RK stages. The shifted run's first crossing is already
+`0.00343 Δx` inside before shifting, and the shift takes it outward to
+`0.00105 Δx` inside. At that midpoint the wall pressure contributes
+`+14.14` outward, but the total pressure is `−1.54` and viscosity adds
+`+0.224`, leaving an inward normal acceleration of about `1.32`. Without
+shifting, midpoint pressure is `−1.123` and viscosity adds `+0.074`.
+The short traces took 17.6 s for 350 steps and 11.1 s for 200 steps,
+respectively, with video and stage tracing.
+
+For the comparison, add `--freestream` to the probe's `--single-disc`
+invocation. The probe saves containment measurements through the finite
+portion of a diverged run and returns a failure status. It preserves the
+registered wall model and controls the impulse and particle shifting
+independently. [Run data, logs and videos](../results/step13-freestream/)

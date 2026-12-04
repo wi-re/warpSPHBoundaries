@@ -18,11 +18,12 @@ from warpSPH.modules.mdbc.english2025 import computeMdbcDensityEnglish2025
 from warpSPH.modules.pressure.wp_surfaceAware import computePressureSurfaceAwareWarp
 from warpSPH.runner import RunConfiguration, run
 from warpSPHCore import OperationDirection, OperationProperties, SupportScheme
+from warpSPHCore.math import periodic_positions
 from warpSPHCore.wp_type_config import scalar_t
 
 
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
-            *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None):
+            *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None, freestream=False):
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
@@ -36,6 +37,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         radius = length / 8
         params.update(obstacleShape="circle", obstacleSize=radius,
                       obstacleOffset=[0., -radius - 3 * length / 128], obstacleOmega=0.)
+        if freestream:
+            params["flowDrive"] = "freestream"
         case_overrides["integrationScheme"] = pair.defaults["integrationScheme"]
     else:
         case = pair
@@ -163,7 +166,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 ramped_pressure = weaklyCompressibleEOS(ramped, scheme)
                 wall_ramped = wall_acceleration(ramped, ramped_pressure)
                 stage["sampled_wall_pressure_ramped_mdbc"] = (wall_ramped[rows] * normals).sum(1).tolist()
-                if single_disc:
+                if single_disc and not freestream:
                     wall_rows = state.sampledWallRows.rows
                     # The case's stage drive is uniform on the fluid. Evaluate
                     # its pressure-clone contribution on this frozen state.
@@ -182,6 +185,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         if single_disc:
             body, = system.state.rigidBodies
             assert body.discretization is None
+            if freestream:
+                assert body.kind.name == "noSlip"
             sdfs.append(paramShapeSdf(ctx))
         if mode == "off":
             ctx.schemeConfig.mdbcNoPenShiftMode = "off"
@@ -253,11 +258,16 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         if trace_shift:
             sys.setprofile(previous)
     wall_seconds = perf_counter() - start
-    if result.diverged or len(history) != steps or result.ctx.spec.nx != pair.defaults["nx"]:
-        raise RuntimeError("Expected a complete run at the matched obstacle resolution")
+    if not history or result.ctx.spec.nx != pair.defaults["nx"] or (len(history) != steps and not result.diverged):
+        raise RuntimeError("Expected measured steps at the matched obstacle resolution")
+    readings = torch.stack(history).cpu()
+    nonfinite_steps = (~readings.isfinite().all(dim=(1, 2))).nonzero().flatten()
+    observed_steps = int(nonfinite_steps[0]) if len(nonfinite_steps) else len(readings)
+    if observed_steps == 0:
+        raise RuntimeError("No finite containment measurements")
     bodies = []
-    for readings in torch.stack(history).cpu().transpose(0, 1):
-        gap, near, inward, inside = readings.unbind(1)
+    for body_readings in readings[:observed_steps].transpose(0, 1):
+        gap, near, inward, inside = body_readings.unbind(1)
         inside_steps = (inside > 0).nonzero().flatten()
         bodies.append(dict(min_gap_over_dx=float(gap.min()), min_gap_step=int(gap.argmin()) + 1,
                            steps_in_impulse_band=int((near > 0).sum()),
@@ -267,6 +277,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                            max_rows_inside=int(inside.max())))
     applied = dict(steps_with_correction=0, first_correction_step=None,
                    corrected_row_steps=0, max_velocity_correction=0.0)
+    corrections = [(step, row) for step, row in corrections if step <= observed_steps]
     if corrections:
         correction_steps, readings = zip(*corrections)
         count, magnitude = torch.stack(readings).cpu().unbind(1)
@@ -275,16 +286,30 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                        first_correction_step=correction_steps[int(active_steps[0])] if len(active_steps) else None,
                        corrected_row_steps=int(count.sum()), max_velocity_correction=float(magnitude.max()))
     scheme = result.ctx.schemeConfig
+    inlet = {}
+    if freestream and not result.diverged:
+        boundary, = scheme.boundaryConditions
+        assert not boundary.forcingFunctions
+        state = result.state.state
+        domain = result.ctx.config.domain
+        positions = periodic_positions(state.positions, domain.periodic, domain.min, domain.max)
+        in_buffer = (boundary.sdf(positions)[0] < 0) & (state.kinds == 0)
+        error = state.velocities[in_buffer, 0] - result.ctx.param("U_target")
+        inlet = dict(inlet_fluid_rows=error.numel(), inlet_speed_error=float(error.abs().max()),
+                     wall_body_speed=float(state.bodyVelocities.abs().max()))
+        assert inlet["inlet_speed_error"] == inlet["wall_body_speed"] == 0
     return dict(case=case.name, variant="single-disc" if single_disc else variant,
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,
+                observed_steps=observed_steps, diverged=result.diverged, stop_reason=result.stopReason,
+                flow_drive="freestream" if freestream else "mean",
                 dt=float(result.ctx.config.dt),
                 integration_scheme=result.ctx.spec.integrationScheme,
                 shifting=scheme.shiftProperties.active,
                 density_diffusion=scheme.diffusionParams.densityDiffusionTerm.name,
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
-                wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / steps,
-                time=float(result.state.t), **applied, bodies=bodies, first_crossings=crossings)
+                wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / len(history),
+                time=float(result.state.t), **inlet, **applied, bodies=bodies, first_crossings=crossings)
 
 
 if __name__ == "__main__":
@@ -294,6 +319,7 @@ if __name__ == "__main__":
     geometry.add_argument("--single-disc", action="store_true",
                           help="Use the registered movingObstacle with the lower disc fixed in place")
     parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
+    parser.add_argument("--freestream", action="store_true", help="Use the streamwise inlet buffer")
     parser.add_argument("--no-shifting", action="store_true", help="Disable particle shifting")
     parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
                         help="Compare an existing sampled-wall density scheme on matched inputs")
@@ -309,22 +335,27 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
+    if args.freestream and not args.single_disc:
+        parser.error("--freestream requires --single-disc")
     if (args.target_dt is None) != (args.sound_speed is None):
         parser.error("--target-dt and --sound-speed must be supplied together")
     if args.target_dt is not None and not args.single_disc:
         parser.error("fixed timestep comparisons use --single-disc")
     if args.target_dt is not None and not (args.target_dt > 0 and args.sound_speed > 0):
         parser.error("timestep and sound speed must be positive")
-    report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
-                                args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
-                                single_disc=args.single_disc, no_shifting=args.no_shifting,
-                                target_dt=args.target_dt, sound_speed=args.sound_speed),
-                        indent=2) + "\n"
+    measurements = measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
+                           args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
+                           single_disc=args.single_disc, no_shifting=args.no_shifting,
+                           target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream)
+    report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
     geometry_name = "single-disc" if args.single_disc else args.variant
+    drive = "-freestream" if args.freestream else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
-    name = f"impulse-band-{geometry_name}{shifting}-{args.mode}-{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json"
+    name = f"impulse-band-{geometry_name}{drive}{shifting}-{args.mode}-{args.steps}{scheme}{timestep}-{scalar_t.__name__}.json"
     (args.output / name).write_text(report)
     print(report, end="")
+    if measurements["diverged"]:
+        sys.exit(1)
