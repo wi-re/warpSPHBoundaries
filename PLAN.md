@@ -18,7 +18,7 @@ over the element adjacency, and warpSPH assembles the physical outputs.
 Keep element results read-only until every wall dependency of a solver
 step is qualified for the element body.
 
-## Where we are (3 Dec 2026)
+## Where we are (4 Dec 2026)
 
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
@@ -36,14 +36,12 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Step 13 remains open. The initial zero-shift caller returns a read-only
-  result at finalization, using live element contacts at the accepted
-  positions. Normal projection and no-penetration need the signed gap
-  and an outward normal on the exposed surface, including at and inside
-  filled bodies. The sampled SDF resolved the gap more readily than the
-  normal and impulse near the airfoil tips.
+- Step 13 remains open. Exterior projection runs at finalization and has
+  registered-case and CUDA replay checks. The read-only artificial mirror
+  viscosity uses the shared Laplacian on both `obstaclePair` variants.
+  No-penetration needs a signed gap and outward normal at and inside the
+  exposed surface.
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
-  Mirror viscosity on either `obstaclePair` variant needs disc `L_0`.
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
   The standalone device-time port is on warpSPH `main`. Steps 11 and 12
@@ -239,6 +237,9 @@ pressure and atomic load accumulation recorded in the
 The contact pressure needs each body's closest point to the query, a
 geometric contact quantity of this library: add its evaluator for triangles,
 directed polygon edges and discs with the caller.
+Bring the measured disc `L_0` into the shared term entry point here for the
+artificial mirror-viscosity caller on both `obstaclePair` variants, as
+approved on 4 December 2026. The remaining term coverage follows step 14.
 **Acceptance:** on registered cases, the closest point matches its exact
 closed form for every geometry. Each element's `G` matches Maple on the
 same representable inputs, and the step's contribution equals that `G`
