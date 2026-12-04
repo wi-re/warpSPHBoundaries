@@ -22,7 +22,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
-            *, single_disc=False):
+            *, single_disc=False, no_shifting=False):
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
@@ -170,6 +170,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             sdfs.append(paramShapeSdf(ctx))
         if mode == "off":
             ctx.schemeConfig.mdbcNoPenShiftMode = "off"
+        if no_shifting:
+            ctx.schemeConfig.shiftProperties.active = False
         if mdbc_density is not None:
             ctx.schemeConfig.mdbcDensityScheme = mdbc_density
 
@@ -180,6 +182,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             sdfs.extend(shapeSdf(kind, args=shapeArgs(kind, radius), offset=centre)
                         for kind, radius, centre in obstacleGeometry(ctx))
         assert ctx.schemeConfig.mdbcNoPenShiftMode == mode
+        if no_shifting:
+            assert not ctx.schemeConfig.shiftProperties.active
         state = system.state
         dx = ctx.spec.L / ctx.spec.nx
         _, fluid, diagnostic = system.stepDiagnostics.raw
@@ -259,6 +263,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
     return dict(case=case.name, variant="single-disc" if single_disc else variant,
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,
                 integration_scheme=result.ctx.spec.integrationScheme,
+                shifting=scheme.shiftProperties.active,
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / steps,
@@ -272,6 +277,7 @@ if __name__ == "__main__":
     geometry.add_argument("--single-disc", action="store_true",
                           help="Use the registered movingObstacle with the lower disc fixed in place")
     parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
+    parser.add_argument("--no-shifting", action="store_true", help="Disable particle shifting")
     parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
                         help="Compare an existing sampled-wall density scheme on matched inputs")
     parser.add_argument("--steps", type=int, default=100)
@@ -286,11 +292,12 @@ if __name__ == "__main__":
         parser.error("--steps must be positive")
     report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
                                 args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
-                                single_disc=args.single_disc),
+                                single_disc=args.single_disc, no_shifting=args.no_shifting),
                         indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
     geometry_name = "single-disc" if args.single_disc else args.variant
-    name = f"impulse-band-{geometry_name}-{args.mode}-{args.steps}{scheme}-{scalar_t.__name__}.json"
+    shifting = "-no-shifting" if args.no_shifting else ""
+    name = f"impulse-band-{geometry_name}{shifting}-{args.mode}-{args.steps}{scheme}-{scalar_t.__name__}.json"
     (args.output / name).write_text(report)
     print(report, end="")

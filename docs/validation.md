@@ -253,6 +253,17 @@ The runs with video took 34.1 s with the fallback off and 34.8 s with it on.
 [Single-disc runs and videos](../results/step13-single-disc/)
 [Impulse onset rerun](../results/step13-single-disc/onset/)
 
+On the same single disc, `--no-shifting` disables the existing δ⁺ particle
+displacement and its transport corrections. With both shifting and the
+impulse off, fluid first entered at step 169, spent 763 steps inside, and
+reached `0.1035 Δx` depth. With shifting off and the impulse on, the
+minimum clearance was `0.139 Δx` and the impulse applied on 1,546 steps,
+starting at step 1. The peak velocity correction was 0.1372 with shifting
+off and 0.01585 with shifting on, in the case's velocity units.
+The no-shifting runs with video took 31.7 s with the impulse off and
+32.7 s with it on.
+[No-shifting runs and videos](../results/step13-single-disc/no-shifting/)
+
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
