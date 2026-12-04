@@ -40,9 +40,9 @@ step is qualified for the element body.
   registered-case and CUDA replay checks. The read-only artificial mirror
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
   The no-penetration fallback needs a signed gap and outward normal at and
-  inside the exposed surface. Primary wall containment remains open:
-  the sampled circle-and-square case crosses both walls with the fallback
-  disabled.
+  inside the exposed surface. The sampled circle-and-square case still
+  crosses both walls with the fallback disabled after restoring the
+  English 2025 ghost reconstruction.
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
