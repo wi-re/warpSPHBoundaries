@@ -561,6 +561,21 @@ def _extended_rim(a: scalar_t, upper: scalar_t, width: scalar_t, near_height2: s
 
 
 @wp.func
+def capped_cylinder_k7_whole(a: scalar_t, far: scalar_t, span: scalar_t, near_height2: scalar_t,
+                             far_height2: scalar_t, c: scalar_t) -> scalar_t:
+    """Whole-rim seed with the transverse span supplied before endpoint rounding."""
+    zero, one = scalar_t(0), scalar_t(1)
+    cap = wp.min(c, one)
+    if cap == zero:
+        return zero
+    upper = far*far
+    if span == zero:
+        beta = scalar_t(0.65807775800294008755)
+        return (upper*beta)*_asinh_ratio(wp.min(cap, wp.sqrt(far_height2)), far)
+    return _extended_rim(a, upper, span, near_height2, far_height2, one, zero, cap, cap*cap)
+
+
+@wp.func
 def capped_cylinder_k7(g: scalar_t, q: scalar_t, c: scalar_t) -> scalar_t:
     """K7 on an intersecting off-axis rim for a nonnegative cap height.
 
@@ -586,15 +601,9 @@ def capped_cylinder_k7(g: scalar_t, q: scalar_t, c: scalar_t) -> scalar_t:
             return bad
         if cap == zero:
             return zero
-        upper = far*far
         far_height2 = (far_offset/q)/q
         span = (gap/q)*(far+near)
-        if span == zero:
-            # The whole-rim formula has a continuous limit when both
-            # transverse endpoints coincide at the working precision.
-            beta = scalar_t(0.65807775800294008755)
-            return (upper*beta)*_asinh_ratio(wp.min(cap, wp.sqrt(far_height2)), far)
-        return _extended_rim(a, upper, span, width, far_height2, one, zero, cap, cap2)
+        return capped_cylinder_k7_whole(a, far, span, width, far_height2, cap)
     if cap == zero or near == one:
         return zero
     tangent = q == half
