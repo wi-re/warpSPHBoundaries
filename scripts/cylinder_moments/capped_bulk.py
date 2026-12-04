@@ -6,7 +6,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.cap_trace import _cap_geometry, _cap_layer, _cap_rim_interval
 from cylinder_moments.capped_axis import CapTail, _tail_coefficients, radial_tail
-from disc_moments.factored import integrate, poly, radial_measure, times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import integrate, poly, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
 
 

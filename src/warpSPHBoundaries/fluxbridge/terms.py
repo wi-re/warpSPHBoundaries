@@ -6,7 +6,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
-from .discs.terms import disc_affine_trace, disc_kernel_gradient
+from .discs.terms import disc_affine_trace, disc_kernel_gradient, disc_kernel_laplacian
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import edge_affine_trace, edge_kernel_gradient, edge_kernel_laplacian
@@ -114,7 +114,7 @@ def kernel_laplacian(rows: InteractionRows, particle: int, hit: ElementInteracti
     """Integral of Delta_x W(x - y, h_i) over the element's solid within the support.
 
     `kernel` is Core's KernelFunctions value. Units are 1/length^2. Callers
-    resolve support with require_terms, which rejects discs.
+    resolve support with require_terms.
     """
     if rows.points.shape[1] == 3:
         return triangle_kernel_laplacian(hit.query, rows.supports[particle], rows.points,
@@ -122,6 +122,10 @@ def kernel_laplacian(rows: InteractionRows, particle: int, hit: ElementInteracti
     if rows.points.shape[1] == 2:
         return edge_kernel_laplacian(hit.query, rows.supports[particle], rows.points,
                                      int(hit.element), kernel)
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_kernel_laplacian(hit.query, rows.supports[particle], rows.points[element, 0],
+                                     rows.radii[element], kernel)
     return scalar_t(wp.nan)
 
 

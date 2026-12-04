@@ -1,4 +1,4 @@
-"""Analytic terms of disc elements in the tube-map expansion.
+"""Analytic terms of disc elements.
 
 For a solid disc of radius rho h and a query at distance A h from its
 centre, the divergence theorem reduces G = int grad_x W dy over the disc
@@ -49,7 +49,8 @@ radius range. Beyond z^5 the coefficients of each weight keep one sign and
 decrease in magnitude, so each truncation is below |f_6| z^6 / (1 - z)
 relative to (2/sqrt(b)) int k dw; |f_6| is 273/1024, 77/128 and 7/64 for c, d, s.
 What is missing for an exact disc term is the elliptic reduction of
-docs/derivations/disc-moments.md, as for the gradient.
+docs/derivations/disc-moments.md, as for the gradient. The constant
+Laplacian uses that reduction through the factored Carlson arc flux.
 """
 
 import warp as wp
@@ -59,12 +60,25 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
+from .factored import disc_flux
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
 
 # Requests this discretization evaluates, each within its support domain.
-TERMS = frozenset({Term.kernel_gradient, Term.affine_gradient_trace})
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace})
+
+
+@wp.func
+def disc_kernel_laplacian(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                          kernel: wp.int32) -> scalar_t:
+    """Signed radial derivative flux through the disc arc in the support."""
+    # Wendland6 needs degree 11 for the Laplacian contraction, the highest
+    # degree among the layered profiles. The gradient contraction is unused.
+    h_inv = scalar_t(1) / support
+    unused, laplacian = disc_flux(radius * h_inv, wp.length(query - centre) * h_inv,
+                                 kernel, moments_t(), False)
+    return laplacian * h_inv * h_inv
 
 # Weight families of the tube expansion.
 _COS, _DIFFERENCE, _SINE = 0, 1, 2

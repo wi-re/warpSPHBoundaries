@@ -4,7 +4,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
-from disc_moments.factored import integrate, poly, radial_measure, times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import integrate, poly, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers
 
 # Indices follow the mathematical columns in the independent Maple reference.

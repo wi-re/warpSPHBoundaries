@@ -6,7 +6,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from disc_moments.coverage import half_arc, lens_areas
 from disc_moments.cutoff import cutoff_trace, store_cutoff
-from disc_moments.factored import integrate, radial_measure, times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import integrate, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 

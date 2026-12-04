@@ -3,7 +3,7 @@
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from disc_moments.factored import carlson_s_reflection, carlson_s_update, product, quotient, root
+from warpSPHBoundaries.fluxbridge.discs.factored import carlson_s_reflection, carlson_s_update, product, quotient, root
 from disc_moments.power_coefficients import carlson_coefficients, coeffs_t, radial_powers, root_coefficients
 from warpSPHBoundaries.fluxbridge.math.capped_cylinder_k7 import capped_cylinder_k7, capped_cylinder_k7_whole
 from warpSPHBoundaries.fluxbridge.math.elliptic import _DUPLICATION_LIMIT, carlson_rj_cap

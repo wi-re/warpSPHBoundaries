@@ -6,7 +6,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.surface import side_margin
-from disc_moments.factored import radial_measure
+from warpSPHBoundaries.fluxbridge.discs.factored import radial_measure
 from warpSPHBoundaries.fluxbridge.math.cylinder_appell import cylinder_appell_whole
 from warpSPHBoundaries.fluxbridge.math.dilogarithm import dilog_imag
 from warpSPHBoundaries.fluxbridge.math.elliptic import (

@@ -1,0 +1,261 @@
+"""Factored disc fluxes at unit support. Centred Carlson moments for Wendland and spline profiles."""
+from typing import Any
+
+import warp as wp
+
+from warpSPHCore.enumTypes import KernelFunctions
+from warpSPHCore.kernels.properties import eval_C_d
+from warpSPHCore.kernels.eval_kernel import eval_dkdq
+from warpSPHCore.wp_type_config import scalar_t
+from ..math.kernel_layers import kernel_layers
+from ..math.elliptic import _DUPLICATION_LIMIT, _duplication_step
+
+# The polynomial width follows from the kernel degree and angular weight.
+poly = wp.types.vector(length=Any, dtype=scalar_t)
+WIDTH = {"Wendland2": 8, "Wendland4": 11, "Wendland6": 14,
+         "CubicSpline": 7, "QuarticSpline": 8, "QuinticSpline": 9, "B7": 10}
+
+
+@wp.func
+def product(a: poly, b: poly):
+    c = type(a)()
+    for i in range(wp.static(len(a))):
+        for j in range(i+1):
+            c[i] += a[j]*b[i-j]
+    return c
+
+
+@wp.func
+def quotient(a: poly, b: poly):
+    c = type(a)()
+    for i in range(wp.static(len(a))):
+        value = a[i]
+        for j in range(1,i+1):
+            value -= b[j]*c[i-j]
+        c[i] = value/b[0]
+    return c
+
+
+@wp.func
+def root(a: poly):
+    c = type(a)()
+    c[0] = wp.sqrt(a[0])
+    for i in range(1,wp.static(len(a))):
+        value = a[i]
+        for j in range(1,i):
+            value -= c[j]*c[i-j]
+        c[i] = value/(scalar_t(2)*c[0])
+    return c
+
+
+@wp.func
+def times_linear(a: poly, n: int, constant: scalar_t, slope: scalar_t):
+    b = type(a)()
+    b[0] = constant*a[0]
+    for i in range(1,n+2):
+        b[i] = constant*a[i]+slope*a[i-1]
+    return b
+
+
+@wp.func
+def linear_root(slope: scalar_t, a: poly):
+    """Coefficients of sqrt(1+slope*t) through the required polynomial degree."""
+    value = type(a)()
+    value[0] = scalar_t(1)
+    for j in range(1,wp.static(len(a))):
+        value[j] = value[j-1]*slope*scalar_t(3-2*j)/scalar_t(2*j)
+    return value
+
+
+@wp.func
+def carlson_s_reflection(accum: poly, determinant: poly, power: scalar_t):
+    return accum + root(product(accum, accum) + power * determinant)
+
+
+@wp.func
+def carlson_s_update(reflected: poly, determinant: poly, fraction: poly, power: scalar_t, unit: poly):
+    return scalar_t(.5) * quotient(reflected - power * product(fraction, determinant),
+                                    unit + product(fraction, reflected))
+
+
+@wp.func
+def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
+    """RF(AY, AZ, 1) and coefficients of A RJ/(3(1+t)); scale=A, lower=Y, upper=Z.
+
+    The pole is A(1-t)/(1+t). Each coefficient integrates v*(2v-1)^j.
+    At A=0 only the finite weighted coefficients enter the flux.
+    """
+    one = scalar_t(1)
+    half = scalar_t(.5)
+    scale_root = wp.sqrt(scale)
+    ry = wp.sqrt(lower)
+    rz = wp.sqrt(upper)
+    constant = type(a)()
+    constant[0] = one
+    # Homogenize the moving pole A*(1-t)/(1+t) before duplicating.
+    plus = constant
+    plus[1] = one
+    minus = constant
+    minus[1] = -one
+    root_plus = linear_root(one,a)
+    root_minus = linear_root(-one,a)
+    # accum = (1+t)^(3/2) times the Carlson-FitzSimons S parameter divided by A.
+    accum = half*product(product(root_minus+ry*root_plus,root_minus+rz*root_plus),
+                         scale_root*root_minus+root_plus)
+    determinant = product(product(minus-lower*plus,minus-upper*plus),scale*minus-plus)
+
+    x = scale*lower
+    y = scale*upper
+    z = one
+    p = scale
+    quarter_power = one
+    for step in range(wp.static(_DUPLICATION_LIMIT)):
+        sx = wp.sqrt(x)
+        sy = wp.sqrt(y)
+        sz = wp.sqrt(z)
+        if step>0:
+            # Carlson-FitzSimons A.3 with S scaled by the original pole.
+            reflected = carlson_s_reflection(accum, determinant, quarter_power)
+            fraction = type(a)()
+            if scale>scalar_t(0):
+                # Form A*4^-m/d_m as three bounded ratios to avoid a tiny product.
+                sp = wp.sqrt(p)
+                rp_m = sp*linear_root(one-scalar_t(2)*quarter_power*scale/p,a)
+                f = (rp_m+sx*root_plus)/(sp+sx)
+                g = (rp_m+sy*root_plus)/(sp+sy)
+                h = (rp_m+sz*root_plus)/(sp+sz)
+                denom = product(product(f,g),h)
+                weight = ((scale/(sp+sx))/(sp+sy))*(quarter_power/(sp+sz))
+                fraction = quotient(weight*constant,denom)
+            accum = carlson_s_update(reflected, determinant, fraction, quarter_power, constant)
+        nx,ny,nz,unused,pivot = _duplication_step(x,y,z)
+        p = scalar_t(.25)*(p+sx*(sy+sz)+sy*sz)
+        x = nx
+        y = ny
+        z = nz
+        quarter_power *= scalar_t(.25)
+
+    # RC(1,1+e) = 1-e/3+O(e²) at the terminal Carlson mean.
+    inverse = quotient(constant,accum)
+    residual = quarter_power*product(determinant,product(inverse,inverse))
+    weighted = product(root_plus,product(inverse,constant-residual/scalar_t(3)))
+    rf = scalar_t(0)
+    if scale>scalar_t(0):
+        mean = (x+y+z)/scalar_t(3)
+        rf = one/wp.sqrt(mean)
+        terminal = ((quarter_power*scale)/mean)*rf/scalar_t(3)
+        for j in range(wp.static(len(a))):
+            weighted[j] += terminal
+            terminal = -terminal
+    return rf,weighted
+
+
+@wp.func
+def integrate(profile: poly, endpoint: scalar_t, near: scalar_t, width: scalar_t,
+              rf: scalar_t, moments: poly, divided_by_radius: bool):
+    # For du/r integrate P(-1) + 2v(P-P(-1))/(1+z) under the Carlson measure.
+    # For du apply that identity to rP, using r=a+Hv.
+    constant = near
+    linear = width
+    if divided_by_radius:
+        constant = scalar_t(1)
+        linear = scalar_t(0)
+    total = constant*endpoint*rf
+    divided = scalar_t(0)
+    for i in range(wp.static(len(profile))-1,-1,-1):
+        total += (linear*profile[i]+scalar_t(2)*constant*divided)*moments[i]
+        divided = profile[i]-divided
+    return total
+
+
+@wp.func
+def disc_flux(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly,
+              evaluate_gradient: bool):
+    zero = scalar_t(0)
+    one = scalar_t(1)
+    centre = wp.max(rho,d)
+    half_span = wp.min(rho,d)
+    a = centre-half_span
+    if rho == zero or (wp.max(one,half_span)-centre)+wp.min(one,half_span)<=zero:
+        return zero, zero
+    norm = eval_C_d(2,kernel)
+    if d==zero:
+        return zero, scalar_t(2)*scalar_t(wp.pi)*rho*norm*eval_dkdq(rho,2,kernel)
+
+    b = rho+d
+    diameter = scalar_t(2)*half_span
+    normal = scalar_t(2)*rho*(rho-d)
+    w2 = kernel==wp.static(KernelFunctions.Wendland2.value)
+    w4 = kernel==wp.static(KernelFunctions.Wendland4.value)
+    w6 = kernel==wp.static(KernelFunctions.Wendland6.value)
+    spline = not (w2 or w4 or w6)
+    layers = kernel_layers(kernel)
+    gradient = zero
+    laplacian = zero
+    moments = type(coefficients)()
+    rf = zero
+    have_whole_arc = bool(False)
+    for i in range(layers.count):
+        knot = layers.radii[i]
+        margin = (wp.max(knot,half_span)-centre)+wp.min(knot,half_span)
+        if margin<=zero:
+            continue
+        excess = (centre-knot)+half_span
+        q = wp.min(b,knot)
+        width = wp.min(diameter,margin)
+        h = scalar_t(.5)*width
+        mid = a+h
+        sine = one
+        lower = zero
+        if excess>zero:
+            sine = wp.sqrt((width/diameter)*((q+a)/(b+a)))
+            lower = excess/diameter
+        # Distinct truncated powers can end at the same farthest point.
+        if excess>zero or not have_whole_arc:
+            rf,moments = radial_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),coefficients)
+            have_whole_arc = excess<=zero
+
+        profile = type(coefficients)()
+        profile[0] = one
+        endpoint = one
+        degree = int(0)
+        power = layers.degree-1
+        weight = zero
+        if w2:
+            power = 3
+            weight = -scalar_t(20)
+        elif w4:
+            degree = 1
+            power = 5
+            weight = -scalar_t(56)/scalar_t(3)
+            profile[0] = one+scalar_t(5)*mid
+            profile[1] = scalar_t(5)*h
+            endpoint = one+scalar_t(5)*a
+        elif w6:
+            degree = 2
+            power = 7
+            weight = -scalar_t(22)
+            profile[0] = one+mid*(scalar_t(7)+scalar_t(16)*mid)
+            profile[1] = h*(scalar_t(7)+scalar_t(32)*mid)
+            profile[2] = scalar_t(16)*h*h
+            endpoint = one+a*(scalar_t(7)+scalar_t(16)*a)
+        else:
+            weight = -scalar_t(layers.degree)*layers.coefficients[i,layers.degree]
+        remainder = wp.max(zero,-excess)+h
+        for j in range(power):
+            profile = times_linear(profile,degree+j,remainder,-h)
+            endpoint *= margin
+        degree += power
+
+        measure = scalar_t(2)*sine/(q+a)
+        if evaluate_gradient:
+            angular = times_linear(profile,degree,scalar_t(.5),scalar_t(.5))
+            angular = times_linear(angular,degree+1,mid+a,h)
+            angular = times_linear(angular,degree+2,scalar_t(.5)*(one+lower),-h/diameter)
+            angular = times_linear(angular,degree+3,one+h/(b+a),h/(b+a))
+            g = integrate(angular,zero,a,width,rf,moments,spline)
+            gradient += weight*width*measure*g
+        radial = times_linear(times_linear(profile,degree,h,h),degree+1,mid+a,h)
+        l = integrate(normal*profile+radial,normal*endpoint,a,width,rf,moments,spline)
+        laplacian += weight*measure*l
+    return scalar_t(4)*norm*rho*gradient, scalar_t(2)*norm*laplacian

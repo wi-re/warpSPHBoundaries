@@ -49,7 +49,7 @@ def references(name):
 def primitives(name, device):
     import warp as wp
     from warpSPHCore.wp_type_config import scalar_t
-    from disc_moments.factored import WIDTH, radial_measure
+    from warpSPHBoundaries.fluxbridge.discs.factored import WIDTH, radial_measure
     width = WIDTH[name]
     vector = wp.types.vector(length=width, dtype=scalar_t)
 

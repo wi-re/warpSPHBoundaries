@@ -4,7 +4,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.capped_axis import CapTail, _cap_slice, _tail_coefficients
-from disc_moments.factored import integrate, poly, radial_measure, times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import integrate, poly, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.elliptic import _duplication_shift, _rj_rest, carlson_rc_roots
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
 

@@ -3,7 +3,7 @@
 import warp as wp
 
 from disc_moments.arc import moments_at_endpoint, radial_coefficients
-from disc_moments.factored import integrate, poly, radial_measure, times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import integrate, poly, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 from warpSPHBoundaries.fluxbridge.math.elliptic import _DUPLICATION_LIMIT, _rf_weighted_rd, carlson_rf_rd
 from warpSPHCore.enumTypes import KernelFunctions

@@ -144,8 +144,7 @@ def test_require_terms_rejects_what_the_discretizations_do_not_evaluate(tensor):
     straight = _roster(triangle, edge)
 
     fb.require_terms(straight, (G, L_0), kernel, plane)
-    with pytest.raises(NotImplementedError, match="L_0 integral for discs"):
-        fb.require_terms(_roster(triangle, _disc(tensor, tensor(1.0))), (L_0,), kernel, plane)
+    fb.require_terms(_roster(triangle, _disc(tensor, tensor(1.0))), (L_0,), kernel, plane)
     with pytest.raises(NotImplementedError, match="2D elements; the domain is 3D"):
         fb.require_terms(straight, (G,), kernel, _domain(tensor, 3))
     with pytest.raises(NotImplementedError, match="Gaussian"):

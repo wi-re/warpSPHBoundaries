@@ -17,7 +17,7 @@ from cylinder_moments.capped_solid import (
 )
 from cylinder_moments.capped_volume import capped_support_volume
 from cylinder_moments.side_log_moments import side_algebraic_moments
-from disc_moments.factored import times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import times_linear
 from disc_moments.power_coefficients import coeffs_t
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
 

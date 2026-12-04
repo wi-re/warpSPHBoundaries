@@ -8,7 +8,7 @@ from cylinder_moments.capped_axis import CapTail, capped_axis_occupancy, radial_
 from cylinder_moments.capped_volume import capped_support_volume
 from cylinder_moments.coaxial import coaxial_constant_laplacian
 from cylinder_moments.side_log_moments import side_algebraic_moments, side_log_moments
-from disc_moments.factored import times_linear
+from warpSPHBoundaries.fluxbridge.discs.factored import times_linear
 from disc_moments.power_coefficients import carlson_coefficients, coeffs_t
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 

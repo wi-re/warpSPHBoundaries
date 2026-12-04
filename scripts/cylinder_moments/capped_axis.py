@@ -4,7 +4,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.axis import cylinder_axis_occupancy
-from disc_moments.factored import poly
+from warpSPHBoundaries.fluxbridge.discs.factored import poly
 from warpSPHBoundaries.fluxbridge.edges.line_moments import integrate_layer
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers, moments_t
 

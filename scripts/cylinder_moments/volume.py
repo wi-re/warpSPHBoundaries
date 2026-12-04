@@ -4,7 +4,7 @@ import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
 from cylinder_moments.surface import moment_pair, side_margin, side_parameters
-from disc_moments.factored import radial_measure
+from warpSPHBoundaries.fluxbridge.discs.factored import radial_measure
 from warpSPHBoundaries.fluxbridge.math.elliptic import carlson_rj_cylinder
 
 

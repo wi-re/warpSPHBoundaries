@@ -1,16 +1,14 @@
 """Check the constant kernel Laplacian L_0 on registered cases against Maple.
 
 L_0 = int_S Delta_x W dV is the wall term of the decided mirror viscosity
-(docs/discretization-interface.md, wall viscosity). No solver operation
-calls it yet. The test observes the delta+-SPH step's real element call in
-region 13 for each stage's boundary adjacency and state, evaluates L_0 for
-every live triangle and directed-edge interaction on those inputs, and
+(docs/discretization-interface.md, wall viscosity). The test observes the
+delta+-SPH stage's returned boundary adjacency and state, evaluates L_0 for
+every live element interaction on those inputs, and
 compares it with maple/54_wall_laplacian.mpl. Maple forms L_0 from the two
 area moments I_0[W_rr] and I_0[K_1], not from the edge flux the Warp
-evaluator uses. Discs have no L_0 evaluator and are rejected at setup.
+evaluator uses.
 """
 
-from importlib import import_module
 from pathlib import Path
 import subprocess
 
@@ -23,7 +21,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from test_continuity_wall import _KERNELS, _case_params, _geometry_arguments, _probe_bodies
-from test_registered_geometry import _query_rows, _run_probe, maple  # noqa: F401
+from test_registered_geometry import _query_rows, maple, run_observed_delta  # noqa: F401
 
 pytestmark = pytest.mark.registered_case
 
@@ -38,7 +36,7 @@ def record_laplacians(
 ):
     particle = wp.tid()
     slot = query_slots[particle]
-    if slot < 0 or rows.points.shape[1] == 1:
+    if slot < 0:
         return
     for candidate in range(fb.interaction_count(rows, particle)):
         hit = fb.element_interaction(rows, particle, candidate)
@@ -132,8 +130,11 @@ def _laplacian_tolerance(kernel, record, eps):
     """
     normalization, degree, mass = _KERNELS[kernel]
     h = torch.tensor(record["supports"], dtype=torch.float64)[:, None]
-    return eps * normalization / h**2 * (6 * degree * degree * mass
-                                         + 8 * max(record["extent"]) / h)
+    ratio = max(record["extent"]) / h
+    edge = eps * normalization / h**2 * (6 * degree * degree * mass + 8 * ratio)
+    disc = eps * normalization / h**2 * (64 + 8 * ratio)
+    is_disc = torch.tensor([len(points) == 1 for points in record["elements"]])[None, :]
+    return torch.where(is_disc, disc, edge)
 
 
 def _check_terms(observed, expected, record, kernel, eps):
@@ -153,40 +154,38 @@ def _check_terms(observed, expected, record, kernel, eps):
     ("openFlow", 1, "triangles"), ("openFlow", 1, "polygons"),
     ("movingObstacle", 2, "triangles"), ("movingObstacle", 2, "polygons"),
     ("obstaclePair", 2, "triangles"), ("obstaclePair", 2, "polygons"),
+    ("obstaclePair", 2, "discs"),
 ])
-def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, monkeypatch,
-                                                           case_name, steps, kind):
+def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, case_name, steps, kind):
     from warpSPH.cases import importCase
+    from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
 
     case = importCase(case_name)
-    gap_rows = None
-    if case_name == "obstaclePair":
-        from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
+    upper_wall = None
+    records = []
 
-        def gap_rows(ctx, state):
+    def probes(ctx, state):
+        nonlocal upper_wall
+        if case_name == "obstaclePair":
+            upper_wall = obstacleGeometry(ctx)[1]
+        return _probe_bodies(ctx, state, case_name, kind)
+
+    def observe(result, inputs):
+        _, _, state, boundary, *_ = result
+        config = inputs["config"]
+        extra = None
+        if upper_wall is not None:
             # Fluid rows between the two obstacles' facing surfaces.
-            _, half_size, centre = obstacleGeometry(ctx)[1]
+            _, half_size, centre = upper_wall
             fluid = state.kinds == 0
             near = state.positions[:, 0].abs() < half_size / 4
             between = state.positions[:, 1].abs() < centre[1] - half_size
-            return (fluid & near & between).nonzero().flatten().cpu()
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta.continuityWallRate
-    current = {}
-    records = []
+            extra = (fluid & near & between).nonzero().flatten().cpu()
+        records.append(_capture(boundary, state, config.domain, config.kernel,
+                                sweep=not records, extra_rows=extra))
 
-    def on_stage(ctx, state, boundary, domain):
-        current.update(extra=gap_rows(ctx, state) if gap_rows else None)
-
-    def observe(boundary, state, domain, kernel, *, out=None):
-        records.append(_capture(boundary, state, domain, kernel, sweep=not records,
-                                extra_rows=current.get("extra")))
-        return original(boundary, state, domain, kernel, out=out)
-
-    monkeypatch.setattr(delta, "continuityWallRate", observe)
-    _run_probe(case, tensor, monkeypatch,
-               lambda ctx, state: _probe_bodies(ctx, state, case_name, kind), steps=steps,
-               params=_case_params(case, case_name, kind), on_stage=on_stage)
+    run_observed_delta(case, tensor, observe, probes=probes, steps=steps,
+                       params=_case_params(case, case_name, kind))
     assert len(records) >= steps
 
     eps = torch.finfo(records[0]["terms"].dtype).eps
@@ -207,7 +206,9 @@ def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, monkey
     # Non-vacuous: resolved terms on both signs, including the seams and rotation.
     assert hits > 0 and (0, 0) in images
     values = torch.cat([record["terms"][..., 0][record["terms"][..., 1] > 0] for record in records])
-    assert (values > 0).any() and (values < 0).any()
+    assert (values > 0).any()
+    if kind != "discs":
+        assert (values < 0).any()
     if case_name == "openFlow":
         assert {(-1, 0), (1, 0)} <= images
     if case_name == "movingObstacle":
