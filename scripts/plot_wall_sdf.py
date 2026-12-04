@@ -12,7 +12,9 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, NullFormatter
 
 
@@ -99,17 +101,22 @@ def mark_endpoint(ax, sweep, key, label_format, offset):
                 bbox=dict(facecolor="white", edgecolor="none", pad=1.4), zorder=5)
 
 
-def read_stencil(root):
-    foil = root / "float64" / "naca2412"
-    with (foil / "dx-over-64" / "accuracy.csv").open(newline="") as stream:
-        row = max((r for r in csv.DictReader(stream) if r["impulse_error"]),
-                  key=lambda r: float(r["impulse_error"]))
+def read_contour(foil):
     payload = (foil / "maple-input.mpl").read_text().split("reportPolygonContacts(", 1)[1]
     contour_text = payload.split("]],", 1)[0] + "]]"
     contour = [tuple(float(Fraction(v)) for v in pair) for pair in
                re.findall(r"\[([-\d/]+),([-\d/]+)\]", contour_text)]
     if len(contour) < 3:
         raise ValueError("The Maple input contains no airfoil contour")
+    return contour
+
+
+def read_stencil(root):
+    foil = root / "float64" / "naca2412"
+    with (foil / "dx-over-64" / "accuracy.csv").open(newline="") as stream:
+        row = max((r for r in csv.DictReader(stream) if r["impulse_error"]),
+                  key=lambda r: float(r["impulse_error"]))
+    contour = read_contour(foil)
     match = FORWARD_Y.search((root / "stencil-trace.log").read_text())
     if match is None:
         raise ValueError("The forward-y Maple result is missing from the stencil trace")
@@ -308,6 +315,84 @@ def plot_airfoil_regions(root):
     plt.close(fig)
 
 
+def paint_spatial_probes(ax, contour, probes, cmap, norm, *, size):
+    ax.fill(*zip(*contour), facecolor="#E9EEF4", edgecolor=SECONDARY, lw=1.0, zorder=2)
+    ordered = sorted(probes)
+    for marker, interior in (("o", False), ("D", True)):
+        angles, x, y = zip(*((a, x, y) for a, x, y, d in ordered if (d < 0) == interior))
+        ax.scatter(x, y, c=angles, cmap=cmap, norm=norm, marker=marker,
+                   s=size, edgecolor="white", linewidth=0.4, zorder=3)
+    ax.set_aspect("equal", adjustable="box")
+    ax.grid(color=GRID, linewidth=0.75)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0, pad=4)
+    ax.set_xlabel("x from leading edge / Δx")
+    ax.set_ylabel("y / Δx")
+
+
+def plot_airfoil_spatial(root):
+    foil = root / "float64" / "naca2412"
+    outline = read_contour(foil)
+    leading_x = min(x for x, _ in outline)
+    contour = [((x-leading_x)/DX, y/DX) for x, y in outline]
+    span = max(y for _, y in contour) - min(y for _, y in contour)
+    bins = (0, 0.01, 0.1, 1, 5, 15, 45, 90, 180)
+    cmap = ListedColormap(("#B5DCE8", "#78BACC", "#4E99B5", "#687DAE",
+                           "#825F9F", "#A84D82", "#BE464C", "#841E31"))
+    norm = BoundaryNorm(bins, cmap.N)
+
+    fig = plt.figure(figsize=(14.3, 9.2))
+    heading(fig, "Where the normal errors sit on the airfoil",
+            f"NACA 2412 · chord 0.5 length units = 32 Δx · vertical span {span:.2f} Δx · FP64")
+    handles = [Line2D([], [], color="none", marker=marker, markerfacecolor=SECONDARY,
+                      markeredgecolor="white", markersize=7, label=label)
+               for marker, label in (("o", "Exterior probe"), ("D", "Interior probe"))]
+    handles.append(Line2D([], [], color=SECONDARY, ls="--", label="Trailing-edge zoom"))
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.051, 0.863), frameon=False,
+               ncol=3, columnspacing=2.1, handlelength=2)
+    layout = fig.add_gridspec(2, 2, left=0.067, right=0.976, top=0.777, bottom=0.182,
+                             width_ratios=(2.35, 1), hspace=0.49, wspace=0.24)
+    zoom_x, zoom_y = (29.5, 33.4), (-1.30, 1.47)
+    for i, divisor in enumerate((8, 64)):
+        with (foil / f"dx-over-{divisor}" / "accuracy.csv").open(newline="") as stream:
+            probes = [(float(r["angle_deg"]), (float(r["x"]) - leading_x)/DX,
+                       float(r["y"])/DX, float(r["exact_gap"]))
+                      for r in csv.DictReader(stream) if r["angle_deg"]]
+        full = fig.add_subplot(layout[i, 0])
+        zoom = fig.add_subplot(layout[i, 1])
+        paint_spatial_probes(full, contour, probes, cmap, norm, size=16)
+        paint_spatial_probes(zoom, contour, probes, cmap, norm, size=31)
+        full.set_title(f"Δx/{divisor} grid · full airfoil", loc="left", pad=10)
+        zoom.set_title(f"Δx/{divisor} grid · trailing edge", loc="left", pad=10)
+        full.set(xlim=(-1.5, 33.8), ylim=(-3.7, 3.9))
+        zoom.set(xlim=zoom_x, ylim=zoom_y)
+        full.set_xticks((0, 4, 8, 12, 16, 20, 24, 28, 32))
+        zoom.set_xticks((30, 31, 32, 33))
+        full.add_patch(Rectangle((zoom_x[0], zoom_y[0]), zoom_x[1] - zoom_x[0], zoom_y[1] - zoom_y[0],
+                                 fill=False, edgecolor=SECONDARY, linewidth=1.15, linestyle="--", zorder=4))
+        if i == 0:
+            full.annotate("", (32, -3.08), xytext=(0, -3.08),
+                          arrowprops=dict(arrowstyle="<->", color=SECONDARY, lw=1))
+            full.text(16, -2.97, "32 Δx chord", ha="center", va="bottom", fontsize=9, color=SECONDARY)
+        if divisor == 64:
+            angle, x, y, gap = max(p for p in probes if p[-1] < 0)
+            zoom.scatter(x, y, s=110, facecolor="none", edgecolor=INK, linewidth=1.25, zorder=5)
+            zoom.annotate(f"{angle:.0f}° inside", (x, y), xytext=(0.05, 0.91), textcoords="axes fraction",
+                          arrowprops=dict(arrowstyle="-", color=INK, lw=0.85), fontsize=9, zorder=6,
+                          bbox=dict(facecolor="white", edgecolor="none", pad=1.8))
+
+    bar_axis = fig.add_axes((0.29, 0.088, 0.46, 0.024))
+    colorbar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=bar_axis,
+                           orientation="horizontal", ticks=bins, spacing="uniform")
+    colorbar.set_label("Normal error against Maple (degrees)", labelpad=4)
+    colorbar.ax.set_xticklabels([f"{edge:g}°" for edge in bins])
+    colorbar.ax.tick_params(length=0, pad=3)
+    fig.text(0.055, 0.026, "Markers show sampled positions. Both views use equal x and y scales.",
+             fontsize=9, color=SECONDARY)
+    fig.savefig(root / "sdf-airfoil-spatial.png", dpi=170)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=ROOT / "results" / "step13-sdf-grid")
@@ -318,6 +403,7 @@ def main():
     plot_cost(args.results, sweep)
     plot_contact_sides(args.results)
     plot_airfoil_regions(args.results)
+    plot_airfoil_spatial(args.results)
 
 
 if __name__ == "__main__":

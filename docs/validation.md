@@ -134,6 +134,10 @@ also shows the 95th percentile of the targeted probes. The trailing edge
 supplied the worst exterior error at all six spacings. At `Δx/64` in FP64,
 its exterior maximum was 11° and its 95th percentile was 0.011°. Exterior
 maxima at the leading edge and mid-chord were 0.003° and 0.00072°.
+The [spatial plot](../results/step13-sdf-grid/sdf-airfoil-spatial.png)
+places individual probes on the same represented contour, at equal x and
+y scales and with separate trailing-edge zooms for `Δx/8` and `Δx/64`.
+The nominal chord is `32 Δx` and the contour's vertical span is `3.89 Δx`.
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
