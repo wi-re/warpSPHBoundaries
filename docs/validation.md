@@ -66,21 +66,22 @@ moments `I_0[W_rr]` and `I_0[K_1]`. `tests/test_affine_trace.py` checks
 the area moments `I_{e_j+e_k}[K_1]` and `I_0[W]`, directed edges from their
 exact line share. `tests/test_pressure_wall.py` qualifies the read-only δ⁺
 pressure wall against `maple/61_pressure_wall.mpl`. `tests/test_wall_shift.py`
-uses `maple/26_registered_geometry.mpl` to check the zero-shift contact set
-at the unshifted accepted positions of both `obstaclePair` variants. It
-checks the computed shift on both sides of the contact set and compares
-the returned step with a sampled-only run. A moving `drivenSquare` element
-checks the read-only shift on accepted CUDA replays. For Warp throughput, run
+uses `maple/65_element_wall_shift.mpl` to check the read-only exterior
+projection at the unshifted accepted positions of both `obstaclePair`
+variants. It checks that the inward component is removed and the remaining
+shift agrees with Maple, and compares the step with a sampled-only run.
+A moving `drivenSquare` element checks the projection on accepted CUDA
+replays. For Warp throughput, run
 `scripts/bench_continuity_wall.py --device cuda:0` in FP32 and FP64, sweeping
 `--levels` through large batches, with `--term laplacian` for `L_0` and
 `--term pressure` for the pressure caller and its element-to-body load
 reduction. `--renormalized` measures the opt-in acceleration with its
 reaction channel unmeasured. The pressure timings reuse prepared element
-adjacencies. `--term zero-shift` includes placement, eager validity checks
-and the read-only output copy, counting only candidates visited before or at
-the first overlap in each row. Set `WARPSPH_DEVELOPMENT_ROOT` to
+adjacencies. `--term shift` measures the contact-normal projection,
+including placement, eager validity checks and the read-only output copy.
+Set `WARPSPH_DEVELOPMENT_ROOT` to
 the checkout root to write new results under `results/continuity-wall/`,
-`results/wall-laplacian/`, `results/pressure-wall/` or `results/zero-wall-shift/`.
+`results/wall-laplacian/`, `results/pressure-wall/` or `results/normal-wall-shift/`.
 [Benchmark policy](../AGENTS.md)
 
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
@@ -138,6 +139,14 @@ The [spatial plot](../results/step13-sdf-grid/sdf-airfoil-spatial.png)
 places individual probes on the same represented contour, at equal x and
 y scales and with separate trailing-edge zooms for `Δx/8` and `Δx/64`.
 The nominal chord is `32 Δx` and the contour's vertical span is `3.89 Δx`.
+[`check_wall_shift_sdf.py`](../scripts/check_wall_shift_sdf.py) compares the
+sampled SDF with an exact box projection on the stock case's actual
+pre-shift positions and shifts. At `Δx/8` the maximum displacement error
+was 0.42% of the largest removed component in FP32 and 0.37% in FP64.
+All four tested spacings agreed with Maple on which rows touched the box
+support. The nearest captured contacting row had a `0.400 Δx` gap, so these
+rows measure exterior shifting beyond the no-penetration cutoff.
+[Registered SDF comparison](../results/step13-normal-shift/sdf/)
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
