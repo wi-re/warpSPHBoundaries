@@ -24,7 +24,7 @@ SOURCES = {
     "surface": "capped-cylinder-surface",
     "stress": "capped-cylinder-stress",
     "rim": "capped-cylinder-rim",
-    "wendland2-bulk": "capped-wendland2",
+    "solid-bulk": "capped-solid",
     "bulk": "capped-cylinder-bulk",
     "hessian": "capped-cylinder-hessian",
     "additional": "capped-cylinder-additional",
@@ -40,7 +40,7 @@ SOURCE_NAMES = {
     "surface": "Side and end caps",
     "stress": "Surface lever-by-normal moments",
     "rim": "Off-axis axial gradient",
-    "wendland2-bulk": "Wendland2 finite-solid occupancy, transverse gradient and Laplacian",
+    "solid-bulk": "Finite-solid occupancy, transverse gradient and Laplacian",
     "bulk": "Axial-odd bulk contractions",
     "hessian": "Hessian components from cap traces",
     "additional": "Additional off-axis axial contractions",
@@ -56,7 +56,7 @@ DOMAINS = {
     "surface": "Finite filled cylinder and unit support, with arbitrary transverse distance and signed axial caps. Unweighted side and cap geometry plus scalar and first W moments on each cap.",
     "stress": "Unweighted constant-stress lever-by-normal tensor ∫ q⊗n dS. The side evaluates XX, YY and ZX together. Each cap evaluates XZ and ZZ together with its outward normal. Transverse reflection gives the omitted zero components.",
     "rim": "Off-axis finite cylinder with arbitrary ordered fixed caps. The axial gradient is the lower minus upper W cap trace. The dense report uses radius 0.75 h and length 1.25 h.",
-    "wendland2-bulk": "Ungated Wendland2 integrals over the filled cylinder. The chart uses radius 0.75 h and length 1.25 h. Positive X points towards the cylinder axis. Cap-clipped logarithmic prefixes limit the finite domain.",
+    "solid-bulk": "Ungated integrals for all seven kernel profiles over the filled cylinder. The chart uses radius 0.75 h and length 1.25 h. Positive X points towards the cylinder axis. Each active knot uses the K7 logarithmic seed and ordinary elliptic corrections.",
     "bulk": "Off-axis, ungated finite cylinder. Only the axial-odd components mass z, Laplacian z and gradient xz reduced to cap traces.",
     "hessian": "Off-axis, ungated finite cylinder with arbitrary ordered signed caps. The assembled XZ and ZZ components reduce to the two cap traces. General weighted Hessian and independent transverse components remain open.",
     "additional": "Off-axis, ungated finite cylinder with ordered signed caps. Selected mass XZ, direct Laplacian XZ, radial second Z and XZ, and the assembled Hessian components XZ tested by Z² and ZZ tested by Z.",
@@ -109,7 +109,7 @@ NAMES = {
     "pressure-offset-z-constant": "Off-axis positive axial pressure Z · constant contribution",
 }
 OPEN = (
-    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. The three assembled Wendland2 scalars have partial primitive coverage. Completing the cap-prefix domain and extending the assembly to other profiles and weighted requests remain open."),
+    ("Off-axis weighted bulk", "The mixed off-axis geometry has high-precision references for all 66 independent ungated bulk components and 34 assembled Hessian components per profile. Occupancy, transverse gradient and direct Laplacian use K7 for all seven kernels. The remaining weighted bulk components require their own contractions."),
     ("Kernel-weighted lateral trace", "High-precision references cover scalar, first and second weighted surface moments on each face for all seven profiles at the mixed cap and sphere geometry. The Warp side evaluator measures unweighted geometry."),
     ("Tilted moving pressure plane", "The geometry reduces to a quartic elliptic curve. High-precision references cover the three oriented components for seven profiles. General Warp evaluation remains open."),
     ("General pressure and approach gates", "The exact meridian reduction applies at fixed azimuth to general affine pressure and approach gates. Evaluation of the general outer azimuth integral remains open."),
@@ -149,7 +149,7 @@ def folder(family, device, precision):
 
 
 @lru_cache(maxsize=None)
-def wendland2_coverage(directory):
+def solid_coverage(directory):
     path = directory / "coverage.json"
     return json.loads(path.read_text()) if path.is_file() else {}
 
@@ -221,7 +221,7 @@ def evidence_status(rows, worst, peak, family):
     if not rows:
         return "Unavailable"
     values = np.asarray([errors(row)[0] for row in rows])
-    coverage_gap = family == "wendland2-bulk" and np.isnan(values).any()
+    coverage_gap = family == "solid-bulk" and np.isnan(values).any()
     if coverage_gap and np.isinf(values).any():
         return "Review · infinite result and incomplete coverage"
     if not coverage_gap and not np.isfinite(values).all():
@@ -248,6 +248,8 @@ def scalar_scale_rows(path, term):
 
 
 def scale_rows(family, term, kernel, device, precision):
+    if device != "cuda-0":
+        return {}
     run = folder(family, device, precision)
     if family in ("coaxial", "coaxial-weighted"):
         rows = read_csv(RESULTS / SOURCES[family] / "operator-throughput.csv")
@@ -262,30 +264,11 @@ def scale_rows(family, term, kernel, device, precision):
     if family == "stress":
         timed_term = stress_entry(term)
         path = run / timed_term / "throughput.csv"
-    elif family in ("wendland2-bulk", "bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient"):
+    elif family in ("solid-bulk", "bulk", "horizontal", "hessian", "rim", "additional", "cone-gradient"):
         path = run / kernel / "throughput.csv"
     else:
         path = run / kernel / timed_term / "throughput.csv"
     return scalar_scale_rows(path,timed_term)
-
-
-def wendland2_common_scaling(family, term, kernel, device):
-    dirs = [folder(family,device,p)/kernel/"common-finite" for p in PRECISIONS]
-    rates = [scalar_scale_rows(path/"throughput.csv",term) for path in dirs]
-    if not all(rates):
-        return {}
-    pools = [np.load(path/"chart-pool.npy",allow_pickle=False) for path in dirs]
-    if not np.array_equal(*pools):
-        raise ValueError(f"Unmatched common-finite timing workloads for {term}")
-    timing = timing_rows(*rates)
-    for row in timing:
-        row.extend([row[0],row[0]])
-    count = np.count_nonzero(pools[0])
-    return dict(partTitle="CUDA batch scaling on common finite inputs",partTimings=timing,partResources={},
-                partNote=f"The matched pool has {count:,} active side-and-cap chart inputs. All three outputs are "
-                         "finite in both precisions, with occupancy in [0, 1] and hGx in [0, 1.5]. "
-                         "Rates count sampled repetitions over synchronized wall time. See the Maple controls "
-                         "above for accuracy evidence.")
 
 
 def allocation(family, term, kernel, device, precision):
@@ -361,7 +344,7 @@ def exact_position(row, family, x, y):
             i,j = divmod(index,len(x))
             return (float(x[j]), float(y[i]))
         return None
-    parse = Fraction if family == "wendland2-bulk" else float
+    parse = Fraction if family == "solid-bulk" else float
     lo,hi = map(parse,(row["lower"],row["upper"]))
     height = -(lo+hi)/2
     distance,radius = map(parse,(row["distance"],row["radius"]))
@@ -400,7 +383,7 @@ def detail_rows(rows, family, x, y):
     samples, probes = {}, {}
     for precision, readings in zip(("fp32","fp64"), rows, strict=True):
         worst = worst_sample(readings)
-        selected = readings if family == "wendland2-bulk" or len(readings) <= 30 else [worst,*readings[len(x)*len(y):]]
+        selected = readings if family == "solid-bulk" or len(readings) <= 30 else [worst,*readings[len(x)*len(y):]]
         for row in readings:
             position = exact_position(row,family,x,y)
             if position is not None:
@@ -416,14 +399,14 @@ def detail_rows(rows, family, x, y):
                     entry["position"] = position
                 elif family != "cuts" and "distance" in row:
                     ordinate = "radius" if row["term"] in COAXIAL_RESTRICTIONS else "distance"
-                    parse = Fraction if family == "wendland2-bulk" else float
+                    parse = Fraction if family == "solid-bulk" else float
                     lo,hi,value_at_axis = map(parse,(row["lower"],row["upper"],row[ordinate]))
                     entry["position"] = [float(-(lo+hi)/2),float(value_at_axis)]
                 entry[precision] = value if np.isfinite(value) else None
                 entry[precision+"_error"] = abs(delta) if np.isfinite(delta) else None
                 if not np.isfinite(value):
                     entry[precision+"_status"] = (
-                        "Incomplete coverage (NaN)" if family == "wendland2-bulk" and np.isnan(value)
+                        "Incomplete coverage (NaN)" if family == "solid-bulk" and np.isnan(value)
                         else "Nonfinite"
                     )
     return reference, list(samples.values()), list(probes.values())
@@ -440,7 +423,7 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
     if family == "rim" and kernel in rim_references():
         reference = rim_references()[kernel][:,:,1]
     arrays = [np.asarray(grid,dtype=dtype) for grid,dtype in zip(grids,("<f4","<f8"),strict=True)]
-    if family != "wendland2-bulk" and np.isfinite(reference).any():
+    if family != "solid-bulk" and np.isfinite(reference).any():
         arrays.append(reference.astype("<f8"))
     peak = max(sampled_peak(r) for r in rows)
     comparable = np.isfinite(grids[0]) & np.isfinite(grids[1])
@@ -494,13 +477,13 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
     if review:
         extra += " " + ". ".join(review) + "."
     timing_note = ("Warmed CUDA batch sweep, with one selected scalar per interaction." if device=="cuda-0"
-                   else "Single-threaded Warp CPU timings for diagnostic comparison.")
+                   else "CPU runs measure fields and controls. Batch throughput is reported on CUDA.")
     timing_columns = ["Interactions","FP32 M/s","FP64 M/s","Speed ratio ×",
                       "FP32 event ms" if device=="cuda-0" else "FP32 wall ms",
                       "FP64 event ms" if device=="cuda-0" else "FP64 wall ms"]
     reference_note = (f"Signed error is Warp minus Maple. The sampled peak {peak:.8g} is the largest absolute "
                       "Maple control for this term and kernel. Spatial reference errors appear at matched inputs.")
-    if family == "wendland2-bulk":
+    if family == "solid-bulk":
         coverage, batch_finite = [], []
         for precision,grid in zip(PRECISIONS,grids,strict=True):
             directory = folder(family,device,precision)/kernel
@@ -510,7 +493,7 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
                 raise ValueError(f"Invalid intersection mask in {path}")
             active = int(np.count_nonzero(intersects))
             finite = int(np.count_nonzero(intersects & np.isfinite(grid)))
-            receipt = wendland2_coverage(directory)
+            receipt = solid_coverage(directory)
             label = precision.replace("float","FP")
             coverage.append(f"{label} has {finite:,}/{active:,} finite support-intersecting grid cells")
             outside = receipt.get("terms",{}).get(term,{}).get("outside_physical_range")
@@ -530,15 +513,10 @@ def build_field(bundle, metrics, device, family, term, kernel, rows, key):
             for row in timing:
                 row.extend(counts.get(row[0]) for counts in batch_finite)
             axes["timingCountColumns"] = [6,7]
-            axes.update(wendland2_common_scaling(family,term,kernel,device))
-        else:
-            timing_note = "CPU runs measure fields and controls. Batch throughput is reported on CUDA."
         axes["nonfiniteLabel"] = "Incomplete coverage (NaN)"
     if family == "stress":
         face,_,count = STRESS_ENTRIES[stress_entry(term)]
         timing_note = f"{face} evaluates {count} tensor components together per query–surface interaction."
-        if device != "cuda-0":
-            timing_note += " Single-threaded Warp CPU timings are diagnostic."
         if not np.isfinite(reference).any():
             reference_note += " The independent Maple controls for this tensor component appear in the probe table."
     return dict(label=term_name(term),kernel="" if geometry_term(family,term,kernel) else kernel,
@@ -690,8 +668,8 @@ def stress_scaling(configurations):
         return ""
     return (
         "<h4>Tensor batch scaling</h4><p>Each interaction evaluates three components for the side or "
-        "two for one signed cap. Rates count interactions; CPU timings are wall latency and CUDA latencies "
-        "are device events. CUDA resource values describe the whole tensor entry.</p>"
+        "two for one signed cap. Rates count interactions. CUDA events measure device latency. "
+        "Resource values describe the whole tensor entry.</p>"
         + table(("Tensor request","Device","Precision","Interactions","Million interactions/s","Latency (ms)",
                  "CUDA registers/thread","CUDA local B/thread","Occupancy ceiling (%)",
                  "Offline spill load B","Offline spill store B"),rows)
@@ -752,12 +730,12 @@ def capability_section(all_cases):
         ("Original finite-cylinder derivation","../docs/derivations/capped-cylinder-and-one-sided-moments.md"),
         ("Support and cut derivations","../docs/derivations/capped-cylinder-cuts.md"),
         ("Ungated radial-flux derivation","../docs/derivations/capped-ungated-radial-flux.md"),
-        ("Wendland2 side-period derivation","../docs/derivations/capped-cylinder-side-period.md"),
-        ("Wendland2 finite-solid Warp evaluator","../scripts/cylinder_moments/capped_wendland2.py"),
-        ("Wendland2 finite-solid Maple controls","../maple/capped_wendland2_reference.mpl"),
-        ("Wendland2 measurement driver","../scripts/check_capped_wendland2.py"),
+        ("Physical side moments from K7","../docs/derivations/capped-cylinder-side-period.md"),
+        ("Finite-solid Warp evaluator","../scripts/cylinder_moments/capped_solid.py"),
+        ("Finite-solid Maple controls","../maple/capped_solid_controls.mpl"),
+        ("Finite-solid measurement driver","../scripts/check_capped_solid.py"),
         ("Warp capped logarithmic period · coverage and timings","capped-cylinder-log-warp/index.html"),
-        ("Reference-only radial Gx and weighted side W","../docs/derivations/capped-side-euler.md"),
+        ("Euler reference for transverse gradient and weighted side area","../docs/derivations/capped-side-euler.md"),
         ("Symbolic constructor for ungated bulk moments","../docs/derivations/capped-flux-reference.md"),
         ("Full bulk Euler reference derivation","../docs/derivations/capped-flux-euler-export.md"),
         ("Additional axial contractions","../docs/derivations/capped-cylinder-additional.md"),
@@ -797,7 +775,7 @@ def capability_section(all_cases):
             + "<section id='sampled'><h2>Signed sampled errors and throughput</h2>"
             "<p>The worst sample maximizes absolute error. The denominator is the maximum absolute Maple value "
             "over the controls for that exact term and kernel. Absolute errors above 0.1% of that peak and nonfinite "
-            "samples are flagged for review. Solver qualification remains open. CPU timing is diagnostic. An em dash marks unavailable "
+            "samples are flagged for review. Solver qualification remains open. Throughput is measured on CUDA. An em dash marks unavailable "
             "data or an undefined percentage. CUDA resource columns show allocations and static compiler results. "
             "Entire control sets remain in their measurement folders.</p>"
             + archived_note + "".join(details) + "</section>")
@@ -811,7 +789,7 @@ def report():
     chart = dict(title="Finite cylinder capability and measurements",termHeading="Measured spatial field",
                  axes=["Axial query position / h","Distance to axis / h"],
                  sampleColumns=["Query z / h","Distance to axis / h"],
-                 defaultField="surface-side-area",defaultMetric="maple-peak",defaultQuantity="signed",
+                 defaultField="solid-bulk-occupancy-Wendland2",defaultMetric="maple-peak",defaultQuantity="signed",
                  geometryRows=True,
                  peakLabel="sampled Maple peak",cylinderOutline=dict(lower=-HALF_LENGTH,upper=HALF_LENGTH,radius=RADIUS),
                  gridNote=" · dashed outline gives the physical side and both caps",
@@ -832,7 +810,7 @@ def report():
         for metric in ("nonfinite","nonfinite-64"):
             metrics[metric]["description"] = "Dense grid cells with NaN or infinite Warp values."
         for family,term,kernel in sorted(set(data[0])|set(data[1])):
-            if family not in ("surface","stress","rim","wendland2-bulk","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
+            if family not in ("surface","stress","rim","solid-bulk","bulk","horizontal","hessian","additional","cone-gradient","cuts","restrictions"):
                 continue
             plain = geometry_term(family,term,kernel)
             if plain and family=="surface" and kernel!="Wendland2":

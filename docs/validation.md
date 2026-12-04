@@ -715,7 +715,26 @@ and run `python scripts/plot_cylinder_gradient.py`.
 
 ### Solid capped-cylinder capability report
 
-Open the [standalone HTML](../results/capped-cylinder/capped-cylinder-capabilities.html) for measured Warp fields, signed Maple controls, FP32/FP64 CPU and CUDA rates, and the separate offline values for the mixed off-axis solid. Run `python scripts/capped_cylinder_capability_report.py` after generating the measurements. The report bundles its fields, controls and reference values. An error percentage divides by the largest absolute reference of the same term and kernel on the indicated samples.
+For the three K₇-based solid operators, run the all-kernel physical controls and the existing Wendland2 radius sweep first. From the checkout root, in the Warp environment with Maple on the path, use
+
+```sh
+mkdir -p results/capped-solid results/capped-wendland2 results/capped-weighted-side
+maple -q maple/capped_wendland2_reference.mpl > results/capped-wendland2/maple.log
+python scripts/check_capped_wendland2.py reference
+maple -q maple/capped_weighted_side.mpl > results/capped-weighted-side/maple.log
+python scripts/check_capped_weighted_side.py reference
+maple -q maple/capped_solid_controls.mpl > results/capped-solid/maple.log
+python scripts/check_capped_solid.py reference
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_solid.py measure --device cpu
+    warpSPHCore_PRECISION="$precision" python scripts/check_capped_solid.py measure --device cuda:0
+done
+python scripts/capped_cylinder_capability_report.py
+```
+
+All kernels have full-solid Maple controls on a whole rim, far tangency, a mixed cap and a larger clipped cylinder. Wendland2 also has near-wall, near-axis, thin same-side slab and fixed-gap radius controls through $R/h=128$. The CUDA batch repeats a common pool selected from the meridional chart by geometry alone. Each call returns one physical scalar. See [the reduction](derivations/capped-cylinder-side-period.md#physical-operators-from-the-seed).
+
+Open the [standalone HTML](../results/capped-cylinder/capped-cylinder-capabilities.html) for FP32/FP64 Warp fields on CPU and CUDA, signed Maple controls, CUDA throughput, and the separate offline values for the mixed off-axis solid. Run `python scripts/capped_cylinder_capability_report.py` after generating the measurements. The report bundles its fields, controls and reference values. An error percentage divides by the largest absolute reference of the same term and kernel on the indicated samples.
 
 The full bulk comparison uses one solid with its query displaced from the axis and a cap inside support. Its 66 independent Cartesian moments per kernel share the same geometry. The coaxial and meridional Warp sweeps explore different families of geometries. The oblique cone has separate controls for a reflected axis, a complementary aperture and five known volumes. Consumer qualification remains a separate step. [Bulk reference](derivations/capped-flux-euler-export.md) · [Lateral trace](derivations/capped-side-euler.md) · [Pressure plane](derivations/capped-cylinder-cuts.md) · [Oblique cone](derivations/capped-oblique-cone.md)
 
