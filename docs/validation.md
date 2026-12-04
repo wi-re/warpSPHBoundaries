@@ -86,6 +86,46 @@ the checkout root to write new results under `results/continuity-wall/`,
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
 
+## Signed-distance grid and one-sided wall normals
+
+[`check_wall_sdf.py`](../scripts/check_wall_sdf.py) measures a standalone
+Warp grid built from a single closed 2D contour in body coordinates. The
+grid stores signed distance to the nearest segment, with winding giving
+the sign. The query bilinearly interpolates the gap and the forward
+differences, normalizes the gradient, and evaluates the agreed impulse for
+a stationary wall. The bake checks every segment once per grid node. It
+uses the existing segment projection, and the query retains only the scalar
+grid. The off-node grid origin makes interpolation part of the test.
+
+```bash
+warpSPHCore_PRECISION=float32 python scripts/check_wall_sdf.py --divisors 2 4 8 16 32 64
+warpSPHCore_PRECISION=float64 python scripts/check_wall_sdf.py --divisors 2 4 8 16 32 64
+```
+
+[Maple](../maple/64_polygon_wall_contact.mpl) uses exact crossings and
+segment projections on the same representable contour and queries. The
+box uses fluid positions and velocities from the configured `obstaclePair`
+`circleBox` run, plus controls at faces, corners and in the interior. The
+registered rows had zero exact impulse at the measured step. The controls
+provide the resolved impulse checks. NACA 2412 uses the existing authored
+contour scaled to the box width, with separate leading-edge, mid-chord and
+trailing-edge controls. It is a geometry diagnostic. The output records
+zero normals, directions at unique contacts, cutoff changes and their
+distance from the threshold, impulse errors, scalar-grid storage, CUDA bake
+times, and warm query-and-impulse throughput through 1,048,576 queries.
+The timings exclude solver search and pose placement.
+
+At `Δx/64` the airfoil's largest gap error was `0.000827 Δx` in both
+precisions. At one interior trailing-edge query, the computed normal
+differed by 169° and suppressed the exact impulse of 1.5 times the probe's
+incident speed. The finer grid resolved the gap around the cutoff much
+sooner than it resolved the normal.
+At that query, the forward `y` sample switched from the lower airfoil
+surface to the upper one. Forward differences of the exact Maple samples
+also gave a normal error of 171° at the same spacing.
+The forward-difference stencil remains an offline experiment.
+[Measurements](../results/step13-sdf-grid/)
+
 ## Maple reference for 2D wall integrals
 
 Use the same physical query, support, world geometry and kernel as the implementation. Supply coordinates as integers or exact fractions, including the exact binary fractions represented by FP32/FP64 inputs. The Maple reference returns an analytic expression. Apply `evalf[80]` to the assembled result for comparison and increase the precision to check convergence on a poorly conditioned input. [Callable reference](../maple/moment_reference.mpl) · [Worked checks](../maple/32_moment_reference.mpl)
