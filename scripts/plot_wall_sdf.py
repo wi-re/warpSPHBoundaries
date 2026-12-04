@@ -219,6 +219,49 @@ def plot_cost(root, sweep):
     plt.close(fig)
 
 
+def read_contact_sides(root):
+    sweep = {}
+    for shape in SHAPES:
+        for precision in PRECISIONS:
+            series = []
+            for divisor in DIVISORS:
+                directory = root / precision / shape / f"dx-over-{divisor}"
+                with (directory / "accuracy.csv").open(newline="") as stream:
+                    angles = [(float(row["exact_gap"])/DX, float(row["angle_deg"]))
+                              for row in csv.DictReader(stream) if row["angle_deg"]]
+                series.append({
+                    "exterior": max(a for d, a in angles if d > 0),
+                    "exterior_clearance": max(a for d, a in angles if d >= 1/32),
+                    "interior": max(a for d, a in angles if d < 0),
+                })
+            sweep[shape, precision] = series
+    return sweep
+
+
+def plot_contact_sides(root):
+    sweep = read_contact_sides(root)
+    fig = plt.figure(figsize=(14.3, 5.1))
+    heading(fig, "Wall-normal error outside and inside the solid",
+            "Maximum angular error grouped by the signed gap from Maple", subtitle_y=0.855)
+    legend(fig, 0.793, connect_float32=False)
+    layout = fig.add_gridspec(1, 3, left=0.075, right=0.967, bottom=0.19, top=0.650, wspace=0.35)
+    panels = (("exterior", "Exterior · d > 0", (-7, 10)),
+              ("exterior_clearance", "Exterior · d ≥ Δx/32", (-7, 10)),
+              ("interior", "Interior · d < 0", (-7, -17)))
+    for i, (key, title, offset) in enumerate(panels):
+        ax = fig.add_subplot(layout[0, i])
+        trend(ax, sweep, key, title, "Angular error (degrees)" if i == 0 else "")
+        ax.set_ylim(-3, 185)
+        ax.set_yticks([0, 45, 90, 135, 180])
+        ax.axhline(90, color="#A8B4C4", ls=(0, (3, 3)), lw=1.0)
+        mark_endpoint(ax, sweep, key, "{:.2f}°" if key == "exterior_clearance" else "{:.0f}°", offset)
+    fig.text(0.055, 0.041,
+             "The middle panel separates exterior samples with clearance from samples close to the contour. "
+             "All panels use unique Maple normals.", color=SECONDARY, fontsize=9)
+    fig.savefig(root / "sdf-contact-sides.png", dpi=170)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=ROOT / "results" / "step13-sdf-grid")
@@ -227,6 +270,7 @@ def main():
     sweep = read_sweep(args.results)
     plot_accuracy(args.results, sweep)
     plot_cost(args.results, sweep)
+    plot_contact_sides(args.results)
 
 
 if __name__ == "__main__":

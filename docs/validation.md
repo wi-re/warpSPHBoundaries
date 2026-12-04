@@ -124,8 +124,13 @@ At that query, the forward `y` sample switched from the lower airfoil
 surface to the upper one. Forward differences of the exact Maple samples
 also gave a normal error of 171° at the same spacing.
 The forward-difference stencil remains an offline experiment.
+The [exterior/interior plot](../results/step13-sdf-grid/sdf-contact-sides.png)
+separates the samples relevant to ordinary shifting from those relevant to
+penetration recovery. At `Δx/64`, the maximum exterior airfoil error was
+about 11° in FP64 very close to the contour, and below 0.29° in both
+precisions for the exterior probes at least `Δx/32` from the wall.
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
-the sweep to regenerate the accuracy, stencil and CUDA cost plots.
+the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)
 
 ## Maple reference for 2D wall integrals
