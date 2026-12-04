@@ -42,8 +42,9 @@ step is qualified for the element body.
   The no-penetration fallback needs a signed gap and outward normal at and
   inside the exposed surface. The sampled low-blockage cylinder wake
   loses containment without forcing or fallback. At half the original
-  timestep the linear EOS loses containment by `t=2` and Tait stops
-  earlier with non-finite velocities.
+  timestep with fallback off, linear admits deep crossings and Tait
+  stops with non-finite velocities. With fallback on, both reach `t=2`
+  with shallow crossings and corrections on nearly every step.
   [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
