@@ -124,7 +124,9 @@ At that query, the forward `y` sample switched from the lower airfoil
 surface to the upper one. Forward differences of the exact Maple samples
 also gave a normal error of 171° at the same spacing.
 The forward-difference stencil remains an offline experiment.
-[Measurements](../results/step13-sdf-grid/)
+Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
+the sweep to regenerate the accuracy, stencil and CUDA cost plots.
+[Measurements and plots](../results/step13-sdf-grid/)
 
 ## Maple reference for 2D wall integrals
 
