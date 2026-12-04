@@ -129,6 +129,11 @@ separates the samples relevant to ordinary shifting from those relevant to
 penetration recovery. At `Δx/64`, the maximum exterior airfoil error was
 about 11° in FP64 very close to the contour, and below 0.29° in both
 precisions for the exterior probes at least `Δx/32` from the wall.
+The [regional plot](../results/step13-sdf-grid/sdf-airfoil-regions.png)
+also shows the 95th percentile of the targeted probes. The trailing edge
+supplied the worst exterior error at all six spacings. At `Δx/64` in FP64,
+its exterior maximum was 11° and its 95th percentile was 0.011°. Exterior
+maxima at the leading edge and mid-chord were 0.003° and 0.00072°.
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)

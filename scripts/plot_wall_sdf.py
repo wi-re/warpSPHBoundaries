@@ -4,7 +4,7 @@ import argparse
 import csv
 from fractions import Fraction
 import json
-from math import hypot
+from math import ceil, hypot
 from pathlib import Path
 import re
 
@@ -262,6 +262,52 @@ def plot_contact_sides(root):
     plt.close(fig)
 
 
+def plot_airfoil_regions(root):
+    regions = {"leading_edge": ("Leading edge", "#167A86"),
+               "mid_chord": ("Mid-chord", "#6956AC"), "trailing_edge": ("Trailing edge", "#B64431")}
+    series = {side: {region: [] for region in regions} for side in ("Exterior", "Interior")}
+    foil = root / "float64" / "naca2412"
+    for divisor in DIVISORS:
+        with (foil / f"dx-over-{divisor}" / "accuracy.csv").open(newline="") as stream:
+            angles = [(row["region"], float(row["exact_gap"]), float(row["angle_deg"]))
+                      for row in csv.DictReader(stream) if row["angle_deg"]]
+        for side, sign in (("Exterior", 1), ("Interior", -1)):
+            for region in regions:
+                values = sorted(a for name, d, a in angles if name == region and sign*d > 0)
+                series[side][region].append((values[-1], values[ceil(0.95*len(values)) - 1]))
+
+    fig = plt.figure(figsize=(13, 5.7))
+    heading(fig, "Where the NACA 2412 normal errors occur",
+            "FP64 wall-normal errors against Maple, grouped by probe location and side of the airfoil",
+            subtitle_y=0.862)
+    legend_items = [Line2D([], [], color=color, lw=2.6, label=label) for label, color in regions.values()]
+    legend_items += [Line2D([], [], color=SECONDARY, lw=2, label="Maximum"),
+                     Line2D([], [], color=SECONDARY, lw=1.6, ls="--", label="95th percentile")]
+    fig.legend(handles=legend_items, loc="upper left", bbox_to_anchor=(0.050, 0.806), ncol=5,
+               frameon=False, handlelength=2.3, columnspacing=2)
+    layout = fig.add_gridspec(1, 2, left=0.089, right=0.965, bottom=0.195, top=0.677, wspace=0.28)
+    for index, (side, by_region) in enumerate(series.items()):
+        ax = fig.add_subplot(layout[0, index])
+        for region, (_, color) in regions.items():
+            maxima, percentile = zip(*by_region[region])
+            ax.plot(DIVISORS, maxima, color=color, lw=2.2, marker="o", ms=4.5, mfc="white", zorder=3)
+            ax.plot(DIVISORS, percentile, color=color, lw=1.6, ls="--")
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("symlog", linthresh=0.01)
+        ax.set(xlim=(1.75, 75), ylim=(-0.0007, 210), xlabel="Grid spacing / Δx")
+        ax.set_title(f"{side} probes", loc="left", pad=11)
+        ax.set_xticks(DIVISORS, [f"1/{d}" for d in DIVISORS])
+        ax.set_yticks([0, 0.01, 0.1, 1, 10, 100], ["0", "0.01", "0.1", "1", "10", "100"])
+        ax.set_ylabel("Angular error (degrees)" if index == 0 else "")
+        ax.grid(axis="y", color=GRID, linewidth=0.85)
+        ax.tick_params(length=0, pad=5)
+    fig.text(0.055, 0.042,
+             "Each region uses targeted geometry probes. The percentiles describe those probes.",
+             color=SECONDARY, fontsize=9)
+    fig.savefig(root / "sdf-airfoil-regions.png", dpi=170)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=ROOT / "results" / "step13-sdf-grid")
@@ -271,6 +317,7 @@ def main():
     plot_accuracy(args.results, sweep)
     plot_cost(args.results, sweep)
     plot_contact_sides(args.results)
+    plot_airfoil_regions(args.results)
 
 
 if __name__ == "__main__":
