@@ -374,3 +374,30 @@ On that same state, the actual continuity rate on the crossing particle
 is `−0.245`. Using the physical zero wall velocity in continuity while
 retaining the fluid velocities gives `+3.050`. This is a separate,
 local sensitivity of pressure formation to the wall velocity convention.
+
+### Timestep sensitivity
+
+The linear and Tait EOS runs with the Antuono force were repeated at
+`Δt=0.00025` for 2,000 steps, through the same physical time `t=0.5`.
+The fixed reference sound speed and initial conditions match the first
+runs. Tait's local acoustic speed is `c₀(ρ/ρ₀)³`, so it grows to `8c₀`
+at `2ρ₀`. Matching `c₀` therefore matches the initial acoustic stiffness.
+
+| EOS at `Δt=0.00025` | First entry time | Peak count inside | Deepest entry (`Δx`) | Final peak density (`ρ₀`) | Final volume change | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linear | 0.20000 | 10 | 0.689 | 1.019 | −0.0221% | 127.0 s |
+| Tait | 0.20075 | 9 | 0.720 | 1.031 | −0.0202% | 127.8 s |
+
+Both runs completed with finite velocities, and both first crossings
+were visible before shifting. Halving the step largely removed the deep
+penetration and high density peaks for both equations of state while
+leaving a smaller containment error. At first crossing, midpoint
+continuity rates on the first entering particle were `+0.053` with the
+linear EOS and `+0.057` with Tait. Evaluating continuity on the same
+states with physical zero wall velocity gave `+2.909` and `+2.910`.
+[Linear trace](../results/step13-decaying-wake/linear-half-dt/impulse-band-cylinder-wake-decay-off-2000-dt0.00025-float32.json)
+· [Tait trace](../results/step13-decaying-wake/tait-half-dt/impulse-band-cylinder-wake-decay-tait-off-2000-dt0.00025-float32.json)
+
+To reproduce, use `--steps 2000 --target-dt 0.00025 --sound-speed
+17.271244667215353 --trace-density --trace-shift` in the freely decaying,
+impulse-off case, with `--tait` for the nonlinear EOS.
