@@ -41,8 +41,9 @@ step is qualified for the element body.
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
   The no-penetration fallback needs a signed gap and outward normal at and
   inside the exposed surface. The sampled low-blockage cylinder wake
-  loses containment even with forcing and the fallback off. The term
-  ablations implicate the coupled pressure and continuity evolution.
+  loses containment without forcing or fallback. Pressure-form changes
+  leave crossings, and halving the timestep reduces penetration to less
+  than one particle spacing with either the linear or Tait EOS.
   [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
