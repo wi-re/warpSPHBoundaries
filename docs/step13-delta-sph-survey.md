@@ -466,3 +466,33 @@ To reproduce the frame sequence and gap data, use `--steps 840
 --target-dt 0.00025 --sound-speed 17.271244667215353 --trace-shift
 --video --closeup --closeup-window 780 840` in the freely decaying,
 impulse-off case, adding `--tait` for the nonlinear EOS.
+
+### Matched wake with the no-penetration impulse
+
+The low-blockage, freely decaying cylinder was replayed with the existing
+sampled-wall `impulse` mode. These replays target the same `t=2` and use
+the same 8,000 prescribed steps, `Δt=0.00025`, `c₀=17.271244667`, and
+Antuono pressure force as the impulse-off runs. Particle shifting stays
+enabled and the inlet and body forces stay off. The earlier impulse-on
+test in this survey used the compact driven geometry.
+
+For this comparison, use `--mode impulse` with the same freely decaying
+`--cylinder-wake` invocation and video settings. The probe reports the
+runner's stop reason separately from the exact signed-gap measurements
+and counts the number of steps with an actual nonzero velocity impulse.
+
+| EOS, impulse on | End time | First entry time | Deepest entry (`Δx`) | Steps with an impulse | Peak logged fluid density (`ρ₀`) | Final represented volume change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linear | 1.99990 | 0.77125 | 0.02947 | 7,992 / 8,000 | 1.025 | −0.0807% |
+| Tait | 1.99990 | 0.64425 | 0.00862 | 8,000 / 8,000 | 1.027 | −0.0773% |
+
+Both impulse-on runs completed 8,000 steps with finite velocities. Each
+had at most one fluid centre inside at a time, and both started applying
+impulses at step 1. Peak logged fluid speeds were `2.585` and `2.584`,
+respectively. The impulse prevented the large density and speed excursions
+seen in the matched off runs, while shallow penetration persisted. The
+linear run's represented volume change was similar with impulse on
+(`−0.0807%`) and off (`−0.0787%`).
+[Linear trace](../results/step13-decaying-wake/t2-impulse-on/linear/impulse-band-cylinder-wake-decay-impulse-8000-dt0.00025-float32.json)
+· [Tait trace](../results/step13-decaying-wake/t2-impulse-on/tait/impulse-band-cylinder-wake-decay-tait-impulse-8000-dt0.00025-float32.json)
+· [Density and speed comparison](../results/step13-decaying-wake/t2-impulse-on/impulse-comparison.png)
