@@ -139,6 +139,15 @@ The stationary disc uses the existing sampled mDBC no-slip closure during
 the solve. [Case setup](../../warpSPH/src/warpSPH/cases/wallBounded/movingObstacle.py)
 · [No-slip reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/velocity.py)
 
+The disc diameter is `0.5` in a `2 × 2` periodic box, giving a 25% transverse
+blockage ratio. Although the far-field startup speed is `1`, the blended
+streamfunction produces lobes of speed up to `2.673` beside the disc at
+`t=0`. These runs simultaneously change the startup field, seam drive and
+sampled wall velocity closure relative to the mean-driven baseline. They
+establish containment behaviour for this compact startup diagnostic. The
+geometry and initial peak speed limit comparison with an isolated,
+low-blockage wake or attribution to the drive alone.
+
 At the same FP32 resolution, RK2 timestep and disc position as above, the
 completed run recorded exactly zero rigid-body velocity and zero streamwise
 speed error on all 1,021 fluid rows in the inlet buffer at the final step.
