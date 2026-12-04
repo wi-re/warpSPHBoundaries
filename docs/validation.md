@@ -238,6 +238,17 @@ The median wall time was 16.08 to 16.61 ms/step in FP32 and 21.61 to
 22.17 ms/step in FP64, including the probe's measurements.
 [Restored solver runs and videos](../results/step13-english2025/restored/csr/)
 [Timing records](../results/step13-english2025/restored/)
+
+The same probe's `--single-disc` option uses the registered `movingObstacle`
+case with zero rotation, the lower `circleBox` disc's radius and centre,
+and the pair's RK2 integrator. With English 2025 reconstruction at `nx=128`,
+the uncorrected single disc first crossed at step 182, versus step 215 for
+the lower disc in the pair. Over 2,000 FP32 steps it had fluid inside on 263
+steps and a maximum depth of `0.0683 Δx`. With the fallback enabled, the
+minimum clearance was `0.127 Δx` and the impulse applied on 1,806 steps.
+The runs with video took 34.1 s with the fallback off and 34.8 s with it on.
+[Single-disc runs and videos](../results/step13-single-disc/)
+
 Run [`python scripts/plot_wall_sdf.py`](../scripts/plot_wall_sdf.py) after
 the sweep to regenerate the contact, stencil and CUDA cost plots.
 [Measurements and plots](../results/step13-sdf-grid/)

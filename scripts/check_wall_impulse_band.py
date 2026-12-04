@@ -1,4 +1,4 @@
-"""Measure sampled-wall impulses and containment in the registered obstaclePair case."""
+"""Measure sampled-wall impulses and containment in the registered obstacle cases."""
 
 import argparse
 from dataclasses import replace
@@ -9,7 +9,7 @@ from time import perf_counter
 
 import torch
 from warpSPH.cases import importCase
-from warpSPH.cases.common.weaklyCompressible import shapeArgs, shapeSdf
+from warpSPH.cases.common.weaklyCompressible import paramShapeSdf, shapeArgs, shapeSdf
 from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
 from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
 from warpSPH.modules.liu.wp_mat import computeLiuMatricesWarp
@@ -21,12 +21,25 @@ from warpSPHCore import OperationDirection, OperationProperties, SupportScheme
 from warpSPHCore.wp_type_config import scalar_t
 
 
-def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None):
+def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
+            *, single_disc=False):
     from warpSPH.modules.shifting.transport import shiftTransport
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
-    case = importCase("obstaclePair")
-    params = RunConfiguration(case=case.name, variant=variant).resolve(case).params
+    pair = importCase("obstaclePair")
+    case_overrides = {}
+    if single_disc:
+        case = importCase("movingObstacle")
+        params = dict(case.params)
+        # Keep the lower obstacle of circleBox at its original site.
+        length = pair.defaults["L"]
+        radius = length / 8
+        params.update(obstacleShape="circle", obstacleSize=radius,
+                      obstacleOffset=[0., -radius - 3 * length / 128], obstacleOmega=0.)
+        case_overrides["integrationScheme"] = pair.defaults["integrationScheme"]
+    else:
+        case = pair
+        params = RunConfiguration(case=pair.name, variant=variant).resolve(pair).params
     history, corrections, sdfs = [], [], []
     crossings = {}
     before_shift = None
@@ -151,6 +164,10 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
 
     def initialize(ctx, system):
         case.initialConditions(ctx, system)
+        if single_disc:
+            body, = system.state.rigidBodies
+            assert body.discretization is None
+            sdfs.append(paramShapeSdf(ctx))
         if mode == "off":
             ctx.schemeConfig.mdbcNoPenShiftMode = "off"
         if mdbc_density is not None:
@@ -211,13 +228,13 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                      precision=scalar_t.__name__, cudaGraph=False, plot=video_root is not None,
                      video=video_root is not None, exportRoot=video_root, plotBackend="vispy",
                      store=False, show=False, progress=True, quiet=True,
-                     stallProgress=1e-3, velocityAlarmPlotInterval=1)
+                     stallProgress=1e-3, velocityAlarmPlotInterval=1, **case_overrides)
     finally:
         if trace_shift:
             sys.setprofile(previous)
     wall_seconds = perf_counter() - start
-    if result.diverged or len(history) != steps or result.ctx.spec.nx != 128:
-        raise RuntimeError("Expected a complete run at obstaclePair's configured resolution")
+    if result.diverged or len(history) != steps or result.ctx.spec.nx != pair.defaults["nx"]:
+        raise RuntimeError("Expected a complete run at the matched obstacle resolution")
     bodies = []
     for readings in torch.stack(history).cpu().transpose(0, 1):
         gap, near, inward, inside = readings.unbind(1)
@@ -234,7 +251,9 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         applied = dict(steps_with_correction=int((count > 0).sum()), corrected_row_steps=int(count.sum()),
                        max_velocity_correction=float(magnitude.max()))
     scheme = result.ctx.schemeConfig
-    return dict(variant=variant, mode=mode, nx=result.ctx.spec.nx, steps=steps,
+    return dict(case=case.name, variant="single-disc" if single_disc else variant,
+                mode=mode, nx=result.ctx.spec.nx, steps=steps,
+                integration_scheme=result.ctx.spec.integrationScheme,
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
                 rest_density=scheme.fluid.restDensity, sound_speed=scheme.fluid.fixedSoundSpeed,
                 wall_seconds=wall_seconds, wall_ms_per_step=1000 * wall_seconds / steps,
@@ -243,7 +262,10 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=("default", "circleBox"), default="circleBox")
+    geometry = parser.add_mutually_exclusive_group()
+    geometry.add_argument("--variant", choices=("default", "circleBox"), default="circleBox")
+    geometry.add_argument("--single-disc", action="store_true",
+                          help="Use the registered movingObstacle with the lower disc fixed in place")
     parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
     parser.add_argument("--mdbc-density", choices=("english2025", "ramped", "band"),
                         help="Compare an existing sampled-wall density scheme on matched inputs")
@@ -258,10 +280,12 @@ if __name__ == "__main__":
     if args.steps < 1:
         parser.error("--steps must be positive")
     report = json.dumps(measure(args.variant, args.steps, args.device, args.mode, args.trace_shift,
-                                args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None),
+                                args.mdbc_density, str(args.output / scalar_t.__name__) if args.video else None,
+                                single_disc=args.single_disc),
                         indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
-    name = f"impulse-band-{args.variant}-{args.mode}-{args.steps}{scheme}-{scalar_t.__name__}.json"
+    geometry_name = "single-disc" if args.single_disc else args.variant
+    name = f"impulse-band-{geometry_name}-{args.mode}-{args.steps}{scheme}-{scalar_t.__name__}.json"
     (args.output / name).write_text(report)
     print(report, end="")
