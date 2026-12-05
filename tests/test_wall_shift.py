@@ -9,7 +9,7 @@ import sys
 import pytest
 import torch
 
-from test_registered_geometry import _attach_probes, _maple_literal, _obstacle_body, _snapshot, maple
+from test_registered_geometry import _attach_probes, _fluid_snapshot, _maple_literal, _obstacle_body, _snapshot, maple
 
 pytestmark = pytest.mark.registered_case
 
@@ -54,7 +54,9 @@ def _run(case, tensor, *, steps, probes=None, params=None, graph=False, observe=
         if (event == "return" and frame.f_code is shiftTransport.__code__
                 and len(shifts) == steps - 1 and result is not None):
             state = frame.f_locals["self"].state
-            inputs = state.positions.clone(), result[0].cpu().clone()
+            frozen = replace(state, positions=state.positions.clone(), densities=state.densities.clone(),
+                             velocities=state.velocities.clone())
+            inputs = frozen, frame.f_locals["dt"], result[0].cpu().clone()
 
     def post_step(ctx, system, step):
         if case.postStep is not None:
@@ -86,6 +88,9 @@ def test_obstacle_pair_project_shift_on_live_wall_contacts(tensor, maple, varian
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
     from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
+    from warpSPH.modules.shifting.elementWall import elementWallShift
+    from warpSPH.modules.shifting.wrapper import solveShifting
+    from warpSPH.rigidBody.elements import buildBoundaryAdjacency
     from warpSPH.runner import RunConfiguration
 
     case = importCase("obstaclePair")
@@ -102,18 +107,28 @@ def test_obstacle_pair_project_shift_on_live_wall_contacts(tensor, maple, varian
                     ("discs", upper_kind), obstacleGeometry(ctx), strict=True))]
 
     def observe(ctx, system, inputs, observed):
-        positions, original = inputs
-        state = replace(system.state, positions=positions)
+        state, dt, original = inputs
         resolved_rows = (original != 0).any(dim=1).nonzero().flatten()
         extra = resolved_rows[::max(1, ceil(len(resolved_rows) / 96))]
         data, _ = _snapshot(system.boundaryAdjacency, state, ctx.config.domain, extra)
-        snapshots.append((state, original, observed, data))
+
+        # Re-evaluate the same shifting law on the frozen accepted fluid,
+        # with a fresh particle list containing only the fluid references.
+        frozen = _fluid_snapshot(state)
+        proposed = solveShifting(frozen, ctx.config, ctx.schemeConfig, adjacency=None, dt=dt)
+        boundary = buildBoundaryAdjacency(frozen, ctx.config.domain, verletScale=ctx.config.verletScale)
+        projected = elementWallShift(boundary, frozen, ctx.config.domain, proposed)
+        fluid = state.kinds.cpu() == 0
+        fluid_proposed, fluid_projected = torch.zeros_like(original), torch.zeros_like(observed)
+        fluid_proposed[fluid] = proposed.cpu()
+        fluid_projected[fluid] = projected.cpu()
+        snapshots.append((state, data, original, observed, fluid_proposed, fluid_projected))
 
     result, _ = _run(case, tensor, probes=probes, params=params, steps=steps, observe=observe)
     for name in ("positions", "velocities", "densities"):
         assert _same_bits(getattr(result.state.state, name), getattr(baseline.state.state, name)), name
 
-    (state, original, observed, data), = snapshots
+    (state, data, original, observed, fluid_proposed, fluid_projected), = snapshots
     _, _, selected = next(iter(data.values()))
     geometry = []
     for inputs, _, rows in data.values():
@@ -121,6 +136,17 @@ def test_obstacle_pair_project_shift_on_live_wall_contacts(tensor, maple, varian
         geometry.append(inputs)
     kinds = state.kinds.cpu()
     fluid = kinds[selected] == 0
+    restricted = _check_projected_shift(maple, geometry, selected, fluid, kinds, original, observed)
+    _check_projected_shift(maple, geometry, selected, fluid, kinds, fluid_proposed, fluid_projected)
+    near = selected[restricted]
+    dx = result.ctx.config.dx
+    change = (fluid_proposed[near].double() - original[near].double()).norm(dim=1).max() / dx
+    residual = (fluid_projected[near].double() - observed[near].double()).norm(dim=1).max() / dx
+    print(f"{variant} {upper_kind}: {len(near)} contact rows, max stencil shift change/dx "
+          f"{float(change):.3e}, after projection/dx {float(residual):.3e}")
+
+
+def _check_projected_shift(maple, geometry, selected, fluid, kinds, original, observed):
     unshifted = original[selected]
     reference = _reference_shift(maple, geometry, unshifted)
     gap, counts = reference[:, 2:].T
@@ -143,6 +169,7 @@ def test_obstacle_pair_project_shift_on_live_wall_contacts(tensor, maple, varian
     err = (observed[selected].double() - expected).norm(dim=1)
     assert (err <= tolerance).all(), (err.max(), (err-tolerance).max())
     assert torch.equal(observed[kinds != 0], original[kinds != 0])
+    return restricted
 
 
 def test_driven_square_replays_projected_shift(tensor):

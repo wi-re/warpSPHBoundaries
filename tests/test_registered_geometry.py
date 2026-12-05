@@ -281,6 +281,23 @@ def _attach_probes(state, probes):
                       bodyAccelerations=torch.zeros_like(poses)), pairs
 
 
+def _fluid_snapshot(state):
+    """Freeze the fluid rows and element bodies for a sampled-stencil comparison."""
+    from warpSPH.rigidBody import withRoster
+
+    fluid = state.kinds == 0
+    element_rows = [i for i, body in enumerate(state.rigidBodies) if body.discretization is not None]
+    snapshot = type(state)(
+        **{name: getattr(state, name)[fluid] for name in (
+            "positions", "supports", "masses", "densities", "velocities", "kinds", "materials", "UIDs")},
+        UIDcounter=state.UIDcounter,
+    )
+    return withRoster(snapshot, (state.rigidBodies[i] for i in element_rows),
+                      bodyPoses=state.bodyPoses[element_rows],
+                      bodyVelocities=state.bodyVelocities[element_rows],
+                      bodyAccelerations=state.bodyAccelerations[element_rows])
+
+
 def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=False):
     """Observe real eager RHS or completed graph returns without replacing either."""
     from warpSPH.runner import run

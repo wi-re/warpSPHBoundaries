@@ -38,7 +38,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from test_continuity_wall import (_case_params, _check_terms, _gradient_tolerance, _probe_bodies,
                                   record_gradients)
-from test_registered_geometry import (_maple_literal, _obstacle_body, _query_rows,
+from test_registered_geometry import (_fluid_snapshot, _maple_literal, _obstacle_body, _query_rows,
                                       maple, run_observed_delta)  # noqa: F401
 
 pytestmark = pytest.mark.registered_case
@@ -394,6 +394,61 @@ def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, case_na
     assert resolved_rows > 0
     assert any((reference["contacts"][..., 2] > 0).any() for reference in references)
     assert resolved > 1, resolved
+
+
+@pytest.mark.parametrize("kind", ["triangles", "polygons", "discs"])
+def test_obstacle_pair_recovers_wall_pressure_from_fluid_stencil(tensor, maple, kind):
+    from warpSPH.cases import importCase
+    from warpSPH.modules.density.gradRhoL import computeGradRhoL
+    from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+    from warpSPH.rigidBody.elements import buildBoundaryAdjacency
+    from warpSPHCore import SupportScheme, buildVerletList
+
+    case = importCase("obstaclePair")
+    gradient = tensor([1., 2.])
+    records = []
+
+    def observe(result, inputs):
+        if records:
+            return
+        state = result[2]
+        config, scheme = inputs["config"], inputs["schemeConfig"]
+        assert not scheme.surfaceDetectionConfig.active
+        assert inputs["renormalizationState_"] is None
+        # Freeze the registered lattice and body poses. Remove the sampled
+        # references for this operator check and prescribe a known pressure
+        # field on the remaining fluid. The registered step stays read-only.
+        frozen = _fluid_snapshot(state)
+        frozen.pressures = frozen.positions @ gradient + 0.125
+        adjacency = buildVerletList(frozen, config.domain, supportMode=SupportScheme.SuperSymmetric)
+        inferred = computeGradRhoL(frozen, config, scheme, adjacency, L=None, field=frozen.pressures)
+        boundary = buildBoundaryAdjacency(frozen, config.domain, verletScale=config.verletScale)
+        acceleration = pressureWallAcceleration(boundary, frozen, config, scheme, inferred)
+        record = _capture(boundary, frozen, config, scheme, gradient.expand_as(inferred), acceleration, full=False)
+        selected = record["selected"]
+        pressure = frozen.pressures[selected].double()
+        h = frozen.supports[selected].double()
+        # The prescribed affine field is local to the obstacles. A linear
+        # field across the periodic seam is discontinuous, so only use rows
+        # whose support reaches a body and lies inside the fundamental box.
+        contact = (record["contacts"][..., 2] > 0).any(dim=1)
+        query = frozen.positions[selected][contact]
+        assert ((query - h[contact, None] > config.domain.min)
+                & (query + h[contact, None] < config.domain.max)).all()
+        assert (pressure[contact] > 0).any() and (pressure[contact] < 0).any()
+        error = (inferred[selected][contact].double() - gradient.double()).norm(dim=1)
+        tolerance = 64 * torch.finfo(gradient.dtype).eps * (
+            pressure[contact].abs() / h[contact] + gradient.double().norm())
+        assert (error <= tolerance).all(), (error.max(), tolerance.max())
+        print(f"{kind} max wall-stencil gradient error {float(error.max()):.3e}")
+        records.append(record)
+
+    run_observed_delta(case, tensor, observe, probes=_obstacle_probes(kind), steps=1,
+                       params=_case_params(case, case.name, kind))
+    record, = records
+    expected, = _run_maple(maple, records)
+    _, _, _, resolved, _ = _check_record(record, expected, torch.finfo(gradient.dtype).eps)
+    assert resolved > 0
 
 
 def _run_rhs(case, tensor, *, probes, steps, params, graph=False, observe_stage=None):
