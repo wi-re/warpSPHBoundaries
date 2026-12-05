@@ -23,6 +23,7 @@ boxSurface := proc(q,c,R)
         distance := sqrt(dot2(u,u));
         return [c +~ p, distance, (1/distance) *~ u];
     end if;
+    if d = [0,0] then return [q,0,(1/sqrt(2)) *~ map(signum,v)] end if;
     if d[1] = d[2] then error "nonunique face in the box control" end if;
     axis := `if`(d[1] > d[2],1,2);
     n := [0,0];
@@ -57,3 +58,25 @@ if dot2(partition,partition) >= (2*dx)^2 then error "partition control" end if:
 if contactOffset(q,[a,b,c],0) <> [0,0] then error "filled triangle contact control" end if:
 if contactOffset([R-dx/2,-Y],[discCentre],R) <> [0,0] then error "filled disc contact control" end if:
 printf("PASS signed surface contacts and occupied-set contact controls\n"):
+
+# Query the registered shapes on represented positions and velocities.
+# Each entry is [query, velocity, solid centre, radius, body pose,
+#                 body velocity, support, disc?].
+reportSurfaceImpulses := proc(records,dx)
+    local i,row,q,u,c,R,p,v,h,disc,contact,w,d,n,arm,uw,impulse,active;
+    for i to nops(records) do
+        row := records[i];
+        q,u,c,R,p,v,h,disc := op(row);
+        contact := `if`(disc,discSurface(q,c,R),boxSurface(q,c,R));
+        w,d,n := op(contact);
+        arm := w -~ [p[1],p[2]];
+        uw := [v[1]-v[3]*arm[2],v[2]+v[3]*arm[1]];
+        active := `if`(is(abs(d)<h),1,0);
+        impulse := [0,0];
+        if active = 1 and is(d < dx/4) then
+            impulse := (-(3-4*min(1,max(1/4,1/2+d/dx)))*min(0,dot2(u -~ uw,n))) *~ n;
+        end if;
+        printf("IMPULSE %d %d %.30e %.30e %.30e %.30e %.30e\n",i-1,active,
+               evalf[45](d),evalf[45](n[1]),evalf[45](n[2]),evalf[45](impulse[1]),evalf[45](impulse[2]));
+    end do;
+end proc:

@@ -96,6 +96,49 @@ and offline spill counts when `ptxas` is available.
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
 
+## Local signed contact and impulse
+
+`tests/test_wall_impulse.py` checks the read-only impulse on both
+`obstaclePair` variants, using the registered radius, spacing, support and
+body poses. It queries the face, the interior, the cutoff, the square corner
+and a point closer to the triangle partition than to the exposed wall.
+The separate validation queries include a wall translation and rotation.
+[Maple](../maple/63_signed_wall_contact.mpl) evaluates the corresponding
+exact circle or square, rigid contact velocity and impulse on the same
+representable inputs. The moving `drivenSquare` replay compares the
+read-only result with eager execution. The sampled-state comparison uses
+the original sampled case and the same case with read-only element probes.
+[FP32 checks](../results/step13-signed-contact/impulse-and-replay-float32.log)
+· [FP64 checks](../results/step13-signed-contact/impulse-and-replay-float64.log)
+· [Registered geometry and continuity regressions](../results/step13-signed-contact/impulse-geometry-regression.log)
+
+Run `scripts/bench_continuity_wall.py --device cuda:0 --term impulse
+--geometry triangles --levels 5 6 7 8 9` in each precision, substituting
+`polygons` and `discs` for the other discretizations. Set
+`WARPSPH_DEVELOPMENT_ROOT` to the checkout root to write under
+`results/wall-impulse/`. The benchmark times placement, the existing eager
+validity check and the read-only output on a prepared list. It counts both
+CSR candidates and pairs within live support. The largest batches on the
+RTX PRO 6000 Blackwell contained about 2.1 million query rows.
+
+| Geometry | FP32 million active interactions/s | FP64 million active interactions/s |
+| --- | ---: | ---: |
+| Triangles | 224.7 | 91.8 |
+| Polygons | 120.2 | 100.9 |
+| Discs | 9.5 | 9.2 |
+
+The disc layout has fewer active pairs per query row and more poses to
+place. The reported rates include that cost.
+[Full scaling sweep](../results/wall-impulse/)
+
+At 256 threads per block the shared CUDA kernel uses 89 registers per
+thread in FP32 and 132 in FP64. Driver-reported local memory is 48 and
+88 bytes per thread, respectively. The theoretical
+occupancies are 33% and 17%. The kernel retains no global scratch per
+interaction. Actual occupancy and local-memory traffic were unmeasured.
+[FP32 kernel resources](../results/wall-impulse/triangles-float32-cuda0-Wendland4-8/inventory-resources.json)
+· [FP64 kernel resources](../results/wall-impulse/triangles-float64-cuda0-Wendland4-8/inventory-resources.json)
+
 ## Signed-distance grid and one-sided wall normals
 
 [`check_wall_sdf.py`](../scripts/check_wall_sdf.py) measures a standalone

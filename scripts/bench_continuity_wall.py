@@ -19,13 +19,16 @@ a hydrostatic pressure field with its exact gradient. `--renormalized`
 applies a fixed symmetric matrix L_i per row and leaves the reaction
 unmeasured. `--term shift` times the read-only contact-normal projection,
 including placement and eager validity checks of the prepared adjacency.
+`--term impulse` times the read-only local signed contact and velocity
+correction, with the same placement and validity checks.
 Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
 Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/`,
 `results/wall-laplacian/`, `results/mirror-wall-viscosity/`,
-`results/pressure-wall/` or `results/normal-wall-shift/` (default
+`results/pressure-wall/`, `results/normal-wall-shift/`, or
+`results/wall-impulse/` (default
 `../warpSPHDevelopment/curvatureBoundaries`).
 """
 
@@ -67,12 +70,15 @@ def _laplacianViscosity(rows: fb.InteractionRows, velocities: wp.array(dtype=vec
     acceleration[particle] = -total * velocities[particle]
 
 
-def _channel(dx, dtype, device, geometry):
+def _channel(dx, dtype, device, geometry, *, impulse=False):
     columns = int(round(4 / dx))
     rows = int(round(2 / dx))
     x = (torch.arange(columns, dtype=dtype, device=device) + 0.5) * dx - 2
     y = (torch.arange(rows, dtype=dtype, device=device) + 0.5) * dx - 1
     positions = torch.stack(torch.meshgrid(x, y, indexing="ij"), dim=-1).reshape(-1, 2)
+    if impulse and geometry != "discs":
+        near = positions[:, 1].abs() > 1 - dx
+        positions[near, 1] = positions[near, 1].sign() * (1 - dx / 8)
     segment = 2 * dx
     edges = torch.arange(int(round(4 / segment)) + 1, dtype=dtype, device=device) * segment - 2
     bodies = []
@@ -84,9 +90,15 @@ def _channel(dx, dtype, device, geometry):
                               dim=1)
         outside = (torch.cdist(positions, centres) >= radius).all(dim=1)
         positions = positions[outside].contiguous()
-        bodies.append(SimpleNamespace(discretization=fb.Discretization(
-            "discs", centres[:, None, :].contiguous(), torch.full((count,), radius, dtype=dtype,
-                                                                  device=device))))
+        radii = torch.full((count,), radius, dtype=dtype, device=device)
+        if impulse:
+            # Each disc's entire circle is an exposed surface of its body.
+            for row in range(count):
+                bodies.append(SimpleNamespace(discretization=fb.Discretization(
+                    "discs", centres[row:row + 1, None, :], radii[row:row + 1])))
+        else:
+            bodies.append(SimpleNamespace(discretization=fb.Discretization(
+                "discs", centres[:, None, :].contiguous(), radii)))
     for wall, outside in ((-1.0, -1.0 - 4 * dx), (1.0, 1.0 + 4 * dx)):
         if geometry == "discs":
             break
@@ -102,8 +114,10 @@ def _channel(dx, dtype, device, geometry):
         outer = torch.stack((edges, torch.full_like(edges, outside)), dim=1)
         first = torch.stack((inner[:-1], inner[1:], outer[:-1]), dim=1)
         second = torch.stack((inner[1:], outer[1:], outer[:-1]), dim=1)
+        exposed = torch.tensor([1] * len(first) + [2] * len(second), dtype=torch.uint8,
+                               device=device) if impulse else None
         bodies.append(SimpleNamespace(discretization=fb.Discretization(
-            "triangles", torch.cat((first, second)).contiguous())))
+            "triangles", torch.cat((first, second)).contiguous(), exposed_edges=exposed)))
     lo = torch.tensor([-2.0, -1.0 - 8 * dx], dtype=dtype, device=device)
     hi = torch.tensor([2.0, 1.0 + 8 * dx], dtype=dtype, device=device)
     domain = DomainDescription(lo, hi, torch.tensor([True, False], device=device), 2)
@@ -114,6 +128,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     from warpSPH.configurations.simulationConfig import SimulationConfig
     from warpSPH.enumTypes import PressureForceScheme
     from warpSPH.modules.deltaSPH.elementWall import viscosityWallAcceleration
+    from warpSPH.modules.mdbc.elementWall import elementWallImpulse
     from warpSPH.modules.momentum.elementWall import _continuityWall
     from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
     from warpSPH.modules.shifting.elementWall import elementWallShift
@@ -121,14 +136,16 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     from warpSPH.rigidBody.loads import newStageLoads, reduceStageLoads
 
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
-    positions, bodies, domain = _channel(dx, dtype, device, geometry)
+    positions, bodies, domain = _channel(dx, dtype, device, geometry, impulse=term == "impulse")
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
-    config = SimulationConfig(domain=domain, device=positions.device, dtype=dtype, kernel=kernel)
-    verlet_scale = config.verletScale if term == "shift" else 1.0
+    config = SimulationConfig(domain=domain, device=positions.device, dtype=dtype, kernel=kernel, dx=dx)
+    verlet_scale = config.verletScale if term in ("shift", "impulse") else 1.0
     terms = (fb.Term.kernel_laplacian if term in ("laplacian", "viscosity")
              else fb.Term.kernel_gradient,)
-    if term == "shift":
+    if term in ("shift", "impulse"):
         terms = ()
+    if term == "impulse":
+        fb.require_surface_contact(bodies)
     fb.require_terms(bodies, terms, kernel, domain)
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
@@ -141,6 +158,9 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     densities = torch.ones(len(positions), dtype=dtype, device=device)
     velocities = torch.zeros_like(positions)
     velocities[:, 0] = 1
+    if term == "impulse":
+        toward = -1 if geometry == "discs" else 1
+        velocities[:, 1] = toward * positions[:, 1].sign()
     shift = None
     if term == "shift":
         shift = velocities.clone()
@@ -171,8 +191,10 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         renorm = SimpleNamespace(renormalizationMatrices=matrices)
 
     def launch():
-        if term == "shift":
+        if term in ("shift", "impulse"):
             live = buildBoundaryAdjacency(state, domain, boundary, verletScale=config.verletScale)
+            if term == "impulse":
+                return elementWallImpulse(live, state, config)
             elementWallShift(live, state, domain, shift)
             return
         if term == "pressure":
@@ -201,17 +223,21 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     active = int(counts.item())
     candidates = int(adjacency.csr.numNeighbors.sum())
 
-    launch()
+    warm = launch()
+    corrections = (int((warm != 0).any(dim=1).sum()) if term == "impulse" else None)
     wp.synchronize_device(device)
     start = time.perf_counter()
     for _ in range(repeats):
         launch()
     wp.synchronize_device(device)
     seconds = (time.perf_counter() - start) / repeats
-    return dict(dx=dx, particles=len(positions), elements=len(groups[geometry]), verlet_scale=verlet_scale,
-                candidates=candidates, active=active, seconds=seconds,
-                candidate_rate_M=candidates / seconds / 1e6,
-                active_rate_M=active / seconds / 1e6)
+    result = dict(dx=dx, particles=len(positions), elements=len(groups[geometry]), verlet_scale=verlet_scale,
+                  candidates=candidates, active=active, seconds=seconds,
+                  candidate_rate_M=candidates / seconds / 1e6,
+                  active_rate_M=active / seconds / 1e6)
+    if corrections is not None:
+        result["corrected_rows"] = corrections
+    return result
 
 
 def main():
@@ -223,14 +249,15 @@ def main():
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity",
-                        choices=["continuity", "laplacian", "viscosity", "pressure", "shift"])
+                        choices=["continuity", "laplacian", "viscosity", "pressure", "shift", "impulse"])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     parser.add_argument("--allocation", action="store_true",
-                        help="With CUDA --term viscosity: record compiled kernel resources")
+                        help="With CUDA --term viscosity or impulse: record compiled kernel resources")
     arguments = parser.parse_args()
-    if arguments.allocation and (arguments.term != "viscosity" or not wp.get_device(arguments.device).is_cuda):
-        parser.error("--allocation needs the CUDA viscosity caller")
+    if arguments.allocation and (arguments.term not in ("viscosity", "impulse")
+                                 or not wp.get_device(arguments.device).is_cuda):
+        parser.error("--allocation needs the CUDA viscosity or impulse caller")
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
@@ -247,7 +274,7 @@ def main():
                                / "warpSPHDevelopment" / "curvatureBoundaries"))
     out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity",
                               "pressure": "pressure-wall",
-                              "shift": "normal-wall-shift"}.get(
+                              "shift": "normal-wall-shift", "impulse": "wall-impulse"}.get(
         arguments.term, "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
     name = (f"{arguments.geometry}{'-renormalized' if arguments.renormalized else ''}-{precision}-"
@@ -257,11 +284,15 @@ def main():
                                             kernel=arguments.kernel, results=results), indent=1))
     if arguments.allocation:
         from straight_moments.edge_resources import capture
-        from warpSPH.modules.deltaSPH.elementWall import _viscosityWall
+
+        if arguments.term == "impulse":
+            from warpSPH.modules.mdbc.elementWall import _elementWallImpulse as operation
+        else:
+            from warpSPH.modules.deltaSPH.elementWall import _viscosityWall as operation
 
         folder = out / Path(name).stem
         folder.mkdir(exist_ok=True)
-        capture(_viscosityWall, wp.get_device(arguments.device), 256, folder)
+        capture(operation, wp.get_device(arguments.device), 256, folder)
     print(out / name)
 
 

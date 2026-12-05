@@ -547,6 +547,7 @@ def test_driven_square_replay_matches_eager_element_loads(tensor):
     eps = torch.finfo(like.dtype).eps
     for field in ("bodyPoses", "positions", "velocities", "densities"):
         assert _bitwise(getattr(eager_result.state.state, field), getattr(graph_result.state.state, field)), field
+    assert _bitwise(eager_result.state.elementWallImpulse, graph_result.state.elementWallImpulse)
     for expected, replayed, scale, (viscosity_scale, viscosity_rows) in zip(
             eager, graph, scales, viscosity_scales, strict=True):
         for name, value in expected["update"].items():
