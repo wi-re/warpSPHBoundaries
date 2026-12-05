@@ -10,6 +10,7 @@ import warp as wp
 from warpSPHCore.wp_type_config import index_t, scalar_t
 
 from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
 from test_pressure_wall import _obstacle_probes
 from test_registered_geometry import _maple_literal, maple
@@ -33,6 +34,19 @@ def _record_surface(rows: fb.InteractionRows, body: wp.array(dtype=index_t),
             geometry[row, 1] = contact.gap
             geometry[row, 2] = contact.normal[0]
             geometry[row, 3] = contact.normal[1]
+
+
+@wp.kernel(enable_backward=False)
+def _record_occupied_contact(rows: fb.InteractionRows, body: wp.array(dtype=index_t),
+                             offsets: wp.array(dtype=vec2)):
+    row = wp.tid()
+    count = fb.interaction_count(rows, row)
+    candidate = int(0)
+    while candidate < count:
+        contact = fb.body_contact(rows, row, candidate)
+        candidate = int(contact.end)
+        if contact.body == body[row] and contact.active:
+            offsets[row] = contact.offset
 
 
 def _reference(maple, records, dx):
@@ -105,6 +119,9 @@ def test_registered_obstacle_contact_and_impulse(tensor, maple, variant, upper_k
     ids = wp.array(expected_bodies, dtype=index_t, device=wp.device_from_torch(positions.device))
     boundary.evaluate(dict.fromkeys(boundary.lists, _record_surface), positions, supports,
                       config.domain, inputs=(ids,), outputs=(wp.from_torch(geometry),))
+    offsets = positions.new_zeros(positions.shape)
+    boundary.evaluate(dict.fromkeys(boundary.lists, _record_occupied_contact), positions, supports,
+                      config.domain, inputs=(ids,), outputs=(wp.from_torch(offsets, dtype=vec2),))
     impulse = elementWallImpulse(boundary, state, config)
 
     records = [[q, u, centre, radius, state.bodyPoses[body].tolist(),
@@ -120,6 +137,8 @@ def test_registered_obstacle_contact_and_impulse(tensor, maple, variant, upper_k
     torch.testing.assert_close(geometry[:, 0], expected[:, 0], rtol=0, atol=0)
     torch.testing.assert_close(geometry[active, 1], expected[active, 1], rtol=0, atol=64 * eps * dx)
     torch.testing.assert_close(geometry[active, 2:4], expected[active, 2:4], rtol=0, atol=64 * eps)
+    occupied = -expected[active, 1:2].clamp_min(0) * expected[active, 2:4]
+    torch.testing.assert_close(offsets.cpu().double()[active], occupied, rtol=0, atol=64 * eps * dx)
     torch.testing.assert_close(impulse, expected[:, 4:], rtol=0, atol=256 * eps)
 
 

@@ -55,6 +55,16 @@ def body_contact(rows: InteractionRows, particle: int, first: int) -> BodyContac
     body's closest point. On a tie the earlier candidate is kept.
     """
     result = BodyContact()
+    if rows.points.shape[1] == 2:
+        # A directed edge describes a solid side. Use the same local contour
+        # reduction as the signed contact, then project onto the occupied solid.
+        surface = body_surface_contact(rows, particle, first)
+        result.body = surface.body
+        result.end = surface.end
+        result.active = surface.active
+        if surface.gap > scalar_t(0):
+            result.offset = -surface.gap * surface.normal
+        return result
     hit = element_interaction(rows, particle, first)
     result.body = hit.body
     result.offset = element_contact_offset(rows, hit)
