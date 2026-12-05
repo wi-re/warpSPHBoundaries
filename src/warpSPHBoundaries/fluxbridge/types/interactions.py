@@ -16,6 +16,7 @@ class InteractionRows:
     csr: adjacencyData
     points: wp.array2d(dtype=vec2)
     radii: wp.array(dtype=scalar_t)
+    exposed_edges: wp.array(dtype=wp.uint8)
     body_rows: wp.array(dtype=index_t)
     poses: wp.array(dtype=mat33)
     status: wp.array(dtype=wp.int32)

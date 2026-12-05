@@ -17,11 +17,14 @@ class Discretization:
 
     Points have shape (elements, points per element, dimension). For discs use
     one centre per element and a separate vector of constant radii.
+    For triangle surface contact, exposed_edges holds one uint8 bitmask per
+    element for the exposed sides AB, BC and CA, in bits 0, 1 and 2.
     """
 
     kind: str
     points: object
     radii: object = None
+    exposed_edges: object = None
 
     def __post_init__(self):
         if self.kind not in _ELEMENT_LAYOUTS:
@@ -42,6 +45,12 @@ class Discretization:
             object.__setattr__(self, "radii", radii)
         elif self.radii is not None:
             raise ValueError("Only discs take radii.")
+        if self.exposed_edges is not None:
+            if self.kind != "triangles":
+                raise ValueError("Only filled triangles take exposed-edge flags.")
+            object.__setattr__(self, "exposed_edges", array_view(
+                self.exposed_edges, wp.uint8, (points.shape[0],), "Exposed edges", points.device,
+            ))
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +71,7 @@ class ElementGroup:
     body_offsets: wp.array
     element_indices: wp.array
     _transforms: wp.array
+    exposed_edges: wp.array
 
     @property
     def device(self):

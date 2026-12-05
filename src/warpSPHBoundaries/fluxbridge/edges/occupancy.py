@@ -91,6 +91,7 @@ class LocalContour:
     height: scalar_t
     nearest_start: vec2
     nearest_end: vec2
+    nearest_query: vec2
     incoming: vec2
     outgoing: vec2
     found: bool
@@ -105,7 +106,7 @@ def same_endpoint(a: vec2, b: vec2) -> bool:
 
 @wp.func
 def observe_local_edge(contour: LocalContour, a: vec2, b: vec2, d: scalar_t,
-                       lo: scalar_t, hi: scalar_t, tangent: vec2) -> LocalContour:
+                       lo: scalar_t, hi: scalar_t, tangent: vec2, query: vec2) -> LocalContour:
     """Reduce one support candidate. Endpoint offsets a,b are in support units."""
     zero = scalar_t(0)
     if hi <= lo:
@@ -139,6 +140,7 @@ def observe_local_edge(contour: LocalContour, a: vec2, b: vec2, d: scalar_t,
         contour.height = d
         contour.nearest_is_side = on_side
         contour.nearest_start = endpoint
+        contour.nearest_query = query
         if on_side:
             contour.nearest_end = b
         contour.found = True
@@ -166,6 +168,31 @@ def occupied_angle(contour: LocalContour, contained_without_edges: bool) -> scal
     if (contour.found and contour.height > zero) or (not contour.found and contained_without_edges):
         return full
     return zero
+
+
+@wp.func
+def observe_contact_edge(contour: LocalContour, query: vec2, a: vec2, b: vec2,
+                         support: scalar_t) -> LocalContour:
+    height, lo, hi, tangent = directed_edge_chart(query, a, b, support)
+    return observe_local_edge(contour, (a - query) / support, (b - query) / support,
+                              height, lo, hi, tangent, query)
+
+
+@wp.func
+def contour_contact(contour: LocalContour, support: scalar_t) -> tuple[scalar_t, vec2]:
+    """Signed gap and outward normal at the nearest oriented contour point."""
+    zero = scalar_t(0)
+    if contour.on_contour:
+        tangent = contour.outgoing - contour.incoming
+        return zero, wp.normalize(vec2(tangent[1], -tangent[0]))
+    if contour.nearest_is_side:
+        tangent = contour.nearest_end - contour.nearest_start
+        return -contour.height * support, wp.normalize(vec2(tangent[1], -tangent[0]))
+    gap = wp.sqrt(contour.distance_sq) * support
+    toward = wp.normalize(contour.nearest_start)
+    if contour.height > zero:
+        return -gap, toward
+    return gap, -toward
 
 
 @wp.func

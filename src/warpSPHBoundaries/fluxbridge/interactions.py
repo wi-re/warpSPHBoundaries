@@ -85,6 +85,7 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
             rows.csr.neighborOffsets = wp.from_torch(adjacency.csr.edgeOffsets)
             rows.csr.numNeighbors = wp.from_torch(adjacency.csr.numNeighbors)
             rows.points, rows.radii = group.world_points, group.radii
+            rows.exposed_edges = group.exposed_edges
             rows.body_rows, rows.poses = group.body_rows, group._transforms
             rows.status = stage_status
             kind_outputs = outputs[kind] if isinstance(outputs, dict) else outputs

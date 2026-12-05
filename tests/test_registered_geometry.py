@@ -82,6 +82,7 @@ def _channel_bodies(ctx, kind):
         outside = getattr(outer, bounds)[1]
         centre = torch.stack((x[2], wall))
         inner_line = torch.stack((x, wall.expand_as(x)), dim=1)
+        exposed = None
         if kind == "polygons":
             points = torch.stack((inner_line[:-1], inner_line[1:]), dim=1)
             # Directed edges keep the solid on their left.
@@ -92,7 +93,12 @@ def _channel_bodies(ctx, kind):
             first = torch.stack((inner_line[:-1], inner_line[1:], outer_line[:-1]), dim=1)
             second = torch.stack((inner_line[1:], outer_line[1:], outer_line[:-1]), dim=1)
             points = torch.cat((first, second))
-        bodies.append((_fixed_body(fb.Discretization(kind, points - centre)), _at_rest(centre), None))
+            # The strip is periodic along x. AB of each first triangle is
+            # the inner face and BC of each second triangle is the outer face.
+            exposed = torch.tensor([1] * len(first) + [2] * len(second),
+                                   dtype=torch.uint8, device=points.device)
+        descriptor = fb.Discretization(kind, points - centre, exposed_edges=exposed)
+        bodies.append((_fixed_body(descriptor), _at_rest(centre), None))
 
     obstacle = ctx.scratch["obstacle"]
     assert obstacle["obstacleType"] == "circle"
@@ -119,7 +125,11 @@ def _obstacle_body(state, row, kind, size, centre):
         indices = ([[0, 1], [1, 2], [2, 3], [3, 0]] if kind == "polygons"
                    else [[0, 1, 2], [0, 2, 3]])
         rows = torch.tensor(indices, device=corners.device)
-        descriptor = fb.Discretization(kind, corners[rows] + offset)
+        exposed = None
+        if kind == "triangles":
+            # AB/BC on the first triangle, BC/CA on the second.
+            exposed = torch.tensor([0b011, 0b110], dtype=torch.uint8, device=corners.device)
+        descriptor = fb.Discretization(kind, corners[rows] + offset, exposed_edges=exposed)
     return _fixed_body(descriptor), pose, row
 
 

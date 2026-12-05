@@ -19,3 +19,10 @@ def disc_contact_offset(query: vec2, centre: vec2, radius: scalar_t) -> vec2:
     if distance <= radius:
         return vec2(scalar_t(0), scalar_t(0))
     return towards * ((distance - radius) / distance)
+
+
+@wp.func
+def disc_surface_contact(query: vec2, centre: vec2, radius: scalar_t) -> tuple[scalar_t, vec2]:
+    radial = query - centre
+    distance = wp.length(radial)
+    return distance - radius, wp.normalize(radial)

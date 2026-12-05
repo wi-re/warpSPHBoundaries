@@ -12,9 +12,10 @@ they apply: [coupling integrals](derivations/boundary-coupling-integrals.md),
 
 **Live state.** Sampled bodies supply every wall term the solver uses.
 Element bodies (triangles, directed polygon edges, discs) are placed,
-searched and advanced with the δ⁺-SPH step, and supply a read-only
-continuity rate. Element pressure and reactions are specified below for
-PLAN step 13.
+searched and advanced with the δ⁺-SPH step. The read-only callers return
+continuity, pressure, mirror viscosity, exterior shift and the local
+contact-normal impulse. The pressure and viscosity callers also return
+element reactions.
 
 ## Ownership
 
@@ -33,13 +34,15 @@ body, assembly order, lifetime, reactions and acceptance.
 
 warpSPH owns each `RigidBody`, its pose, the roster and integration. A
 body's `discretization` field is empty for sampled particles. Otherwise it
-holds a `Discretization(kind, points, radii=None)` that this library defines
-and interprets:
+holds a `Discretization(kind, points, radii=None, exposed_edges=None)` that
+this library defines and interprets:
 
 - rest points are contiguous `(elements, K, d)` arrays relative to the
   body's centre of mass, as Warp arrays or Torch tensors on the simulation
   device at Core's precision;
-- `triangles`: three vertices per filled triangle;
+- `triangles`: three vertices per filled triangle. A signed surface contact
+  request requires one device `uint8` mask per triangle. Bits 0, 1 and 2
+  identify the exposed sides AB, BC and CA;
 - `polygons`: start and end of each directed edge, with the solid on its
   left. Bounded solids have counter-clockwise outer loops and clockwise holes;
 - `discs`: one centre per disc and a separate vector of radii.
@@ -425,7 +428,7 @@ PLAN steps 13 and 15 work through the rows.
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
 | 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
-| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | the parked contact-normal impulse and staged shifting (both decided, below), from the closest point, normal and distance (step 13 adds the closest point). The parked wakes' `T = ∫W⁴∇W` and wall `U_char` are not needed for these stages |
+| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | read-only contact-normal impulse and exterior shift projection in Step 13 (see below) |
 | loads | per wall row | separate pressure and viscous body loads | per-body atomic sums | element load section (step 13) |
 
 Beyond `G`, the working implementations needed `λ`, `C`, `L_0`, the cone
@@ -496,31 +499,37 @@ evaluated torque. Distributed viscous torque needs the first moments
 
 **No-penetration at an element wall.** The primary wall terms must contain
 the fluid in ordinary operation. The contact-normal impulse is a geometric
-fallback for exceptional contacts. Use it
-in warpSPH's existing once-per-step `impulse` placement
-(`mdbcNoPenShiftMode`), which today acts only through sampled wall rows.
+fallback for exceptional contacts. The read-only caller in
+`modules/mdbc/elementWall.py` runs in the existing once-per-step
+`impulse` placement (`mdbcNoPenShiftMode`).
 For each body whose exposed surface intersects the particle support and
 whose signed gap `d_ib = (x_i − x^c_ib) · n_ib` is below `Δx/4`:
 
     Δv_i = −f(d_ib) min(0, (v_i − u_b(x^c_ib)) · n_ib) n_ib,
     f(d) = 3 − 4 clamp(1/2 + d/Δx, 1/4, 1).
 
-This uses the same ramp as warpSPH's mDBC no-penetration kernel and removes
-only an approaching normal velocity. For exterior queries the pressure
-contact supplies the closest point. At contact and inside a filled body,
-the pressure contact can return zero displacement. The impulse needs the
-closest point on the exposed solid boundary, its outward normal, and the
-signed gap there, including at a contour where the displacement is zero.
+The sampled and element kernels share the ramp. The per-body increments
+are summed into `elementWallImpulse` on the finalized system, in velocity
+units. The impulse uses the closest point on the exposed solid boundary,
+its outward normal, and its signed gap. The surface query is distinct
+from the occupied-set contact used by pressure at and inside a filled body.
 For filled tessellations, that boundary excludes interior partition edges.
 For example, the exposed boundary of a square tiled by two triangles is
 its four sides. The shared diagonal is inside the solid, even when it is
-closer to the query than any of the four sides. The current triangle
-descriptor stores coordinates for each element. It carries no topology
-identifying which edges make up the exposed boundary.
-The parked gate `λ > 10⁻⁹` is implied by `d_ib < Δx/4` within the support,
-so the impulse needs no occupancy integral.
+closer to the query than any of the four sides. Triangles and polygons
+share the oriented contour reduction. Triangle edges are oriented with
+the solid on the left using the winding of their owning triangle.
+At a vertex on the contour the normal bisects the incident outward
+normals. Where different surface points are equally near, the reduction
+selects one. The radial evaluator supplies the outward normal of a single
+disc per body. The setup check requires the triangle exposure masks and
+rejects composite disc bodies for this request.
+
 The existing impulse runs after the configured transport shift. Its
-element adjacency must be valid at the shifted positions. For polygons,
+element adjacency must be valid at the shifted positions. When both
+callers evaluate, finalization checks the existing list once with the
+support enlarged by the magnitude of the applied shift. Both evaluations
+use the live support at their own positions. For polygons,
 the existing directed-edge list supplies the nearest exposed edge wherever
 the contour lies within the particle support. The signed gap and outward
 normal are needed for those local contacts, including shallow interior
@@ -532,10 +541,9 @@ and count applied velocity corrections from the step's diagnostic.
 
 The [exact signed-contact controls](../maple/63_signed_wall_contact.mpl)
 use the `obstaclePair` circle and square at their configured scale. They
-check exterior, on-surface and interior points and a point nearer the
-triangle partition than the exposed wall. The signed gap is positive
-outside and negative inside. The normal points out of the solid in both
-cases and at the surface.
+check exterior, on-surface and interior points, the impulse cutoff and
+recession, and a point nearer the triangle partition than the exposed wall.
+The impulse reference includes rigid wall velocity at the contact point.
 
 **Representation of the target obstacles (decided 2 December 2026).** For
 step 15, `obstaclePair` builds its obstacles as element bodies in place of

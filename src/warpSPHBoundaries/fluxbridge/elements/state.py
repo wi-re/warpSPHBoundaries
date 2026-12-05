@@ -52,6 +52,8 @@ class ElementGroups:
                 rest = wp.empty((count, point_count), dtype=point_type, device=self.device)
                 rows = wp.empty(count, dtype=index_t, device=self.device)
                 radii = wp.empty(count if kind == "discs" else 0, dtype=scalar_t, device=self.device)
+                has_exposure = any(descriptor.exposed_edges is not None for _, descriptor in entries)
+                exposed_edges = wp.zeros(count if has_exposure else 0, dtype=wp.uint8, device=self.device)
                 start = 0
                 counts = [0] * len(bodies)
                 for row, descriptor in entries:
@@ -60,6 +62,8 @@ class ElementGroups:
                     rows[start:start + size].fill_(index_t(row))
                     if kind == "discs":
                         wp.copy(radii, descriptor.radii, dest_offset=start)
+                    if descriptor.exposed_edges is not None:
+                        wp.copy(exposed_edges, descriptor.exposed_edges, dest_offset=start)
                     counts[row] = size
                     start += size
                 offsets = [0]
@@ -71,7 +75,7 @@ class ElementGroups:
                 self._groups[kind] = ElementGroup(
                     kind, rest, wp.empty_like(rest), rows, radii,
                     wp.array(offsets, dtype=wp.int64, device=self.device), wp.from_torch(indices),
-                    self._transforms,
+                    self._transforms, exposed_edges,
                 )
 
     def update(self, transforms):
