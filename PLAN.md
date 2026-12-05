@@ -38,13 +38,13 @@ step is qualified for the element body.
   - element obstacles chosen at case level.
 - Step 13's first-target callers return read-only pressure, mirror
   viscosity, exterior projected shift and local signed contact impulse.
-  Review the callers together with the analytic evaluators after the
-  Step 14 term coverage and qualification checks.
+  Exterior shifting remains unqualified at simultaneous wall contacts.
+  Review the callers together with the analytic evaluators.
   [Signed contact and replay checks](docs/validation.md#local-signed-contact-and-impulse)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
-- Step 14 exposes the first kernel and Laplacian moments for straight-sided
-  bodies and C2 occupancy for triangles and discs. Remaining planar
-  requests, solver qualification of the new terms and the 3D pass are open.
+- Step 14 exposes the first kernel and Laplacian moments for all three 2D
+  representations and C2 occupancy for triangles and discs. Performance
+  qualification, remaining planar requests and the 3D pass are open.
   [Planar validation](docs/validation.md#planar-first-moments-and-c2-occupancy)
 - The sampled cylinder wake has two `t=2` references with the impulse off.
   The generic δ-SPH solver now uses physical no-slip wall velocity in
