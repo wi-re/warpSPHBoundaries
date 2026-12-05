@@ -787,6 +787,20 @@ using the same camera crop for both runs. Red markers identify fluid centres
 inside the black disc contour. Regenerate it with
 `scripts/compare_wake_closeups.py` and the two runs' frame directories.
 
+The Cartesian rigid-wall continuity control was also given a target of
+`t=2`, with the other operators still generic and the impulse off. It
+stopped at the first accepted wall crossing, step 3,710 (`t≈0.92748`).
+One fluid centre entered on the upper downstream shoulder. Its gap was
+`−0.00272 Δx` before shifting and `−0.00154 Δx` at acceptance. Velocities
+stayed finite through the stop and peak logged density was `1.007 ρ₀`.
+The run took `249.9 s` (`67.3 ms/step`, including diagnostics and video).
+This extends the startup result from step 850 to its actual containment
+limit on this trajectory. Repeat with `generic-wall-sun-continuity
+--steps 8000 --stop-at-crossing`. The close-up below plays the recorded
+frames at 0.4× their original speed and holds the crossing frame.
+[Longer Cartesian continuity trace](../results/step13-decaying-wake/sun2017/causes/continuity-to-t2/generic-wall-sun-continuity/comparison.json)
+· [Close-up through first entry](../results/step13-decaying-wake/sun2017/causes/continuity-to-t2/cartesian-rigid-continuity-first-crossing.mp4)
+
 Run the controls with `python scripts/compare_wake_operators.py` and the
 control name shown by `--help`. Use `--steps 850 --stop-at-crossing` for
 the forward substitutions. The controls use the registered wake resolution
