@@ -1,4 +1,4 @@
-"""Plot the solid and mDBC ghost particle centres from a generic cylinder wake CaseSpec."""
+"""Plot the solid and mDBC ghost particle centres from a cylinder wake CaseSpec."""
 
 import argparse
 from dataclasses import replace
@@ -21,6 +21,10 @@ from warpSPHPlotting.scatter import scatterVisualize
 from warpSPHPlotting.state import filterState
 
 
+CASE_LABELS = {'deltaSPH': ('Generic δ-SPH', 'generic'),
+               'sun2017DeltaSPH': ('Sun 2017 δ⁺-SPH', 'sun2017')}
+
+
 def draw_points(fig, ax, particles, domain, color, marker_size):
     scatter, _, _ = scatterVisualize(fig, ax, particles, domain,
                                      PlottingOptions(markerSize=marker_size, showColorBar=False, vMin=0, vMax=1))
@@ -30,9 +34,12 @@ def draw_points(fig, ax, particles, domain, color, marker_size):
     return scatter
 
 
-def plot_wall(spec, output, show_ghosts=False):
-    if spec.caseName != 'cylinderWake' or spec.scheme != 'deltaSPH':
-        raise ValueError('Expected the generic cylinderWake case with deltaSPH')
+def plot_wall(spec, output=None, show_ghosts=False):
+    if spec.caseName != 'cylinderWake' or spec.scheme not in CASE_LABELS:
+        raise ValueError('Expected cylinderWake with deltaSPH or sun2017DeltaSPH')
+    label, prefix = CASE_LABELS[spec.scheme]
+    name = 'boundary-and-ghosts.png' if show_ghosts else 'boundary-particles.png'
+    output = output or Path('results/step13-decaying-wake') / f'{prefix}-{name}'
     case = importCase(spec.caseName)
     ctx = prepareContext(case, spec)
     state = case.buildSystem(ctx).state
@@ -49,7 +56,7 @@ def plot_wall(spec, output, show_ghosts=False):
     fig, ax = plt.subplots(figsize=(6.5, 7.1 if show_ghosts else 6.5), layout='constrained')
     wall_artist = draw_points(fig, ax, wall, ctx.config.domain, '#176b8a', 6 if show_ghosts else 10)
     wall_artist.set_label('Solid particle')
-    title = 'Generic δ-SPH cylinder boundary'
+    title = f'{label} cylinder boundary'
     subtitle = f'{len(points):,} solid particle centres at setup · $n_x={ctx.spec.nx}$'
     summary = f'{len(points)} boundary particles, Δx={dx:g}, radius={radius:g} Δx.'
     extent = radius + 2
@@ -66,6 +73,7 @@ def plot_wall(spec, output, show_ghosts=False):
         inside = int((ghost_radius < radius).sum())
         on_wall = int((ghost_radius == radius).sum())
         coincident = (state.positions[parent] == ghost.positions).all(dim=1)
+        coincident_count = int(coincident.sum())
         unique_sites = ghost.positions.unique(dim=0).shape[0]
         ghost = replace(ghost, positions=ghost_points)
         ghost_color = '#c5501c'
@@ -75,15 +83,16 @@ def plot_wall(spec, output, show_ghosts=False):
         ghost_artist.set_facecolors(colors)
         ghost_artist.set_edgecolor(ghost_color)
         ghost_artist.set_linewidth(0.75)
-        legend.extend((wall_artist,
-                       Line2D([], [], marker='o', ls='', color=ghost_color, ms=4, label='mDBC ghost'),
-                       Line2D([], [], marker='o', ls='', color=ghost_color, mfc='none', ms=4,
-                              label='Ghost at solid centre')))
+        legend.extend((wall_artist, Line2D([], [], marker='o', ls='', color=ghost_color, ms=4, label='mDBC ghost')))
+        if coincident_count:
+            legend.append(Line2D([], [], marker='o', ls='', color=ghost_color, mfc='none', ms=4,
+                                 label='Ghost at solid centre'))
         extent = max(radius + 2, float(ghost_radius.max()) + 1.5)
-        title = 'Generic δ-SPH cylinder and mDBC ghosts'
+        title = f'{label} cylinder and mDBC ghosts'
         subtitle = f'{ghost_count:,} ghost points at setup · $n_x={ctx.spec.nx}$'
         summary += (f' {ghost_count} ghosts at {unique_sites} distinct coordinates, {inside} inside, '
-                    f'{on_wall} on the surface, {int(coincident.sum())} coincident with their solid particle.')
+                    f'{on_wall} on the surface, {coincident_count} coincident with their solid particle.'
+                    f' Ghost radii span {float(ghost_radius.min()):g}–{float(ghost_radius.max()):g} Δx.')
     contour = Circle((0, 0), radius, fill=False, color='#202a33', lw=1.4, zorder=3)
     ax.add_patch(contour)
     ax.set(xlim=(-extent, extent), ylim=(-extent, extent),
@@ -110,6 +119,4 @@ if __name__ == '__main__':
     parser.add_argument('--ghosts', action='store_true', help='Overlay the mDBC ghost points')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    name = 'generic-boundary-and-ghosts.png' if args.ghosts else 'generic-boundary-particles.png'
-    output = args.output or Path('results/step13-decaying-wake') / name
-    plot_wall(CaseSpec.load(str(args.case_spec)), output, show_ghosts=args.ghosts)
+    plot_wall(CaseSpec.load(str(args.case_spec)), args.output, show_ghosts=args.ghosts)
