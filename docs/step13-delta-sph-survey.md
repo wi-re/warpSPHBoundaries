@@ -639,3 +639,76 @@ and `cudaGraph` off and on. One whole-step capture and 15 replays produced
 bitwise-identical final positions, velocities, and densities. Including
 setup and video export, the eager and graph runs took `4.0 s` and `2.5 s`.
 [Symplectic graph comparison](../results/step13-decaying-wake/sun2017/graph-symplectic-smoke/comparison.json)
+
+### What breaks containment in the generic wake
+
+The generic wake was rerun with the same `symplecticEuler`, unfrozen
+dissipation, `Δt=0.00025`, and `c₀=26` as the Sun wake. Both use the same
+freely decaying startup and disable the no-penetration impulse. The
+generic run crossed at step 160 (`t=0.04000`), at two points on the
+downstream shoulders. Both centres were inside before shifting. The
+shift raised their signed gaps by about `0.00075 Δx`. The generic run
+reached a depth of `15.828 Δx`, with up to 280 fluid centres inside at
+once, and stopped at `t=0.21625` with non-finite velocities. It took
+`63.4 s` (`73.3 ms/attempted step`, including the video and diagnostics).
+[Generic symplectic trace](../results/step13-decaying-wake/sun2017/causes/generic-symplectic/comparison.json)
+· [Generic symplectic close-up](../results/step13-decaying-wake/sun2017/causes/generic-symplectic/float32/cylinderWake_2026-12-05_12-21-05/output.mp4)
+
+On the original generic RK2 trajectory at the same sound speed, the
+midpoint pressure acceleration at the first crossing included `−4.75`
+from the wall and `+3.77` from the fluid, for a net `−0.98` along the
+outward normal. At the first crossing in the generic symplectic run the
+midpoint contributions were `+6.54` from the wall and `−9.47` from the
+fluid, for a net `−2.94`. Both pressure balances accelerated the entering
+centres toward the disc. The reconstructed wall densities in the RK2
+stencil agreed with `ρ₀+p/c₀²` within `2.9×10⁻⁸` at that stage.
+[Generic RK2 crossing budget](../results/step13-decaying-wake/sun2017/generic-c0-26/impulse-band-cylinder-wake-decay-off-1700-dt0.00025-float32.json)
+
+Reinstating the generic tangential wall velocity in Sun's continuity
+alone, at both RHS stages and in the time-centred drift, left all fluid
+centres outside through step 1,100 (`t=0.27500`). Minimum clearance was
+`+0.14631 Δx`, peak logged fluid density was `1.002 ρ₀`, and wall time
+was `87.1 s` (`79.2 ms/step`, including the video and diagnostics).
+This velocity change alone did not reproduce the early failure.
+[Continuity substitution trace](../results/step13-decaying-wake/sun2017/causes/sun-generic-continuity/comparison.json)
+
+Using the generic wall particle layout and ghost placement with the Sun
+operators also contained the flow through `t=0.27500`. Minimum clearance
+fell to `+0.09148 Δx` and peak logged fluid density was `1.001 ρ₀`. Wall
+time was `80.1 s` (`72.8 ms/step`, with the same diagnostics).
+[Wall sampling substitution trace](../results/step13-decaying-wake/sun2017/causes/sun-generic-sampling/comparison.json)
+
+The generic shifting rule on the Sun setup contained the flow through the
+same window. Minimum clearance fell to `+0.09199 Δx` and the closest
+approach occurred at step 1,080. Peak logged density was `1.001 ρ₀`.
+Wall time was `80.1 s` (`72.9 ms/step`). The outward shift at the first
+crossing in the original wake identifies the sign of that single shift,
+while the substitution measures the accumulated effect of the rule.
+[Shifting substitution trace](../results/step13-decaying-wake/sun2017/causes/sun-generic-shift/comparison.json)
+
+Switching the Sun run to Antuono pressure and Wendland C4 together
+also contained the flow through `t=0.27500`. Minimum clearance was
+`+0.15181 Δx`, peak logged fluid density was `1.001 ρ₀`, and wall time
+was `79.9 s` (`72.6 ms/step`). Wendland C4 enters the other particle
+operators as well as the pressure force.
+[Pressure and kernel substitution trace](../results/step13-decaying-wake/sun2017/causes/sun-generic-pressure-kernel/comparison.json)
+
+Using generic wall sampling and generic shifting together reduced the
+minimum clearance to `+0.01682 Δx` at step 1,065. The flow stayed
+contained through `t=0.27500`, with peak logged density `1.002 ρ₀`.
+Wall time was `80.2 s` (`72.9 ms/step`).
+[Joint sampling and shifting substitution trace](../results/step13-decaying-wake/sun2017/causes/sun-generic-sampling-shift/comparison.json)
+
+Combining the generic wall sampling, continuity wall velocity, shifting,
+pressure and kernel while keeping Sun viscosity and density diffusion
+reintroduced penetration at step 800 (`t=0.20000`). By `t=0.27500` the
+deepest entry was `0.14941 Δx`, with at most four centres inside and
+peak logged fluid density `1.004 ρ₀`. Velocities stayed finite. The full
+generic run on the same integrator crossed earlier and was already
+non-finite by this horizon. The viscosity and density-diffusion changes
+were evaluated together. Wall time was `87.9 s` (`79.9 ms/step`).
+[Sun viscosity and diffusion trace](../results/step13-decaying-wake/sun2017/causes/sun-viscosity-and-diffusion/comparison.json)
+
+Run the controls with `python scripts/compare_wake_operators.py` and the
+control name shown by `--help`. The controls use the registered wake
+resolution and save close-up video and first-crossing budgets.
