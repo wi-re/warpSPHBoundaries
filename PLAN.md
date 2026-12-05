@@ -22,8 +22,8 @@ step is qualified for the element body.
 
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
-- Step 13's default pressure row is ready for review. The read-only
-  pressure and reaction have registered-case Maple and CUDA replay checks.
+- Step 13's read-only pressure and reaction have registered-case Maple
+  and CUDA replay checks.
   Renormalized acceleration is opt-in, requires the sampled surface
   matrices, and leaves the pressure reaction unmeasured.
   [Pressure contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)
@@ -36,12 +36,10 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Step 13's read-only callers for the first target are ready for review.
-  Finalization returns the exterior projected shift and the local signed
-  contact impulse. The impulse uses authored exposed edges for filled
-  triangles, directed edges for polygons, and the radial surface of a disc.
-  The artificial mirror viscosity uses the shared Laplacian on both
-  `obstaclePair` variants.
+- Step 13's first-target callers return read-only pressure, mirror
+  viscosity, exterior projected shift and local signed contact impulse.
+  Review the callers together with the analytic evaluators after the
+  Step 14 term coverage and qualification checks.
   [Signed contact and replay checks](docs/validation.md#local-signed-contact-and-impulse)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - The sampled cylinder wake has two `t=2` references with the impulse off.
@@ -227,7 +225,13 @@ fails at setup. Before this check, the recorded probe accepted one step
 despite a NaN read-only rate on 156 fluid rows.
 [Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
 
-### 13. Read-only term callers in the warpSPH operations
+### 13–14. Read-only boundary evaluation
+
+The caller and evaluator phases form one step. Review the analytic terms
+and their assembled physical outputs together on registered cases before
+proceeding to solver activation.
+
+#### 13. Read-only term callers in the warpSPH operations
 
 Each operation that will consume a boundary term gets its caller now, in its
 own module, working through the rows of the
@@ -247,7 +251,7 @@ directed polygon edges and discs with the caller.
 Bring the measured disc `L_0` into the shared term entry point here for the
 artificial mirror-viscosity caller on both `obstaclePair` variants, as
 approved on 4 December 2026. The remaining term coverage follows step 14.
-**Acceptance:** on registered cases, the closest point matches its exact
+**Caller checks:** on registered cases, the closest point matches its exact
 closed form for every geometry. Each element's `G` matches Maple on the
 same representable inputs, and the step's contribution equals that `G`
 contracted with the step's own pair pressure. Per body, the reaction force
@@ -258,7 +262,7 @@ results are bitwise unchanged. Element and body loads agree between replay
 and eager runs within their summation-order tolerance. Unsupported requests
 fail at setup.
 
-### 14. Geometry evaluators behind the callers
+#### 14. Geometry evaluators behind the callers
 
 Implement each requested Warp term in geometry order (table below), behind
 the shared entry point. Numerical preparation for triangles and directed
@@ -282,8 +286,12 @@ register use, occupancy, spills, local-memory traffic and launch costs.
 
 **Qualification per term and geometry:** the analytic term matches independent
 Maple references on the same representable inputs, and the caller's
-physical output passes its step 13 check. Review the straight-sided path
-before the exact disc evaluator.
+physical output passes its caller check above. Run the straight-sided
+qualification checks before the exact disc evaluator.
+
+**Joint review:** present the implemented and qualified requests with their
+assembled read-only outputs, replay comparisons and operation costs. Keep
+missing and failed requests visible. Stop for review here before Step 15.
 
 ### 15. Activation in a solver
 
