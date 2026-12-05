@@ -709,6 +709,24 @@ non-finite by this horizon. The viscosity and density-diffusion changes
 were evaluated together. Wall time was `87.9 s` (`79.9 ms/step`).
 [Sun viscosity and diffusion trace](../results/step13-decaying-wake/sun2017/causes/sun-viscosity-and-diffusion/comparison.json)
 
+The inverse sampling control uses the generic δ-SPH scheme with the Sun
+case's concentric rings and reflected ghost placement. Startup creates
+849 solid particles and 849 ghosts, with zero ghosts coincident with the
+solid rows. The exported solver and physical settings match the generic
+symplectic control, including Wendland C4, Antuono pressure, Fourtakas
+density diffusion, generic shifting, `c₀=26`, and `Δt=0.00025`.
+The recorded frame at step 501 (`t≈0.1252`) has zero fluid centres inside.
+Step 521 (`t≈0.1302`) is the first saved frame showing entry, with two
+centres inside. The last logged diagnostics before the manual stop were at
+step 5,422 (`t≈1.3554`), after about `381 s` of the progress timer
+(`70 ms/step`). Peak logged density reached `133.5 ρ₀` and peak speed
+reached `126.3`. The wall sampling delays the onset relative to the full
+generic setup and still permits the containment failure. The interrupt
+preserved the log and rendered frames. The per-step crossing summary and
+video export did not run.
+[Live-run log](../results/step13-decaying-wake/sun2017/causes/generic-sun-sampling.log)
+· [First saved crossing frame](../results/step13-decaying-wake/sun2017/causes/generic-sun-sampling/float32/cylinderWake_2026-12-05_13-08-49/images/frame_0000520.png)
+
 Run the controls with `python scripts/compare_wake_operators.py` and the
 control name shown by `--help`. The controls use the registered wake
 resolution and save close-up video and first-crossing budgets.
