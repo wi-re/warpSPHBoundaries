@@ -99,11 +99,15 @@ Run those from the warpSPH checkout to check the consumer after parking.
 ## Planar first moments and C2 occupancy
 
 `tests/test_first_wall_moments.py` checks the first kernel moment $m_1$
-and first Laplacian moment $L_j$ on the registered `obstaclePair` square
-for all seven layered kernels. Maple evaluates the area moments per
-triangle, the independent integral per directed edge, and the closed
-polygon total. The comparison uses the same representable inputs and the
-dimensionless outputs $m_1/h$ and $h L_j$.
+and first Laplacian moment $L_j$ on the registered `obstaclePair` discs
+and square for all seven layered kernels. Maple evaluates the area
+moments per disc and triangle, the independent integral per directed
+edge, and the closed polygon total. Both requests pass the same setup
+check on the mixed rosters. The comparison uses the same representable
+inputs and the dimensionless outputs $m_1/h$ and $h L_j$.
+[FP32 first moments](../results/step14/audit/first-wall-moments-current-float32.log)
+· [FP64 first moments](../results/step14/audit/first-wall-moments-current-float64.log)
+
 `tests/test_wall_occupancy.py` evaluates C2 occupancy on the geometry,
 particle positions and supports from registered `obstaclePair` runs.
 The occupancy checks are separate evaluator calls. The running case
@@ -115,7 +119,7 @@ also exercise the existing read-only impulse and moving-wall replay.
 
 Run `scripts/bench_continuity_wall.py` with `--device cuda:0 --levels 5 6 7
 8 9 --allocation`. Use `--term first-mass` or `--term first-laplacian`
-with `--geometry triangles` or `--geometry polygons`, and
+with `--geometry triangles`, `--geometry polygons` or `--geometry discs`, and
 `--term occupancy --kernel Wendland2` with `--geometry triangles`
 or `--geometry discs`. The prepared CSR, live overlap checks, evaluator
 and row accumulation are included in the measurements. Solver assembly
@@ -125,10 +129,12 @@ query–element interactions per second.
 
 | Term | Geometry | FP32 | FP64 |
 | --- | --- | ---: | ---: |
-| First kernel moment | Triangles | 362.6 | 13.4 |
-| First kernel moment | Directed polygons | 608.2 | 33.4 |
-| First Laplacian moment | Triangles | 384.9 | 44.9 |
-| First Laplacian moment | Directed polygons | 585.1 | 113.6 |
+| First kernel moment | Triangles | 99.6 | 13.0 |
+| First kernel moment | Directed polygons | 224.3 | 32.3 |
+| First kernel moment | Discs | 29.5 | 1.6 |
+| First Laplacian moment | Triangles | 112.9 | 15.2 |
+| First Laplacian moment | Directed polygons | 231.3 | 37.0 |
+| First Laplacian moment | Discs | 37.1 | 1.9 |
 | C2 occupancy | Triangles | 677.7 | 51.1 |
 | C2 occupancy | Discs | 163.9 | 7.8 |
 
@@ -138,10 +144,61 @@ active pairs. Its compiled resource report shows 162 registers and 448
 local bytes per thread at 256 threads per block. Hardware counters for
 actual occupancy and spill traffic were unavailable. All three
 operators use zero retained scratch per interaction.
+
+The combined first-moment kernels reserve registers for the disc
+branches on straight-sided launches too. For the FP32 first kernel
+moment, the compiled kernel went from 91 to 234 registers per thread.
+At the largest batch, triangle throughput went from 363 to 100 million
+live interactions/s. Small FP64 disc batches reached 0.39 and 0.46 million
+live interactions/s for the first kernel and Laplacian moments,
+respectively. At 904 live pairs, the kernels took 2.315 and 1.940 ms of
+the complete 2.332 and 1.954 ms calls. The two kernels use 255 registers
+and 776 or 800 bytes of local memory per thread. Hardware counters for
+actual occupancy and spill traffic were unavailable. Performance
+qualification remains open.
 [First kernel moment sweep](../results/wall-first-mass/)
 · [First Laplacian moment sweep](../results/wall-first-laplacian/)
 · [Occupancy sweep](../results/wall-occupancy/)
-· [Small-batch kernel timing](../results/step14/disc-occupancy-float64-kernel-time.txt)
+· [Small-batch occupancy kernel timing](../results/step14/disc-occupancy-float64-kernel-time.txt)
+· [Small-batch first-moment kernel timings](../results/step14/audit/disc-first-moments-kernel-time.txt)
+· [Straight-sided benchmark before disc coverage](../results/step14/audit/straight-only/)
+
+## Steps 13 and 14 shared-path audit
+
+The element operations traverse the same CSR and use the same placement,
+periodic arithmetic and load reduction. The first-moment disc evaluator
+uses the existing exact radial reduction and restores world components
+and units in the same request used by triangles and directed edges.
+Pressure, viscosity, transport shifting and the impulse retain their
+coefficients and physical assembly in warpSPH. The case hooks choose
+sampled wake geometry, wall sampling and the prescribed streamwise seam
+velocity. Solver admission is checked at setup for the installed
+read-only delta-SPH callers.
+
+The local occupied-set contact now gives zero displacement for interior
+queries in all three representations when the boundary is in reach.
+Polygon contact uses the existing oriented contour reduction. The
+impulse's spacing constant is prepared at setup.
+[FP32 contact and replay](../results/step14/audit/contact-and-replay-float32.log)
+· [FP64 contact and replay](../results/step14/audit/contact-and-replay-float64.log)
+· [FP32 pressure and viscosity](../results/step14/audit/pressure-viscosity-float32.log)
+· [FP64 pressure and viscosity](../results/step14/audit/pressure-viscosity-float64.log)
+
+The read-only shift still depends on the order of overlapping bodies.
+Each projection can reintroduce a component toward a wall processed
+earlier. The step-40 audit on the registered cases found 6 violations
+among 16 two-contact rows with two discs, and 4 among 24 with a disc and a
+square. Maple confirmed inward normal components of $1.24\times10^{-9}$
+and $6.53\times10^{-10}$ length units on the worst rows, respectively.
+For a recorded exterior query and shift, use `discSurface` and `boxSurface`
+from `maple/63_signed_wall_contact.mpl` at the registered centres and
+half sizes, then take the dot product of the observed shift with each
+outward normal. The shift acceptance check compares rows with one contact
+against the exact projection. Joint containment of the shift across
+simultaneous contacts remains unqualified.
+[Audit rows](../results/step14/audit/shift-order.json)
+· [FP32 isolated shift and replay](../results/step14/audit/isolated-wall-shift-float32.log)
+· [FP64 isolated shift and replay](../results/step14/audit/isolated-wall-shift-float64.log)
 
 ## Local signed contact and impulse
 

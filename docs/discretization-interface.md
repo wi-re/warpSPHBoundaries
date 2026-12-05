@@ -171,10 +171,8 @@ and each body's candidates form one run.
 that starts at candidate `first` and returns the run's `body`, the
 candidate index `end` after the run, and `offset = x^c_ib − x_i` from the
 query to the body's closest point. Each element is measured in its own
-chart, so the offset does not depend on the periodic image. Every candidate
-of the run counts, active or not; when the body overlaps the support its
-closest point lies in the support, so its element is in the run. On a tie
-the earlier candidate is kept. The closest point of each element
+chart. When the body overlaps the support, its closest point lies in the
+support and its element is in the run. The closest point of each element
 (`element_contact_offset`) is:
 
 | Discretization | Closest point to `x_i` |
@@ -183,9 +181,11 @@ the earlier candidate is kept. The closest point of each element
 | directed edge | the clamped projection on the edge: the closest contour point |
 | disc (filled) | `x_i` inside the disc; otherwise `c + R (x_i − c)/‖x_i − c‖` |
 
-A directed-edge body gives the closest contour point also for a query
-inside the solid; telling the two apart needs
-[solid classification](#volume-moments-on-boundary-only-geometry).
+The per-body directed-edge evaluator uses the local oriented contour to
+distinguish an exterior query from one inside the solid within reach of
+that contour. In the latter case the occupied-set contact is the query
+itself, as for filled triangles and discs. The signed surface request
+still returns the contour distance and normal for that contact.
 
 The [pressure caller](#δ-pressure-force-plan-step-13) makes two passes over
 each body's run. The first pass finds one contact point for the whole
@@ -210,9 +210,9 @@ particle's row in the thread, which is deterministic.
 
 The interface was accepted on 3 December 2026. Triangles, directed edges
 and discs expose `G` (`kernel_gradient`), `C − λI`
-(`kernel_affine_trace`) and `L_0` (`kernel_laplacian`). Triangles and
-directed edges also expose `m_1` (`kernel_first_moment`) and `L_j`
-(`laplacian_first_moment`). Triangles and discs expose `λ`
+(`kernel_affine_trace`), `L_0` (`kernel_laplacian`), `m_1`
+(`kernel_first_moment`) and `L_j` (`laplacian_first_moment`).
+Triangles and discs expose `λ`
 (`kernel_occupancy`) for Wendland C2. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
@@ -557,15 +557,17 @@ change inside the case's existing setup. It adds no body, pose or
 kinematics abstraction beside the roster, and the Body→Geometry builder
 replaces it later.
 
-**Shifting at an element wall.** The exterior normal projection follows the
-qualified zero-shift policy in `modules/shifting/elementWall.py`. It visits
+**Shifting at an element wall.** The read-only exterior normal projection in
+`modules/shifting/elementWall.py` visits
 each body whose elements overlap the live particle support. In the order
 of the existing discretization and body runs, it removes the part of the
 shift pointing into that body using `s ← s − min(0, s·n_ib) n_ib`. An
 exterior query takes `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the existing
 per-body pressure contact. A zero contact offset has no direction, so the
-read-only shift is zero there. The qualified domain is exterior fluid.
-Interior recovery needs the separate signed surface geometry above.
+read-only shift is zero there. Qualification covers exterior fluid at a
+single body. Projections at simultaneous contacts can reintroduce an inward
+component at an earlier body.
+[Registered-contact audit](validation.md#steps-13-and-14-shared-path-audit)
 
 Shifting runs at finalization on the accepted positions, so it needs a
 boundary adjacency valid there. As in PLAN step 7, that is the reused list
@@ -696,9 +698,9 @@ extrapolated pressure per particle and body:
   in the selected element's periodic chart. Either minimizer is valid if
   the computed distances tie at Core precision. For a filled element
   containing the query, the closest point is the query itself. The
-  boundary-only baseline uses exterior and on-contour fluid queries.
-  Extending solid contact to interior queries on that representation
-  requires [solid classification](#volume-moments-on-boundary-only-geometry).
+  directed-edge reduction uses the oriented local surface sign to
+  implement the same convention for interior contacts in reach of the
+  contour.
 - *Gradient.* `∇P_i` is warpSPH's renormalized gradient
   `computeGradRhoL(..., L, field=pressures)` over the particle adjacency. It
   uses the stage matrix when supplied. With `L=None`, the existing
