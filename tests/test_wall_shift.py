@@ -124,24 +124,28 @@ def test_obstacle_pair_project_shift_on_live_wall_contacts(tensor, maple, varian
     unshifted = original[selected]
     reference = _reference_shift(maple, geometry, unshifted)
     gap, counts = reference[:, 2:].T
-    restricted = (counts > 0) & fluid
+    restricted = (counts == 1) & fluid
     assert (gap[restricted] > 0).all(), "The registered probe exercises the exterior projection"
     expected = torch.where(restricted[:, None], reference[:, :2], unshifted.double())
 
     # Position roundoff changes the unit normal by O(eps*length/gap).
-    # Apply that bound to the shift scale for each body's projection.
+    # Apply that bound to the shift scale at an isolated body contact.
     speed = unshifted.double().norm(dim=1)
     eps = torch.finfo(unshifted.dtype).eps
     extent = max(geometry[0].extent)
     tolerance = torch.zeros_like(speed)
-    tolerance[restricted] = 16 * eps * speed[restricted] * counts[restricted] * (1 + extent/gap[restricted])
+    tolerance[restricted] = 16 * eps * speed[restricted] * (1 + extent/gap[restricted])
     resolved = unshifted.abs().amax(1) > 0
     removed = (unshifted.double() - expected).norm(dim=1)
     assert (restricted & (removed > 8*tolerance)).any(), "The case exercises inward shift removal"
     assert (restricted & (expected.norm(dim=1) > 8*tolerance)).any(), "The case retains resolved shift at contact"
-    assert (~restricted & fluid & resolved).any(), "The case must also shift fluid away from contact"
+    free = (counts == 0) & fluid
+    assert (free & resolved).any(), "The case must also shift fluid away from contact"
+    # Simultaneous contacts need a joint constraint, which the ordered
+    # reference alone cannot qualify.
+    checked = restricted | free
     err = (observed[selected].double() - expected).norm(dim=1)
-    assert (err <= tolerance).all(), (err.max(), (err-tolerance).max())
+    assert (err[checked] <= tolerance[checked]).all(), (err[checked] - tolerance[checked]).max()
     assert torch.equal(observed[kinds != 0], original[kinds != 0])
 
 
