@@ -42,7 +42,8 @@ step is qualified for the element body.
   The no-penetration fallback needs a signed gap and outward normal at and
   inside the exposed surface. The sampled low-blockage cylinder wake
   loses containment with generic δ-SPH and the fallback off. The sampled
-  Sun 2017 preset reaches `t=2` with positive clearance and zero impulses.
+  Sun 2017 wake reaches `t=2` with positive clearance and zero impulses
+  with both frozen-dissipation RK4 and unfrozen symplectic Euler.
   [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
