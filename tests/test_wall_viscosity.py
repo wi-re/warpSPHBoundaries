@@ -25,7 +25,7 @@ def test_physical_viscosity_with_element_bodies_fails_at_setup(tensor):
                            steps=1, params=params)
 
 
-@pytest.mark.parametrize("kind", ["discs", "polygons"])
+@pytest.mark.parametrize("kind", ["discs", "polygons", "triangles"])
 def test_obstacle_pair_mirror_viscosity_matches_maple(tensor, maple, kind):
     from warpSPH.cases import importCase
     from warpSPH.rigidBody.loads import BodyLoadChannel
