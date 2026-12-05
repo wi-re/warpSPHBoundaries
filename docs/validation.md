@@ -110,7 +110,8 @@ inputs and the dimensionless outputs $m_1/h$ and $h L_j$.
 
 `tests/test_wall_occupancy.py` evaluates C2 occupancy on the geometry,
 particle positions and supports from registered `obstaclePair` runs.
-The occupancy checks are separate evaluator calls. The running case
+These checks cover the public C2 request on filled triangles and discs.
+The running case
 uses its configured Wendland4 kernel and continuity density. Controls
 cover support tangency, exact wall contact, interior points, the triangle
 partition and a disc smaller than the support. The same CUDA test runs
@@ -154,8 +155,9 @@ live interactions/s for the first kernel and Laplacian moments,
 respectively. At 904 live pairs, the kernels took 2.315 and 1.940 ms of
 the complete 2.332 and 1.954 ms calls. The two kernels use 255 registers
 and 776 or 800 bytes of local memory per thread. Hardware counters for
-actual occupancy and spill traffic were unavailable. Performance
-qualification remains open.
+actual occupancy and spill traffic were unavailable. These timings
+characterize the public moment evaluator. The Step 13 pressure and
+artificial mirror-viscosity callers request `G` and `L_0`, respectively.
 [First kernel moment sweep](../results/wall-first-mass/)
 · [First Laplacian moment sweep](../results/wall-first-laplacian/)
 · [Occupancy sweep](../results/wall-occupancy/)
@@ -175,6 +177,16 @@ sampled wake geometry, wall sampling and the prescribed streamwise seam
 velocity. Solver admission is checked at setup for the installed
 read-only delta-SPH callers.
 
+The Step 13 pressure source is a Taylor extrapolation from the fluid
+particle to the nearest point of the body. The default omniSPH triangle
+closure instead uses the current density-iteration pressures in a
+contact-centred MLS fit for each triangle. The Maple checks use the
+element caller's supplied gradient and keep the original sampled walls
+in its particle stencil. They establish the assembly for the δ⁺ closure.
+With the sampled walls removed, the near-wall pressure reconstruction
+uses a different stencil and still needs physical validation.
+[Pressure equation and verification scope](discretization-interface.md#δ-pressure-force-plan-step-13)
+
 The local occupied-set contact now gives zero displacement for interior
 queries in all three representations when the boundary is in reach.
 Polygon contact uses the existing oriented contour reduction. The
@@ -190,15 +202,13 @@ earlier. The step-40 audit on the registered cases found 6 violations
 among 16 two-contact rows with two discs, and 4 among 24 with a disc and a
 square. Maple confirmed inward normal components of $1.24\times10^{-9}$
 and $6.53\times10^{-10}$ length units on the worst rows, respectively.
-For a recorded exterior query and shift, use `discSurface` and `boxSurface`
-from `maple/63_signed_wall_contact.mpl` at the registered centres and
-half sizes, then take the dot product of the observed shift with each
-outward normal. The shift acceptance check compares rows with one contact
-against the exact projection. Joint containment of the shift across
-simultaneous contacts remains unqualified.
+At $\Delta x=0.015625$, these are $7.93\times10^{-8}\Delta x$ and
+$4.18\times10^{-8}\Delta x$. Both were read-only diagnostics with the
+sampled wall active. The tests verify the declared ordered projection.
+Containment is assessed when the element walls are used in the solver.
 [Audit rows](../results/step14/audit/shift-order.json)
-· [FP32 isolated shift and replay](../results/step14/audit/isolated-wall-shift-float32.log)
-· [FP64 isolated shift and replay](../results/step14/audit/isolated-wall-shift-float64.log)
+· [FP32 ordered shift and replay](../results/step14/audit/ordered-wall-shift-float32.log)
+· [FP64 ordered shift and replay](../results/step14/audit/ordered-wall-shift-float64.log)
 
 ## Local signed contact and impulse
 

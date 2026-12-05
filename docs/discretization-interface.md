@@ -337,10 +337,15 @@ zero. If the support is wholly inside the solid, its boundary row can be
 empty while `λ = 1` and `C = I`. At the contour the correction uses the
 solid angle with the requested angular weight.
 
-For known exterior queries, an empty boundary row gives zero for these
-volume integrals. The read-only element continuity contribution in
-`obstaclePair` requires `G`. Its configured density update requires
-no occupancy integral.
+The first target uses the local wall convention. An empty contour row
+gives zero for exterior fluid. Penetration deeper than the support is a
+containment failure, outside the local wall and impulse scope. The
+continuity-density update in `obstaclePair` uses `G` alone. A future
+summation-density caller using local polygon occupancy would sum the
+compact edge fluxes and apply the occupied-angle correction once per
+body at contacts in range. The shared `kernel_occupancy` request
+currently serves the filled triangle and disc C2 operators.
+
 Full-domain bulk support for a boundary-only discretization needs solid
 classification even for queries with an empty boundary row. A consumer
 that needs interior bulk moments can use a filled discretization, whose
@@ -432,7 +437,7 @@ PLAN steps 13 and 15 work through the rows.
 | 09–11 ∇ρ, density diffusion | the default Fourtakas variant sums fluid pairs and uses no fitted gradients. The renormalized δ-SPH variant sums fluid pairs with gradients computed using the sampled wall rows | uses the wall-completed `L_i`; no wall term in density diffusion | — | `L_i` row above for a configuration using renormalized δ-SPH diffusion |
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
-| 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0`, MLS pressure fitted at each triangle's contact point; openMaelstrom similar | `G` with the per-body contact pressure (decided, below) |
+| 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0` and a contact-centred MLS fit per particle and triangle in the density solve; openMaelstrom similar | `G` with the per-body Taylor pressure and the configured δ⁺ pair form (decided, below) |
 | 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | read-only contact-normal impulse and exterior shift projection in Step 13 (see below) |
 | loads | per wall row | separate pressure and viscous body loads | per-body atomic sums | element load section (step 13) |
 
@@ -558,16 +563,15 @@ kinematics abstraction beside the roster, and the Body→Geometry builder
 replaces it later.
 
 **Shifting at an element wall.** The read-only exterior normal projection in
-`modules/shifting/elementWall.py` visits
-each body whose elements overlap the live particle support. In the order
+`modules/shifting/elementWall.py` visits each body whose elements overlap
+the live particle support. In the order
 of the existing discretization and body runs, it removes the part of the
 shift pointing into that body using `s ← s − min(0, s·n_ib) n_ib`. An
 exterior query takes `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the existing
 per-body pressure contact. A zero contact offset has no direction, so the
-read-only shift is zero there. Qualification covers exterior fluid at a
-single body. Projections at simultaneous contacts can reintroduce an inward
-component at an earlier body.
-[Registered-contact audit](validation.md#steps-13-and-14-shared-path-audit)
+read-only shift is zero there. The checks reproduce the specified ordered
+operation on exterior fluid. The signed geometry supplies the normal for
+the separate contact impulse.
 
 Shifting runs at finalization on the accepted positions, so it needs a
 boundary adjacency valid there. As in PLAN step 7, that is the reused list
@@ -709,14 +713,25 @@ extrapolated pressure per particle and body:
 - *Use.* `P^c_ib` is the contact pressure of every element of body `b` for
   this query. The common coefficient keeps interior triangle edges and split
   polygon edges cancelling for the selected contact pressure.
-- *Model.* This is a per-body variant of omniSPH's contact pressure. omniSPH fits an
-  MLS plane at each triangle's contact point from the fluid around that
-  point, with one 2 × 2 pseudo-inverse per particle–triangle pair. Here the
-  particle's existing renormalized gradient replaces that fit, so there is
-  no search around the contact point.
-  Concave bodies and holes have their own tradeoffs, as every closure does.
-  The exact integral of the same affine field, `P_i G + C ∇P_i`, needs no
-  contact point. It becomes available once `C` is qualified.
+- *Model.* This is the δ⁺ per-body Taylor closure. It uses the fluid
+  particle's own pressure and a gradient from its existing particle
+  neighbourhood. In omniSPH's default triangle path, each triangle has
+  its own contact point. `calculateBoundaryPressureMLS` gathers fluid
+  samples within `h_i` of that point, starts from their kernel-weighted
+  mean pressure and adds a linear correction about their weighted
+  centroid using a 2 × 2 pseudo-inverse. The implementation uses
+  kernel-area weights for the pressure moment and unweighted outer
+  products for the matrix. `computeBoundaryPressure(true)`
+  applies the fit to the current density-solve iterate, clamps pressure
+  to nonnegative values and uses the symmetric force. Step 13's
+  `symmetric` option uses the same density factors with the Taylor
+  pressure. The registered checks use the Antuono form and pass
+  extrapolated pressure through the configured pair law without an
+  omniSPH-style clamp.
+  [omniSPH source](../../omniSPH/simulation/fluidMechanics.cpp)
+
+  Integrating the same Taylor field over the solid gives
+  `P_i G + C ∇P_i` and requires qualified `C`.
 
 **Reaction.** The element's load from query `i` is the opposite of the
 fluid's term, `F_iE = −m_i a_iE = (m_i/ρ_i) p_iE G_iE`. With `p_iE` constant
@@ -769,7 +784,12 @@ updates, loads and fields are bitwise unchanged by element probes, that a
 `drivenSquare` CUDA replay matches eager element and body loads within
 `2 n ε Σ|F_iE|`, with everything else bitwise. The Maple runs use the
 cases' configured pressure form (Antuono). Separate opt-in runs check the
-renormalized acceleration and load coverage. The symmetric and
+renormalized acceleration and load coverage. The Maple reference takes
+the step's gradient as input, and the probes leave sampled wall rows in
+the `AllToAll` particle stencil. This verifies the geometry, force
+assembly and reactions for that gradient. The pressure field recovered
+from a stencil with only fluid particles and element walls still needs
+physical validation. The symmetric and
 renormalized accelerations still need independent reference qualification.
 The `C − λI` term itself is checked in
 [`tests/test_affine_trace.py`](../tests/test_affine_trace.py).

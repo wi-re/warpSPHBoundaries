@@ -18,8 +18,9 @@ All specified integrals for the surveyed polynomial wall laws have elementary re
 | Deferred | Permeable loads, including polynomial bulk drag, tested loads, work and membrane flux. The ordinary moments shared with impermeable walls stay in the matrix. |
 
 The main rewrite owns the request interface, capability checks, warpSPH
-callers and physical qualification. Polygon bulk occupancy needs solid
-classification when a support has no contour candidates. The 3D
+callers and physical qualification. The first target uses continuity
+density and support-local wall contact. Full-domain interior polygon
+occupancy is outside that scope. The 3D
 diagnostics still need the dimensional placement and kinematics described
 in the [interface contract](discretization-interface.md#gradient-request-by-discretization).
 Projection needs its contact weights and a consistent pressure action,
