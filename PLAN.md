@@ -42,6 +42,10 @@ step is qualified for the element body.
   Step 14 term coverage and qualification checks.
   [Signed contact and replay checks](docs/validation.md#local-signed-contact-and-impulse)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
+- Step 14 exposes the first kernel and Laplacian moments for straight-sided
+  bodies and C2 occupancy for triangles and discs. Remaining planar
+  requests, solver qualification of the new terms and the 3D pass are open.
+  [Planar validation](docs/validation.md#planar-first-moments-and-c2-occupancy)
 - The sampled cylinder wake has two `t=2` references with the impulse off.
   The generic δ-SPH solver now uses physical no-slip wall velocity in
   continuity and reproduces the brief one-particle entry accepted for
