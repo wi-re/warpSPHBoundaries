@@ -21,6 +21,8 @@ unmeasured. `--term shift` times the read-only contact-normal projection,
 including placement and eager validity checks of the prepared adjacency.
 `--term impulse` times the read-only local signed contact and velocity
 correction, with the same placement and validity checks.
+`first-mass`, `first-laplacian` and `occupancy` time the shared evaluator and
+its row reduction over the prepared adjacency.
 Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
@@ -68,6 +70,49 @@ def _laplacianViscosity(rows: fb.InteractionRows, velocities: wp.array(dtype=vec
         if hit.active:
             total += fb.kernel_laplacian(rows, particle, hit, kernel)
     acceleration[particle] = -total * velocities[particle]
+
+
+@wp.func
+def _sumFirstMoment(rows: fb.InteractionRows, particle: int, kernel: int, laplacian: bool) -> vec2:
+    total = vec2(scalar_t(0))
+    for candidate in range(fb.interaction_count(rows, particle)):
+        hit = fb.element_interaction(rows, particle, candidate)
+        if hit.active:
+            if laplacian:
+                total += fb.laplacian_first_moment(rows, particle, hit, kernel)
+            else:
+                total += fb.kernel_first_moment(rows, particle, hit, kernel)
+    return total
+
+
+@wp.kernel(enable_backward=False)
+def _firstMass(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
+    particle = wp.tid()
+    out[particle] = _sumFirstMoment(rows, particle, kernel, False)
+
+
+@wp.kernel(enable_backward=False)
+def _firstLaplacian(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
+    particle = wp.tid()
+    out[particle] = _sumFirstMoment(rows, particle, kernel, True)
+
+
+@wp.kernel(enable_backward=False)
+def _occupancy(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=scalar_t)):
+    particle = wp.tid()
+    total = scalar_t(0)
+    for candidate in range(fb.interaction_count(rows, particle)):
+        hit = fb.element_interaction(rows, particle, candidate)
+        if hit.active:
+            total += fb.kernel_occupancy(rows, particle, hit, kernel)
+    out[particle] = total
+
+
+_MOMENT_OPERATORS = {
+    "first-mass": (fb.Term.kernel_first_moment, _firstMass),
+    "first-laplacian": (fb.Term.laplacian_first_moment, _firstLaplacian),
+    "occupancy": (fb.Term.kernel_occupancy, _occupancy),
+}
 
 
 def _channel(dx, dtype, device, geometry, *, impulse=False):
@@ -144,6 +189,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
              else fb.Term.kernel_gradient,)
     if term in ("shift", "impulse"):
         terms = ()
+    if term in _MOMENT_OPERATORS:
+        terms = (_MOMENT_OPERATORS[term][0],)
     if term == "impulse":
         fb.require_surface_contact(bodies)
     fb.require_terms(bodies, terms, kernel, domain)
@@ -191,6 +238,11 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         renorm = SimpleNamespace(renormalizationMatrices=matrices)
 
     def launch():
+        if term in _MOMENT_OPERATORS:
+            result = wp.from_torch(rate) if term == "occupancy" else wp.from_torch(acceleration, dtype=vec2)
+            boundary.evaluate({geometry: _MOMENT_OPERATORS[term][1]}, positions, supports, domain,
+                              inputs=(kernel.value,), outputs=(result,))
+            return
         if term in ("shift", "impulse"):
             live = buildBoundaryAdjacency(state, domain, boundary, verletScale=config.verletScale)
             if term == "impulse":
@@ -249,15 +301,16 @@ def main():
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity",
-                        choices=["continuity", "laplacian", "viscosity", "pressure", "shift", "impulse"])
+                        choices=["continuity", "laplacian", "viscosity", "pressure", "shift", "impulse",
+                                 *_MOMENT_OPERATORS])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     parser.add_argument("--allocation", action="store_true",
-                        help="With CUDA --term viscosity or impulse: record compiled kernel resources")
+                        help="Record compiled CUDA resources for viscosity, impulse or a moment operator")
     arguments = parser.parse_args()
-    if arguments.allocation and (arguments.term not in ("viscosity", "impulse")
+    if arguments.allocation and (arguments.term not in ("viscosity", "impulse", *_MOMENT_OPERATORS)
                                  or not wp.get_device(arguments.device).is_cuda):
-        parser.error("--allocation needs the CUDA viscosity or impulse caller")
+        parser.error("--allocation needs CUDA and a viscosity, impulse or moment operator")
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
@@ -274,7 +327,8 @@ def main():
                                / "warpSPHDevelopment" / "curvatureBoundaries"))
     out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity",
                               "pressure": "pressure-wall",
-                              "shift": "normal-wall-shift", "impulse": "wall-impulse"}.get(
+                              "shift": "normal-wall-shift", "impulse": "wall-impulse",
+                              **{term: f"wall-{term}" for term in _MOMENT_OPERATORS}}.get(
         arguments.term, "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
     name = (f"{arguments.geometry}{'-renormalized' if arguments.renormalized else ''}-{precision}-"
@@ -285,7 +339,9 @@ def main():
     if arguments.allocation:
         from straight_moments.edge_resources import capture
 
-        if arguments.term == "impulse":
+        if arguments.term in _MOMENT_OPERATORS:
+            operation = _MOMENT_OPERATORS[arguments.term][1]
+        elif arguments.term == "impulse":
             from warpSPH.modules.mdbc.elementWall import _elementWallImpulse as operation
         else:
             from warpSPH.modules.deltaSPH.elementWall import _viscosityWall as operation

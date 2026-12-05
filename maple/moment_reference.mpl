@@ -5,7 +5,8 @@ read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "edge_primitives
 
 MomentReference := module()
 option package;
-export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeTrace, EdgeLaplacian, OccupancyFlux,
+export Moment, Gradient, Laplacian, HessianComponent, EdgeGradient, EdgeTrace, EdgeLaplacian,
+       EdgeFirstMoments, OccupancyFlux,
        radialLayers, ballTrace, circlePower, r;
 local edgeTerm, sinePower, discTerm, pointOK, checkInput;
 pointOK := p -> type(p,[rational,rational]):
@@ -229,6 +230,43 @@ EdgeLaplacian := proc(a,b,query,h,kernel)
     if not pointOK(a) or not pointOK(b) then error "expected rational directed edge endpoints" end if;
     return edgeTerm(a -~ query,b -~ query,[0,0],radialLayers(h,kernel,"Wrr",0,false),false)
           -edgeTerm(a -~ query,b -~ query,[0,0],radialLayers(h,kernel,"K1",0,false),false);
+end proc:
+# First moment shares. For mass, J(r) = -int(r W(r), r=r..h) is the
+# scalar potential. For L_j integrate y_j times the normal derivative
+# directly in the edge chart, and subtract n_j times the kernel trace.
+EdgeFirstMoments := proc(a,b,query,h,kernel)
+    local edge,len,t,n,y,d,lo,hi,layers,layer,j,i,u,w,value,primitive,potential,
+          carry,mass,lap,trace,normalDerivative,span;
+    checkInput(query,h,kernel);
+    edge := b -~ a;
+    len := sqrt(add(value^2,value in edge));
+    if len=0 then return [[0,0],[0,0]] end if;
+    t := edge /~ len;
+    n := [t[2],-t[1]];
+    y := a -~ query;
+    lo := add(y[j]*t[j],j=1..2);
+    hi := lo+len;
+    d := add(y[j]*n[j],j=1..2);
+    layers := radialLayers(h,kernel,"W",0,true);
+    span := (knots,p,radial) -> ballTrace(knots[2],lo,hi,abs(d),p,u,radial)
+                               -ballTrace(knots[1],lo,hi,abs(d),p,u,radial);
+    carry := 0;
+    mass := 0;
+    lap := [0,0];
+    for i from nops(layers) by -1 to 1 do
+        layer := layers[i];
+        w := layer[3];
+        primitive := int(expand(r*w),r);
+        potential := expand(primitive-subs(r=layer[2],primitive)+carry);
+        carry := subs(r=layer[1],potential);
+        mass := mass+span(layer,1,potential);
+        trace := span(layer,1,w);
+        normalDerivative := normal(expand(d*diff(w,r)/r));
+        for j to 2 do
+            lap[j] := lap[j]+span(layer,d*n[j]+u*t[j],normalDerivative)-n[j]*trace;
+        end do;
+    end do;
+    return [mass *~ n,lap];
 end proc:
 # -n int_(ab) y^alpha W dl for a directed edge, y = s - query and n its
 # right-hand (outward) normal. alpha = [0,0] is EdgeGradient.

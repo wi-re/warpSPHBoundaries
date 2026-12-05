@@ -8,7 +8,8 @@ All specified integrals for the surveyed polynomial wall laws have elementary re
 
 | Level | What exists today |
 | --- | --- |
-| Solver call | 🟢 The integrated gradient $G$ runs for both geometries in the read-only δ⁺ continuity calculation. Constant-contact pressure, its central reaction and contact pressure projection reuse $G$. Their solver calls and physical checks are pending. |
+| Solver call | 🟢 The read-only δ⁺ continuity and contact-pressure callers use $G$. The artificial mirror caller uses $L_0$. [Wall dependencies](discretization-interface.md#δ-wall-dependencies) |
+| Shared evaluator coverage | 🟡 Triangles and directed polygons expose $m_1$ and $L_j$ for the seven layered kernels. Triangles and discs expose C2 occupancy. These additions have registered-geometry Maple checks. Solver consumers for the new requests remain open. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy) |
 | Closed-element diagnostics | 🟢 Measured all 15 scalar components of the ordinary named requests ($G,\lambda,m_1,C,L_0,L_j,L_{jk},\mathrm{tr}L_{jk}$) and all three unweighted Hessian components. [308-cell matrix including viscosity](../results/planar-w6-final/matrix.png) · [Interactive notebook](../notebooks/triangle_polygon_fields.ipynb) |
 | Accuracy screening | All 308 cells are below 0.1% of peak at the $513^2$ Maple probes. 🟡 On the finer $1025^2$ triangle grid, Wendland6 $L_{xy}$ reaches 0.1055% on CPU and 0.0925% on CUDA. [Measurements and throughput](validation.md#closed-planar-component-matrix) |
 | Two-sided viscosity from nearby edges | 🟢 All 56 cells (projected $P_{xx},P_{xy},P_{yy}$ and scalar Morris, two shapes, seven kernels) fall below 0.1% of field peak at the Maple probes. Largest error 0.0323%, Wendland6 $P_{xy}$ on the oblique triangle. Nearby edges supply the compact flux and the occupied angular tensor at the query. [Matrix](../results/planar-w6-final/matrix.png) · [Local-row checks](validation.md#support-local-edge-and-face-rows) |
@@ -16,7 +17,13 @@ All specified integrals for the surveyed polynomial wall laws have elementary re
 | Remaining impermeable-wall evaluators | ⚪ Additional geometry is specific to positive affine pressure, approach-only viscosity, directional coverage and prescribed surface traction (see below). |
 | Deferred | Permeable loads, including polynomial bulk drag, tested loads, work and membrane flux. The ordinary moments shared with impermeable walls stay in the matrix. |
 
-The numerical work tracked here supplies geometry evaluators. The main rewrite owns the request interface, capability checks, warpSPH callers and physical qualification. Its first pressure caller can use the existing $G$ independently of the higher-moment work. Projection still needs its contact weights and a consistent pressure action, source and diagonal. [Steps 11–15](../PLAN.md#order-of-work)
+The main rewrite owns the request interface, capability checks, warpSPH
+callers and physical qualification. Polygon bulk occupancy needs solid
+classification when a support has no contour candidates. The 3D
+diagnostics still need the dimensional placement and kinematics described
+in the [interface contract](discretization-interface.md#gradient-request-by-discretization).
+Projection needs its contact weights and a consistent pressure action,
+source and diagonal. [Steps 11–15](../PLAN.md#order-of-work)
 
 On the notebook’s 513 × 513 CUDA grid for the oblique-28 triangle, Wendland6 and the Green form of the first Laplacian moment in $x$, all 263,169 queries were finite in both precisions. The maximum absolute FP32–FP64 difference was 0.059% of the FP64 field peak. At that query Maple gave 0.592118 and FP32 gave 0.590907, a 0.20% local error. This measurement applies to that component and geometry. [Reproduction and controls](validation.md#interactive-triangle-and-polygon-fields)
 

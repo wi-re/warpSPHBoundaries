@@ -96,6 +96,51 @@ and offline spill counts when `ptxas` is available.
 The sampled-wall and ghost-particle tests live in [warpSPH](../../warpSPH).
 Run those from the warpSPH checkout to check the consumer after parking.
 
+## Planar first moments and C2 occupancy
+
+`tests/test_first_wall_moments.py` checks the first kernel moment $m_1$
+and first Laplacian moment $L_j$ on the registered `obstaclePair` square
+for all seven layered kernels. Maple evaluates the area moments per
+triangle, the independent integral per directed edge, and the closed
+polygon total. The comparison uses the same representable inputs and the
+dimensionless outputs $m_1/h$ and $h L_j$.
+`tests/test_wall_occupancy.py` checks C2 occupancy per filled triangle
+and disc on the registered `obstaclePair` geometries. The controls cover
+support tangency, exact wall contact, interior points, the triangle
+partition and a disc smaller than the support. The same CUDA test runs
+also exercise the existing read-only impulse and moving-wall replay.
+[FP32](../results/step14/planar-float32.log) · [FP64](../results/step14/planar-float64.log)
+
+Run `scripts/bench_continuity_wall.py` with `--device cuda:0 --levels 5 6 7
+8 9 --allocation`. Use `--term first-mass` or `--term first-laplacian`
+with `--geometry triangles` or `--geometry polygons`, and
+`--term occupancy --kernel Wendland2` with `--geometry triangles`
+or `--geometry discs`. The prepared CSR, live overlap checks, evaluator
+and row accumulation are included in the measurements. Solver assembly
+for these requests remains open. At approximately 2.1 million queries,
+the RTX PRO 6000 Blackwell measured these rates in millions of live
+query–element interactions per second.
+
+| Term | Geometry | FP32 | FP64 |
+| --- | --- | ---: | ---: |
+| First kernel moment | Triangles | 362.6 | 13.4 |
+| First kernel moment | Directed polygons | 608.2 | 33.4 |
+| First Laplacian moment | Triangles | 384.9 | 44.9 |
+| First Laplacian moment | Directed polygons | 585.1 | 113.6 |
+| C2 occupancy | Triangles | 677.7 | 51.1 |
+| C2 occupancy | Discs | 163.9 | 7.8 |
+
+The smallest FP64 disc batch reached 0.95 million live interactions/s.
+The CUDA kernel took 0.944 ms of the 0.953 ms complete call, for 904
+active pairs. Its compiled resource report shows 162 registers and 448
+local bytes per thread at 256 threads per block. Hardware counters for
+actual occupancy and spill traffic were unavailable. All three
+operators use zero retained scratch per interaction.
+[First kernel moment sweep](../results/wall-first-mass/)
+· [First Laplacian moment sweep](../results/wall-first-laplacian/)
+· [Occupancy sweep](../results/wall-occupancy/)
+· [Small-batch kernel timing](../results/step14/disc-occupancy-float64-kernel-time.txt)
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
