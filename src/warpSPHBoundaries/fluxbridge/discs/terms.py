@@ -61,18 +61,22 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
-from .factored import disc_flux
-from .volume import OCCUPANCY, disc_volume_moment
+from .factored import disc_flux, poly
+from .volume import FIRST_LAPLACIAN, FIRST_MASS, OCCUPANCY, disc_volume_moment
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
 
 # Requests this discretization evaluates, each within its support domain.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
-                   Term.kernel_occupancy})
+                   Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment})
 TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
 
 _c2_occupancy_moments = wp.types.vector(length=8, dtype=scalar_t)
+# Maximum layer degree is eleven. The first-moment reductions need four
+# additional degrees for W and two for its Laplacian.
+_first_mass_coefficients = wp.types.vector(length=16, dtype=scalar_t)
+_first_laplacian_coefficients = wp.types.vector(length=14, dtype=scalar_t)
 
 
 @wp.func
@@ -81,6 +85,31 @@ def disc_kernel_occupancy(query: vec2, support: scalar_t, centre: vec2, radius: 
     return disc_volume_moment(radius / support, wp.length(query - centre) / support,
                               wp.static(KernelFunctions.Wendland2.value), wp.static(OCCUPANCY),
                               _c2_occupancy_moments())
+
+
+@wp.func
+def _disc_first_moment(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                       kernel: wp.int32, term: int, coefficients: poly) -> vec2:
+    outward = query - centre
+    distance = wp.length(outward)
+    if distance == scalar_t(0):
+        return vec2(scalar_t(0))
+    axial = disc_volume_moment(radius / support, distance / support, kernel, term, coefficients)
+    return (axial / distance) * outward
+
+
+@wp.func
+def disc_kernel_first_moment(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                             kernel: wp.int32) -> vec2:
+    return support * _disc_first_moment(query, support, centre, radius, kernel,
+                                        wp.static(FIRST_MASS), _first_mass_coefficients())
+
+
+@wp.func
+def disc_laplacian_first_moment(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                                kernel: wp.int32) -> vec2:
+    return _disc_first_moment(query, support, centre, radius, kernel, wp.static(FIRST_LAPLACIAN),
+                              _first_laplacian_coefficients()) / support
 
 
 @wp.func

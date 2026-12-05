@@ -6,7 +6,8 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
-from .discs.terms import disc_affine_trace, disc_kernel_gradient, disc_kernel_laplacian, disc_kernel_occupancy
+from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
+                         disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment)
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_kernel_gradient,
@@ -168,6 +169,9 @@ def kernel_first_moment(rows: InteractionRows, particle: int, hit: ElementIntera
         return triangle_kernel_first_moment(hit.query, support, rows.points, element, kernel)
     if rows.points.shape[1] == 2:
         return edge_kernel_first_moment(hit.query, support, rows.points, element, kernel)
+    if rows.points.shape[1] == 1:
+        return disc_kernel_first_moment(hit.query, support, rows.points[element, 0],
+                                        rows.radii[element], kernel)
     return vec2(scalar_t(wp.nan))
 
 
@@ -181,6 +185,9 @@ def laplacian_first_moment(rows: InteractionRows, particle: int, hit: ElementInt
         return triangle_laplacian_first_moment(hit.query, support, rows.points, element, kernel)
     if rows.points.shape[1] == 2:
         return edge_laplacian_first_moment(hit.query, support, rows.points, element, kernel)
+    if rows.points.shape[1] == 1:
+        return disc_laplacian_first_moment(hit.query, support, rows.points[element, 0],
+                                           rows.radii[element], kernel)
     return vec2(scalar_t(wp.nan))
 
 

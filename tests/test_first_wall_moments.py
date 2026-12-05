@@ -1,4 +1,4 @@
-"""First wall moments on the registered obstaclePair square."""
+"""First wall moments on both registered obstaclePair variants."""
 
 from pathlib import Path
 import subprocess
@@ -34,7 +34,8 @@ def _first_moments(rows: fb.InteractionRows, kernel: int, first_mass: wp.array2d
 
 def _reference(maple, kinds, queries, support):
     root = Path(__file__).resolve().parents[1]
-    geometries = ",".join(f'["{kind}",{_maple_literal(points)}]' for kind, points in kinds)
+    geometries = ",".join(f'["{kind}",{",".join(map(_maple_literal, data))}]'
+                          for kind, *data in kinds)
     kernels = ",".join(f'"{name}"' for name in _KERNELS)
     source = rf"""read "maple/moment_reference.mpl":
 Digits := 50:
@@ -75,14 +76,15 @@ quit:
     return expected
 
 
-@pytest.mark.parametrize("kind", ["triangles", "polygons"])
-def test_first_moments_on_registered_square(tensor, maple, kind):
+@pytest.mark.parametrize("kind", ["triangles", "polygons", "discs"])
+def test_first_moments_on_registered_solids(tensor, maple, kind):
     from warpSPH.cases import importCase
     from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
     from warpSPH.runner import RunConfiguration
 
     case = importCase("obstaclePair")
-    params = RunConfiguration(case=case.name, variant="circleBox").resolve(case).params
+    variant = "default" if kind == "discs" else "circleBox"
+    params = RunConfiguration(case=case.name, variant=variant).resolve(case).params
     result, _ = _run(case, tensor, steps=1, params=params, probes=_obstacle_probes(kind))
     state, config = result.state.state, result.ctx.config
     group = result.state.boundaryAdjacency.groups[kind]
@@ -92,15 +94,23 @@ def test_first_moments_on_registered_square(tensor, maple, kind):
     positions = state.positions[fluid]
     h = float(state.supports[fluid][0])
     local = (positions - positions.new_tensor(centre)).abs()
-    near_corner = ((local - radius).abs() < h / 2).all(dim=1)
-    rows = positions[near_corner]
     points = wp.to_torch(group.world_points).tolist()
-    # Include exact edge contact and an interior triangle partition control at
-    # the same scale as the live queries. Neither enters the sampled solver.
-    controls = positions.new_tensor([[centre[0] + radius, centre[1]],
-                                    [centre[0] + radius - 2*dx, centre[1] + radius - 3*dx]])
+    if kind == "discs":
+        rows = positions[(local.norm(dim=1) - radius).abs() < h / 2]
+        controls = positions.new_tensor([centre, [centre[0] + radius, centre[1]],
+                                         [centre[0] + radius - 2*dx, centre[1] + dx]])
+        radii = wp.to_torch(group.radii).tolist()
+        geometry = [["disc", element[0], r] for element, r in zip(points, radii, strict=True)]
+    else:
+        rows = positions[((local - radius).abs() < h / 2).all(dim=1)]
+        # Exterior face and interior triangle partition controls.
+        controls = positions.new_tensor([[centre[0] + radius, centre[1]],
+                                         [centre[0] + radius - 2*dx, centre[1] + radius - 3*dx]])
+        tag = "edge" if kind == "polygons" else "triangle"
+        geometry = [[tag, vertices] for vertices in points]
     assert len(rows) >= 12
-    queries = torch.cat((rows[::max(1, len(rows) // 16)], controls))
+    sampled = rows[:1] if kind == "discs" else rows[::max(1, len(rows) // 16)]
+    queries = torch.cat((sampled, controls))
     supports = queries.new_full((len(queries),), h)
     adjacency = fb.build_adjacency(group, queries, supports, config.domain)
     terms = (fb.Term.kernel_first_moment, fb.Term.laplacian_first_moment)
@@ -112,7 +122,7 @@ def test_first_moments_on_registered_square(tensor, maple, kind):
     observed = []
     for name in _KERNELS:
         kernel = KernelFunctions[name]
-        fb.require_terms(bodies, terms, kernel, config.domain)
+        fb.require_terms(state.rigidBodies, terms, kernel, config.domain)
         mass = queries.new_zeros((len(queries), len(group), 2))
         laplacian = torch.zeros_like(mass)
         fb.evaluate({kind: adjacency}, queries, supports, config.domain,
@@ -121,8 +131,6 @@ def test_first_moments_on_registered_square(tensor, maple, kind):
                                                      wp.from_torch(laplacian, dtype=vec2)))
         observed.append(torch.stack((mass.cpu().double(), laplacian.cpu().double()), dim=-1))
 
-    tag = "edge" if kind == "polygons" else "triangle"
-    geometry = [[tag, vertices] for vertices in points]
     expected = _reference(maple, geometry, queries.tolist(), h)
     actual = torch.stack(observed)
     # Compare in unit-support coordinates with a physical error bound. Small
