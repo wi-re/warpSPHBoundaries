@@ -40,9 +40,9 @@ step is qualified for the element body.
   registered-case and CUDA replay checks. The read-only artificial mirror
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
   The element no-penetration fallback still needs a signed gap and outward
-  normal at and inside the exposed surface. The triangle path needs to
-  identify exposed edges, and deep polygon queries need a contour candidate
-  beyond the current support-limited list.
+  normal where the particle support reaches the exposed surface. The
+  triangle path needs to identify exposed edges. Polygons use the existing
+  support-limited edge list.
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - The sampled cylinder wake has two `t=2` references with the impulse off.
