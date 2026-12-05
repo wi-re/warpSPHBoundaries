@@ -23,8 +23,9 @@ step is qualified for the element body.
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
-  and CUDA replay checks for the chosen per-body Taylor closure. The
-  pressure reconstruction with sampled walls removed remains untested.
+  and CUDA replay checks for the chosen per-body Taylor closure. Frozen
+  checks also cover pressure reconstruction and shift projection with
+  fluid-only stencils. Element-only wake evolution belongs to Step 15.
   Renormalized acceleration is opt-in, requires the sampled surface
   matrices, and leaves the pressure reaction unmeasured.
   [Pressure contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)
