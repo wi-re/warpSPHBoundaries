@@ -18,7 +18,7 @@ over the element adjacency, and warpSPH assembles the physical outputs.
 Keep element results read-only until every wall dependency of a solver
 step is qualified for the element body.
 
-## Where we are (4 Dec 2026)
+## Where we are (5 Dec 2026)
 
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
@@ -41,10 +41,8 @@ step is qualified for the element body.
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
   The no-penetration fallback needs a signed gap and outward normal at and
   inside the exposed surface. The sampled low-blockage cylinder wake
-  loses containment without forcing or fallback. At half the original
-  timestep with fallback off, linear admits deep crossings and Tait
-  stops with non-finite velocities. With fallback on, both reach `t=2`
-  with shallow crossings and corrections on nearly every step.
+  loses containment with generic δ-SPH and the fallback off. The sampled
+  Sun 2017 preset reaches `t=2` with positive clearance and zero impulses.
   [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
