@@ -499,7 +499,8 @@ the fluid in ordinary operation. The contact-normal impulse is a geometric
 fallback for exceptional contacts. Use it
 in warpSPH's existing once-per-step `impulse` placement
 (`mdbcNoPenShiftMode`), which today acts only through sampled wall rows.
-For each body with signed distance `d_ib = (x_i − x^c_ib) · n_ib < Δx/4`:
+For each body whose exposed surface intersects the particle support and
+whose signed gap `d_ib = (x_i − x^c_ib) · n_ib` is below `Δx/4`:
 
     Δv_i = −f(d_ib) min(0, (v_i − u_b(x^c_ib)) · n_ib) n_ib,
     f(d) = 3 − 4 clamp(1/2 + d/Δx, 1/4, 1).
@@ -519,10 +520,12 @@ identifying which edges make up the exposed boundary.
 The parked gate `λ > 10⁻⁹` is implied by `d_ib < Δx/4` within the support,
 so the impulse needs no occupancy integral.
 The existing impulse runs after the configured transport shift. Its
-element adjacency must be valid at the shifted positions. A directed-edge
-list has no candidates for a particle inside a closed body and more than
-one support from its contour. Recovering such a particle also requires
-knowing which solid contains it and where its nearest exposed surface lies.
+element adjacency must be valid at the shifted positions. For polygons,
+the existing directed-edge list supplies the nearest exposed edge wherever
+the contour lies within the particle support. The signed gap and outward
+normal are needed for those local contacts, including shallow interior
+contacts. Penetration beyond a full support radius is a containment failure
+in qualification. It is outside the local impulse's recovery scope.
 For qualification, compare containment with the fallback disabled. Report
 signed crossings separately from exterior particles inside the impulse band,
 and count applied velocity corrections from the step's diagnostic.
