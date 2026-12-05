@@ -454,12 +454,13 @@ turns off free-surface detection and the hydrostatic `C` pressure correction.
 The selected Antuono pressure form still switches on negative query
 pressure. [Equation survey](step13-delta-sph-survey.md)
 
-What remains:
-- `G` for continuity (live) and for pressure with the per-body contact
-  pressure;
-- `L_0` with the mirror closure for wall viscosity;
-- the contact geometry;
-- shifting in stages.
+The read-only target uses `G` for continuity and per-body contact
+pressure, `L_0` for artificial mirror viscosity, ordered contact-normal
+projection for transport shifting, and signed local surface geometry
+for the fallback impulse. The staged shift applies the existing solver law
+to its particle stencil before contact projection. Wall completion of its
+concentration gradient remains deferred.
+[Fluid-only stencil checks](validation.md#first-target-fluid-only-stencil-checks)
 
 The earlier working wakes (the parked `cylinderWake`, disc and square at 5%
 blockage) ran with Michel shifting and its wall terms. They are the
@@ -784,13 +785,15 @@ updates, loads and fields are bitwise unchanged by element probes, that a
 `drivenSquare` CUDA replay matches eager element and body loads within
 `2 n ε Σ|F_iE|`, with everything else bitwise. The Maple runs use the
 cases' configured pressure form (Antuono). Separate opt-in runs check the
-renormalized acceleration and load coverage. The Maple reference takes
-the step's gradient as input, and the probes leave sampled wall rows in
-the `AllToAll` particle stencil. This verifies the geometry, force
-assembly and reactions for that gradient. The pressure field recovered
-from a stencil with only fluid particles and element walls still needs
-physical validation. The symmetric and
-renormalized accelerations still need independent reference qualification.
+renormalized acceleration and load coverage. The staged Maple reference
+takes the step's gradient as input and leaves sampled wall rows in the
+`AllToAll` particle stencil. A second check prescribes an affine pressure
+on the frozen fluid rows of both `obstaclePair` variants. It checks the
+gradient against the known field, then checks the constant-contact
+acceleration against Maple. The production gradient is still evaluated
+from the stage's evolving pressure field. The symmetric and renormalized
+accelerations still need independent reference qualification.
+[Fluid-only stencil checks](validation.md#first-target-fluid-only-stencil-checks)
 The `C − λI` term itself is checked in
 [`tests/test_affine_trace.py`](../tests/test_affine_trace.py).
 

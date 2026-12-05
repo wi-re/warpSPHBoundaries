@@ -65,7 +65,8 @@ stages' boundary adjacencies for triangles and directed edges in
 moments `I_0[W_rr]` and `I_0[K_1]`. `tests/test_wall_viscosity.py` uses
 those area moments to check the returned mirror acceleration, each
 element's reaction and the reductions by body in both `obstaclePair`
-variants. `tests/test_affine_trace.py` checks
+variants, including the square as directed edges and as a triangle mesh.
+`tests/test_affine_trace.py` checks
 `C − λI` the same way against `maple/62_affine_trace.mpl`: triangles from
 the area moments `I_{e_j+e_k}[K_1]` and `I_0[W]`, directed edges from their
 exact line share. `tests/test_pressure_wall.py` qualifies the read-only δ⁺
@@ -177,14 +178,12 @@ sampled wake geometry, wall sampling and the prescribed streamwise seam
 velocity. Solver admission is checked at setup for the installed
 read-only delta-SPH callers.
 
-The Step 13 pressure source is a Taylor extrapolation from the fluid
-particle to the nearest point of the body. The default omniSPH triangle
-closure instead uses the current density-iteration pressures in a
-contact-centred MLS fit for each triangle. The Maple checks use the
-element caller's supplied gradient and keep the original sampled walls
-in its particle stencil. They establish the assembly for the δ⁺ closure.
-With the sampled walls removed, the near-wall pressure reconstruction
-uses a different stencil and still needs physical validation.
+The pressure, continuity and artificial mirror-viscosity callers use
+Wendland C4 on the registered target. Their analytic requests are $G$
+for pressure and continuity and $L_0$ for mirror viscosity. The registered
+density update uses continuity. The read-only transport and fallback
+returns use ordered contact projection and local signed surface contact,
+respectively.
 [Pressure equation and verification scope](discretization-interface.md#δ-pressure-force-plan-step-13)
 
 The local occupied-set contact now gives zero displacement for interior
@@ -193,8 +192,7 @@ Polygon contact uses the existing oriented contour reduction. The
 impulse's spacing constant is prepared at setup.
 [FP32 contact and replay](../results/step14/audit/contact-and-replay-float32.log)
 · [FP64 contact and replay](../results/step14/audit/contact-and-replay-float64.log)
-· [FP32 pressure and viscosity](../results/step14/audit/pressure-viscosity-float32.log)
-· [FP64 pressure and viscosity](../results/step14/audit/pressure-viscosity-float64.log)
+· [First-target wall caller runs](../results/step14/first-target/)
 
 The read-only shift still depends on the order of overlapping bodies.
 Each projection can reintroduce a component toward a wall processed
@@ -209,6 +207,34 @@ Containment is assessed when the element walls are used in the solver.
 [Audit rows](../results/step14/audit/shift-order.json)
 · [FP32 ordered shift and replay](../results/step14/audit/ordered-wall-shift-float32.log)
 · [FP64 ordered shift and replay](../results/step14/audit/ordered-wall-shift-float64.log)
+
+### First-target fluid-only stencil checks
+
+`tests/test_pressure_wall.py` freezes the initial lattice and body poses
+from both registered `obstaclePair` variants at $\Delta x=0.015625$.
+It removes the sampled rows from the evaluation, builds the particle
+stencil with Core and prescribes $P(x,y)=1/8+x+2y$ on the frozen fluid.
+On CUDA the existing pressure gradient recovers $(1,2)$ with maximum norm
+error $4.81\times10^{-7}$ in FP32 and $9.16\times10^{-16}$ in FP64 in the
+chosen pressure and length units. The contact checks exercise both signs of the
+Antuono switch away from the periodic seam. Maple uses the prescribed
+affine gradient, the exact geometric contact and $G$ to check the existing
+constant-contact acceleration for discs, directed edges and triangles.
+The pressure checks also pass on Warp CPU in each precision.
+[FP32 CPU pressure](../results/step14/first-target/pressure-stencil-cpu-float32.log)
+· [FP64 CPU pressure](../results/step14/first-target/pressure-stencil-cpu-float64.log)
+
+`tests/test_wall_shift.py` freezes the accepted state just before transport
+at step 40. Recomputing the same δ⁺ shift with only fluid neighbours changes
+the displacement on checked contact rows by up to $8.5\times10^{-4}\Delta x$
+before projection and $2.3\times10^{-4}\Delta x$ after projection across
+both precisions. The projected result matches the independent ordered
+projection on both stencils. These are matched-state operator checks.
+The sample runs retain their original wall evolution. Pressure accuracy
+for the evolving element-only wake, near-wall spacing and containment
+belong to activation in Step 15.
+[FP32 frozen checks and shift replay](../results/step14/first-target/fluid-wall-stencil-float32.log)
+· [FP64 frozen checks and shift replay](../results/step14/first-target/fluid-wall-stencil-float64.log)
 
 ## Local signed contact and impulse
 
