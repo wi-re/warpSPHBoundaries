@@ -186,13 +186,14 @@ the earlier candidate is kept. The closest point of each element
 A directed-edge body gives the closest contour point also for a query
 inside the solid; telling the two apart needs
 [solid classification](#volume-moments-on-boundary-only-geometry).
-A caller visits a row body by body:
 
-    candidate = 0
-    while candidate < interaction_count(rows, particle):
-        contact = body_contact(rows, particle, candidate)
-        for each candidate in [candidate, contact.end): element_interaction(...)
-        candidate = contact.end
+The [pressure caller](#δ-pressure-force-plan-step-13) makes two passes over
+each body's run. The first pass finds one contact point for the whole
+body and records where its run ends. The caller extrapolates pressure to
+that point. The second pass uses the shared pressure coefficient with
+each overlapping element's own `G` and records its reaction. Both passes
+use slots in the same CSR row. The continuity and viscosity callers
+evaluate their terms in a single pass over the row.
 
 Body kinematics come from the state. Poses reach the kernel through
 `InteractionRows.poses`, which `buildBoundaryAdjacency` fills from
@@ -336,7 +337,11 @@ zero. If the support is wholly inside the solid, its boundary row can be
 empty while `λ = 1` and `C = I`. At the contour the correction uses the
 solid angle with the requested angular weight.
 
-Full-domain support for a boundary-only discretization therefore needs solid
+For known exterior queries, an empty boundary row gives zero for these
+volume integrals. The read-only element continuity contribution in
+`obstaclePair` requires `G`. Its configured density update requires
+no occupancy integral.
+Full-domain bulk support for a boundary-only discretization needs solid
 classification even for queries with an empty boundary row. A consumer
 that needs interior bulk moments can use a filled discretization, whose
 existing particle-to-element search tests overlap with the solid. A

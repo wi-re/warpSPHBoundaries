@@ -104,9 +104,11 @@ for all seven layered kernels. Maple evaluates the area moments per
 triangle, the independent integral per directed edge, and the closed
 polygon total. The comparison uses the same representable inputs and the
 dimensionless outputs $m_1/h$ and $h L_j$.
-`tests/test_wall_occupancy.py` checks C2 occupancy per filled triangle
-and disc on the registered `obstaclePair` geometries. The controls cover
-support tangency, exact wall contact, interior points, the triangle
+`tests/test_wall_occupancy.py` evaluates C2 occupancy on the geometry,
+particle positions and supports from registered `obstaclePair` runs.
+The occupancy checks are separate evaluator calls. The running case
+uses its configured Wendland4 kernel and continuity density. Controls
+cover support tangency, exact wall contact, interior points, the triangle
 partition and a disc smaller than the support. The same CUDA test runs
 also exercise the existing read-only impulse and moving-wall replay.
 [FP32](../results/step14/planar-float32.log) · [FP64](../results/step14/planar-float64.log)
