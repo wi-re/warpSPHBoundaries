@@ -39,14 +39,16 @@ step is qualified for the element body.
 - Step 13 remains open. Exterior projection runs at finalization and has
   registered-case and CUDA replay checks. The read-only artificial mirror
   viscosity uses the shared Laplacian on both `obstaclePair` variants.
-  The no-penetration fallback needs a signed gap and outward normal at and
-  inside the exposed surface. The sampled low-blockage cylinder wake
-  loses containment with generic δ-SPH and the fallback off. The sampled
-  Sun 2017 wake reaches `t=2` with positive clearance and zero impulses
-  with both frozen-dissipation RK4 and unfrozen symplectic Euler.
-  [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
+  The element no-penetration fallback still needs a signed gap and outward
+  normal at and inside the exposed surface.
   [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
+- The sampled cylinder wake has two `t=2` references with the impulse off.
+  The generic δ-SPH probe uses rigid wall velocity in continuity and
+  reproduces the brief one-particle entry accepted for this wake. The check
+  is in the validation driver. Sun 2017 stays contained with both
+  frozen-dissipation RK4 and unfrozen symplectic Euler.
+  [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
 - Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
   The standalone device-time port is on warpSPH `main`. Steps 11 and 12
   left warpSPHCore and warpSPHIntegrators unchanged.
