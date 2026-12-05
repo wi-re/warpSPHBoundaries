@@ -27,10 +27,12 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
             freestream=False, cylinder_wake=False, trace_density=False, closeup=False,
             freely_decaying=False, ablation=None, pressure_form=None, tait=False, closeup_window=None,
-            sun2017=False, symplectic=False):
+            sun2017=False, symplectic=False, stop_at_crossing=False):
     from warpSPH.enumTypes import EquationOfState, PressureForceScheme
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
+    if stop_at_crossing and (not trace_shift or target_dt is None):
+        raise ValueError('Stopping at a crossing requires crossing tracing and a fixed step')
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
     pair = importCase("obstaclePair")
@@ -341,6 +343,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                     )
         history.append(torch.stack(summaries))
         stages.clear()
+        if stop_at_crossing and crossings:
+            ctx.spec.tLimit = float(system.t)
 
     previous = sys.getprofile()
     if trace_shift or trace_density:
@@ -354,8 +358,10 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
 
             substitution = operator_ablation(ablation)
         with substitution:
+            if stop_at_crossing:
+                case_overrides.update(tLimit=(steps - 0.5) * target_dt)
             result = run(replace(case, initialConditions=initialize, postStep=observe),
-                         params=params, nSteps=steps, device=device,
+                         params=params, nSteps=None if stop_at_crossing else steps, device=device,
                          precision=scalar_t.__name__, cudaGraph=False, plot=video_root is not None,
                          video=video_root is not None, exportRoot=video_root, plotBackend="vispy",
                          store=False, show=False, progress=True, quiet=True,
@@ -364,7 +370,9 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         if trace_shift or trace_density:
             sys.setprofile(previous)
     wall_seconds = perf_counter() - start
-    if not history or result.ctx.spec.nx != case.defaults["nx"] or (len(history) != steps and not result.diverged):
+    stopped_at_crossing = stop_at_crossing and bool(crossings)
+    if (not history or result.ctx.spec.nx != case.defaults["nx"]
+            or (len(history) != steps and not (result.diverged or stopped_at_crossing))):
         raise RuntimeError("Expected measured steps at the matched obstacle resolution")
     readings = torch.stack(history).cpu()
     nonfinite_steps = (~readings.isfinite().all(dim=(1, 2))).nonzero().flatten()
@@ -435,7 +443,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         assert end_state["inlet_speed_error"] == end_state["wall_body_speed"] == 0
     return dict(case=case.name, variant="cylinder-wake" if cylinder_wake else ("single-disc" if single_disc else variant),
                 mode=mode, nx=result.ctx.spec.nx, steps=steps,
-                observed_steps=observed_steps, diverged=result.diverged, stop_reason=result.stopReason,
+                observed_steps=observed_steps, diverged=result.diverged,
+                stop_reason=result.stopReason or ("first wall crossing" if stopped_at_crossing else None),
                 flow_drive="decay" if freely_decaying else ("freestream" if freestream else "mean"),
                 ablation=ablation,
                 scheme=result.ctx.scheme.name,
