@@ -28,6 +28,22 @@ def use_generic_continuity(stack):
     stack.enter_context(patch.object(momentum, 'computeMomentum', continuity))
 
 
+def use_stationary_wall_continuity(stack):
+    from warpSPHCore import ParticleType
+
+    rhs = import_module('warpSPH.schemes.weaklyCompressible.deltaSPH')
+    momentum = import_module('warpSPH.modules.momentum.inconsistent')
+    evaluate = momentum.computeMomentum
+
+    def continuity(state, config, scheme, adjacency):
+        wall = state.kinds == ParticleType.Boundary.value
+        velocities = state.velocities.masked_fill(wall.unsqueeze(1), 0)
+        return evaluate(replace(state, velocities=velocities), config, scheme, adjacency)
+
+    stack.enter_context(patch.object(rhs, 'computeMomentum', continuity))
+    stack.enter_context(patch.object(momentum, 'computeMomentum', continuity))
+
+
 def use_generic_dissipation(stack, *, viscosity, diffusion):
     from warpSPH.configurations.weaklyCompressible import WeaklyCompressibleSPHConfig
     from warpSPH.modules.deltaSPH import stages
@@ -53,6 +69,7 @@ def use_generic_dissipation(stack, *, viscosity, diffusion):
 
 def measure(control, output, steps=1100, stop_at_crossing=False):
     run = probe.run
+    stationary_wall_continuity = control == 'generic-rigid-continuity'
     sun_shift = control == 'generic-sun-shift'
     sun_pressure = control in ('generic-sun-pressure', 'generic-sun-pressure-kernel')
     sun_kernel = control in ('generic-sun-kernel', 'generic-sun-pressure-kernel')
@@ -68,7 +85,7 @@ def measure(control, output, steps=1100, stop_at_crossing=False):
     generic_diffusion = keep_sun_continuity or control in ('sun-generic-density-diffusion', 'sun-generic-dissipation')
 
     def run_control(case, **kwargs):
-        if control == 'generic-symplectic' or sun_sampling:
+        if control == 'generic-symplectic' or sun_sampling or stationary_wall_continuity:
             kwargs['integrationScheme'] = 'symplecticEuler'
         if sun_sampling:
             from warpSPH.enumTypes import WeaklyCompressibleSPHScheme
@@ -117,11 +134,13 @@ def measure(control, output, steps=1100, stop_at_crossing=False):
             case = replace(case, configureScheme=configure_control)
         return run(case, **kwargs)
 
-    sun = control != 'generic-symplectic' and not sun_sampling
+    sun = control != 'generic-symplectic' and not sun_sampling and not stationary_wall_continuity
     with ExitStack() as stack:
         stack.enter_context(patch.object(probe, 'run', run_control))
         if (generic_spatial and not keep_sun_continuity) or control == 'sun-generic-continuity':
             use_generic_continuity(stack)
+        if stationary_wall_continuity:
+            use_stationary_wall_continuity(stack)
         if generic_viscosity or generic_diffusion:
             use_generic_dissipation(stack, viscosity=generic_viscosity, diffusion=generic_diffusion)
         report = probe.measure('circleBox', steps, 'cuda:0', 'off', True,
@@ -137,7 +156,7 @@ def measure(control, output, steps=1100, stop_at_crossing=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('control', choices=('generic-symplectic', 'generic-sun-sampling',
+    parser.add_argument('control', choices=('generic-symplectic', 'generic-rigid-continuity', 'generic-sun-sampling',
                                             'generic-sun-shift', 'generic-sun-pressure', 'generic-sun-kernel',
                                             'generic-sun-pressure-kernel', 'generic-wall-sun-continuity',
                                             'generic-sun-dissipation', 'generic-sun-continuity',

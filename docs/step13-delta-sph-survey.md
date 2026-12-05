@@ -826,6 +826,17 @@ viewer and video export). The close-up slows the entry interval from
 [Complete Cartesian continuity trace](../results/step13-decaying-wake/sun2017/causes/english-wall-velocity-to-t2-repeat/generic-wall-sun-continuity/comparison.json)
 · [Close-up through t=2](../results/step13-decaying-wake/sun2017/causes/english-wall-velocity-to-t2-repeat/cartesian-english-wall-velocity-through-t2.mp4)
 
+The direct recheck (`generic-rigid-continuity --steps 8000`) ran with the
+original generic `deltaSPH` configuration. The diagnostic supplied zero
+velocity on copies of the stationary wall rows passed to continuity at
+both RHS stages and in the time-centred drift. The exported configuration
+matched the original failing generic replay. All 8,000 steps completed.
+The first crossing step, depth and penetration counts, final fluid volume
+and kinetic energy ratios, and all 401 saved frames matched the earlier
+Cartesian continuity control exactly. The recheck took `203.8 s`
+(`25.5 ms/step`, including the lighter diagnostics, viewer and video).
+[Direct generic recheck](../results/step13-decaying-wake/sun2017/causes/direct-generic-continuity-check/generic-rigid-continuity/comparison.json)
+
 Run the controls with `python scripts/compare_wake_operators.py` and the
 control name shown by `--help`. Use `--steps 850 --stop-at-crossing` for
 the forward substitutions. The controls use the registered wake resolution
