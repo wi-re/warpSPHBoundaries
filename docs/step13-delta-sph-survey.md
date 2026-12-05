@@ -801,6 +801,31 @@ frames at 0.4× their original speed and holds the crossing frame.
 [Longer Cartesian continuity trace](../results/step13-decaying-wake/sun2017/causes/continuity-to-t2/generic-wall-sun-continuity/comparison.json)
 · [Close-up through first entry](../results/step13-decaying-wake/sun2017/causes/continuity-to-t2/cartesian-rigid-continuity-first-crossing.mp4)
 
+### Cartesian wake continued after the first entry
+
+The Cartesian wake with the English 2025 wall velocity split used the
+generic pressure, viscosity, density diffusion, and shifting operators.
+It kept `c₀=26`, `Δt=0.00025`, symplectic Euler with unfrozen dissipation,
+the freely decaying initial flow, and the impulse off. The original
+continuation received `SIGTERM` after the step 7,944 progress sample.
+The repeat used the same exported solver settings, omitted the stage
+profiler and neighbour-distribution diagnostics, and kept the signed-gap
+check at every accepted step. The command for the trajectory is
+`python scripts/compare_wake_operators.py generic-wall-sun-continuity
+--steps 8000`.
+
+The repeat completed 8,000 steps through `t=1.99990` with finite velocities.
+The first entry repeated at step 3,710 (`t≈0.92748`). At most one centre
+was inside at once, on 269 steps in total. The deepest entry was
+`0.09127 Δx` at step 3,787. The first saved clear frame after the entry
+episode was at step 3,981 (`t≈0.9952`). The remaining saved frames, including
+step 8,000, show a clear disc. Peak logged fluid density was `1.007 ρ₀`.
+The repeat took `199.3 s` (`24.9 ms/step` including the lighter diagnostics,
+viewer and video export). The close-up slows the entry interval from
+`t≈0.91` to `t≈1.01` and holds the final frame.
+[Complete Cartesian continuity trace](../results/step13-decaying-wake/sun2017/causes/english-wall-velocity-to-t2-repeat/generic-wall-sun-continuity/comparison.json)
+· [Close-up through t=2](../results/step13-decaying-wake/sun2017/causes/english-wall-velocity-to-t2-repeat/cartesian-english-wall-velocity-through-t2.mp4)
+
 Run the controls with `python scripts/compare_wake_operators.py` and the
 control name shown by `--help`. Use `--steps 850 --stop-at-crossing` for
 the forward substitutions. The controls use the registered wake resolution
