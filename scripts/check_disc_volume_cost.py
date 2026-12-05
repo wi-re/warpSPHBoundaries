@@ -5,7 +5,8 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from check_disc_moments import GAPS, RADII, ROOT, measure_fields
-from disc_moments.volume import OCCUPANCY, disc_volume_moment, measurement_kernel
+from disc_moments.volume import measurement_kernel
+from warpSPHBoundaries.fluxbridge.discs.volume import OCCUPANCY, disc_volume_moment
 
 
 def occupancy_control(width, runtime_kernel, runtime_term, unroll_limit=None):

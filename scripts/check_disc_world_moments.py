@@ -14,7 +14,9 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from check_disc_inventory import KERNELS, OUT, ROOT
 from disc_moments.tensor import disc_tensor
-from disc_moments.volume import LAPLACIAN_TRACE, disc_volume_moment, disc_weighted_quadratic_laplacian
+from warpSPHBoundaries.fluxbridge.discs.volume import (
+    LAPLACIAN_TRACE, disc_volume_moment, disc_weighted_quadratic_laplacian,
+)
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import kernel_layers
 
 FIELDS = ("Lxx", "Lxy", "Lyy", "L trace", "Hxx", "Hxy", "Hyy")

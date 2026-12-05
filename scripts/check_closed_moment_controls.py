@@ -28,7 +28,8 @@ def planar(profile, device):
 
 def disc(profile, device):
     from check_disc_world_moments import world_measurement
-    from disc_moments.volume import LAPLACIAN_XX, LAPLACIAN_YY, LAPLACIAN_TRACE, measurement_kernel
+    from disc_moments.volume import measurement_kernel
+    from warpSPHBoundaries.fluxbridge.discs.volume import LAPLACIAN_XX, LAPLACIAN_YY, LAPLACIAN_TRACE
 
     chart = wp.array([[0.625, 0.625]], dtype=scalar_t, device=device)
     output = wp.empty((1, 1), dtype=scalar_t, device=device)
