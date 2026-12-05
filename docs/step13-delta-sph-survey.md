@@ -779,7 +779,13 @@ particle's continuity rate from `+4.21` to `+6.60`. On that same state,
 changing the pressure form to the sum increased the inward normal pressure
 acceleration from `3.57` to `9.02`.
 [Cartesian rigid-wall continuity trace](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-wall-sun-continuity/comparison.json)
+· [Synchronized Cartesian close-up](../results/step13-decaying-wake/sun2017/causes/operator-isolation/cartesian-continuity-comparison.mp4)
 · [First crossing comparison](../results/step13-decaying-wake/sun2017/causes/operator-isolation/first-wall-crossing.png)
+
+The close-up compares matching saved steps on the original Cartesian wall,
+using the same camera crop for both runs. Red markers identify fluid centres
+inside the black disc contour. Regenerate it with
+`scripts/compare_wake_closeups.py` and the two runs' frame directories.
 
 Run the controls with `python scripts/compare_wake_operators.py` and the
 control name shown by `--help`. Use `--steps 850 --stop-at-crossing` for
