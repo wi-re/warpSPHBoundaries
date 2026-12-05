@@ -27,7 +27,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
             freestream=False, cylinder_wake=False, trace_density=False, closeup=False,
             freely_decaying=False, ablation=None, pressure_form=None, tait=False, closeup_window=None,
-            sun2017=False):
+            sun2017=False, symplectic=False):
     from warpSPH.enumTypes import EquationOfState, PressureForceScheme
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
@@ -41,6 +41,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         single_disc = freestream = True
         if sun2017:
             case_overrides["scheme"] = "sun2017DeltaSPH"
+            if symplectic:
+                case_overrides["integrationScheme"] = "symplecticEuler"
     elif single_disc:
         case = importCase("movingObstacle")
         params = dict(case.params)
@@ -440,6 +442,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 pressure_form=scheme.pressureForceTerm.name,
                 dt=float(result.ctx.config.dt),
                 integration_scheme=result.ctx.spec.integrationScheme,
+                freeze_diffusion_across_stages=scheme.freezeDiffusionAcrossStages,
                 shifting=scheme.shiftProperties.active,
                 density_diffusion=scheme.diffusionParams.densityDiffusionTerm.name,
                 mdbc_density=scheme.mdbcDensityScheme, eos=scheme.fluid.eosType.name,
@@ -459,6 +462,7 @@ if __name__ == "__main__":
                           help="Use the registered movingObstacle with the lower disc fixed in place")
     geometry.add_argument("--cylinder-wake", action="store_true", help="Use the registered low-blockage cylinder wake")
     parser.add_argument("--sun2017", action="store_true", help="Select the registered Sun 2017 δ⁺-SPH wake")
+    parser.add_argument("--symplectic", action="store_true", help="Use symplectic Euler with unfrozen dissipation for the Sun wake")
     parser.add_argument("--mode", choices=("impulse", "off"), help="Default off for Sun 2017, impulse otherwise")
     parser.add_argument("--freestream", action="store_true", help="Use the streamwise inlet buffer")
     parser.add_argument("--freely-decaying", action="store_true", help="Release the wake without its streamwise inlet buffer")
@@ -492,6 +496,8 @@ if __name__ == "__main__":
         parser.error("--freely-decaying requires --cylinder-wake")
     if args.sun2017 and not args.cylinder_wake:
         parser.error("--sun2017 requires --cylinder-wake")
+    if args.symplectic and not args.sun2017:
+        parser.error("--symplectic requires --sun2017")
     if args.ablate and not args.freely_decaying:
         parser.error("--ablate requires --freely-decaying")
     if (args.pressure_form or args.tait) and not args.freely_decaying:
@@ -517,7 +523,7 @@ if __name__ == "__main__":
                            cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup,
                            freely_decaying=args.freely_decaying, ablation=args.ablate,
                            pressure_form=args.pressure_form, tait=args.tait, closeup_window=args.closeup_window,
-                           sun2017=args.sun2017)
+                           sun2017=args.sun2017, symplectic=args.symplectic)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
@@ -526,11 +532,12 @@ if __name__ == "__main__":
     ablation = f"-no-{args.ablate}" if args.ablate else ""
     pressure = f"-pressure-{args.pressure_form}" if args.pressure_form else ""
     preset = "-sun2017" if args.sun2017 else ""
+    integrator = "-symplectic" if args.symplectic else ""
     eos = "-tait" if args.tait else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
     window = f"-steps{first}-{last}" if args.closeup_window is not None else ""
-    name = (f"impulse-band-{geometry_name}{drive}{preset}{ablation}{pressure}{eos}{shifting}-{args.mode}-"
+    name = (f"impulse-band-{geometry_name}{drive}{preset}{integrator}{ablation}{pressure}{eos}{shifting}-{args.mode}-"
             f"{args.steps}{scheme}{timestep}{window}-{scalar_t.__name__}.json")
     (args.output / name).write_text(report)
     print(report, end="")

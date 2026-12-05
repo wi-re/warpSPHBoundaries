@@ -560,9 +560,10 @@ or set `WARPSPH_DEFAULT_DDT=deltaSPH` for renormalized density diffusion.
 ### Sun 2017 cylinder wake
 
 Select `--scheme sun2017DeltaSPH` on the registered `cylinderWake` in
-warpSPH. The case selects Wendland C2, `H=4Δx`, and RK4. The scheme uses
-linear pressure, the pressure sum, renormalized δ-SPH density diffusion
-with `h=H/2`, and the query density denominator in the projected viscosity.
+warpSPH. The case selects Wendland C2 and `H=4Δx`, with RK4 by default.
+The scheme uses linear pressure, the pressure sum, renormalized δ-SPH
+density diffusion with `h=H/2`, and the query density denominator in the
+projected viscosity.
 The diffusion and viscosity are evaluated at the start of the step and
 held across its RK stages. Continuity uses the rigid wall velocities.
 Viscosity uses the antisymmetric mirror of the sampled fluid velocity
@@ -612,3 +613,29 @@ with `c₀=25.84156`, starting with its normal startup step. The timed
 smoke runs include setup, compilation and video export.
 [FP32 graph comparison](../results/step13-decaying-wake/sun2017/graph-smoke/comparison.json)
 · [FP64 adaptive smoke](../results/step13-decaying-wake/sun2017/adaptive-fp64/impulse-band-cylinder-wake-decay-sun2017-off-3-float64.json)
+
+### Sun wall operators with symplectic Euler
+
+Select `--scheme sun2017DeltaSPH --integrationScheme symplecticEuler` on
+`cylinderWake`, or add `--symplectic` to the freely decaying replay above.
+This uses the existing kick–drift–kick integrator and reevaluates viscosity
+and density diffusion at each RHS stage. The integrator time-centres the
+kinematic part of continuity using the rigid wall velocities, consistent
+with the Sun RHS. Viscosity uses the antisymmetric wall velocity mirror.
+
+The matched freely decaying CUDA FP32 run used `Δt=0.00025` and `c₀=26`.
+It completed 8,000 steps through `t=1.99990` with finite velocities. No
+accepted step had a fluid centre inside the disc, and no impulse was
+applied. The closest clearance was `+0.14631 Δx` at step 1, and the
+peak logged fluid density was `1.002 ρ₀`. Both values match the RK4 run
+at the displayed precision. Wall time with the viewer and close-up
+export was `466.4 s` (`58.3 ms/step`), versus `539.9 s` (`67.5 ms/step`)
+for the frozen-dissipation RK4 run.
+[Symplectic trace](../results/step13-decaying-wake/sun2017/symplectic/impulse-band-cylinder-wake-decay-sun2017-symplectic-off-8000-dt0.00025-float32.json)
+· [Symplectic close-up video](../results/step13-decaying-wake/sun2017/symplectic/float32/cylinderWake_2026-12-05_10-57-46/output.mp4)
+
+A separate 16-step check used the same setup with synchronous output
+and `cudaGraph` off and on. One whole-step capture and 15 replays produced
+bitwise-identical final positions, velocities, and densities. Including
+setup and video export, the eager and graph runs took `4.0 s` and `2.5 s`.
+[Symplectic graph comparison](../results/step13-decaying-wake/sun2017/graph-symplectic-smoke/comparison.json)
