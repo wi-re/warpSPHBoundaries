@@ -5,8 +5,8 @@ from .elements import Discretization, ElementGroups
 from .interactions import InteractionRows, element_interaction, evaluate, interaction_count
 from .contact import (BodyContact, SurfaceContact, body_contact, body_surface_contact,
                       element_contact_offset, require_surface_contact)
-from .terms import (kernel_affine_trace, kernel_gradient, kernel_laplacian, require_term_domains,
-                    require_terms)
+from .terms import (kernel_affine_trace, kernel_first_moment, kernel_gradient, kernel_laplacian, kernel_occupancy,
+                    laplacian_first_moment, require_term_domains, require_terms)
 from .types.terms import Term
 
 __all__ = [
@@ -15,5 +15,6 @@ __all__ = [
     "InteractionRows", "element_interaction", "interaction_count", "STALE", "INVALID",
     "BodyContact", "body_contact", "element_contact_offset",
     "SurfaceContact", "body_surface_contact", "require_surface_contact",
-    "Term", "kernel_affine_trace", "kernel_gradient", "kernel_laplacian", "require_term_domains", "require_terms",
+    "Term", "kernel_affine_trace", "kernel_first_moment", "kernel_gradient", "kernel_laplacian",
+    "kernel_occupancy", "laplacian_first_moment", "require_term_domains", "require_terms",
 ]

@@ -8,9 +8,9 @@ The ordinary moments reduce to finite combinations of powers, square roots, loga
 
 | Term a solver needs | What has actually been implemented |
 | --- | --- |
-| Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the continuity calculation. Constant-pressure forces and contact projection require the same vector. |
-| Occupancy, linear fields and polynomial bulk drag | **Internal Warp baseline** for occupancy, both first value moments and the three affine-gradient components. Higher polynomial material products remain partial. |
-| Direct Laplacian for viscosity | **Implemented, not yet called.** The constant term $L_0$ is assembled for both geometries and all seven simulation kernels (`kernel_laplacian`) and checked against Maple on registered bodies. No solver operation calls it yet. The internal numerical inventory measures the first moments, all three second moments and the rigid-rotation trace. [Status](../integral-work-plan.md#direct-laplacian-for-the-first-target) |
+| Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the read-only continuity and pressure calculations. |
+| Occupancy, linear fields and polynomial bulk drag | **Shared evaluator** for C2 triangle occupancy and the two first kernel moment components on both geometries. Higher polynomial material products remain partial. |
+| Direct Laplacian for viscosity | **Live** for $L_0$ in the read-only artificial mirror viscosity. Both first moment components are now shared requests. The internal numerical inventory measures all three second moments and the rigid-rotation trace. [Status](../integral-work-plan.md#direct-laplacian-for-the-first-target) |
 | Unregularized Morris, projected viscosity and split Hessian | **Internal Warp baseline** for scalar unregularized Morris, the separate two-sided projected components and the full unweighted Hessian. The weighted projected and radial terms have edge diagnostics through field degree two. The named parked Morris operator uses a shifted denominator. |
 | Cone gradient, support area and wedge area | **Parked** for triangles and polygons. |
 | Positive affine pressure, active gradient and moving pressure chord | **Parked for one case** with a nonperiodic convex polygon container, exterior solid and Wendland C2. The general straight-sided clipping formula is derived. |

@@ -54,6 +54,7 @@ Laplacian uses that reduction through the factored Carlson arc flux.
 """
 
 import warp as wp
+from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
@@ -61,12 +62,25 @@ from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 from .factored import disc_flux
+from .volume import OCCUPANCY, disc_volume_moment
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
 
 # Requests this discretization evaluates, each within its support domain.
-TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace})
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
+                   Term.kernel_occupancy})
+TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
+
+_c2_occupancy_moments = wp.types.vector(length=8, dtype=scalar_t)
+
+
+@wp.func
+def disc_kernel_occupancy(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t) -> scalar_t:
+    """Integral of Wendland C2 over the disc inside the query support."""
+    return disc_volume_moment(radius / support, wp.length(query - centre) / support,
+                              wp.static(KernelFunctions.Wendland2.value), wp.static(OCCUPANCY),
+                              _c2_occupancy_moments())
 
 
 @wp.func

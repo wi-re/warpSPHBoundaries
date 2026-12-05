@@ -10,13 +10,15 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from ..edges.affine_trace import segment_affine_trace
 from ..edges.kernel_trace import segment_kernel_flux
-from ..edges.laplacian import segment_laplacian_flux
+from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
+from ..edges.spatial_moments import segment_first_mass_flux
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 
 
 # Requests this discretization evaluates for every supported kernel and support.
-TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace})
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
+                   Term.kernel_first_moment, Term.laplacian_first_moment})
 
 
 @wp.func
@@ -55,3 +57,17 @@ def edge_affine_trace(query: vec2, support: scalar_t, points: wp.array2d(dtype=v
     """
     return segment_affine_trace(query, points[element, 0], points[element, 1], support,
                                 kernel) * eval_C_d(2, kernel)
+
+
+@wp.func
+def edge_kernel_first_moment(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                             element: int, kernel: wp.int32) -> vec2:
+    flux = segment_first_mass_flux(query, points[element, 0], points[element, 1], support, kernel)
+    return flux * (eval_C_d(2, kernel) * support)
+
+
+@wp.func
+def edge_laplacian_first_moment(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                                element: int, kernel: wp.int32) -> vec2:
+    flux = segment_first_laplacian_flux(query, points[element, 0], points[element, 1], support, kernel)
+    return flux * (eval_C_d(2, kernel) / support)

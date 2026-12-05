@@ -6,12 +6,15 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
-from .discs.terms import disc_affine_trace, disc_kernel_gradient, disc_kernel_laplacian
+from .discs.terms import disc_affine_trace, disc_kernel_gradient, disc_kernel_laplacian, disc_kernel_occupancy
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
-from .polygons.terms import edge_affine_trace, edge_kernel_gradient, edge_kernel_laplacian
+from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_kernel_gradient,
+                             edge_kernel_laplacian, edge_laplacian_first_moment)
 from .triangles import terms as triangle_terms
-from .triangles.terms import triangle_affine_trace, triangle_kernel_gradient, triangle_kernel_laplacian
+from .triangles.terms import (triangle_affine_trace, triangle_kernel_first_moment,
+                              triangle_kernel_gradient, triangle_kernel_laplacian,
+                              triangle_kernel_occupancy, triangle_laplacian_first_moment)
 from .types.elements import _ELEMENT_LAYOUTS
 from .types.geometry import mat22, vec2
 from .types.interactions import ElementInteraction, InteractionRows
@@ -23,6 +26,7 @@ from .types.views import array_view
 _TERMS = {"triangles": triangle_terms.TERMS, "polygons": edge_terms.TERMS,
           "discs": disc_terms.TERMS}
 _DOMAINS = {"discs": disc_terms.check_domain}
+_TERM_KERNELS = {"triangles": triangle_terms.TERM_KERNELS, "discs": disc_terms.TERM_KERNELS}
 
 
 def _requested(terms):
@@ -56,6 +60,9 @@ def require_terms(bodies, terms, kernel, domain):
         missing = sorted(term.value for term in terms - _TERMS[kind])
         if missing:
             raise NotImplementedError(f"No {', '.join(missing)} integral for {kind}.")
+        for term, supported in _TERM_KERNELS.get(kind, {}).items():
+            if term in terms and kernel not in supported:
+                raise NotImplementedError(f"No {term.value} integral for {kind} with {kernel.name}.")
 
 
 def require_term_domains(groups, terms, supports):
@@ -149,3 +156,45 @@ def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementIntera
     element = int(hit.element)
     return disc_affine_trace(hit.query, rows.supports[particle], rows.points[element, 0],
                              rows.radii[element], kernel)
+
+
+@wp.func
+def kernel_first_moment(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                        kernel: wp.int32) -> vec2:
+    """Integral of (y - x_i) W over the live solid, in length units."""
+    element = int(hit.element)
+    support = rows.supports[particle]
+    if rows.points.shape[1] == 3:
+        return triangle_kernel_first_moment(hit.query, support, rows.points, element, kernel)
+    if rows.points.shape[1] == 2:
+        return edge_kernel_first_moment(hit.query, support, rows.points, element, kernel)
+    return vec2(scalar_t(wp.nan))
+
+
+@wp.func
+def laplacian_first_moment(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                           kernel: wp.int32) -> vec2:
+    """Integral of (y - x_i) ΔW over the live solid, in inverse length units."""
+    element = int(hit.element)
+    support = rows.supports[particle]
+    if rows.points.shape[1] == 3:
+        return triangle_laplacian_first_moment(hit.query, support, rows.points, element, kernel)
+    if rows.points.shape[1] == 2:
+        return edge_laplacian_first_moment(hit.query, support, rows.points, element, kernel)
+    return vec2(scalar_t(wp.nan))
+
+
+@wp.func
+def kernel_occupancy(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                     kernel: wp.int32) -> scalar_t:
+    """Integral of W over the solid inside the live support, dimensionless."""
+    if kernel != wp.static(KernelFunctions.Wendland2.value):
+        return scalar_t(wp.nan)
+    if rows.points.shape[1] == 3:
+        return triangle_kernel_occupancy(hit.query, rows.supports[particle], rows.points,
+                                         int(hit.element), wp.static(KernelFunctions.Wendland2.value))
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_kernel_occupancy(hit.query, rows.supports[particle], rows.points[element, 0],
+                                     rows.radii[element])
+    return scalar_t(wp.nan)

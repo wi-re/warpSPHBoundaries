@@ -4,13 +4,8 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from warpSPHBoundaries.fluxbridge.edges.occupancy import (
-    occupancy_edge_chart,
-    occupancy_interval,
-    segment_occupancy_flux,
-    signed_chord_angle,
-)
-from warpSPHBoundaries.fluxbridge.triangles.search import cross
+from warpSPHBoundaries.fluxbridge.edges.occupancy import segment_occupancy_flux
+from warpSPHBoundaries.fluxbridge.triangles.terms import triangle_kernel_occupancy
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
 
@@ -19,24 +14,7 @@ def triangles(vertices: wp.array2d(dtype=vec2), queries: wp.array(dtype=vec2),
               supports: wp.array(dtype=scalar_t), kernels: wp.array(dtype=wp.int32),
               out: wp.array(dtype=scalar_t)):
     i = wp.tid()
-    a, b, c = vertices[i, 0], vertices[i, 1], vertices[i, 2]
-    orientation = wp.sign(cross(b - a, c - a))
-    if orientation == scalar_t(0):
-        out[i] = scalar_t(0)
-        return
-    q, h, k = queries[i], supports[i], kernels[i]
-    da, a0, a1 = occupancy_edge_chart(q, a, b, h)
-    db, b0, b1 = occupancy_edge_chart(q, b, c, h)
-    dc, c0, c1 = occupancy_edge_chart(q, c, a, h)
-    inside = wp.min(orientation * da, wp.min(orientation * db, orientation * dc))
-    base = scalar_t(0)
-    if inside > scalar_t(0):
-        base = scalar_t(1)
-    elif inside == scalar_t(0):
-        theta = signed_chord_angle(da, a0, a1) + signed_chord_angle(db, b0, b1) + signed_chord_angle(dc, c0, c1)
-        base = orientation * theta / (scalar_t(2) * wp.atan2(scalar_t(0), scalar_t(-1)))
-    flux = occupancy_interval(da, a0, a1, k) + occupancy_interval(db, b0, b1, k) + occupancy_interval(dc, c0, c1, k)
-    out[i] = base - orientation * flux
+    out[i] = triangle_kernel_occupancy(queries[i], supports[i], vertices, i, kernels[i])
 
 
 @wp.kernel(enable_backward=False)

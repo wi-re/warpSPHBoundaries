@@ -8,6 +8,7 @@ from ..math.kernel_layers import kernel_layers
 from ..types.geometry import vec2
 from .affine_trace import first_kernel_trace
 from .line_moments import integrate_layer, tail_moments
+from .occupancy import directed_edge_chart
 from .spatial_moments import compact_moment
 
 
@@ -46,10 +47,10 @@ def laplacian_moment(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int, t: in
 
 
 @wp.func
-def quadratic_radial_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
-                          derivative_weight: scalar_t, value_weight: scalar_t) -> scalar_t:
-    """d ∫ (derivative_weight * r w' - value_weight * w) ds in support units."""
-    if d == scalar_t(0) or wp.abs(d) >= scalar_t(1) or hi <= lo:
+def radial_trace(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
+                 derivative_weight: scalar_t, value_weight: scalar_t) -> scalar_t:
+    """Integral of derivative_weight * r w' - value_weight * w along the line."""
+    if wp.abs(d) >= scalar_t(1) or hi <= lo:
         return scalar_t(0)
     layers = kernel_layers(kernel)
     if layers.count < 0:
@@ -65,7 +66,32 @@ def quadratic_radial_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
                             - derivative_weight*scalar_t(k+1)*radius*coeff[k+1])
             coeff[layers.degree] *= derivative_weight*scalar_t(layers.degree) - value_weight
             total += integrate_layer(d*d, lo, hi, radius, layers.degree, coeff)
-    return d*total
+    return total
+
+
+@wp.func
+def quadratic_radial_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int,
+                          derivative_weight: scalar_t, value_weight: scalar_t) -> scalar_t:
+    if d == scalar_t(0):
+        return scalar_t(0)
+    return d * radial_trace(d, lo, hi, kernel, derivative_weight, value_weight)
+
+
+@wp.func
+def segment_first_laplacian_flux(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                                kernel: wp.int32) -> vec2:
+    """Green boundary term y ∂_n w - w n in the unit-support chart."""
+    d, lo, hi, tangent = directed_edge_chart(query, a, b, support)
+    if wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return vec2(scalar_t(0))
+    r0 = wp.min(scalar_t(1), wp.sqrt(d*d + lo*lo))
+    r1 = wp.min(scalar_t(1), wp.sqrt(d*d + hi*hi))
+    w0, w1 = eval_k(r0, 2, kernel), eval_k(r1, 2, kernel)
+    normal = vec2(tangent[1], -tangent[0])
+    # Along the edge, d²w'/r - w = rw' - ∂_s(sw).
+    normal_flux = radial_trace(d, lo, hi, kernel, scalar_t(1), scalar_t(0))
+    normal_flux -= hi*w1 - lo*w0
+    return (d*(w1 - w0))*tangent + normal_flux*normal
 
 
 @wp.func

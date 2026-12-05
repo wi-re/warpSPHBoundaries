@@ -10,6 +10,8 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers, moments_t
 from .line_moments import integrate_layer, inverse_radius_interval, signed_chord_angle
+from .occupancy import directed_edge_chart
+from ..types.geometry import vec2
 
 
 @wp.struct
@@ -162,3 +164,10 @@ def first_mass_flux(d: scalar_t, lo: scalar_t, hi: scalar_t, kernel: int) -> sca
                 coeff[k+2] += weight / scalar_t(k+2)
             total += integrate_layer(d*d, lo, hi, radius, layers.degree+2, coeff)
     return total
+
+
+@wp.func
+def segment_first_mass_flux(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                           kernel: wp.int32) -> vec2:
+    d, lo, hi, tangent = directed_edge_chart(query, a, b, support)
+    return first_mass_flux(d, lo, hi, kernel) * vec2(tangent[1], -tangent[0])

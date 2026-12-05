@@ -207,19 +207,18 @@ particle's row in the thread, which is deterministic.
 
 ## Term requests (PLAN step 11)
 
-Status: accepted 3 December 2026. The 2D terms for triangles, directed
-edges and discs are `G` (`kernel_gradient`), `C − λI`
-(`kernel_affine_trace`, added in step 13) and `L_0` (`kernel_laplacian`,
-extended to discs in step 13). The first step 13 caller is the
-[δ⁺ pressure force](#δ-pressure-force-plan-step-13).
+The interface was accepted on 3 December 2026. Triangles, directed edges
+and discs expose `G` (`kernel_gradient`), `C − λI`
+(`kernel_affine_trace`) and `L_0` (`kernel_laplacian`). Triangles and
+directed edges also expose `m_1` (`kernel_first_moment`) and `L_j`
+(`laplacian_first_moment`). Triangles and discs expose `λ`
+(`kernel_occupancy`) for Wendland C2. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
-contraction that has an evaluator behind the shared entry point
-(`kernel_gradient`, `kernel_laplacian`, `kernel_affine_trace`); a member is added with its
-evaluator. Each discretization declares the terms it evaluates in its
-`terms.py` (`TERMS`) and, where a term has one, the Warp check of its
-support domain. Every term supports the kernels with a truncated-power
-table (`LAYERED_KERNELS`).
+contraction that has an evaluator behind the shared entry point. Each
+discretization declares its `TERMS`, any narrower kernel coverage in
+`TERM_KERNELS`, and any Warp check of its support domain. The default
+kernel set comes from `LAYERED_KERNELS`.
 `require_terms(bodies, terms, kernel, domain)` decides on the host, from
 the roster's discretizations, and rejects with `NotImplementedError` a term
 a populated discretization does not evaluate, another kernel, or an element
@@ -234,7 +233,8 @@ once, at setup; no step adds a read. Bodies are rigid and disc radii fixed,
 and δ⁺-SPH keeps supports constant (`WeaklyCompressibleState.supports` is a
 constant field), so the decision made on the state that takes the first
 step holds for the run. The only support domain today is the disc
-terms' `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
+gradient and affine trace's `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
+Disc C2 occupancy also covers radii smaller than the query support.
 
 Nothing at run time checks a term's output. The runner's per-step read
 covers the maximum speed (its non-finite check) and the boundary-search
