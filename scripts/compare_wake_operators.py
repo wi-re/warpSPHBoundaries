@@ -52,7 +52,7 @@ def use_generic_dissipation(stack, *, viscosity, diffusion):
     evaluate_viscosity = stages.computeVelocityDiffusion
     evaluate_diffusion = stages.computeDensityDiffusion
 
-    def viscosity_rate(state, config, scheme, adjacency, *, boundaryVelocitiesPrepared):
+    def viscosity_rate(state, config, scheme, adjacency, *, boundaryVelocitiesPrepared, wallKinds=None, time=None):
         local = replace(generic, fluid=scheme.fluid, diffusionParams=scheme.diffusionParams)
         return evaluate_viscosity(state, config, local, adjacency, boundaryVelocitiesPrepared=False)
 

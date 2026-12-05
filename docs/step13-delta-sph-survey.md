@@ -837,7 +837,40 @@ Cartesian continuity control exactly. The recheck took `203.8 s`
 (`25.5 ms/step`, including the lighter diagnostics, viewer and video).
 [Direct generic recheck](../results/step13-decaying-wake/sun2017/causes/direct-generic-continuity-check/generic-rigid-continuity/comparison.json)
 
-Run the controls with `python scripts/compare_wake_operators.py` and the
-control name shown by `--help`. Use `--steps 850 --stop-at-crossing` for
-the forward substitutions. The controls use the registered wake resolution
-and save close-up video and first-crossing budgets.
+### Generic δ-SPH solver correction
+
+The generic solver uses the physical sampled no-slip wall velocity in both
+RHS continuity and the time-centred drift. Its existing mDBC reconstruction
+supplies the separate viscous reference velocity. The standard Dirichlet
+interface also applies prescribed wall velocities to that viscous reference
+where the Dirichlet condition applies. The Sun preset keeps its own viscosity
+reconstruction.
+
+With the impulse off, the production wake completed 8,000 steps
+(`t=1.9999007`, `c₀=26`, `Δt=0.00025`) with finite velocities.
+The first entry was at step 3,710, at most one centre was inside at a time,
+and the minimum signed gap was `−0.09127 Δx` at step 3,787.
+There were 269 steps with a centre inside. The containment measurements,
+final kinetic energy and fluid volume ratios, and all 401 frame files
+matched the direct generic recheck exactly. With diagnostics and video,
+the run took `200.4 s` (`25.1 ms/step`), compared with `203.8 s`
+for the direct recheck.
+[Production wake trace](../results/step13-decaying-wake/sun2017/causes/production-rigid-continuity-final/generic-symplectic/comparison.json)
+· [Production wake video](../results/step13-decaying-wake/sun2017/causes/production-rigid-continuity-final/generic-symplectic/float32/cylinderWake_2026-12-05_14-51-20/output.mp4)
+
+The 16-step CUDA comparison produced identical particle positions, velocities
+and densities in eager execution and across one whole-step graph capture and
+15 replays. In the 12-step registered cavity run (`3.24 s` including setup
+and video), all 690 lid rows held the prescribed speed, the stationary walls
+stayed at zero, and the initially stationary fluid reached a maximum speed
+of `0.006988` with a lid speed of 1.
+[CUDA graph comparison](../results/step13-decaying-wake/sun2017/causes/production-rigid-continuity/graph-smoke-prescribed-velocity/comparison.json)
+· [Moving-lid check](../results/step13-decaying-wake/sun2017/causes/production-rigid-continuity/ldc-prescribed-velocity/comparison.json)
+
+Run the corrected Cartesian case with
+`python scripts/compare_wake_operators.py generic-symplectic --steps 8000`.
+Historical controls that used the pre-correction generic baseline require
+the solver revision on which they were measured. At that revision, use
+`--steps 850 --stop-at-crossing` for the forward substitutions. The
+driver uses the registered wake resolution and saves close-up video and
+first-crossing budgets.
