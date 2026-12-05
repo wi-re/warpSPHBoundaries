@@ -516,11 +516,9 @@ continuity after evaluating viscosity with a reconstructed field.
 
 Sun et al. 2017 Sec. 2 specifies antisymmetric velocity mirroring for
 the viscous term at no-slip walls, gradient-renormalized density
-diffusion, and RK4 with diffusion frozen across stages. warpSPH's
-`sun2017DeltaSPH` preset selects frozen diffusion and stronger shifting.
-The kernel, integrator, diffusion operator, and wall reconstruction
-remain separate choices. The registered wake supports generic `deltaSPH`
-only. Sun et al. 2018 Sec. 3.3 used fixed ghost boundaries and `D/Δx=400`
+diffusion, and RK4 with diffusion frozen across stages. These earlier
+replays used generic `deltaSPH`. Sun et al. 2018 Sec. 3.3 used fixed
+ghost boundaries and `D/Δx=400`
 near the circular cylinder at `Re=9500`. Marrone et al. 2013 Fig. 24
 used their ghost-fluid method at `D/Δx=80` for `Re=200`. The present
 startup diagnostic uses `D/Δx=32` and artificial viscosity. These are
@@ -558,3 +556,59 @@ effect remains unmeasured.
 Use the half-timestep replay command above with `--steps 1700
 --video --closeup`. Add `--mdbc-density ramped` for wall extrapolation,
 or set `WARPSPH_DEFAULT_DDT=deltaSPH` for renormalized density diffusion.
+
+### Sun 2017 cylinder wake
+
+Select `--scheme sun2017DeltaSPH` on the registered `cylinderWake` in
+warpSPH. The case selects Wendland C2, `H=4Δx`, and RK4. The scheme uses
+linear pressure, the pressure sum, renormalized δ-SPH density diffusion
+with `h=H/2`, and the query density denominator in the projected viscosity.
+The diffusion and viscosity are evaluated at the start of the step and
+held across its RK stages. Continuity uses the rigid wall velocities.
+Viscosity uses the antisymmetric mirror of the sampled fluid velocity
+relative to the wall. The disc uses the existing concentric ring sampler
+and fixed reflected interpolation nodes. The existing MLS pressure clone
+provides the mirrored pressure on the stationary, gravity-free disc.
+
+The uniform-resolution shift uses the printed Eq. (7), with `R=0.2`,
+`W(Δx)`, and the actual step in `CFL·Ma = Δt Umax/h`. The paper's printed
+pair weight and the surrounding prose differ by a factor of two. The
+implementation uses the printed pair weight `mⱼ/(ρᵢ+ρⱼ)`. The subsequent
+Sun 2019 shift cap and the no-penetration impulse are disabled in this
+configuration. The default timestep applies the viscous, acceleration
+and acoustic bounds. The replay pins `Δt=0.00025` and `c₀=26` so the
+startup peak speed of `2.584` gives `Ma≈0.0994`.
+[Case entry point](../../warpSPH/src/warpSPH/cases/wallBounded/cylinderWake.py)
+· [Published equations](https://doi.org/10.1016/j.cma.2016.10.028)
+
+To reproduce the freely decaying test, use `--cylinder-wake --sun2017
+--freely-decaying --mode off --steps 8000 --target-dt 0.00025
+--sound-speed 26 --trace-density --video --closeup` in the existing probe.
+
+The FP32 replay completed all 8,000 steps through `t=1.99990` with finite
+velocities. No accepted step had a fluid centre inside the cylinder.
+Minimum signed clearance was `+0.14631 Δx`, and peak logged fluid
+density was `1.002 ρ₀`. The impulse count was zero. Wall time was
+`539.9 s` (`67.5 ms/step`), including the viewer and video. The earlier
+generic run to the same horizon took `428.9 s` (`53.6 ms/step`) with
+video and used midpoint RK2 at `c₀=17.27`.
+[Sun run](../results/step13-decaying-wake/sun2017/long/impulse-band-cylinder-wake-decay-sun2017-off-8000-dt0.00025-float32.json)
+· [Sun close-up video](../results/step13-decaying-wake/sun2017/long/float32/cylinderWake_2026-12-05_10-39-23/output.mp4)
+
+The generic setup at the same `c₀=26` and `Δt=0.00025` first crossed at
+step 786 (`t=0.19650`). Its deepest entry through `t=0.425` was
+`1.708 Δx`, with up to 10 fluid centres inside at once. It completed
+1,700 steps with finite velocities in `112.5 s` (`66.2 ms/step`, with
+crossing-stage tracing and video). This control holds the sound speed
+fixed while comparing the two numerical configurations.
+[Generic control trace](../results/step13-decaying-wake/sun2017/generic-c0-26/impulse-band-cylinder-wake-decay-off-1700-dt0.00025-float32.json)
+· [Matched close-ups](../results/step13-decaying-wake/sun2017/sun-vs-generic-c0-26.png)
+
+At the registered resolution, a separate 16-step FP32 run captured one
+whole-step graph and replayed 15 steps with synchronous output. Its final
+positions, velocities and densities matched the eager run bitwise. The
+default adaptive setup also completed a three-step CUDA FP64 smoke run
+with `c₀=25.84156`, starting with its normal startup step. The timed
+smoke runs include setup, compilation and video export.
+[FP32 graph comparison](../results/step13-decaying-wake/sun2017/graph-smoke/comparison.json)
+· [FP64 adaptive smoke](../results/step13-decaying-wake/sun2017/adaptive-fp64/impulse-band-cylinder-wake-decay-sun2017-off-3-float64.json)

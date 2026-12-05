@@ -26,7 +26,8 @@ from warpSPHCore.wp_type_config import scalar_t
 def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_root=None,
             *, single_disc=False, no_shifting=False, target_dt=None, sound_speed=None,
             freestream=False, cylinder_wake=False, trace_density=False, closeup=False,
-            freely_decaying=False, ablation=None, pressure_form=None, tait=False, closeup_window=None):
+            freely_decaying=False, ablation=None, pressure_form=None, tait=False, closeup_window=None,
+            sun2017=False):
     from warpSPH.enumTypes import EquationOfState, PressureForceScheme
     from warpSPH.modules.momentum import computeMomentum
     from warpSPH.modules.shifting.transport import shiftTransport
@@ -38,6 +39,8 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
         case = importCase("cylinderWake")
         params = dict(case.params)
         single_disc = freestream = True
+        if sun2017:
+            case_overrides["scheme"] = "sun2017DeltaSPH"
     elif single_disc:
         case = importCase("movingObstacle")
         params = dict(case.params)
@@ -433,6 +436,7 @@ def measure(variant, steps, device, mode, trace_shift, mdbc_density=None, video_
                 observed_steps=observed_steps, diverged=result.diverged, stop_reason=result.stopReason,
                 flow_drive="decay" if freely_decaying else ("freestream" if freestream else "mean"),
                 ablation=ablation,
+                scheme=result.ctx.scheme.name,
                 pressure_form=scheme.pressureForceTerm.name,
                 dt=float(result.ctx.config.dt),
                 integration_scheme=result.ctx.spec.integrationScheme,
@@ -454,7 +458,8 @@ if __name__ == "__main__":
     geometry.add_argument("--single-disc", action="store_true",
                           help="Use the registered movingObstacle with the lower disc fixed in place")
     geometry.add_argument("--cylinder-wake", action="store_true", help="Use the registered low-blockage cylinder wake")
-    parser.add_argument("--mode", choices=("impulse", "off"), default="impulse")
+    parser.add_argument("--sun2017", action="store_true", help="Select the registered Sun 2017 δ⁺-SPH wake")
+    parser.add_argument("--mode", choices=("impulse", "off"), help="Default off for Sun 2017, impulse otherwise")
     parser.add_argument("--freestream", action="store_true", help="Use the streamwise inlet buffer")
     parser.add_argument("--freely-decaying", action="store_true", help="Release the wake without its streamwise inlet buffer")
     parser.add_argument("--ablate", choices=ABLATIONS, help="Omit one term from the freely decaying wake")
@@ -477,12 +482,16 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1]
                         / "results" / "step13-normal-shift")
     args = parser.parse_args()
+    if args.mode is None:
+        args.mode = "off" if args.sun2017 else "impulse"
     if args.steps < 1:
         parser.error("--steps must be positive")
     if args.freestream and not args.single_disc:
         parser.error("--freestream requires --single-disc")
     if args.freely_decaying and not args.cylinder_wake:
         parser.error("--freely-decaying requires --cylinder-wake")
+    if args.sun2017 and not args.cylinder_wake:
+        parser.error("--sun2017 requires --cylinder-wake")
     if args.ablate and not args.freely_decaying:
         parser.error("--ablate requires --freely-decaying")
     if (args.pressure_form or args.tait) and not args.freely_decaying:
@@ -507,7 +516,8 @@ if __name__ == "__main__":
                            target_dt=args.target_dt, sound_speed=args.sound_speed, freestream=args.freestream,
                            cylinder_wake=args.cylinder_wake, trace_density=args.trace_density, closeup=args.closeup,
                            freely_decaying=args.freely_decaying, ablation=args.ablate,
-                           pressure_form=args.pressure_form, tait=args.tait, closeup_window=args.closeup_window)
+                           pressure_form=args.pressure_form, tait=args.tait, closeup_window=args.closeup_window,
+                           sun2017=args.sun2017)
     report = json.dumps(measurements, indent=2) + "\n"
     args.output.mkdir(parents=True, exist_ok=True)
     scheme = f"-{args.mdbc_density}" if args.mdbc_density else ""
@@ -515,11 +525,12 @@ if __name__ == "__main__":
     drive = "-decay" if args.freely_decaying else ("-freestream" if args.freestream else "")
     ablation = f"-no-{args.ablate}" if args.ablate else ""
     pressure = f"-pressure-{args.pressure_form}" if args.pressure_form else ""
+    preset = "-sun2017" if args.sun2017 else ""
     eos = "-tait" if args.tait else ""
     shifting = "-no-shifting" if args.no_shifting else ""
     timestep = f"-dt{args.target_dt:g}" if args.target_dt is not None else ""
     window = f"-steps{first}-{last}" if args.closeup_window is not None else ""
-    name = (f"impulse-band-{geometry_name}{drive}{ablation}{pressure}{eos}{shifting}-{args.mode}-"
+    name = (f"impulse-band-{geometry_name}{drive}{preset}{ablation}{pressure}{eos}{shifting}-{args.mode}-"
             f"{args.steps}{scheme}{timestep}{window}-{scalar_t.__name__}.json")
     (args.output / name).write_text(report)
     print(report, end="")
