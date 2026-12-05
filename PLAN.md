@@ -23,7 +23,8 @@ step is qualified for the element body.
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
-  and CUDA replay checks.
+  and CUDA replay checks for the chosen per-body Taylor closure. The
+  pressure reconstruction with sampled walls removed remains untested.
   Renormalized acceleration is opt-in, requires the sampled surface
   matrices, and leaves the pressure reaction unmeasured.
   [Pressure contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)
@@ -38,13 +39,13 @@ step is qualified for the element body.
   - element obstacles chosen at case level.
 - Step 13's first-target callers return read-only pressure, mirror
   viscosity, exterior projected shift and local signed contact impulse.
-  Exterior shifting remains unqualified at simultaneous wall contacts.
   Review the callers together with the analytic evaluators.
   [Signed contact and replay checks](docs/validation.md#local-signed-contact-and-impulse)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - Step 14 exposes the first kernel and Laplacian moments for all three 2D
-  representations and C2 occupancy for triangles and discs. Performance
-  qualification, remaining planar requests and the 3D pass are open.
+  representations and C2 occupancy for triangles and discs. The first
+  target uses continuity density. Remaining requested terms and the 3D
+  pass are open.
   [Planar validation](docs/validation.md#planar-first-moments-and-c2-occupancy)
 - The sampled cylinder wake has two `t=2` references with the impulse off.
   The generic δ-SPH solver now uses physical no-slip wall velocity in
