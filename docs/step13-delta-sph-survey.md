@@ -496,3 +496,65 @@ linear run's represented volume change was similar with impulse on
 [Linear trace](../results/step13-decaying-wake/t2-impulse-on/linear/impulse-band-cylinder-wake-decay-impulse-8000-dt0.00025-float32.json)
 · [Tait trace](../results/step13-decaying-wake/t2-impulse-on/tait/impulse-band-cylinder-wake-decay-tait-impulse-8000-dt0.00025-float32.json)
 · [Density and speed comparison](../results/step13-decaying-wake/t2-impulse-on/impulse-comparison.png)
+
+### Comparison with published δ⁺-SPH
+
+The registered `cylinderWake` selects generic `deltaSPH`, with midpoint
+RK2, Wendland C4, Fourtakas density diffusion, and the English 2025
+sampled-wall density closure. Its stored no-slip ghost velocity reverses
+the tangential fluid velocity relative to the wall and sets the normal
+component to the wall velocity. The current RHS passes that reconstructed
+field into both continuity and viscosity. At the first half-timestep
+crossing, evaluating continuity with the physical stationary wall
+velocity raised the density rate from `+0.053` to `+2.909` on the same
+state. This was a frozen evaluation with the same fluid velocities.
+The diffSPH predecessor restores the rigid wall velocities for
+continuity after evaluating viscosity with a reconstructed field.
+[Wake registration](../../warpSPH/src/warpSPH/cases/wallBounded/cylinderWake.py)
+· [Velocity reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/velocity.py)
+· [diffSPH stage](../../diffSPH/src/diffSPH/schemes/deltaSPH.py#L149-L170)
+
+Sun et al. 2017 Sec. 2 specifies antisymmetric velocity mirroring for
+the viscous term at no-slip walls, gradient-renormalized density
+diffusion, and RK4 with diffusion frozen across stages. warpSPH's
+`sun2017DeltaSPH` preset selects frozen diffusion and stronger shifting.
+The kernel, integrator, diffusion operator, and wall reconstruction
+remain separate choices. The registered wake supports generic `deltaSPH`
+only. Sun et al. 2018 Sec. 3.3 used fixed ghost boundaries and `D/Δx=400`
+near the circular cylinder at `Re=9500`. Marrone et al. 2013 Fig. 24
+used their ghost-fluid method at `D/Δx=80` for `Re=200`. The present
+startup diagnostic uses `D/Δx=32` and artificial viscosity. These are
+different validation workloads.
+[Sun et al. 2017](https://doi.org/10.1016/j.cma.2016.10.028)
+· [Sun et al. 2018](https://doi.org/10.1016/j.cpc.2017.11.016)
+· [Marrone et al. 2013](https://doi.org/10.1016/j.jcp.2013.03.011)
+
+Two single-change replays used the same freely decaying startup, linear
+EOS, `Δt=0.00025`, and no impulse. Both completed their 1,700-step
+window through `t=0.425` with finite velocities. The baseline's deepest
+entry through `t=0.5` occurred at step 1,576 and therefore also applies
+to this common window.
+
+| Configuration | First entry time | Deepest entry (`Δx`) | Wall time | ms/step |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 0.20000 | 0.689 | — | — |
+| Wall density extrapolated with its fitted gradient | 0.18400 | 7.810 | 110.7 s | 65.1 |
+| Renormalized δ-SPH density diffusion | 0.19875 | 0.704 | 120.6 s | 70.9 |
+
+The extrapolated-wall run used the existing `ramped` closure. At the
+first-entry midpoint the sampled wall pressure acted inward in both
+runs (`−2.684` baseline, `−1.734` extrapolated). The outward fluid
+pressure contribution also fell, from `+2.050` to `+0.763`, making the
+net pressure acceleration more inward in the extrapolated run. Each
+budget is measured on its own trajectory. The fixed-state continuity
+sensitivity remained comparable in both replays, with the entering
+particle's density rate increasing from roughly `+0.05` to `+2.9`–`3.0`
+when using the physical wall velocity in continuity. Its trajectory
+effect remains unmeasured.
+[Wall-gradient trace](../results/step13-decaying-wake/classic-diagnostics/gradient-wall-pressure/impulse-band-cylinder-wake-decay-off-1700-ramped-dt0.00025-float32.json)
+· [Density diffusion trace](../results/step13-decaying-wake/classic-diagnostics/renormalized-density-diffusion/impulse-band-cylinder-wake-decay-off-1700-dt0.00025-float32.json)
+· [Matched close-up video](../results/step13-decaying-wake/classic-diagnostics/wake-containment-comparison.mp4)
+
+Use the half-timestep replay command above with `--steps 1700
+--video --closeup`. Add `--mdbc-density ramped` for wall extrapolation,
+or set `WARPSPH_DEFAULT_DDT=deltaSPH` for renormalized density diffusion.
