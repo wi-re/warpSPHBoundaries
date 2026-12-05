@@ -36,14 +36,13 @@ step is qualified for the element body.
   - the parked mirror viscosity, without regularization or calibration;
   - the parked contact-normal no-penetration impulse;
   - element obstacles chosen at case level.
-- Step 13 remains open. Exterior projection runs at finalization and has
-  registered-case and CUDA replay checks. The read-only artificial mirror
-  viscosity uses the shared Laplacian on both `obstaclePair` variants.
-  The element no-penetration fallback still needs a signed gap and outward
-  normal where the particle support reaches the exposed surface. The
-  triangle path needs to identify exposed edges. Polygons use the existing
-  support-limited edge list.
-  [SDF experiment](docs/validation.md#signed-distance-grid-and-one-sided-wall-normals)
+- Step 13's read-only callers for the first target are ready for review.
+  Finalization returns the exterior projected shift and the local signed
+  contact impulse. The impulse uses authored exposed edges for filled
+  triangles, directed edges for polygons, and the radial surface of a disc.
+  The artificial mirror viscosity uses the shared Laplacian on both
+  `obstaclePair` variants.
+  [Signed contact and replay checks](docs/validation.md#local-signed-contact-and-impulse)
   [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 - The sampled cylinder wake has two `t=2` references with the impulse off.
   The generic δ-SPH solver now uses physical no-slip wall velocity in
