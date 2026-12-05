@@ -28,14 +28,44 @@ def use_generic_continuity(stack):
     stack.enter_context(patch.object(momentum, 'computeMomentum', continuity))
 
 
-def measure(control, output, steps=1100):
+def use_generic_dissipation(stack, *, viscosity, diffusion):
+    from warpSPH.configurations.weaklyCompressible import WeaklyCompressibleSPHConfig
+    from warpSPH.modules.deltaSPH import stages
+
+    generic = WeaklyCompressibleSPHConfig()
+    evaluate_viscosity = stages.computeVelocityDiffusion
+    evaluate_diffusion = stages.computeDensityDiffusion
+
+    def viscosity_rate(state, config, scheme, adjacency, *, boundaryVelocitiesPrepared):
+        local = replace(generic, fluid=scheme.fluid, diffusionParams=scheme.diffusionParams)
+        return evaluate_viscosity(state, config, local, adjacency, boundaryVelocitiesPrepared=False)
+
+    def density_rate(state, config, scheme, adjacency, grad_rho, grad_rho_l):
+        local = replace(generic, fluid=scheme.fluid, diffusionParams=scheme.diffusionParams,
+                        gravityConfig=scheme.gravityConfig)
+        return evaluate_diffusion(state, config, local, adjacency, grad_rho, grad_rho_l)
+
+    if viscosity:
+        stack.enter_context(patch.object(stages, 'computeVelocityDiffusion', viscosity_rate))
+    if diffusion:
+        stack.enter_context(patch.object(stages, 'computeDensityDiffusion', density_rate))
+
+
+def measure(control, output, steps=1100, stop_at_crossing=False):
     run = probe.run
-    sun_sampling = control == 'generic-sun-sampling'
+    sun_shift = control == 'generic-sun-shift'
+    sun_pressure = control in ('generic-sun-pressure', 'generic-sun-pressure-kernel')
+    sun_kernel = control in ('generic-sun-kernel', 'generic-sun-pressure-kernel')
+    sun_sampling = sun_shift or sun_pressure or sun_kernel or control == 'generic-sun-sampling'
+    keep_sun_continuity = control in ('generic-sun-continuity', 'generic-wall-sun-continuity')
     sampling_counts = {}
-    generic_spatial = control == 'sun-viscosity-and-diffusion'
-    generic_sampling = generic_spatial or control in ('sun-generic-sampling', 'sun-generic-sampling-shift')
+    generic_spatial = keep_sun_continuity or control in ('sun-viscosity-and-diffusion', 'generic-sun-dissipation')
+    generic_sampling = control in ('sun-viscosity-and-diffusion', 'sun-generic-sampling',
+                                   'sun-generic-sampling-shift', 'generic-wall-sun-continuity')
     generic_shift = generic_spatial or control in ('sun-generic-shift', 'sun-generic-sampling-shift')
     generic_pressure = generic_spatial or control == 'sun-generic-pressure-kernel'
+    generic_viscosity = keep_sun_continuity or control in ('sun-generic-viscosity', 'sun-generic-dissipation')
+    generic_diffusion = keep_sun_continuity or control in ('sun-generic-density-diffusion', 'sun-generic-dissipation')
 
     def run_control(case, **kwargs):
         if control == 'generic-symplectic' or sun_sampling:
@@ -63,20 +93,26 @@ def measure(control, output, steps=1100):
             from warpSPH.cases.wallBounded.movingObstacle import movingObstacleCase
 
             case = replace(case, buildSystem=movingObstacleCase.buildSystem)
-        if generic_shift or generic_pressure:
-            from warpSPH.enumTypes import PressureForceScheme
+        if sun_kernel:
+            kwargs['kernel'] = 'Wendland2'
+        if generic_shift or generic_pressure or generic_diffusion or sun_shift or sun_pressure:
+            from warpSPH.enumTypes import DensityDiffusionScheme, PressureForceScheme
             from warpSPHCore import KernelFunctions
 
             configure = case.configureScheme
 
             def configure_control(ctx):
                 configure(ctx)
-                if generic_shift:
-                    ctx.schemeConfig.shiftProperties.sun2017Eq7Shift = False
+                if generic_shift or sun_shift:
+                    ctx.schemeConfig.shiftProperties.sun2017Eq7Shift = sun_shift
                 if generic_pressure:
                     ctx.config.kernel = KernelFunctions.Wendland4
                     ctx.spec = replace(ctx.spec, kernel=ctx.config.kernel.name)
                     ctx.schemeConfig.pressureForceTerm = PressureForceScheme.Antuono
+                if sun_pressure:
+                    ctx.schemeConfig.pressureForceTerm = PressureForceScheme.nonConservative
+                if generic_diffusion:
+                    ctx.schemeConfig.diffusionParams.densityDiffusionTerm = DensityDiffusionScheme.fourtakas2019
 
             case = replace(case, configureScheme=configure_control)
         return run(case, **kwargs)
@@ -84,12 +120,15 @@ def measure(control, output, steps=1100):
     sun = control != 'generic-symplectic' and not sun_sampling
     with ExitStack() as stack:
         stack.enter_context(patch.object(probe, 'run', run_control))
-        if generic_spatial or control == 'sun-generic-continuity':
+        if (generic_spatial and not keep_sun_continuity) or control == 'sun-generic-continuity':
             use_generic_continuity(stack)
+        if generic_viscosity or generic_diffusion:
+            use_generic_dissipation(stack, viscosity=generic_viscosity, diffusion=generic_diffusion)
         report = probe.measure('circleBox', steps, 'cuda:0', 'off', True,
                                video_root=str(output / 'float32'), target_dt=0.00025,
                                sound_speed=26, cylinder_wake=True, trace_density=True,
-                               freely_decaying=True, closeup=True, sun2017=sun, symplectic=sun)
+                               freely_decaying=True, closeup=True, sun2017=sun, symplectic=sun,
+                               stop_at_crossing=stop_at_crossing)
     report['control'] = control
     if sun_sampling:
         report['sampling_counts'] = sampling_counts
@@ -99,20 +138,26 @@ def measure(control, output, steps=1100):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('control', choices=('generic-symplectic', 'generic-sun-sampling',
+                                            'generic-sun-shift', 'generic-sun-pressure', 'generic-sun-kernel',
+                                            'generic-sun-pressure-kernel', 'generic-wall-sun-continuity',
+                                            'generic-sun-dissipation', 'generic-sun-continuity',
                                             'sun-generic-continuity',
                                             'sun-generic-sampling', 'sun-generic-shift',
                                             'sun-generic-pressure-kernel',
                                             'sun-generic-sampling-shift',
-                                            'sun-viscosity-and-diffusion'))
+                                            'sun-viscosity-and-diffusion',
+                                            'sun-generic-viscosity', 'sun-generic-density-diffusion',
+                                            'sun-generic-dissipation'))
     parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1]
                         / 'results' / 'step13-decaying-wake' / 'sun2017' / 'causes')
     parser.add_argument('--steps', type=int, default=1100)
+    parser.add_argument('--stop-at-crossing', action='store_true')
     args = parser.parse_args()
     if args.steps < 1:
         parser.error('--steps must be positive')
     output = args.output / args.control
     output.mkdir(parents=True, exist_ok=True)
-    report = measure(args.control, output, args.steps)
+    report = measure(args.control, output, args.steps, args.stop_at_crossing)
     (output / 'comparison.json').write_text(json.dumps(report, indent=2) + '\n')
     fields = ('scheme', 'integration_scheme', 'time', 'observed_steps', 'diverged',
               'stop_reason', 'bodies', 'wall_ms_per_step')

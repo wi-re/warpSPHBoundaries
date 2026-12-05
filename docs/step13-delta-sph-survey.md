@@ -727,6 +727,61 @@ video export did not run.
 [Live-run log](../results/step13-decaying-wake/sun2017/causes/generic-sun-sampling.log)
 · [First saved crossing frame](../results/step13-decaying-wake/sun2017/causes/generic-sun-sampling/float32/cylinderWake_2026-12-05_13-08-49/images/frame_0000520.png)
 
+The generic viscosity and density diffusion were then substituted into
+Sun separately and together. Each run kept the Sun wall layout, continuity
+wall velocity, pressure, kernel, and shifting. The viscosity substitution
+uses the generic tangential velocity mirror and the generic projected
+viscosity prefactors. The density substitution uses Fourtakas diffusion,
+fluid-only pairs, and the generic kernel length. Both terms were evaluated
+at each RHS stage. All three runs completed 1,100 steps through `t=0.27500`
+with zero crossings, peak logged density `1.001 ρ₀`, and a minimum
+clearance of `+0.14631 Δx` at step 1.
+
+| Substitution into Sun | Wall time | ms/step |
+| --- | ---: | ---: |
+| [Viscosity](../results/step13-decaying-wake/sun2017/causes/sun-generic-viscosity/comparison.json) | 79.9 s | 72.7 |
+| [Density diffusion](../results/step13-decaying-wake/sun2017/causes/sun-generic-density-diffusion/comparison.json) | 74.6 s | 67.8 |
+| [Both dissipative operators](../results/step13-decaying-wake/sun2017/causes/sun-generic-dissipation/comparison.json) | 75.0 s | 68.2 |
+
+The forward substitutions start with generic δ-SPH on the Sun wall layout.
+They stop at the first accepted step with a fluid centre inside the disc,
+or after 850 steps (`t≈0.21250`). The matched baseline crossed at step 519.
+The continuity control uses the stationary rigid wall velocity at both RHS
+stages and in the time-centred drift. It retains the generic viscosity mirror
+and prefactors, Fourtakas diffusion, Antuono pressure, Wendland C4, and
+generic shifting. For the shifting control, the generic step uses Sun's
+Eq. (7) displacement and its corresponding cap policy.
+
+| Change from generic operators on the Sun wall | First crossing time | Minimum gap (`Δx`) | Wall time | ms/step |
+| --- | ---: | ---: | ---: | ---: |
+| [Sun wall sampling only](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-sampling/comparison.json) | 0.12975 | −0.00159 | 38.3 s | 73.8 |
+| [Rigid-wall continuity](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-continuity/comparison.json) | None through 0.21250 | +0.14186 | 58.9 s | 69.3 |
+| [Sun shifting](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-shift/comparison.json) | None through 0.21250 | +0.15181 | 60.9 s | 71.6 |
+| [Sun viscosity and density diffusion](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-dissipation/comparison.json) | None through 0.21250 | +0.14186 | 68.7 s | 80.8 |
+| [Pressure sum](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-pressure/comparison.json) | 0.07500 | −0.00128 | 23.2 s | 77.2 |
+| [Wendland C2](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-kernel/comparison.json) | 0.11875 | −0.00152 | 35.0 s | 73.7 |
+| [Pressure sum and Wendland C2](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-sun-pressure-kernel/comparison.json) | 0.07325 | −0.00122 | 22.6 s | 77.0 |
+
+Keeping the Sun wall layout, any one of rigid-wall continuity, Sun shifting,
+or the Sun viscosity and density-diffusion pair contained the flow through
+this window. The pressure sum advanced the failure substantially on this
+background. Substituting Wendland C2 alongside it changed the onset by
+another `0.00175`. The small negative gaps in the table are the gaps at
+the stop step.
+
+Rigid-wall continuity also contained the flow on the original Cartesian
+wall with the generic kernel, pressure, viscosity, density diffusion, and
+shifting. It reached `t=0.21250` with a minimum clearance of `+0.09080 Δx`
+in `58.9 s` (`69.3 ms/step`). The original generic wake on that layout
+first crossed at `t=0.04000`. On the frozen first-crossing state of the
+generic run with Sun rings, the rigid wall velocity increased the entering
+particle's continuity rate from `+4.21` to `+6.60`. On that same state,
+changing the pressure form to the sum increased the inward normal pressure
+acceleration from `3.57` to `9.02`.
+[Cartesian rigid-wall continuity trace](../results/step13-decaying-wake/sun2017/causes/operator-isolation/generic-wall-sun-continuity/comparison.json)
+· [First crossing comparison](../results/step13-decaying-wake/sun2017/causes/operator-isolation/first-wall-crossing.png)
+
 Run the controls with `python scripts/compare_wake_operators.py` and the
-control name shown by `--help`. The controls use the registered wake
-resolution and save close-up video and first-crossing budgets.
+control name shown by `--help`. Use `--steps 850 --stop-at-crossing` for
+the forward substitutions. The controls use the registered wake resolution
+and save close-up video and first-crossing budgets.
