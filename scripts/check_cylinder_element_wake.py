@@ -18,7 +18,7 @@ from warpSPH.runner.media import encodeFrames
 from warpSPHCore.math import periodic_difference
 
 
-def measure(variant, output, end_time, *, energy_audit=False):
+def measure(variant, output, end_time, *, energy_audit=False, local_only=False):
     output.mkdir(parents=True, exist_ok=True)
     document = RunConfiguration(
         cylinderWakeCase.name, variant=variant,
@@ -82,7 +82,7 @@ def measure(variant, output, end_time, *, energy_audit=False):
         )).tolist()
         row = dict(zip(('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity'), readings))
         if energy is not None:
-            row.update(energy.observe(ctx, system, local, gap, fluid))
+            row.update(energy.observe(ctx, system, local, gap, fluid, row['inside']))
         return row
 
     def accept(ctx, system, step):
@@ -104,14 +104,15 @@ def measure(variant, output, end_time, *, energy_audit=False):
         case = replace(case, acceptedStep=accept)
     remote = None
     registration = {}
-    try:
-        from warpsph_remote.publisher import SimulationPublisher
+    if not local_only:
+        try:
+            from warpsph_remote.publisher import SimulationPublisher
 
-        remote = SimulationPublisher(f'Cylinder wake | {variant} | t={end_time:g}', measurements=True)
-        registration = dict(run_id=remote.id, endpoint=remote.info['endpoint'])
-        case = remote.bind_case(case)
-    except Exception as exc:
-        registration = dict(error=f'{type(exc).__name__}: {exc}')
+            remote = SimulationPublisher(f'Cylinder wake | {variant} | t={end_time:g}', measurements=True)
+            registration = dict(run_id=remote.id, endpoint=remote.info['endpoint'])
+            case = remote.bind_case(case)
+        except Exception as exc:
+            registration = dict(error=f'{type(exc).__name__}: {exc}')
     print(f'Viewer {registration}', flush=True)
 
     start = perf_counter()
@@ -162,5 +163,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--end-time', type=float, default=2.0)
     parser.add_argument('--energy-audit', action='store_true')
+    parser.add_argument('--local-only', action='store_true', help='Keep measurements and video on disk')
     args = parser.parse_args()
-    measure(args.variant, args.output.resolve(), args.end_time, energy_audit=args.energy_audit)
+    measure(args.variant, args.output.resolve(), args.end_time, energy_audit=args.energy_audit,
+            local_only=args.local_only)

@@ -1,8 +1,14 @@
 """Read-only kinetic work audit for the registered symplectic cylinder wake."""
 
+from dataclasses import replace
+import json
 from pathlib import Path
 
 import torch
+from warpSPH.enumTypes import PressureForceScheme
+from warpSPH.modules.pressure import computePressureForceSurfaceAware
+from warpSPH.modules.pressure.surfaceAware import antuonoSwitch
+from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
 from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 from warpSPHCore.math import periodic_difference
 
@@ -10,6 +16,7 @@ from warpSPHCore.math import periodic_difference
 class WakeEnergy:
     def __init__(self, output):
         self.output = Path(output)
+        self.first_entry_recorded = False
         self.step = 0
         self.stage = None
         self.previous_velocity = None
@@ -51,6 +58,29 @@ class WakeEnergy:
             'wall_viscosity_exterior_positive': (wall_viscous.clamp_min(0) * exterior).sum(),
             'work_residual': (kick - (pressure + viscous)).sum(),
         }
+        # Freeze the midpoint stencil and isolate the response to the local
+        # constant part of the pressure. Audit both sides of the same sum.
+        midpoint = stage['currentState']
+        scheme = ctx.schemeConfig
+        if scheme.pressureForceTerm != PressureForceScheme.Antuono or scheme.pressureForceRenormalized:
+            raise ValueError('The wake work decomposition requires the unrenormalized Antuono force')
+        unit = replace(midpoint, pressures=torch.ones_like(midpoint.pressures))
+        unit_pair = computePressureForceSurfaceAware(unit, ctx.config, scheme, stage['adjacency'])
+        p = midpoint.pressures
+        surface = midpoint.surfaceIndicators
+        if surface is None:
+            surface = torch.zeros_like(midpoint.kinds)
+        scale = torch.where(antuonoSwitch(p, surface) > 0, p, 0).unsqueeze(1)
+        pair_constant = (weight * scale * unit_pair).sum(dim=1)
+        self.work['pair_constant_pressure'] = pair_constant.sum()
+        if stage['wallPressure'] is not None:
+            unit_wall = pressureWallAcceleration(stage['boundary'], unit, ctx.config, scheme,
+                                                 torch.zeros_like(midpoint.positions))
+            wall_constant = (weight * scale * unit_wall).sum(dim=1)
+            self.work['wall_constant_pressure'] = wall_constant.sum()
+            self.work['wall_contact_increment'] = (wall_pressure - wall_constant).sum()
+            self.work['constant_pressure_exterior'] = ((pair_constant + wall_constant) * exterior).sum()
+            self.work['wall_contact_increment_exterior'] = ((wall_pressure - wall_constant) * exterior).sum()
         vmax = pre_seam.square().sum(dim=1).masked_fill(mass == 0, -torch.inf).argmax()
         at_peak = torch.stack((gap / ctx.config.dx, pressure - wall_pressure, viscous - wall_viscous,
                                wall_pressure, wall_viscous), dim=1).index_select(0, vmax.reshape(1))[0]
@@ -61,9 +91,8 @@ class WakeEnergy:
         original(ctx, system, step)
         self.work['seam_reset'] = (mass * 0.5 * (state.velocities.square().sum(dim=1) - speed2)).sum()
         self.step = step
-        self.stage = None
 
-    def observe(self, ctx, system, local, gap, fluid):
+    def observe(self, ctx, system, local, gap, fluid, inside):
         state = system.state
         speed2 = state.velocities.square().sum(dim=1)
         energy = .5 * state.masses * speed2
@@ -86,5 +115,35 @@ class WakeEnergy:
             keep = fluid & (x[:, 0] > -1.2) & (x[:, 0] < 3) & (x[:, 1].abs() < 1.5)
             torch.save(dict(position=x[keep].cpu(), velocity=state.velocities[keep].cpu(),
                             time=ctx.readTime(system)), self.output / f'energy-frame-{self.step:04d}.pt')
+        if inside and not self.first_entry_recorded and self.stage is not None and self.stage['wallPressure'] is not None:
+            selected = fluid & (gap < 0)
+            stage = self.stage
+            midpoint = stage['currentState']
+            radial = self.local(ctx, midpoint)[selected]
+            normal = torch.nn.functional.normalize(radial, dim=1)
+
+            def outward(vector):
+                return (normal * vector[selected]).sum(dim=1).tolist()
+
+            before_shift = local[selected]
+            if system.elementWallShift is not None:
+                before_shift = before_shift - system.elementWallShift[selected]
+            radius = ctx.param('obstacleSize')
+            entry = dict(step=self.step, uids=state.UIDs[selected].tolist(),
+                         midpoint_gap_dx=((radial.norm(dim=1) - radius) / ctx.config.dx).tolist(),
+                         pre_shift_gap_dx=((before_shift.norm(dim=1) - radius) / ctx.config.dx).tolist(),
+                         accepted_gap_dx=(gap[selected] / ctx.config.dx).tolist(),
+                         pressure=midpoint.pressures[selected].tolist(),
+                         midpoint_outward_speed=outward(midpoint.velocities),
+                         accepted_outward_speed=outward(state.velocities),
+                         wall_pressure_acceleration=outward(stage['wallPressure']),
+                         pair_pressure_acceleration=outward(stage['dvdt_pressure'] - stage['wallPressure']),
+                         viscous_acceleration=outward(stage['dvdt_diss']),
+                         wall_continuity=stage['wallRate'][selected].tolist(),
+                         pair_continuity=(stage['drhodt'] - stage['wallRate'])[selected].tolist(),
+                         density_diffusion=stage['drhodt_diss'][selected].tolist())
+            (self.output / 'first-entry.json').write_text(json.dumps(entry, indent=2))
+            self.first_entry_recorded = True
+        self.stage = None
         self.previous_velocity = state.velocities
         return dict(zip(readings, torch.stack(tuple(readings.values())).tolist(), strict=True))
