@@ -48,3 +48,18 @@ edge := gap -> MomentReference:-EdgeGradient([2,0],[-2,0],[0,gap],1,"Wendland2")
 printf("first-row change in unit-pressure vertical acceleration = %.12g\n",
        evalf[22](-32*(edge(dInset)-edge(d))/rhoi)):
 printf("PASS offset floor reference\n"):
+
+# The initialized pressure is linear with p(0)=0 and rho0=1. The centres
+# of the first sampled wall and fluid rows straddle the floor equally.
+referencePressure := y -> -981/100*y:
+floorY := -127/128:
+if referencePressure(floorY) <> (referencePressure(-1)+referencePressure(-63/64))/2 then
+    error "the two particle rows do not bracket the floor symmetrically";
+end if:
+printf("initial floor pressure = %.14g\n", evalf[22](referencePressure(floorY))):
+printf("initial first fluid row pressure = %.14g\n", evalf[22](referencePressure(-63/64))):
+printf("initial first sampled wall row pressure = %.14g\n", evalf[22](referencePressure(-1))):
+# Exact equilibrium for the isothermal EOS, with c0^2=1962 and the same
+# p(0). This difference is present in the prescribed initial field itself.
+printf("isothermal equilibrium floor pressure = %.14g\n", evalf[22](1962*(exp(-floorY/200)-1))):
+printf("PASS hydrostatic floor pressure references\n"):

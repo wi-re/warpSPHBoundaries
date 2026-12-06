@@ -727,10 +727,14 @@ bash maple/verify_scripts.sh 67_hydrostatic_floor
 
 Two one-step CUDA FP32 runs use the original analytic floor position. In
 one run the diagnostic clears the surface flags for particles with
-$y < -0.5$ after detection and before each stage consumes the flags. The
-cutoff clears 1,024 flags in the four floor rows at both stages. The 1,024
-flags above the cutoff agree exactly between runs, including all 256
-particles in the top row.
+$y < -0.5$ after detection and before each stage consumes the flags.
+The counts below apply to both stages. The upper flagged rows include all
+256 particles in the top row in both runs.
+
+| Region | Default detector | With cutoff |
+| --- | ---: | ---: |
+| Floor rows below $y=-0.5$ | 1,024 flags | 0 flags |
+| Upper rows at or above $y=-0.5$ | 1,024 flags | 1,024 flags |
 
 The two runs produce bit-for-bit identical fluid and wall pressure
 accelerations, continuity rates and density diffusion rates at both
@@ -739,7 +743,6 @@ both runs. Their accepted positions and velocities also agree exactly.
 The Antuono pressure force uses the sum of the pair pressures for
 nonnegative pressure regardless of the flag. The cutoff therefore rules
 out the floor's false flags as the cause of this startup force imbalance.
-[Flags and acceleration by row](../results/step15-periodic-hydrostatic-tank/surface-cutoff/comparison.png)
 
 ```sh
 probe=results/step15-periodic-hydrostatic-tank/surface-cutoff
@@ -747,7 +750,51 @@ python scripts/check_periodic_hydrostatic_tank.py "$probe/control" \
     --element-diagnostic-until 0.001 --kick-audit --local-only
 python scripts/check_periodic_hydrostatic_tank.py "$probe/cutoff" \
     --element-diagnostic-until 0.001 --kick-audit --surface-cutoff-y=-0.5 --local-only
-python scripts/plot_periodic_hydrostatic_tank.py "$probe" --surface-cutoff
+```
+
+### Pressure extrapolated to the floor at startup
+
+Compare the two evaluations of the same first step in the sampled tank
+and the analytic tank with the surface cutoff. The linear pressure used
+to initialize this tank gives $p_{\mathrm{ref}}(y)=-\rho_0 g y$ and
+$p_{\mathrm{ref}}(-0.9921875)=9.733359375$. The exact equilibrium of the
+isothermal equation of state gives $9.75754$ at the same plane with the
+same $p(0)=0$. The comparison below tests extrapolation of the pressure
+field actually initialized in the solver.
+
+| Pressure measurement | Height relative to floor | Mean pressure |
+| --- | ---: | ---: |
+| Fluid particles in the nearest row, either run | $+0.5\,\Delta x$ | 9.65679359 |
+| Analytic pressure extrapolated from that row | Floor | 9.73347146 |
+| Midpoint of the nearest fluid and mDBC particle pressures | Floor | 9.73342002 |
+| Nearest mDBC wall particles | $-0.5\,\Delta x$ | 9.81004644 |
+
+On the four fluid rows near the floor, the analytic pressure at the
+plane is between 9.733268 and 9.733475 in both evaluations. The largest
+absolute error is $1.16\times10^{-4}$ in pressure, or about 0.0012%.
+At the first row, the exact initialized floor pressure would change the
+vertical acceleration by only $-0.00237\,\mathrm{m/s^2}$ with the same
+wall integration. The measured downward acceleration is
+$12.03\,\mathrm{m/s^2}$.
+
+Recover the pressure used by the wall operator from its measured vertical
+acceleration $a_y$ and a replay $a_y^{(1)}$ with uniform unit pressure
+and zero pressure gradient. With the positive-pressure Antuono sum on
+this flat floor, $p_c=2a_y/a_y^{(1)}-p_i$. The result agrees within
+$3\times10^{-6}$ in pressure with the solver's recorded gradient evaluated
+at the floor from the actual fluid position. For the sampled wall, use
+the pressures in the solver immediately after mDBC and the equation of
+state. [Maple pressure reference](../maple/67_hydrostatic_floor.mpl)
+· [Pressure profile and floor errors](../results/step15-periodic-hydrostatic-tank/floor-pressure/comparison.png)
+
+```sh
+probe=results/step15-periodic-hydrostatic-tank/floor-pressure
+python scripts/check_periodic_hydrostatic_tank.py "$probe/element" \
+    --element-diagnostic-until 0.001 --kick-audit --surface-cutoff-y=-0.5 --local-only
+python scripts/check_periodic_hydrostatic_tank.py "$probe/sampled" \
+    --sampled-until 0.001 --kick-audit --local-only
+python scripts/plot_periodic_hydrostatic_tank.py "$probe" --floor-pressure
+bash maple/verify_scripts.sh 67_hydrostatic_floor
 ```
 
 ## Local signed contact and impulse

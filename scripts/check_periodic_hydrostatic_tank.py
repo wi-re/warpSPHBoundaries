@@ -209,22 +209,28 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
                         pair_pressure=pressure, continuity=fields['drhodt'],
                         density_diffusion=fields['drhodt_diss'])
         if wall_pressure is not None:
-            features.update(pair_pressure=pressure - wall_pressure, wall_pressure=wall_pressure)
-        if element_diagnostic and not stages:
-            # Unit pressure on these same positions and density weights gives
-            # the cancellation error on the sum branch of the pressure force.
-            # These temporary fields are evaluated after the RHS returns.
+            # Measure the wall response to a pair pressure of two on the
+            # same stencil, so the contact pressure can be recovered from
+            # the actual wall acceleration without copying the contact code.
             config, scheme, adjacency = (fields[name] for name in ('config', 'schemeConfig', 'adjacency'))
             unit = replace(state, pressures=torch.ones_like(state.pressures))
-            uniform = computePressureForceSurfaceAware(unit, config, scheme, adjacency)
-            uniform += pressureWallAcceleration(fields['boundary'], unit, config, scheme,
-                                                torch.zeros_like(state.positions))
-            exact_gradient = torch.zeros_like(state.positions)
-            exact_gradient[:, 1] = -initial['reference_density'] * initial['gravity']
-            wall_exact = pressureWallAcceleration(fields['boundary'], state, config, scheme, exact_gradient)
-            features.update(uniform_pressure_acceleration=uniform, exact_gradient_wall_pressure=wall_exact)
+            boundary = fields['boundary']
+            unit_wall = pressureWallAcceleration(boundary, unit, config, scheme, torch.zeros_like(state.positions))
+            features.update(pair_pressure=pressure - wall_pressure, wall_pressure=wall_pressure,
+                            unit_wall_pressure=unit_wall, pressure_gradient=fields['pressureGradients'])
+            if not stages:
+                uniform = computePressureForceSurfaceAware(unit, config, scheme, adjacency) + unit_wall
+                exact_gradient = torch.zeros_like(state.positions)
+                exact_gradient[:, 1] = -initial['reference_density'] * initial['gravity']
+                wall_exact = pressureWallAcceleration(boundary, state, config, scheme, exact_gradient)
+                features.update(uniform_pressure_acceleration=uniform, exact_gradient_wall_pressure=wall_exact)
         rows = state.kinds == ParticleType.Fluid.value
-        stages.append({name: value[rows].cpu() for name, value in features.items()})
+        stage = {name: value[rows].cpu() for name, value in features.items()}
+        if wall_pressure is None:
+            sampled = state.kinds == ParticleType.Boundary.value
+            stage.update(sampled_positions=state.positions[sampled].cpu(),
+                         sampled_pressure=state.pressures[sampled].cpu())
+        stages.append(stage)
 
     def initialize(ctx, system):
         nonlocal fluid, surface

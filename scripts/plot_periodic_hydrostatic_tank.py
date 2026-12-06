@@ -214,34 +214,61 @@ def plot_floor_offset(directory):
     plt.close(fig)
 
 
-def plot_surface_cutoff(directory):
-    initial = json.loads((directory / 'cutoff' / 'summary.json').read_text())['initial']
-    cutoff = initial['surface_cutoff_y']
-    fig, (flags, force) = plt.subplots(1, 2, figsize=(9, 4.6), layout='constrained')
-    fig.suptitle('Hydrostatic tank at the first force evaluation', fontweight='bold')
-    comparisons = (('control', 'Default detector', '#315b75', 'o', 5, '-'),
-                   ('cutoff', f'Clear flags below y = {cutoff:g}', '#af4c24', 's', 8, '--'))
-    for name, label, color, marker, size, line in comparisons:
-        stage = torch.load(directory / name / 'first-kick.pt', weights_only=True)[0]
-        y, rows = np.unique(stage['positions'][:, 1].numpy(), return_inverse=True)
-        counts = np.bincount(rows, weights=stage['surface'].numpy())
-        edges = np.append(y - initial['dx'] / 2, y[-1] + initial['dx'] / 2)
-        flags.stairs(counts, edges, orientation='horizontal', baseline=None, color=color, linestyle=line)
-        mean = np.bincount(rows, weights=stage['total_acceleration'][:, 1].numpy()) / np.bincount(rows)
-        gap = (y[:4] - initial['floor']) / initial['dx']
-        force.plot(gap, mean[:4], color=color, linestyle=line, marker=marker, markersize=size,
-                   markerfacecolor=color if name == 'control' else 'none', label=label)
+def plot_floor_pressure(directory):
+    element = torch.load(directory / 'element' / 'first-kick.pt', weights_only=True)[0]
+    sampled = torch.load(directory / 'sampled' / 'first-kick.pt', weights_only=True)[0]
+    initial = json.loads((directory / 'element' / 'summary.json').read_text())['initial']
+    floor, dx, surface = (initial[key] for key in ('floor', 'dx', 'surface'))
+    slope = -initial['reference_density'] * initial['gravity']
+    reference = slope * (floor - surface)
 
-    flags.axhline(cutoff, linewidth=.75, color='#8a949c')
-    flags.set(title='Particles flagged as free surface', xlabel='Flagged particles per row',
-              ylabel='Height y', xticks=(0, 128, 256), ylim=(-1.03, .04))
-    force.axhline(0, linewidth=.75, color='#8a949c')
-    force.set(title='Acceleration near the floor', xlabel='Height above floor / Δx',
-              ylabel='Vertical acceleration (m/s²)', xticks=(.5, 1.5, 2.5, 3.5))
-    for axis in (flags, force):
+    wall_response = element['unit_wall_pressure'][:, 1].double().numpy()
+    active = wall_response != 0
+    fluid_gap = (element['positions'][:, 1].double().numpy()[active] - floor) / dx
+    fluid_pressure = element['pressure'].double().numpy()[active]
+    # The original tank uses the positive-pressure Antuono sum. The unit
+    # pressure replay gives the response to a pair pressure of two.
+    wall_acceleration = element['wall_pressure'][:, 1].double().numpy()[active]
+    contact = 2 * wall_acceleration / wall_response[active] - fluid_pressure
+    distance = np.unique(fluid_gap)
+    fluid_means = [fluid_pressure[fluid_gap == gap].mean() for gap in distance]
+    by_row = [contact[fluid_gap == gap] for gap in distance]
+    contact_means = np.array([values.mean() for values in by_row])
+    contact_min = np.array([values.min() for values in by_row])
+    contact_max = np.array([values.max() for values in by_row])
+
+    wall_gap = (sampled['sampled_positions'][:, 1].double().numpy() - floor) / dx
+    wall_pressure = sampled['sampled_pressure'].double().numpy()
+    wall_distance = np.unique(wall_gap[wall_gap < 0])[-len(distance):]
+    wall_means = [wall_pressure[wall_gap == gap].mean() for gap in wall_distance]
+    sampled_gap = (sampled['positions'][:, 1].double().numpy() - floor) / dx
+    adjacent_fluid = sampled['pressure'].double().numpy()[sampled_gap == distance[0]].mean()
+    midpoint = np.interp(0, [wall_distance[-1], distance[0]], [wall_means[-1], adjacent_fluid])
+
+    fig, (profile, error) = plt.subplots(1, 2, figsize=(11, 4.7), layout='constrained')
+    fig.suptitle('Pressure at the floor at startup', fontweight='bold')
+    span = np.array([wall_distance[0] - .25, distance[-1] + .25])
+    profile.plot(span, reference + slope * dx * span, color='#596775', label='Initial hydrostatic profile')
+    profile.plot(distance, fluid_means, 'o', color='#315b75', label='Fluid particles')
+    profile.plot(wall_distance, wall_means, 's', color='#924d29', label='mDBC wall particles')
+    profile.plot(0, contact_means[0], 'D', color='#24745e', markersize=8, label='Analytic floor estimate')
+    profile.axvline(0, color='#8a949c', linewidth=.8, linestyle=':')
+    profile.set(title='Pressure at each location', xlabel='Height relative to floor / Δx', ylabel='Pressure')
+    profile.legend(loc='upper center', bbox_to_anchor=(.5, -.19), frameon=False, ncols=2)
+
+    display_scale = 1e4
+    intervals = np.stack((contact_means - contact_min, contact_max - contact_means)) * display_scale
+    error.axhline(0, color='#596775', linewidth=.8)
+    error.axhline((midpoint - reference) * display_scale, color='#924d29', linestyle='--',
+                  label='Midpoint of adjacent particle pressures')
+    error.errorbar(distance, (contact_means - reference) * display_scale, yerr=intervals, fmt='D',
+                   color='#24745e', capsize=4, label='Extrapolated floor pressure by row')
+    error.set(title='Error in pressure at the floor', xlabel='Extrapolation distance / Δx',
+              ylabel='Pressure minus hydrostatic value (×10⁻⁴)', xticks=distance)
+    error.legend(loc='upper center', bbox_to_anchor=(.5, -.19), frameon=False)
+    for axis in (profile, error):
         axis.grid(alpha=.22)
         axis.set_axisbelow(True)
-    fig.legend(*force.get_legend_handles_labels(), loc='outside lower center', frameon=False, ncols=2)
     fig.savefig(directory / 'comparison.png', dpi=175)
     plt.close(fig)
 
@@ -253,12 +280,12 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
     mode.add_argument('--floor-offset', action='store_true', help='Compare both analytic floor positions with the sampled wall')
-    mode.add_argument('--surface-cutoff', action='store_true', help='Plot the one-step surface cutoff comparison')
+    mode.add_argument('--floor-pressure', action='store_true', help='Plot analytic and sampled floor pressures at startup')
     args = parser.parse_args()
     if args.floor_offset:
         plot_floor_offset(args.directory)
-    elif args.surface_cutoff:
-        plot_surface_cutoff(args.directory)
+    elif args.floor_pressure:
+        plot_floor_pressure(args.directory)
     elif args.first_kick is None:
         plot(args.directory, args.element)
     elif args.element is not None:
