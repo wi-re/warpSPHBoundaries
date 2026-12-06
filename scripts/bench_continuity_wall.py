@@ -27,16 +27,14 @@ Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
 
-Results go to `$WARPSPH_DEVELOPMENT_ROOT/results/continuity-wall/`,
+Results go to the checkout’s `results/continuity-wall/`,
 `results/wall-laplacian/`, `results/mirror-wall-viscosity/`,
 `results/pressure-wall/`, `results/normal-wall-shift/`, or
-`results/wall-impulse/` (default
-`../warpSPHDevelopment/curvatureBoundaries`).
+`results/wall-impulse/`.
 """
 
 import argparse
 import json
-import os
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -322,9 +320,7 @@ def main():
               f"active={result['active']} {result['seconds'] * 1e3:.3f} ms "
               f"{result['active_rate_M']:.1f} M active/s "
               f"({result['candidate_rate_M']:.1f} M candidates/s)", flush=True)
-    root = Path(os.environ.get("WARPSPH_DEVELOPMENT_ROOT",
-                               Path(__file__).resolve().parents[2]
-                               / "warpSPHDevelopment" / "curvatureBoundaries"))
+    root = Path(__file__).resolve().parents[1]
     out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity",
                               "pressure": "pressure-wall",
                               "shift": "normal-wall-shift", "impulse": "wall-impulse",
