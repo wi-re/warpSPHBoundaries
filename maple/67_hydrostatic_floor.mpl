@@ -137,3 +137,13 @@ for subdivisions in [1,3,5,9] do
            subdivisions,evalf[22](-2*(solidG+fluidSum)/tankH));
 end do:
 printf("PASS continuous fluid and wall pressure identities\n"):
+
+# Midpoint half-lattice interpolation error at fixed query height z/h=1/4.
+# Euler-Maclaurin gives 1/24 times the normal derivative of the kernel
+# integrated along the wall as the coefficient of (dx/h)^2.
+height := 1/4:
+radiusOnWall := sqrt(x^2+height^2):
+rowSlope := -height*D(normalizedW)(radiusOnWall)/radiusOnWall:
+midpointCoefficient := int(simplify(rowSlope),x=0..sqrt(1-height^2))/12:
+printf("Wendland2 midpoint interpolation coefficient at z/h=1/4: %.14g\n",
+       evalf[22](midpointCoefficient)):

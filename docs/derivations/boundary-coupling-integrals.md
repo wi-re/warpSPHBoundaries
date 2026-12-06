@@ -238,6 +238,58 @@ be measured independently on a frozen state.
 [Registered tank procedure](../validation.md#periodic-hydrostatic-tank) ·
 [Discrete pressure consistency and physical wall traction](compatible-pressure-traction.md)
 
+### Constant reproduction on a half-lattice
+
+Let $K$ be a normalized, compactly supported kernel in two dimensions.
+Use $h$ as the unit of length and write $\epsilon=\Delta x/h$. Take the
+fluid to occupy $v>0$, with particles at $\epsilon(i,j+\alpha)$ for
+$i\in\mathbb Z$, $j=0,1,\ldots$ and $0\leq\alpha\leq1$. The square
+lattice assigns area $\epsilon^2$ to each point. At query $(0,s)$ the
+exact solid integral completes the continuous fluid integral to one.
+The hybrid interpolation error on a unit field is therefore exactly
+
+$$
+E_\epsilon(s)=\epsilon^2\sum_{i\in\mathbb Z,\;j\geq0}
+ K(i\epsilon,(j+\alpha)\epsilon-s)
+ -\int_0^\infty\int_{\mathbb R}K(u,v-s)\,du\,dv .
+$$
+
+This is a Riemann-sum discrepancy. It tends to zero for continuous $K$
+as $\epsilon\to0$ at fixed $s$. The normalized geometry is unchanged
+if $h$ and $\Delta x$ shrink in the same proportion.
+
+For the midpoint lattice $\alpha=1/2$, the square cells tile the fluid
+exactly to the wall. Assume $K$ is $C^2$ including its extension by zero.
+Taylor integration over each cell gives its midpoint value times area
+plus $\epsilon^4\Delta K/24+o(\epsilon^4)$, with the Laplacian evaluated
+at the cell centre. Summing over $O(\epsilon^{-2})$ cells and taking the
+Riemann limit in the Laplacian term yields
+
+$$
+E_\epsilon(s)=-\frac{\epsilon^2}{24}\int_{v>0}\Delta K(u,v-s)\,du\,dv
++o(\epsilon^2)
+=\frac{\epsilon^2}{24}g'(-s)+o(\epsilon^2),\qquad
+g(t)=\int_{\mathbb R}K(u,t)\,du .
+$$
+
+Only the normal derivative at the wall survives integration. Equivalently,
+if $A(s)$ is the solid occupancy then $A''(s)=g'(-s)$, so its profile
+alone predicts the leading interpolation error. For a radial decreasing
+kernel this term is positive on the fluid side, negative on the solid
+side and zero at the interface. At other row offsets the cells begin at
+$v=(\alpha-1/2)\epsilon$. The signed integral of the strip between that
+plane and the wall gives the leading term
+$(1/2-\alpha)\epsilon g(-s)+O(\epsilon^2)$. These orders concern a
+grid-aligned plane with equal particle volumes.
+
+For the raw normal gradient at fixed physical $h$, apply the same
+sum-minus-integral formula to $-\partial_v K$ and multiply by $1/h$.
+Convergence of the dimensional gradient in a simultaneous $h\to0$ limit
+requires its dimensionless discrepancy to be $o(h)$. Operator convergence
+at fixed support and stability of time evolution are separate properties.
+[Wendland C2 coefficient and fixed-support gradient check](../../maple/67_hydrostatic_floor.mpl) ·
+[SPH smoothing and particle limits](https://arxiv.org/abs/1410.4222)
+
 ### Initial viscosity basis: the direct kernel Laplacian
 
 Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction. In the scalar moment basis it is
