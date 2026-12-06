@@ -334,6 +334,39 @@ disabled, and report the frequency and magnitude of actual corrections
 with it enabled. Investigate reproducible crossings as wall-solver
 failures before relying on the fallback in a comparison.
 
+#### Proposed hydrostatic follow-up
+
+1. Establish constant-pressure balance on the assembled fluid–wall
+   stencil. Use the frozen tank to measure the sum of the discrete
+   fluid gradients and the analytic wall gradient over the whole
+   wall-adjacent band, including the periodic seam. Evaluate existing
+   Core and warpSPH correction mechanisms against that residual before
+   proposing a change. The pressure force and its body reaction must
+   use the same corrected interactions. Check momentum and the
+   pressure–continuity work balance before selecting an assembly.
+   Use the prescribed pressure condition at the actual free surface.
+2. Once the constant-field check passes, qualify the linear pressure
+   contribution. Anchor pressure at the reconstructed contact and
+   integrate the variation across the solid support using the shared
+   affine gradient moments. The flat-floor reference supplies the
+   exact added normal force. Compare the complete force with gravity
+   across the floor band and verify the corresponding body reaction.
+   Keep the geometry qualification order and track the missing
+   polygon occupancy term for the full affine gradient.
+3. Complete the detector inputs where support intersects a solid.
+   Give warpSPH's surface detector the analytic solid coverage used
+   by its cone, count and covariance criteria. Check the wetted floor
+   and open surface in the same tank. Match the detector's wall and
+   surface classifications on the existing sampled control and check
+   the true interface independently.
+
+Keep each proposed operator change as a read-only comparison for
+review first. Qualify the coupled run against the initial force balance,
+pressure profile, speed, surface motion and floor clearance with the
+impulse off. Then return to the existing cylinder comparison and its
+pressure-work audit.
+[First force balance](docs/validation.md#free-surface-render-and-first-force-balance)
+
 ## Ownership
 
 | Owner | Responsibility |
