@@ -20,6 +20,12 @@ step is qualified for the element body.
 
 ## Where we are (6 Dec 2026)
 
+- The resting hydrostatic tank is the first solver qualification. It
+  currently fails at the first force evaluation. The analytic floor gives
+  −12.03 m/s² on the nearest row versus −0.20 m/s² with the sampled wall.
+  The fluid pressure force agrees between runs. The imbalance comes from
+  the analytic wall contribution.
+  [Matched wall forces](results/step15-periodic-hydrostatic-tank/wall-force-comparison/README.md)
 - Step 15 element walls fail the freestream cylinder wake with the
   fallback off. The exterior flow reaches spurious speeds, and element
   pressure dominates the positive kinetic work. The element cylinder and
@@ -27,12 +33,6 @@ step is qualified for the element body.
   contained through `t=2`.
   [Freestream speed and energy audit](docs/validation.md#exterior-acceleration-and-energy-audit)
   [Compact-case continuity budget](docs/validation.md#continuity-budget-and-failure-videos)
-- The hydrostatic tank's analytic wall fails the discrete pressure balance.
-  The fluid pressure force agrees with the sampled control. At uniform
-  pressure the nearest-row residual is −8.70 m/s² for the analytic wall
-  and −0.095 m/s² for the sampled wall. The checked affine term does not
-  restore balance. Defer this defect to Step 15 and continue term coverage.
-  [Matched wall forces](results/step15-periodic-hydrostatic-tank/wall-force-comparison/README.md)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
@@ -314,17 +314,12 @@ missing and failed requests visible. Stop for review here before Step 15.
 
 ### 15. Activation in a solver
 
-After the required analytic primal coverage pass, compare the required
-schemes on matched workloads before targeting individual accuracy or
-performance gaps. Include δ⁺ comparisons for polygon domains alongside
-the unfinished triangle terms and preserve the geometry order.
+Use the hydrostatic rest checks on the existing planar terms before
+qualifying driven or moving-wall cases. Complete the required analytic
+primal coverage before solver activation. Include δ⁺ comparisons for
+polygon domains alongside the unfinished triangle terms and preserve the
+geometry order.
 
-Use `obstaclePair` and its matched sampled baseline to exercise element
-assembly and containment in a compact, mean-driven periodic box. Compare
-the `cylinderWake` element disc and sampled wall for wake qualification in
-the low-blockage box with the same freestream seam prescription.
-[Scope of the compact comparison](docs/validation.md#obstacle-pair-setup-and-scope)
-· [Freestream cylinder comparison](docs/validation.md#freestream-cylinder-wake)
 **Acceptance:** make a non-particle body authoritative once every row of
 the [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 used by the selected solver configuration is covered and qualified, and the
@@ -336,51 +331,41 @@ disabled, and report the frequency and magnitude of actual corrections
 with it enabled. Investigate reproducible crossings as wall-solver
 failures before relying on the fallback in a comparison.
 
-#### Deferred hydrostatic follow-up
+#### Hydrostatic rest qualification
 
-1. Check the position of the analytic floor. Keep the sampled wall and
-   fluid particles, their masses and densities, and the kernel radius
-   fixed. At the first fluid row, find the floor position where the
-   integral of the kernel over the solid equals the sum of the kernel
-   values at the wall particle sites, weighted by their lattice cell
-   areas. Use Core to evaluate the kernel at the sites and Maple to
-   independently evaluate the integral. The earlier calibration with
-   Wendland C2 and $h=4\,\Delta x$ gave a first-row clearance of
-   $0.51984\,\Delta x$. The current tank starts at $0.5\,\Delta x$.
-   Report the measured offset and both clearances. For each floor
-   position, measure the wall contribution to the density sum and the
-   net force from constant pressure on each row within $h$ of the floor.
-   [Projection wall placement evidence](parked/docs/fluxbridge-incompressible.md#straight-wall-lattice-calibration)
-2. Establish constant-pressure balance on the assembled fluid–wall
-   stencil. Use the frozen tank to measure the sum of the discrete
-   fluid gradients and the analytic wall gradient over the whole
-   wall-adjacent band, including the periodic seam. Evaluate existing
-   Core and warpSPH correction mechanisms against that residual before
-   proposing a change. The pressure force and its body reaction must
-   use the same corrected interactions. Check momentum and the
-   pressure–continuity work balance before selecting an assembly.
-   Use the prescribed pressure condition at the actual free surface.
-3. Once the constant-field check passes, qualify the linear pressure
-   contribution. Anchor pressure at the reconstructed contact and
-   integrate the variation across the solid support using the shared
-   affine gradient moments. The flat-floor reference supplies the
-   exact added normal force. Compare the complete force with gravity
-   across the floor band and verify the corresponding body reaction.
-   Keep the geometry qualification order and track the missing
-   polygon occupancy term for the full affine gradient.
-4. Complete the detector inputs where support intersects a solid.
-   Give warpSPH's surface detector the analytic solid coverage used
-   by its cone, count and covariance criteria. Check the wetted floor
-   and open surface in the same tank. Match the detector's wall and
-   surface classifications on the existing sampled control and check
-   the true interface independently.
+Use the open-top tank with periodic horizontal boundaries and a stationary
+flat floor. Start the water at rest. Keep the sampled and analytic runs
+matched, with gravity as the sole forcing and shifting and the
+no-penetration impulse off.
 
-Keep each proposed change to wall placement or operators as a read-only
-comparison for review first. Qualify the coupled run against the initial
-force balance, pressure profile, speed, surface motion and floor clearance
-with the impulse off. Then return to the existing cylinder comparison and
-its pressure-work audit.
-[First force balance](docs/validation.md#free-surface-render-and-first-force-balance)
+1. **Constant pressure.** On the frozen lattice, impose a positive
+   uniform pressure and measure the pressure acceleration alone through
+   every floor row, including the periodic seam. Check for zero force with
+   equal particle volumes, then compare the sampled and analytic residuals
+   using the tank's density weights. Check the fluid and wall contributions
+   separately. [Measured gradient sums](docs/validation.md#source-of-the-constant-pressure-imbalance)
+2. **Hydrostatic rest.** With the hydrostatic pressure profile and gravity,
+   check pressure plus gravity, viscosity, continuity and density diffusion
+   at the first force evaluation. Compare the row-by-row residuals with the
+   sampled control and explain any residual against the hydrostatic
+   reference for the configured equation of state. Keep proposed force
+   changes read-only until this check passes. The measured floor offset and
+   affine pressure variation have already been tested independently.
+   [Floor offset](docs/validation.md#analytic-floor-offset)
+   · [Affine pressure check](docs/validation.md#affine-wall-pressure-force-at-startup)
+3. **Resting trajectory.** After the first force evaluation passes, run
+   to $t=2$ through ordinary runner admission and surface detection. Check
+   the wetted floor and the free surface classification, pressure profile,
+   fluid speed, free-surface motion and floor clearance against the sampled
+   control. Use the measured startup residual to interpret any motion.
+   [Sampled control](docs/validation.md#sampled-wall-trajectory)
+
+After the resting tank passes, use `obstaclePair` and its sampled baseline
+to exercise containment in the compact mean-driven periodic box. Compare
+the `cylinderWake` element disc and sampled wall in the low-blockage box
+with the same freestream seam prescription.
+[Scope of the compact comparison](docs/validation.md#obstacle-pair-setup-and-scope)
+· [Freestream cylinder comparison](docs/validation.md#freestream-cylinder-wake)
 
 ## Ownership
 
