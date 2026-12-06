@@ -202,6 +202,41 @@ $$
 
 An empty interval contributes zero. At $D=0$ the vector is zero by symmetry. Equivalently, the divergence theorem gives $\textcolor{#AD651E}{G}=\textcolor{#AD651E}{-\int_{\partial E\cap B_{h_i}(x_i)}W n_E\,dS}$, with $n_E$ outward from the solid and $W(h_i)=0$. On a straight edge the normal factors out, leaving the scalar line integral $\int_{\rm edge\cap support} W\,dS$. An oriented edge may supply one piece of this boundary integral. Interior faces cancel for a common coefficient. A piecewise field with a jump retains the two traces. [Continuity equation and geometry convention](../discretization-interface.md) · [Maple derivation](../../maple/27_continuity_wall.mpl)
 
+### Constant and affine pressure beside a flat floor
+
+Take a query whose support intersects a stationary wall and lies below the
+free surface. For positive uniform pressure $p$ the Antuono pair law uses
+$2p$ for every fluid and wall interaction. With the geometric wall gradient
+$G_{iw}$ and particle volumes $V_j=m_j/\rho_j$, the acceleration is
+
+$$
+a_i^p=-\frac{2p}{\rho_i}
+  \left(\sum_{j\in\mathrm{fluid}} V_j\nabla_i W_{ij}+G_{iw}\right).
+$$
+
+The continuum fluid integral over the rest of the support is $-G_{iw}$,
+since the kernel vanishes on the support rim. A sampled wall on a complete
+uniform lattice instead cancels the equal-volume fluid sum by pairing
+opposite lattice offsets. The hybrid operator combines the discrete fluid
+sum with the continuous wall measure. Those two cancellation identities do
+not imply that the hybrid sum vanishes. For example, on the fourth floor row
+in the tank the solid starts at $3.5\Delta x$ and the support ends at
+$4\Delta x$. All missing lattice neighbours are on or beyond the support
+rim, where their gradients vanish. The wall integral still has a nonzero
+normal component.
+
+A separate contribution arises for an affine hydrostatic pressure field.
+Write $z_c$ for the floor height and $p'=dp/dz$. Holding the source
+pressure at its contact value omits $p'(z-z_c)$ throughout the solid.
+Integration by parts gives
+$\int_S (z-z_c)\partial_{x_{i,z}}W\,dV=\int_S W\,dV=\lambda$.
+The surface term vanishes at the floor because $z=z_c$, and at the support
+rim because $W=0$. The missing vertical acceleration is $-p'\lambda/\rho_i$.
+It vanishes in the uniform-pressure experiment. The two terms can therefore
+be measured independently on a frozen state.
+[Exact floor and lattice calculations](../../maple/67_hydrostatic_floor.mpl) ·
+[Registered tank procedure](../validation.md#periodic-hydrostatic-tank)
+
 ### Initial viscosity basis: the direct kernel Laplacian
 
 Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction. In the scalar moment basis it is
