@@ -5,6 +5,7 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 import math
+import sys
 from pathlib import Path
 from time import perf_counter
 
@@ -17,7 +18,7 @@ from warpSPH.runner.media import encodeFrames
 from warpSPHCore.math import periodic_difference
 
 
-def measure(variant, output, end_time):
+def measure(variant, output, end_time, *, energy_audit=False):
     output.mkdir(parents=True, exist_ok=True)
     document = RunConfiguration(
         cylinderWakeCase.name, variant=variant,
@@ -36,6 +37,11 @@ def measure(variant, output, end_time):
     close_frames.mkdir(exist_ok=True)
     initialized = {}
     close_plotter = None
+    energy = None
+    if energy_audit:
+        from cylinder_wake_energy import WakeEnergy
+
+        energy = WakeEnergy(output)
 
     def initialize(ctx, system):
         cylinderWakeCase.initialConditions(ctx, system)
@@ -74,7 +80,13 @@ def measure(variant, output, end_time):
             density.masked_fill(~fluid, -torch.inf).max(),
             state.velocities.square().sum(dim=1).masked_fill(~fluid, 0).max().sqrt(),
         )).tolist()
-        return dict(zip(('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity'), readings))
+        row = dict(zip(('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity'), readings))
+        if energy is not None:
+            row.update(energy.observe(ctx, system, local, gap, fluid))
+        return row
+
+    def accept(ctx, system, step):
+        energy.accept(ctx, system, step, cylinderWakeCase.acceptedStep)
 
     def setup_plot(ctx, system):
         nonlocal close_plotter
@@ -88,6 +100,8 @@ def measure(variant, output, end_time):
 
     case = replace(cylinderWakeCase, initialConditions=initialize, diagnostics=observe,
                    setupPlot=setup_plot, updatePlot=update_plot)
+    if energy is not None:
+        case = replace(case, acceptedStep=accept)
     remote = None
     registration = {}
     try:
@@ -102,7 +116,14 @@ def measure(variant, output, end_time):
 
     start = perf_counter()
     try:
-        result = run(case, spec)
+        previous_profile = sys.getprofile()
+        if energy is not None:
+            sys.setprofile(energy.trace)
+        try:
+            result = run(case, spec)
+        finally:
+            if energy is not None:
+                sys.setprofile(previous_profile)
         if remote is not None:
             remote.finish(result.ctx, result.state, result.nSteps)
     except BaseException:
@@ -140,5 +161,6 @@ if __name__ == '__main__':
     parser.add_argument('variant', choices=('default', 'elementDisc'))
     parser.add_argument('output', type=Path)
     parser.add_argument('--end-time', type=float, default=2.0)
+    parser.add_argument('--energy-audit', action='store_true')
     args = parser.parse_args()
-    measure(args.variant, args.output.resolve(), args.end_time)
+    measure(args.variant, args.output.resolve(), args.end_time, energy_audit=args.energy_audit)
