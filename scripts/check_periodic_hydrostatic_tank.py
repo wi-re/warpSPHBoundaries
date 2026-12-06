@@ -1,9 +1,11 @@
 """Inspect and run the periodic hydrostatic tank with an open surface."""
 
 import argparse
+from contextlib import nullcontext
 from dataclasses import replace
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 from bench_continuity_wall import _channel
@@ -15,7 +17,7 @@ from warpSPH.configurations.rigidBody import RigidBody
 from warpSPH.initializers import initializeWeaklyCompressibleSimulation
 from warpSPH.modules.eos import weaklyCompressibleEOS
 from warpSPH.rigidBody import withRoster
-from warpSPH.runner import CaseSpec, run
+from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
 from warpSPHCore import ParticleType
 
@@ -138,21 +140,42 @@ def check(output):
     print(json.dumps(receipt, indent=2), flush=True)
 
 
-def run_sampled(output, end_time):
+def diagnostic_admission():
+    """Keep the usual setup checks, omitting only the two coverage gates for this probe."""
+    validate = runner._requireActiveElementWalls
+
+    def validate_probe(ctx, state):
+        scheme = ctx.schemeConfig
+        # Copy only the validation inputs. The runner and its stages continue
+        # to receive the live configuration with both terms enabled.
+        validation_scheme = replace(
+            scheme, gravityConfig=replace(scheme.gravityConfig, active=False),
+            surfaceDetectionConfig=replace(scheme.surfaceDetectionConfig, active=False),
+        )
+        validate(replace(ctx, schemeConfig=validation_scheme), state)
+
+    return patch.object(runner, '_requireActiveElementWalls', validate_probe)
+
+
+def run_tank(output, end_time, *, element_diagnostic=False):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
+    label = 'Element floor diagnostic' if element_diagnostic else 'Sampled wall'
+    if element_diagnostic:
+        case = replace(case, buildSystem=floor_system)
     setup, update = particlePlot([
-        Field('velocities', 'Speed', mapping='L2Norm', vMin=0., vMax=.025),
-        Field('densities', 'Density', vMin=.9995, vMax=1.005),
+        Field('velocities', f'{label} · speed', mapping='L2Norm', vMin=0., vMax=.5 if element_diagnostic else .025),
+        Field('densities', 'Density', vMin=.995 if element_diagnostic else .9995,
+              vMax=1.015 if element_diagnostic else 1.005),
     ], figsize=(11, 5))
     fluid = surface = None
     initial = {}
 
     def initialize(ctx, system):
         nonlocal fluid, surface
-        case.initialConditions(ctx, system)
+        dambreakCase.initialConditions(ctx, system)
         state = system.state
         y = state.positions[:, 1]
         fluid = state.kinds == ParticleType.Fluid.value
@@ -167,8 +190,10 @@ def run_sampled(output, end_time):
             sound_speed=ctx.schemeConfig.fluid.fixedSoundSpeed, initial_dt=float(ctx.config.dt),
             periodic=ctx.config.domain.periodic.tolist(),
             surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
+            wall_and_ghost_particles=int((~fluid).sum()),
         )
         assert initial['periodic'] == [True, False] and initial['surface_detection']
+        assert ctx.schemeConfig.gravityConfig.active
         assert not ctx.schemeConfig.boundaryConditions
         print(f'Initialized open tank {initial}', flush=True)
 
@@ -192,22 +217,23 @@ def run_sampled(output, end_time):
                          'pressure_rmse', 'floor_gap', 'inside_floor', 'surface_mean',
                          'surface_min', 'surface_max'), readings, strict=True))
 
-    sampled = replace(case, initialConditions=initialize, diagnostics=diagnostics,
+    case = replace(case, initialConditions=initialize, diagnostics=diagnostics,
                       setupPlot=setup, updatePlot=update)
     viewer = None
     registration = {}
     try:
         from warpsph_remote.publisher import SimulationPublisher
 
-        viewer = SimulationPublisher('Hydrostatic tank | open free surface | sampled wall', measurements=True)
+        viewer = SimulationPublisher(f'Hydrostatic tank | open free surface | {label}', measurements=True)
         registration = dict(run_id=viewer.id, endpoint=viewer.info['endpoint'])
-        sampled = viewer.bind_case(sampled)
+        case = viewer.bind_case(case)
     except Exception as error:
         registration = dict(error=f'{type(error).__name__}: {error}')
     print(f'Viewer {registration}', flush=True)
 
     try:
-        result = run(sampled, spec)
+        with diagnostic_admission() if element_diagnostic else nullcontext():
+            result = run(case, spec)
         if viewer is not None:
             viewer.finish(result.ctx, result.state, result.nSteps)
     except BaseException:
@@ -221,9 +247,11 @@ def run_sampled(output, end_time):
     state = result.state.state
     torch.save(dict(positions=state.positions[fluid].cpu(),
                     pressures=weaklyCompressibleEOS(state, result.ctx.schemeConfig)[fluid].cpu(),
-                    velocities=state.velocities[fluid].cpu()), output / 'sampled-final.pt')
+                    velocities=state.velocities[fluid].cpu()),
+               output / ('element-final.pt' if element_diagnostic else 'sampled-final.pt'))
     rows = result.trajectory
     report = dict(initial=initial, viewer=registration, steps=result.nSteps, wall_seconds=result.wallTime,
+                  element_diagnostic=element_diagnostic,
                   diverged=result.diverged, stop_reason=result.stopReason, video=result.videoPath,
                   final=rows[-1], peak_speed=max(rows, key=lambda row: row['maxVelocity']),
                   maximum_inside_floor=max(row['inside_floor'] for row in rows),
@@ -237,9 +265,15 @@ def run_sampled(output, end_time):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--sampled-until', type=float, help='Run the open tank with sampled walls to this time')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--sampled-until', type=float, help='Run the sampled-wall tank to this time')
+    mode.add_argument('--element-diagnostic-until', type=float,
+                      help='Run the element-floor diagnostic to this time, bypassing two setup coverage checks')
     args = parser.parse_args()
-    if args.sampled_until is None:
-        check(args.output.resolve())
+    output = args.output.resolve()
+    if args.element_diagnostic_until is not None:
+        run_tank(output, args.element_diagnostic_until, element_diagnostic=True)
+    elif args.sampled_until is not None:
+        run_tank(output, args.sampled_until)
     else:
-        run_sampled(args.output.resolve(), args.sampled_until)
+        check(output)
