@@ -126,6 +126,13 @@ triangles and discs.
 
 ## Periodic hydrostatic tank
 
+For the field reproduction check, run `bash maple/verify_scripts.sh 70_affine_field_reproduction`.
+It applies raw kernel interpolation and the raw kernel gradient to the same
+three fields on both sides of the floor, using the tank's equal-volume lattice
+and support. In query-centred coordinates the fields are $1$, $x-x_i$ and
+$y-y_i$. The rows of the reported matrix are value, tangential derivative and
+normal derivative. The exact target is the identity matrix.
+
 The open-top configuration of the registered dam-break case has a flat
 stationary floor and a horizontal periodic seam. The full-width fill is at
 rest with gravity, the configured hydrostatic initialization, shifting off
