@@ -340,6 +340,64 @@ acceleration is only about $0.002$–$0.003$ inward, small beside the unit-scale
 pressure and drive balance. [Exact signed Maple calculation](../maple/66_disc_wall_viscous_power.mpl)
 · [Numerical values](../results/step15/wall-model/signed-disc-laplacian.txt)
 
+### Continuity budget and failure videos
+
+Both `obstaclePair` representations use stationary physical wall velocity
+in continuity. The earlier cylinder-wake correction removed a reconstructed
+sampled-wall velocity from this equation. Here the mismatch occurs even
+with zero wall velocity and the fallback impulse off.
+
+On the first entering particle in the two-disc run, the RK2 wall rate
+is $+2.0304$, the fluid-pair rate is $-2.0787$, and density diffusion
+adds $+0.0001$. The total is $-0.0481$ in density per time. On the first
+disc–square crossing row the corresponding values are $+1.0783$,
+$-1.1272$, $+0.0117$ and $-0.0372$. The pressure-supporting compression
+is outweighed by the fluid-pair term as the particles enter.
+[Rates, density and signed clearance near entry](../results/step15/continuity/crossing-continuity.png)
+
+A frozen control at step 184 of the sampled two-disc run evaluates
+both wall quadratures on the same fluid field. Particle 5884 receives
+$+0.0108$ from sampled walls and $-0.1539$ from the element wall. When
+the query keeps only its component normal to the disc, the values are
+$-0.1545$ and $-0.1539$. The corresponding shoulder particle 5884 in
+the disc–square case shows the same pattern at step 181. Its sampled
+term changes from $+0.0151$ to $-0.1545$ when the tangent velocity is
+removed, while the element term stays at $-0.1539$. Measured sampled
+wall velocity is zero in both controls. Discrete wall sampling couples
+tangential fluid motion to the density rate at these locations.
+[Frozen sampled–element controls](../results/step15/continuity/frozen-default/trajectory.json)
+
+The mean density is down $0.016\%$ and $0.010\%$ at the first two-disc
+and disc–square crossings respectively. Over 4,000 steps, the integrated
+midpoint rates give the following changes as percentages of $\rho_0$.
+Their sum matches the observed change in mean density to less than
+$4\times10^{-8}\rho_0$ in the four runs.
+
+| Geometry and wall | Fluid pairs | Wall | Density diffusion | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Two discs, sampled | +1.924 | −0.493 | −0.012 | +1.418 |
+| Two discs, elements | +14.256 | −1.779 | −1.452 | +11.024 |
+| Disc and square, sampled | +1.793 | −0.364 | −0.011 | +1.418 |
+| Disc and square, elements | +10.652 | −1.349 | −0.930 | +8.373 |
+
+Most of the density rise accumulates in the fluid-pair term after the
+first crossings. The explicit wall term and density diffusion reduce
+that rise on the measured trajectories.
+[Mean density and integrated rates](../results/step15/continuity/mean-continuity.png)
+
+Both MP4s cover the complete impulse-off trajectories. The left panel
+shows speed over the full domain. The close-up shows density relative
+to the contemporaneous fluid mean. Red markers identify fluid centres
+inside the shapes. Every step around first entry is recorded, followed
+by frames at every sixteenth step.
+[Two-disc failure (MP4)](../results/step15/continuity/elementDiscs/elementDiscs-failure.mp4)
+· [Disc and square failure (MP4)](../results/step15/continuity/elementCircleBox/elementCircleBox-failure.mp4)
+
+`scripts/check_active_obstacle_pair.py` records the midpoint budget with
+`--continuity-uids`. Use `--wall-probe-steps` for frozen sampled-wall
+comparisons or add `--frame-stride 16` for the element videos. The
+plots and videos use `scripts/plot_obstacle_continuity.py`.
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
