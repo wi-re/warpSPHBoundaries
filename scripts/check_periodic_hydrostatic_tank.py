@@ -1,0 +1,138 @@
+"""Inspect the tank's actual sampled rows and try the open-top element setup."""
+
+import argparse
+from dataclasses import replace
+import json
+from pathlib import Path
+
+import torch
+from bench_continuity_wall import _channel
+from warpSPH.caseUtils.weaklyCompressible import alignInteriorDomainToLattice
+from warpSPH.cases.freeSurface.dambreak import dambreakCase
+from warpSPH.configurations.region import BCType, RegionType
+from warpSPH.configurations.rigidBody import RigidBody
+from warpSPH.initializers import initializeWeaklyCompressibleSimulation
+from warpSPH.rigidBody import withRoster
+from warpSPH.runner import CaseSpec, run
+from warpSPH.runner.runner import prepareContext
+from warpSPHCore import ParticleType
+
+
+def configure(ctx):
+    dambreakCase.configureScheme(ctx)
+    domain = ctx.config.domain
+    domain.periodic[1] = False
+    alignInteriorDomainToLattice(domain, ctx.scratch['interiorDomain'], ctx.config.dx)
+
+
+def floor_system(ctx):
+    dambreakCase.buildSystem(ctx)
+    fluid, = (region for region in ctx.schemeConfig.regions if region.type == RegionType.Fluid)
+    ctx.schemeConfig.regions = [fluid]
+    system = initializeWeaklyCompressibleSimulation(
+        [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False,
+    )
+    state = system.state
+    _, strips, _ = _channel(ctx.config.dx, state.positions.dtype, state.positions.device, 'polygons')
+    floor = RigidBody(
+        mass=None, inertia=None, sdf=None, kind=BCType.noSlip, discretization=strips[0].discretization,
+        particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
+        particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
+        ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
+        ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None,
+    )
+    pose = state.positions.new_zeros((1, 3))
+    pose[0, 1] = ctx.scratch['interiorDomain'].min[1] + 1
+    system.state = withRoster(state, [floor], bodyPoses=pose, bodyVelocities=torch.zeros_like(pose),
+                              bodyAccelerations=torch.zeros_like(pose))
+    return system
+
+
+def inspect_sampling(ctx, system):
+    state = system.state
+    interior = ctx.scratch['interiorDomain']
+    sampling = dict(positions=state.positions.cpu(), kinds=state.kinds.cpu(),
+                    floor=float(interior.min[1]), roof=float(interior.max[1]), dx=ctx.config.dx)
+    fluid_y = sampling['positions'][sampling['kinds'] == ParticleType.Fluid.value, 1]
+    receipt = dict(periodic=ctx.config.domain.periodic.tolist(),
+                   surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
+                   gravity=ctx.schemeConfig.gravityConfig.active,
+                   floor=sampling['floor'], roof=sampling['roof'],
+                   fluid_top=float(fluid_y.max()))
+    for part, kind in (('sampled', ParticleType.Boundary), ('ghost', ParticleType.Ghost)):
+        y = sampling['positions'][sampling['kinds'] == kind.value, 1]
+        levels, counts = torch.unique(y, return_counts=True)
+        receipt[part] = dict(levels=levels.tolist(), counts=counts.tolist(), n=len(y))
+    return sampling, receipt
+
+
+def plot_sampling(output, roofed, open_top):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 3, figsize=(10.3, 5), sharex=True, sharey=True, layout='constrained')
+    fig.suptitle('Actual startup particle positions at the tank walls', fontweight='bold')
+    panels = ((roofed, 'floor', 'Roofed case · floor'), (roofed, 'roof', 'Roofed case · roof'),
+              (open_top, 'floor', 'Open surface case · floor'))
+    for axis, (sampling, wall, title) in zip(axes, panels, strict=True):
+        positions = sampling['positions'].clone()
+        positions[:, 1] -= sampling[wall]
+        positions /= sampling['dx']
+        visible = (positions[:, 0].abs() <= 5) & (positions[:, 1].abs() <= 8)
+        for kind, label, color, marker, size in (
+            (ParticleType.Fluid, 'Fluid', '#303744', '.', 11),
+            (ParticleType.Boundary, 'Sampled wall', '#226b91', 'o', 18),
+            (ParticleType.Ghost, 'mDBC ghost', '#c74e18', 'o', 32),
+        ):
+            points = positions[visible & (sampling['kinds'] == kind.value)]
+            face = 'none' if kind == ParticleType.Ghost else color
+            axis.scatter(*points.T.numpy(), s=size, marker=marker, facecolors=face, edgecolors=color,
+                         label=label, linewidths=.9)
+        axis.axhline(0, linewidth=1.15, color='#626e7c')
+        axis.set(title=title, xlabel='Horizontal offset / Δx', xlim=(-5.5, 5.5),
+                 ylim=(-8.2, 8.2), aspect='equal', yticks=range(-8, 9, 2))
+        axis.grid(alpha=.18)
+        axis.set_axisbelow(True)
+    axes[0].set_ylabel('Height relative to wall / Δx')
+    fig.legend(*axes[0].get_legend_handles_labels(), loc='outside lower center', ncols=3, frameon=False)
+    fig.savefig(output / 'wall-sampling.png', dpi=175)
+    plt.close(fig)
+
+
+def check(output):
+    output.mkdir(parents=True, exist_ok=True)
+    case = replace(dambreakCase, configureScheme=configure)
+    base = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
+    spec = base.merged(
+        device='cuda:0', cudaGraph=False, nx=128, L=2., nSteps=1, show=False,
+        plot=True, video=True, progress=True, quiet=True, exportRoot=str(output / 'open-top'),
+        schemeOverrides={'mdbcNoPenShiftMode': 'off'},
+        params=dict(W=4., band=5, fillRatio=.5, fluidWidth=1., semiPeriodic=True, fullyPeriodic=False,
+                    alignBoundaryLattice=False, hydrostaticInit=True, machTarget=.1,
+                    enableFreestream=False, enableNoise=False, enableKolmogorovForcing=False,
+                    obstacleActive=False, disableGravity=False, wallBC='noSlip', shifting=False),
+    )
+    instances = {'roofed': spec.merged(params={'fillRatio': 1.}), 'open_top': spec}
+    sampling, receipt = {}, {}
+    for name, settings in instances.items():
+        ctx = prepareContext(case, settings)
+        sampling[name], receipt[name] = inspect_sampling(ctx, case.buildSystem(ctx))
+        torch.save(sampling[name], output / f'{name}-initial-sampling.pt')
+
+    try:
+        run(replace(case, buildSystem=floor_system), spec)
+    except NotImplementedError as error:
+        receipt['open_top']['setup_rejection'] = str(error)
+    else:
+        receipt['open_top']['setup_rejection'] = None
+    (output / 'sampling.json').write_text(json.dumps(receipt, indent=2))
+    plot_sampling(output, **sampling)
+    print(json.dumps(receipt, indent=2), flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    check(args.output.resolve())

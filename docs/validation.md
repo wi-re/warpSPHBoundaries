@@ -545,6 +545,28 @@ ms per completed step). To repeat the audit, pass `--end-time 0.6
 --energy-audit` to the cylinder wake driver for each variant and run
 `scripts/plot_cylinder_wake_energy.py` on their common output directory.
 
+## Periodic hydrostatic tank setup
+
+Use the registered weakly compressible tank in its half-filled hydrostatic
+configuration, with periodic (x) and gravity in the nonperiodic vertical
+direction. The water has an open free surface. Its only wetted solid is the
+floor. The earlier fully filled attempt placed a roof at the water surface
+and is outside this comparison.
+
+The sampled floor has six physical boundary rows and six reflected mDBC
+ghost rows, each with 256 entries. The earlier filled setup also had six
+physical rows and six ghost rows at its roof. The standard VisPy run
+draws the fluid and the sampled wall rows. The labelled close-up also draws
+the ghost positions from the actual initialized state.
+[Sampling close-up](../results/step15-periodic-hydrostatic-tank/wall-sampling.png)
+· [Row counts and setup result](../results/step15-periodic-hydrostatic-tank/sampling.json)
+
+The open-top element floor reaches the regular runner setup and is
+rejected before a step because free-surface detection has no active
+element-wall coverage. Directional gravity is independently rejected
+for active element walls.
+[Setup check](../scripts/check_periodic_hydrostatic_tank.py)
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
