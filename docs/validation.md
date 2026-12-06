@@ -172,6 +172,24 @@ keeps the stage's density weights, and one assigns each particle one lattice
 cell of volume. The report records both wall forces, the fluid force, their
 sums, and the extrema across every particle of each floor row.
 
+The same frozen probe measures a normalization of the fluid contribution.
+For sampled fluid weight $S_i=\sum_j V_j W_{ij}$ and analytic solid weight
+$\lambda_i$, let $\beta_i=(1-\lambda_i)/S_i$. Exterior points use the
+existing signed polygon occupancy flux. With $G_w=\nabla\lambda_i$ the
+product rule gives $\nabla\beta_i=(-G_w-\beta_i\nabla S_i)/S_i$.
+For positive Antuono pressure, hold $p_i+p_j$ fixed when differentiating
+the kernel. The fluid acceleration becomes
+
+$$
+\beta_i a_{i,\mathrm{fluid}}
+-\frac{\nabla\beta_i}{\rho_i}
+ \left(p_i S_i+\sum_j V_jp_jW_{ij}\right).
+$$
+
+The report compares scaling alone and the full product rule with the same
+wall force and gravity. Its domain is the exterior, wetted floor band with
+positive sampled weight. The free surface is outside these supports.
+
 ```sh
 for precision in float32 float64; do
     warpSPHCore_PRECISION=$precision python scripts/check_periodic_hydrostatic_tank.py \
@@ -211,8 +229,12 @@ alters the flags and should be identified on comparisons that use it.
 ```sh
 python scripts/check_periodic_hydrostatic_tank.py results/tank/sampled --sampled-until 2 --local-only
 python scripts/check_periodic_hydrostatic_tank.py results/tank/element-kick \
-    --element-diagnostic-until 2 --kick-audit --local-only
+    --element-diagnostic-until 2 --kick-audit --normalized-pressure-audit --local-only
 ```
+
+The normalized-stage snapshots contain the raw and diagnostic accelerations
+at both stages of the ordinary element-only kick. The integrator advances
+with the original force.
 
 For a settling trajectory, start both floors from hydrostatic rest and
 measure every accepted step. Compare speed averaged over complete 0.5 s

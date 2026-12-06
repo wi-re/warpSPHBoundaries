@@ -17,6 +17,7 @@ from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import dambreakCase
 from warpSPH.configurations.region import BCType, RegionType
 from warpSPH.configurations.rigidBody import RigidBody
+from warpSPH.enumTypes import PressureForceScheme
 from warpSPH.initializers import initializeWeaklyCompressibleSimulation
 from warpSPH.modules.eos import weaklyCompressibleEOS
 from warpSPH.modules.pressure import computePressureForceSurfaceAware
@@ -26,12 +27,38 @@ from warpSPH.rigidBody import attachRigidBodies, withRoster
 from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
 from warpSPH.schemes.weaklyCompressible import deltaSPH
-from warpSPHCore import OperationDirection, OperationProperties, ParticleType, SupportScheme
+from warpSPHCore import OperationDirection, OperationProperties, ParticleType, SupportScheme, WarpOperation, warpOperation
 from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries import fluxbridge as fb
 from warpSPHBoundaries.fluxbridge.edges.occupancy import segment_occupancy_flux
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
+from warpSPHBoundaries.fluxbridge.types.interactions import ElementInteraction
+
+
+@wp.func
+def _exterior_edge_mass(rows: fb.InteractionRows, particle: int, hit: ElementInteraction, kernel: int):
+    # For an exterior query the winding number vanishes.
+    edge = int(hit.element)
+    return -segment_occupancy_flux(hit.query, rows.points[edge, 0], rows.points[edge, 1],
+                                   rows.supports[particle], kernel)
+
+
+@wp.kernel(enable_backward=False)
+def _exterior_floor_moments(rows: fb.InteractionRows, kinds: wp.array(dtype=wp.int32), kernel: int,
+                            mass: wp.array(dtype=scalar_t), gradient: wp.array(dtype=vec2)):
+    particle = wp.tid()
+    if kinds[particle] != wp.static(ParticleType.Fluid.value):
+        return
+    total = scalar_t(0)
+    grad = vec2(scalar_t(0))
+    for candidate in range(fb.interaction_count(rows, particle)):
+        hit = fb.element_interaction(rows, particle, candidate)
+        if hit.active:
+            total += _exterior_edge_mass(rows, particle, hit, kernel)
+            grad += fb.kernel_gradient(rows, particle, hit, kernel)
+    mass[particle] = total
+    gradient[particle] = grad
 
 
 @wp.kernel(enable_backward=False)
@@ -50,11 +77,7 @@ def _affine_pressure_increment(rows: fb.InteractionRows, pressure_gradients: wp.
         for candidate in range(first, int(contact.end)):
             hit = fb.element_interaction(rows, particle, candidate)
             if hit.active:
-                element = int(hit.element)
-                # Exterior queries have zero winding. The occupied integral
-                # is the negative signed compact flux over the live edges.
-                occupancy = -segment_occupancy_flux(hit.query, rows.points[element, 0], rows.points[element, 1],
-                                                   rows.supports[particle], kernel)
+                occupancy = _exterior_edge_mass(rows, particle, hit, kernel)
                 trace = fb.kernel_affine_trace(rows, particle, hit, kernel)
                 relative_trace = wp.transpose(trace) * gradient - contact_increment * fb.kernel_gradient(
                     rows, particle, hit, kernel)
@@ -192,6 +215,49 @@ def check(output):
     print(json.dumps(receipt, indent=2), flush=True)
 
 
+def _floor_normalization_inputs(stage, floor):
+    state, config, scheme = (stage[key] for key in ('currentState', 'config', 'schemeConfig'))
+    fluid = state.kinds == ParticleType.Fluid.value
+    gap = state.positions[:, 1] - floor
+    band = fluid & (gap < state.supports)
+    if (scheme.pressureForceTerm != PressureForceScheme.Antuono or scheme.pressureForceRenormalized
+            or not torch.all(state.pressures[band] >= 0)):
+        raise ValueError('This pressure probe requires an unrenormalized positive-pressure Antuono query')
+    if not torch.all(gap[fluid] > 0):
+        raise ValueError('The exterior polygon occupancy requires fluid probes above the floor')
+    mass = torch.zeros_like(state.densities)
+    gradient = torch.zeros_like(state.positions)
+    stage['boundary'].evaluate({'polygons': _exterior_floor_moments}, state.positions, state.supports,
+                               config.domain, inputs=(wp.from_torch(state.kinds), int(config.kernel.value)),
+                               outputs=(wp.from_torch(mass), wp.from_torch(gradient, dtype=vec2)))
+    return band, mass[band], gradient[band]
+
+
+def _normalized_floor_probe(state, config, adjacency, band, wall_mass, wall_gradient, particles, element, gravity):
+    """Apply the product rule on the positive Antuono branch of the frozen floor stencil."""
+    properties = OperationProperties(kernel=config.kernel, supportMode=SupportScheme.SuperSymmetric,
+                                     operationMode=OperationDirection.FluidToFluid)
+    one = torch.ones_like(state.pressures)
+    fields = torch.stack((one, state.pressures), dim=1)
+    sums = warpOperation(state, properties, config.domain, fields, adjacency=adjacency)[band]
+    grad_s = warpOperation(state, replace(properties, operation=WarpOperation.Gradient),
+                           config.domain, one, adjacency=adjacency)[band]
+    s, weighted_p = sums.unbind(1)
+    rho, p = state.densities[band], state.pressures[band]
+    beta = (1 - wall_mass) / s
+    grad_beta = (-wall_gradient - beta[:, None] * grad_s) / s[:, None]
+    # The actual fluid pressure force holds p_i+p_j fixed when differentiating W.
+    # Its weighted zeroth moment multiplies grad(beta); the contact wall force stays as measured.
+    pair_moment = p * s + weighted_p
+    scaled = beta[:, None] * particles
+    product = -(pair_moment / rho)[:, None] * grad_beta
+    return (
+        dict(fluid_weight=s, wall_weight=wall_mass, beta=beta, unit_value=beta * s + wall_mass),
+        dict(grad_beta=grad_beta, scaled_net=scaled + element + gravity,
+             product_acceleration=product, normalized_net=scaled + product + element + gravity),
+    )
+
+
 def check_pressure_balance(output, device, precision):
     """Freeze the first sampled RHS and compare the two wall measures on identical rows."""
     output.mkdir(parents=True, exist_ok=True)
@@ -215,7 +281,7 @@ def check_pressure_balance(output, device, precision):
         stage = frame.f_locals
         state, config, scheme = (stage[key] for key in ('currentState', 'config', 'schemeConfig'))
         fluid = state.kinds == ParticleType.Fluid.value
-        wall_band = fluid & (state.positions[:, 1] - floor['height'] < state.supports)
+        wall_band, mass_band, gradient_band = _floor_normalization_inputs(stage, floor['height'])
         y = state.positions[:, 1]
         # Export the actual periodic column for independent first-force evaluations.
         # Row reduction is exact only when positions repeat and the fields agree.
@@ -266,11 +332,19 @@ def check_pressure_balance(output, device, precision):
             gravity = stage['dvdt_gravity'] if name == 'hydrostatic' else 0
             fields = dict(fluid=particles, sampled_wall=sampled, element_wall=element,
                           sampled_net=particles + sampled + gravity, element_net=particles + element + gravity)
+            scalars, normalized = _normalized_floor_probe(
+                frozen, config, stage['adjacency'], wall_band, mass_band, gradient_band,
+                particles[wall_band], element[wall_band], gravity[wall_band] if name == 'hydrostatic' else 0)
             for level in torch.unique(y[wall_band], sorted=True):
                 mask = wall_band & (y == level)
                 record = dict(field=name, gap_dx=float((level - floor['height']) / floor['dx']), count=int(mask.sum()))
-                for key, value in fields.items():
-                    band = value[mask]
+                row_in_band = y[wall_band] == level
+                for key, value in scalars.items():
+                    row = value[row_in_band]
+                    record[key] = dict(min=float(row.min()), max=float(row.max()))
+                vectors = {key: value[mask] for key, value in fields.items()}
+                vectors.update({key: value[row_in_band] for key, value in normalized.items()})
+                for key, band in vectors.items():
                     record[key] = dict(y_min=float(band[:, 1].min()), y_mean=float(band[:, 1].double().mean()),
                                        y_max=float(band[:, 1].max()), max_abs_x=float(band[:, 0].abs().max()))
                 if name == 'hydrostatic':
@@ -321,7 +395,7 @@ def diagnostic_surface_cutoff(cutoff_y):
 
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
-             affine_pressure_audit=False, render=True):
+             affine_pressure_audit=False, normalized_pressure_audit=False, render=True):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     spec = spec.merged(nSteps=None, tLimit=end_time, plot=render, video=render, plotInterval=60, plotBackend='vispy',
@@ -364,6 +438,15 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             unit_wall = pressureWallAcceleration(boundary, unit, config, scheme, torch.zeros_like(state.positions))
             features.update(pair_pressure=pressure - wall_pressure, wall_pressure=wall_pressure,
                             unit_wall_pressure=unit_wall, pressure_gradient=fields['pressureGradients'])
+            if normalized_pressure_audit:
+                band, mass_band, gradient_band = _floor_normalization_inputs(fields, initial['floor'])
+                scalars, vectors = _normalized_floor_probe(
+                    state, config, adjacency, band, mass_band, gradient_band,
+                    features['pair_pressure'][band], wall_pressure[band], fields['dvdt_gravity'][band])
+                probe = dict(positions=state.positions[band], raw_net=(pressure + fields['dvdt_gravity'])[band],
+                             **scalars, **vectors)
+                torch.save({key: value.cpu() for key, value in probe.items()},
+                           output / f'normalized-stage-{len(stages)}.pt')
             if affine_pressure_audit:
                 if not torch.all(state.positions[:, 1] > initial['floor']):
                     raise ValueError('The affine pressure audit requires exterior queries above the floor')
@@ -510,6 +593,8 @@ if __name__ == '__main__':
                         help='Clear free-surface flags below this height in the one-step element diagnostic')
     parser.add_argument('--affine-pressure-audit', action='store_true',
                         help='Compare the affine wall pressure force on the one-step diagnostic states')
+    parser.add_argument('--normalized-pressure-audit', action='store_true',
+                        help='Measure fluid-only weighting and its gradient on the element-only kick')
     parser.add_argument('--local-only', action='store_true', help='Keep video and measurements on disk')
     parser.add_argument('--no-video', action='store_true', help='Run the trajectory without rendering frames')
     args = parser.parse_args()
@@ -517,8 +602,8 @@ if __name__ == '__main__':
         parser.error('--element-floor-offset-dx requires --element-diagnostic-until')
     if args.surface_cutoff_y is not None and (args.element_diagnostic_until is None or not args.kick_audit):
         parser.error('--surface-cutoff-y requires the one-step element diagnostic (--kick-audit)')
-    if args.affine_pressure_audit and (args.element_diagnostic_until is None or not args.kick_audit):
-        parser.error('--affine-pressure-audit requires the one-step element diagnostic (--kick-audit)')
+    if (args.affine_pressure_audit or args.normalized_pressure_audit) and (args.element_diagnostic_until is None or not args.kick_audit):
+        parser.error('Pressure audits require the one-step element diagnostic (--kick-audit)')
     output = args.output.resolve()
     if args.pressure_balance:
         check_pressure_balance(output, args.device, args.precision)
@@ -526,7 +611,7 @@ if __name__ == '__main__':
         run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
                  element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only,
                  surface_cutoff_y=args.surface_cutoff_y, affine_pressure_audit=args.affine_pressure_audit,
-                 render=not args.no_video)
+                 normalized_pressure_audit=args.normalized_pressure_audit, render=not args.no_video)
     elif args.sampled_until is not None:
         run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only,
                  render=not args.no_video)
