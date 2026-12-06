@@ -12,7 +12,10 @@ from warpSPH.cases import importCase
 from warpSPH.cases.common.weaklyCompressible import shapeArgs, shapeSdf
 from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
 from warpSPH.geometry import getSDF
+from warpSPH.modules.pressure import computePressureForceSurfaceAware
+from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
 from warpSPH.modules.shifting.transport import shiftTransport
+from warpSPH.rigidBody.elements import buildBoundaryAdjacency
 from warpSPH.rigidBody.loads import BodyLoadChannel
 from warpSPH.runner import RunConfiguration, run
 from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
@@ -20,7 +23,7 @@ from warpSPHCore.math import periodic_difference
 from warpSPHCore.wp_type_config import scalar_t
 
 
-def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None):
+def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None, shifting=True):
     case = importCase('obstaclePair')
     precision = 'float64' if scalar_t == wp.float64 else 'float32'
     controls = {} if target_dt is None else {'targetDt': target_dt, 'soundSpeed': sound_speed}
@@ -35,6 +38,8 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
+        if not shifting:
+            ctx.schemeConfig.shiftProperties.active = False
         particles = system.state
         for name, size, centre in obstacleGeometry(ctx):
             args = shapeArgs(name, size)
@@ -52,7 +57,7 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
                 fields = frame.f_locals
                 stages.append({name: fields[name] for name in (
                     'currentState', 'dvdt_pressure', 'wallPressure', 'dvdt_diss', 'wallViscosity',
-                    'dvdt_forcing', 'drhodt', 'wallRate')})
+                    'dvdt_forcing', 'drhodt', 'drhodt_diss', 'wallRate', 'adjacency')})
         elif frame.f_code is shiftTransport.__code__ and first_crossing is None:
             before_shift = frame.f_locals['self'].state.positions.clone()
 
@@ -61,7 +66,8 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
         return torch.stack([sdf(periodic_difference(x, centre, domain.periodic, extent), *args)
                             for sdf, args, centre, _ in shapes], dim=1)
 
-    def crossing_details(particles, domain, rows, closest):
+    def crossing_details(particles, config, scheme, rows, closest):
+        domain = config.domain
         x = particles.positions[rows]
         extent = domain.max - domain.min
         with torch.enable_grad():
@@ -70,12 +76,19 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
         normals = normals[torch.arange(len(rows), device=x.device), closest]
         pre_gap = body_gaps(before_shift[rows], domain).amin(dim=1)
         samples = []
+
+        def outward(field):
+            return (field[rows] * normals).sum(dim=1)
+
         for stage in stages:
             state = stage['currentState']
-            sample = dict(gap=body_gaps(state.positions[rows], domain).amin(dim=1).tolist(),
+            sample = dict(positions=state.positions[rows].tolist(), supports=state.supports[rows].tolist(),
+                          gap=body_gaps(state.positions[rows], domain).amin(dim=1).tolist(),
+                          density=state.densities[rows].tolist(),
                           pressure=state.pressures[rows].tolist(),
                           continuityRate=stage['drhodt'][rows].tolist(),
-                          outwardVelocity=(state.velocities[rows] * normals).sum(dim=1).tolist())
+                          densityDiffusionRate=stage['drhodt_diss'][rows].tolist(),
+                          outwardVelocity=outward(state.velocities).tolist())
             if stage['wallRate'] is not None:
                 sample['wallContinuityRate'] = stage['wallRate'][rows].tolist()
             for name, label in (('dvdt_pressure', 'pressureAcceleration'), ('wallPressure', 'wallPressureAcceleration'),
@@ -83,7 +96,21 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
                                 ('dvdt_forcing', 'forcingAcceleration')):
                 field = stage[name]
                 if field is not None:
-                    sample[label] = (field[rows] * normals).sum(dim=1).tolist()
+                    sample[label] = outward(field).tolist()
+            # Freeze densities and positions and apply unit pressure to the
+            # actual stencil. A constant offset contributes only on the sum
+            # branch of the live Antuono pair law.
+            frozen = replace(state, pressures=torch.ones_like(state.pressures))
+            unit = computePressureForceSurfaceAware(frozen, config, scheme, stage['adjacency'])
+            if stage['wallPressure'] is not None:
+                boundary = buildBoundaryAdjacency(frozen, domain, verletScale=config.verletScale)
+                unit = unit + pressureWallAcceleration(boundary, frozen, config, scheme,
+                                                       torch.zeros_like(frozen.positions))
+            pressure = state.pressures[rows]
+            offset = outward(unit) * torch.where((pressure >= 0) | (state.surfaceIndicators[rows] == 1),
+                                                pressure, torch.zeros_like(pressure))
+            sample['pressureOffsetAcceleration'] = offset.tolist()
+            sample['pressureVariationAcceleration'] = (outward(stage['dvdt_pressure']) - offset).tolist()
             samples.append(sample)
         return dict(gapBeforeShift=pre_gap.tolist(), stages=samples)
 
@@ -114,7 +141,8 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
         if count and first_crossing is None:
             rows = fluid.nonzero().flatten()[inside]
             first_crossing = dict(row, uids=particles.UIDs[rows].tolist(),
-                                  **crossing_details(particles, domain, rows, gaps[inside].argmin(dim=1)))
+                                  **crossing_details(particles, ctx.config, ctx.schemeConfig,
+                                                     rows, gaps[inside].argmin(dim=1)))
             save_frame('first-crossing', particles, step + 1)
             print(f'{variant} {mode}: first accepted crossing at step {step + 1}, '
                   f'{int(count)} rows, min gap {minimum_gap:.6g}', flush=True)
@@ -134,6 +162,7 @@ def measure(variant, mode, t_limit, output, *, target_dt=None, sound_speed=None)
     if first_crossing is not None:
         first_crossing['t'] = trajectory[first_crossing['step'] - 1]['t']
     summary = dict(variant=variant, mode=mode, precision=precision, nx=result.ctx.spec.nx,
+                   shifting=shifting,
                    targetDt=result.ctx.spec.param('targetDt'),
                    c0=result.ctx.schemeConfig.fluid.fixedSoundSpeed, dx=result.ctx.config.dx,
                    steps=result.nSteps, diverged=result.diverged, stopReason=result.stopReason,
@@ -153,13 +182,14 @@ def main():
     parser.add_argument('--t-limit', type=float, default=2.0)
     parser.add_argument('--target-dt', type=float)
     parser.add_argument('--sound-speed', type=float)
+    parser.add_argument('--no-shifting', action='store_true')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if (args.target_dt is None) != (args.sound_speed is None):
         parser.error('--target-dt and --sound-speed must be supplied together')
     args.output.mkdir(parents=True, exist_ok=True)
     measure(args.variant, args.impulse, args.t_limit, args.output,
-            target_dt=args.target_dt, sound_speed=args.sound_speed)
+            target_dt=args.target_dt, sound_speed=args.sound_speed, shifting=not args.no_shifting)
 
 
 if __name__ == '__main__':
