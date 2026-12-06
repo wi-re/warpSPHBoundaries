@@ -232,9 +232,67 @@ both precisions. The projected result matches the independent ordered
 projection on both stencils. These are matched-state operator checks.
 The sample runs retain their original wall evolution. Pressure accuracy
 for the evolving element-only wake, near-wall spacing and containment
-belong to activation in Step 15.
+are assessed in the active comparison below.
 [FP32 frozen checks and shift replay](../results/step14/first-target/fluid-wall-stencil-float32.log)
 · [FP64 frozen checks and shift replay](../results/step14/first-target/fluid-wall-stencil-float64.log)
+
+## Active obstacle pair
+
+`obstaclePair` registers `elementDiscs` and `elementCircleBox`. The case
+clips the same fluid lattice as `default` and `circleBox` and places the
+obstacles in the existing rigid-body roster. The active integration test
+checks a bitwise match of initial fluid rows, stage assembly of all three
+wall terms, continuity at the symplectic drift, use of the projected shift,
+and an applied impulse when enabled. The sampled and mixed-probe
+regressions still pass. The registered mean-flow forcing uses the existing
+eager route. A four-step checkpoint resumed to step eight with a maximum
+velocity difference of $9.31\times10^{-10}$ from the uninterrupted FP32
+run. Positions, densities and body poses matched bitwise.
+[Activation tests](../tests/test_active_obstacle_pair.py)
+· [Checkpoint check](../results/step15/smoke/checkpoint-verified.log)
+
+The matched FP32 runs used the registered `nx=128`, `L=2`, Wendland C4,
+RK2, `Δx=0.015625`, `dt=0.0005`, and `c0=17.2712446672`. All six used
+4,000 steps (device time `1.999946`) and completed with finite velocities.
+Depth is the deepest signed contour crossing over the run. Density drift
+is the change in the mean fluid density at the final step. The impulse
+figures measure velocity corrections applied to the accepted fluid state.
+
+| Geometry and wall | Impulse | First crossing time | Max. depth / Δx | Max. inside at once | Mean density change | Steps with correction |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Two discs, sampled | Off | 0.1060 | 0.132 | 4 | +1.42% | — |
+| Two discs, elements | Off | 0.0920 | 6.412 | 24 | +11.02% | — |
+| Two discs, elements | On | None observed | 0 | 0 | +1.09% | 4,000 |
+| Disc and square, sampled | Off | 0.1075 | 0.313 | 4 | +1.42% | — |
+| Disc and square, elements | Off | 0.0905 | 13.569 | 34 | +8.37% | — |
+| Disc and square, elements | On | 0.7240 | 0.051 | 2 | +1.34% | 4,000 |
+
+The largest impulse magnitudes were 4.69 and 4.14 velocity units for the
+two-disc and disc–square variants respectively. Peak fluid speeds with
+the impulse off were 11.22 and 10.90 for element walls and 2.68 and 2.56
+for the sampled walls. The plot shows the pressure plus viscous reaction
+from the last RK stage, summed over the bodies.
+[Density, penetration and wall force](../results/step15/float32/wake-comparison.png)
+· [First crossing locations](../results/step15/float32/first-crossings.png)
+
+The first element crossings occur on the discs at RK2 midpoint, before
+position shifting. They recur on the same particle IDs and at the same
+steps in FP64. At midpoint the wall pressure acceleration is outward
+by about 39–45, but the total pressure acceleration is outward by only
+3–4.3 because the fluid pressure contribution opposes it. The affected
+particles still have inward normal speeds of about 0.040–0.079 when
+the midpoint update is used. At half the timestep with the same `c0`,
+the element-only runs still cross at `t=0.09475` (two discs) and
+`t=0.08225` (disc and square). The agreed closure fails the containment
+check, and the impulse is repeatedly active when enabled.
+[FP64 two-disc midpoint trace](../results/step15/crossing/float64/elementDiscs/summary.json)
+· [FP64 disc–square midpoint trace](../results/step15/crossing/float64/elementCircleBox/summary.json)
+
+Reproduce with `scripts/check_active_obstacle_pair.py` in the Warp
+environment. Run each variant with `--impulse off` and the two element
+variants with `--impulse impulse`, each with its own `--output` directory.
+`scripts/plot_obstacle_pair_comparison.py` reads the six directories named
+`<variant>-<mode>` from their common results root.
 
 ## Local signed contact and impulse
 

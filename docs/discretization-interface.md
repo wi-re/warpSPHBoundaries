@@ -10,12 +10,12 @@ they apply: [coupling integrals](derivations/boundary-coupling-integrals.md),
 [polyhedral moments](derivations/polyhedral-moments.md),
 [validation](validation.md) and the [plan](../PLAN.md).
 
-**Live state.** Sampled bodies supply every wall term the solver uses.
-Element bodies (triangles, directed polygon edges, discs) are placed,
-searched and advanced with the δ⁺-SPH step. The read-only callers return
-continuity, pressure, mirror viscosity, exterior shift and the local
-contact-normal impulse. The pressure and viscosity callers also return
-element reactions.
+**Live state.** The supported Warp δ⁺-SPH configuration assembles wall
+terms into the step for an element-only roster. A mixed roster keeps the
+sampled walls authoritative and exposes its element rows as probes.
+The same element callers supply continuity, pressure, mirror viscosity,
+exterior shift projection and the local contact-normal impulse. The
+pressure and viscosity callers also supply element reactions.
 
 ## Ownership
 
@@ -237,12 +237,9 @@ step holds for the run. The only support domain today is the disc
 gradient and affine trace's `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
 Disc C2 occupancy also covers radii smaller than the query support.
 
-Nothing at run time checks a term's output. The runner's per-step read
-covers the maximum speed (its non-finite check) and the boundary-search
-status; it does not inspect the read-only wall rate. Once a term is
-authoritative, a non-finite value reaches that check only through the
-velocity it changes, which need not happen in the same step (a density
-rate first changes pressure).
+The runner's per-step read covers maximum speed and boundary-search
+status. A non-finite continuity rate reaches the velocity check through
+the density and pressure updates, potentially on a later stage or step.
 
 An operation declares a set of typed bulk moment entries or named contractions
 from the table below. A scalar entry is `(profile, α)`. The profile selects
@@ -438,7 +435,7 @@ PLAN steps 13 and 15 work through the rows.
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
 | 14 pressure | wall-row pressure | `(p⁺ + s p) G + ρ_0 g · C` (hydrostatic through `C`), clamped | omniSPH: symmetric form with wall density `ρ_0` and a contact-centred MLS fit per particle and triangle in the density solve; openMaelstrom similar | `G` with the per-body Taylor pressure and the configured δ⁺ pair form (decided, below) |
-| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | read-only contact-normal impulse and exterior shift projection in Step 13 (see below) |
+| 19 and finalize: no-penetration, shifting | wall normals and wall rows in the concentration | nearest normal and distance for no-penetration and bounce; shift from `G` plus the `W⁵` gradient, then a near-wall Taylor remap of `p` and `v` | openMaelstrom: signed-distance normal removes the normal velocity | ordered exterior shift projection and optional contact-normal impulse (see below) |
 | loads | per wall row | separate pressure and viscous body loads | per-body atomic sums | element load section (step 13) |
 
 Beyond `G`, the working implementations needed `λ`, `C`, `L_0`, the cone
@@ -454,7 +451,7 @@ turns off free-surface detection and the hydrostatic `C` pressure correction.
 The selected Antuono pressure form still switches on negative query
 pressure. [Equation survey](step13-delta-sph-survey.md)
 
-The read-only target uses `G` for continuity and per-body contact
+The target uses `G` for continuity and per-body contact
 pressure, `L_0` for artificial mirror viscosity, ordered contact-normal
 projection for transport shifting, and signed local surface geometry
 for the fallback impulse. The staged shift applies the existing solver law
@@ -496,10 +493,10 @@ Neither variant carries a regularization or a lattice calibration (decided
 decided from the runs.
 
 `L_0` is available through the triangle, directed-edge and factored disc
-evaluators. The artificial mirror caller reports a read-only acceleration
-for the constant and no-slip element walls in the two registered
-`obstaclePair` variants. The selected physical viscosity and other wall
-velocity conditions require their own evaluated wall terms at setup.
+evaluators. The artificial mirror caller adds acceleration to the stage
+dissipation for constant and no-slip element walls in an element-only
+roster. Physical viscosity and other wall velocity conditions require
+their own evaluated wall terms at setup.
 [Laplacian coverage](integral-work-plan.md#direct-laplacian-for-the-first-target)
 
 The reaction force is the opposite of `m_i a_i` per element. The artificial
@@ -510,7 +507,7 @@ evaluated torque. Distributed viscous torque needs the first moments
 
 **No-penetration at an element wall.** The primary wall terms must contain
 the fluid in ordinary operation. The contact-normal impulse is a geometric
-fallback for exceptional contacts. The read-only caller in
+fallback for exceptional contacts. The caller in
 `modules/mdbc/elementWall.py` runs in the existing once-per-step
 `impulse` placement (`mdbcNoPenShiftMode`).
 For each body whose exposed surface intersects the particle support and
@@ -521,7 +518,9 @@ whose signed gap `d_ib = (x_i − x^c_ib) · n_ib` is below `Δx/4`:
 
 The sampled and element kernels share the ramp. The per-body increments
 are summed into `elementWallImpulse` on the finalized system, in velocity
-units. The impulse uses the closest point on the exposed solid boundary,
+units. For an element-only roster, the existing impulse placement applies
+this correction and reports it in the step diagnostics. The impulse uses
+the closest point on the exposed solid boundary,
 its outward normal, and its signed gap. The surface query is distinct
 from the occupied-set contact used by pressure at and inside a filled body.
 For filled tessellations, that boundary excludes interior partition edges.
@@ -556,21 +555,22 @@ check exterior, on-surface and interior points, the impulse cutoff and
 recession, and a point nearer the triangle partition than the exposed wall.
 The impulse reference includes rigid wall velocity at the contact point.
 
-**Representation of the target obstacles (decided 2 December 2026).** For
-step 15, `obstaclePair` builds its obstacles as element bodies in place of
-sampled wall rows. This is a case-level choice, made with the smallest
-change inside the case's existing setup. It adds no body, pose or
-kinematics abstraction beside the roster, and the Body→Geometry builder
-replaces it later.
+**Representation of the target obstacles.** With `wallRepresentation=elements`,
+`obstaclePair` clips the initial fluid lattice with the same solid SDFs as
+the sampled case and puts its discs or directed square boundary in the
+existing rigid-body roster. The `elementDiscs` and `elementCircleBox`
+variants select this representation. Setup checks availability of the
+configured surface, density, transport and contact operations.
+[End-to-end results](validation.md#active-obstacle-pair)
 
-**Shifting at an element wall.** The read-only exterior normal projection in
+**Shifting at an element wall.** The exterior normal projection in
 `modules/shifting/elementWall.py` visits each body whose elements overlap
 the live particle support. In the order
 of the existing discretization and body runs, it removes the part of the
 shift pointing into that body using `s ← s − min(0, s·n_ib) n_ib`. An
 exterior query takes `n_ib = (x_i − x^c_ib)/|x_i − x^c_ib|` from the existing
 per-body pressure contact. A zero contact offset has no direction, so the
-read-only shift is zero there. The checks reproduce the specified ordered
+projected shift is zero there. The checks reproduce the specified ordered
 operation on exterior fluid. The signed geometry supplies the normal for
 the separate contact impulse.
 
@@ -582,21 +582,21 @@ treatment of periodic seams, which shift like the interior.
 After `shiftTransport` restores the unshifted accepted positions, finalization
 places the elements at the accepted poses and checks the existing lists.
 The caller takes the computed shift and returns `elementWallShift` on the
-finalized system, an `(N, 2)` tensor in length units. The solver applies its
-original shift. The read-only result is absent if shifting is inactive or
-the roster has no element bodies. Whole-step CUDA replay returns its own
-copy of the result and uses the runner's existing decision check for stale
-lists.
+finalized system, an `(N, 2)` tensor in length units. An element-only
+roster applies the projected shift. A mixed probe roster applies the
+original shift and retains the projection as a diagnostic. Whole-step CUDA
+replay returns its own copy and uses the runner's existing decision check
+for stale lists.
 
-### δ⁺ continuity (live, read-only)
+### δ⁺ continuity
 
 | Owner | Entry point |
 | --- | --- |
 | this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved at setup by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, domain)` and `fluxbridge.require_term_domains(groups, (Term.kernel_gradient,), supports)` |
 | warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)` and `requireContinuityDomains(boundary, state)`, which request `CONTINUITY_TERMS = (Term.kernel_gradient,)`, and `continuityWallRate(boundary, state, domain, kernel)` |
 | warpSPH | `runner._requireElementBodies` rejects other schemes after the initial conditions and checks the roster again after checkpoint restore and its case hook. `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies`, calls `requireContinuityDomains` on them and keeps them for the first search |
-| warpSPH | `computeMomentum(..., boundaryAdjacency=None)` adds the wall rate inside the operation module when it is given; both call sites (region 13, `drift_rates`) leave it off until every wall role of the step exists |
-| warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies. The element entries are `None` without element bodies |
+| warpSPH | Region 13 evaluates a separate element rate for the stage. `drift_rates` checks the boundary adjacency at its configuration and passes it to `computeMomentum` for an element-only roster |
+| warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, viscosityWallAcceleration, stageLoads)` when elements are present |
 
 **Form.** The sampled operation is
 `dρ_i/dt = −ρ_i Σ_j V_j (v_j − v_i) · ∇_i W_ij`. For each element body `b`
@@ -611,25 +611,19 @@ in the support:
 
 | Item | Value |
 | --- | --- |
-| Call site | Region 13 of `_deltaSPH_rhs`, beside the particle `computeMomentum`, once per Runge–Kutta stage, eagerly or inside the captured RHS graph. `drift_rates` calls the same `computeMomentum` when `timeCentredContinuity` is on; activation needs both call sites. |
+| Call site | Region 13 of `_deltaSPH_rhs` for the stage rate, and `drift_rates` with the drift velocity when `timeCentredContinuity` is active in the integrator |
 | Inputs | positions, supports, densities `ρ_i` (kg/m²), velocities `v_i` after region 05, `bodyVelocities` |
-| Output | Read-only `dρ/dt` in kg m⁻² s⁻¹, summed over all element bodies and discretizations into a separate rate per query |
+| Output | `dρ/dt` in kg m⁻² s⁻¹, summed over all element bodies and discretizations into a separate rate per query |
 | Wall velocity | The rigid `u_b` for every wall BC type, the impermeability condition. Near a flat wall `G` is normal, so this matches the normal component of the mDBC free-slip and no-slip velocities (agreed). |
-| Assembly | Once active, added to the particle continuity rate without normalization |
+| Assembly | Added to the particle continuity rate for an element-only roster |
 | Lifetime | Evaluated per stage. A rejected stage discards it through the existing decision path. No host read. |
 | Reactions, retained intermediates | none |
 
-**Representation ownership.** Until step 15, each element body is its own
-roster entry beside the case's sampled bodies, which stay authoritative.
-The element body is placed, searched and advanced with the step, but its
-rate is not part of `drhodt`. Before a non-particle body can own a δ⁺-SPH
-step, it also needs its roles in these regions:
-- mDBC density (03);
-- boundary velocities (04);
-- free-surface detection (08);
-- gradρ and diffusion (09–12);
-- pressure force (14);
-- the no-penetration shift (19).
+**Representation ownership.** For the active target, density evolves by
+continuity, pressure uses the per-body Taylor value, and the supported
+diffusion, transport and contact operations are checked at setup. The
+mixed-roster probes still show the element rate separately from the
+accepted sampled update.
 
 **Evaluation and checks.** Triangles and polygons share one directed-edge
 kernel trace ([derivation](derivations/triangle-polygon-moments.md),
@@ -680,16 +674,16 @@ distributed reaction and its additional torque requirements are given below.
 | this library | `fluxbridge.kernel_gradient` and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` |
 | warpSPH | `modules/pressure/elementWall.py`: `requirePressureWall(state, config, schemeConfig)` and `pressureWallAcceleration(boundary, state, config, schemeConfig, pressureGradients, stageLoads, renormalizationState)`. The pressure caller shares the sampled Warp pair-pressure function |
 | warpSPH | `runner._requireElementTerms` checks pressure and continuity before boundary search. The two callers share the setup domain check for their common `G` request |
-| warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`. The RHS returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, stageLoads)` with rigid bodies. The element entries are `None` without element bodies |
+| warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`. The returned stage contributions are listed under [continuity](#δ-continuity) |
 
 | Item | Value |
 | --- | --- |
 | Call site | Region 14, once per Runge–Kutta stage, eagerly or inside the captured RHS graph |
 | Inputs | positions, supports, kinds, masses, densities, pressures, `surfaceIndicators` (Antuono switch), the stage's `∇P_i`, `ρ_0` (`symmetric`) and the gated `L_i` (renormalized force) |
-| Output | Read-only `(N, d)` acceleration in m s⁻², summed over all element bodies and discretizations. Non-fluid rows receive zero. Uncorrected pressure also writes element reactions |
+| Output | `(N, d)` acceleration in m s⁻², summed over all element bodies and discretizations. Non-fluid rows receive zero. Uncorrected pressure also writes element reactions |
 | Evaluation | One thread per particle visits its row body by body: `body_contact` gives `x^c_ib − x_i`, then every active element of the run adds `p_iE G_iE`. Only fluid rows act |
 | Lifetime | Per stage. No host read and no per-interaction storage |
-| Assembly | Once active, added to `dvdt_pressure` |
+| Assembly | Added to `dvdt_pressure` for an element-only roster |
 
 **Contact pressure (decided 2 December 2026).** One contact point and one
 extrapolated pressure per particle and body:
@@ -865,9 +859,9 @@ roster set without it is rejected at the first evaluation.
 from the lever `R(θ) r_b` of each sample's rest position. Element sections
 use Core's Warp segmented reduction with the group's fixed body offsets
 and identity element indices. It adds directly into the body channel.
-Element torques are already about the body centre. Element bodies' measured
-loads come from read-only terms until step 15: the fluid does not feel them
-yet. Loads are a step
+Element torques are already about the body centre. For an element-only
+roster, measured pressure and viscous loads come from the terms applied
+to the fluid. Loads are a step
 return: a rejected evaluation discards them with its update. They add no
 host read. Replay validation compares coverage, sampled loads and solver
 outputs bitwise. For atomic element load channels it compares finiteness
