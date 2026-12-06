@@ -145,6 +145,19 @@ CONSTANT_FIELD_PROFILE="$profile" bash maple/verify_scripts.sh 70_affine_field_r
 python scripts/plot_constant_field_profile.py "$profile"
 ```
 
+For the kernel and support-radius sweep, evaluate the analytic wall share in
+Maple, then run Core's uncorrected FP64 interpolation on CUDA. Its two field
+components select either the fluid rows or the whole lattice. The driver
+writes signed profiles, sampled peak errors and a comparison plot beside the
+Maple CSV. The odd part is half the difference in signed error at opposite depths.
+
+```sh
+mkdir -p results/affine-field-reproduction
+walls=results/affine-field-reproduction/wall-profiles.csv
+CONSTANT_FIELD_WALL_PROFILES="$walls" bash maple/verify_scripts.sh 70_affine_field_reproduction
+warpSPHCore_PRECISION=float64 python scripts/compare_constant_field_kernels.py "$walls"
+```
+
 The open-top configuration of the registered dam-break case has a flat
 stationary floor and a horizontal periodic seam. The full-width fill is at
 rest with gravity, the configured hydrostatic initialization, shifting off

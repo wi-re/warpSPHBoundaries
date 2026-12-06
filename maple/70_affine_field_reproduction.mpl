@@ -66,4 +66,18 @@ if type(profilePath,string) then
     end do;
     fclose(fd);
 end if:
+wallPath := getenv("CONSTANT_FIELD_WALL_PROFILES"):
+if type(wallPath,string) then
+    fd := fopen(wallPath,WRITE,TEXT);
+    fprintf(fd,"kernel,depth_over_h,wall\n");
+    # At fixed depth/h the half-plane occupancy is independent of support radius.
+    for kernelName in kernelNames do
+        for k from -160 to 160 do
+            depth := k/128;
+            wall := evalf(MomentReference:-Moment(solid,[0,-depth*h],h,kernelName,"W",[0,0]));
+            fprintf(fd,"%s,%.8f,%.16g\n",kernelName,depth,wall);
+        end do;
+    end do;
+    fclose(fd);
+end if:
 printf("PASS exact split fluid/solid interpolation and gradient of all three basis fields\n"):
