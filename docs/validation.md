@@ -567,6 +567,32 @@ element-wall coverage. Directional gravity is independently rejected
 for active element walls.
 [Setup check](../scripts/check_periodic_hydrostatic_tank.py)
 
+### Sampled-wall trajectory
+
+The corrected open tank completed 8,964 steps through (t=2.000137)
+with 16,384 fluid particles. It used the hydrostatic density initialization,
+Wendland C2, symplectic Euler, (c_0=44.2945), and an initial timestep of
+(2.2310\times10^{-4}), with shifting and the no-penetration impulse off.
+
+The startup pressure oscillation produced a peak speed of (0.004783)
+at (t=0.02409). Its amplitude decreased, then the spatial peak speed
+rose again late in the run. At the final step the peak was (0.003365)
+and the RMS speed was (0.000841). The pressure slope in the bulk was
+(-9.917), 1.09% steeper than the nominal hydrostatic slope (-9.81).
+The final pressure RMSE against the initial hydrostatic line was 1.21%
+of the hydrostatic pressure drop. The mean top-row height dropped by
+(0.0278\Delta x), and its maximum horizontal height spread was
+(0.0119\Delta x). The floor stayed clear, with a minimum particle-centre
+clearance of (0.493\Delta x).
+[Pressure, speed and surface motion](../results/step15-periodic-hydrostatic-tank/open-top-sampled/hydrostatic-response.png)
+· [Sampled-wall video](../results/step15-periodic-hydrostatic-tank/open-top-sampled/3-dambreak_2026-12-06_13-09-10/output.mp4)
+
+This CUDA run took 120.5 seconds (13.4 ms per completed step including
+setup and video). Reproduce it with `scripts/check_periodic_hydrostatic_tank.py
+<output> --sampled-until 2` and plot it with
+`scripts/plot_periodic_hydrostatic_tank.py <output>`.
+[Run receipt](../results/step15-periodic-hydrostatic-tank/open-top-sampled/summary.json)
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
