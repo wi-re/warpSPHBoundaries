@@ -459,9 +459,12 @@ to its particle stencil before contact projection. Wall completion of its
 concentration gradient remains deferred.
 [Fluid-only stencil checks](validation.md#first-target-fluid-only-stencil-checks)
 
-The earlier working wakes (the parked `cylinderWake`, disc and square at 5%
-blockage) ran with Michel shifting and its wall terms. They are the
-comparison for this target.
+Comparing element and sampled walls in `obstaclePair` exercises assembly
+and containment under the same compact periodic forcing. The registered
+low-blockage cylinder wake uses a larger domain and streamwise Dirichlet
+seam buffers. The parked low-blockage disc and square wakes also used
+Michel shifting and its wall terms. These are separate physical references.
+[Setup limits](validation.md#obstacle-pair-setup-and-scope)
 
 **Wall viscosity (decided 2 December 2026).** Use the parked mirror closure
 that produced the wake vortex streets and drag values (parked

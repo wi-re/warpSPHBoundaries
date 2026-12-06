@@ -238,6 +238,34 @@ are assessed in the active comparison below.
 
 ## Active obstacle pair
 
+### Obstacle pair setup and scope
+
+The registered `obstaclePair` uses a $2\times2$ box periodic in both
+directions. Each obstacle is $D=0.5$ across. At the obstacle station,
+the pair blocks 50% of the transverse span. The gap is $0.1875D$,
+or six particle spacings. The upstream face and downstream face each
+have $1.5D$ of clearance to their corresponding streamwise seam. A
+wake leaving an obstacle's trailing face has $3D$ before it reaches the
+leading face of the next periodic image.
+
+Both the sampled and element runs start the fluid at rest and use the
+same uniform fluid acceleration, which relaxes the domain-mean velocity
+toward $(1,0)$ over $\tau=0.5$. That drive acts throughout the fluid at
+each stage. The separate registered `cylinderWake` uses a $30D\times15D$
+domain, a freestream startup, streamwise Dirichlet seam buffers and a
+freely periodic transverse seam. The earlier compact-wake review already
+identified blockage, startup and the flow drive as limitations, and the
+larger case was built to give the wake room to develop.
+[Obstacle-pair case](../../warpSPH/src/warpSPH/cases/wallBounded/obstaclePair.py)
+· [Earlier compact-wake review](step13-delta-sph-survey.md#freestream-and-stationary-no-slip-disc)
+· [Registered low-blockage wake](step13-delta-sph-survey.md#low-blockage-sampled-cylinder-wake)
+
+The results below compare wall representations and test containment in
+the compact box. The gap jet, bulk forcing and short periodic repeat all
+affect its velocity, density and drag histories. The large element-wall
+penetrations are failures in this tested configuration. A matched
+low-blockage element-wall wake is still untested.
+
 `obstaclePair` registers `elementDiscs` and `elementCircleBox`. The case
 clips the same fluid lattice as `default` and `circleBox` and places the
 obstacles in the existing rigid-body roster. The active integration test
