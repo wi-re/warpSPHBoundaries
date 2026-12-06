@@ -627,6 +627,50 @@ completed step including setup and video). Reproduce it with
 · [Matched comparison](../results/step15-periodic-hydrostatic-tank/open-top-element/hydrostatic-comparison.png)
 · [Diagnostic receipt](../results/step15-periodic-hydrostatic-tank/open-top-element/summary.json)
 
+### Free-surface render and first force balance
+
+The top row has 256 fluid centres, all present at startup and at $t=2$.
+The full-domain video draws that row across about 296 pixels, so the
+subpixel raster merges dots into a scalloped edge. The close-up uses
+the saved particle positions at both times.
+
+A one-step CUDA replay records both actual solver stages and reproduces
+the first accepted update in each trajectory. On the nearest floor row
+at rest, mean element acceleration is $-12.03271$ vertically. The fluid
+pressure contributes about $-412.198$, element pressure contributes
+$+409.975$, and gravity contributes $-9.810$. Viscosity and continuity
+are zero on this row at startup. The corresponding sampled row has
+$-0.19733$ vertical acceleration.
+
+With positions and density weights frozen, uniform positive pressure
+produces a nonzero pressure force on the element stencil. Scaling that
+unit-pressure residual by the actual query pressure gives $-8.70016$
+on the first row. This measures the failed cancellation between the
+discrete fluid stencil and the integrated wall gradient.
+
+The pressure caller extrapolates to the floor and uses that value
+throughout the wall integral. The affine continuation into the solid
+contributes another $+3.13473$ upward in the independent flat-floor
+reference. With $y_c$ the floor height, integration by parts of
+$\int_S (y-y_c)\,\partial_{x_y} W\,dS$ gives the kernel occupancy
+$\lambda$. The physical floor term has $y-y_c=0$ and the support rim
+has $W=0$. This gives the missing upward term
+$\rho_0 g\lambda/\rho_i$ at the measured floor clearance of $h/8$.
+Removing the constant residual and accounting for the missing affine
+term in this arithmetic leaves $-0.19781$, close to the sampled result.
+
+The surface detector also flags all 1,024 fluid centres within one
+support of the element floor as free surface. The sampled floor has
+zero such flags. At the first floor row, the positive pressure selects
+the sum form of the Antuono pressure independently of the surface flag.
+[Surface positions and first force balance](../results/step15-periodic-hydrostatic-tank/first-kick/surface-and-first-kick.png)
+· [Independent Maple calculation](../maple/67_hydrostatic_floor.mpl)
+
+Pass `--kick-audit` to the sampled and element driver commands to save
+the two recorded stage right-hand sides. The sampled and element CUDA
+replays took 3.22 and 3.12 seconds respectively, including setup and
+video.
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
