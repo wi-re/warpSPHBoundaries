@@ -336,17 +336,18 @@ failures before relying on the fallback in a comparison.
 
 #### Proposed hydrostatic follow-up
 
-1. Establish the effective analytic floor placement. Freeze the sampled
-   wall and fluid lattices, masses, densities and supports. Compare the
-   authored plane with the plane whose analytic kernel occupancy matches
-   the sum over the missing solid lattice sites at the first fluid row.
-   The historical projection calibration for Wendland C2 at $h/\Delta x=4$
-   gives a clearance of $0.51984\,\Delta x$ versus the tank's authored
-   $0.5\,\Delta x$. Recheck the occupancy with Core's lattice kernel values
-   and independent Maple half-plane moments. At both clearances, measure
-   occupancy and the constant-pressure gradient residual across every
-   row within support. Report the plane offset, the first-row clearances
-   and whether the occupancy-matched plane also balances the pressure force.
+1. Check the position of the analytic floor. Keep the sampled wall and
+   fluid particles, their masses and densities, and the kernel radius
+   fixed. At the first fluid row, find the floor position where the
+   integral of the kernel over the solid equals the sum of the kernel
+   values at the wall particle sites, weighted by their lattice cell
+   areas. Use Core to evaluate the kernel at the sites and Maple to
+   independently evaluate the integral. The earlier calibration with
+   Wendland C2 and $h=4\,\Delta x$ gave a first-row clearance of
+   $0.51984\,\Delta x$. The current tank starts at $0.5\,\Delta x$.
+   Report the measured offset and both clearances. For each floor
+   position, measure the wall contribution to the density sum and the
+   net force from constant pressure on each row within $h$ of the floor.
    [Projection wall placement evidence](parked/docs/fluxbridge-incompressible.md#straight-wall-lattice-calibration)
 2. Establish constant-pressure balance on the assembled fluid–wall
    stencil. Use the frozen tank to measure the sum of the discrete
