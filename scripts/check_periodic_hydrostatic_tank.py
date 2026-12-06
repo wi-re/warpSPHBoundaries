@@ -321,10 +321,10 @@ def diagnostic_surface_cutoff(cutoff_y):
 
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
-             affine_pressure_audit=False):
+             affine_pressure_audit=False, render=True):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
-    spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
+    spec = spec.merged(nSteps=None, tLimit=end_time, plot=render, video=render, plotInterval=60, plotBackend='vispy',
                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
     if kick_audit:
         spec = spec.merged(nSteps=1, plotInterval=1)
@@ -511,6 +511,7 @@ if __name__ == '__main__':
     parser.add_argument('--affine-pressure-audit', action='store_true',
                         help='Compare the affine wall pressure force on the one-step diagnostic states')
     parser.add_argument('--local-only', action='store_true', help='Keep video and measurements on disk')
+    parser.add_argument('--no-video', action='store_true', help='Run the trajectory without rendering frames')
     args = parser.parse_args()
     if args.element_floor_offset_dx and args.element_diagnostic_until is None:
         parser.error('--element-floor-offset-dx requires --element-diagnostic-until')
@@ -524,8 +525,10 @@ if __name__ == '__main__':
     elif args.element_diagnostic_until is not None:
         run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
                  element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only,
-                 surface_cutoff_y=args.surface_cutoff_y, affine_pressure_audit=args.affine_pressure_audit)
+                 surface_cutoff_y=args.surface_cutoff_y, affine_pressure_audit=args.affine_pressure_audit,
+                 render=not args.no_video)
     elif args.sampled_until is not None:
-        run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only)
+        run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only,
+                 render=not args.no_video)
     else:
         check(output)

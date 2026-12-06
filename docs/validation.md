@@ -214,6 +214,21 @@ python scripts/check_periodic_hydrostatic_tank.py results/tank/element-kick \
     --element-diagnostic-until 2 --kick-audit --local-only
 ```
 
+For a settling trajectory, start both floors from hydrostatic rest and
+measure every accepted step. Compare speed averaged over complete 0.5 s
+windows, minimum signed floor clearance and error against hydrostatic
+pressure. The speed average is the square root of the time mean of the
+particle mean squared speed.
+
+```sh
+python scripts/check_periodic_hydrostatic_tank.py results/tank-settling/sampled \
+    --sampled-until 10 --local-only --no-video
+python scripts/check_periodic_hydrostatic_tank.py results/tank-settling/element \
+    --element-diagnostic-until 10 --local-only --no-video
+python scripts/plot_periodic_hydrostatic_tank.py results/tank-settling/sampled \
+    --element results/tank-settling/element --settling
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

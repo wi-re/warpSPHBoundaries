@@ -92,6 +92,41 @@ def plot(directory, element=None):
     plt.close(fig)
 
 
+def plot_settling(directory, element):
+    fig, axes = plt.subplots(3, 1, figsize=(8.5, 7), sharex=True, layout='constrained')
+    fig.suptitle('Hydrostatic tank from rest', fontweight='bold')
+    for path, label, color in ((directory, 'Sampled floor', '#236c82'),
+                               (element, 'Analytic floor', '#a93e33')):
+        rows = json.loads((path / 'trajectory.json').read_text())
+        initial = json.loads((path / 'summary.json').read_text())['initial']
+        t = np.array([r['t'] for r in rows])
+        speed2 = np.array([r['rms_velocity']**2 for r in rows])
+        # Average kinetic motion over many acoustic crossings. Include only
+        # complete windows so a single final turning point cannot imply rest.
+        ends = np.arange(1, int(t[-1] / 0.5) + 1) * 0.5
+        rms = []
+        for end in ends:
+            start = end - 0.5
+            inside = (start < t) & (t < end)
+            times = np.r_[start, t[inside], end]
+            rms.append(np.sqrt(np.trapezoid(np.interp(times, t, speed2), times) / (end-start)))
+        axes[0].plot(ends - 0.25, rms, '.-', label=label, color=color)
+        axes[1].plot(t, [r['floor_gap'] / initial['dx'] for r in rows], color=color)
+        scale = initial['reference_density'] * initial['gravity'] * initial['depth']
+        axes[2].plot(t, [100*r['pressure_rmse'] / scale for r in rows], color=color, lw=1)
+    axes[0].set(ylabel='RMS speed (m/s)', title='Fluid motion averaged over 0.5 s')
+    axes[0].set_yscale('log')
+    axes[0].legend()
+    axes[1].axhline(0, color='#555555', lw=0.8)
+    axes[1].set(ylabel='Minimum gap / Δx', title='Closest fluid particle to the floor')
+    axes[2].set(xlabel='Simulated time (s)', ylabel='Pressure RMSE (% of ρgH)',
+                title='Pressure error against the initial hydrostatic profile')
+    for axis in axes:
+        axis.grid(alpha=.22)
+    fig.savefig(element / 'tank-settling.png', dpi=160)
+    plt.close(fig)
+
+
 def plot_first_kick(directory, element):
     stages = {}
     for name in ('sampled', 'element-diagnostic'):
@@ -308,9 +343,14 @@ if __name__ == '__main__':
     mode.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
     mode.add_argument('--floor-offset', action='store_true', help='Compare both analytic floor positions with the sampled wall')
     mode.add_argument('--floor-pressure', action='store_true', help='Plot analytic and sampled floor pressures at startup')
+    mode.add_argument('--settling', action='store_true', help='Compare time-averaged motion, floor clearance and pressure')
     mode.add_argument('--affine-pressure', action='store_true', help='Plot the startup force with affine wall pressure')
     args = parser.parse_args()
-    if args.floor_offset:
+    if args.settling:
+        if args.element is None:
+            parser.error('--settling requires --element')
+        plot_settling(args.directory, args.element)
+    elif args.floor_offset:
         plot_floor_offset(args.directory)
     elif args.floor_pressure:
         plot_floor_pressure(args.directory)
