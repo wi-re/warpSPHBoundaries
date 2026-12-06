@@ -443,16 +443,17 @@ per diameter, $U_\infty=1$, $c_0=26$, and $\Delta t=0.00025$.
 The acoustic CFL is 0.226 in the runner's kernel-scale convention. Both
 runs use the case's artificial viscosity ($\alpha=0.01$), the configured
 δ⁺ shifting, and a disabled no-penetration impulse. This compares
-containment and wake startup under matched solver settings.
+wake dynamics and containment under matched solver settings.
 
 The initial positions, velocities, masses, supports and densities of all
 459,988 fluid particles match bit for bit. The sampled case has 1,624
 additional wall and ghost particles. The element case uses one disc
 in the rigid-body roster.
 
-Both runs completed 8,001 steps through $t=2.000151$ with finite
-velocities. No sampled-wall particle entered the disc, and its minimum
-signed clearance was $0.01184\Delta x$.
+The element wake develops a high-speed band outside the disc as well as
+penetration. Both runs completed 8,001 steps through $t=2.000151$ with
+finite velocities. The sampled disc maintained at least $0.01184\Delta x$
+of clearance. [Exterior speed and energy audit](#exterior-acceleration-and-energy-audit)
 
 | Wall | First accepted entry | Deepest entry / Δx | Most inside at once | Steps with entry | Peak speed / $U_\infty$ | Mean density change at $t=2$ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -487,6 +488,62 @@ python scripts/check_cylinder_element_wake.py elementDisc results/step15-cylinde
 python scripts/check_cylinder_element_wake.py default results/step15-cylinder-wake/default
 python scripts/plot_wake_operator_controls.py --element-wake results/step15-cylinder-wake
 ```
+
+### Exterior acceleration and energy audit
+
+The element wake fails as a velocity field. At $t=0.49826$ the peak speed
+is $19.68U_\infty$, equivalent to 387 times the freestream kinetic
+energy per unit mass. That particle is $0.059\Delta x$ inside in the
+accepted state. In the exterior band extending one support from the
+disc, 113 of 267 centres exceed $3U_\infty$, 52 exceed $5U_\infty$,
+and six exceed $10U_\infty$. The band RMS speed is $4.04U_\infty$ with
+the element disc and $0.856U_\infty$ with sampled walls. The sampled
+run's whole-fluid peak at the same time is $2.52U_\infty$.
+[Velocity fields on a shared scale](../results/step15-cylinder-wake-energy/near-wall-speed.png)
+
+The read-only audit repeats both trajectories through $t=0.600002$.
+Every recorded containment, density and peak-speed sample matches the
+original run exactly through the audit interval. Symplectic Euler applies
+the midpoint RHS in the full velocity kick. The kinetic work of each
+acceleration uses $\Delta t\sum_i m_i\overline{v}_i\mathbin{\cdot}a_i$,
+with $\overline{v}_i$ the exact kick's average of the old and new fluid
+velocities. The final seam reset is measured separately from its before
+and after velocities. The cumulative work closes the kinetic-energy
+change to within $1.1\times10^{-5}$ in simulation energy units.
+
+| Cumulative contribution at $t=0.6$ | Element disc | Sampled disc |
+| --- | ---: | ---: |
+| Element pressure | +7.332 | — |
+| Element viscosity | −0.104 | — |
+| SPH pair pressure | −5.373 | −0.017 |
+| SPH pair viscosity | −1.117 | −0.045 |
+| Streamwise seam reset | +1.196 | +0.499 |
+| Fluid kinetic energy change | +1.933 | +0.437 |
+
+The sampled pair terms include interactions with sampled walls. In the
+element run, $7.040$ of the $7.332$ units of element pressure work is
+applied on the exterior side within one support. At $t=0.175$ the element
+pressure has already done $+0.0327$ units of work, and the seam reset has
+done $+0.000178$. The element-pressure term is the dominant measured
+positive contribution over this interval. Element viscosity is net
+dissipative during the audit.
+
+The percentage change in total fluid kinetic energy averages over the
+whole box. It is $+3.40\%$ with elements and $+0.77\%$ with sampled
+walls at $t=0.6$. The compression energy for this linear barotropic EOS
+is $\sum_i m_i c_0^2(\log q_i + 1/q_i - 1)$, with $q_i=\rho_i/\rho_0$.
+Adding that energy to the kinetic change and subtracting the measured seam
+work leaves a gain of $+1.250$ units with elements and a loss of $0.058$
+units with sampled walls. These measurements establish the energetic
+failure of the current coupled wall model.
+[Energy and work histories](../results/step15-cylinder-wake-energy/energy-budget.png)
+· [Element audit receipt](../results/step15-cylinder-wake-energy/elementDisc/summary.json)
+· [Sampled audit receipt](../results/step15-cylinder-wake-energy/default/summary.json)
+
+The audits took 84.9 and 79.5 seconds with recording (35.4 and 33.1
+ms per completed step). To repeat the audit, pass `--end-time 0.6
+--energy-audit` to the cylinder wake driver for each variant and run
+`scripts/plot_cylinder_wake_energy.py` on their common output directory.
 
 ## Local signed contact and impulse
 
