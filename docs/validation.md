@@ -263,8 +263,9 @@ larger case was built to give the wake room to develop.
 The results below compare wall representations and test containment in
 the compact box. The gap jet, bulk forcing and short periodic repeat all
 affect its velocity, density and drag histories. The large element-wall
-penetrations are failures in this tested configuration. A matched
-low-blockage element-wall wake is still untested.
+penetrations are failures in this tested configuration. The separate
+[freestream cylinder comparison](#freestream-cylinder-wake) tests
+whether they recur in the larger box.
 
 `obstaclePair` registers `elementDiscs` and `elementCircleBox`. The case
 clips the same fluid lattice as `default` and `circleBox` and places the
@@ -425,6 +426,67 @@ by frames at every sixteenth step.
 `--continuity-uids`. Use `--wall-probe-steps` for frozen sampled-wall
 comparisons or add `--frame-stride 16` for the element videos. The
 plots and videos use `scripts/plot_obstacle_continuity.py`.
+
+## Freestream cylinder wake
+
+The registered `cylinderWake` uses one stationary no-slip disc in a
+$30D\times15D$ domain. The disc centre is $10D$ from the upstream seam and
+$20D$ from the downstream seam. Only the streamwise velocity is prescribed,
+in the one-support-wide streamwise Dirichlet buffer. The transverse
+seam is periodic, and there is no domain-wide momentum forcing.
+`elementDisc` uses the same fluid lattice and freestream initialization
+as the sampled `default` variant.
+[Registered case](../../warpSPH/src/warpSPH/cases/wallBounded/cylinderWake.py)
+
+Use FP32 Warp δ⁺-SPH, Wendland C4, symplectic Euler, 32 particle spacings
+per diameter, $U_\infty=1$, $c_0=26$, and $\Delta t=0.00025$.
+The acoustic CFL is 0.226 in the runner's kernel-scale convention. Both
+runs use the case's artificial viscosity ($\alpha=0.01$), the configured
+δ⁺ shifting, and a disabled no-penetration impulse. This compares
+containment and wake startup under matched solver settings.
+
+The initial positions, velocities, masses, supports and densities of all
+459,988 fluid particles match bit for bit. The sampled case has 1,624
+additional wall and ghost particles. The element case uses one disc
+in the rigid-body roster.
+
+Both runs completed 8,001 steps through $t=2.000151$ with finite
+velocities. No sampled-wall particle entered the disc, and its minimum
+signed clearance was $0.01184\Delta x$.
+
+| Wall | First accepted entry | Deepest entry / Δx | Most inside at once | Steps with entry | Peak speed / $U_\infty$ | Mean density change at $t=2$ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Element disc | 0.07575 | 10.71 | 16 | 3,348 | 19.68 | +1.029% |
+| Sampled disc | None observed | 0 | 0 | 0 | 2.584 | +0.0581% |
+
+The first accepted element crossing occurs at completed step 303. The two
+entering particles are only $0.005\Delta x$ inside while the mean
+density has changed by $0.00019\%$, the density extrema are
+$0.996\rho_0$ and $1.002\rho_0$, and the peak speed is $2.573U_\infty$.
+At $t=0.5170$, the deepest particle is $10.71\Delta x$ inside the
+contour, more than two kernel supports. The element run reaches density
+extrema of $0.715\rho_0$ and $1.569\rho_0$, versus $0.991\rho_0$ and
+$1.007\rho_0$ with the sampled wall. The leakage recurs in the larger box
+with seam-only drive and begins before those density excursions.
+[Paired close-up](../results/step15-cylinder-wake/containment-comparison.mp4)
+· [Containment, density and speed](../results/step15-cylinder-wake/wake-stability.png)
+· [Element full-domain video](../results/step15-cylinder-wake/elementDisc/cylinderWake_2026-12-06_12-22-10/output.mp4)
+· [Sampled full-domain video](../results/step15-cylinder-wake/default/cylinderWake_2026-12-06_12-29-38/output.mp4)
+
+With diagnostics and both videos, the element run took 234.3 seconds
+($29.3$ ms per completed step including setup and video encoding), and
+the sampled run took 205.5 seconds ($25.7$ ms per step). The earlier
+sampled, freely decaying control took 200.4 seconds ($25.1$ ms per step)
+with close-up video.
+[Element receipt](../results/step15-cylinder-wake/elementDisc/summary.json)
+· [Sampled receipt](../results/step15-cylinder-wake/default/summary.json)
+· [Earlier freely decaying control](step13-delta-sph-survey.md#generic--sph-solver-correction)
+
+```sh
+python scripts/check_cylinder_element_wake.py elementDisc results/step15-cylinder-wake/elementDisc
+python scripts/check_cylinder_element_wake.py default results/step15-cylinder-wake/default
+python scripts/plot_wake_operator_controls.py --element-wake results/step15-cylinder-wake
+```
 
 ## Local signed contact and impulse
 
