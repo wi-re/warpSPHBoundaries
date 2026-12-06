@@ -235,7 +235,8 @@ rim because $W=0$. The missing vertical acceleration is $-p'\lambda/\rho_i$.
 It vanishes in the uniform-pressure experiment. The two terms can therefore
 be measured independently on a frozen state.
 [Exact floor and lattice calculations](../../maple/67_hydrostatic_floor.mpl) ·
-[Registered tank procedure](../validation.md#periodic-hydrostatic-tank)
+[Registered tank procedure](../validation.md#periodic-hydrostatic-tank) ·
+[Discrete pressure consistency and physical wall traction](compatible-pressure-traction.md)
 
 ### Initial viscosity basis: the direct kernel Laplacian
 
