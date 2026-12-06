@@ -290,6 +290,32 @@ at fixed support and stability of time evolution are separate properties.
 [Wendland C2 coefficient and fixed-support gradient check](../../maple/67_hydrostatic_floor.mpl) ·
 [SPH smoothing and particle limits](https://arxiv.org/abs/1410.4222)
 
+For a square particle cell $C_j$ with centre $x_j$ and support disc
+$B_h(x_i)$, its signed midpoint error in physical coordinates is
+
+$$
+e_j=\Delta x^2 W_h(x_j-x_i)-\int_{C_j\cap B_h(x_i)}W_h(x-x_i)\,dx .
+$$
+
+The self cell samples the maximum of a radially decreasing kernel, so its
+point weight exceeds its area integral for a strictly decreasing profile.
+Both self gradients vanish by symmetry. A rim cell with an excluded centre
+misses its entire integral. For an included centre, the weight assigned to
+exterior area is $|C_j\setminus B_h|W_h(x_j-x_i)$. The remaining error is
+the midpoint weight minus the varying kernel integrated over the overlap,
+with the midpoint weight scaled to the overlap area. Their sum may have
+either sign.
+
+In support-scaled coordinates, if $K(q)=O((1-q)^p)$ near the rim, a cut
+cell has area $\epsilon^2$ and kernel values of order at most
+$\epsilon^p$. A circle cuts $O(\epsilon^{-1})$ cells, so their **summed
+absolute error** is $O(\epsilon^{p+1})$. For the Wendland C2 interpolation
+kernel $p=4$. The larger $O(\epsilon^2)$ midpoint term at a generic
+flat-wall query can therefore persist even when every rim cell is integrated
+exactly. The Maple check partitions square cells by their minimum and
+maximum distance to the query and checks their integrals against the entire
+fluid-side integral. [Cell and support-rim calculation](../../maple/71_lattice_cell_weights.mpl)
+
 ### Initial viscosity basis: the direct kernel Laplacian
 
 Consider constant kinematic viscosity $\nu$ and a contact model that supplies a velocity $u^*_{iE}$ held constant over the element set for this particle. This may be a prescribed or reflected velocity according to the wall law. The direct wall diffusion model needs one scalar per interaction. In the scalar moment basis it is
