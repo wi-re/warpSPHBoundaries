@@ -7,8 +7,6 @@ for derivations and reference, never as instructions. Survey evidence lives
 in the external archive
 [repo-survey-20261128](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md)
 and the [parallel-logic survey](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
-The parallel numerical work on the integral terms keeps its own log in
-[docs/integral-work-plan.md](docs/integral-work-plan.md).
 
 ## Goal
 
@@ -18,62 +16,13 @@ over the element adjacency, and warpSPH assembles the physical outputs.
 Keep element results read-only until every wall dependency of a solver
 step is qualified for the element body.
 
-## Where we are (6 Dec 2026)
+## Status
 
-- The resting hydrostatic tank is the first solver qualification. It
-  currently fails at the first force evaluation. The analytic floor gives
-  −12.03 m/s² on the nearest row versus −0.20 m/s² with the sampled wall.
-  The fluid pressure force agrees between runs. The imbalance comes from
-  the analytic wall contribution.
-  [Matched wall forces](results/step15-periodic-hydrostatic-tank/wall-force-comparison/README.md)
-- Step 15 element walls fail the freestream cylinder wake with the
-  fallback off. The exterior flow reaches spurious speeds, and element
-  pressure dominates the positive kinetic work. The element cylinder and
-  compact obstacle pair also fail containment. The sampled cylinder stays
-  contained through `t=2`.
-  [Freestream speed and energy audit](docs/validation.md#exterior-acceleration-and-energy-audit)
-  [Compact-case continuity budget](docs/validation.md#continuity-budget-and-failure-videos)
-- Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
-  and 11 and 12 on 3 December 2026.
-- Step 13's read-only pressure and reaction have registered-case Maple
-  and CUDA replay checks for the chosen per-body Taylor closure. Frozen
-  checks also cover pressure reconstruction and shift projection with
-  fluid-only stencils. Element-only wake evolution belongs to Step 15.
-  Renormalized acceleration is opt-in, requires the sampled surface
-  matrices, and leaves the pressure reaction unmeasured.
-  [Pressure contract](docs/discretization-interface.md#δ-pressure-force-plan-step-13)
-- First target: the fixed obstacles of `obstaclePair`. The user's decisions
-  of 2 December 2026 are recorded in the
-  [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies):
-  - a per-body extrapolated contact pressure;
-  - atomic element loads;
-  - staged shifting;
-  - the parked mirror viscosity, without regularization or calibration;
-  - the parked contact-normal no-penetration impulse;
-  - element obstacles chosen at case level.
-- Step 13's first-target callers return read-only pressure, mirror
-  viscosity, exterior projected shift and local signed contact impulse.
-  Review the callers together with the analytic evaluators.
-  [Signed contact and replay checks](docs/validation.md#local-signed-contact-and-impulse)
-  [Wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
-- Step 14 exposes the first kernel and Laplacian moments for all three 2D
-  representations and C2 occupancy for triangles and discs. The first
-  target uses continuity density. Remaining requested terms and the 3D
-  pass are open.
-  [Planar validation](docs/validation.md#planar-first-moments-and-c2-occupancy)
-- The sampled cylinder wake has two `t=2` references with the impulse off.
-  The generic δ-SPH solver now uses physical no-slip wall velocity in
-  continuity and reproduces the brief one-particle entry accepted for
-  this wake. Sun 2017 stays contained with both frozen-dissipation RK4 and
-  unfrozen symplectic Euler.
-  [δ-SPH equation survey](docs/step13-delta-sph-survey.md)
-- Boundary work in warpSPH continues on `codex/analytic-boundary-ad`.
-  The standalone device-time port is on warpSPH `main`. Steps 11 and 12
-  left warpSPHCore and warpSPHIntegrators unchanged.
-- On warpSPH `main`, sampled bodies use RHS-only graph replay with eager
-  finalization (user-approved 2 December 2026: stock `main` made no
-  successful whole-step replay of `drivenSquare`). The boundary branch's
-  integrated body state captures them in the whole-step graph.
+Steps 1–12 are complete. Steps 13–14 remain in read-only qualification.
+The combined discrete-fluid and analytic-wall pressure force fails the
+constant-pressure tank check. The element obstacle configurations exposed
+by warpSPH also fail containment with the impulse off. Step 15 is blocked.
+[Validation procedure](docs/validation.md) · [Measurements](results/consistency-audit/)
 
 ## Decisions
 
@@ -152,48 +101,11 @@ Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 | 11 | Term interface from the derivations | Done |
 | 12 | Capability contract and setup rejection | Done |
 | 13 | Read-only term callers in the warpSPH operations | In progress |
-| 14 | Geometry evaluators behind the callers | Open (numerics in parallel) |
-| 15 | Activation in a solver | Open |
+| 14 | Geometry evaluators behind the callers | In progress |
+| 15 | Activation in a solver | Blocked on physical qualification |
 
-### 6–10. Done
-
-These steps are accepted. The [interaction contract](docs/discretization-interface.md)
-holds the resulting interfaces, and the linked reviews hold the evidence.
-
-- **6. Bodies, loads and wall acceleration** (warpSPH `c65f16c2`…`6edc20ee`).
-  The integrated state carries the roster, poses, velocities and stage
-  accelerations. δ⁺-SPH returns `StageLoads` with the pressure load per
-  sampled wall row and per body, and per-channel coverage in `measured`.
-  Row ownership (`SampledWallRows`) is built once with `withRoster`.
-  `setBodyAccelerations` gives wall rows a + α J r − ω² r, and
-  `drivenSquare` prescribes its swing.
-  Checks: exact constant-acceleration trajectories, Newton's third law per
-  body, and closed-form rigid wall-row kinematics.
-  [Contract](docs/discretization-interface.md#body-loads)
-- **7. Finalization against the accepted pose** (warpSPH `fe80f021`,
-  `6edc20ee`). Shifting and no-penetration see body wall and ghost rows at
-  the accepted pose. Prescribed Dirichlet velocities are restored on the
-  placed rows only. `ldc`'s fluid results change because shifting no longer
-  sees the lid displaced by dt v / 2. ACSPH's finalize has the same order and
-  is out of scope.
-  [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/finalize.log) ·
-  [follow-up](results/steps6-10-followup/review.md)
-- **8. Sampled-body setup built once** (warpSPH `f7168260`). There is one
-  construction per attached roster and no NumPy read of body IDs.
-- **9. Simulation time as a device tensor.** `t` and `dt` are
-  device tensors at `scalar_t` in eager and graph execution, read only in the
-  runner's existing per-step read. `tLimit` is rounded to the run's
-  precision. `hostTime` and
-  `deferHostTime` are removed, and no float64 is introduced.
-  [Merge preparation](results/time-port-merge-prep/README.md)
-- **10. Whole-step CUDA graph replay with bodies** (boundary branch). The
-  boundary key joins the step's graph key. The sampled `drivenSquare` replay
-  matches eager stage updates, `StageLoads`, accepted times and final fields
-  bitwise. A separate runner probe adds a polygon to the roster and checks
-  element-only rebuild, recapture and parity of accepted fields and element
-  rows. Invalid input preserves the preceding accepted state.
-  [Evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/graph.log) ·
-  [follow-up](results/steps6-10-followup/review.md)
+The [interaction contract](docs/discretization-interface.md) specifies
+the interfaces delivered in steps 1–10.
 
 ### 11. Term interface from the derivations
 
@@ -214,8 +126,7 @@ frame and index, in terms of ambient dimension $d$ and
 and whether a consumer needs it per interaction, per particle, or with
 element or body ownership kept until a force or torque is applied. Record it
 in the [interaction contract](docs/discretization-interface.md) as a typed
-request beside the existing continuity term, consistent with the
-[integral work log](docs/integral-work-plan.md).
+request beside the existing continuity term.
 **Acceptance:** the user reviews the contract; G from a triangle and a
 directed polygon traces through the continuity and pressure call sites with
 the fluid sum and the reaction's ownership identified; the same request
@@ -286,8 +197,7 @@ fail at setup.
 Implement each requested Warp term in geometry order (table below), behind
 the shared entry point. Numerical preparation for triangles and directed
 polygons proceeds in parallel on the existing geometry and Maple inputs; see
-the [integral work log](docs/integral-work-plan.md) and the
-[parked moment inventory](docs/derivations/parked-moment-portability.md).
+the [parked moment inventory](docs/derivations/parked-moment-portability.md).
 Track implementation coverage separately from qualification. Keep missing
 and rejected terms visible in the baseline and continue the coverage pass
 where qualification fails.
@@ -343,28 +253,25 @@ no-penetration impulse off.
    every floor row, including the periodic seam. Check for zero force with
    equal particle volumes, then compare the sampled and analytic residuals
    using the tank's density weights. Check the fluid and wall contributions
-   separately. [Measured gradient sums](docs/validation.md#source-of-the-constant-pressure-imbalance)
+   separately. [Measured gradient sums](maple/67_hydrostatic_floor.mpl)
 2. **Hydrostatic rest.** With the hydrostatic pressure profile and gravity,
    check pressure plus gravity, viscosity, continuity and density diffusion
    at the first force evaluation. Compare the row-by-row residuals with the
    sampled control and explain any residual against the hydrostatic
    reference for the configured equation of state. Keep proposed force
-   changes read-only until this check passes. The measured floor offset and
-   affine pressure variation have already been tested independently.
-   [Floor offset](docs/validation.md#analytic-floor-offset)
-   · [Affine pressure check](docs/validation.md#affine-wall-pressure-force-at-startup)
+   changes read-only until this check passes. [Flat-floor reference](maple/67_hydrostatic_floor.mpl)
 3. **Resting trajectory.** After the first force evaluation passes, run
    to $t=2$ through ordinary runner admission and surface detection. Check
    the wetted floor and the free surface classification, pressure profile,
    fluid speed, free-surface motion and floor clearance against the sampled
    control. Use the measured startup residual to interpret any motion.
-   [Sampled control](docs/validation.md#sampled-wall-trajectory)
+   [Sampled control](results/step15-periodic-hydrostatic-tank/open-top-sampled/)
 
 After the resting tank passes, use `obstaclePair` and its sampled baseline
 to exercise containment in the compact mean-driven periodic box. Compare
 the `cylinderWake` element disc and sampled wall in the low-blockage box
 with the same freestream seam prescription.
-[Scope of the compact comparison](docs/validation.md#obstacle-pair-setup-and-scope)
+[Scope of the compact comparison](docs/validation.md#obstacle-cases)
 · [Freestream cylinder comparison](docs/validation.md#freestream-cylinder-wake)
 
 ## Ownership
