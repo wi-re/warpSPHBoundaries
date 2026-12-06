@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 import json
 from pathlib import Path
+import sys
 from unittest.mock import patch
 
 import torch
@@ -16,9 +17,12 @@ from warpSPH.configurations.region import BCType, RegionType
 from warpSPH.configurations.rigidBody import RigidBody
 from warpSPH.initializers import initializeWeaklyCompressibleSimulation
 from warpSPH.modules.eos import weaklyCompressibleEOS
+from warpSPH.modules.pressure import computePressureForceSurfaceAware
+from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
 from warpSPH.rigidBody import withRoster
 from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
+from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 from warpSPHCore import ParticleType
 
 
@@ -157,11 +161,13 @@ def diagnostic_admission():
     return patch.object(runner, '_requireActiveElementWalls', validate_probe)
 
 
-def run_tank(output, end_time, *, element_diagnostic=False):
+def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
+    if kick_audit:
+        spec = spec.merged(nSteps=1, plotInterval=1)
     label = 'Element floor diagnostic' if element_diagnostic else 'Sampled wall'
     if element_diagnostic:
         case = replace(case, buildSystem=floor_system)
@@ -172,6 +178,37 @@ def run_tank(output, end_time, *, element_diagnostic=False):
     ], figsize=(11, 5))
     fluid = surface = None
     initial = {}
+    stages = []
+
+    def trace_kick(frame, event, result):
+        if event != 'return' or result is None or frame.f_code is not _deltaSPH_rhs.__code__ or len(stages) >= 2:
+            return
+        fields = frame.f_locals
+        state = fields['currentState']
+        pressure = fields['dvdt_pressure']
+        wall_pressure = fields['wallPressure']
+        features = dict(positions=state.positions, density=state.densities, surface=state.surfaceIndicators,
+                        pressure=state.pressures, total_acceleration=result[0].dvdt,
+                        gravity=fields['dvdt_gravity'], viscosity=fields['dvdt_diss'],
+                        pair_pressure=pressure, continuity=fields['drhodt'],
+                        density_diffusion=fields['drhodt_diss'])
+        if wall_pressure is not None:
+            features.update(pair_pressure=pressure - wall_pressure, wall_pressure=wall_pressure)
+        if element_diagnostic and not stages:
+            # Unit pressure on these same positions and density weights gives
+            # the cancellation error on the sum branch of the pressure force.
+            # These temporary fields are evaluated after the RHS returns.
+            config, scheme, adjacency = (fields[name] for name in ('config', 'schemeConfig', 'adjacency'))
+            unit = replace(state, pressures=torch.ones_like(state.pressures))
+            uniform = computePressureForceSurfaceAware(unit, config, scheme, adjacency)
+            uniform += pressureWallAcceleration(fields['boundary'], unit, config, scheme,
+                                                torch.zeros_like(state.positions))
+            exact_gradient = torch.zeros_like(state.positions)
+            exact_gradient[:, 1] = -initial['reference_density'] * initial['gravity']
+            wall_exact = pressureWallAcceleration(fields['boundary'], state, config, scheme, exact_gradient)
+            features.update(uniform_pressure_acceleration=uniform, exact_gradient_wall_pressure=wall_exact)
+        rows = state.kinds == ParticleType.Fluid.value
+        stages.append({name: value[rows].cpu() for name, value in features.items()})
 
     def initialize(ctx, system):
         nonlocal fluid, surface
@@ -233,7 +270,14 @@ def run_tank(output, end_time, *, element_diagnostic=False):
 
     try:
         with diagnostic_admission() if element_diagnostic else nullcontext():
-            result = run(case, spec)
+            previous_profile = sys.getprofile()
+            if kick_audit:
+                sys.setprofile(trace_kick)
+            try:
+                result = run(case, spec)
+            finally:
+                if kick_audit:
+                    sys.setprofile(previous_profile)
         if viewer is not None:
             viewer.finish(result.ctx, result.state, result.nSteps)
     except BaseException:
@@ -249,6 +293,9 @@ def run_tank(output, end_time, *, element_diagnostic=False):
                     pressures=weaklyCompressibleEOS(state, result.ctx.schemeConfig)[fluid].cpu(),
                     velocities=state.velocities[fluid].cpu()),
                output / ('element-final.pt' if element_diagnostic else 'sampled-final.pt'))
+    if kick_audit:
+        assert len(stages) == 2
+        torch.save(stages, output / 'first-kick.pt')
     rows = result.trajectory
     report = dict(initial=initial, viewer=registration, steps=result.nSteps, wall_seconds=result.wallTime,
                   element_diagnostic=element_diagnostic,
@@ -269,11 +316,12 @@ if __name__ == '__main__':
     mode.add_argument('--sampled-until', type=float, help='Run the sampled-wall tank to this time')
     mode.add_argument('--element-diagnostic-until', type=float,
                       help='Run the element-floor diagnostic to this time, bypassing two setup coverage checks')
+    parser.add_argument('--kick-audit', action='store_true', help='Record the two right-hand sides of one step')
     args = parser.parse_args()
     output = args.output.resolve()
     if args.element_diagnostic_until is not None:
-        run_tank(output, args.element_diagnostic_until, element_diagnostic=True)
+        run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit)
     elif args.sampled_until is not None:
-        run_tank(output, args.sampled_until)
+        run_tank(output, args.sampled_until, kick_audit=args.kick_audit)
     else:
         check(output)
