@@ -336,7 +336,19 @@ failures before relying on the fallback in a comparison.
 
 #### Proposed hydrostatic follow-up
 
-1. Establish constant-pressure balance on the assembled fluid–wall
+1. Establish the effective analytic floor placement. Freeze the sampled
+   wall and fluid lattices, masses, densities and supports. Compare the
+   authored plane with the plane whose analytic kernel occupancy matches
+   the sum over the missing solid lattice sites at the first fluid row.
+   The historical projection calibration for Wendland C2 at $h/\Delta x=4$
+   gives a clearance of $0.51984\,\Delta x$ versus the tank's authored
+   $0.5\,\Delta x$. Recheck the occupancy with Core's lattice kernel values
+   and independent Maple half-plane moments. At both clearances, measure
+   occupancy and the constant-pressure gradient residual across every
+   row within support. Report the plane offset, the first-row clearances
+   and whether the occupancy-matched plane also balances the pressure force.
+   [Projection wall placement evidence](parked/docs/fluxbridge-incompressible.md#straight-wall-lattice-calibration)
+2. Establish constant-pressure balance on the assembled fluid–wall
    stencil. Use the frozen tank to measure the sum of the discrete
    fluid gradients and the analytic wall gradient over the whole
    wall-adjacent band, including the periodic seam. Evaluate existing
@@ -345,7 +357,7 @@ failures before relying on the fallback in a comparison.
    use the same corrected interactions. Check momentum and the
    pressure–continuity work balance before selecting an assembly.
    Use the prescribed pressure condition at the actual free surface.
-2. Once the constant-field check passes, qualify the linear pressure
+3. Once the constant-field check passes, qualify the linear pressure
    contribution. Anchor pressure at the reconstructed contact and
    integrate the variation across the solid support using the shared
    affine gradient moments. The flat-floor reference supplies the
@@ -353,18 +365,18 @@ failures before relying on the fallback in a comparison.
    across the floor band and verify the corresponding body reaction.
    Keep the geometry qualification order and track the missing
    polygon occupancy term for the full affine gradient.
-3. Complete the detector inputs where support intersects a solid.
+4. Complete the detector inputs where support intersects a solid.
    Give warpSPH's surface detector the analytic solid coverage used
    by its cone, count and covariance criteria. Check the wetted floor
    and open surface in the same tank. Match the detector's wall and
    surface classifications on the existing sampled control and check
    the true interface independently.
 
-Keep each proposed operator change as a read-only comparison for
-review first. Qualify the coupled run against the initial force balance,
-pressure profile, speed, surface motion and floor clearance with the
-impulse off. Then return to the existing cylinder comparison and its
-pressure-work audit.
+Keep each proposed change to wall placement or operators as a read-only
+comparison for review first. Qualify the coupled run against the initial
+force balance, pressure profile, speed, surface motion and floor clearance
+with the impulse off. Then return to the existing cylinder comparison and
+its pressure-work audit.
 [First force balance](docs/validation.md#free-surface-render-and-first-force-balance)
 
 ## Ownership
