@@ -23,7 +23,7 @@ from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
 from warpSPH.rigidBody import withRoster
 from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
-from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
+from warpSPH.schemes.weaklyCompressible import deltaSPH
 from warpSPHCore import ParticleType
 
 
@@ -162,8 +162,20 @@ def diagnostic_admission():
     return patch.object(runner, '_requireActiveElementWalls', validate_probe)
 
 
+def diagnostic_surface_cutoff(cutoff_y):
+    """Clear the detector flags below a fixed height at both stages of the tank probe."""
+    detect = deltaSPH.detectFreeSurface
+
+    def detect_with_cutoff(state, *args, **kwargs):
+        raw, expanded, *geometry = detect(state, *args, **kwargs)
+        below = state.positions[:, 1] < cutoff_y
+        return (raw.masked_fill(below, 0), expanded.masked_fill(below, 0), *geometry)
+
+    return patch.object(deltaSPH, 'detectFreeSurface', detect_with_cutoff)
+
+
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
-             element_floor_offset_dx=0., local_only=False):
+             element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
@@ -185,7 +197,7 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
     stages = []
 
     def trace_kick(frame, event, result):
-        if event != 'return' or result is None or frame.f_code is not _deltaSPH_rhs.__code__ or len(stages) >= 2:
+        if event != 'return' or result is None or frame.f_code is not deltaSPH._deltaSPH_rhs.__code__ or len(stages) >= 2:
             return
         fields = frame.f_locals
         state = fields['currentState']
@@ -233,6 +245,7 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             sound_speed=ctx.schemeConfig.fluid.fixedSoundSpeed, initial_dt=float(ctx.config.dt),
             periodic=ctx.config.domain.periodic.tolist(),
             surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
+            surface_cutoff_y=surface_cutoff_y,
             wall_and_ghost_particles=int((~fluid).sum()),
         )
         assert initial['periodic'] == [True, False] and initial['surface_detection']
@@ -275,8 +288,10 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             registration = dict(error=f'{type(error).__name__}: {error}')
         print(f'Viewer {registration}', flush=True)
 
+    admission = diagnostic_admission() if element_diagnostic else nullcontext()
+    surface_cutoff = diagnostic_surface_cutoff(surface_cutoff_y) if surface_cutoff_y is not None else nullcontext()
     try:
-        with diagnostic_admission() if element_diagnostic else nullcontext():
+        with admission, surface_cutoff:
             previous_profile = sys.getprofile()
             if kick_audit:
                 sys.setprofile(trace_kick)
@@ -326,14 +341,19 @@ if __name__ == '__main__':
     parser.add_argument('--kick-audit', action='store_true', help='Record the two right-hand sides of one step')
     parser.add_argument('--element-floor-offset-dx', type=float, default=0.,
                         help='Raise the analytic floor by this many particle spacings; negative lowers it')
+    parser.add_argument('--surface-cutoff-y', type=float,
+                        help='Clear free-surface flags below this height in the one-step element diagnostic')
     parser.add_argument('--local-only', action='store_true', help='Keep video and measurements on disk')
     args = parser.parse_args()
     if args.element_floor_offset_dx and args.element_diagnostic_until is None:
         parser.error('--element-floor-offset-dx requires --element-diagnostic-until')
+    if args.surface_cutoff_y is not None and (args.element_diagnostic_until is None or not args.kick_audit):
+        parser.error('--surface-cutoff-y requires the one-step element diagnostic (--kick-audit)')
     output = args.output.resolve()
     if args.element_diagnostic_until is not None:
         run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
-                 element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only)
+                 element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only,
+                 surface_cutoff_y=args.surface_cutoff_y)
     elif args.sampled_until is not None:
         run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only)
     else:

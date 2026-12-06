@@ -723,6 +723,33 @@ python scripts/plot_periodic_hydrostatic_tank.py "$tank" --floor-offset
 bash maple/verify_scripts.sh 67_hydrostatic_floor
 ```
 
+### Free-surface cutoff at startup
+
+Two one-step CUDA FP32 runs use the original analytic floor position. In
+one run the diagnostic clears the surface flags for particles with
+$y < -0.5$ after detection and before each stage consumes the flags. The
+cutoff clears 1,024 flags in the four floor rows at both stages. The 1,024
+flags above the cutoff agree exactly between runs, including all 256
+particles in the top row.
+
+The two runs produce bit-for-bit identical fluid and wall pressure
+accelerations, continuity rates and density diffusion rates at both
+stages. The nearest floor row starts at $-12.03\,\mathrm{m/s^2}$ in
+both runs. Their accepted positions and velocities also agree exactly.
+The Antuono pressure force uses the sum of the pair pressures for
+nonnegative pressure regardless of the flag. The cutoff therefore rules
+out the floor's false flags as the cause of this startup force imbalance.
+[Flags and acceleration by row](../results/step15-periodic-hydrostatic-tank/surface-cutoff/comparison.png)
+
+```sh
+probe=results/step15-periodic-hydrostatic-tank/surface-cutoff
+python scripts/check_periodic_hydrostatic_tank.py "$probe/control" \
+    --element-diagnostic-until 0.001 --kick-audit --local-only
+python scripts/check_periodic_hydrostatic_tank.py "$probe/cutoff" \
+    --element-diagnostic-until 0.001 --kick-audit --surface-cutoff-y=-0.5 --local-only
+python scripts/plot_periodic_hydrostatic_tank.py "$probe" --surface-cutoff
+```
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both

@@ -214,6 +214,38 @@ def plot_floor_offset(directory):
     plt.close(fig)
 
 
+def plot_surface_cutoff(directory):
+    initial = json.loads((directory / 'cutoff' / 'summary.json').read_text())['initial']
+    cutoff = initial['surface_cutoff_y']
+    fig, (flags, force) = plt.subplots(1, 2, figsize=(9, 4.6), layout='constrained')
+    fig.suptitle('Hydrostatic tank at the first force evaluation', fontweight='bold')
+    comparisons = (('control', 'Default detector', '#315b75', 'o', 5, '-'),
+                   ('cutoff', f'Clear flags below y = {cutoff:g}', '#af4c24', 's', 8, '--'))
+    for name, label, color, marker, size, line in comparisons:
+        stage = torch.load(directory / name / 'first-kick.pt', weights_only=True)[0]
+        y, rows = np.unique(stage['positions'][:, 1].numpy(), return_inverse=True)
+        counts = np.bincount(rows, weights=stage['surface'].numpy())
+        edges = np.append(y - initial['dx'] / 2, y[-1] + initial['dx'] / 2)
+        flags.stairs(counts, edges, orientation='horizontal', baseline=None, color=color, linestyle=line)
+        mean = np.bincount(rows, weights=stage['total_acceleration'][:, 1].numpy()) / np.bincount(rows)
+        gap = (y[:4] - initial['floor']) / initial['dx']
+        force.plot(gap, mean[:4], color=color, linestyle=line, marker=marker, markersize=size,
+                   markerfacecolor=color if name == 'control' else 'none', label=label)
+
+    flags.axhline(cutoff, linewidth=.75, color='#8a949c')
+    flags.set(title='Particles flagged as free surface', xlabel='Flagged particles per row',
+              ylabel='Height y', xticks=(0, 128, 256), ylim=(-1.03, .04))
+    force.axhline(0, linewidth=.75, color='#8a949c')
+    force.set(title='Acceleration near the floor', xlabel='Height above floor / Δx',
+              ylabel='Vertical acceleration (m/s²)', xticks=(.5, 1.5, 2.5, 3.5))
+    for axis in (flags, force):
+        axis.grid(alpha=.22)
+        axis.set_axisbelow(True)
+    fig.legend(*force.get_legend_handles_labels(), loc='outside lower center', frameon=False, ncols=2)
+    fig.savefig(directory / 'comparison.png', dpi=175)
+    plt.close(fig)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
@@ -221,9 +253,12 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
     mode.add_argument('--floor-offset', action='store_true', help='Compare both analytic floor positions with the sampled wall')
+    mode.add_argument('--surface-cutoff', action='store_true', help='Plot the one-step surface cutoff comparison')
     args = parser.parse_args()
     if args.floor_offset:
         plot_floor_offset(args.directory)
+    elif args.surface_cutoff:
+        plot_surface_cutoff(args.directory)
     elif args.first_kick is None:
         plot(args.directory, args.element)
     elif args.element is not None:
