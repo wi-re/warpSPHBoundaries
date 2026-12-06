@@ -148,6 +148,24 @@ done
 bash maple/verify_scripts.sh 67_hydrostatic_floor
 ```
 
+The same `--pressure-balance` run exports the first-stage fluid column.
+Evaluate the Mayrhofer and Chiron pressure operators on that column with
+
+```sh
+TANK_BALANCE=results/tank/float64 bash maple/verify_scripts.sh 68_hydrostatic_wall_laws
+```
+
+The comparison holds the fluid positions, masses, EOS and floor fixed.
+For Mayrhofer it resolves the fluid, half-mass vertex and segment terms
+with a first-order hydrostatic Neumann reconstruction. For Chiron it
+evaluates the characteristic pressure coefficient with the exact flat-face
+integral, compares pressure-sum and first-order acoustic fluid fluxes,
+and bounds the effect of minmod reconstruction at rest. The summed force
+from explicit wall terms and the integrated face pressure are separate
+observables. [Mayrhofer et al., Eqs. 11, 37, 66–74](https://arxiv.org/pdf/1304.3692) ·
+[Ferrand et al., §3.1.2](https://doi.org/10.1002/fld.3666) ·
+[Chiron et al., Eqs. 18–23, 35–37, 107](https://doi.org/10.1016/j.cpc.2018.08.001)
+
 The independent Maple calculation evaluates the half-plane integral and the
 finite fluid lattice sum. For positive constant pressure the acceleration
 is $-2p(G_{fluid}+G_{wall})/\rho_i$. Check each term, the absolute residual,

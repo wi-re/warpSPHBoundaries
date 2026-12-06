@@ -217,6 +217,30 @@ def check_pressure_balance(output, device, precision):
         fluid = state.kinds == ParticleType.Fluid.value
         wall_band = fluid & (state.positions[:, 1] - floor['height'] < state.supports)
         y = state.positions[:, 1]
+        # Export the actual periodic column for independent first-force evaluations.
+        # Row reduction is exact only when positions repeat and the fields agree.
+        column = []
+        reference_x = None
+        dx = floor['dx']
+        if torch.any(state.velocities[fluid] != 0):
+            raise ValueError('The hydrostatic column must start at rest')
+        for level in torch.unique(y[fluid], sorted=True):
+            mask = fluid & (y == level)
+            x = torch.sort(state.positions[mask, 0]).values
+            if reference_x is None:
+                reference_x = x
+            if not torch.equal(x, reference_x) or not torch.all(x.diff() == dx):
+                raise ValueError('The periodic tank requires aligned, equally spaced fluid rows')
+            fields = torch.stack((state.densities[mask], state.pressures[mask], state.masses[mask],
+                                  state.supports[mask], stage['dvdt_gravity'][mask, 1]), dim=1)
+            if not torch.all(fields == fields[0]):
+                raise ValueError('Fluid fields vary along a tank row')
+            rho, p, mass, support, gravity_y = fields[0].tolist()
+            column.append(dict(y=float(level), density=rho, pressure=p, mass=mass, support=support,
+                               gravity_y=gravity_y))
+        (output / 'frozen-column.json').write_text(json.dumps(dict(
+            precision=precision, floor=floor['height'], dx=dx, count_x=len(reference_x), first_x=float(reference_x[0]),
+            rho0=scheme.fluid.restDensity, c0=scheme.fluid.fixedSoundSpeed, rows=column), indent=2))
         unit = replace(state, pressures=torch.ones_like(state.pressures))
         rho0 = scheme.fluid.restDensity
         equal_volume = replace(unit, densities=torch.full_like(state.densities, rho0),
