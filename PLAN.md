@@ -20,13 +20,11 @@ step is qualified for the element body.
 
 ## Where we are (6 Dec 2026)
 
-- Step 15 activates the tested wall terms in the registered `elementDiscs`
-  and `elementCircleBox` variants. Both fail containment with the fallback
-  off in the compact, mean-driven periodic box. These runs establish the
-  integration and containment result for that setup. A matched low-blockage
-  element wake remains untested.
-  [Setup limits](docs/validation.md#obstacle-pair-setup-and-scope)
-  [Continuity budget and videos](docs/validation.md#continuity-budget-and-failure-videos)
+- Step 15 element walls fail containment with the fallback off in both
+  the compact obstacle pair and the low-blockage freestream cylinder.
+  The matched sampled cylinder stays contained through `t=2`.
+  [Freestream comparison](docs/validation.md#freestream-cylinder-wake)
+  [Compact-case continuity budget](docs/validation.md#continuity-budget-and-failure-videos)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
@@ -314,10 +312,11 @@ performance gaps. Include δ⁺ comparisons for polygon domains alongside
 the unfinished triangle terms and preserve the geometry order.
 
 Use `obstaclePair` and its matched sampled baseline to exercise element
-assembly and containment in a compact, mean-driven periodic box. The
-registered low-blockage `cylinderWake` and the parked wakes give separate
-physical references for wake qualification under matched conditions.
+assembly and containment in a compact, mean-driven periodic box. Compare
+the `cylinderWake` element disc and sampled wall for wake qualification in
+the low-blockage box with the same freestream seam prescription.
 [Scope of the compact comparison](docs/validation.md#obstacle-pair-setup-and-scope)
+· [Freestream cylinder comparison](docs/validation.md#freestream-cylinder-wake)
 **Acceptance:** make a non-particle body authoritative once every row of
 the [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 used by the selected solver configuration is covered and qualified, and the
