@@ -10,8 +10,8 @@ they apply: [coupling integrals](derivations/boundary-coupling-integrals.md),
 [polyhedral moments](derivations/polyhedral-moments.md),
 [validation](validation.md) and the [plan](../PLAN.md).
 
-**Live state.** The supported Warp δ⁺-SPH configuration assembles wall
-terms into the step for an element-only roster. A mixed roster keeps the
+**Live state.** Warp δ⁺-SPH assembles wall terms for admitted element-only
+rosters. Physical qualification of those configurations is open. A mixed roster keeps the
 sampled walls authoritative and exposes its element rows as probes.
 The same element callers supply continuity, pressure, mirror viscosity,
 exterior shift projection and the local contact-normal impulse. The
@@ -457,14 +457,14 @@ projection for transport shifting, and signed local surface geometry
 for the fallback impulse. The staged shift applies the existing solver law
 to its particle stencil before contact projection. Wall completion of its
 concentration gradient remains deferred.
-[Fluid-only stencil checks](validation.md#first-target-fluid-only-stencil-checks)
+[Fluid-only stencil checks](../tests/test_pressure_wall.py)
 
 Comparing element and sampled walls in `obstaclePair` exercises assembly
 and containment under the same compact periodic forcing. The registered
 low-blockage cylinder wake uses a larger domain and streamwise Dirichlet
 seam buffers. The parked low-blockage disc and square wakes also used
 Michel shifting and its wall terms. These are separate physical references.
-[Setup limits](validation.md#obstacle-pair-setup-and-scope)
+[Setup limits](../../warpSPH/src/warpSPH/runner/runner.py)
 
 **Wall viscosity (decided 2 December 2026).** Use the parked mirror closure
 that produced the wake vortex streets and drag values (parked
@@ -484,7 +484,7 @@ follows the case's fluid viscosity law:
   For a fixed disc, the signed `L_0` can be negative even on the fluid
   side of the contour. In that band this closure adds kinetic energy
   to a particle with nonzero relative velocity. See the registered
-  [wall-model diagnosis](validation.md#wall-model-diagnosis).
+  [signed disc calculation](../maple/66_disc_wall_viscous_power.mpl).
 - *Morris viscosity* (the later Morris/mirror wakes):
 
       a_i = −4 ν I_0[K_1] (v_i − u_b(x_i)).
@@ -504,7 +504,7 @@ evaluators. The artificial mirror caller adds acceleration to the stage
 dissipation for constant and no-slip element walls in an element-only
 roster. Physical viscosity and other wall velocity conditions require
 their own evaluated wall terms at setup.
-[Laplacian coverage](integral-work-plan.md#direct-laplacian-for-the-first-target)
+[Laplacian coverage](../results/consistency-audit/history/integral-work-plan.md#direct-laplacian-for-the-first-target)
 
 The reaction force is the opposite of `m_i a_i` per element. The artificial
 mirror caller returns its two force components in the viscous element load
@@ -570,7 +570,7 @@ variants select this representation and default to `mdbcNoPenShiftMode=off`.
 An explicit solver override enables the fallback for its separate checks.
 Setup checks availability of the
 configured surface, density, transport and contact operations.
-[End-to-end results](validation.md#active-obstacle-pair)
+[End-to-end results](../results/step15/)
 
 **Shifting at an element wall.** The exterior normal projection in
 `modules/shifting/elementWall.py` visits each body whose elements overlap
@@ -796,7 +796,7 @@ gradient against the known field, then checks the constant-contact
 acceleration against Maple. The production gradient is still evaluated
 from the stage's evolving pressure field. The symmetric and renormalized
 accelerations still need independent reference qualification.
-[Fluid-only stencil checks](validation.md#first-target-fluid-only-stencil-checks)
+[Fluid-only stencil checks](../tests/test_pressure_wall.py)
 The `C − λI` term itself is checked in
 [`tests/test_affine_trace.py`](../tests/test_affine_trace.py).
 

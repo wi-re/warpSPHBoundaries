@@ -9,11 +9,11 @@ interactions are evaluated. Rigid-body integration stays in warpSPH. The
 target geometries are 2D triangle area meshes, polygon boundary meshes and
 discs, then 3D tetrahedral meshes, triangle boundary meshes and cylinders.
 
-Analytic integrals, forces, fields, materials, wall laws and closures are
-parked under [parked/](parked/) and return only once the pipeline works
-consistently across geometries and cases. The active plan is
-[PLAN.md](PLAN.md); [docs/validation.md](docs/validation.md) gives the test
-commands and where generated evidence is stored.
+The live planar evaluators serve the δ⁺-SPH continuity, pressure and
+viscosity callers. The integrated analytic floor fails the constant-pressure
+balance check, and element obstacles fail containment in the registered wake.
+[Active plan](PLAN.md) · [Interface contract](docs/discretization-interface.md) ·
+[Validation commands](docs/validation.md)
 
 ```bash
 pip install -e '.[test]'

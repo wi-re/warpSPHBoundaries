@@ -768,4 +768,4 @@ $Y=X/(1+i\eta)$ with $0<\eta<1$. The complex argument satisfies
 $|Y|\le X<1$. These Gauss and Appell forms provide analytic diagnostic
 representations for elementary integrals. They add no required
 function family for the ordinary straight-edge inventory.
-[Gauss and elliptic identities](https://dlmf.nist.gov/19.5) · [Appell integral representation](https://dlmf.nist.gov/16.15.E1) · [Straight-edge diagnostic](triangle-polygon-moments.md#direct-special-function-evaluation-on-a-finite-interval) · [Archived fraction bounds](../integral-work-plan.md#runtime-evaluation-and-cost)
+[Gauss and elliptic identities](https://dlmf.nist.gov/19.5) · [Appell integral representation](https://dlmf.nist.gov/16.15.E1) · [Straight-edge diagnostic](triangle-polygon-moments.md#direct-special-function-evaluation-on-a-finite-interval) · [Archived fraction bounds](../../results/consistency-audit/history/integral-work-plan.md#runtime-evaluation-and-cost)

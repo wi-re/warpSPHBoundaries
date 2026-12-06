@@ -4,13 +4,13 @@
 
 **Derived and elementary.** Every specified integral in the table has an elementary solution for 2D triangles and straight-sided polygons, with the piecewise-polynomial simulation kernels and polynomial fields assumed here. Ordinary wall coupling uses three moment families, $\textcolor{#3979B8}{I_\alpha[W]}$, $\textcolor{#AD651E}{I_\alpha[K_1]}$ and $\textcolor{#B45471}{I_\alpha[W_{rr}]}$. Here $I_\alpha[K]$ integrates a coordinate monomial times $K$ over the occupied support, and $K_1=-W_r/r$. Constant, linear and distributed loads select different monomials from the same families. [Equations by term](#straight-sided-moment-inventory) · [Maple checks](#8-what-maple-checked)
 
-The ordinary moments reduce to finite combinations of powers, square roots, logarithms and inverse trigonometric functions. The Maple endpoint formulas establish the reduction in real arithmetic. The archived Warp prototypes evaluated some of those endpoint expressions with finite continued fractions to mitigate cancellation. Their runtime evaluation paths were rejected. [Elementary line primitives](#what-the-line-primitive-actually-integrates) · [Implementation review](../integral-work-plan.md#runtime-evaluation-and-cost)
+The ordinary moments reduce to finite combinations of powers, square roots, logarithms and inverse trigonometric functions. The Maple endpoint formulas establish the reduction in real arithmetic. The archived Warp prototypes evaluated some of those endpoint expressions with finite continued fractions to mitigate cancellation. Their runtime evaluation paths were rejected. [Elementary line primitives](#what-the-line-primitive-actually-integrates) · [Implementation review](../../results/consistency-audit/history/integral-work-plan.md#runtime-evaluation-and-cost)
 
 | Term a solver needs | What has actually been implemented |
 | --- | --- |
 | Constant-contact pressure and continuity gradient $G$ | **Live** for both geometries and all seven simulation kernels in the read-only continuity and pressure calculations. |
 | Occupancy, linear fields and polynomial bulk drag | **Shared evaluator** for C2 triangle occupancy and the two first kernel moment components on both geometries. Higher polynomial material products remain partial. |
-| Direct Laplacian for viscosity | **Live** for $L_0$ in the read-only artificial mirror viscosity. Both first moment components are now shared requests. The internal numerical inventory measures all three second moments and the rigid-rotation trace. [Status](../integral-work-plan.md#direct-laplacian-for-the-first-target) |
+| Direct Laplacian for viscosity | **Live** for $L_0$ in the read-only artificial mirror viscosity. Both first moment components are now shared requests. The internal numerical inventory measures all three second moments and the rigid-rotation trace. [Status](../../results/consistency-audit/history/integral-work-plan.md#direct-laplacian-for-the-first-target) |
 | Unregularized Morris, projected viscosity and split Hessian | **Internal Warp baseline** for scalar unregularized Morris, the separate two-sided projected components and the full unweighted Hessian. The weighted projected and radial terms have edge diagnostics through field degree two. The named parked Morris operator uses a shifted denominator. |
 | Cone gradient, support area and wedge area | **Parked** for triangles and polygons. |
 | Positive affine pressure, active gradient and moving pressure chord | **Parked for one case** with a nonperiodic convex polygon container, exterior solid and Wendland C2. The general straight-sided clipping formula is derived. |
@@ -148,7 +148,7 @@ $$
 
 The occupancy $\lambda$ already includes $C_2$. The result is dimensionless. A whole support disc has $\lambda=1$, zero boundary flux and trace $4$. On a radial wedge whose other boundaries lie outside support the result is four times the occupied angle fraction.
 
-For a truncated layer $c_k u^k$, $u=(R-q)_+$, the boundary profile inside its knot is $(k-2)c_k u^k-kR c_k u^{k-1}$. Combining these coefficients before integration reuses the ordinary line moments and evaluates just one scalar on the edge. The closed-element Maple check independently sums the two Cartesian second moments of $W_{rr}-K_1$. [Implementation and measurements](../validation.md#quadratic-laplacian-trace-for-planar-rigid-rotation)
+For a truncated layer $c_k u^k$, $u=(R-q)_+$, the boundary profile inside its knot is $(k-2)c_k u^k-kR c_k u^{k-1}$. Combining these coefficients before integration reuses the ordinary line moments and evaluates just one scalar on the edge. The closed-element Maple check independently sums the two Cartesian second moments of $W_{rr}-K_1$. [Implementation and measurements](../../results/consistency-audit/history/validation.md#quadratic-laplacian-trace-for-planar-rigid-rotation)
 
 ### Definite line moments for the polynomial edge flux
 
@@ -442,7 +442,7 @@ s=\frac{e-d^2/e}{2},\qquad r=\frac{e+d^2/e}{2},\qquad
 \frac{ds}{de}=\frac{r}{e}.
 $$
 
-The archived prototype evaluated a continued fraction on pieces with Euler step $x=e_1/e_0-1\le1/4$. It split wider intervals into $m=2$ or $4$ pieces with common ratio $(1+x)^{1/m}$. This gave the prototype its bound $(5/4)^4-1=369/256$. Rationalizing the half-step as $x/(1+\sqrt{1+x})$ retains small differences. Maple verifies that the exact integrals on the pieces add to the original integral. The step bounds come from the prototype's approximation domain. [Maple partition check](../../maple/39_occupancy_euler_partition.mpl) · [Implementation review](../integral-work-plan.md#runtime-evaluation-and-cost)
+The archived prototype evaluated a continued fraction on pieces with Euler step $x=e_1/e_0-1\le1/4$. It split wider intervals into $m=2$ or $4$ pieces with common ratio $(1+x)^{1/m}$. This gave the prototype its bound $(5/4)^4-1=369/256$. Rationalizing the half-step as $x/(1+\sqrt{1+x})$ retains small differences. Maple verifies that the exact integrals on the pieces add to the original integral. The step bounds come from the prototype's approximation domain. [Maple partition check](../../maple/39_occupancy_euler_partition.mpl) · [Implementation review](../../results/consistency-audit/history/integral-work-plan.md#runtime-evaluation-and-cost)
 
 On a complete chord near the query, subtract the signed half-support mass analytically from the outward deficit. The remaining outward deficit is $-(dJ+N(d))$ by the normal integration-by-parts identity in the preceding section. The correction $N(d)$ carries its cubic height factor through the calculation. This avoids computing a small mass from two rounded half-support contributions.
 
@@ -469,7 +469,7 @@ $$
 H_{p,R}(r)=\frac{(R-r)^{p+1}[R+(p+1)r]}{(p+1)(p+2)},\qquad r\le R.
 $$
 
-Before applying the layer coefficient and Core's planar normalization, its signed integral is $[R V_{p+1}+(p+1)d U_{p+1}]/[(p+1)(p+2)]$ with $u=R-r$. Clip the line to the layer radius and sum the layer contributions. Wendland uses one layer at $R=1$. Each starts with the exact seeds $T_0=[s]$, $U_0=[\operatorname{asinh}(s/|d|)]$ and $V_0=[\operatorname{atan}(s/d)]$. The trace recurrence in the shared line moments advances $T_j,U_j$ and the identity $V_{j+1}=R V_j-d U_j$ advances the third seed. These are finite algebraic updates fixed by the kernel degree. The grazing subtraction in the forward updates is ill-conditioned at Core precision, including a registered `drivenSquare` query. [Edge evaluator](../../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) · [Numerical findings](../integral-work-plan.md)
+Before applying the layer coefficient and Core's planar normalization, its signed integral is $[R V_{p+1}+(p+1)d U_{p+1}]/[(p+1)(p+2)]$ with $u=R-r$. Clip the line to the layer radius and sum the layer contributions. Wendland uses one layer at $R=1$. Each starts with the exact seeds $T_0=[s]$, $U_0=[\operatorname{asinh}(s/|d|)]$ and $V_0=[\operatorname{atan}(s/d)]$. The trace recurrence in the shared line moments advances $T_j,U_j$ and the identity $V_{j+1}=R V_j-d U_j$ advances the third seed. These are finite algebraic updates fixed by the kernel degree. The grazing subtraction in the forward updates is ill-conditioned at Core precision, including a registered `drivenSquare` query. [Edge evaluator](../../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) · [Numerical findings](../../results/consistency-audit/history/integral-work-plan.md)
 
 #### Grazing factors for complete and partial chords
 

@@ -1,7 +1,7 @@
 """Elementary compact occupancy flux for straight edges.
 
 The forward moments lose the small signal on grazing intervals. See the
-registered comparison in docs/integral-work-plan.md.
+grazing analysis in docs/derivations/triangle-polygon-moments.md.
 """
 
 import warp as wp
