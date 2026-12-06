@@ -51,9 +51,57 @@ def plot_controls(directory, output):
     plt.close(fig)
 
 
+def plot_element_wake(directory, output):
+    figure, axes = plt.subplots(4, 1, figsize=(9.5, 8), sharex=True, layout='constrained')
+    histories = {}
+    for variant, label, color in (
+        ('elementDisc', 'Element disc', '#a93c32'),
+        ('default', 'Sampled wall', '#286580'),
+    ):
+        recording = directory / variant
+        rows = json.loads((recording / 'trajectory.json').read_text())
+        histories[variant] = {row['step']: row['t'] for row in rows}
+        time = [row['t'] for row in rows]
+        for axis, values in zip(axes, (
+            [row['inside'] for row in rows],
+            [max(0, -row['gap_dx']) for row in rows],
+            [100 * (row['rho_mean'] - 1) for row in rows],
+            [row['maxVelocity'] for row in rows],
+        ), strict=True):
+            axis.plot(time, values, color=color, label=label, lw=1.25)
+        first = next((row['t'] for row in rows if row['inside'] > 0), None)
+        if first is not None:
+            axes[0].axvline(first, color=color, alpha=.6, linestyle=':', linewidth=1)
+
+    for axis, label in zip(axes, ('Fluid centres inside', 'Deepest entry / Δx',
+                                  'Mean density change (%)', 'Peak speed / U∞'), strict=True):
+        axis.set_ylabel(label)
+        axis.grid(color='#e6eaed')
+        axis.set_axisbelow(True)
+    axes[-1].set_xlabel('Simulated time')
+    axes[0].legend(loc='upper right', frameon=False)
+    figure.suptitle('Cylinder wake with the no-penetration impulse off', fontweight='bold')
+    figure.savefig(output, dpi=170)
+    plt.close(figure)
+
+    from compare_wake_closeups import compare_closeups
+
+    element, sampled = histories['elementDisc'], histories['default']
+    paired_times = {step: time for step, time in element.items() if sampled.get(step) == time}
+    paired_times[0] = element[-1]  # The frame numbered zero is the startup state.
+    compare_closeups(directory / 'elementDisc' / 'closeup-frames', directory / 'default' / 'closeup-frames',
+                     directory / 'containment-comparison.mp4',
+                     labels=('Element disc', 'Sampled wall'), heading='Freestream cylinder wake',
+                     frame_times=paired_times, framerate=20)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--element-wake', action='store_true', help='Plot the matched element and sampled trajectories')
     args = parser.parse_args()
-    plot_controls(args.directory, args.output or args.directory / 'first-wall-crossing.png')
+    if args.element_wake:
+        plot_element_wake(args.directory, args.output or args.directory / 'wake-stability.png')
+    else:
+        plot_controls(args.directory, args.output or args.directory / 'first-wall-crossing.png')

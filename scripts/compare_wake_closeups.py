@@ -12,9 +12,14 @@ def frame_paths(directory):
     return {int(path.stem.removeprefix('frame_')): path for path in directory.glob('frame_*.png')}
 
 
-def compare_closeups(generic, rigid, output):
-    left, right = frame_paths(generic), frame_paths(rigid)
-    shared = sorted(left.keys() & right.keys())
+def compare_closeups(left_directory, right_directory, output, *,
+                    labels=('Generic continuity', 'Rigid-wall continuity'),
+                    heading='Cartesian cylinder wake', frame_times=None, framerate=10):
+    left, right = frame_paths(left_directory), frame_paths(right_directory)
+    shared = left.keys() & right.keys()
+    if frame_times is not None:
+        shared &= frame_times.keys()
+    shared = sorted(shared)
     if not shared:
         raise ValueError('The two recordings have no corresponding steps')
 
@@ -25,9 +30,11 @@ def compare_closeups(generic, rigid, output):
         for number, index in enumerate(shared):
             canvas = Image.new('RGB', (1254, 666), '#f5f7f9')
             draw = ImageDraw.Draw(canvas)
-            draw.text((627, 15), f'Cartesian cylinder wake · step {index + 1} · t = {(index + 1)*0.00025:.5f}',
+            step = index + 1 if index else 0
+            time = step * 0.00025 if frame_times is None else frame_times[index]
+            draw.text((627, 15), f'{heading} · step {step} · t = {time:.5f}',
                       font=caption, fill='#25333f', anchor='mt')
-            for x, frames, label in ((10, left, 'Generic continuity'), (636, right, 'Rigid-wall continuity')):
+            for x, frames, label in zip((10, 636), (left, right), labels, strict=True):
                 draw.text((x + 304, 50), label, font=title, fill='#162530', anchor='mt')
                 with Image.open(frames[index]) as source:
                     if source.size != (1248, 576):
@@ -37,7 +44,7 @@ def compare_closeups(generic, rigid, output):
             draw.text((627, 637), 'Red markers show fluid centres inside the disc',
                       font=caption, fill='#25333f', anchor='mt')
             canvas.save(Path(scratch) / f'frame_{number:06d}.png')
-        video = encodeFrames(scratch, framerate=10, gif=False)
+        video = encodeFrames(scratch, framerate=framerate, gif=False)
         if video is None:
             raise RuntimeError('The comparison video could not be encoded')
         Path(video).replace(output)

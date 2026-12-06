@@ -1,0 +1,144 @@
+"""Compare sampled and element discs in the registered periodic freestream wake."""
+
+import argparse
+from dataclasses import replace
+from hashlib import sha256
+import json
+import math
+from pathlib import Path
+from time import perf_counter
+
+import torch
+
+from plot_wake_closeup import wake_closeup
+from warpSPH.cases.wallBounded.cylinderWake import cylinderWakeCase
+from warpSPH.runner import RunConfiguration, run
+from warpSPH.runner.media import encodeFrames
+from warpSPHCore.math import periodic_difference
+
+
+def measure(variant, output, end_time):
+    output.mkdir(parents=True, exist_ok=True)
+    document = RunConfiguration(
+        cylinderWakeCase.name, variant=variant,
+        simulation=dict(tLimit=end_time, integrationScheme='symplecticEuler',
+                        precision='float32', device='cuda:0', cudaGraph=False,
+                        plot=True, video=True, show=False, quiet=True, progress=True,
+                        plotBackend='vispy', plotInterval=40, store=False,
+                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1),
+        params=dict(soundSpeed=26.0, targetDt=0.00025),
+        solver=dict(mdbcNoPenShiftMode='off'),
+    )
+    document.save(output / 'launch.json')
+    spec = document.resolve(cylinderWakeCase)
+    setup_close, update_close = wake_closeup()
+    close_frames = output / 'closeup-frames'
+    close_frames.mkdir(exist_ok=True)
+    initialized = {}
+    close_plotter = None
+
+    def initialize(ctx, system):
+        cylinderWakeCase.initialConditions(ctx, system)
+        state = system.state
+        body, = state.rigidBodies
+        boundary, = ctx.schemeConfig.boundaryConditions
+        assert (body.discretization is not None) == (variant == 'elementDisc')
+        assert boundary.dirichletFunctions.keys() == {'velocities'} and not boundary.forcingFunctions
+        assert ctx.schemeConfig.mdbcNoPenShiftMode == 'off'
+        assert not state.bodyVelocities.any() and body.kind.name == 'noSlip'
+        fluid = state.kinds == 0
+        initialized.update(
+            fluid=int(fluid.sum()), wall_and_ghost=int((~fluid).sum()),
+            dt=float(ctx.config.dt), c0=ctx.schemeConfig.fluid.fixedSoundSpeed,
+            rho0=ctx.schemeConfig.fluid.restDensity,
+            fluid_sha256={name: sha256(getattr(state, name)[fluid].cpu().numpy().tobytes()).hexdigest()
+                          for name in ('positions', 'velocities', 'masses', 'supports', 'densities')},
+        )
+        ctx.scratch['monitorCentre'] = state.positions.new_tensor(ctx.param('obstacleOffset'))
+        print(f'{variant} initialized {initialized}', flush=True)
+
+    def observe(ctx, system):
+        state = system.state
+        domain = ctx.config.domain
+        local = periodic_difference(state.positions, ctx.scratch['monitorCentre'],
+                                    domain.periodic, domain.max - domain.min)
+        gap = local.square().sum(dim=1).sqrt() - ctx.param('obstacleSize')
+        fluid = state.kinds == 0
+        density = state.densities / ctx.schemeConfig.fluid.restDensity
+        inside = fluid & (gap < 0)
+        readings = torch.stack((
+            gap.masked_fill(~fluid, torch.inf).min() / ctx.config.dx,
+            inside.sum(),
+            density.masked_fill(~fluid, 0).sum() / initialized['fluid'],
+            density.masked_fill(~fluid, torch.inf).min(),
+            density.masked_fill(~fluid, -torch.inf).max(),
+            state.velocities.square().sum(dim=1).masked_fill(~fluid, 0).max().sqrt(),
+        )).tolist()
+        return dict(zip(('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity'), readings))
+
+    def setup_plot(ctx, system):
+        nonlocal close_plotter
+        main = cylinderWakeCase.setupPlot(ctx, system)
+        close_plotter = setup_close(replace(ctx, imagePath=str(close_frames)), system)
+        return main
+
+    def update_plot(ctx, system, main, step):
+        cylinderWakeCase.updatePlot(ctx, system, main, step)
+        update_close(replace(ctx, imagePath=str(close_frames)), system, close_plotter, step)
+
+    case = replace(cylinderWakeCase, initialConditions=initialize, diagnostics=observe,
+                   setupPlot=setup_plot, updatePlot=update_plot)
+    remote = None
+    registration = {}
+    try:
+        from warpsph_remote.publisher import SimulationPublisher
+
+        remote = SimulationPublisher(f'Cylinder wake | {variant} | t={end_time:g}', measurements=True)
+        registration = dict(run_id=remote.id, endpoint=remote.info['endpoint'])
+        case = remote.bind_case(case)
+    except Exception as exc:
+        registration = dict(error=f'{type(exc).__name__}: {exc}')
+    print(f'Viewer {registration}', flush=True)
+
+    start = perf_counter()
+    try:
+        result = run(case, spec)
+        if remote is not None:
+            remote.finish(result.ctx, result.state, result.nSteps)
+    except BaseException:
+        if remote is not None:
+            remote.close(status='failed')
+        raise
+    else:
+        if remote is not None:
+            remote.close(status='failed' if result.diverged else 'completed', message=result.stopReason or '')
+    close_video = encodeFrames(str(close_frames), framerate=30, gif=False)
+
+    series = result.trajectory
+    crossings = [row for row in series if row['inside'] > 0]
+    nonfinite = [row for row in series if any(not math.isfinite(row[key])
+                 for key in ('rho_min', 'rho_max', 'maxVelocity', 'gap_dx'))]
+    receipt = dict(
+        variant=variant, initialized=initialized, viewer=registration, steps=result.nSteps,
+        stop_reason=result.stopReason, diverged=result.diverged, wall_seconds=result.wallTime,
+        elapsed_seconds=perf_counter() - start, average_step_ms=float(result.series('stepTime_ms')[1:].mean()),
+        first_crossing=crossings[0] if crossings else None,
+        steps_with_crossings=len(crossings),
+        maximum_inside=max(row['inside'] for row in series),
+        deepest_crossing=min(series, key=lambda row: row['gap_dx']),
+        first_nonfinite=nonfinite[0] if nonfinite else None,
+        peak_speed=max(row['maxVelocity'] for row in series if math.isfinite(row['maxVelocity'])),
+        initial=series[0], final=series[-1], video=result.videoPath, closeup=str(close_video),
+    )
+    (output / 'summary.json').write_text(json.dumps(receipt, indent=2))
+    (output / 'trajectory.json').write_text(json.dumps(series))
+    print(json.dumps(receipt, indent=2), flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('variant', choices=('default', 'elementDisc'))
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--end-time', type=float, default=2.0)
+    args = parser.parse_args()
+    measure(args.variant, args.output.resolve(), args.end_time)
