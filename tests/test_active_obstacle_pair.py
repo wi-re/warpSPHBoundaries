@@ -75,16 +75,15 @@ def test_obstacle_pair_advances_with_element_walls(tensor, sampled, element, int
         assert system.elementWallShift is not None
         torch.testing.assert_close(state.positions, before_shift + system.elementWallShift, atol=0, rtol=0)
 
-    def spec(variant):
-        return RunConfiguration(case=case.name, variant=variant,
+    baseline = RunConfiguration(case=case.name, variant=sampled,
                                 solver={'mdbcNoPenShiftMode': 'off'}).resolve(case)
-
-    run(replace(case, initialConditions=initial_conditions), spec(sampled), nSteps=1, **options)
+    active = RunConfiguration(case=case.name, variant=element).resolve(case)
+    run(replace(case, initialConditions=initial_conditions), baseline, nSteps=1, **options)
     previous = sys.getprofile()
     sys.setprofile(observe)
     try:
         result = run(replace(case, initialConditions=initial_conditions, postStep=post_step),
-                     spec(element), nSteps=4, **options)
+                     active, nSteps=4, **options)
     finally:
         sys.setprofile(previous)
     assert result.nSteps == 4 and not result.diverged
