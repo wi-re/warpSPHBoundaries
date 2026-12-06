@@ -21,11 +21,12 @@ from warpSPH.initializers import initializeWeaklyCompressibleSimulation
 from warpSPH.modules.eos import weaklyCompressibleEOS
 from warpSPH.modules.pressure import computePressureForceSurfaceAware
 from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
-from warpSPH.rigidBody import withRoster
+from warpSPH.modules.pressure.wp_surfaceAware import computePressureSurfaceAwareWarp
+from warpSPH.rigidBody import attachRigidBodies, withRoster
 from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
 from warpSPH.schemes.weaklyCompressible import deltaSPH
-from warpSPHCore import ParticleType
+from warpSPHCore import OperationDirection, OperationProperties, ParticleType, SupportScheme
 from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries import fluxbridge as fb
@@ -69,14 +70,8 @@ def configure(ctx):
     alignInteriorDomainToLattice(domain, ctx.scratch['interiorDomain'], ctx.config.dx)
 
 
-def floor_system(ctx, *, offset_dx=0.):
-    dambreakCase.buildSystem(ctx)
-    fluid, = (region for region in ctx.schemeConfig.regions if region.type == RegionType.Fluid)
-    ctx.schemeConfig.regions = [fluid]
-    system = initializeWeaklyCompressibleSimulation(
-        [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False,
-    )
-    state = system.state
+def attach_floor(ctx, state, *, offset_dx=0.):
+    """Append the stationary polygon at the physical floor to this state's roster."""
     _, strips, _ = _channel(ctx.config.dx, state.positions.dtype, state.positions.device, 'polygons')
     floor = RigidBody(
         mass=None, inertia=None, sdf=None, kind=BCType.noSlip, discretization=strips[0].discretization,
@@ -87,8 +82,25 @@ def floor_system(ctx, *, offset_dx=0.):
     )
     pose = state.positions.new_zeros((1, 3))
     pose[0, 1] = ctx.scratch['interiorDomain'].min[1] + 1 + offset_dx * ctx.config.dx
-    system.state = withRoster(state, [floor], bodyPoses=pose, bodyVelocities=torch.zeros_like(pose),
-                              bodyAccelerations=torch.zeros_like(pose))
+    floor.bodyID = len(state.rigidBodies)
+    zero = torch.zeros_like(pose)
+
+    def append(prior, value):
+        return value if prior is None else torch.cat((prior, value))
+
+    return withRoster(state, (*state.rigidBodies, floor), bodyPoses=append(state.bodyPoses, pose),
+                      bodyVelocities=append(state.bodyVelocities, zero),
+                      bodyAccelerations=append(state.bodyAccelerations, zero))
+
+
+def floor_system(ctx, *, offset_dx=0.):
+    dambreakCase.buildSystem(ctx)
+    fluid, = (region for region in ctx.schemeConfig.regions if region.type == RegionType.Fluid)
+    ctx.schemeConfig.regions = [fluid]
+    system = initializeWeaklyCompressibleSimulation(
+        [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False,
+    )
+    system.state = attach_floor(ctx, system.state, offset_dx=offset_dx)
     return system
 
 
@@ -178,6 +190,80 @@ def check(output):
     (output / 'sampling.json').write_text(json.dumps(receipt, indent=2))
     plot_sampling(output, **sampling)
     print(json.dumps(receipt, indent=2), flush=True)
+
+
+def check_pressure_balance(output, device, precision):
+    """Freeze the first sampled RHS and compare the two wall measures on identical rows."""
+    output.mkdir(parents=True, exist_ok=True)
+    case, spec = tank_case(output)
+    spec = spec.merged(device=device, precision=precision, plot=False, video=False, store=False,
+                       progress=False, exportRoot=str(output))
+    floor = {}
+    rows = []
+
+    def initialize(ctx, system):
+        dambreakCase.initialConditions(ctx, system)
+        state = attachRigidBodies(system.state, ctx.schemeConfig.regions)
+        if not state.rigidBodies or any(body.discretization is not None for body in state.rigidBodies):
+            raise ValueError('The control requires the sampled floor in the case roster')
+        system.state = attach_floor(ctx, state)
+        floor.update(height=float(ctx.scratch['interiorDomain'].min[1]), dx=ctx.config.dx)
+
+    def observe(frame, event, result):
+        if rows or event != 'return' or result is None or frame.f_code is not deltaSPH._deltaSPH_rhs.__code__:
+            return
+        stage = frame.f_locals
+        state, config, scheme = (stage[key] for key in ('currentState', 'config', 'schemeConfig'))
+        fluid = state.kinds == ParticleType.Fluid.value
+        wall_band = fluid & (state.positions[:, 1] - floor['height'] < state.supports)
+        y = state.positions[:, 1]
+        unit = replace(state, pressures=torch.ones_like(state.pressures))
+        rho0 = scheme.fluid.restDensity
+        equal_volume = replace(unit, densities=torch.full_like(state.densities, rho0),
+                               masses=torch.full_like(state.masses, rho0 * floor['dx']**2))
+
+        def pair(frozen, direction):
+            properties = OperationProperties(kernel=config.kernel, supportMode=SupportScheme.SuperSymmetric,
+                                             operationMode=direction)
+            return computePressureSurfaceAwareWarp(
+                frozen, properties, config.domain, adjacency=stage['adjacency'], pressureTerm=scheme.pressureForceTerm,
+                queryPressures=frozen.pressures, querySurfaceMask=frozen.surfaceIndicators)
+
+        cases = (
+            ('hydrostatic', state, stage['wallPressure']),
+            ('unit_pressure', unit, None),
+            ('equal_volume_unit_pressure', equal_volume, None),
+        )
+        for name, frozen, element in cases:
+            particles = pair(frozen, OperationDirection.FluidToFluid)
+            sampled = pair(frozen, OperationDirection.BoundaryToFluid)
+            if element is None:
+                element = pressureWallAcceleration(stage['boundary'], frozen, config, scheme, torch.zeros_like(state.positions))
+            gravity = stage['dvdt_gravity'] if name == 'hydrostatic' else 0
+            fields = dict(fluid=particles, sampled_wall=sampled, element_wall=element,
+                          sampled_net=particles + sampled + gravity, element_net=particles + element + gravity)
+            for level in torch.unique(y[wall_band], sorted=True):
+                mask = wall_band & (y == level)
+                record = dict(field=name, gap_dx=float((level - floor['height']) / floor['dx']), count=int(mask.sum()))
+                for key, value in fields.items():
+                    band = value[mask]
+                    record[key] = dict(y_min=float(band[:, 1].min()), y_mean=float(band[:, 1].double().mean()),
+                                       y_max=float(band[:, 1].max()), max_abs_x=float(band[:, 0].abs().max()))
+                if name == 'hydrostatic':
+                    record['sampled_rhs_max_difference'] = float((fields['sampled_net'] - result[0].dvdt)[mask].abs().max())
+                    for key in ('drhodt', 'drhodt_diss', 'dvdt_diss', 'wallRate', 'wallViscosity'):
+                        record[key + '_max_abs'] = float(stage[key][mask].abs().max())
+                rows.append(record)
+
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        result = run(replace(case, initialConditions=initialize), spec)
+    finally:
+        sys.setprofile(previous)
+    if result.diverged or result.nSteps != 1 or not rows:
+        raise RuntimeError('Missing first-stage pressure balance')
+    (output / 'pressure-balance.json').write_text(json.dumps(rows, indent=2))
 
 
 def diagnostic_admission():
@@ -390,6 +476,9 @@ if __name__ == '__main__':
     mode.add_argument('--sampled-until', type=float, help='Run the sampled-wall tank to this time')
     mode.add_argument('--element-diagnostic-until', type=float,
                       help='Run the element-floor diagnostic to this time, bypassing two setup coverage checks')
+    mode.add_argument('--pressure-balance', action='store_true', help='Measure the frozen first RHS with a read-only polygon')
+    parser.add_argument('--device', default='cuda:0', help='Device for the frozen pressure balance')
+    parser.add_argument('--precision', choices=('float32', 'float64'), default='float32', help='Precision for the frozen pressure balance')
     parser.add_argument('--kick-audit', action='store_true', help='Record the two right-hand sides of one step')
     parser.add_argument('--element-floor-offset-dx', type=float, default=0.,
                         help='Raise the analytic floor by this many particle spacings; negative lowers it')
@@ -406,7 +495,9 @@ if __name__ == '__main__':
     if args.affine_pressure_audit and (args.element_diagnostic_until is None or not args.kick_audit):
         parser.error('--affine-pressure-audit requires the one-step element diagnostic (--kick-audit)')
     output = args.output.resolve()
-    if args.element_diagnostic_until is not None:
+    if args.pressure_balance:
+        check_pressure_balance(output, args.device, args.precision)
+    elif args.element_diagnostic_until is not None:
         run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
                  element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only,
                  surface_cutoff_y=args.surface_cutoff_y, affine_pressure_audit=args.affine_pressure_audit)
