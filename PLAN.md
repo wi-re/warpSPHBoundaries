@@ -22,8 +22,10 @@ step is qualified for the element body.
 
 - Step 15 activates the tested wall terms in the registered `elementDiscs`
   and `elementCircleBox` variants. Both fail containment with the fallback
-  off. At entry the fluid-pair rate outweighs wall compression, and the
-  subsequent mean-density rise accumulates in the fluid-pair term.
+  off in the compact, mean-driven periodic box. These runs establish the
+  integration and containment result for that setup. A matched low-blockage
+  element wake remains untested.
+  [Setup limits](docs/validation.md#obstacle-pair-setup-and-scope)
   [Continuity budget and videos](docs/validation.md#continuity-budget-and-failure-videos)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
@@ -311,8 +313,11 @@ schemes on matched workloads before targeting individual accuracy or
 performance gaps. Include δ⁺ comparisons for polygon domains alongside
 the unfinished triangle terms and preserve the geometry order.
 
-Start with the fixed obstacles of `obstaclePair`, compared with its
-sampled baseline and the parked wake results.
+Use `obstaclePair` and its matched sampled baseline to exercise element
+assembly and containment in a compact, mean-driven periodic box. The
+registered low-blockage `cylinderWake` and the parked wakes give separate
+physical references for wake qualification under matched conditions.
+[Scope of the compact comparison](docs/validation.md#obstacle-pair-setup-and-scope)
 **Acceptance:** make a non-particle body authoritative once every row of
 the [δ⁺ wall dependencies](docs/discretization-interface.md#δ-wall-dependencies)
 used by the selected solver configuration is covered and qualified, and the
