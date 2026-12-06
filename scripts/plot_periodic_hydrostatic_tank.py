@@ -273,6 +273,33 @@ def plot_floor_pressure(directory):
     plt.close(fig)
 
 
+def plot_affine_pressure(directory):
+    probe = directory / 'affine-pressure'
+    element = torch.load(probe / 'element' / 'first-kick.pt', weights_only=True)[0]
+    sampled = torch.load(directory / 'floor-pressure' / 'sampled' / 'first-kick.pt', weights_only=True)[0]
+    initial = json.loads((probe / 'element' / 'summary.json').read_text())['initial']
+    torch.testing.assert_close(element['positions'], sampled['positions'], rtol=0, atol=0)
+    y, rows = np.unique(element['positions'][:, 1].numpy(), return_inverse=True)
+    distance = (y[:4] - initial['floor']) / initial['dx']
+
+    fig, axis = plt.subplots(figsize=(7.4, 4.4), layout='constrained')
+    styles = (('Sampled mDBC wall', sampled['total_acceleration'], 'o', '#315b75', ':'),
+              ('Analytic wall, pressure held at contact value', element['total_acceleration'], 's', '#af4c24', '--'),
+              ('Analytic wall with affine pressure', element['affine_acceleration'], 'D', '#24745e', '-'))
+    for label, acceleration, marker, color, line in styles:
+        mean = np.bincount(rows, weights=acceleration[:, 1].numpy()) / np.bincount(rows)
+        axis.plot(distance, mean[:4], marker=marker, markersize=7, color=color,
+                  linestyle=line, label=label)
+    axis.set(title='Vertical acceleration at startup', xlabel='Fluid row height above the floor / Δx',
+             ylabel='Vertical acceleration (m/s²)', xticks=distance)
+    axis.grid(alpha=.22)
+    axis.set_axisbelow(True)
+    axis.axhline(0, linewidth=.75, color='#596775')
+    fig.legend(*axis.get_legend_handles_labels(), loc='outside lower center', frameon=False, ncols=1)
+    fig.savefig(probe / 'comparison.png', dpi=175)
+    plt.close(fig)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
@@ -281,11 +308,14 @@ if __name__ == '__main__':
     mode.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
     mode.add_argument('--floor-offset', action='store_true', help='Compare both analytic floor positions with the sampled wall')
     mode.add_argument('--floor-pressure', action='store_true', help='Plot analytic and sampled floor pressures at startup')
+    mode.add_argument('--affine-pressure', action='store_true', help='Plot the startup force with affine wall pressure')
     args = parser.parse_args()
     if args.floor_offset:
         plot_floor_offset(args.directory)
     elif args.floor_pressure:
         plot_floor_pressure(args.directory)
+    elif args.affine_pressure:
+        plot_affine_pressure(args.directory)
     elif args.first_kick is None:
         plot(args.directory, args.element)
     elif args.element is not None:

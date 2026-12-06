@@ -797,6 +797,55 @@ python scripts/plot_periodic_hydrostatic_tank.py "$probe" --floor-pressure
 bash maple/verify_scripts.sh 67_hydrostatic_floor
 ```
 
+### Affine wall pressure force at startup
+
+The one-step CUDA FP32 audit uses the original directed-edge floor, the
+same fluid particles and the $y=-0.5$ surface cutoff. At each of the two
+recorded stages it adds the integral of the linear pressure variation
+from the already reconstructed contact pressure. The audit uses the
+stage's own pressure gradient $g_p$ and the existing FluxBridge gradient,
+affine trace and compact occupancy flux on the existing adjacency.
+With $B=C-\lambda I$ returned in position-by-normal order and
+$\delta_c=x_c-x_i$, the added acceleration is
+$-[B^Tg_p+\lambda g_p-(g_p\cdot\delta_c)G]/\rho_i$.
+The compact occupancy flux supplies $\lambda$ here because all fluid
+queries are strictly exterior to the solid. This audit evaluates the
+force on the recorded states. Solver updates and body loads use the
+existing constant-contact pressure.
+
+| Fluid row above floor / Δx | Sampled wall | Constant-contact pressure | Affine pressure |
+| ---: | ---: | ---: | ---: |
+| 0.5 | −0.197 | −12.033 | −8.896 |
+| 1.5 | −0.195 | +4.903 | +5.687 |
+| 2.5 | −0.194 | +5.262 | +5.330 |
+| 3.5 | −0.190 | +0.096 | +0.097 |
+
+The table reports vertical acceleration in $\mathrm{m/s^2}$ at the first
+stage. The affine increment at the first row is $+3.1363\,\mathrm{m/s^2}$.
+Using the recorded gradients and densities with the independently
+integrated Maple moments reproduces the normal increments within
+$4.86\times10^{-7}\,\mathrm{m/s^2}$ over the four rows, including the
+periodic seam. The second stage gives the same pattern.
+
+The force from spatially constant pressure, scaled to the first row's
+actual pressure, accounts for $-8.7002\,\mathrm{m/s^2}$ of the remaining
+acceleration. Subtracting that contribution in the diagnostic arithmetic
+leaves $-0.1963\,\mathrm{m/s^2}$, close to the sampled first row. The
+affine correction alone leaves the constant-pressure imbalance.
+[Force comparison by row](../results/step15-periodic-hydrostatic-tank/affine-pressure/comparison.png)
+· [Independent Maple integrals](../maple/67_hydrostatic_floor.mpl)
+
+Use the sampled first step from the floor pressure check above.
+
+```sh
+tank=results/step15-periodic-hydrostatic-tank
+python scripts/check_periodic_hydrostatic_tank.py "$tank/affine-pressure/element" \
+    --element-diagnostic-until 0.001 --kick-audit --surface-cutoff-y=-0.5 \
+    --affine-pressure-audit --local-only
+python scripts/plot_periodic_hydrostatic_tank.py "$tank" --affine-pressure
+bash maple/verify_scripts.sh 67_hydrostatic_floor
+```
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both

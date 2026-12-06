@@ -63,3 +63,21 @@ printf("initial first sampled wall row pressure = %.14g\n", evalf[22](referenceP
 # p(0). This difference is present in the prescribed initial field itself.
 printf("isothermal equilibrium floor pressure = %.14g\n", evalf[22](1962*(exp(-floorY/200)-1))):
 printf("PASS hydrostatic floor pressure references\n"):
+
+# Check the contact-anchored affine integral directly as an area moment.
+# On this plane the linear pressure coefficient is lambda on both axes.
+for row from 0 to 3 do
+    clearance := d+row/4:
+    query := [0,clearance]:
+    G := MomentReference:-Gradient(solid,query,1,"Wendland2"):
+    Cy := MomentReference:-Gradient(solid,query,1,"Wendland2",[0,1]):
+    Cx := MomentReference:-Gradient(solid,query,1,"Wendland2",[1,0]):
+    normalCoefficient := Cy[2]+clearance*G[2]:
+    occupancy := MomentReference:-Moment(solid,query,1,"Wendland2","W",[0,0]):
+    if max(abs(evalf[30](normalCoefficient-occupancy)), abs(evalf[30](Cx[1]-occupancy)),
+           abs(evalf[30](Cy[1]+clearance*G[1])), abs(evalf[30](Cx[2]))) > 1/10^24 then
+        error "contact-relative affine integral disagrees with the flat-wall identity", row+1;
+    end if;
+    printf("row %d contact-relative affine normal coefficient = %.16g\n", row+1, evalf[22](normalCoefficient));
+end do:
+printf("PASS contact-relative pressure gradient on the four floor rows\n"):

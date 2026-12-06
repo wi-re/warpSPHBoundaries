@@ -10,6 +10,7 @@ import sys
 from unittest.mock import patch
 
 import torch
+import warp as wp
 from bench_continuity_wall import _channel
 from warpSPH.caseUtils.weaklyCompressible import alignInteriorDomainToLattice
 from warpSPH.cases.common.plotting import Field, particlePlot
@@ -25,6 +26,40 @@ from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
 from warpSPH.schemes.weaklyCompressible import deltaSPH
 from warpSPHCore import ParticleType
+from warpSPHCore.wp_type_config import scalar_t
+
+from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.edges.occupancy import segment_occupancy_flux
+from warpSPHBoundaries.fluxbridge.types.geometry import vec2
+
+
+@wp.kernel(enable_backward=False)
+def _affine_pressure_increment(rows: fb.InteractionRows, pressure_gradients: wp.array(dtype=vec2),
+                               densities: wp.array(dtype=scalar_t), kernel: wp.int32,
+                               acceleration: wp.array(dtype=vec2)):
+    """Integrate the pressure increment about the contact, for exterior polygon queries."""
+    particle = wp.tid()
+    gradient = pressure_gradients[particle]
+    total = vec2(scalar_t(0))
+    count = fb.interaction_count(rows, particle)
+    first = int(0)
+    while first < count:
+        contact = fb.body_contact(rows, particle, first)
+        contact_increment = wp.dot(gradient, contact.offset)
+        for candidate in range(first, int(contact.end)):
+            hit = fb.element_interaction(rows, particle, candidate)
+            if hit.active:
+                element = int(hit.element)
+                # Exterior queries have zero winding. The occupied integral
+                # is the negative signed compact flux over the live edges.
+                occupancy = -segment_occupancy_flux(hit.query, rows.points[element, 0], rows.points[element, 1],
+                                                   rows.supports[particle], kernel)
+                trace = fb.kernel_affine_trace(rows, particle, hit, kernel)
+                relative_trace = wp.transpose(trace) * gradient - contact_increment * fb.kernel_gradient(
+                    rows, particle, hit, kernel)
+                total += relative_trace + occupancy * gradient
+        first = int(contact.end)
+    acceleration[particle] = -total / densities[particle]
 
 
 def configure(ctx):
@@ -175,7 +210,8 @@ def diagnostic_surface_cutoff(cutoff_y):
 
 
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
-             element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None):
+             element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
+             affine_pressure_audit=False):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
@@ -218,6 +254,16 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             unit_wall = pressureWallAcceleration(boundary, unit, config, scheme, torch.zeros_like(state.positions))
             features.update(pair_pressure=pressure - wall_pressure, wall_pressure=wall_pressure,
                             unit_wall_pressure=unit_wall, pressure_gradient=fields['pressureGradients'])
+            if affine_pressure_audit:
+                if not torch.all(state.positions[:, 1] > initial['floor']):
+                    raise ValueError('The affine pressure audit requires exterior queries above the floor')
+                increment = torch.zeros_like(wall_pressure)
+                boundary.evaluate({'polygons': _affine_pressure_increment}, state.positions,
+                                  state.supports, config.domain,
+                                  inputs=(wp.from_torch(fields['pressureGradients'], dtype=vec2),
+                                          wp.from_torch(state.densities), int(config.kernel.value)),
+                                  outputs=(wp.from_torch(increment, dtype=vec2),))
+                features.update(affine_pressure_increment=increment, affine_acceleration=result[0].dvdt + increment)
             if not stages:
                 uniform = computePressureForceSurfaceAware(unit, config, scheme, adjacency) + unit_wall
                 exact_gradient = torch.zeros_like(state.positions)
@@ -349,17 +395,21 @@ if __name__ == '__main__':
                         help='Raise the analytic floor by this many particle spacings; negative lowers it')
     parser.add_argument('--surface-cutoff-y', type=float,
                         help='Clear free-surface flags below this height in the one-step element diagnostic')
+    parser.add_argument('--affine-pressure-audit', action='store_true',
+                        help='Compare the affine wall pressure force on the one-step diagnostic states')
     parser.add_argument('--local-only', action='store_true', help='Keep video and measurements on disk')
     args = parser.parse_args()
     if args.element_floor_offset_dx and args.element_diagnostic_until is None:
         parser.error('--element-floor-offset-dx requires --element-diagnostic-until')
     if args.surface_cutoff_y is not None and (args.element_diagnostic_until is None or not args.kick_audit):
         parser.error('--surface-cutoff-y requires the one-step element diagnostic (--kick-audit)')
+    if args.affine_pressure_audit and (args.element_diagnostic_until is None or not args.kick_audit):
+        parser.error('--affine-pressure-audit requires the one-step element diagnostic (--kick-audit)')
     output = args.output.resolve()
     if args.element_diagnostic_until is not None:
         run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
                  element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only,
-                 surface_cutoff_y=args.surface_cutoff_y)
+                 surface_cutoff_y=args.surface_cutoff_y, affine_pressure_audit=args.affine_pressure_audit)
     elif args.sampled_until is not None:
         run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only)
     else:
