@@ -133,6 +133,18 @@ and support. In query-centred coordinates the fields are $1$, $x-x_i$ and
 $y-y_i$. The rows of the reported matrix are value, tangential derivative and
 normal derivative. The exact target is the identity matrix.
 
+To plot the separate wall integral and fluid particle sum for the unit field,
+sweep a query along a particle column from the fluid through the floor into
+the solid. Signed depth is positive in the solid and is scaled by the kernel
+support radius.
+
+```sh
+mkdir -p results/affine-field-reproduction
+profile=results/affine-field-reproduction/constant-field.csv
+CONSTANT_FIELD_PROFILE="$profile" bash maple/verify_scripts.sh 70_affine_field_reproduction
+python scripts/plot_constant_field_profile.py "$profile"
+```
+
 The open-top configuration of the registered dam-break case has a flat
 stationary floor and a horizontal periodic seam. The full-width fill is at
 rest with gravity, the configured hydrostatic initialization, shifting off
