@@ -593,6 +593,40 @@ setup and video). Reproduce it with `scripts/check_periodic_hydrostatic_tank.py
 `scripts/plot_periodic_hydrostatic_tank.py <output>`.
 [Run receipt](../results/step15-periodic-hydrostatic-tank/open-top-sampled/summary.json)
 
+### Element-floor diagnostic
+
+The open-tank driver can run this unsupported combination as a diagnostic.
+It calls the usual admission check on a copy of the setup configuration
+with only the free-surface and gravity coverage gates omitted. The active
+solver uses the original flags, with gravity and free-surface detection
+enabled, and the same pressure, diffusion and integration operators. The
+ordinary runner still rejects the combination.
+
+Both versions completed 8,964 steps through $t=2.000137$. Neither had a
+floor crossing. The element diagnostic has sustained oscillations in
+speed, pressure and free-surface height. Its largest speed occurs during
+startup at $t=0.00335$. The sampled control's initial oscillation damps
+substantially over the same interval.
+
+| Measurement | Element floor | Sampled control |
+| --- | ---: | ---: |
+| Peak speed over the run | 0.02570 | 0.004783 |
+| RMS speed at $t=2$ | 0.006929 | 0.000841 |
+| Pressure RMSE at $t=2$ / nominal pressure drop | 5.71% | 1.21% |
+| Final bulk pressure slope relative to hydrostatic | +7.95% steeper | +1.09% steeper |
+| Largest top-row displacement / Δx | 0.0572 | 0.0347 |
+| Minimum floor clearance / Δx | 0.427 | 0.493 |
+
+The element diagnostic took 114.8 seconds on CUDA (12.8 ms per
+completed step including setup and video). Reproduce it with
+`scripts/check_periodic_hydrostatic_tank.py <element-output>
+--element-diagnostic-until 2`. Overlay the trajectories with
+`scripts/plot_periodic_hydrostatic_tank.py <sampled-output> --element
+<element-output>`.
+[Element video](../results/step15-periodic-hydrostatic-tank/open-top-element/3-dambreak_2026-12-06_13-32-12/output.mp4)
+· [Matched comparison](../results/step15-periodic-hydrostatic-tank/open-top-element/hydrostatic-comparison.png)
+· [Diagnostic receipt](../results/step15-periodic-hydrostatic-tank/open-top-element/summary.json)
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
