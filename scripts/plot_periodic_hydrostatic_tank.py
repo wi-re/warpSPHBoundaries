@@ -40,15 +40,17 @@ def plot(directory, element=None):
         datasets.append(('Element floor', '#a93e33', element, 'element-final.pt'))
         output = element / 'hydrostatic-comparison.png'
 
-    profile.plot(pressure_scale * (surface - edges), edges - floor, color='#455461', linestyle='--',
-                 label='Initial hydrostatic profile')
+    profile.plot(pressure_scale * (surface - edges), edges - floor, color='#455461',
+                 linestyle='--', label='Initial hydrostatic profile')
     for label, color, path, state_name in datasets:
         rows = json.loads((path / 'trajectory.json').read_text())
         state = torch.load(path / state_name, weights_only=True)
         mean_y, mean_p = pressure_profile(state, edges)
         time = [row['t'] for row in rows]
-        profile.plot(mean_p, mean_y - floor, '.', color=color,
-                     label=f"{label} at t={time[-1]:.2f}")
+        marker = 'D' if state_name == 'element-final.pt' else 'o'
+        profile.plot(mean_p, mean_y - floor, linestyle='none', marker=marker, markersize=4.2,
+                     markerfacecolor='white' if marker == 'D' else color, markeredgecolor=color,
+                     label=label if element else f"At t = {time[-1]:.2f}")
 
         peak_color = '#a93e33' if element is None else color
         speeds.plot(time, [row['maxVelocity'] for row in rows], color=peak_color,
@@ -70,12 +72,20 @@ def plot(directory, element=None):
     height.set(xlabel='Simulated time', ylabel='Top-row height change / Δx', title='Free-surface motion')
     height.axhline(0, color='#455461', linewidth=.7)
     if element is not None:
-        speeds.set_title('Solid gives peak speed and dashed gives RMS')
+        profile.set_title('Final pressure by depth')
+        speeds.set_title('Speed · solid peak, dashed RMS')
+        height.set_title('Free-surface height · mean and range')
         clearance.set(xlabel='Simulated time', ylabel='Minimum signed gap / Δx', title='Floor clearance')
         clearance.axhline(0, color='#455461', linewidth=.7)
+        handles, labels = profile.get_legend_handles_labels()
+        fig.legend(handles, labels, frameon=False, fontsize=9, ncols=3, markerscale=1.4,
+                   loc='outside lower center')
+    else:
+        for axis in fig.axes:
+            axis.legend(loc='upper center', bbox_to_anchor=(.5, -.19), frameon=False,
+                        fontsize=8, ncols=2, markerscale=1.35)
 
     for axis in fig.axes:
-        axis.legend(frameon=False, fontsize=8)
         axis.set_axisbelow(True)
         axis.grid(alpha=.22)
     fig.savefig(output, dpi=175)
@@ -94,29 +104,45 @@ def plot_first_kick(directory, element):
     start = fluid['positions']
     top = start[:, 1] == surface
 
-    fig, ((before, after), (profile, balance)) = plt.subplots(
-        2, 2, figsize=(11, 7.3), layout='constrained')
-    fig.suptitle('Free-surface close-up and initial hydrostatic force balance', fontweight='bold')
-    for axis, points, title in ((before, start, 'Initial free surface'), (after, final, 'Free surface at t=2')):
+    fig, axes = plt.subplot_mosaic(
+        [['before', 'after'], ['surface_key', 'surface_key'],
+         ['profile', 'balance'], ['force_key', 'force_key']],
+        height_ratios=(1, .16, 1.65, .16), figsize=(11, 6.6), layout='constrained')
+    before, after = axes['before'], axes['after']
+    profile, balance = axes['profile'], axes['balance']
+    fig.suptitle('Open hydrostatic tank', x=.02, ha='left', fontweight='bold')
+    particle_style = (
+        (~top, 'o', '#315b75', '#315b75', 27, 'Fluid below'),
+        (top, 'D', 'none', '#af4c24', 49, 'Free-surface row'),
+    )
+    for axis, points, title in ((before, start, 'Free surface at startup'),
+                                (after, final, 'Free surface at t = 2')):
         positions = points / dx
         visible = (positions[:, 0].abs() < 8.6) & (positions[:, 1] >= surface / dx - 3.1)
-        for rows, color, caption in ((~top, '#496679', 'Fluid below'), (top, '#c0412e', 'Top row')):
-            axis.scatter(*positions[visible & rows].T.numpy(), color=color, s=19, linewidths=0, label=caption)
+        for rows, marker, fill, edge, size, caption in particle_style:
+            axis.scatter(*positions[visible & rows].T.numpy(), marker=marker, s=size,
+                         facecolors=fill, edgecolors=edge, linewidths=1.25, label=caption)
         axis.set(title=title, xlabel='Horizontal offset / Δx', ylabel='Height / Δx',
-                 xlim=(-9, 9), ylim=(surface / dx - 3.6, surface / dx + 1.1))
-        axis.set_aspect('equal')
-    before.legend(loc='upper right', ncols=2, fontsize=8, frameon=False)
+                 xlim=(-9, 9), ylim=(surface / dx - 3.6, surface / dx + .65),
+                 xticks=(-8, -4, 0, 4, 8), yticks=(-3, -2, -1, 0))
 
-    for label, color, name in (('Sampled wall', '#236c82', 'sampled'),
-                               ('Element floor', '#a93e33', 'element-diagnostic')):
+    force_style = (
+        ('Sampled wall', '#315b75', 'o', '-', '#315b75', 'sampled'),
+        ('Element floor', '#af4c24', 'D', '--', 'white', 'element-diagnostic'),
+    )
+    for label, color, marker, line, fill, name in force_style:
         stage = stages[name]
         y, rows = np.unique(stage['positions'][:, 1].numpy(), return_inverse=True)
         acceleration = stage['total_acceleration'][:, 1].numpy()
         mean = np.bincount(rows, weights=acceleration) / np.bincount(rows)
-        profile.plot((y - floor) / dx, mean, '.-', color=color, label=label, lw=1)
+        gap = (y - floor) / dx
+        near = gap <= 4.5
+        profile.plot(gap[near], mean[near], color=color, label=label, linestyle=line, marker=marker,
+                     markerfacecolor=fill, markeredgewidth=1.4, markersize=6, linewidth=1.4)
     profile.axhline(0, linewidth=.6, color='#566670')
-    profile.set(title='First RHS at rest', xlabel='Height above floor / Δx', ylabel='Vertical acceleration')
-    profile.legend(frameon=False, fontsize=8, loc='lower center')
+    profile.axvline(4, linewidth=.7, color='#71808d', linestyle=':')
+    profile.set(title='Initial acceleration near the floor', xlabel='Height above floor / Δx',
+                ylabel='Vertical acceleration (m/s²)', xlim=(0., 4.8), xticks=(0, 1, 2, 3, 4))
 
     first = (fluid['positions'][:, 1] - floor) < dx
     total = float(fluid['total_acceleration'][first, 1].mean())
@@ -129,11 +155,17 @@ def plot_first_kick(directory, element):
                         color=('#9d472f', '#c18148', '#677d89'))
     balance.bar_label(bars, fmt='%.2f', padding=3)
     balance.invert_yaxis()
-    balance.set(title='Nearest element-floor row', xlabel='Contribution to vertical acceleration',
+    balance.set(title='Pressure imbalance in the first element-floor row',
+                xlabel='Vertical acceleration contribution (m/s²)',
                 xlim=(min(constant, affine) * 1.23, .25))
-    for axis in fig.axes:
+    for axis in (before, after, profile, balance):
         axis.set_axisbelow(True)
         axis.grid(alpha=.22)
+        axis.spines[['top', 'right']].set_visible(False)
+    for key, panel in (('surface_key', before), ('force_key', profile)):
+        axes[key].axis('off')
+        axes[key].legend(*panel.get_legend_handles_labels(), loc='center', ncols=2,
+                         frameon=False, fontsize=9, markerscale=1.28)
     fig.savefig(directory / 'surface-and-first-kick.png', dpi=175)
     plt.close(fig)
 
