@@ -19,3 +19,32 @@ rhoi := 1053737/1048576:
 printf("occupancy = %.16g\n", evalf[22](lambda)):
 printf("vertical affine pressure acceleration = %.16g\n", evalf[22](g*lambda/rhoi)):
 printf("PASS flat floor affine-pressure reference\n"):
+
+# The offset diagnostic changes only the analytic plane. Its FP32 floor
+# coordinate is -16651345/16777216, and the first fluid row is at -63/64.
+# Divide their difference by h=1/16 to reproduce the stored clearance.
+dInset := 136273/1048576:
+normalizedW := q -> 7/Pi*(1-q)^4*(1+4*q):
+for row from 0 to 3 do
+    sampled := 0:
+    for i from -3 to 3 do
+        for j from row+1 to 3 do
+            if i^2 + j^2 < 16 then
+                sampled := sampled + normalizedW(sqrt(i^2+j^2)/4)/16;
+            end if;
+        end do;
+    end do;
+    authored := MomentReference:-Moment(solid,[0,d+row/4],1,"Wendland2","W",[0,0]);
+    inset := MomentReference:-Moment(solid,[0,dInset+row/4],1,"Wendland2","W",[0,0]);
+    printf("row %d wall contribution / rho0: sampled %.12g, authored %.12g, inset %.12g\n",
+           row+1, evalf[22](sampled), evalf[22](authored), evalf[22](inset));
+    if row=0 and abs(evalf[22](inset-sampled)) > 1/10^6 then
+        error "offset does not match the first-row lattice sum at the recorded clearance";
+    end if;
+end do:
+edge := gap -> MomentReference:-EdgeGradient([2,0],[-2,0],[0,gap],1,"Wendland2")[2]:
+# Constant unit pressure contributes -2*grad(W)/rho_i. Scale by 1/h
+# because the reference integrals above use unit support.
+printf("first-row change in unit-pressure vertical acceleration = %.12g\n",
+       evalf[22](-32*(edge(dInset)-edge(d))/rhoi)):
+printf("PASS offset floor reference\n"):

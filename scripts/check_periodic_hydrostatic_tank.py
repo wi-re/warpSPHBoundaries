@@ -3,6 +3,7 @@
 import argparse
 from contextlib import nullcontext
 from dataclasses import replace
+from functools import partial
 import json
 from pathlib import Path
 import sys
@@ -33,7 +34,7 @@ def configure(ctx):
     alignInteriorDomainToLattice(domain, ctx.scratch['interiorDomain'], ctx.config.dx)
 
 
-def floor_system(ctx):
+def floor_system(ctx, *, offset_dx=0.):
     dambreakCase.buildSystem(ctx)
     fluid, = (region for region in ctx.schemeConfig.regions if region.type == RegionType.Fluid)
     ctx.schemeConfig.regions = [fluid]
@@ -50,7 +51,7 @@ def floor_system(ctx):
         ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None,
     )
     pose = state.positions.new_zeros((1, 3))
-    pose[0, 1] = ctx.scratch['interiorDomain'].min[1] + 1
+    pose[0, 1] = ctx.scratch['interiorDomain'].min[1] + 1 + offset_dx * ctx.config.dx
     system.state = withRoster(state, [floor], bodyPoses=pose, bodyVelocities=torch.zeros_like(pose),
                               bodyAccelerations=torch.zeros_like(pose))
     return system
@@ -161,7 +162,8 @@ def diagnostic_admission():
     return patch.object(runner, '_requireActiveElementWalls', validate_probe)
 
 
-def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False):
+def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
+             element_floor_offset_dx=0., local_only=False):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
@@ -170,7 +172,9 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False):
         spec = spec.merged(nSteps=1, plotInterval=1)
     label = 'Element floor diagnostic' if element_diagnostic else 'Sampled wall'
     if element_diagnostic:
-        case = replace(case, buildSystem=floor_system)
+        case = replace(case, buildSystem=partial(floor_system, offset_dx=element_floor_offset_dx))
+        if element_floor_offset_dx:
+            label += f' · offset {element_floor_offset_dx:+.5f} Δx'
     setup, update = particlePlot([
         Field('velocities', f'{label} · speed', mapping='L2Norm', vMin=0., vMax=.5 if element_diagnostic else .025),
         Field('densities', 'Density', vMin=.995 if element_diagnostic else .9995,
@@ -219,9 +223,11 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False):
         surface_y = y[fluid].max()
         surface = fluid & (y >= surface_y - .5 * ctx.config.dx)
         interior = ctx.scratch['interiorDomain']
+        floor = float(state.bodyPoses[0, 1] - 1) if element_diagnostic else float(interior.min[1])
         initial.update(
             particles=int(fluid.sum()), top_row_particles=int(surface.sum()),
-            floor=float(interior.min[1]), surface=float(surface_y), dx=ctx.config.dx,
+            floor=floor, authored_floor=float(interior.min[1]),
+            surface=float(surface_y), dx=ctx.config.dx,
             depth=ctx.spec.L * ctx.param('fillRatio'), gravity=ctx.param('gravityMagnitude'),
             reference_density=ctx.schemeConfig.fluid.restDensity,
             sound_speed=ctx.schemeConfig.fluid.fixedSoundSpeed, initial_dt=float(ctx.config.dt),
@@ -258,15 +264,16 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False):
                       setupPlot=setup, updatePlot=update)
     viewer = None
     registration = {}
-    try:
-        from warpsph_remote.publisher import SimulationPublisher
+    if not local_only:
+        try:
+            from warpsph_remote.publisher import SimulationPublisher
 
-        viewer = SimulationPublisher(f'Hydrostatic tank | open free surface | {label}', measurements=True)
-        registration = dict(run_id=viewer.id, endpoint=viewer.info['endpoint'])
-        case = viewer.bind_case(case)
-    except Exception as error:
-        registration = dict(error=f'{type(error).__name__}: {error}')
-    print(f'Viewer {registration}', flush=True)
+            viewer = SimulationPublisher(f'Hydrostatic tank | open free surface | {label}', measurements=True)
+            registration = dict(run_id=viewer.id, endpoint=viewer.info['endpoint'])
+            case = viewer.bind_case(case)
+        except Exception as error:
+            registration = dict(error=f'{type(error).__name__}: {error}')
+        print(f'Viewer {registration}', flush=True)
 
     try:
         with diagnostic_admission() if element_diagnostic else nullcontext():
@@ -317,11 +324,17 @@ if __name__ == '__main__':
     mode.add_argument('--element-diagnostic-until', type=float,
                       help='Run the element-floor diagnostic to this time, bypassing two setup coverage checks')
     parser.add_argument('--kick-audit', action='store_true', help='Record the two right-hand sides of one step')
+    parser.add_argument('--element-floor-offset-dx', type=float, default=0.,
+                        help='Raise the analytic floor by this many particle spacings; negative lowers it')
+    parser.add_argument('--local-only', action='store_true', help='Keep video and measurements on disk')
     args = parser.parse_args()
+    if args.element_floor_offset_dx and args.element_diagnostic_until is None:
+        parser.error('--element-floor-offset-dx requires --element-diagnostic-until')
     output = args.output.resolve()
     if args.element_diagnostic_until is not None:
-        run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit)
+        run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
+                 element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only)
     elif args.sampled_until is not None:
-        run_tank(output, args.sampled_until, kick_audit=args.kick_audit)
+        run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only)
     else:
         check(output)

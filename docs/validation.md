@@ -671,6 +671,58 @@ the two recorded stage right-hand sides. The sampled and element CUDA
 replays took 3.22 and 3.12 seconds respectively, including setup and
 video.
 
+### Analytic floor offset
+
+The CUDA FP32 comparison lowers the analytic plane by $0.01984\,\Delta x$
+from the original plane, giving the first row a clearance of
+$0.51984\,\Delta x$. The two analytic-floor runs start with identical fluid
+positions, pressures and densities. They use the same pressure and
+continuity operators and the same gravity. Shifting and the no-penetration
+impulse stay off. Both use the diagnostic admission described above.
+
+At the first row, the independently calculated wall contribution to the
+density sum divided by $\rho_0$ is $0.31455947$ for the sampled lattice,
+$0.32111735$ for the original plane and $0.31455935$ for the lowered
+plane. The lowered plane still contributes $0.07756801$ on the second
+row, where the sampled lattice contributes $0.07269235$.
+
+The initial vertical acceleration on the first row changes from $-12.03$
+to $-15.57\,\mathrm{m/s^2}$. The sampled control gives
+$-0.197\,\mathrm{m/s^2}$. The lower plane weakens the upward pressure
+force from the wall while the fluid pressure force stays the same. With
+unit pressure everywhere, the first-row acceleration changes by $-0.37123$
+in the solver and in the separate Maple calculation. The offset reduces
+the upward acceleration on rows two and three. All four near-floor rows
+are still flagged as free surface with either analytic floor position.
+
+All three runs complete at $t=2.000137$ with zero floor crossings. The
+lowered plane slightly reduces the motion over the run. The RMS speed
+remains 6.6 times the sampled control, and the pressure oscillations persist.
+
+| Measurement | Sampled wall | Original analytic floor | Lowered analytic floor |
+| --- | ---: | ---: | ---: |
+| Peak speed (m/s) | 0.00478 | 0.02570 | 0.02482 |
+| RMS speed over the run (m/s) | 0.00112 | 0.00764 | 0.00734 |
+| RMS pressure error over the run / nominal pressure drop | 1.29% | 3.58% | 3.46% |
+| RMS pressure error at $t=2$ / nominal pressure drop | 1.21% | 5.71% | 5.91% |
+
+[Maple calculation](../maple/67_hydrostatic_floor.mpl)
+· [Comparison figure](../results/step15-periodic-hydrostatic-tank/floor-offset/comparison.png)
+· [Lowered-floor video](../results/step15-periodic-hydrostatic-tank/floor-offset/inset-t2/3-dambreak_2026-12-06_14-40-25/output.mp4)
+
+To reproduce the offset comparison, run the existing driver twice and
+plot it with the sampled and original-floor results described above.
+
+```sh
+tank=results/step15-periodic-hydrostatic-tank
+python scripts/check_periodic_hydrostatic_tank.py "$tank/floor-offset/inset-first-step" \
+    --element-diagnostic-until 2 --element-floor-offset-dx=-0.01983986702 --kick-audit --local-only
+python scripts/check_periodic_hydrostatic_tank.py "$tank/floor-offset/inset-t2" \
+    --element-diagnostic-until 2 --element-floor-offset-dx=-0.01983986702 --local-only
+python scripts/plot_periodic_hydrostatic_tank.py "$tank" --floor-offset
+bash maple/verify_scripts.sh 67_hydrostatic_floor
+```
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both

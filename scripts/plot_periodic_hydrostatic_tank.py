@@ -170,13 +170,61 @@ def plot_first_kick(directory, element):
     plt.close(fig)
 
 
+def plot_floor_offset(directory):
+    offset = directory / 'floor-offset'
+    datasets = (
+        ('Sampled wall', '#315b75', 'o', '-', directory / 'first-kick' / 'sampled',
+         directory / 'open-top-sampled'),
+        ('Analytic floor at original height', '#af4c24', 'D', '--', directory / 'first-kick' / 'element-diagnostic',
+         directory / 'open-top-element'),
+        ('Analytic floor lowered by 0.01984 Δx', '#24745e', 's', '-.', offset / 'inset-first-step',
+         offset / 'inset-t2'),
+    )
+    initial = json.loads((offset / 'inset-t2' / 'summary.json').read_text())['initial']
+    pressure_drop = initial['reference_density'] * initial['gravity'] * initial['depth']
+    fig, (force, speed, pressure) = plt.subplots(1, 3, figsize=(12.6, 4.3), layout='constrained')
+    fig.suptitle('Hydrostatic tank at two analytic floor heights', fontweight='bold')
+
+    for label, color, marker, line, first_step, trajectory in datasets:
+        stage = torch.load(first_step / 'first-kick.pt', weights_only=True)[0]
+        y = stage['positions'][:, 1]
+        levels = torch.unique(y)[:4]
+        gaps = (levels - initial['authored_floor']) / initial['dx']
+        acceleration = [stage['total_acceleration'][y == level, 1].double().mean().item() for level in levels]
+        force.plot(gaps, acceleration, marker=marker, linestyle=line, color=color, label=label,
+                   markersize=7, markerfacecolor='white', markeredgewidth=1.4)
+
+        rows = json.loads((trajectory / 'trajectory.json').read_text())
+        time = [row['t'] for row in rows]
+        speed.plot(time, [row['rms_velocity'] for row in rows], linestyle=line, color=color)
+        pressure.plot(time, [100 * row['pressure_rmse'] / pressure_drop for row in rows],
+                      linestyle=line, color=color)
+
+    force.set(title='Initial acceleration near the floor', xlabel='Height above original floor / Δx',
+              ylabel='Vertical acceleration (m/s²)', xticks=(.5, 1.5, 2.5, 3.5))
+    force.axhline(0., linewidth=.7, color='#455461')
+    speed.set(title='Motion in the tank', xlabel='Time (s)', ylabel='RMS speed (m/s)', xlim=(0, 2))
+    pressure.set(title='Error in hydrostatic pressure', xlabel='Time (s)',
+                 ylabel='RMS error (% of hydrostatic pressure drop)', xlim=(0, 2))
+    for axis in fig.axes:
+        axis.set_axisbelow(True)
+        axis.grid(alpha=.22)
+    fig.legend(*force.get_legend_handles_labels(), loc='outside lower center', frameon=False, ncols=3)
+    fig.savefig(offset / 'comparison.png', dpi=175)
+    plt.close(fig)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--element', type=Path, help='Overlay an element-floor diagnostic')
-    parser.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
+    mode.add_argument('--floor-offset', action='store_true', help='Compare both analytic floor positions with the sampled wall')
     args = parser.parse_args()
-    if args.first_kick is None:
+    if args.floor_offset:
+        plot_floor_offset(args.directory)
+    elif args.first_kick is None:
         plot(args.directory, args.element)
     elif args.element is not None:
         plot_first_kick(args.first_kick, args.element)
