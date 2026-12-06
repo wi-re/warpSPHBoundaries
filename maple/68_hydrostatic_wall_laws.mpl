@@ -42,22 +42,46 @@ rowSum := proc(offY,offX,gradient)
 end proc:
 
 solid := ["polygon",[[[-2,-2],[2,-2],[2,0],[-2,0]]]]:
-for i to 4 do
-    query := [0,gap(i)/h];
-    fluidFraction[i] := evalf(1-MomentReference:-Moment(solid,query,1,"Wendland2","W",[0,0]));
-    inward[i] := evalf(-MomentReference:-EdgeGradient([2,0],[-2,0],query,1,"Wendland2")[2]/h);
-end do:
+flatTerms := proc(clearance)
+    option remember;
+    local q;
+    q := [0,clearance/h];
+    return evalf(1-MomentReference:-Moment(solid,q,1,"Wendland2","W",[0,0])),
+           evalf(-MomentReference:-EdgeGradient([2,0],[-2,0],q,1,"Wendland2")[2]/h);
+end proc:
+for i to 4 do fluidFraction[i],inward[i] := flatTerms(gap(i)) end do:
 
-# Mayrhofer (2013), Eqs. 64–74, 83. For a horizontal floor the
-# tangential gravity projection vanishes. With a first-order Neumann
-# polynomial, p_s is the weighted mean of p_b - rho_s*g_y*gap_b.
-# Close rho_s with the registered tank's linear equation of state.
-weight := j -> rows[j]["mass"]/rows[j]["density"]*rowSum(gap(j),phase,false):
-sumWeight := add(weight(j),j=1..4):
-meanP := add(weight(j)*rows[j]["pressure"],j=1..4)/sumWeight:
-meanGap := add(weight(j)*gap(j),j=1..4)/sumWeight:
+# Mayrhofer (2013), Eqs. 64–74, 83. The tangential gravity projection
+# vanishes. Reconstruct the pressure intercept with a first-order Neumann
+# polynomial and close the wall density with the registered tank EOS.
+wallPressure := proc(column,dist,offset)
+    local weight,j,total,meanP,meanGap,g;
+    weight := j -> column[j]["mass"]/column[j]["density"]*rowSum(dist(j),offset,false);
+    total := add(weight(j),j=1..4);
+    meanP := add(weight(j)*column[j]["pressure"],j=1..4)/total;
+    meanGap := add(weight(j)*dist(j),j=1..4)/total;
+    g := rows[1]["gravity_y"];
+    return (meanP-tank["rho0"]*g*meanGap)/(1+g*meanGap/tank["c0"]^2);
+end proc:
+
+# Mayrhofer's k=1, Eqs. 11,14,37. Ferrand sec. 3.1.2 gives each
+# planar wall vertex half the initial mass of a fluid cell.
+mayrhoferForces := proc(column,dist,offset,i,ps,rs,hydro,equalVolume)
+    local gammaFluid,normal,pressureAt,densityAt,ri,pi,j,weight,fluid,vertex,segment;
+    gammaFluid,normal := flatTerms(dist(i));
+    pressureAt := j -> `if`(hydro,column[j]["pressure"],1);
+    densityAt := j -> `if`(equalVolume,tank["rho0"],column[j]["density"]);
+    ri := densityAt(i); pi := pressureAt(i);
+    fluid := -add(`if`(equalVolume,tank["rho0"]*dx^2,column[j]["mass"])
+                *(pi/ri^2+pressureAt(j)/densityAt(j)^2)*rowSum((j-i)*dx,0,true),
+                j=max(1,i-3)..i+3)/gammaFluid;
+    weight := pi/ri^2+ps/rs^2;
+    vertex := -tank["rho0"]*dx^2/2*weight*rowSum(-dist(i),-offset,true)/gammaFluid;
+    segment := rs*weight*normal/gammaFluid;
+    return fluid,vertex,segment;
+end proc:
 gy := rows[1]["gravity_y"]:
-pFloor := (meanP-tank["rho0"]*gy*meanGap)/(1+gy*meanGap/tank["c0"]^2):
+pFloor := wallPressure(rows,gap,phase):
 rhoFloor := tank["rho0"]+pFloor/tank["c0"]^2:
 printf("Mayrhofer reconstructed floor pressure %.10g, integrated traction %.10g\n",pFloor,width*pFloor):
 
@@ -68,14 +92,11 @@ for field in ["equal_volume_unit_pressure","unit_pressure","hydrostatic"] do
     gravity := `if`(hydro,gy,0);
     ps := `if`(hydro,pFloor,1);
     rs := `if`(equalVolume,tank["rho0"],rhoFloor);
-    # Ferrand (2013), sec. 3.1.2. On a flat wall the vertex has half
-    # the initial mass of a fluid cell. The measured fluid masses stay fixed.
-    vertexMass := tank["rho0"]*dx^2/2;
     chironLoad := 0; mayrhoferLoad := 0; sampledLoad := 0;
     for i to 4 do
         ri := `if`(equalVolume,tank["rho0"],rows[i]["density"]);
         pi := `if`(hydro,rows[i]["pressure"],1);
-        fluidPressureSum := 0; mayrhoferFluid := 0; acoustic := 0; limiterBound := 0; fluidScale := 0;
+        fluidPressureSum := 0; acoustic := 0; limiterBound := 0; fluidScale := 0;
         for j from max(1,i-3) to i+3 do
             rj := `if`(equalVolume,tank["rho0"],rows[j]["density"]);
             pj := `if`(hydro,rows[j]["pressure"],1);
@@ -84,7 +105,6 @@ for field in ["equal_volume_unit_pressure","unit_pressure","hydrostatic"] do
             pairScale := mj*grad/(ri*rj);
             fluidPressureSum := fluidPressureSum - pairScale*(pi+pj);
             fluidScale := fluidScale + abs(pairScale*(pi+pj));
-            mayrhoferFluid := mayrhoferFluid - mj*(pi/ri^2+pj/rj^2)*grad/fluidFraction[i];
             # First-order acoustic star in the registered linear EOS. At
             # rest c is constant, so Z=rho*c weights reduce to densities.
             # Eq. 18 prints a minus between the pressure products. Use
@@ -103,10 +123,8 @@ for field in ["equal_volume_unit_pressure","unit_pressure","hydrostatic"] do
         chironSegment := 2*pi*inward[i]/(ri*fluidFraction[i]);
         chironPressureSumNet := fluidPressureSum/fluidFraction[i]+chironSegment+gravity;
         acousticNet := acoustic+chironSegment+gravity;
-        # Mayrhofer's k=1, Eqs. 11,14,37. Include both wall contributions.
-        pressureWeight := pi/ri^2+ps/rs^2;
-        mayrhoferVertex := -vertexMass*pressureWeight*rowSum(-gap(i),-phase,true)/fluidFraction[i];
-        mayrhoferSegment := rs*pressureWeight*inward[i]/fluidFraction[i];
+        mayrhoferFluid,mayrhoferVertex,mayrhoferSegment :=
+            mayrhoferForces(rows,gap,phase,i,ps,rs,hydro,equalVolume);
         mayrhoferNet := mayrhoferFluid+mayrhoferVertex+mayrhoferSegment+gravity;
         matches := select(rec -> evalb(rec["field"]=field and rec["gap_dx"]=gap(i)/dx),control);
         if nops(matches)<>1 then error "missing control row" end if;
@@ -130,3 +148,24 @@ for field in ["equal_volume_unit_pressure","unit_pressure","hydrostatic"] do
            field,chironLoad,mayrhoferLoad,sampledLoad);
 end do:
 printf("PASS frozen tank pressure-component cross-checks\n"):
+
+# Local sampling sensitivity. Ferrand Fig. 7 illustrates wall vertices and
+# fluid centres in aligned columns with one spacing of normal clearance.
+# Use the same plane, kernel, spacing, gravity and initialized pressure
+# profile as the tank. Only the first seven levels enter the four sums.
+# This samples a local field and makes no assumption about a new top row.
+nodeGap := j -> j*dx:
+initialP := j -> tank["rho0"]*gy*(floorY+nodeGap(j)-rows[-1]["y"]):
+nodeColumn := [seq(table(["density"=tank["rho0"]+initialP(j)/tank["c0"]^2,
+                          "pressure"=initialP(j),"mass"=tank["rho0"]*dx^2]),j=1..7)]:
+printf("local sampling sensitivity: clearance_dx,vertex_x_offset_dx,unit_net,hydrostatic_net\n"):
+for offset in [phase,0] do
+    nodeP := wallPressure(nodeColumn,nodeGap,offset);
+    nodeRho := tank["rho0"]+nodeP/tank["c0"]^2;
+    for i to 4 do
+        uniformA := add([mayrhoferForces(nodeColumn,nodeGap,offset,i,1,tank["rho0"],false,true)]);
+        hydroA := gy+add([mayrhoferForces(nodeColumn,nodeGap,offset,i,nodeP,nodeRho,true,false)]);
+        if nodeGap(i)=h and abs(uniformA)>10^(-Digits+4) then error "interior constant pressure imbalance" end if;
+        printf("placement,%.1f,%.1f,%.9f,%.9f\n",nodeGap(i)/dx,offset,uniformA,hydroA);
+    end do;
+end do:
