@@ -18,8 +18,12 @@ over the element adjacency, and warpSPH assembles the physical outputs.
 Keep element results read-only until every wall dependency of a solver
 step is qualified for the element body.
 
-## Where we are (5 Dec 2026)
+## Where we are (6 Dec 2026)
 
+- Step 15 activates the tested wall terms in the registered `elementDiscs`
+  and `elementCircleBox` variants. Both fail containment with the fallback
+  off. With the fallback enabled, it applies corrections every step.
+  [Matched wake results and first crossings](docs/validation.md#active-obstacle-pair)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
