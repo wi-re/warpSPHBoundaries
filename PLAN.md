@@ -22,8 +22,9 @@ step is qualified for the element body.
 
 - Step 15 activates the tested wall terms in the registered `elementDiscs`
   and `elementCircleBox` variants. Both fail containment with the fallback
-  off. With the fallback enabled, it applies corrections every step.
-  [Matched wake results and first crossings](docs/validation.md#active-obstacle-pair)
+  off, including with shifting disabled. The crossing audit found a
+  constant-pressure residual and an antidissipative disc wall-viscosity band.
+  [Wall-model diagnosis](docs/validation.md#wall-model-diagnosis)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
