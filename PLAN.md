@@ -27,10 +27,12 @@ step is qualified for the element body.
   contained through `t=2`.
   [Freestream speed and energy audit](docs/validation.md#exterior-acceleration-and-energy-audit)
   [Compact-case continuity budget](docs/validation.md#continuity-budget-and-failure-videos)
-- The hydrostatic tank diagnostic isolates a failed constant-pressure
-  cancellation and a missing affine pressure contribution at the
-  element floor on the first step.
-  [Hydrostatic force balance](docs/validation.md#free-surface-render-and-first-force-balance)
+- The hydrostatic tank's analytic wall fails the discrete pressure balance.
+  The fluid pressure force agrees with the sampled control. At uniform
+  pressure the nearest-row residual is −8.70 m/s² for the analytic wall
+  and −0.095 m/s² for the sampled wall. The checked affine term does not
+  restore balance. Defer this defect to Step 15 and continue term coverage.
+  [Matched wall forces](results/step15-periodic-hydrostatic-tank/wall-force-comparison/README.md)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
 - Step 13's read-only pressure and reaction have registered-case Maple
@@ -334,7 +336,7 @@ disabled, and report the frequency and magnitude of actual corrections
 with it enabled. Investigate reproducible crossings as wall-solver
 failures before relying on the fallback in a comparison.
 
-#### Proposed hydrostatic follow-up
+#### Deferred hydrostatic follow-up
 
 1. Check the position of the analytic floor. Keep the sampled wall and
    fluid particles, their masses and densities, and the kernel radius
