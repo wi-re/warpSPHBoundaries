@@ -294,6 +294,52 @@ variants with `--impulse impulse`, each with its own `--output` directory.
 `scripts/plot_obstacle_pair_comparison.py` reads the six directories named
 `<variant>-<mode>` from their common results root.
 
+### Wall-model diagnosis
+
+Turning transport shifting off while keeping the impulse off reproduces
+the accepted crossings in FP64. The two-disc run crosses at $t=0.0860$;
+the disc–square run crosses at $t=0.0850$. With shifting enabled they
+cross at $t=0.0920$ and $t=0.0905$. These runs use the same registered
+geometry, timestep and sound speed.
+[Two discs, shifting off](../results/step15/wall-model/elementDiscs-no-shift/summary.json)
+· [Disc and square, shifting off](../results/step15/wall-model/elementCircleBox-no-shift/summary.json)
+
+At the first crossing, the midpoint's element wall continuity term is
+compressive. In the two-disc run it supplies approximately $+2.03$ in
+density-rate units, while the fluid pairs supply $-2.08$. The net
+continuity rate is $-0.048$, with a diffusion contribution of about
+$+0.00014$. The crossing rows are approaching the wall while their
+integrated density and EOS pressure are falling.
+
+The pressure audit freezes positions and density weights and evaluates
+the existing pressure force with a spatially uniform unit pressure and a
+zero extrapolation gradient. The filled continuum support would yield
+zero constant-pressure force. On the live element stencil, multiplying
+this residual by the particle's pressure accounts for $+3.64$ out of the
+$+4.07$ outward midpoint pressure acceleration in the two-disc run. The
+remaining pressure variation supplies about $+0.43$. On the disc–square
+crossing rows the constant component is $+3.58$ and $+4.12$; the variation
+supplies $-0.62$ and $+0.15$. The residual is consistent with incomplete
+cancellation between the discrete fluid gradient and the integrated wall
+gradient. Its outward sign helps retard the approaching rows in these
+traces. The corresponding sampled crossing stencils have smaller outward
+constant-pressure residuals, about $+0.90$–$+0.92$.
+[Two-disc midpoint balance](../results/step15/wall-model/elementDiscs-shift/summary.json)
+· [Disc–square midpoint balance](../results/step15/wall-model/elementCircleBox-shift/summary.json)
+
+The direct mirror viscosity is also antidissipative in a thin fluid-side
+band at the disc. With a fixed wall its specific power is
+$-(2\rho_0\nu_\alpha/\rho_i)L_0|v_i|^2$. For a query $x$ at the
+surface, a disc boundary point $y$ with outward normal $n(y)$ satisfies
+$(y-x)\cdot n(y)=|y-x|^2/(2R)$. The outward source derivative of the
+decreasing kernel therefore integrates to a negative $L_0$.
+The independent area moments give $h^2L_0=-0.21248$ at contact and
+$-0.09300$ at the exterior gap $h/256$, using Wendland C4, $R=1/4$ and
+$h=1/16$. At the crossing midpoint the normal wall-viscosity
+acceleration is only about $0.002$–$0.003$ inward, small beside the unit-scale
+pressure and drive balance. [Exact signed Maple calculation](../maple/66_disc_wall_viscous_power.mpl)
+· [Numerical values](../results/step15/wall-model/signed-disc-laplacian.txt)
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both

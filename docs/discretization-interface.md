@@ -478,6 +478,10 @@ follows the case's fluid viscosity law:
 
   with `ξ` Core's kernel constant (`sphKernel_xi`). It needs only `L_0`,
   i.e. the scalar entries `(W_rr, 0)` and `(K_1, 0)`.
+  For a fixed disc, the signed `L_0` can be negative even on the fluid
+  side of the contour. In that band this closure adds kinetic energy
+  to a particle with nonzero relative velocity. See the registered
+  [wall-model diagnosis](validation.md#wall-model-diagnosis).
 - *Morris viscosity* (the later Morris/mirror wakes):
 
       a_i = −4 ν I_0[K_1] (v_i − u_b(x_i)).
@@ -559,7 +563,9 @@ The impulse reference includes rigid wall velocity at the contact point.
 `obstaclePair` clips the initial fluid lattice with the same solid SDFs as
 the sampled case and puts its discs or directed square boundary in the
 existing rigid-body roster. The `elementDiscs` and `elementCircleBox`
-variants select this representation. Setup checks availability of the
+variants select this representation and default to `mdbcNoPenShiftMode=off`.
+An explicit solver override enables the fallback for its separate checks.
+Setup checks availability of the
 configured surface, density, transport and contact operations.
 [End-to-end results](validation.md#active-obstacle-pair)
 
