@@ -1,4 +1,4 @@
-"""Inspect the tank's actual sampled rows and try the open-top element setup."""
+"""Inspect and run the periodic hydrostatic tank with an open surface."""
 
 import argparse
 from dataclasses import replace
@@ -8,10 +8,12 @@ from pathlib import Path
 import torch
 from bench_continuity_wall import _channel
 from warpSPH.caseUtils.weaklyCompressible import alignInteriorDomainToLattice
+from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import dambreakCase
 from warpSPH.configurations.region import BCType, RegionType
 from warpSPH.configurations.rigidBody import RigidBody
 from warpSPH.initializers import initializeWeaklyCompressibleSimulation
+from warpSPH.modules.eos import weaklyCompressibleEOS
 from warpSPH.rigidBody import withRoster
 from warpSPH.runner import CaseSpec, run
 from warpSPH.runner.runner import prepareContext
@@ -100,8 +102,7 @@ def plot_sampling(output, roofed, open_top):
     plt.close(fig)
 
 
-def check(output):
-    output.mkdir(parents=True, exist_ok=True)
+def tank_case(output):
     case = replace(dambreakCase, configureScheme=configure)
     base = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = base.merged(
@@ -113,6 +114,12 @@ def check(output):
                     enableFreestream=False, enableNoise=False, enableKolmogorovForcing=False,
                     obstacleActive=False, disableGravity=False, wallBC='noSlip', shifting=False),
     )
+    return case, spec
+
+
+def check(output):
+    output.mkdir(parents=True, exist_ok=True)
+    case, spec = tank_case(output)
     instances = {'roofed': spec.merged(params={'fillRatio': 1.}), 'open_top': spec}
     sampling, receipt = {}, {}
     for name, settings in instances.items():
@@ -131,8 +138,108 @@ def check(output):
     print(json.dumps(receipt, indent=2), flush=True)
 
 
+def run_sampled(output, end_time):
+    output.mkdir(parents=True, exist_ok=True)
+    case, spec = tank_case(output)
+    spec = spec.merged(nSteps=None, tLimit=end_time, plotInterval=60, plotBackend='vispy',
+                       exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
+    setup, update = particlePlot([
+        Field('velocities', 'Speed', mapping='L2Norm', vMin=0., vMax=.025),
+        Field('densities', 'Density', vMin=.9995, vMax=1.005),
+    ], figsize=(11, 5))
+    fluid = surface = None
+    initial = {}
+
+    def initialize(ctx, system):
+        nonlocal fluid, surface
+        case.initialConditions(ctx, system)
+        state = system.state
+        y = state.positions[:, 1]
+        fluid = state.kinds == ParticleType.Fluid.value
+        surface_y = y[fluid].max()
+        surface = fluid & (y >= surface_y - .5 * ctx.config.dx)
+        interior = ctx.scratch['interiorDomain']
+        initial.update(
+            particles=int(fluid.sum()), top_row_particles=int(surface.sum()),
+            floor=float(interior.min[1]), surface=float(surface_y), dx=ctx.config.dx,
+            depth=ctx.spec.L * ctx.param('fillRatio'), gravity=ctx.param('gravityMagnitude'),
+            reference_density=ctx.schemeConfig.fluid.restDensity,
+            sound_speed=ctx.schemeConfig.fluid.fixedSoundSpeed, initial_dt=float(ctx.config.dt),
+            periodic=ctx.config.domain.periodic.tolist(),
+            surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
+        )
+        assert initial['periodic'] == [True, False] and initial['surface_detection']
+        assert not ctx.schemeConfig.boundaryConditions
+        print(f'Initialized open tank {initial}', flush=True)
+
+    def diagnostics(ctx, system):
+        state = system.state
+        position = state.positions[fluid]
+        y = position[:, 1]
+        mass = state.masses[fluid]
+        speed_squared = state.velocities[fluid].square().sum(1)
+        p = weaklyCompressibleEOS(state, ctx.schemeConfig)[fluid]
+        p_reference = initial['reference_density'] * initial['gravity'] * (initial['surface'] - y).clamp_min(0.)
+        gap = y - initial['floor']
+        top_row = state.positions[surface, 1]
+        readings = torch.stack((
+            speed_squared.max().sqrt(), speed_squared.mean().sqrt(),
+            (0.5 * mass * speed_squared).sum(), p.min(),
+            (p - p_reference).square().mean().sqrt(), gap.min(), (gap < 0).sum(),
+            top_row.mean(), top_row.min(), top_row.max(),
+        )).tolist()
+        return dict(zip(('maxVelocity', 'rms_velocity', 'kinetic_energy', 'min_pressure',
+                         'pressure_rmse', 'floor_gap', 'inside_floor', 'surface_mean',
+                         'surface_min', 'surface_max'), readings, strict=True))
+
+    sampled = replace(case, initialConditions=initialize, diagnostics=diagnostics,
+                      setupPlot=setup, updatePlot=update)
+    viewer = None
+    registration = {}
+    try:
+        from warpsph_remote.publisher import SimulationPublisher
+
+        viewer = SimulationPublisher('Hydrostatic tank | open free surface | sampled wall', measurements=True)
+        registration = dict(run_id=viewer.id, endpoint=viewer.info['endpoint'])
+        sampled = viewer.bind_case(sampled)
+    except Exception as error:
+        registration = dict(error=f'{type(error).__name__}: {error}')
+    print(f'Viewer {registration}', flush=True)
+
+    try:
+        result = run(sampled, spec)
+        if viewer is not None:
+            viewer.finish(result.ctx, result.state, result.nSteps)
+    except BaseException:
+        if viewer is not None:
+            viewer.close(status='failed')
+        raise
+    else:
+        if viewer is not None:
+            viewer.close(status='failed' if result.diverged else 'completed', message=result.stopReason or '')
+
+    state = result.state.state
+    torch.save(dict(positions=state.positions[fluid].cpu(),
+                    pressures=weaklyCompressibleEOS(state, result.ctx.schemeConfig)[fluid].cpu(),
+                    velocities=state.velocities[fluid].cpu()), output / 'sampled-final.pt')
+    rows = result.trajectory
+    report = dict(initial=initial, viewer=registration, steps=result.nSteps, wall_seconds=result.wallTime,
+                  diverged=result.diverged, stop_reason=result.stopReason, video=result.videoPath,
+                  final=rows[-1], peak_speed=max(rows, key=lambda row: row['maxVelocity']),
+                  maximum_inside_floor=max(row['inside_floor'] for row in rows),
+                  minimum_floor_gap=min(row['floor_gap'] for row in rows),
+                  maximum_surface_spread=max(row['surface_max'] - row['surface_min'] for row in rows))
+    (output / 'trajectory.json').write_text(json.dumps(rows))
+    (output / 'summary.json').write_text(json.dumps(report, indent=2))
+    print(json.dumps(report, indent=2), flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--sampled-until', type=float, help='Run the open tank with sampled walls to this time')
     args = parser.parse_args()
-    check(args.output.resolve())
+    if args.sampled_until is None:
+        check(args.output.resolve())
+    else:
+        run_sampled(args.output.resolve(), args.sampled_until)
