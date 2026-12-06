@@ -107,3 +107,33 @@ for row from 0 to 3 do
            evalf[22](fixedVolumeSum), evalf[22](hydrostaticSum));
 end do:
 printf("PASS wall integral and discrete fluid gradient references\n"):
+
+# Keep the first query, kernel radius, wall and pressure fixed. The two
+# rectangles tile the support. Integrate the fluid with the same analytic
+# reference used for the solid, then refine only the fluid midpoint sum.
+fluid := ["polygon",[[[-2,0],[2,0],[2,2],[-2,2]]]]:
+fluidG := MomentReference:-Gradient(fluid,[0,d],1,"Wendland2")[2]:
+solidG := edge(d):
+fluidC := MomentReference:-Gradient(fluid,[0,d],1,"Wendland2",[0,1])[2]:
+solidC := MomentReference:-Gradient(solid,[0,d],1,"Wendland2",[0,1])[2]:
+if max(abs(evalf[30](fluidG+solidG)),abs(evalf[30](fluidC+solidC-1)),
+       abs(evalf[30](fluidC-d*solidG-(1-lambda)))) > 1/10^24 then
+    error "two-sided planar pressure identities failed"
+end if:
+printf("exact fluid and solid: affine slope fraction with contact pressure %.12g, with affine pressure %.12g\n",
+       evalf[22](fluidC-d*solidG),evalf[22](fluidC+solidC)):
+for subdivisions in [1,3,5,9] do
+    # Odd subdivisions keep the original query on the finer lattice.
+    n := 4*subdivisions:
+    fluidSum := 0:
+    for j from -(subdivisions-1)/2 to n-1 do
+        for i from -n+1 to n-1 do
+            if i^2+j^2<n^2 then
+                fluidSum := fluidSum+evalf[22](140/Pi*j/n^3*(1-sqrt(i^2+j^2)/n)^3);
+            end if;
+        end do;
+    end do;
+    printf("fixed support: subdivisions %d, unit pressure acceleration %.12g\n",
+           subdivisions,evalf[22](-2*(solidG+fluidSum)/tankH));
+end do:
+printf("PASS continuous fluid and wall pressure identities\n"):
