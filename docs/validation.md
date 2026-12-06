@@ -846,6 +846,40 @@ python scripts/plot_periodic_hydrostatic_tank.py "$tank" --affine-pressure
 bash maple/verify_scripts.sh 67_hydrostatic_floor
 ```
 
+### Source of the constant-pressure imbalance
+
+For positive uniform pressure $p$, the vertical acceleration is
+$-2p(G_{\rm fluid}+G_{\rm wall})/\rho_i$. The fluid term sums
+$(m_j/\rho_j)\partial_{x_y}W_{ij}$ over the actual fluid particles. The
+wall term integrates $\partial_{x_y}W$ over the solid. The continuum
+integrals over fluid and solid cancel because together they cover the
+whole kernel disk. On the tank's finite lattice, the discrete fluid sum
+differs from the continuum fluid integral.
+
+| Height above floor / Δx | Analytic wall | Discrete fluid | Sum | Sum with equal particle volumes |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.5 | −21.247413 | +21.700098 | +0.452686 | +0.557004 |
+| 1.5 | −9.236301 | +8.929831 | −0.306470 | −0.266700 |
+| 2.5 | −1.486458 | +1.199334 | −0.287124 | −0.286097 |
+| 3.5 | −0.015182 | +0.004950 | −0.010233 | −0.015186 |
+
+The entries are normal kernel gradients in inverse length. The independent
+Maple wall integral and finite lattice sum with the stored FP32 densities
+agree with the respective CUDA measurements within $3.5\times10^{-6}$
+at every particle in those rows, including at the periodic seam. Giving
+every fluid particle one cell area produces the same sign pattern.
+The hydrostatic density weights change the size of the mismatch.
+
+On the fourth fluid row, the continuous solid begins at $3.5\,\Delta x$,
+inside the kernel radius of $4\,\Delta x$. The nearest sampled wall
+particles are at least $4\,\Delta x$ away and contribute zero gradient.
+The equal-volume fluid lattice already cancels pair by pair at that row,
+so the analytic wall integral adds a force to a balanced particle sum.
+At the first and second rows the residuals have opposite signs. Moving the
+plane changes the magnitude of both wall contributions in the same
+direction, so a single offset cannot cancel both.
+[Independent area integral and lattice sums](../maple/67_hydrostatic_floor.mpl)
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both

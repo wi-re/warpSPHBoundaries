@@ -81,3 +81,29 @@ for row from 0 to 3 do
     printf("row %d contact-relative affine normal coefficient = %.16g\n", row+1, evalf[22](normalCoefficient));
 end do:
 printf("PASS contact-relative pressure gradient on the four floor rows\n"):
+
+# Compare the exact area integral on the solid side with the finite
+# gradient sum on the tank's square fluid lattice. The hydrostatic setup
+# changes particle densities while keeping their initial masses fixed.
+tankDx := 1/64:
+tankH := 4*tankDx:
+densityFP32 := height -> 1 + round(-height/200*2^23)/2^23:
+for row from 0 to 3 do
+    queryY := floorY+(row+1/2)*tankDx:
+    wallGradient := MomentReference:-Gradient(solid,[0,d+row/4],1,"Wendland2")[2]/tankH:
+    fixedVolumeSum := 0:
+    hydrostaticSum := 0:
+    for i from -3 to 3 do
+        for j from -row to 3 do
+            if i^2+j^2 < 16 then
+                # grad_i W_y times the area of a single lattice cell.
+                pairGradient := (140/Pi)*tankDx^2/tankH^3*(j/4)*(1-sqrt(i^2+j^2)/4)^3:
+                fixedVolumeSum := fixedVolumeSum+pairGradient:
+                hydrostaticSum := hydrostaticSum+pairGradient/densityFP32(queryY+j*tankDx):
+            end if;
+        end do;
+    end do;
+    printf("gradient row,%d,%.16g,%.16g,%.16g\n", row+1, evalf[22](wallGradient),
+           evalf[22](fixedVolumeSum), evalf[22](hydrostaticSum));
+end do:
+printf("PASS wall integral and discrete fluid gradient references\n"):
