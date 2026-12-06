@@ -20,10 +20,12 @@ step is qualified for the element body.
 
 ## Where we are (6 Dec 2026)
 
-- Step 15 element walls fail containment with the fallback off in both
-  the compact obstacle pair and the low-blockage freestream cylinder.
-  The matched sampled cylinder stays contained through `t=2`.
-  [Freestream comparison](docs/validation.md#freestream-cylinder-wake)
+- Step 15 element walls fail the freestream cylinder wake with the
+  fallback off. The exterior flow reaches spurious speeds, and element
+  pressure dominates the positive kinetic work. The element cylinder and
+  compact obstacle pair also fail containment. The sampled cylinder stays
+  contained through `t=2`.
+  [Freestream speed and energy audit](docs/validation.md#exterior-acceleration-and-energy-audit)
   [Compact-case continuity budget](docs/validation.md#continuity-budget-and-failure-videos)
 - Steps 1–12 are done; the user accepted 6, 7, 9 and 10 on 2 December 2026
   and 11 and 12 on 3 December 2026.
