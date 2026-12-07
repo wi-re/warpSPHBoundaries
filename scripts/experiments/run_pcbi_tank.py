@@ -1,6 +1,7 @@
 """Run the contact-pressure gradient experiment in an isolated copy of the δ-SPH step."""
 
 import argparse
+from contextlib import contextmanager
 from importlib.util import find_spec, spec_from_file_location
 import json
 from pathlib import Path
@@ -8,6 +9,40 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+
+
+@contextmanager
+def experiment_solver(*, whole_tank=False):
+    patches = Path(__file__).resolve().parent
+    package = Path(find_spec('warpSPH').origin).parent
+    solver_name = 'warpSPH.schemes.weaklyCompressible.deltaSPH'
+    with TemporaryDirectory(prefix='pcbi-solver-') as scratch:
+        solver = Path(scratch) / 'deltaSPH.py'
+        shutil.copyfile(package / 'schemes/weaklyCompressible/deltaSPH.py', solver)
+        changes = ['pcbi-tank.patch']
+        if not whole_tank:
+            changes.append('pcbi-tank-floor-only.patch')
+        for change in changes:
+            subprocess.run(['patch', '--batch', '--fuzz=0', str(solver), str(patches / change)], check=True)
+
+        # An editable package can take precedence over PYTHONPATH. Select only the
+        # isolated solver file; all other modules use the installed environment.
+        class ExperimentSolver:
+            def find_spec(self, fullname, path=None, target=None):
+                if fullname == solver_name:
+                    return spec_from_file_location(fullname, solver)
+
+        finder = ExperimentSolver()
+        sys.meta_path.insert(0, finder)
+        sys.path.insert(0, str(patches.parent))
+        try:
+            from warpSPH.schemes.weaklyCompressible import deltaSPH
+            if Path(deltaSPH.__file__) != solver:
+                raise RuntimeError('The experiment did not load the patched pressure step')
+            yield
+        finally:
+            sys.meta_path.remove(finder)
+            sys.path.remove(str(patches.parent))
 
 
 def main():
@@ -25,31 +60,8 @@ def main():
     parser.add_argument('--precision', choices=('float32', 'float64'), default='float32')
     args = parser.parse_args()
 
-    patches = Path(__file__).resolve().parent
-    package = Path(find_spec('warpSPH').origin).parent
-    solver_name = 'warpSPH.schemes.weaklyCompressible.deltaSPH'
-    with TemporaryDirectory(prefix='pcbi-tank-') as scratch:
-        solver = Path(scratch) / 'deltaSPH.py'
-        shutil.copyfile(package / 'schemes/weaklyCompressible/deltaSPH.py', solver)
-        changes = ['pcbi-tank.patch']
-        if not args.whole_tank:
-            changes.append('pcbi-tank-floor-only.patch')
-        for change in changes:
-            subprocess.run(['patch', '--batch', '--fuzz=0', str(solver), str(patches / change)], check=True)
-
-        # An editable package can take precedence over PYTHONPATH. Select only the
-        # isolated solver file; all other modules use the installed environment.
-        class ExperimentSolver:
-            def find_spec(self, fullname, path=None, target=None):
-                if fullname == solver_name:
-                    return spec_from_file_location(fullname, solver)
-
-        sys.meta_path.insert(0, ExperimentSolver())
-        sys.path.insert(0, str(patches.parent))
-        from check_periodic_hydrostatic_tank import deltaSPH, run_tank
-
-        if Path(deltaSPH.__file__) != solver:
-            raise RuntimeError('The tank did not load the experimental pressure step')
+    with experiment_solver(whole_tank=args.whole_tank):
+        from check_periodic_hydrostatic_tank import run_tank
         run_tank(args.output.resolve(), args.until, element_diagnostic=True, local_only=True,
                  kick_audit=args.kick_audit, render=not args.no_video, device=args.device, precision=args.precision,
                  export_interval=args.export_interval, shifting=args.shifting)
