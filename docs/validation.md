@@ -262,6 +262,8 @@ final particle fields. Pressure reaction on the fixed body is unmeasured.
 ```sh
 warpSPHCore_PRECISION=float32 python scripts/experiments/run_pcbi_tank.py \
     results/pcbi-evolution/floor --until 10
+python scripts/plot_periodic_hydrostatic_tank.py results/tank-settling/element \
+    --element results/pcbi-evolution/floor --settling
 ```
 
 For a settling trajectory, start both floors from hydrostatic rest and

@@ -95,10 +95,11 @@ def plot(directory, element=None):
 def plot_settling(directory, element):
     fig, axes = plt.subplots(3, 1, figsize=(8.5, 7), sharex=True, layout='constrained')
     fig.suptitle('Hydrostatic tank from rest', fontweight='bold')
-    for path, label, color in ((directory, 'Sampled floor', '#236c82'),
-                               (element, 'Analytic floor', '#a93e33')):
+    for path, color in ((directory, '#236c82'), (element, '#a93e33')):
         rows = json.loads((path / 'trajectory.json').read_text())
-        initial = json.loads((path / 'summary.json').read_text())['initial']
+        report = json.loads((path / 'summary.json').read_text())
+        initial = report['initial']
+        label = report.get('pressure_model') or ('Analytic floor' if report['element_diagnostic'] else 'Sampled floor')
         t = np.array([r['t'] for r in rows])
         speed2 = np.array([r['rms_velocity']**2 for r in rows])
         # Average kinetic motion over many acoustic crossings. Include only
