@@ -1,4 +1,4 @@
-"""Uniform flow decaying past one fixed triangle in a two-periodic square."""
+"""Unforced flow past one fixed triangle in a two-periodic square."""
 
 import argparse
 from hashlib import sha256
@@ -15,6 +15,7 @@ from warpSPH.configurations.region import BCType
 from warpSPH.configurations.rigidBody import RigidBody
 from warpSPH.geometry.sdf import getSDF
 from warpSPH.modules.gravity import bodyForceVector
+from warpSPH.modules.noise.sampleDivergenceFree import sampleDivergenceFreeNoise
 from warpSPH.modules.shifting.transport import shiftTransport
 from warpSPH.rigidBody import attachRigidBodies, withRoster
 from warpSPH.runner import Case, run
@@ -26,7 +27,8 @@ from warpSPHCore.math import periodic_positions
 VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 
-def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.):
+def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
+             random_speed=None, precision='float32'):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -45,8 +47,21 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
 
     def build(ctx):
         fluid = fluidRegion(ctx, domainFluidSdf(ctx))
-        if wall == 'sampled':
-            return buildRegionSystem(ctx, [fluid, boundaryRegion(ctx, sdf, kind=BCType.noSlip)])
+        if wall == 'sampled' or random_speed is not None:
+            sampled = buildRegionSystem(ctx, [fluid, boundaryRegion(ctx, sdf, kind=BCType.noSlip)])
+            if random_speed is not None:
+                # The generator uses particle neighbours and boundary-region SDFs.
+                # Seed both simulations on the same sampled geometry before stepping.
+                state = sampled.state
+                real = state.kinds == 0
+                velocity = sampleDivergenceFreeNoise(
+                    state, ctx.config.domain, ctx.config, ctx.schemeConfig, ctx.spec.nx * 2,
+                    baseFrequency=2, seed=45906734)[real]
+                velocity /= velocity.norm(dim=1).max()
+                ctx.scratch['triangleNoise'] = state.positions[real], velocity
+            if wall == 'sampled':
+                return sampled
+            fluid = fluidRegion(ctx, domainFluidSdf(ctx))
         system = buildRegionSystem(ctx, [fluid], solidSdfs=(sdf,))
         state = system.state
         points = state.positions.new_tensor([VERTICES])
@@ -69,7 +84,14 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
             system.state = attachRigidBodies(system.state, ctx.config.regions)
         state = system.state
         fluid = state.kinds == 0
-        state.velocities[fluid, 0] = ctx.param('velocityX')
+        if random_speed is None:
+            state.velocities[fluid, 0] = ctx.param('velocityX')
+        else:
+            positions, unit_velocity = ctx.scratch.pop('triangleNoise')
+            assert torch.equal(positions, state.positions[fluid])
+            state.velocities[fluid] = unit_velocity * random_speed
+            initial.update(random_speed=random_speed, seed=45906734, unit_velocity_hash=sha256(
+                unit_velocity.contiguous().cpu().numpy().tobytes()).hexdigest())
         setupTimestep(ctx, system)
         assert ctx.config.domain.min.tolist() == [-1, -1] and ctx.config.domain.max.tolist() == [1, 1]
         assert ctx.config.domain.periodic.all() and not ctx.schemeConfig.boundaryConditions
@@ -80,7 +102,11 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
             assert diffusion.inviscid and diffusion.inviscidAlpha == 0 and diffusion.densityDelta == 0
         assert len(state.rigidBodies) == 1 and not state.rigidBodies[0].dynamic
         assert ctx.schemeConfig.mdbcNoPenShiftMode == 'off'
-        assert (state.velocities[fluid] == state.velocities.new_tensor([velocity_x, 0])).all()
+        if random_speed is None:
+            assert (state.velocities[fluid] == state.velocities.new_tensor([velocity_x, 0])).all()
+        else:
+            assert torch.isclose(state.velocities[fluid].norm(dim=1).max(),
+                                 state.velocities.new_tensor(random_speed), rtol=1e-6, atol=0.)
         initial.update(wall=wall, velocity_x=velocity_x, pressure_only=pressure_only, frame_stride=frame_stride, vertices=VERTICES, dx=ctx.config.dx, dt=float(ctx.config.dt),
                        n=int(fluid.sum()), fluid_position_hash=sha256(
                            state.positions[fluid].contiguous().cpu().numpy().tobytes()).hexdigest())
@@ -140,7 +166,7 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
                               integrationScheme='symplecticEuler'))
     try:
         with patch('warpSPH.systems.weaklyCompressible.shiftTransport', observe_shift):
-            result = run(case, device='cuda:0', precision='float32', tLimit=until, cudaGraph=False,
+            result = run(case, device='cuda:0', precision=precision, tLimit=until, cudaGraph=False,
                          plot=False, video=False, store=False, show=False, progress=False, quiet=True,
                          exportRoot=str(output), schemeOverrides={'mdbcNoPenShiftMode': 'off'})
         initial.update(diverged=result.diverged, reason=result.stopReason)
@@ -158,12 +184,18 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--wall', choices=('analytic', 'sampled'), default='analytic')
     parser.add_argument('--until', type=float, default=2.)
+    parser.add_argument('--precision', choices=('float32', 'float64'), default='float32')
     parser.add_argument('--pressure-only', action='store_true',
                         help='Evolve continuity and pressure with shifting, viscosity and density diffusion off.')
-    parser.add_argument('--velocity-x', type=float, default=1., help='Initial streamwise fluid velocity in m/s.')
+    velocity = parser.add_mutually_exclusive_group()
+    velocity.add_argument('--random-speed', type=float, help='Peak speed of the seeded random flow in m/s.')
+    velocity.add_argument('--velocity-x', type=float, default=1., help='Initial streamwise fluid velocity in m/s.')
     parser.add_argument('--frame-stride', type=int, default=100, help='Accepted steps between video frames.')
     args = parser.parse_args()
     if args.frame_stride < 1:
         parser.error('--frame-stride must be positive')
+    if args.random_speed is not None and not (0. < args.random_speed < float('inf')):
+        parser.error('--random-speed must be positive and finite')
     simulate(args.output.resolve(), args.wall, args.until, pressure_only=args.pressure_only,
-             frame_stride=args.frame_stride, velocity_x=args.velocity_x)
+             frame_stride=args.frame_stride, velocity_x=0. if args.random_speed is not None else args.velocity_x,
+             random_speed=args.random_speed, precision=args.precision)

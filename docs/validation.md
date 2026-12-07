@@ -310,7 +310,12 @@ python scripts/experiments/plot_triangle_decay.py results/triangle-periodic-deca
 Add `--pressure-only` to both triangle runs to disable shifting, fluid and
 wall viscosity, and density diffusion. Use `--frame-stride 5` for a closer
 look at the onset of an instability. Set `--velocity-x -1` for flow toward
-the flat face or `--velocity-x 0` for a quiescent start.
+the flat face or `--velocity-x 0` for a quiescent start. For the perturbation
+test use `--random-speed 1e-3` or `--random-speed 1e-2` (initial peak fluid
+speed in m/s). Both walls use the same initial velocities from warpSPH’s
+rotated-gradient Perlin sampler on the sampled triangle geometry, including
+its wall-distance taper. The run summary records the seed and the hash of
+the unit-peak fluid velocity field.
 
 ## Freestream cylinder wake
 
