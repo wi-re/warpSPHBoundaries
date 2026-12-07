@@ -29,6 +29,10 @@ def render(root):
     velocity_x = initial.get('velocity_x', 1.)
     if velocity_x != receipts[1]['initial'].get('velocity_x', 1.):
         raise ValueError('The two runs have different initial velocities')
+    random_speed = initial.get('random_speed')
+    for key in ('random_speed', 'unit_velocity_hash'):
+        if initial.get(key) != receipts[1]['initial'].get(key):
+            raise ValueError(f'The initial noise fields differ in {key}')
     histories = [json.loads((root / n / 'trajectory.json').read_text()) for n in names]
     normalize = all(rows[0]['kinetic_energy'] > 0 for rows in histories)
     energy_label = 'Kinetic energy / initial' if normalize else 'Kinetic energy (J per unit depth)'
@@ -54,7 +58,10 @@ def render(root):
     axes[0].legend(frameon=False)
     axes[-1].set_xlabel('Time (s)')
     title = 'Continuity and pressure only' if pressure_only else 'Periodic triangle decay'
-    title += f' · initial $u_x$ = {velocity_x:g} m/s'
+    if random_speed is None:
+        title += f' · initial $u_x$ = {velocity_x:g} m/s'
+    else:
+        title += f' · initial random peak speed {random_speed:g} m/s'
     fig.suptitle(title, weight='bold')
     fig.savefig(root / 'decay.png', dpi=160)
     plt.close(fig)
@@ -78,7 +85,8 @@ def render(root):
     for ax in axes.flat:
         diameter = .62 * initial['dx'] * ax.bbox.width / (ax.get_xlim()[1] - ax.get_xlim()[0]) * 72 / fig.dpi
         options[ax] = PlottingOptions(markerSize=diameter**2, colorMap=UniformColorMap.viridis,
-                                      vMin=0., vMax=2., showColorBar=False)
+                                      vMin=0., vMax=2. if random_speed is None else 2 * random_speed,
+                                      showColorBar=False)
         marks[ax] = ax.scatter([], [], s=diameter**2+4, color='#ed3651', zorder=4, linewidths=0)
     files = [{p.stem: p for p in (root / name / 'frames').glob('*.pt')} for name in names]
     strides = [r['initial'].get('frame_stride', 100) for r in receipts]
