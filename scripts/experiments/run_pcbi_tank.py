@@ -1,7 +1,7 @@
 """Run the contact-pressure gradient experiment in an isolated copy of the δ-SPH step."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from importlib.util import find_spec, spec_from_file_location
 import json
 from pathlib import Path
@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 
 @contextmanager
@@ -61,6 +62,8 @@ def main():
                         help='Replace the surface-aware pressure force everywhere, including at the free surface')
     parser.add_argument('--kick-audit', action='store_true', help='Measure both stages of just the first step')
     parser.add_argument('--shifting', action='store_true', help='Enable the registered case particle shifting')
+    parser.add_argument('--integrated-shift', action='store_true',
+                        help='Complete the particle shift over the floor and bypass geometric wall projection.')
     parser.add_argument('--no-video', action='store_true', help='Run without rendering frames or encoding a video')
     parser.add_argument('--export-interval', type=float,
                         help='Export particle coordinates and fields as a VTK time series at this interval (seconds)')
@@ -68,15 +71,26 @@ def main():
     parser.add_argument('--precision', choices=('float32', 'float64'), default='float32')
     args = parser.parse_args()
 
-    with experiment_solver(whole_tank=args.whole_tank):
+    with experiment_solver(whole_tank=args.whole_tank), ExitStack() as hooks:
         from check_periodic_hydrostatic_tank import run_tank
+        terms = ()
+        if args.integrated_shift:
+            from warpSPH.systems import weaklyCompressible
+            from warpSPHBoundaries.fluxbridge import Term
+            from integrated_shift import complete_particle_shift
+            hooks.enter_context(complete_particle_shift(weaklyCompressible))
+            hooks.enter_context(patch('warpSPH.modules.shifting.elementWall.elementWallShift',
+                                      lambda boundary, state, domain, shift: shift))
+            terms = (Term.kernel_gradient, Term.kernel_tensile_gradient)
         run_tank(args.output.resolve(), args.until, element_diagnostic=True, local_only=True,
                  kick_audit=args.kick_audit, render=not args.no_video, device=args.device, precision=args.precision,
-                 export_interval=args.export_interval, shifting=args.shifting)
+                 export_interval=args.export_interval, shifting=args.shifting or args.integrated_shift,
+                 additional_wall_terms=terms)
         receipt = args.output / 'summary.json'
         report = json.loads(receipt.read_text())
         report.update(pressure_model=('Reconstructed gradient throughout' if args.whole_tank
-                                      else 'Reconstructed gradient at floor'), precision=args.precision, device=args.device)
+                                      else 'Reconstructed gradient at floor'), precision=args.precision, device=args.device,
+                      integrated_shift=args.integrated_shift)
         receipt.write_text(json.dumps(report, indent=2))
 
 

@@ -119,7 +119,7 @@ def main():
             terms = ()
             if args.integrated:
                 from warpSPHBoundaries.fluxbridge import Term
-                from triangle_integrated_shift import complete_particle_shift
+                from integrated_shift import complete_particle_shift
                 hooks.enter_context(complete_particle_shift(triangle))
                 terms = (Term.kernel_gradient, Term.kernel_tensile_gradient)
             triangle.simulate(output, args.wall, args.until, pressure_only=not args.stabilized,

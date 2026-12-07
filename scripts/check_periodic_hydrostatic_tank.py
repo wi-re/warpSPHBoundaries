@@ -474,7 +474,7 @@ def check_pcbi_floor(stage, initial, unit_wall, unit_force, output):
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
              affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
-             device=None, precision=None, render=True, export_interval=None, shifting=False):
+             device=None, precision=None, render=True, export_interval=None, shifting=False, additional_wall_terms=()):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output, shifting=shifting)
     if device is not None or precision is not None:
@@ -580,6 +580,8 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         surface_y = y[fluid].max()
         surface = fluid & (y >= surface_y - .5 * ctx.config.dx)
         interior = ctx.scratch['interiorDomain']
+        if additional_wall_terms:
+            fb.require_terms(state.rigidBodies, additional_wall_terms, ctx.config.kernel, ctx.config.domain)
         floor = float(state.bodyPoses[0, 1] - 1) if element_diagnostic else float(interior.min[1])
         initial.update(
             particles=int(fluid.sum()), top_row_particles=int(surface.sum()),
@@ -590,7 +592,7 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             sound_speed=ctx.schemeConfig.fluid.fixedSoundSpeed, initial_dt=float(ctx.config.dt),
             periodic=ctx.config.domain.periodic.tolist(),
             surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
-            shifting=ctx.schemeConfig.shiftProperties.active,
+            shifting=ctx.schemeConfig.shiftProperties.active, kernel=ctx.config.kernel.name,
             shift_scheme=ctx.schemeConfig.shiftProperties.scheme.name,
             shift_projection=ctx.schemeConfig.shiftProperties.projectionScheme.name,
             surface_cutoff_y=surface_cutoff_y,
