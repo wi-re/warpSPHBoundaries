@@ -29,7 +29,8 @@ VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 
 def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
-             random_speed=None, precision='float32', pressure_force_term=None, contact_mode='off'):
+             random_speed=None, precision='float32', pressure_force_term=None, contact_mode='off',
+             disable_shifting=False, audit_shift=False):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -37,13 +38,17 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
     distance = getSDF('triangle')['function']
     initial, history = {}, []
     previous_positions = before_shift = first = None
+    raw_shift = None
+    shift_history = []
+    raw_total = applied_total = None
 
     def configure(ctx):
         configureWeaklyCompressible(ctx)
         if pressure_force_term is not None:
             ctx.schemeConfig.pressureForceTerm = PressureForceScheme[pressure_force_term]
-        if pressure_only:
+        if pressure_only or disable_shifting:
             ctx.schemeConfig.shiftProperties.active = False
+        if pressure_only:
             diffusion = ctx.schemeConfig.diffusionParams
             diffusion.inviscidAlpha = 0.
             diffusion.densityDelta = 0.
@@ -99,7 +104,7 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
         assert ctx.config.domain.min.tolist() == [-1, -1] and ctx.config.domain.max.tolist() == [1, 1]
         assert ctx.config.domain.periodic.all() and not ctx.schemeConfig.boundaryConditions
         assert not ctx.schemeConfig.gravityConfig.active and bodyForceVector(ctx.schemeConfig) is None
-        assert ctx.schemeConfig.shiftProperties.active == (not pressure_only)
+        assert ctx.schemeConfig.shiftProperties.active == (not (pressure_only or disable_shifting))
         if pressure_only:
             diffusion = ctx.schemeConfig.diffusionParams
             assert diffusion.inviscid and diffusion.inviscidAlpha == 0 and diffusion.densityDelta == 0
@@ -117,13 +122,16 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
         (output / 'configuration.json').write_text(json.dumps(resolvedConfiguration(ctx), indent=2))
 
     def observe_shift(system, *args, **kwargs):
-        nonlocal before_shift
-        if first is None:
+        nonlocal before_shift, raw_shift
+        if first is None or audit_shift:
             before_shift = system.state.positions.clone()
-        return shiftTransport(system, *args, **kwargs)
+        result = shiftTransport(system, *args, **kwargs)
+        if audit_shift:
+            raw_shift = result[0].clone()
+        return result
 
     def diagnostics(ctx, system):
-        nonlocal previous_positions, first
+        nonlocal previous_positions, first, raw_total, applied_total
         s = system.state
         fluid = s.kinds == 0
         domain = ctx.config.domain
@@ -162,11 +170,52 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
                          prior_dx=(distance(in_box(previous_positions[rows]), *verts) / ctx.config.dx).tolist(),
                          before_shift_dx=(distance(in_box(before_shift[rows]), *verts) / ctx.config.dx).tolist(),
                          after_shift_dx=(gap[inside] / ctx.config.dx).tolist())
-        if first is None:
+        if audit_shift and previous_positions is None:
+            raw_total = torch.zeros_like(x)
+            applied_total = torch.zeros_like(x)
+        if audit_shift and previous_positions is not None:
+            dx = ctx.config.dx
+            previous = distance(in_box(previous_positions[fluid]), *verts) / dx
+            pre = distance(in_box(before_shift[fluid]), *verts) / dx
+            raw = distance(in_box((before_shift + raw_shift)[fluid]), *verts) / dx
+            final = gap / dx
+            applied = system.elementWallShift[fluid]
+            raw_total += raw_shift[fluid]
+            applied_total += applied
+            mismatch = (in_box(before_shift[fluid] + applied) - x).abs().max() / dx
+            # A geometric crossing is a sign change. The tolerance only
+            # separates resolved displacement from roundoff in the reductions.
+            tol = 1e-10
+            exterior = (pre >= 0) & (pre < 1)
+            interior = pre < 0
+
+            def maximum_on(values, mask):
+                return torch.where(mask, values, 0.).clamp_min(0.).max()
+
+            metrics = {
+                'integrated_entries': ((previous >= 0) & interior).sum(),
+                'shift_entries': ((pre >= 0) & (final < 0)).sum(),
+                'raw_shift_entries': ((pre >= 0) & (raw < 0)).sum(),
+                'interior_particle_steps': interior.sum(),
+                'interior_raw_outward': (interior & (raw > pre + tol)).sum(),
+                'interior_raw_exits': (interior & (raw >= 0)).sum(),
+                'interior_shift_exits': (interior & (final >= 0)).sum(),
+                'max_interior_raw_outward_dx': maximum_on(raw - pre, interior),
+                'max_interior_applied_length_dx': maximum_on(applied.norm(dim=1) / dx, interior),
+                'max_exterior_raw_inward_dx': maximum_on(pre - raw, exterior),
+                'max_exterior_applied_inward_dx': maximum_on(pre - final, exterior),
+                'max_application_error_dx': mismatch,
+            }
+            values = torch.stack(list(metrics.values())).tolist()
+            shift_history.append({'t': row['t'], **dict(zip(metrics, values))})
+        if first is None or audit_shift:
             previous_positions = s.positions.clone()
         if len(history) % frame_stride == 0 or (first and row['step'] == first['step']):
-            torch.save(dict(t=row['t'], x=x.cpu(), speed=speed2.sqrt().cpu(), inside=inside.cpu()),
-                       frames / f"{row['step']:05d}.pt")
+            frame = dict(t=row['t'], x=x.cpu(), speed=speed2.sqrt().cpu(), inside=inside.cpu())
+            if audit_shift:
+                frame.update(raw_shift_total=raw_total.cpu(), applied_shift_total=applied_total.cpu(),
+                             rho=rho.cpu(), uid=s.UIDs[fluid].cpu())
+            torch.save(frame, frames / f"{row['step']:05d}.pt")
         history.append(row)
         return observation
 
@@ -185,6 +234,8 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
         initial.update(reason=f'{type(error).__name__}: {error}')
         raise
     finally:
+        if audit_shift:
+            (output / 'shift-audit.json').write_text(json.dumps(shift_history))
         (output / 'trajectory.json').write_text(json.dumps(history))
         (output / 'summary.json').write_text(json.dumps(dict(initial=initial, first=first,
                                                           final=history[-1] if history else None), indent=2))

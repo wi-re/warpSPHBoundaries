@@ -48,9 +48,17 @@ def main():
     parser.add_argument('--frame-stride', type=int, default=10, help='Accepted steps between saved movie frames.')
     parser.add_argument('--stabilized', action='store_true',
                         help='Enable the case shifting, artificial viscosity, density diffusion and contact impulse.')
+    parser.add_argument('--no-shifting', action='store_true',
+                        help='Disable particle shifting alone in the stabilized case.')
+    parser.add_argument('--shift-audit', action='store_true',
+                        help='Record the integrated, proposed and applied shifts at the analytic wall.')
     parser.add_argument('--power-audit', action='store_true',
                         help='Evaluate the always-sum pressure law on every fifth midpoint.')
     args = parser.parse_args()
+    if args.no_shifting and not args.stabilized:
+        parser.error('--no-shifting compares against the --stabilized case.')
+    if args.shift_audit and (args.wall != 'analytic' or not args.stabilized or args.no_shifting):
+        parser.error('--shift-audit requires the analytic wall with shifting enabled.')
     if args.frame_stride < 1:
         parser.error('--frame-stride must be positive')
     if args.stabilized and args.power_audit:
@@ -91,6 +99,7 @@ def main():
         with patch.object(solver, '_deltaSPH_rhs', observe), patch.object(triangle, 'run', stop_at_alarm):
             triangle.simulate(output, args.wall, args.until, pressure_only=not args.stabilized,
                               contact_mode='impulse' if args.stabilized else 'off',
+                              disable_shifting=args.no_shifting, audit_shift=args.shift_audit,
                               frame_stride=args.frame_stride,
                               velocity_x=args.velocity_x, precision='float64', pressure_force_term=args.pressure_form)
 
