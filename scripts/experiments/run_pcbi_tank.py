@@ -12,34 +12,41 @@ from tempfile import TemporaryDirectory
 
 
 @contextmanager
-def experiment_solver(*, whole_tank=False, changes=None):
+def experiment_solver(*, whole_tank=False, changes=None, extra_modules=()):
     patches = Path(__file__).resolve().parent
     package = Path(find_spec('warpSPH').origin).parent
     solver_name = 'warpSPH.schemes.weaklyCompressible.deltaSPH'
     with TemporaryDirectory(prefix='pcbi-solver-') as scratch:
-        solver = Path(scratch) / 'deltaSPH.py'
-        shutil.copyfile(package / 'schemes/weaklyCompressible/deltaSPH.py', solver)
+        files = {}
+        for name in (solver_name, *extra_modules):
+            relative = Path(*name.split('.')[1:]).with_suffix('.py')
+            target = Path(scratch) / 'src/warpSPH' / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(package / relative, target)
+            files[name] = target
         if changes is None:
             changes = ['pcbi-tank.patch']
             if not whole_tank:
                 changes.append('pcbi-tank-floor-only.patch')
         for change in changes:
-            subprocess.run(['patch', '--batch', '--fuzz=0', str(solver), str(patches / change)], check=True)
+            subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patches / change)],
+                           cwd=scratch, check=True)
 
         # An editable package can take precedence over PYTHONPATH. Select only the
-        # isolated solver file; all other modules use the installed environment.
+        # isolated experiment files; all other modules use the installed environment.
         class ExperimentSolver:
             def find_spec(self, fullname, path=None, target=None):
-                if fullname == solver_name:
-                    return spec_from_file_location(fullname, solver)
+                if fullname in files:
+                    return spec_from_file_location(fullname, files[fullname])
 
         finder = ExperimentSolver()
         sys.meta_path.insert(0, finder)
         sys.path.insert(0, str(patches.parent))
         try:
             from warpSPH.schemes.weaklyCompressible import deltaSPH
-            if Path(deltaSPH.__file__) != solver:
-                raise RuntimeError('The experiment did not load the patched pressure step')
+            for name, file in files.items():
+                if name not in sys.modules or Path(sys.modules[name].__file__) != file:
+                    raise RuntimeError(f'The experiment did not load the patched {name}')
             yield deltaSPH
         finally:
             sys.meta_path.remove(finder)
