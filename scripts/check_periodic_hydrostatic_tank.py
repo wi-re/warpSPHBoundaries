@@ -497,6 +497,7 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
     ], figsize=(11, 5))
     fluid = surface = None
     initial = {}
+    first_crossing = None
     stages = []
     frames = []
 
@@ -605,6 +606,7 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         print(f'Initialized open tank {initial}', flush=True)
 
     def diagnostics(ctx, system):
+        nonlocal first_crossing
         record_particles(ctx, system)
         state = system.state
         position = state.positions[fluid]
@@ -621,9 +623,20 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             (p - p_reference).square().mean().sqrt(), gap.min(), (gap < 0).sum(),
             top_row.mean(), top_row.min(), top_row.max(),
         )).tolist()
-        return dict(zip(('maxVelocity', 'rms_velocity', 'kinetic_energy', 'min_pressure',
+        row = dict(zip(('maxVelocity', 'rms_velocity', 'kinetic_energy', 'min_pressure',
                          'pressure_rmse', 'floor_gap', 'inside_floor', 'surface_mean',
                          'surface_min', 'surface_max'), readings, strict=True))
+        if element_diagnostic and shifting and first_crossing is None and row['inside_floor']:
+            # This tank applies elementWallShift to the accepted positions and
+            # has no contact impulse. Resolve the two displacements at entry.
+            entered = gap < 0
+            dy = system.elementWallShift[fluid, 1][entered]
+            first_crossing = dict(t=ctx.readTime(system), x=position[entered, 0].tolist(),
+                                  gap_before_shift_dx=((gap[entered]-dy)/initial['dx']).tolist(),
+                                  applied_shift_y_dx=(dy/initial['dx']).tolist(),
+                                  gap_after_shift_dx=(gap[entered]/initial['dx']).tolist(),
+                                  velocity_y=state.velocities[fluid, 1][entered].tolist())
+        return row
 
     case = replace(case, initialConditions=initialize, diagnostics=diagnostics,
                       setupPlot=setup, updatePlot=update)
@@ -682,6 +695,8 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
                   maximum_inside_floor=max(row['inside_floor'] for row in rows),
                   minimum_floor_gap=min(row['floor_gap'] for row in rows),
                   maximum_surface_spread=max(row['surface_max'] - row['surface_min'] for row in rows))
+    if first_crossing is not None:
+        report['first_crossing'] = first_crossing
     (output / 'trajectory.json').write_text(json.dumps(rows))
     (output / 'summary.json').write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2), flush=True)
