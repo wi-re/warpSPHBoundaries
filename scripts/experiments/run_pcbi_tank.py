@@ -16,6 +16,7 @@ def main():
     parser.add_argument('--until', required=True, type=float, help='Simulated end time in seconds')
     parser.add_argument('--whole-tank', action='store_true', help='Also replace pressure on supports clear of the floor')
     parser.add_argument('--kick-audit', action='store_true', help='Measure both stages of just the first step')
+    parser.add_argument('--no-video', action='store_true', help='Run without rendering frames or encoding a video')
     parser.add_argument('--device', default='cuda')
     parser.add_argument('--precision', choices=('float32', 'float64'), default='float32')
     args = parser.parse_args()
@@ -46,7 +47,7 @@ def main():
         if Path(deltaSPH.__file__) != solver:
             raise RuntimeError('The tank did not load the experimental pressure step')
         run_tank(args.output.resolve(), args.until, element_diagnostic=True, local_only=True,
-                 kick_audit=args.kick_audit, render=False, device=args.device, precision=args.precision)
+                 kick_audit=args.kick_audit, render=not args.no_video, device=args.device, precision=args.precision)
         receipt = args.output / 'summary.json'
         report = json.loads(receipt.read_text())
         report.update(pressure_model=('Reconstructed gradient throughout' if args.whole_tank

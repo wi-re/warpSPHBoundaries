@@ -256,8 +256,10 @@ particle covariance, analytic wall trace and contact pressure at each stage.
 Fluid supports that miss the floor retain the case's pressure-sum force.
 Add `--whole-tank` to use the reconstructed difference gradient throughout
 the fluid, including at the free surface. The experiment loads a temporary
-copy of the installed δ-SPH step and writes the normal tank trajectory and
-final particle fields. Pressure reaction on the fixed body is unmeasured.
+copy of the installed δ-SPH step and writes the normal tank trajectory,
+final particle fields and a speed-and-density video. The `video` entry in
+`summary.json` gives the MP4 path. Use `--no-video` for measurements alone.
+Pressure reaction on the fixed body is unmeasured.
 
 ```sh
 warpSPHCore_PRECISION=float32 python scripts/experiments/run_pcbi_tank.py \
