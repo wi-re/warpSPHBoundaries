@@ -236,6 +236,20 @@ The normalized-stage snapshots contain the raw and diagnostic accelerations
 at both stages of the ordinary element-only kick. The integrator advances
 with the original force.
 
+On the same element-only kick, `--pcbi-pressure-audit` writes
+`pcbi-floor.json` for the frozen initial state. It evaluates Boregowda and
+Liu’s Eqs. 40–42 using the fluid covariance and the analytic floor integral.
+For a flat floor, the tangential first moment vanishes about the closest
+point. The wall part of their matrix is therefore the outer product of the
+offset to that point and the integral of the fluid outward normal times
+the kernel. The oblique linear-field check excludes supports crossing the
+periodic cut. All other fields include the seam. The report evaluates the
+hydrostatic gradient with both the prescribed floor pressure and the stage’s
+contact extrapolation. It also recomputes the ordinary pressure-sum force
+with the latter gradient and checks the decomposition
+$p_i+p_j=2p_i+(p_j-p_i)$ against the measured unit-pressure response.
+[Boregowda and Liu, §3.3](https://doi.org/10.1016/j.matcom.2023.03.018)
+
 For a settling trajectory, start both floors from hydrostatic rest and
 measure every accepted step. Compare speed averaged over complete 0.5 s
 windows, minimum signed floor clearance and error against hydrostatic

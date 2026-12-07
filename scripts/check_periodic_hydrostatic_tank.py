@@ -27,7 +27,8 @@ from warpSPH.rigidBody import attachRigidBodies, withRoster
 from warpSPH.runner import CaseSpec, run, runner
 from warpSPH.runner.runner import prepareContext
 from warpSPH.schemes.weaklyCompressible import deltaSPH
-from warpSPHCore import OperationDirection, OperationProperties, ParticleType, SupportScheme, WarpOperation, warpOperation
+from warpSPHCore import GradientScheme, OperationDirection, OperationProperties, ParticleType, SupportScheme, WarpOperation, warpOperation
+from warpSPHCore.linalg.pinv import applyPinv
 from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries import fluxbridge as fb
@@ -393,11 +394,77 @@ def diagnostic_surface_cutoff(cutoff_y):
     return patch.object(deltaSPH, 'detectFreeSurface', detect_with_cutoff)
 
 
+def check_pcbi_floor(stage, initial, unit_wall, unit_force, output):
+    """Boregowda & Liu Eqs. 40–42 on the frozen flat floor, with its actual pressure stencil."""
+    state, config, scheme = (stage[key] for key in ('currentState', 'config', 'schemeConfig'))
+    x, y = state.positions.unbind(1)
+    gap = y - initial['floor']
+    band = (state.kinds == ParticleType.Fluid.value) & (gap > 0) & (gap < state.supports)
+    rho = state.densities[band]
+    p = state.pressures
+    slope = -initial['reference_density'] * initial['gravity']
+    p_floor = slope * (initial['floor'] - initial['surface'])
+    properties = OperationProperties(kernel=config.kernel, operation=WarpOperation.Covariance,
+                                     supportMode=SupportScheme.SuperSymmetric, operationMode=OperationDirection.FluidToFluid)
+    adjacency = stage['adjacency']
+    fluid_moment = warpOperation(state, properties, config.domain, adjacency=adjacency)[band]
+    properties = replace(properties, operation=WarpOperation.Gradient, gradientMode=GradientScheme.Difference)
+    values = torch.stack((torch.ones_like(p), x + 2 * y, p), dim=1)
+    difference = warpOperation(state, properties, config.domain, values, adjacency=adjacency)[band]
+
+    # On the flat floor, the tangential first moment of W about the closest point vanishes.
+    # The unit-pressure wall force is -2G/rho on this branch, where G = integral W n_fluid ds.
+    if (scheme.pressureForceTerm != PressureForceScheme.Antuono or scheme.pressureForceRenormalized
+            or not torch.all(p[band] >= 0)):
+        raise ValueError('The pressure decomposition requires the unrenormalized positive-pressure Antuono branch')
+    normal_integral = -0.5 * rho[:, None] * unit_wall[band]
+    offset = torch.stack((torch.zeros_like(gap[band]), -gap[band]), dim=1)
+    moment = fluid_moment + offset[:, :, None] * normal_integral[:, None, :]
+    contact_increment = (stage['pressureGradients'][band] * offset).sum(1)
+    wall_increments = torch.stack((1 - values[band, 0], x[band] + 2 * initial['floor'] - values[band, 1],
+                                   p_floor - p[band], contact_increment), dim=1)
+    # Compare the independently prescribed floor pressure and the solver's own contact extrapolation.
+    rhs = difference[:, [0, 1, 2, 2]] + wall_increments[:, :, None] * normal_integral[:, None, :]
+    constant, affine, prescribed, contact = applyPinv(rhs, moment).unbind(1)
+    gravity = stage['dvdt_gravity'][band]
+    trial_gradient = stage['pressureGradients'].clone()
+    trial_gradient[band] = contact
+    trial_wall = pressureWallAcceleration(stage['boundary'], state, config, scheme, trial_gradient)
+    raw_net = stage['dvdt_pressure'][band] + gravity
+    # On this positive-pressure branch p_i+p_j = 2p_i + (p_j-p_i), including at the wall.
+    # The measured unit-pressure response already contains the factor of two.
+    offset_force = p[band, None] * unit_force[band]
+    difference_net = gravity - rhs[:, 3] / rho[:, None]
+    fields = dict(constant_gradient=constant, affine_gradient=affine, prescribed_gradient=prescribed,
+                  contact_gradient=contact, stage_gradient=stage['pressureGradients'][band],
+                  prescribed_net=gravity - prescribed / rho[:, None], contact_net=gravity - contact / rho[:, None],
+                  offset_acceleration=offset_force, difference_net=difference_net,
+                  decomposition_residual=raw_net - offset_force - difference_net,
+                  pressure_sum_net=raw_net, pressure_sum_new_gradient_net=raw_net + (trial_wall - stage['wallPressure'])[band])
+    # x + 2y has a jump at the periodic cut. Its reference gradient applies only on uncut supports.
+    uncut = (x[band] - config.domain.min[0] > state.supports[band]) & (config.domain.max[0] - x[band] > state.supports[band])
+    rows = []
+    for level in torch.unique(y[band], sorted=True):
+        mask = y[band] == level
+        row = dict(gap_dx=float((level - initial['floor']) / initial['dx']), count=int(mask.sum()),
+                   affine_count=int((mask & uncut).sum()), density=float(rho[mask].mean()),
+                   continuum_net_y=float((gravity[mask, 1] - slope / rho[mask]).double().mean()))
+        for key, field in fields.items():
+            selected = field[mask & uncut if key == 'affine_gradient' else mask]
+            row[key] = dict(min=selected.amin(0).tolist(), max=selected.amax(0).tolist(),
+                            mean=selected.double().mean(0).tolist())
+        rows.append(row)
+    (output / 'pcbi-floor.json').write_text(json.dumps(rows, indent=2, allow_nan=False))
+
+
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
-             affine_pressure_audit=False, normalized_pressure_audit=False, render=True):
+             affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
+             device=None, precision=None, render=True):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
+    if device is not None or precision is not None:
+        spec = spec.merged(**{k: v for k, v in dict(device=device, precision=precision).items() if v is not None})
     spec = spec.merged(nSteps=None, tLimit=end_time, plot=render, video=render, plotInterval=60, plotBackend='vispy',
                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
     if kick_audit:
@@ -459,6 +526,8 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
                 features.update(affine_pressure_increment=increment, affine_acceleration=result[0].dvdt + increment)
             if not stages:
                 uniform = computePressureForceSurfaceAware(unit, config, scheme, adjacency) + unit_wall
+                if pcbi_pressure_audit:
+                    check_pcbi_floor(fields, initial, unit_wall, uniform, output)
                 exact_gradient = torch.zeros_like(state.positions)
                 exact_gradient[:, 1] = -initial['reference_density'] * initial['gravity']
                 wall_exact = pressureWallAcceleration(boundary, state, config, scheme, exact_gradient)
@@ -584,8 +653,8 @@ if __name__ == '__main__':
     mode.add_argument('--element-diagnostic-until', type=float,
                       help='Run the element-floor diagnostic to this time, bypassing two setup coverage checks')
     mode.add_argument('--pressure-balance', action='store_true', help='Measure the frozen first RHS with a read-only polygon')
-    parser.add_argument('--device', default='cuda:0', help='Device for the frozen pressure balance')
-    parser.add_argument('--precision', choices=('float32', 'float64'), default='float32', help='Precision for the frozen pressure balance')
+    parser.add_argument('--device', help='Device for the tank run')
+    parser.add_argument('--precision', choices=('float32', 'float64'), help='Precision for the tank run')
     parser.add_argument('--kick-audit', action='store_true', help='Record the two right-hand sides of one step')
     parser.add_argument('--element-floor-offset-dx', type=float, default=0.,
                         help='Raise the analytic floor by this many particle spacings; negative lowers it')
@@ -595,6 +664,8 @@ if __name__ == '__main__':
                         help='Compare the affine wall pressure force on the one-step diagnostic states')
     parser.add_argument('--normalized-pressure-audit', action='store_true',
                         help='Measure fluid-only weighting and its gradient on the element-only kick')
+    parser.add_argument('--pcbi-pressure-audit', action='store_true',
+                        help='Measure the particle-consistent boundary integral gradient on the initial element-only state')
     parser.add_argument('--local-only', action='store_true', help='Keep video and measurements on disk')
     parser.add_argument('--no-video', action='store_true', help='Run the trajectory without rendering frames')
     args = parser.parse_args()
@@ -602,18 +673,19 @@ if __name__ == '__main__':
         parser.error('--element-floor-offset-dx requires --element-diagnostic-until')
     if args.surface_cutoff_y is not None and (args.element_diagnostic_until is None or not args.kick_audit):
         parser.error('--surface-cutoff-y requires the one-step element diagnostic (--kick-audit)')
-    if (args.affine_pressure_audit or args.normalized_pressure_audit) and (args.element_diagnostic_until is None or not args.kick_audit):
+    if (args.affine_pressure_audit or args.normalized_pressure_audit or args.pcbi_pressure_audit) and (args.element_diagnostic_until is None or not args.kick_audit):
         parser.error('Pressure audits require the one-step element diagnostic (--kick-audit)')
     output = args.output.resolve()
     if args.pressure_balance:
-        check_pressure_balance(output, args.device, args.precision)
+        check_pressure_balance(output, args.device or 'cuda:0', args.precision or 'float32')
     elif args.element_diagnostic_until is not None:
         run_tank(output, args.element_diagnostic_until, element_diagnostic=True, kick_audit=args.kick_audit,
                  element_floor_offset_dx=args.element_floor_offset_dx, local_only=args.local_only,
                  surface_cutoff_y=args.surface_cutoff_y, affine_pressure_audit=args.affine_pressure_audit,
-                 normalized_pressure_audit=args.normalized_pressure_audit, render=not args.no_video)
+                 normalized_pressure_audit=args.normalized_pressure_audit, pcbi_pressure_audit=args.pcbi_pressure_audit,
+                 device=args.device, precision=args.precision, render=not args.no_video)
     elif args.sampled_until is not None:
         run_tank(output, args.sampled_until, kick_audit=args.kick_audit, local_only=args.local_only,
-                 render=not args.no_video)
+                 device=args.device, precision=args.precision, render=not args.no_video)
     else:
         check(output)
