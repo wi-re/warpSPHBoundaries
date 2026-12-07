@@ -1,6 +1,7 @@
 """Test rho_b = rho_0 in the FP64 periodic triangle case."""
 
 import argparse
+from contextlib import ExitStack
 from copy import copy
 from functools import partial
 import json
@@ -50,6 +51,8 @@ def main():
                         help='Enable the case shifting, artificial viscosity, density diffusion and contact impulse.')
     parser.add_argument('--no-shifting', action='store_true',
                         help='Disable particle shifting alone in the stabilized case.')
+    parser.add_argument('--unprojected', action='store_true',
+                        help='Apply the proposed particle shift directly for the analytic-wall comparison.')
     parser.add_argument('--shift-audit', action='store_true',
                         help='Record the integrated, proposed and applied shifts at the analytic wall.')
     parser.add_argument('--power-audit', action='store_true',
@@ -57,6 +60,8 @@ def main():
     args = parser.parse_args()
     if args.no_shifting and not args.stabilized:
         parser.error('--no-shifting compares against the --stabilized case.')
+    if args.unprojected and (args.wall != 'analytic' or not args.stabilized or args.no_shifting or args.shift_audit):
+        parser.error('--unprojected requires the stabilized analytic run without the projection audit.')
     if args.shift_audit and (args.wall != 'analytic' or not args.stabilized or args.no_shifting):
         parser.error('--shift-audit requires the analytic wall with shifting enabled.')
     if args.frame_stride < 1:
@@ -96,7 +101,18 @@ def main():
             return result
 
         stop_at_alarm = partial(triangle.run, velocityAlarmStopRatio=100., velocityScale=2.6)
-        with patch.object(solver, '_deltaSPH_rhs', observe), patch.object(triangle, 'run', stop_at_alarm):
+        raw_steps = 0
+
+        def pass_raw_shift(boundary, state, domain, shift):
+            nonlocal raw_steps
+            raw_steps += 1
+            return shift
+
+        with ExitStack() as hooks:
+            hooks.enter_context(patch.object(solver, '_deltaSPH_rhs', observe))
+            hooks.enter_context(patch.object(triangle, 'run', stop_at_alarm))
+            if args.unprojected:
+                hooks.enter_context(patch('warpSPH.modules.shifting.elementWall.elementWallShift', pass_raw_shift))
             triangle.simulate(output, args.wall, args.until, pressure_only=not args.stabilized,
                               contact_mode='impulse' if args.stabilized else 'off',
                               disable_shifting=args.no_shifting, audit_shift=args.shift_audit,
@@ -106,6 +122,9 @@ def main():
     error = None if wall_error is None else wall_error.tolist()
     receipt = dict(model='rho_b = rho0, p_b = 0', pressure_form=args.pressure_form, rhs_stages=stages,
                    max_sampled_wall_density_error_and_absolute_pressure=error)
+    if args.unprojected:
+        receipt['unprojected_shift_steps'] = raw_steps
+        assert raw_steps > 0
     (output / 'wall-density-audit.json').write_text(json.dumps(receipt, indent=2))
     if args.power_audit:
         live = {'Antuono': 'antuono', 'conservative': 'difference', 'nonConservative': 'sum'}[args.pressure_form]
