@@ -250,6 +250,20 @@ with the latter gradient and checks the decomposition
 $p_i+p_j=2p_i+(p_j-p_i)$ against the measured unit-pressure response.
 [Boregowda and Liu, §3.3](https://doi.org/10.1016/j.matcom.2023.03.018)
 
+To evolve the same contact-pressure reconstruction on the fixed polygon
+floor, run the diagnostic below. It evaluates the difference gradient,
+particle covariance, analytic wall trace and contact pressure at each stage.
+Fluid supports that miss the floor retain the case's pressure-sum force.
+Add `--whole-tank` to use the reconstructed difference gradient throughout
+the fluid, including at the free surface. The experiment loads a temporary
+copy of the installed δ-SPH step and writes the normal tank trajectory and
+final particle fields. Pressure reaction on the fixed body is unmeasured.
+
+```sh
+warpSPHCore_PRECISION=float32 python scripts/experiments/run_pcbi_tank.py \
+    results/pcbi-evolution/floor --until 10
+```
+
 For a settling trajectory, start both floors from hydrostatic rest and
 measure every accepted step. Compare speed averaged over complete 0.5 s
 windows, minimum signed floor clearance and error against hydrostatic
