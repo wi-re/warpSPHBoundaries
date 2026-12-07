@@ -306,6 +306,21 @@ done
 python scripts/plot_cylinder_wake_energy.py results/wake
 ```
 
+To evolve the tank pressure reconstructions on the fixed analytic disc,
+run each model into its own directory. The volume probes need Wendland C2
+for analytic disc occupancy. Compare each with its own kernel control.
+The trajectories measure containment and fluid motion. A reconstruction
+that replaces the pressure force does not supply a corresponding body load.
+
+```sh
+for model in control wall whole contact contact-difference contact-sum; do
+    python scripts/experiments/run_pcbi_wake.py "results/wake/c4-$model" --model "$model"
+done
+for model in control scale product affine-volume; do
+    python scripts/experiments/run_pcbi_wake.py "results/wake/c2-$model" --model "$model" --kernel Wendland2
+done
+```
+
 Each work channel uses the applied kick and the mean of its endpoint velocities.
 The unit-pressure replay freezes the midpoint stencil. Multiplying its response
 by the query pressure on the Antuono sum branch isolates the constant part

@@ -1,0 +1,23 @@
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -209,10 +209,7 @@
+         # Use the reconstructed pressure force only in wall-overlapping supports.
+         pressureGradients = computeGradRhoL(currentState, config, schemeConfig, adjacency,
+                                             renormalizationState_, field=currentState.pressures)
+-        props = OperationProperties(kernel=config.kernel, supportMode=SupportScheme.SuperSymmetric,
+-                                    operationMode=OperationDirection.FluidToFluid, operation=WarpOperation.Covariance)
+-        moment = warpOperation(currentState, props, config.domain, adjacency=adjacency)
+-        wall_trace = torch.empty_like(moment)
++        wall_trace = currentState.positions.new_empty((len(currentState.positions), 2, 2))
+         touches_wall = torch.empty_like(currentState.densities, dtype=torch.bool)
+         kind, = boundary.lists  # Both experiments have one stationary wall.
+         boundary.evaluate({kind: _wall_trace}, currentState.positions, currentState.supports, config.domain,
+@@ -223,7 +220,7 @@
+         fluid_rhs = warpOperation(currentState, props, config.domain, currentState.pressures, adjacency=adjacency)
+         # Hold the extrapolated pressure increment fixed at the closest disc contact.
+         wall_rhs = pressureGradients.unsqueeze(1).bmm(wall_trace)
+-        gradient = applyPinv(fluid_rhs.unsqueeze(1) + wall_rhs, moment + wall_trace).squeeze(1)
++        gradient = (fluid_rhs.unsqueeze(1) + wall_rhs).squeeze(1)
+         original = computePressureForceSurfaceAware(currentState, config, schemeConfig, adjacency)
+         dvdt_pressure = torch.where(touches_wall[:, None], -gradient / currentState.densities[:, None], original)
+         wallPressure = None  # included above; this reconstruction supplies no conservative pressure reaction

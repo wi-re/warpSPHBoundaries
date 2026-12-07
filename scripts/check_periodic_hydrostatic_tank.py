@@ -38,7 +38,9 @@ from warpSPHBoundaries.fluxbridge.types.interactions import ElementInteraction
 
 
 @wp.func
-def _exterior_edge_mass(rows: fb.InteractionRows, particle: int, hit: ElementInteraction, kernel: int):
+def _wall_mass(rows: fb.InteractionRows, particle: int, hit: ElementInteraction, kernel: int):
+    if rows.points.shape[1] == 1:
+        return fb.kernel_occupancy(rows, particle, hit, kernel)
     # For an exterior query the winding number vanishes.
     edge = int(hit.element)
     return -segment_occupancy_flux(hit.query, rows.points[edge, 0], rows.points[edge, 1],
@@ -46,27 +48,34 @@ def _exterior_edge_mass(rows: fb.InteractionRows, particle: int, hit: ElementInt
 
 
 @wp.kernel(enable_backward=False)
-def _exterior_floor_moments(rows: fb.InteractionRows, kinds: wp.array(dtype=wp.int32), kernel: int,
-                            mass: wp.array(dtype=scalar_t), gradient: wp.array(dtype=vec2)):
+def _wall_moments(rows: fb.InteractionRows, kinds: wp.array(dtype=wp.int32), kernel: int,
+                  mass: wp.array(dtype=scalar_t), gradient: wp.array(dtype=vec2),
+                  overlaps: wp.array(dtype=wp.bool)):
     particle = wp.tid()
     if kinds[particle] != wp.static(ParticleType.Fluid.value):
         return
     total = scalar_t(0)
     grad = vec2(scalar_t(0))
+    active = bool(False)
     for candidate in range(fb.interaction_count(rows, particle)):
         hit = fb.element_interaction(rows, particle, candidate)
         if hit.active:
-            total += _exterior_edge_mass(rows, particle, hit, kernel)
-            grad += fb.kernel_gradient(rows, particle, hit, kernel)
+            active = True
+            total += _wall_mass(rows, particle, hit, kernel)
+            if gradient.shape[0]:
+                grad += fb.kernel_gradient(rows, particle, hit, kernel)
     mass[particle] = total
-    gradient[particle] = grad
+    if gradient.shape[0]:
+        gradient[particle] = grad
+    if overlaps.shape[0]:
+        overlaps[particle] = active
 
 
 @wp.kernel(enable_backward=False)
 def _affine_pressure_increment(rows: fb.InteractionRows, pressure_gradients: wp.array(dtype=vec2),
                                densities: wp.array(dtype=scalar_t), kernel: wp.int32,
                                acceleration: wp.array(dtype=vec2)):
-    """Integrate the pressure increment about the contact, for exterior polygon queries."""
+    """Integrate the pressure increment about the contact, for exterior polygon or C2 disc queries."""
     particle = wp.tid()
     gradient = pressure_gradients[particle]
     total = vec2(scalar_t(0))
@@ -78,7 +87,7 @@ def _affine_pressure_increment(rows: fb.InteractionRows, pressure_gradients: wp.
         for candidate in range(first, int(contact.end)):
             hit = fb.element_interaction(rows, particle, candidate)
             if hit.active:
-                occupancy = _exterior_edge_mass(rows, particle, hit, kernel)
+                occupancy = _wall_mass(rows, particle, hit, kernel)
                 trace = fb.kernel_affine_trace(rows, particle, hit, kernel)
                 relative_trace = wp.transpose(trace) * gradient - contact_increment * fb.kernel_gradient(
                     rows, particle, hit, kernel)
@@ -228,10 +237,16 @@ def _floor_normalization_inputs(stage, floor):
         raise ValueError('The exterior polygon occupancy requires fluid probes above the floor')
     mass = torch.zeros_like(state.densities)
     gradient = torch.zeros_like(state.positions)
-    stage['boundary'].evaluate({'polygons': _exterior_floor_moments}, state.positions, state.supports,
+    stage['boundary'].evaluate({'polygons': _wall_moments}, state.positions, state.supports,
                                config.domain, inputs=(wp.from_torch(state.kinds), int(config.kernel.value)),
-                               outputs=(wp.from_torch(mass), wp.from_torch(gradient, dtype=vec2)))
+                               outputs=(wp.from_torch(mass), wp.from_torch(gradient, dtype=vec2),
+                                        wp.empty(0, dtype=wp.bool, device=str(state.positions.device))))
     return band, mass[band], gradient[band]
+
+
+def _product_acceleration(beta, s, wall_gradient, grad_s, pair_moment, rho):
+    grad_beta = (-wall_gradient - beta[:, None] * grad_s) / s[:, None]
+    return grad_beta, -(pair_moment / rho)[:, None] * grad_beta
 
 
 def _normalized_floor_probe(state, config, adjacency, band, wall_mass, wall_gradient, particles, element, gravity):
@@ -246,12 +261,11 @@ def _normalized_floor_probe(state, config, adjacency, band, wall_mass, wall_grad
     s, weighted_p = sums.unbind(1)
     rho, p = state.densities[band], state.pressures[band]
     beta = (1 - wall_mass) / s
-    grad_beta = (-wall_gradient - beta[:, None] * grad_s) / s[:, None]
     # The actual fluid pressure force holds p_i+p_j fixed when differentiating W.
     # Its weighted zeroth moment multiplies grad(beta); the contact wall force stays as measured.
     pair_moment = p * s + weighted_p
     scaled = beta[:, None] * particles
-    product = -(pair_moment / rho)[:, None] * grad_beta
+    grad_beta, product = _product_acceleration(beta, s, wall_gradient, grad_s, pair_moment, rho)
     return (
         dict(fluid_weight=s, wall_weight=wall_mass, beta=beta, unit_value=beta * s + wall_mass),
         dict(grad_beta=grad_beta, scaled_net=scaled + element + gravity,

@@ -1,0 +1,12 @@
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -199,6 +199,9 @@
+                                                     pressureGradients, stageLoads,
+                                                     renormalizationState=pressureRenormalizationState)
+
++            dvdt_pressure, wallPressure = volume_pressure(
++                currentState, config, schemeConfig, adjacency, boundary, pressureGradients, dvdt_pressure, wallPressure)
++
+     with record_function("[warpSPH] - [deltaSPH - 17] forcing"):
+         forcing = computeForcing(currentSystem, config.dt, currentSystem.t, config, schemeConfig)
+         dvdt_forcing = forcing / currentState.masses.view(-1,1)

@@ -1,0 +1,13 @@
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -225,8 +225,8 @@
+         wall_rhs = pressureGradients.unsqueeze(1).bmm(wall_trace)
+         gradient = applyPinv(fluid_rhs.unsqueeze(1) + wall_rhs, moment + wall_trace).squeeze(1)
+         original = computePressureForceSurfaceAware(currentState, config, schemeConfig, adjacency)
+-        dvdt_pressure = torch.where(touches_wall[:, None], -gradient / currentState.densities[:, None], original)
+-        wallPressure = None  # included above; this reconstruction supplies no conservative pressure reaction
++        wallPressure = pressureWallAcceleration(boundary, currentState, config, schemeConfig, gradient, stageLoads)
++        dvdt_pressure = original + wallPressure
+
+     with record_function("[warpSPH] - [deltaSPH - 17] forcing"):
+         forcing = computeForcing(currentSystem, config.dt, currentSystem.t, config, schemeConfig)
