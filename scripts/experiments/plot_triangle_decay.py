@@ -23,6 +23,9 @@ def render(root):
     initial = receipts[0]['initial']
     if initial['fluid_position_hash'] != receipts[1]['initial']['fluid_position_hash']:
         raise ValueError('The two walls started on different fluid lattices')
+    pressure_only = initial.get('pressure_only', False)
+    if pressure_only != receipts[1]['initial'].get('pressure_only', False):
+        raise ValueError('The two runs use different pressure experiments')
     histories = [json.loads((root / n / 'trajectory.json').read_text()) for n in names]
     fig, axes = plt.subplots(3, 1, figsize=(9, 7), sharex=True, layout='constrained')
     for rows, label, color in zip(histories, titles, ('#ad4528', '#126381')):
@@ -35,10 +38,14 @@ def render(root):
         ax.set_ylabel(ylabel)
         ax.spines[['top', 'right']].set_visible(False)
         ax.grid(alpha=.18)
+    if any(r['initial'].get('diverged') for r in receipts):
+        for ax in axes[:2]:
+            ax.set_yscale('log')
     axes[0].axhline(1., ls=':', color='#656565', lw=.9)
     axes[0].legend(frameon=False)
     axes[-1].set_xlabel('Time (s)')
-    fig.suptitle('Unforced periodic flow past a fixed triangle', weight='bold')
+    title = 'Continuity and pressure only' if pressure_only else 'Periodic triangle decay'
+    fig.suptitle(title, weight='bold')
     fig.savefig(root / 'decay.png', dpi=160)
     plt.close(fig)
 
@@ -64,13 +71,15 @@ def render(root):
                                       vMin=0., vMax=2., showColorBar=False)
         marks[ax] = ax.scatter([], [], s=diameter**2+4, color='#ed3651', zorder=4, linewidths=0)
     files = [{p.stem: p for p in (root / name / 'frames').glob('*.pt')} for name in names]
-    keys = sorted(k for k in files[0].keys() & files[1].keys() if int(k) % 100 == 0)
+    strides = [r['initial'].get('frame_stride', 100) for r in receipts]
+    keys = sorted(k for k in files[0].keys() & files[1].keys()
+                  if all(int(k) % stride == 0 for stride in strides))
     with TemporaryDirectory(dir=root) as scratch:
         for index, key in enumerate(keys):
             pair = [torch.load(paths[key], map_location='cpu') for paths in files]
             if pair[0]['t'] != pair[1]['t']:
                 raise ValueError('Snapshot times do not agree')
-            heading.set_text(f"Periodic triangle decay     ·     t = {pair[0]['t']:.3f} s")
+            heading.set_text(f"{title}     ·     t = {pair[0]['t']:.4f} s")
             for col, data in enumerate(pair):
                 x, speed, inside = (data[k] for k in ('x', 'speed', 'inside'))
                 for ax in axes[:, col]:
