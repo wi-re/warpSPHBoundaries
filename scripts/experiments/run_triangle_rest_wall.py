@@ -1,4 +1,4 @@
-"""Test rho_b = rho_0 in the FP64 pressure-only periodic triangle case."""
+"""Test rho_b = rho_0 in the FP64 periodic triangle case."""
 
 import argparse
 from copy import copy
@@ -45,9 +45,16 @@ def main():
     parser.add_argument('--pressure-form', choices=('Antuono', 'conservative', 'nonConservative'), default='Antuono',
                         help='conservative uses p_j - p_i, nonConservative uses p_i + p_j.')
     parser.add_argument('--until', type=float, default=6.)
+    parser.add_argument('--frame-stride', type=int, default=10, help='Accepted steps between saved movie frames.')
+    parser.add_argument('--stabilized', action='store_true',
+                        help='Enable the case shifting, artificial viscosity, density diffusion and contact impulse.')
     parser.add_argument('--power-audit', action='store_true',
                         help='Evaluate the always-sum pressure law on every fifth midpoint.')
     args = parser.parse_args()
+    if args.frame_stride < 1:
+        parser.error('--frame-stride must be positive')
+    if args.stabilized and args.power_audit:
+        parser.error('The pressure-only power audit requires the pressure-only run.')
     if args.power_audit and args.wall != 'analytic':
         parser.error('The wall-power decomposition uses the separate analytic wall terms.')
     output = args.output.resolve()
@@ -82,7 +89,9 @@ def main():
 
         stop_at_alarm = partial(triangle.run, velocityAlarmStopRatio=100., velocityScale=2.6)
         with patch.object(solver, '_deltaSPH_rhs', observe), patch.object(triangle, 'run', stop_at_alarm):
-            triangle.simulate(output, args.wall, args.until, pressure_only=True, frame_stride=10,
+            triangle.simulate(output, args.wall, args.until, pressure_only=not args.stabilized,
+                              contact_mode='impulse' if args.stabilized else 'off',
+                              frame_stride=args.frame_stride,
                               velocity_x=args.velocity_x, precision='float64', pressure_force_term=args.pressure_form)
 
     error = None if wall_error is None else wall_error.tolist()

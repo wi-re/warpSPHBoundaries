@@ -29,7 +29,7 @@ VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 
 def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
-             random_speed=None, precision='float32', pressure_force_term=None):
+             random_speed=None, precision='float32', pressure_force_term=None, contact_mode='off'):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -104,7 +104,7 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
             diffusion = ctx.schemeConfig.diffusionParams
             assert diffusion.inviscid and diffusion.inviscidAlpha == 0 and diffusion.densityDelta == 0
         assert len(state.rigidBodies) == 1 and not state.rigidBodies[0].dynamic
-        assert ctx.schemeConfig.mdbcNoPenShiftMode == 'off'
+        assert ctx.schemeConfig.mdbcNoPenShiftMode == contact_mode
         if random_speed is None:
             assert (state.velocities[fluid] == state.velocities.new_tensor([velocity_x, 0])).all()
         else:
@@ -179,7 +179,7 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
         with patch('warpSPH.systems.weaklyCompressible.shiftTransport', observe_shift):
             result = run(case, device='cuda:0', precision=precision, tLimit=until, cudaGraph=False,
                          plot=False, video=False, store=False, show=False, progress=False, quiet=True,
-                         exportRoot=str(output), schemeOverrides={'mdbcNoPenShiftMode': 'off'})
+                         exportRoot=str(output), schemeOverrides={'mdbcNoPenShiftMode': contact_mode})
         initial.update(diverged=result.diverged, reason=result.stopReason)
     except Exception as error:
         initial.update(reason=f'{type(error).__name__}: {error}')
