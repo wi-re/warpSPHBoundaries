@@ -26,7 +26,7 @@ from warpSPHCore.math import periodic_positions
 VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 
-def simulate(output, wall, until, *, pressure_only=False, frame_stride=100):
+def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -69,7 +69,7 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100):
             system.state = attachRigidBodies(system.state, ctx.config.regions)
         state = system.state
         fluid = state.kinds == 0
-        state.velocities[fluid, 0] = 1
+        state.velocities[fluid, 0] = ctx.param('velocityX')
         setupTimestep(ctx, system)
         assert ctx.config.domain.min.tolist() == [-1, -1] and ctx.config.domain.max.tolist() == [1, 1]
         assert ctx.config.domain.periodic.all() and not ctx.schemeConfig.boundaryConditions
@@ -80,8 +80,8 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100):
             assert diffusion.inviscid and diffusion.inviscidAlpha == 0 and diffusion.densityDelta == 0
         assert len(state.rigidBodies) == 1 and not state.rigidBodies[0].dynamic
         assert ctx.schemeConfig.mdbcNoPenShiftMode == 'off'
-        assert (state.velocities[fluid] == state.velocities.new_tensor([1, 0])).all()
-        initial.update(wall=wall, pressure_only=pressure_only, frame_stride=frame_stride, vertices=VERTICES, dx=ctx.config.dx, dt=float(ctx.config.dt),
+        assert (state.velocities[fluid] == state.velocities.new_tensor([velocity_x, 0])).all()
+        initial.update(wall=wall, velocity_x=velocity_x, pressure_only=pressure_only, frame_stride=frame_stride, vertices=VERTICES, dx=ctx.config.dx, dt=float(ctx.config.dt),
                        n=int(fluid.sum()), fluid_position_hash=sha256(
                            state.positions[fluid].contiguous().cpu().numpy().tobytes()).hexdigest())
         ctx.scratch['triangleVertices'] = state.positions.new_tensor(VERTICES)
@@ -135,7 +135,7 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100):
 
     case = Case(name='triangleDecay', scheme='deltaSPH', buildSystem=build,
                 configureScheme=configure, initialConditions=initialize, diagnostics=diagnostics,
-                params=dict(WEAKLY_COMPRESSIBLE_PARAMS, targetDt=.00025, soundSpeed=26.),
+                params=dict(WEAKLY_COMPRESSIBLE_PARAMS, targetDt=.00025, soundSpeed=26., velocityX=velocity_x),
                 defaults=dict(WEAKLY_COMPRESSIBLE_DEFAULTS, nx=128, L=2., adaptiveDt=False,
                               integrationScheme='symplecticEuler'))
     try:
@@ -160,9 +160,10 @@ if __name__ == '__main__':
     parser.add_argument('--until', type=float, default=2.)
     parser.add_argument('--pressure-only', action='store_true',
                         help='Evolve continuity and pressure with shifting, viscosity and density diffusion off.')
+    parser.add_argument('--velocity-x', type=float, default=1., help='Initial streamwise fluid velocity in m/s.')
     parser.add_argument('--frame-stride', type=int, default=100, help='Accepted steps between video frames.')
     args = parser.parse_args()
     if args.frame_stride < 1:
         parser.error('--frame-stride must be positive')
     simulate(args.output.resolve(), args.wall, args.until, pressure_only=args.pressure_only,
-             frame_stride=args.frame_stride)
+             frame_stride=args.frame_stride, velocity_x=args.velocity_x)

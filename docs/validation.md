@@ -309,7 +309,8 @@ python scripts/experiments/plot_triangle_decay.py results/triangle-periodic-deca
 
 Add `--pressure-only` to both triangle runs to disable shifting, fluid and
 wall viscosity, and density diffusion. Use `--frame-stride 5` for a closer
-look at the onset of an instability.
+look at the onset of an instability. Set `--velocity-x -1` for flow toward
+the flat face or `--velocity-x 0` for a quiescent start.
 
 ## Freestream cylinder wake
 
