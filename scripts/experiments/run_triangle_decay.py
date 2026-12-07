@@ -137,13 +137,21 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
         speed2 = v.square().sum(dim=1)
         inside = gap < 0
         mass = s.masses[fluid]
+        rho = s.densities[fluid]
+        eos = ctx.schemeConfig.fluid
+        # Specific compression energy relative to rest, integrating p(rho)/rho².
+        assert eos.eosType.name == 'isoThermal' and eos.backgroundPressure == 0
+        eta = (rho - eos.restDensity) / eos.restDensity
+        compression = eos.fixedSoundSpeed**2 * (torch.log1p(eta) - eta / (1 + eta))
         peak2, fastest = speed2.max(dim=0)
         values = torch.stack((inside.sum(), gap.min() / ctx.config.dx, (mass * speed2).sum() * .5,
                               peak2.sqrt(), (mass * v[:, 0]).sum() / mass.sum(),
-                              s.densities[fluid].min(), s.densities[fluid].max(),
-                              x[fastest, 0], x[fastest, 1], gap[fastest] / ctx.config.dx)).tolist()
+                              rho.min(), rho.max(),
+                              x[fastest, 0], x[fastest, 1], gap[fastest] / ctx.config.dx,
+                              (mass * compression).sum())).tolist()
         row = dict(zip(('inside', 'min_gap_dx', 'kinetic_energy', 'max_speed', 'mean_vx',
-                        'density_min', 'density_max', 'fastest_x', 'fastest_y', 'fastest_gap_dx'), values))
+                        'density_min', 'density_max', 'fastest_x', 'fastest_y', 'fastest_gap_dx',
+                        'compression_energy'), values))
         observation = row.copy()
         row.update(t=ctx.readTime(system), step=len(history))
         if first is None and row['inside']:

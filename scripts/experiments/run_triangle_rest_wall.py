@@ -42,8 +42,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--wall', choices=('analytic', 'sampled'), required=True)
     parser.add_argument('--velocity-x', type=float, choices=(-1., 1.), default=1.)
-    parser.add_argument('--pressure-form', choices=('Antuono', 'conservative'), default='Antuono',
-                        help="warpSPH's conservative setting uses p_j - p_i on every pair.")
+    parser.add_argument('--pressure-form', choices=('Antuono', 'conservative', 'nonConservative'), default='Antuono',
+                        help='conservative uses p_j - p_i, nonConservative uses p_i + p_j.')
     parser.add_argument('--until', type=float, default=6.)
     parser.add_argument('--power-audit', action='store_true',
                         help='Evaluate the always-sum pressure law on every fifth midpoint.')
@@ -90,7 +90,7 @@ def main():
                    max_sampled_wall_density_error_and_absolute_pressure=error)
     (output / 'wall-density-audit.json').write_text(json.dumps(receipt, indent=2))
     if args.power_audit:
-        live = 'antuono' if args.pressure_form == 'Antuono' else 'difference'
+        live = {'Antuono': 'antuono', 'conservative': 'difference', 'nonConservative': 'sum'}[args.pressure_form]
         (output / 'stage-power.json').write_text(json.dumps(dict(
             columns=['t', live, f'{live}_wall', 'always_sum', 'absolute_term_scale'], rows=powers)))
     assert stages > 0 and (args.wall != 'sampled' or error == [0., 0.])

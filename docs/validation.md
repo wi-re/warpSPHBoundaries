@@ -332,7 +332,9 @@ warpSPHCore_PRECISION=float64 python scripts/experiments/run_triangle_rest_wall.
 
 Repeat with `--wall sampled` and `--velocity-x -1` in separate directories.
 Use `--pressure-form conservative` to advance both fluid and wall pairs with
-$p_j-p_i$ throughout. The default is Antuono. For the analytic wall,
+$p_j-p_i$ throughout, or `--pressure-form nonConservative` for $p_i+p_j$.
+The default is Antuono. The triangle trajectory records fluid kinetic energy and
+isothermal compression energy relative to rest density. For the analytic wall,
 `--power-audit` evaluates the pressure sum on the same states as the selected
 force. The sampled midpoint powers include kinetic work and barotropic
 compression, summed over fluid particles.
