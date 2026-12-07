@@ -92,14 +92,18 @@ def plot(directory, element=None):
     plt.close(fig)
 
 
-def plot_settling(directory, element):
+def plot_settling(directory, element, until=None):
     fig, axes = plt.subplots(3, 1, figsize=(8.5, 7), sharex=True, layout='constrained')
     fig.suptitle('Hydrostatic tank from rest', fontweight='bold')
     for path, color in ((directory, '#236c82'), (element, '#a93e33')):
         rows = json.loads((path / 'trajectory.json').read_text())
+        if until is not None:
+            rows = [row for row in rows if row['t'] <= until]
         report = json.loads((path / 'summary.json').read_text())
         initial = report['initial']
         label = report.get('pressure_model') or ('Analytic floor' if report['element_diagnostic'] else 'Sampled floor')
+        if initial.get('shifting') and report['element_diagnostic']:
+            label += ' · ' + ('integrated shift' if report.get('integrated_shift') else 'projected shift')
         t = np.array([r['t'] for r in rows])
         speed2 = np.array([r['rms_velocity']**2 for r in rows])
         # Average kinetic motion over many acoustic crossings. Include only
@@ -340,6 +344,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--element', type=Path, help='Overlay an element-floor diagnostic')
+    parser.add_argument('--until', type=float, help='Last simulated time in a settling comparison')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--first-kick', type=Path, help='Plot first-kick records alongside the element run')
     mode.add_argument('--floor-offset', action='store_true', help='Compare both analytic floor positions with the sampled wall')
@@ -347,10 +352,12 @@ if __name__ == '__main__':
     mode.add_argument('--settling', action='store_true', help='Compare time-averaged motion, floor clearance and pressure')
     mode.add_argument('--affine-pressure', action='store_true', help='Plot the startup force with affine wall pressure')
     args = parser.parse_args()
+    if args.until is not None and (not args.settling or args.until <= 0):
+        parser.error('--until requires --settling and a positive time')
     if args.settling:
         if args.element is None:
             parser.error('--settling requires --element')
-        plot_settling(args.directory, args.element)
+        plot_settling(args.directory, args.element, args.until)
     elif args.floor_offset:
         plot_floor_offset(args.directory)
     elif args.floor_pressure:

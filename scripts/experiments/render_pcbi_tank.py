@@ -21,7 +21,7 @@ from warpSPHPlotting import PlotScaling, PlottingOptions, UniformColorMap
 from warpSPHPlotting.scatter import updateScatterVisualize
 
 
-def render(collection, receipt, destination):
+def render(collection, receipt, destination, *, onset=False):
     initial = receipt['initial']
     dx, floor, surface = (initial[key] for key in ('dx', 'floor', 'surface'))
     frames = ET.parse(collection).findall('./Collection/DataSet')
@@ -30,17 +30,25 @@ def render(collection, receipt, destination):
     x_range = domain['min'][0], domain['max'][0]
     centre = sum(x_range) / 2
     zoom_x = centre - 20 * dx, centre + 20 * dx
+    floor_x = zoom_x
+    period = x_range[1] - x_range[0]
+    if onset:
+        event = receipt['first_crossing']
+        floor_centre = event['x'][0]
+        floor_x = floor_centre - 20*dx, floor_centre + 20*dx
+        frames = [f for f in frames if float(f.get('timestep')) >= event['t'] - .30]
     whole = receipt['pressure_model'] == 'Reconstructed gradient throughout'
+    wide_speed = whole or onset or receipt.get('diverged', False)
     fig = plt.figure(figsize=(16, 9), dpi=120)
     title = 'Hydrostatic tank   /   ' + ('whole-tank reconstruction' if whole else 'floor-only reconstruction')
     if initial.get('shifting'):
-        title += '   /   particle shifting on'
+        title += '   /   ' + ('integrated floor shift' if receipt.get('integrated_shift') else 'projected floor shift')
     fig.text(.065, .951, title, fontsize=21, weight='bold')
     status = fig.text(.065, .915, '', fontsize=14, family='monospace')
     axes = []
     for rect, title, xlim, ylim in (
         ((.06, .465, .83, .395), 'Tank overview', x_range, (floor - 3 * dx, surface + 4 * dx)),
-        ((.06, .081, .392, .268), 'Floor close-up', zoom_x, (floor - 2 * dx, floor + 11 * dx)),
+        ((.06, .081, .392, .268), 'Floor close-up', floor_x, (floor - 2 * dx, floor + 11 * dx)),
         ((.50, .081, .392, .268), 'Free-surface close-up', zoom_x, (surface - 10 * dx, surface + 3 * dx)),
     ):
         ax = fig.add_axes(rect, xlim=xlim, ylim=ylim, aspect='equal')
@@ -52,8 +60,12 @@ def render(collection, receipt, destination):
         axes.append(ax)
     for closeup in axes[1:]:
         lo, hi = closeup.get_ylim()
-        axes[0].add_patch(Rectangle((zoom_x[0], lo), zoom_x[1] - zoom_x[0], hi - lo,
-                                    fill=False, linestyle='--', edgecolor='#a2462b', linewidth=1.1, zorder=5))
+        left, right = closeup.get_xlim()
+        # A zoom straddling the periodic seam appears at both ends of the overview.
+        for offset in (-period, 0., period):
+            if left + offset < x_range[1] and right + offset > x_range[0]:
+                axes[0].add_patch(Rectangle((left + offset, lo), right-left, hi-lo, fill=False,
+                                            linestyle='--', edgecolor='#a2462b', linewidth=1.1, zorder=5))
     fig.canvas.draw()
     options = []
     for i, ax in enumerate(axes):
@@ -62,8 +74,10 @@ def render(collection, receipt, destination):
         opts = PlottingOptions(markerSize=diameter**2, showColorBar=False, vMin=.995, vMax=1.015)
         if i:
             opts.colorMap = UniformColorMap.plasma
-            opts.vMin, opts.vMax = 0., 4000. if whole else .15
-            if whole:
+            opts.vMin, opts.vMax = 0., .15
+            if wide_speed:
+                peak = receipt['peak_speed']['maxVelocity']
+                opts.vMax = 4000. if whole else 10.**np.ceil(np.log10(max(1., peak)))
                 opts.quantityScaling, opts.quantityLogThreshold = PlotScaling.SymmetricLog, .01
         options.append(opts)
     destination.mkdir(parents=True, exist_ok=True)
@@ -76,7 +90,11 @@ def render(collection, receipt, destination):
             density = torch.from_numpy(np.asarray(mesh['density']))
             speed = torch.from_numpy(np.linalg.norm(mesh['velocity'], axis=1))
             for i, ax in enumerate(axes):
-                points = SimpleNamespace(positions=xy, quantities=speed if i else density)
+                positions = xy
+                if onset and i == 1:
+                    positions = xy.clone()
+                    positions[:, 0] = floor_centre + (xy[:, 0]-floor_centre+period/2).remainder(period)-period/2
+                points = SimpleNamespace(positions=positions, quantities=speed if i else density)
                 plots[i] = updateScatterVisualize(plots[i], fig, ax, points, None, options[i])
                 plots[i][0].set_linewidth(0)
             if index == 0:
@@ -90,7 +108,7 @@ def render(collection, receipt, destination):
             fig.savefig(filename, pil_kwargs={'compress_level': 1})
             if index == len(frames) - 1:
                 copyfile(filename, destination / 'final.png')
-        if encodeFrames(scratch, str(destination), framerate=25, bitrate='20M', gif=False) is None:
+        if encodeFrames(scratch, str(destination), framerate=8 if onset else 25, bitrate='20M', gif=False) is None:
             raise RuntimeError('The tank video was not encoded')
     plt.close(fig)
 
@@ -100,5 +118,7 @@ if __name__ == '__main__':
     parser.add_argument('collection', type=Path, help='tank.pvd from --export-interval')
     parser.add_argument('receipt', type=Path, help='summary.json from the corresponding run')
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--onset', action='store_true',
+                        help='Slow the replay and centre the floor view on the first recorded crossing, starting 0.3 s before it.')
     args = parser.parse_args()
-    render(args.collection, json.loads(args.receipt.read_text()), args.destination)
+    render(args.collection, json.loads(args.receipt.read_text()), args.destination, onset=args.onset)
