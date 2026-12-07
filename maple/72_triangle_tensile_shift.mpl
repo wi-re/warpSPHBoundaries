@@ -1,0 +1,39 @@
+# Solid fifth-power gradient for the periodic triangle, translated to put
+# the flat face at x=0. Lengths are metres. Return inverse metres after
+# dividing by W(0,h)^4.
+restart:
+Digits := 100:
+shape := expand(((1-r)^6*(1+6*r+35*r^2/3))^5):
+# Monomial antiderivatives from d(s*r^k)/ds. Independent of the Warp
+# Bernstein contraction. Clip each actual edge to the circular support.
+line := proc(d,a,b)
+    local lo,hi,c,R0,R1,mom,k;
+    if abs(d)>=1 then return 0 end if;
+    c:=sqrt(1-d^2); lo:=max(a,-c); hi:=min(b,c);
+    if hi<=lo then return 0 end if;
+    R0:=sqrt(d^2+lo^2); R1:=sqrt(d^2+hi^2);
+    mom[0]:=hi-lo;
+    if d=0 then mom[1]:=(hi*abs(hi)-lo*abs(lo))/2
+    else mom[1]:=(hi*R1-lo*R0+d^2*(arcsinh(hi/abs(d))-arcsinh(lo/abs(d))))/2 end if;
+    for k from 2 to 40 do mom[k]:=(hi*R1^k-lo*R0^k+k*d^2*mom[k-2])/(k+1) end do;
+    return add(coeff(shape,r,k)*mom[k],k=0..40)
+end proc:
+h:=1/16:
+verts:=[[-1/2,0],[0,-1/8],[0,1/8]]:
+for q in [[0,0],[1/32,0],[-1/128,0],[-1/2,1/64],[-31/64,1/128],[1/64,9/64],
+          [1/32,11/64],[3/64,11/64],[7/128,0],[61/1024,0],[0,161/1024],[1/8,0]] do
+    gx:=0: gy:=0:
+    for i to 3 do
+        a:=verts[i]: b:=verts[irem(i,3)+1]:
+        len:=sqrt((b[1]-a[1])^2+(b[2]-a[2])^2):
+        tx:=(b[1]-a[1])/len: ty:=(b[2]-a[2])/len:
+        lo:=((a[1]-q[1])*tx+(a[2]-q[2])*ty)/h:
+        d:=((a[2]-q[2])*tx-(a[1]-q[1])*ty)/h:
+        mass:=line(evalf(d),evalf(lo),evalf(lo+len/h)):
+        gx:=gx-ty*mass: gy:=gy+tx*mass:
+    end do:
+    printf("vector %.17g %.17g %.20g %.20g\n",evalf(q[1]),evalf(q[2]),evalf(9*gx/(Pi*5*h)),evalf(9*gy/(Pi*5*h))):
+end do:
+if normal(line(0,-1,1)-2*int(shape,r=0..1))<>0 then error "centre-line primitive" end if:
+printf("PASS powered Wendland C4 triangle references\n"):
+quit:

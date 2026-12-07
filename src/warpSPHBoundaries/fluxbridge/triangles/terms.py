@@ -10,6 +10,7 @@ from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
 from ..edges.occupancy import occupancy_edge_chart, occupancy_interval, signed_chord_angle
 from ..edges.spatial_moments import segment_first_mass_flux
+from ..edges.tensile_trace import tensile_edge_flux
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 from .search import cross
@@ -17,8 +18,24 @@ from .search import cross
 
 # Requests this discretization evaluates for every supported kernel and support.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
-                   Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_occupancy})
-TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
+                   Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_occupancy,
+                   Term.kernel_tensile_gradient})
+TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2}),
+                Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland4})}
+
+
+@wp.func
+def triangle_tensile_gradient(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                              element: int, kernel: wp.int32) -> vec2:
+    if kernel != wp.static(KernelFunctions.Wendland4.value):
+        return vec2(scalar_t(wp.nan))
+    a, b, c = points[element, 0], points[element, 1], points[element, 2]
+    orientation = wp.sign(cross(b-a, c-a))
+    if orientation == scalar_t(0):
+        return vec2(scalar_t(0))
+    flux = (tensile_edge_flux(query, a, b, support) + tensile_edge_flux(query, b, c, support)
+            + tensile_edge_flux(query, c, a, support))
+    return -flux * (orientation * eval_C_d(2, kernel) / (scalar_t(5)*support))
 
 
 @wp.func

@@ -21,7 +21,7 @@ unmeasured. `--term shift` times the read-only contact-normal projection,
 including placement and eager validity checks of the prepared adjacency.
 `--term impulse` times the read-only local signed contact and velocity
 correction, with the same placement and validity checks.
-`first-mass`, `first-laplacian` and `occupancy` time the shared evaluator and
+`first-mass`, `first-laplacian`, `occupancy` and `tensile` time the shared evaluator and
 its row reduction over the prepared adjacency.
 Run once per precision, e.g.
 
@@ -106,7 +106,19 @@ def _occupancy(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=scalar
     out[particle] = total
 
 
+@wp.kernel(enable_backward=False)
+def _tensile(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
+    particle = wp.tid()
+    total = vec2(scalar_t(0))
+    for candidate in range(fb.interaction_count(rows, particle)):
+        hit = fb.element_interaction(rows, particle, candidate)
+        if hit.active:
+            total += fb.kernel_tensile_gradient(rows, particle, hit, kernel)
+    out[particle] = total
+
+
 _MOMENT_OPERATORS = {
+    "tensile": (fb.Term.kernel_tensile_gradient, _tensile),
     "first-mass": (fb.Term.kernel_first_moment, _firstMass),
     "first-laplacian": (fb.Term.laplacian_first_moment, _firstLaplacian),
     "occupancy": (fb.Term.kernel_occupancy, _occupancy),

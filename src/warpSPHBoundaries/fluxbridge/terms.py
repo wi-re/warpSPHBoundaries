@@ -15,7 +15,8 @@ from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_k
 from .triangles import terms as triangle_terms
 from .triangles.terms import (triangle_affine_trace, triangle_kernel_first_moment,
                               triangle_kernel_gradient, triangle_kernel_laplacian,
-                              triangle_kernel_occupancy, triangle_laplacian_first_moment)
+                              triangle_kernel_occupancy, triangle_laplacian_first_moment,
+                              triangle_tensile_gradient)
 from .types.elements import _ELEMENT_LAYOUTS
 from .types.geometry import mat22, vec2
 from .types.interactions import ElementInteraction, InteractionRows
@@ -114,6 +115,15 @@ def kernel_gradient(rows: InteractionRows, particle: int, hit: ElementInteractio
                                     rows.radii[element], kernel)
     nan = wp.nan
     return vec2(scalar_t(nan), scalar_t(nan))
+
+
+@wp.func
+def kernel_tensile_gradient(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                           kernel: wp.int32) -> vec2:
+    """Integral of (W/W(0,h))^4 grad_x W over the solid, in inverse length."""
+    if rows.points.shape[1] == 3:
+        return triangle_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    return vec2(scalar_t(wp.nan))
 
 
 @wp.func
