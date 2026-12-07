@@ -307,6 +307,10 @@ done
 python scripts/experiments/plot_triangle_decay.py results/triangle-periodic-decay
 ```
 
+Add `--pressure-only` to both triangle runs to disable shifting, fluid and
+wall viscosity, and density diffusion. Use `--frame-stride 5` for a closer
+look at the onset of an instability.
+
 ## Freestream cylinder wake
 
 The registered low-blockage case has a streamwise Dirichlet seam buffer and
