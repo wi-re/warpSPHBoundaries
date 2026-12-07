@@ -12,16 +12,17 @@ from tempfile import TemporaryDirectory
 
 
 @contextmanager
-def experiment_solver(*, whole_tank=False):
+def experiment_solver(*, whole_tank=False, changes=None):
     patches = Path(__file__).resolve().parent
     package = Path(find_spec('warpSPH').origin).parent
     solver_name = 'warpSPH.schemes.weaklyCompressible.deltaSPH'
     with TemporaryDirectory(prefix='pcbi-solver-') as scratch:
         solver = Path(scratch) / 'deltaSPH.py'
         shutil.copyfile(package / 'schemes/weaklyCompressible/deltaSPH.py', solver)
-        changes = ['pcbi-tank.patch']
-        if not whole_tank:
-            changes.append('pcbi-tank-floor-only.patch')
+        if changes is None:
+            changes = ['pcbi-tank.patch']
+            if not whole_tank:
+                changes.append('pcbi-tank-floor-only.patch')
         for change in changes:
             subprocess.run(['patch', '--batch', '--fuzz=0', str(solver), str(patches / change)], check=True)
 
@@ -39,7 +40,7 @@ def experiment_solver(*, whole_tank=False):
             from warpSPH.schemes.weaklyCompressible import deltaSPH
             if Path(deltaSPH.__file__) != solver:
                 raise RuntimeError('The experiment did not load the patched pressure step')
-            yield
+            yield deltaSPH
         finally:
             sys.meta_path.remove(finder)
             sys.path.remove(str(patches.parent))

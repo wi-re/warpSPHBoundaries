@@ -18,7 +18,7 @@ from warpSPH.runner.media import encodeFrames
 from warpSPHCore.math import periodic_difference
 
 
-def measure(variant, output, end_time, *, energy_audit=False, local_only=False):
+def measure(variant, output, end_time, *, energy_audit=False, local_only=False, kernel=None, pressure_model=None):
     output.mkdir(parents=True, exist_ok=True)
     document = RunConfiguration(
         cylinderWakeCase.name, variant=variant,
@@ -30,12 +30,15 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False):
         params=dict(soundSpeed=26.0, targetDt=0.00025),
         solver=dict(mdbcNoPenShiftMode='off'),
     )
+    if kernel is not None:
+        document.simulation['kernel'] = kernel
     document.save(output / 'launch.json')
     spec = document.resolve(cylinderWakeCase)
     setup_close, update_close = wake_closeup()
     close_frames = output / 'closeup-frames'
     close_frames.mkdir(exist_ok=True)
     initialized = {}
+    accepted = []
     close_plotter = None
     energy = None
     if energy_audit:
@@ -52,6 +55,8 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False):
         assert boundary.dirichletFunctions.keys() == {'velocities'} and not boundary.forcingFunctions
         assert ctx.schemeConfig.mdbcNoPenShiftMode == 'off'
         assert not state.bodyVelocities.any() and body.kind.name == 'noSlip'
+        if kernel is not None and ctx.config.kernel.name != kernel:
+            raise ValueError(f'Expected {kernel}, resolved {ctx.config.kernel.name}')
         fluid = state.kinds == 0
         initialized.update(
             fluid=int(fluid.sum()), wall_and_ghost=int((~fluid).sum()),
@@ -83,6 +88,8 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False):
         row = dict(zip(('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity'), readings))
         if energy is not None:
             row.update(energy.observe(ctx, system, local, gap, fluid, row['inside']))
+        if pressure_model is not None:
+            accepted.append(dict(row, t=ctx.readTime(system), step=len(accepted) - 1))
         return row
 
     def accept(ctx, system, step):
@@ -127,7 +134,12 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False):
                 sys.setprofile(previous_profile)
         if remote is not None:
             remote.finish(result.ctx, result.state, result.nSteps)
-    except BaseException:
+    except BaseException as error:
+        if accepted:
+            (output / 'trajectory.json').write_text(json.dumps(accepted))
+            (output / 'failure.json').write_text(json.dumps(dict(
+                pressure_model=pressure_model, kernel=kernel, initialized=initialized, final=accepted[-1],
+                error=f'{type(error).__name__}: {error}'), indent=2))
         if remote is not None:
             remote.close(status='failed')
         raise
