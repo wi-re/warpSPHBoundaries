@@ -1,7 +1,6 @@
 --- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
 +++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
-@@ -129,16 +129,8 @@
-         if _mdbcDensityScheme == 'band':
+@@ -130,15 +130,7 @@
              currentState.densities = computeMdbcDensityBand(currentState, config, schemeConfig, adjacency)
          elif _mdbcDensityScheme == 'english2025':
 -            # A prescribed density is authoritative, even if its rounded value
