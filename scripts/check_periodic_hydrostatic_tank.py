@@ -460,13 +460,15 @@ def check_pcbi_floor(stage, initial, unit_wall, unit_force, output):
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
              affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
-             device=None, precision=None, render=True):
+             device=None, precision=None, render=True, export_interval=None):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output)
     if device is not None or precision is not None:
         spec = spec.merged(**{k: v for k, v in dict(device=device, precision=precision).items() if v is not None})
     spec = spec.merged(nSteps=None, tLimit=end_time, plot=render, video=render, plotInterval=60, plotBackend='vispy',
                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
+    if export_interval is not None and export_interval <= 0:
+        raise ValueError('Particle export interval must be positive')
     if kick_audit:
         spec = spec.merged(nSteps=1, plotInterval=1)
     label = 'Element floor diagnostic' if element_diagnostic else 'Sampled wall'
@@ -482,6 +484,21 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
     fluid = surface = None
     initial = {}
     stages = []
+    frames = []
+
+    def record_particles(ctx, system, *, final=False):
+        if export_interval is None:
+            return
+        t = ctx.readTime(system)
+        if frames and (t == frames[-1][0] or (not final and t < len(frames) * export_interval)):
+            return
+        from warpSPHPlotting.export import export_particles_vtp
+        state = system.state
+        path = output / 'particles' / f'particles_{len(frames):05d}.vtp'
+        export_particles_vtp(path, state,
+                             dict(velocity=state.velocities, density=state.densities),
+                             domain=ctx.config.domain, metadata=dict(time=t))
+        frames.append((t, path))
 
     def trace_kick(frame, event, result):
         if event != 'return' or result is None or frame.f_code is not deltaSPH._deltaSPH_rhs.__code__ or len(stages) >= 2:
@@ -565,9 +582,11 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         assert initial['periodic'] == [True, False] and initial['surface_detection']
         assert ctx.schemeConfig.gravityConfig.active
         assert not ctx.schemeConfig.boundaryConditions
+        record_particles(ctx, system)
         print(f'Initialized open tank {initial}', flush=True)
 
     def diagnostics(ctx, system):
+        record_particles(ctx, system)
         state = system.state
         position = state.positions[fluid]
         y = position[:, 1]
@@ -625,6 +644,10 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             viewer.close(status='failed' if result.diverged else 'completed', message=result.stopReason or '')
 
     state = result.state.state
+    if export_interval is not None:
+        from warpSPHPlotting.export import write_time_series_pvd
+        record_particles(result.ctx, result.state, final=True)
+        write_time_series_pvd(output / 'particles' / 'tank.pvd', frames)
     torch.save(dict(positions=state.positions[fluid].cpu(),
                     pressures=weaklyCompressibleEOS(state, result.ctx.schemeConfig)[fluid].cpu(),
                     velocities=state.velocities[fluid].cpu()),
