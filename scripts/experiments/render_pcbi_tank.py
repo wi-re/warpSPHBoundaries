@@ -32,8 +32,10 @@ def render(collection, receipt, destination):
     zoom_x = centre - 20 * dx, centre + 20 * dx
     whole = receipt['pressure_model'] == 'Reconstructed gradient throughout'
     fig = plt.figure(figsize=(16, 9), dpi=120)
-    fig.text(.065, .951, 'Hydrostatic tank   /   ' + ('whole-tank reconstruction' if whole else 'floor-only reconstruction'),
-             fontsize=21, weight='bold')
+    title = 'Hydrostatic tank   /   ' + ('whole-tank reconstruction' if whole else 'floor-only reconstruction')
+    if initial.get('shifting'):
+        title += '   /   particle shifting on'
+    fig.text(.065, .951, title, fontsize=21, weight='bold')
     status = fig.text(.065, .915, '', fontsize=14, family='monospace')
     axes = []
     for rect, title, xlim, ylim in (

@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--whole-tank', action='store_true',
                         help='Replace the surface-aware pressure force everywhere, including at the free surface')
     parser.add_argument('--kick-audit', action='store_true', help='Measure both stages of just the first step')
+    parser.add_argument('--shifting', action='store_true', help='Enable the registered case particle shifting')
     parser.add_argument('--no-video', action='store_true', help='Run without rendering frames or encoding a video')
     parser.add_argument('--export-interval', type=float,
                         help='Export particle coordinates and fields as a VTK time series at this interval (seconds)')
@@ -51,7 +52,7 @@ def main():
             raise RuntimeError('The tank did not load the experimental pressure step')
         run_tank(args.output.resolve(), args.until, element_diagnostic=True, local_only=True,
                  kick_audit=args.kick_audit, render=not args.no_video, device=args.device, precision=args.precision,
-                 export_interval=args.export_interval)
+                 export_interval=args.export_interval, shifting=args.shifting)
         receipt = args.output / 'summary.json'
         report = json.loads(receipt.read_text())
         report.update(pressure_model=('Reconstructed gradient throughout' if args.whole_tank

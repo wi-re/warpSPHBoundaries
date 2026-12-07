@@ -180,7 +180,7 @@ def plot_sampling(output, roofed, open_top):
     plt.close(fig)
 
 
-def tank_case(output):
+def tank_case(output, *, shifting=False):
     case = replace(dambreakCase, configureScheme=configure)
     base = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = base.merged(
@@ -190,7 +190,7 @@ def tank_case(output):
         params=dict(W=4., band=5, fillRatio=.5, fluidWidth=1., semiPeriodic=True, fullyPeriodic=False,
                     alignBoundaryLattice=False, hydrostaticInit=True, machTarget=.1,
                     enableFreestream=False, enableNoise=False, enableKolmogorovForcing=False,
-                    obstacleActive=False, disableGravity=False, wallBC='noSlip', shifting=False),
+                    obstacleActive=False, disableGravity=False, wallBC='noSlip', shifting=shifting),
     )
     return case, spec
 
@@ -460,9 +460,9 @@ def check_pcbi_floor(stage, initial, unit_wall, unit_force, output):
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
              affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
-             device=None, precision=None, render=True, export_interval=None):
+             device=None, precision=None, render=True, export_interval=None, shifting=False):
     output.mkdir(parents=True, exist_ok=True)
-    case, spec = tank_case(output)
+    case, spec = tank_case(output, shifting=shifting)
     if device is not None or precision is not None:
         spec = spec.merged(**{k: v for k, v in dict(device=device, precision=precision).items() if v is not None})
     spec = spec.merged(nSteps=None, tLimit=end_time, plot=render, video=render, plotInterval=60, plotBackend='vispy',
@@ -576,6 +576,9 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
             sound_speed=ctx.schemeConfig.fluid.fixedSoundSpeed, initial_dt=float(ctx.config.dt),
             periodic=ctx.config.domain.periodic.tolist(),
             surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
+            shifting=ctx.schemeConfig.shiftProperties.active,
+            shift_scheme=ctx.schemeConfig.shiftProperties.scheme.name,
+            shift_projection=ctx.schemeConfig.shiftProperties.projectionScheme.name,
             surface_cutoff_y=surface_cutoff_y,
             wall_and_ghost_particles=int((~fluid).sum()),
         )
