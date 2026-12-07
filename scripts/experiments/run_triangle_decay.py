@@ -21,7 +21,7 @@ from warpSPH.modules.shifting.transport import shiftTransport
 from warpSPH.rigidBody import attachRigidBodies, withRoster
 from warpSPH.runner import Case, run
 from warpSPH.runner.configuration import resolvedConfiguration
-from warpSPHBoundaries.fluxbridge import Discretization
+from warpSPHBoundaries.fluxbridge import Discretization, require_terms
 from warpSPHCore.math import periodic_positions
 
 # OmniSPH's pointed-upstream 0.5 by 0.25 triangle, translated to zero centroid.
@@ -30,7 +30,7 @@ VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
              random_speed=None, precision='float32', pressure_force_term=None, contact_mode='off',
-             disable_shifting=False, audit_shift=False):
+             disable_shifting=False, audit_shift=False, additional_wall_terms=()):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -92,6 +92,8 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
             system.state = attachRigidBodies(system.state, ctx.config.regions)
         state = system.state
         fluid = state.kinds == 0
+        if additional_wall_terms:
+            require_terms(state.rigidBodies, additional_wall_terms, ctx.config.kernel, ctx.config.domain)
         if random_speed is None:
             state.velocities[fluid, 0] = ctx.param('velocityX')
         else:

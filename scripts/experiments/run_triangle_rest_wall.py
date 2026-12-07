@@ -53,6 +53,8 @@ def main():
                         help='Disable particle shifting alone in the stabilized case.')
     parser.add_argument('--unprojected', action='store_true',
                         help='Apply the proposed particle shift directly for the analytic-wall comparison.')
+    parser.add_argument('--integrated', action='store_true',
+                        help='Complete the unprojected shift with the ordinary and fifth-power solid gradients.')
     parser.add_argument('--shift-audit', action='store_true',
                         help='Record the integrated, proposed and applied shifts at the analytic wall.')
     parser.add_argument('--power-audit', action='store_true',
@@ -60,8 +62,9 @@ def main():
     args = parser.parse_args()
     if args.no_shifting and not args.stabilized:
         parser.error('--no-shifting compares against the --stabilized case.')
-    if args.unprojected and (args.wall != 'analytic' or not args.stabilized or args.no_shifting or args.shift_audit):
-        parser.error('--unprojected requires the stabilized analytic run without the projection audit.')
+    bypass_projection = args.unprojected or args.integrated
+    if bypass_projection and (args.wall != 'analytic' or not args.stabilized or args.no_shifting or args.shift_audit):
+        parser.error('Changing the shift requires the stabilized analytic run without the projection audit.')
     if args.shift_audit and (args.wall != 'analytic' or not args.stabilized or args.no_shifting):
         parser.error('--shift-audit requires the analytic wall with shifting enabled.')
     if args.frame_stride < 1:
@@ -111,19 +114,27 @@ def main():
         with ExitStack() as hooks:
             hooks.enter_context(patch.object(solver, '_deltaSPH_rhs', observe))
             hooks.enter_context(patch.object(triangle, 'run', stop_at_alarm))
-            if args.unprojected:
+            if bypass_projection:
                 hooks.enter_context(patch('warpSPH.modules.shifting.elementWall.elementWallShift', pass_raw_shift))
+            terms = ()
+            if args.integrated:
+                from warpSPHBoundaries.fluxbridge import Term
+                from triangle_integrated_shift import complete_particle_shift
+                hooks.enter_context(complete_particle_shift(triangle))
+                terms = (Term.kernel_gradient, Term.kernel_tensile_gradient)
             triangle.simulate(output, args.wall, args.until, pressure_only=not args.stabilized,
                               contact_mode='impulse' if args.stabilized else 'off',
                               disable_shifting=args.no_shifting, audit_shift=args.shift_audit,
+                              additional_wall_terms=terms,
                               frame_stride=args.frame_stride,
                               velocity_x=args.velocity_x, precision='float64', pressure_force_term=args.pressure_form)
 
     error = None if wall_error is None else wall_error.tolist()
     receipt = dict(model='rho_b = rho0, p_b = 0', pressure_form=args.pressure_form, rhs_stages=stages,
                    max_sampled_wall_density_error_and_absolute_pressure=error)
-    if args.unprojected:
+    if bypass_projection:
         receipt['unprojected_shift_steps'] = raw_steps
+        receipt['solid_support_completion'] = args.integrated
         assert raw_steps > 0
     (output / 'wall-density-audit.json').write_text(json.dumps(receipt, indent=2))
     if args.power_audit:
