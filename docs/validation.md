@@ -291,6 +291,22 @@ periodic box. Compare `default` with `elementDiscs` and `circleBox` with
 for the containment check and a separate output directory per run.
 `--continuity-uids` records the midpoint rates on the entering rows.
 
+## Unforced periodic triangle decay
+
+Start the fluid at 1 m/s in the streamwise direction in a doubly periodic
+2 m square. A fixed, centered triangle has a 0.5 m chord and 0.25 m span.
+The sampled and single filled-element runs share the fluid lattice, shifting
+and pressure scheme. Each accepted step records kinetic energy, mean velocity,
+peak speed and signed wall clearance in the periodic box. The first entry also
+records each entering particle's clearance before and after shifting.
+
+```sh
+for wall in analytic sampled; do
+    python scripts/experiments/run_triangle_decay.py "results/triangle-periodic-decay/$wall" --wall "$wall" --until 6
+done
+python scripts/experiments/plot_triangle_decay.py results/triangle-periodic-decay
+```
+
 ## Freestream cylinder wake
 
 The registered low-blockage case has a streamwise Dirichlet seam buffer and

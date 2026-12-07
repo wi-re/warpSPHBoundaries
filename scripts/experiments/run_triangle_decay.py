@@ -1,0 +1,151 @@
+"""Uniform flow decaying past one fixed triangle in a two-periodic square."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+from warpSPH.cases.common.weaklyCompressible import (
+    WEAKLY_COMPRESSIBLE_DEFAULTS, WEAKLY_COMPRESSIBLE_PARAMS, boundaryRegion, buildRegionSystem,
+    configureWeaklyCompressible, domainFluidSdf, fluidRegion, setupTimestep, shapeSdf,
+)
+from warpSPH.configurations.region import BCType
+from warpSPH.configurations.rigidBody import RigidBody
+from warpSPH.geometry.sdf import getSDF
+from warpSPH.modules.gravity import bodyForceVector
+from warpSPH.modules.shifting.transport import shiftTransport
+from warpSPH.rigidBody import attachRigidBodies, withRoster
+from warpSPH.runner import Case, run
+from warpSPH.runner.configuration import resolvedConfiguration
+from warpSPHBoundaries.fluxbridge import Discretization
+from warpSPHCore.math import periodic_positions
+
+# OmniSPH's pointed-upstream 0.5 by 0.25 triangle, translated to zero centroid.
+VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
+
+
+def simulate(output, wall, until):
+    output.mkdir(parents=True, exist_ok=True)
+    frames = output / 'frames'
+    frames.mkdir(exist_ok=True)
+    sdf = shapeSdf('triangle', args=VERTICES)
+    distance = getSDF('triangle')['function']
+    initial, history = {}, []
+    previous_positions = before_shift = first = None
+
+    def build(ctx):
+        fluid = fluidRegion(ctx, domainFluidSdf(ctx))
+        if wall == 'sampled':
+            return buildRegionSystem(ctx, [fluid, boundaryRegion(ctx, sdf, kind=BCType.noSlip)])
+        system = buildRegionSystem(ctx, [fluid], solidSdfs=(sdf,))
+        state = system.state
+        points = state.positions.new_tensor([VERTICES])
+        exposed = torch.full((1,), 7, dtype=torch.uint8, device=points.device)
+        body = RigidBody(
+            mass=None, inertia=None, kind=BCType.noSlip, sdf=sdf,
+            discretization=Discretization('triangles', points, exposed_edges=exposed),
+            particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
+            particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
+            ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
+            ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None,
+        )
+        zero = state.positions.new_zeros((1, 3))
+        system.state = withRoster(state, (body,), bodyPoses=zero, bodyVelocities=zero.clone(),
+                                  bodyAccelerations=zero.clone())
+        return system
+
+    def initialize(ctx, system):
+        if wall == 'sampled':
+            system.state = attachRigidBodies(system.state, ctx.config.regions)
+        state = system.state
+        fluid = state.kinds == 0
+        state.velocities[fluid, 0] = 1
+        setupTimestep(ctx, system)
+        assert ctx.config.domain.min.tolist() == [-1, -1] and ctx.config.domain.max.tolist() == [1, 1]
+        assert ctx.config.domain.periodic.all() and not ctx.schemeConfig.boundaryConditions
+        assert not ctx.schemeConfig.gravityConfig.active and bodyForceVector(ctx.schemeConfig) is None
+        assert ctx.schemeConfig.shiftProperties.active
+        assert len(state.rigidBodies) == 1 and not state.rigidBodies[0].dynamic
+        assert ctx.schemeConfig.mdbcNoPenShiftMode == 'off'
+        assert (state.velocities[fluid] == state.velocities.new_tensor([1, 0])).all()
+        initial.update(wall=wall, vertices=VERTICES, dx=ctx.config.dx, dt=float(ctx.config.dt),
+                       n=int(fluid.sum()), fluid_position_hash=sha256(
+                           state.positions[fluid].contiguous().cpu().numpy().tobytes()).hexdigest())
+        ctx.scratch['triangleVertices'] = state.positions.new_tensor(VERTICES)
+        (output / 'configuration.json').write_text(json.dumps(resolvedConfiguration(ctx), indent=2))
+
+    def observe_shift(system, *args, **kwargs):
+        nonlocal before_shift
+        if first is None:
+            before_shift = system.state.positions.clone()
+        return shiftTransport(system, *args, **kwargs)
+
+    def diagnostics(ctx, system):
+        nonlocal previous_positions, first
+        s = system.state
+        fluid = s.kinds == 0
+        domain = ctx.config.domain
+
+        def in_box(positions):
+            return periodic_positions(positions, domain.periodic, domain.min, domain.max)
+
+        x, v = in_box(s.positions[fluid]), s.velocities[fluid]
+        verts = ctx.scratch['triangleVertices']
+        gap = distance(x, *verts)
+        speed2 = v.square().sum(dim=1)
+        inside = gap < 0
+        mass = s.masses[fluid]
+        peak2, fastest = speed2.max(dim=0)
+        values = torch.stack((inside.sum(), gap.min() / ctx.config.dx, (mass * speed2).sum() * .5,
+                              peak2.sqrt(), (mass * v[:, 0]).sum() / mass.sum(),
+                              s.densities[fluid].min(), s.densities[fluid].max(),
+                              x[fastest, 0], x[fastest, 1], gap[fastest] / ctx.config.dx)).tolist()
+        row = dict(zip(('inside', 'min_gap_dx', 'kinetic_energy', 'max_speed', 'mean_vx',
+                        'density_min', 'density_max', 'fastest_x', 'fastest_y', 'fastest_gap_dx'), values))
+        observation = row.copy()
+        row.update(t=ctx.readTime(system), step=len(history))
+        if first is None and row['inside']:
+            if before_shift is None or previous_positions is None:
+                raise ValueError('Initial fluid already intersects the triangle')
+            rows = fluid.nonzero().flatten()[inside]
+            first = dict(step=row['step'], t=row['t'], uids=s.UIDs[rows].tolist(), xy=x[inside].tolist(),
+                         prior_dx=(distance(in_box(previous_positions[rows]), *verts) / ctx.config.dx).tolist(),
+                         before_shift_dx=(distance(in_box(before_shift[rows]), *verts) / ctx.config.dx).tolist(),
+                         after_shift_dx=(gap[inside] / ctx.config.dx).tolist())
+        if first is None:
+            previous_positions = s.positions.clone()
+        if len(history) % 100 == 0 or (first and row['step'] == first['step']):
+            torch.save(dict(t=row['t'], x=x.cpu(), speed=speed2.sqrt().cpu(), inside=inside.cpu()),
+                       frames / f"{row['step']:05d}.pt")
+        history.append(row)
+        return observation
+
+    case = Case(name='triangleDecay', scheme='deltaSPH', buildSystem=build,
+                configureScheme=configureWeaklyCompressible, initialConditions=initialize, diagnostics=diagnostics,
+                params=dict(WEAKLY_COMPRESSIBLE_PARAMS, targetDt=.00025, soundSpeed=26.),
+                defaults=dict(WEAKLY_COMPRESSIBLE_DEFAULTS, nx=128, L=2., adaptiveDt=False,
+                              integrationScheme='symplecticEuler'))
+    try:
+        with patch('warpSPH.systems.weaklyCompressible.shiftTransport', observe_shift):
+            result = run(case, device='cuda:0', precision='float32', tLimit=until, cudaGraph=False,
+                         plot=False, video=False, store=False, show=False, progress=False, quiet=True,
+                         exportRoot=str(output), schemeOverrides={'mdbcNoPenShiftMode': 'off'})
+        initial.update(diverged=result.diverged, reason=result.stopReason)
+    except Exception as error:
+        initial.update(reason=f'{type(error).__name__}: {error}')
+        raise
+    finally:
+        (output / 'trajectory.json').write_text(json.dumps(history))
+        (output / 'summary.json').write_text(json.dumps(dict(initial=initial, first=first,
+                                                          final=history[-1] if history else None), indent=2))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--wall', choices=('analytic', 'sampled'), default='analytic')
+    parser.add_argument('--until', type=float, default=2.)
+    args = parser.parse_args()
+    simulate(args.output.resolve(), args.wall, args.until)
