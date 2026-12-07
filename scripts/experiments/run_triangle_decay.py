@@ -13,6 +13,7 @@ from warpSPH.cases.common.weaklyCompressible import (
 )
 from warpSPH.configurations.region import BCType
 from warpSPH.configurations.rigidBody import RigidBody
+from warpSPH.enumTypes import PressureForceScheme
 from warpSPH.geometry.sdf import getSDF
 from warpSPH.modules.gravity import bodyForceVector
 from warpSPH.modules.noise.sampleDivergenceFree import sampleDivergenceFreeNoise
@@ -28,7 +29,7 @@ VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 
 def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
-             random_speed=None, precision='float32'):
+             random_speed=None, precision='float32', pressure_force_term=None):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -39,6 +40,8 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
 
     def configure(ctx):
         configureWeaklyCompressible(ctx)
+        if pressure_force_term is not None:
+            ctx.schemeConfig.pressureForceTerm = PressureForceScheme[pressure_force_term]
         if pressure_only:
             ctx.schemeConfig.shiftProperties.active = False
             diffusion = ctx.schemeConfig.diffusionParams

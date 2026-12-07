@@ -18,7 +18,6 @@ def power_sample(result, config, scheme_config, solver):
     from warpSPH.enumTypes import PressureForceScheme
 
     update, adjacency, state, boundary, wall_rate, wall_force, _, _ = result
-    assert scheme_config.pressureForceTerm == PressureForceScheme.Antuono
     summed = copy(scheme_config)
     summed.pressureForceTerm = PressureForceScheme.nonConservative  # p_i + p_j on every row
     fluid_sum = solver.computePressureForceSurfaceAware(state, config, summed, adjacency)
@@ -43,6 +42,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--wall', choices=('analytic', 'sampled'), required=True)
     parser.add_argument('--velocity-x', type=float, choices=(-1., 1.), default=1.)
+    parser.add_argument('--pressure-form', choices=('Antuono', 'conservative'), default='Antuono',
+                        help="warpSPH's conservative setting uses p_j - p_i on every pair.")
     parser.add_argument('--until', type=float, default=6.)
     parser.add_argument('--power-audit', action='store_true',
                         help='Evaluate the always-sum pressure law on every fifth midpoint.')
@@ -65,6 +66,7 @@ def main():
 
         def observe(system, dt, config, scheme_config, verbose=False, stageIndex=None):
             nonlocal stages, wall_error
+            assert scheme_config.pressureForceTerm.name == args.pressure_form
             result = rhs(system, dt, config, scheme_config, verbose, stageIndex)
             stages += 1
             if args.wall == 'sampled':
@@ -81,15 +83,16 @@ def main():
         stop_at_alarm = partial(triangle.run, velocityAlarmStopRatio=100., velocityScale=2.6)
         with patch.object(solver, '_deltaSPH_rhs', observe), patch.object(triangle, 'run', stop_at_alarm):
             triangle.simulate(output, args.wall, args.until, pressure_only=True, frame_stride=10,
-                              velocity_x=args.velocity_x, precision='float64')
+                              velocity_x=args.velocity_x, precision='float64', pressure_force_term=args.pressure_form)
 
     error = None if wall_error is None else wall_error.tolist()
-    receipt = dict(model='rho_b = rho0, p_b = 0', rhs_stages=stages,
+    receipt = dict(model='rho_b = rho0, p_b = 0', pressure_form=args.pressure_form, rhs_stages=stages,
                    max_sampled_wall_density_error_and_absolute_pressure=error)
     (output / 'wall-density-audit.json').write_text(json.dumps(receipt, indent=2))
     if args.power_audit:
+        live = 'antuono' if args.pressure_form == 'Antuono' else 'difference'
         (output / 'stage-power.json').write_text(json.dumps(dict(
-            columns=['t', 'antuono', 'antuono_wall', 'always_sum', 'absolute_term_scale'], rows=powers)))
+            columns=['t', live, f'{live}_wall', 'always_sum', 'absolute_term_scale'], rows=powers)))
     assert stages > 0 and (args.wall != 'sampled' or error == [0., 0.])
 
 

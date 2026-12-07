@@ -331,10 +331,11 @@ warpSPHCore_PRECISION=float64 python scripts/experiments/run_triangle_rest_wall.
 ```
 
 Repeat with `--wall sampled` and `--velocity-x -1` in separate directories.
-For the analytic wall, `--power-audit` evaluates the pressure sum on the same
-states used by the Antuono force. The sampled midpoint powers include kinetic
-work and barotropic compression, summed over fluid particles. Only the live
-Antuono force advances the state.
+Use `--pressure-form conservative` to advance both fluid and wall pairs with
+$p_j-p_i$ throughout. The default is Antuono. For the analytic wall,
+`--power-audit` evaluates the pressure sum on the same states as the selected
+force. The sampled midpoint powers include kinetic work and barotropic
+compression, summed over fluid particles.
 
 ## Freestream cylinder wake
 
