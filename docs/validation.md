@@ -297,8 +297,10 @@ Start the fluid at 1 m/s in the streamwise direction in a doubly periodic
 2 m square. A fixed, centered triangle has a 0.5 m chord and 0.25 m span.
 The sampled and single filled-element runs share the fluid lattice, shifting
 and pressure scheme. Each accepted step records kinetic energy, mean velocity,
-peak speed and signed wall clearance in the periodic box. The first entry also
-records each entering particle's clearance before and after shifting.
+peak speed and signed distance to the exact triangle outline in the periodic
+box. The first crossing records that distance before and after shifting. For a
+sampled wall, a fluid centre can cross the outline in a gap between occupied
+lattice sites. Assess entry into the sampled obstacle against its wall rows.
 
 ```sh
 for wall in analytic sampled; do

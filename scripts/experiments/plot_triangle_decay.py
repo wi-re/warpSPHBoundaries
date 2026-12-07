@@ -1,4 +1,4 @@
-"""Plot the kinetic energy and containment of matched periodic triangle runs."""
+"""Plot the kinetic energy and triangle-outline crossings of matched periodic triangle runs."""
 
 import argparse
 import json
@@ -46,7 +46,7 @@ def render(root):
                                      [r['max_speed'] for r in rows],
                                      [max(0, -r['min_gap_dx']) for r in rows])):
             ax.plot(times, values, color=color, lw=1.1, label=label)
-    for ax, ylabel in zip(axes, (energy_label, 'Max fluid speed (m/s)', 'Deepest entry (Δx)')):
+    for ax, ylabel in zip(axes, (energy_label, 'Max fluid speed (m/s)', 'Depth inside triangle outline (Δx)')):
         ax.set_ylabel(ylabel)
         ax.spines[['top', 'right']].set_visible(False)
         ax.grid(alpha=.18)
@@ -70,7 +70,7 @@ def render(root):
                              gridspec_kw={'height_ratios': [1.35, 1.]})
     fig.subplots_adjust(left=.065, right=.95, bottom=.12, top=.88, wspace=.15, hspace=.18)
     heading = fig.suptitle('', weight='bold', fontsize=17)
-    fig.text(.065, .915, 'Red markers indicate fluid particle centres inside the solid.')
+    fig.text(.065, .915, 'Red markers show fluid centres inside the exact triangle outline for either wall.')
     vertices = initial['vertices']
     for col, label in enumerate(titles):
         axes[0, col].set_title(label, weight='bold')
