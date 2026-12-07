@@ -1,0 +1,97 @@
+"""Test rho_b = rho_0 in the FP64 pressure-only periodic triangle case."""
+
+import argparse
+from copy import copy
+from functools import partial
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+import warp as wp
+
+from run_pcbi_tank import experiment_solver
+
+
+def power_sample(result, config, scheme_config, solver):
+    """Compare instantaneous powers on one analytic-wall stage with identical continuity."""
+    from warpSPH.enumTypes import PressureForceScheme
+
+    update, adjacency, state, boundary, wall_rate, wall_force, _, _ = result
+    assert scheme_config.pressureForceTerm == PressureForceScheme.Antuono
+    summed = copy(scheme_config)
+    summed.pressureForceTerm = PressureForceScheme.nonConservative  # p_i + p_j on every row
+    fluid_sum = solver.computePressureForceSurfaceAware(state, config, summed, adjacency)
+    wall_sum = solver.pressureWallAcceleration(boundary, state, config, summed,
+                                              torch.zeros_like(state.velocities))
+
+    def kinetic_power(acceleration):
+        return state.masses * (state.velocities * acceleration).sum(dim=1)
+
+    factor = state.masses * state.pressures / state.densities.square()
+    kinetic = kinetic_power(update.dvdt)
+    internal = factor * update.drhodt
+    actual = kinetic + internal
+    wall = kinetic_power(wall_force) + factor * wall_rate
+    always_sum = kinetic_power(fluid_sum + wall_sum) + internal
+    return torch.stack((actual.sum(), wall.sum(), always_sum.sum(),
+                        kinetic.abs().sum() + internal.abs().sum())).tolist()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--wall', choices=('analytic', 'sampled'), required=True)
+    parser.add_argument('--velocity-x', type=float, choices=(-1., 1.), default=1.)
+    parser.add_argument('--until', type=float, default=6.)
+    parser.add_argument('--power-audit', action='store_true',
+                        help='Evaluate the always-sum pressure law on every fifth midpoint.')
+    args = parser.parse_args()
+    if args.power_audit and args.wall != 'analytic':
+        parser.error('The wall-power decomposition uses the separate analytic wall terms.')
+    output = args.output.resolve()
+    torch.set_default_dtype(torch.float64)
+    with experiment_solver(changes=['triangle-rest-wall-density.patch'],
+                           extra_modules=['warpSPH.modules.pressure.elementWall']) as solver:
+        from warpSPHCore.wp_type_config import scalar_t
+        import run_triangle_decay as triangle
+
+        if scalar_t != wp.float64:
+            parser.error('Set warpSPHCore_PRECISION=float64 before running this experiment.')
+        rhs = solver._deltaSPH_rhs
+        stages = 0
+        wall_error = None
+        powers = []
+
+        def observe(system, dt, config, scheme_config, verbose=False, stageIndex=None):
+            nonlocal stages, wall_error
+            result = rhs(system, dt, config, scheme_config, verbose, stageIndex)
+            stages += 1
+            if args.wall == 'sampled':
+                state = result[2]
+                rows = state.rigidBodies[0].particleIndices
+                assert rows.numel() > 0
+                delta = state.densities[rows] - scheme_config.fluid.restDensity
+                error = torch.stack((delta.abs().max(), state.pressures[rows].abs().max()))
+                wall_error = error if wall_error is None else torch.maximum(wall_error, error)
+            elif args.power_audit and stages % 10 == 2:
+                powers.append([float(system.t), *power_sample(result, config, scheme_config, solver)])
+            return result
+
+        stop_at_alarm = partial(triangle.run, velocityAlarmStopRatio=100., velocityScale=2.6)
+        with patch.object(solver, '_deltaSPH_rhs', observe), patch.object(triangle, 'run', stop_at_alarm):
+            triangle.simulate(output, args.wall, args.until, pressure_only=True, frame_stride=10,
+                              velocity_x=args.velocity_x, precision='float64')
+
+    error = None if wall_error is None else wall_error.tolist()
+    receipt = dict(model='rho_b = rho0, p_b = 0', rhs_stages=stages,
+                   max_sampled_wall_density_error_and_absolute_pressure=error)
+    (output / 'wall-density-audit.json').write_text(json.dumps(receipt, indent=2))
+    if args.power_audit:
+        (output / 'stage-power.json').write_text(json.dumps(dict(
+            columns=['t', 'antuono', 'antuono_wall', 'always_sum', 'absolute_term_scale'], rows=powers)))
+    assert stages > 0 and (args.wall != 'sampled' or error == [0., 0.])
+
+
+if __name__ == '__main__':
+    main()

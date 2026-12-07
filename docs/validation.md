@@ -319,6 +319,23 @@ rotated-gradient Perlin sampler on the sampled triangle geometry, including
 its wall-distance taper. The run summary records the seed and the hash of
 the unit-peak fluid velocity field.
 
+To test a stationary wall at rest density, run the isolated FP64 experiment
+on the same uniform-flow case. The sampled wall keeps its initial density
+through the usual zero wall-density update. The analytic wall uses the
+isothermal EOS value at rest density (zero gauge pressure) as its contact
+pressure. Both retain the configured fluid pressure and continuity operators.
+
+```sh
+warpSPHCore_PRECISION=float64 python scripts/experiments/run_triangle_rest_wall.py \
+    results/triangle-rest-wall/forward/analytic --wall analytic --velocity-x 1
+```
+
+Repeat with `--wall sampled` and `--velocity-x -1` in separate directories.
+For the analytic wall, `--power-audit` evaluates the pressure sum on the same
+states used by the Antuono force. The sampled midpoint powers include kinetic
+work and barotropic compression, summed over fluid particles. Only the live
+Antuono force advances the state.
+
 ## Freestream cylinder wake
 
 The registered low-blockage case has a streamwise Dirichlet seam buffer and
