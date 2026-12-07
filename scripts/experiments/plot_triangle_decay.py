@@ -16,9 +16,8 @@ from warpSPHPlotting import PlottingOptions, UniformColorMap
 from warpSPHPlotting.scatter import updateScatterVisualize
 
 
-def render(root):
-    names = ('analytic', 'sampled')
-    titles = ('Analytic triangle', 'Sampled triangle')
+def render(root, names=('analytic', 'sampled'), titles=('Analytic triangle', 'Sampled triangle')):
+    root.mkdir(parents=True, exist_ok=True)
     receipts = [json.loads((root / n / 'summary.json').read_text()) for n in names]
     initial = receipts[0]['initial']
     if initial['fluid_position_hash'] != receipts[1]['initial']['fluid_position_hash']:
@@ -120,4 +119,8 @@ def render(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    render(parser.parse_args().root.resolve())
+    parser.add_argument('--runs', nargs=2, default=('analytic', 'sampled'),
+                        help='Two run directories, absolute or relative to the output directory.')
+    parser.add_argument('--labels', nargs=2, default=('Analytic triangle', 'Sampled triangle'))
+    args = parser.parse_args()
+    render(args.root.resolve(), args.runs, args.labels)

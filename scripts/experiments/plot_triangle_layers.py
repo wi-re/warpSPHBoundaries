@@ -71,13 +71,16 @@ def layer_motion(path, vertices, dx, dt):
     return result
 
 
-def compare(shifted, output):
+def compare(shifted, output, integrated=None):
+    output.mkdir(parents=True, exist_ok=True)
     report = {}
     for direction, title in (('forward', 'Tip first'), ('reversed', 'Flat face first')):
         fig, axes = plt.subplots(2, 3, figsize=(13, 4.6), layout='constrained',
                                  sharey=True, sharex='row')
-        cases = [('Analytic, shifting on', shifted / direction / 'analytic'),
-                 ('Analytic, shifting off', output / direction / 'unshifted'),
+        alternative = (('Analytic, integrated shift', integrated / direction) if integrated is not None
+                       else ('Analytic, shifting off', output / direction / 'unshifted'))
+        projected_label = 'Analytic, projected shift' if integrated is not None else 'Analytic, shifting on'
+        cases = [(projected_label, shifted / direction / 'analytic'), alternative,
                  ('Sampled, shifting on', shifted / direction / 'sampled')]
         for col, (label, path) in enumerate(cases):
             summary = json.loads((path / 'summary.json').read_text())
@@ -116,6 +119,8 @@ def compare(shifted, output):
         fig.suptitle(f'{title} at {snap["t"]:.2f} s · middle 60% of each face')
         fig.savefig(output / f'{direction}-layers.png', dpi=160)
         plt.close(fig)
+        if integrated is not None:
+            continue
         replay = output / direction / 'layer-motion'
         audit = json.loads((replay / 'shift-audit.json').read_text())
         if len(audit) != round(1 / reference['dt']):
@@ -133,5 +138,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stabilized', type=Path)
     parser.add_argument('controls', type=Path)
+    parser.add_argument('--integrated', type=Path, help='Compare the integrated-shift runs in the middle column.')
     args = parser.parse_args()
-    compare(args.stabilized, args.controls)
+    compare(args.stabilized, args.controls, args.integrated)
