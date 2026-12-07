@@ -26,25 +26,35 @@ def render(root):
     pressure_only = initial.get('pressure_only', False)
     if pressure_only != receipts[1]['initial'].get('pressure_only', False):
         raise ValueError('The two runs use different pressure experiments')
+    velocity_x = initial.get('velocity_x', 1.)
+    if velocity_x != receipts[1]['initial'].get('velocity_x', 1.):
+        raise ValueError('The two runs have different initial velocities')
     histories = [json.loads((root / n / 'trajectory.json').read_text()) for n in names]
+    normalize = all(rows[0]['kinetic_energy'] > 0 for rows in histories)
+    energy_label = 'Kinetic energy / initial' if normalize else 'Kinetic energy (J per unit depth)'
     fig, axes = plt.subplots(3, 1, figsize=(9, 7), sharex=True, layout='constrained')
     for rows, label, color in zip(histories, titles, ('#ad4528', '#126381')):
         times = [r['t'] for r in rows]
-        for ax, values in zip(axes, ([r['kinetic_energy'] / rows[0]['kinetic_energy'] for r in rows],
+        energy = [r['kinetic_energy'] for r in rows]
+        if normalize:
+            energy = [value / energy[0] for value in energy]
+        for ax, values in zip(axes, (energy,
                                      [r['max_speed'] for r in rows],
                                      [max(0, -r['min_gap_dx']) for r in rows])):
             ax.plot(times, values, color=color, lw=1.1, label=label)
-    for ax, ylabel in zip(axes, ('Kinetic energy / initial', 'Max fluid speed (m/s)', 'Deepest entry (Δx)')):
+    for ax, ylabel in zip(axes, (energy_label, 'Max fluid speed (m/s)', 'Deepest entry (Δx)')):
         ax.set_ylabel(ylabel)
         ax.spines[['top', 'right']].set_visible(False)
         ax.grid(alpha=.18)
     if any(r['initial'].get('diverged') for r in receipts):
         for ax in axes[:2]:
             ax.set_yscale('log')
-    axes[0].axhline(1., ls=':', color='#656565', lw=.9)
+    if normalize:
+        axes[0].axhline(1., ls=':', color='#656565', lw=.9)
     axes[0].legend(frameon=False)
     axes[-1].set_xlabel('Time (s)')
     title = 'Continuity and pressure only' if pressure_only else 'Periodic triangle decay'
+    title += f' · initial $u_x$ = {velocity_x:g} m/s'
     fig.suptitle(title, weight='bold')
     fig.savefig(root / 'decay.png', dpi=160)
     plt.close(fig)
