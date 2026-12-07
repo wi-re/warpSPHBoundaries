@@ -11,7 +11,7 @@ from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kern
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_kernel_gradient,
-                             edge_kernel_laplacian, edge_laplacian_first_moment)
+                             edge_kernel_laplacian, edge_laplacian_first_moment, edge_tensile_gradient)
 from .triangles import terms as triangle_terms
 from .triangles.terms import (triangle_affine_trace, triangle_kernel_first_moment,
                               triangle_kernel_gradient, triangle_kernel_laplacian,
@@ -28,7 +28,7 @@ from .types.views import array_view
 _TERMS = {"triangles": triangle_terms.TERMS, "polygons": edge_terms.TERMS,
           "discs": disc_terms.TERMS}
 _DOMAINS = {"discs": disc_terms.check_domain}
-_TERM_KERNELS = {"triangles": triangle_terms.TERM_KERNELS, "discs": disc_terms.TERM_KERNELS}
+_TERM_KERNELS = {"triangles": triangle_terms.TERM_KERNELS, "polygons": edge_terms.TERM_KERNELS, "discs": disc_terms.TERM_KERNELS}
 
 
 def _requested(terms):
@@ -123,6 +123,8 @@ def kernel_tensile_gradient(rows: InteractionRows, particle: int, hit: ElementIn
     """Integral of (W/W(0,h))^4 grad_x W over the solid, in inverse length."""
     if rows.points.shape[1] == 3:
         return triangle_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    if rows.points.shape[1] == 2:
+        return edge_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
     return vec2(scalar_t(wp.nan))
 
 

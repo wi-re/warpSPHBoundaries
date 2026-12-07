@@ -33,8 +33,8 @@ def triangle_tensile_gradient(query: vec2, support: scalar_t, points: wp.array2d
     orientation = wp.sign(cross(b-a, c-a))
     if orientation == scalar_t(0):
         return vec2(scalar_t(0))
-    flux = (tensile_edge_flux(query, a, b, support) + tensile_edge_flux(query, b, c, support)
-            + tensile_edge_flux(query, c, a, support))
+    flux = (tensile_edge_flux(query, a, b, support, False) + tensile_edge_flux(query, b, c, support, False)
+            + tensile_edge_flux(query, c, a, support, False))
     return -flux * (orientation * eval_C_d(2, kernel) / (scalar_t(5)*support))
 
 

@@ -5,6 +5,7 @@ run counter-clockwise and the outward normal is the edge's right normal.
 """
 
 import warp as wp
+from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
@@ -12,13 +13,24 @@ from ..edges.affine_trace import segment_affine_trace
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
 from ..edges.spatial_moments import segment_first_mass_flux
+from ..edges.tensile_trace import tensile_edge_flux
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 
 
 # Requests this discretization evaluates for every supported kernel and support.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
-                   Term.kernel_first_moment, Term.laplacian_first_moment})
+                   Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_tensile_gradient})
+TERM_KERNELS = {Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland2})}
+
+
+@wp.func
+def edge_tensile_gradient(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                          element: int, kernel: wp.int32) -> vec2:
+    if kernel != wp.static(KernelFunctions.Wendland2.value):
+        return vec2(scalar_t(wp.nan))
+    flux = tensile_edge_flux(query, points[element, 0], points[element, 1], support, True)
+    return -flux * (eval_C_d(2, kernel) / (scalar_t(5)*support))
 
 
 @wp.func

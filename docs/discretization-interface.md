@@ -459,22 +459,23 @@ to its particle stencil before contact projection. Wall completion of its
 concentration gradient remains deferred.
 [Fluid-only stencil checks](../tests/test_pressure_wall.py)
 
-**Triangle tensile gradient.** For a Wendland C4 kernel with support radius
-$H$, write $W=Cw(r)/H^2$ with $r=|x-y|/H$ and $w(0)=1$. The shared
+**Straight-edge tensile gradient.** For a Wendland C4 triangle or a Wendland C2 polygon
+edge with support radius $H$, write $W=Cw(r)/H^2$ with $r=|x-y|/H$ and $w(0)=1$. The shared
 `kernel_tensile_gradient` returns the inverse-length vector
 $$
 T=\int_{\Omega_b}\left(\frac{W}{W(0,H)}\right)^4\nabla_x W\,dy
 =-\frac{C}{5H}\sum_e n_e\int_{e/H} w(r)^5\,ds .
 $$
 Here $s$ is dimensionless arclength on the clipped edge and $n_e$ points
-out of the triangle. This follows from differentiating $W^5$ and using
+out of the solid. A directed polygon edge returns its single summand. This follows
+from differentiating $W^5$ and using
 $\nabla_x W=-\nabla_y W$. The circular support arc contributes zero.
 The consumer can therefore complete a shift proportional to
 $[1+R(W/W_{\rm ref})^4]\nabla W$ with
 $G+R[W(0,H)/W_{\rm ref}]^4T$. Its density weight and displacement
-scaling belong to the solver. The periodic triangle experiment applies this
+scaling belong to the solver. The periodic triangle and open tank experiments apply this
 sum before scaling the displacement.
-[Independent triangle reference](../maple/72_triangle_tensile_shift.mpl)
+[Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
 Comparing element and sampled walls in `obstaclePair` exercises assembly
 and containment under the same compact periodic forcing. The registered

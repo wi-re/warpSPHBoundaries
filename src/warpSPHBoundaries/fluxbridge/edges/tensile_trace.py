@@ -1,4 +1,4 @@
-"""Wendland C4 fifth-power line trace in support coordinates.
+"""Wendland C2/C4 fifth-power line trace in support coordinates.
 
 Use the archived Bernstein/Pearson reduction for the unweighted gradient.
 Only two Gauss moments seed the degree-41 recurrence. All other moments
@@ -18,7 +18,7 @@ from .occupancy import directed_edge_chart
 # Ordinary coefficients of (1-r)^30 (1+6r+35r²/3)^5 would cancel near the rim.
 # Instead multiply the *homogeneous* Bernstein coefficients on [d,R].
 _degree = 41  # r w(r)^5, including the radial Jacobian
-_coeff = wp.types.vector(length=12, dtype=scalar_t)
+_coeff = wp.types.vector(length=22, dtype=scalar_t)
 _moments = wp.types.vector(length=42, dtype=scalar_t)
 _inv_binomial = wp.constant(_moments([1 / math.comb(_degree, i) for i in range(42)]))
 _beta = wp.constant(_moments([
@@ -68,7 +68,7 @@ def _weights(kappa: scalar_t, z: scalar_t) -> _moments:
 
 
 @wp.func
-def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t) -> scalar_t:
+def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t, c2: bool) -> scalar_t:
     # r=d+(R-d)t, ds=(s/(R+d)) r dt / sqrt(t*(kappa+z*t)).
     if s == scalar_t(0):
         return scalar_t(0)
@@ -76,10 +76,11 @@ def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t) -> scalar_t:
     radius = wp.sqrt(d*d+s*s)
     ratio = s/(radius+d)
     weights = _weights(scalar_t(2)*d/(radius+d), ratio*ratio)
-    c = scalar_t(35)/scalar_t(3)
-    q0 = one + d*(scalar_t(6)+c*d)
-    q1 = scalar_t(2)*(one+scalar_t(3)*(d+radius)+c*d*radius)
-    q2 = one + radius*(scalar_t(6)+c*radius)
+    c = scalar_t(0) if c2 else scalar_t(35)/scalar_t(3)
+    linear = scalar_t(4) if c2 else scalar_t(6)
+    q0 = one + d*(linear+c*d)
+    q1 = scalar_t(2)*(one+(linear/scalar_t(2))*(d+radius)+c*d*radius)
+    q2 = one + radius*(linear+c*radius)
     p = _coeff()
     p[0] = d
     p[1] = radius
@@ -92,20 +93,28 @@ def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t) -> scalar_t:
             if i > 1:
                 v += q2*p[i-2]
             p[i] = v
-    # (1-r)^30 on [d,R]. Its Bernstein coefficients are pure products
+    # C2 has ten fewer deficit factors. Elevate its residual polynomial
+    # with (t + (1-t))^10 to use the same degree-41 Gauss moments.
+    power = 20 if c2 else 30
+    if c2:
+        for k in range(10):
+            for j in range(12+k):
+                i = 12+k-j
+                p[i] += p[i-1]
+    # (1-r)^power on [d,R]. Its Bernstein coefficients are pure products
     # of the two endpoint deficits. On a full half-chord only j=0 lives.
     total = scalar_t(0)
-    outer = wp.pow(one-d, scalar_t(15))
+    outer = wp.pow(one-d, scalar_t(power//2))
     factor = outer
     step = rim_gap / (one-d)
-    for j in range(31):
+    for j in range(power+1):
         contraction = scalar_t(0)
-        for i in range(12):
+        for i in range(42-power):
             contraction += p[i]*(_inv_binomial[i+j]*weights[i+j])
         total += factor*contraction
         if rim_gap == scalar_t(0):
             break
-        factor *= step*scalar_t(30-j)/scalar_t(j+1)
+        factor *= step*scalar_t(power-j)/scalar_t(j+1)
     return (ratio*total)*outer
 
 
@@ -115,7 +124,7 @@ _v3 = wp.types.vector(length=3, dtype=scalar_t)
 
 
 @wp.func
-def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: scalar_t) -> scalar_t:
+def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: scalar_t, c2: bool) -> scalar_t:
     # Euler coordinate x=r+s. With x=x0*(1+e*t), both r and (1-r)
     # are quadratics divided by D=1+e*t, ds=e*r/D dt. Integrate the
     # resulting Bernstein polynomial of degree 82 against D^-42.
@@ -132,13 +141,15 @@ def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: s
     if gscale == scalar_t(0):
         return scalar_t(0)
     gap /= gscale
-    # Homogeneous coefficients of D² + 6*rD + (35/3)*r².
+    # Homogeneous coefficients of the quadratic factor, scaled by D².
+    linear = scalar_t(4) if c2 else scalar_t(6)
+    quadratic = scalar_t(0) if c2 else scalar_t(35)/scalar_t(3)
     q = _quartic()
     for i in range(3):
         for j in range(3):
             multiplicity = scalar_t((1+int(i==1))*(1+int(j==1)))
-            q[i+j] += multiplicity*(den[i]*den[j]+scalar_t(6)*rad[i]*den[j]
-                                     +scalar_t(35)/scalar_t(3)*rad[i]*rad[j])
+            q[i+j] += multiplicity*(den[i]*den[j]+linear*rad[i]*den[j]
+                                     +quadratic*rad[i]*rad[j])
     # Euler beta integral and Gauss's quadratic transformation at the
     # middle pair. All outward Pearson updates have positive multipliers.
     weights = _tail_weights()
@@ -154,13 +165,16 @@ def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: s
         i = 39-j
         m = e*scalar_t(i-40)+scalar_t(2*i-80)
         weights[i] = (scalar_t(i+2)*right*weights[i+2]-m*weights[i+1])/scalar_t(82-i)
-    # Contract r, (1-r)^30, then the five quartics. Rescale the wall
-    # deficit first so the intermediate 30th power does not underflow.
+    # Contract the radial Jacobian, the deficit factors and the five quartics.
+    # Rescale the deficit first to avoid losing small rim contributions.
     for k in range(31):
         n = 82-2*k
         p = gap
         if k==0:
             p = rad
+        elif c2 and k > 20:
+            # Elevate by (D/D)^10 in the rational chart.
+            p = den
         for i in range(n-1):
             weights[i] = (p[0]*scalar_t((n-i)*(n-i-1))*weights[i]
                           +p[1]*scalar_t(2*(i+1)*(n-i-1))*weights[i+1]
@@ -178,12 +192,12 @@ def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: s
                     coeff *= scalar_t(n-i-j-b)
                 total += q[j]*coeff/norm*weights[i+j]
             weights[i] = total
-    scale = wp.pow(gscale,scalar_t(15))
+    scale = wp.pow(gscale,scalar_t(10) if c2 else scalar_t(15))
     return (weights[0]*scale)*scale*e
 
 
 @wp.func
-def tensile_edge_flux(query: vec2, a: vec2, b: vec2, support: scalar_t) -> vec2:
+def tensile_edge_flux(query: vec2, a: vec2, b: vec2, support: scalar_t, c2: bool) -> vec2:
     height, lower, upper, tangent = directed_edge_chart(query, a, b, support)
     d = wp.abs(height)
     one = scalar_t(1)
@@ -213,11 +227,11 @@ def tensile_edge_flux(query: vec2, a: vec2, b: vec2, support: scalar_t) -> vec2:
                 sb = (xb-d)*(xb+d)/(scalar_t(2)*xb)
                 ga = (chord-sa)*(chord+sa)/(one+wp.sqrt(d*d+sa*sa))
                 gb = (chord-sb)*(chord+sb)/(one+wp.sqrt(d*d+sb*sb))
-                return normal*(_tail_piece(d,a0,sa,g0,ga)+_tail_piece(d,sa,sb,ga,gb)
-                               +_tail_piece(d,sb,a1,gb,g1))
-            return normal*_tail_piece(d,a0,a1,g0,g1)
-    left = _prefix(d, wp.abs(lo), u)
+                return normal*(_tail_piece(d,a0,sa,g0,ga,c2)+_tail_piece(d,sa,sb,ga,gb,c2)
+                               +_tail_piece(d,sb,a1,gb,g1,c2))
+            return normal*_tail_piece(d,a0,a1,g0,g1,c2)
+    left = _prefix(d, wp.abs(lo), u, c2)
     right = left
     if wp.abs(lo) != wp.abs(hi):
-        right = _prefix(d, wp.abs(hi), v)
+        right = _prefix(d, wp.abs(hi), v, c2)
     return normal * (wp.sign(hi)*right - wp.sign(lo)*left)
