@@ -30,7 +30,7 @@ VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
              random_speed=None, precision='float32', pressure_force_term=None, contact_mode='off',
-             disable_shifting=False, audit_shift=False, additional_wall_terms=()):
+             disable_shifting=False, audit_shift=False, additional_wall_terms=(), polygonal=False):
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -72,11 +72,15 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
             fluid = fluidRegion(ctx, domainFluidSdf(ctx))
         system = buildRegionSystem(ctx, [fluid], solidSdfs=(sdf,))
         state = system.state
-        points = state.positions.new_tensor([VERTICES])
-        exposed = torch.full((1,), 7, dtype=torch.uint8, device=points.device)
+        vertices = state.positions.new_tensor(VERTICES)
+        if polygonal:
+            geometry = Discretization('polygons', torch.stack((vertices, vertices.roll(-1, 0)), dim=1))
+        else:
+            exposed = torch.full((1,), 7, dtype=torch.uint8, device=vertices.device)
+            geometry = Discretization('triangles', vertices.unsqueeze(0), exposed_edges=exposed)
         body = RigidBody(
             mass=None, inertia=None, kind=BCType.noSlip, sdf=sdf,
-            discretization=Discretization('triangles', points, exposed_edges=exposed),
+            discretization=geometry,
             particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
             particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
             ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
