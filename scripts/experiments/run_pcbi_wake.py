@@ -15,7 +15,7 @@ CONTACT = LOCAL + ('wake-contact.patch',)
 VOLUME = ('wake-volume-pressure.patch',)
 MODELS = {
     'wall': LOCAL,
-    'mirror': LOCAL,
+    'mirror': ('wake-mirror.patch',),
     'whole': BASE + ('wake-whole.patch',),
     'contact': CONTACT,
     'contact-sum': CONTACT + ('wake-contact-sum.patch',),

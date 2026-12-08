@@ -78,10 +78,10 @@ def paired_operators(solver, mode, output, *, measure_loads=False):
                     buoyancy_density = rho - slope * (rho0 + ph / c2)
                 p = p - ph
                 gravity = gravity * (buoyancy_density / rho)[:, None]
-            wall = stage['touches_wall']
-            props = replace(stage['props'], gradientMode=GradientScheme.Naive)
 
             if mode in ('transpose', 'normal-fit', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum'):
+                wall = stage['touches_wall']
+                props = replace(stage['props'], gradientMode=GradientScheme.Naive)
                 fitted_rows = wall
                 if mode == 'all-fit':
                     fitted_rows = torch.ones_like(wall)
@@ -139,6 +139,8 @@ def paired_operators(solver, mode, output, *, measure_loads=False):
                 elif mode in ('mirror', 'mirror-acoustic', 'incoming-mirror', 'balanced-mirror', 'buffered-mirror', 'head-mirror'):
                     coefficient = 2 * wall_gradient
                 else:
+                    wall = stage['touches_wall']
+                    props = replace(stage['props'], gradientMode=GradientScheme.Naive)
                     grad_sum = warpOperation(state, props, domain, one.pressures, adjacency=adjacency)
                     closure = torch.where(wall[:, None], -2 * grad_sum, 0.)
                     if mode == 'normal':
