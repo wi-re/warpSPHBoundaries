@@ -35,7 +35,7 @@ def paired_operators(solver, mode, output):
             config, scheme, adjacency = (stage[k] for k in ('config', 'schemeConfig', 'adjacency'))
             domain = config.domain
             rho, p = state.densities, state.pressures
-            if mode in ('balanced-mirror', 'buffered-mirror'):
+            if mode in ('balanced-mirror', 'buffered-mirror', 'head-mirror'):
                 # Linear barotrope in a constant gravitational potential. The tank
                 # initializes its nominal free surface at y=0. Keep its original IC.
                 c2 = scheme.fluid.fixedSoundSpeed ** 2
@@ -52,6 +52,16 @@ def paired_operators(solver, mode, output):
                     weight_derivative = 6. * s * (1. - s) / h
                     buoyancy_density = rho - weight * (rho0 + ph / c2) + weight_derivative * ph / gravity[:, 1]
                     ph = weight * ph
+                elif mode == 'head-mirror':
+                    # Integrate the taper on the hydrostatic slope, so the
+                    # background's derivative cannot overshoot the physical slope.
+                    h = state.supports
+                    depth = -state.positions[:, 1]
+                    u = (depth / h - 1.).clamp(0., 1.)
+                    slope = u.square() * (3. - 2. * u)
+                    head = h * u.pow(3) * (1. - .5 * u) + (depth - 2. * h).clamp_min(0.)
+                    ph = (rho0 * c2) * torch.expm1(-gravity[:, 1] * head / c2)
+                    buoyancy_density = rho - slope * (rho0 + ph / c2)
                 p = p - ph
                 gravity = gravity * (buoyancy_density / rho)[:, None]
             wall = stage['touches_wall']
@@ -112,7 +122,7 @@ def paired_operators(solver, mode, output):
                     stage['boundary'], one, config, pi_wall, stage['pressureGradients'])
                 if mode == 'wall':
                     coefficient = wall_gradient
-                elif mode in ('mirror', 'mirror-acoustic', 'balanced-mirror', 'buffered-mirror'):
+                elif mode in ('mirror', 'mirror-acoustic', 'incoming-mirror', 'balanced-mirror', 'buffered-mirror', 'head-mirror'):
                     coefficient = 2 * wall_gradient
                 else:
                     grad_sum = warpOperation(state, props, domain, one.pressures, adjacency=adjacency)
@@ -131,11 +141,12 @@ def paired_operators(solver, mode, output):
                     moving = replace(state, velocities=vel)
                     return fluid_continuity(moving, config, scheme, adjacency) + rho * (vel * coefficient).sum(1)
 
-            if mode in ('acoustic', 'mirror-acoustic'):
+            if mode in ('acoustic', 'mirror-acoustic', 'incoming-mirror'):
                 from tank_acoustic_wall import acoustic_acceleration
-                increment = acoustic_acceleration(stage['boundary'], state, config, scheme.fluid.fixedSoundSpeed)
+                increment = acoustic_acceleration(stage['boundary'], state, config, scheme.fluid.fixedSoundSpeed,
+                                                   incoming_only=mode == 'incoming-mirror')
                 # The mirrored pair uses 2p* on the face.
-                viscosity = viscosity + (2. if mode == 'mirror-acoustic' else 1.) * increment
+                viscosity = viscosity + (1. if mode == 'acoustic' else 2.) * increment
             continuity = rate(state.velocities)
             if stage_calls % 128 == 1:
                 kinetic = state.masses.double() * (state.velocities.double() * pressure).sum(1)
@@ -162,7 +173,7 @@ def paired_operators(solver, mode, output):
         (output / 'power.json').write_text(json.dumps(sampled_power))
 
 
-def run_pair(output, mode, until, interval, jitter, seed, flat, noise, wave):
+def run_pair(output, mode, until, interval, jitter, seed, flat, noise, wave, kernel):
     with experiment_solver() as solver, ExitStack() as hooks:
         import check_periodic_hydrostatic_tank as tank
         tank_case = tank.tank_case
@@ -196,7 +207,7 @@ def run_pair(output, mode, until, interval, jitter, seed, flat, noise, wave):
         hooks.enter_context(patch.object(tank, 'tank_case', stop_at_sound))
         with paired_operators(solver, mode, output) as record:
             tank.run_tank(output, until, element_diagnostic=True, local_only=True, render=False,
-                          device='cuda', precision='float32', kernel='Wendland4', floor_square_side=0. if flat else .25,
+                          device='cuda', precision='float32', kernel=kernel, floor_square_side=0. if flat else .25,
                           position_jitter=jitter, jitter_seed=seed, export_interval=interval)
         receipt = output / 'summary.json'
         summary = json.loads(receipt.read_text())
@@ -207,7 +218,7 @@ def run_pair(output, mode, until, interval, jitter, seed, flat, noise, wave):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('pair', choices=['wall', 'mirror', 'transpose', 'closure', 'normal', 'normal-fit', 'balanced-mirror', 'buffered-mirror', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum', 'mirror-acoustic'])
+    parser.add_argument('pair', choices=['wall', 'mirror', 'transpose', 'closure', 'normal', 'normal-fit', 'balanced-mirror', 'buffered-mirror', 'head-mirror', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum', 'mirror-acoustic', 'incoming-mirror'])
     parser.add_argument('--until', type=float, default=2.)
     parser.add_argument('--interval', type=float, default=.025)
     parser.add_argument('--jitter', type=float, default=.0025)
@@ -215,7 +226,8 @@ if __name__ == '__main__':
     parser.add_argument('--flat', action='store_true')
     parser.add_argument('--noise', type=float, default=0., help='Initial peak divergence-free velocity (m/s)')
     parser.add_argument('--wave', type=float, default=0., help='Flat-floor standing-wave amplitude (m)')
+    parser.add_argument('--kernel', choices=['Wendland4', 'Wendland2'], default='Wendland4')
     args = parser.parse_args()
     if args.wave and (not args.flat or args.noise):
         parser.error('The standing-wave reference needs a flat floor and its own initial velocity.')
-    run_pair(args.output.resolve(), args.pair, args.until, args.interval, args.jitter, args.seed, args.flat, args.noise, args.wave)
+    run_pair(args.output.resolve(), args.pair, args.until, args.interval, args.jitter, args.seed, args.flat, args.noise, args.wave, args.kernel)

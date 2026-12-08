@@ -24,13 +24,13 @@ def run(output, paired, until, polygonal, sampled):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('output', type=Path)
-    p.add_argument('--paired', choices=['transpose', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum', 'mirror', 'mirror-acoustic'])
+    p.add_argument('--paired', choices=['transpose', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum', 'mirror', 'mirror-acoustic', 'incoming-mirror'])
     p.add_argument('--polygonal', action='store_true')
     p.add_argument('--until', type=float, default=1.)
     p.add_argument('--sampled', action='store_true')
     args = p.parse_args()
     if args.sampled and (args.paired or args.polygonal):
         p.error('The sampled control uses particle walls.')
-    if args.paired in ('acoustic', 'mirror-acoustic') and not args.polygonal:
+    if args.paired in ('acoustic', 'mirror-acoustic', 'incoming-mirror') and not args.polygonal:
         p.error('The acoustic pressure increment is implemented for individual polygon edges.')
     run(args.output.resolve(), args.paired, args.until, args.polygonal, args.sampled)
