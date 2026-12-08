@@ -18,7 +18,8 @@ from warpSPH.runner.media import encodeFrames
 from warpSPHCore.math import periodic_difference
 
 
-def measure(variant, output, end_time, *, energy_audit=False, local_only=False, kernel=None, pressure_model=None):
+def measure(variant, output, end_time, *, energy_audit=False, local_only=False, kernel=None, pressure_model=None,
+            additional_wall_terms=()):
     output.mkdir(parents=True, exist_ok=True)
     document = RunConfiguration(
         cylinderWakeCase.name, variant=variant,
@@ -49,6 +50,9 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
     def initialize(ctx, system):
         cylinderWakeCase.initialConditions(ctx, system)
         state = system.state
+        if additional_wall_terms:
+            from warpSPHBoundaries import fluxbridge as fb
+            fb.require_terms(state.rigidBodies, additional_wall_terms, ctx.config.kernel, ctx.config.domain)
         body, = state.rigidBodies
         boundary, = ctx.schemeConfig.boundaryConditions
         assert (body.discretization is not None) == (variant == 'elementDisc')

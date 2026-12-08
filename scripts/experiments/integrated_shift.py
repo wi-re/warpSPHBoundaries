@@ -15,7 +15,7 @@ from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
 @wp.kernel(enable_backward=False)
 def _complete(rows: fb.InteractionRows, densities: wp.array(dtype=scalar_t), dx: scalar_t, sun2017: bool,
-              rho0: scalar_t, tensile: scalar_t, kernel: wp.int32, raw: wp.array(dtype=vec2)):
+              rho0: scalar_t, tensile: scalar_t, include_tensile_wall: bool, kernel: wp.int32, raw: wp.array(dtype=vec2)):
     i = wp.tid()
     count = fb.interaction_count(rows, i)
     if count == 0:
@@ -30,12 +30,15 @@ def _complete(rows: fb.InteractionRows, densities: wp.array(dtype=scalar_t), dx:
     for j in range(count):
         hit = fb.element_interaction(rows, i, j)
         if hit.active:
-            total += fb.kernel_gradient(rows, i, hit, kernel) + coefficient*fb.kernel_tensile_gradient(rows, i, hit, kernel)
+            gradient = fb.kernel_gradient(rows, i, hit, kernel)
+            if include_tensile_wall:
+                gradient += coefficient*fb.kernel_tensile_gradient(rows, i, hit, kernel)
+            total += gradient
     raw[i] += (scalar_t(.5)*rho0/(densities[i]+rho0))*total
 
 
 @contextmanager
-def complete_particle_shift(transport_module):
+def complete_particle_shift(transport_module, *, include_tensile_wall=True):
     from warpSPH.modules.shifting import delta
     from warpSPH.rigidBody.elements import buildBoundaryAdjacency
 
@@ -54,7 +57,7 @@ def complete_particle_shift(transport_module):
             raw = particle_sum(state, **controls)
             boundary.evaluate({kind: _complete for kind in boundary.lists}, state.positions, state.supports, config.domain,
                               inputs=(wp.from_torch(state.densities), scalar_t(controls['dx']), controls.get('sun2017', False),
-                                      scalar_t(controls['rho0']), scalar_t(tensile), config.kernel.value),
+                                      scalar_t(controls['rho0']), scalar_t(tensile), include_tensile_wall, config.kernel.value),
                               outputs=(wp.from_torch(raw, dtype=vec2),))
             return raw
 
