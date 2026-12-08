@@ -1,6 +1,8 @@
 """Compare sampled and element discs in the registered periodic freestream wake."""
 
 import argparse
+import csv
+from contextlib import nullcontext
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -19,20 +21,29 @@ from warpSPHCore.math import periodic_difference
 
 
 def measure(variant, output, end_time, *, energy_audit=False, local_only=False, kernel=None, pressure_model=None,
-            additional_wall_terms=()):
+            additional_wall_terms=(), box_diameters=None, measure_loads=False, plot_interval=40):
     output.mkdir(parents=True, exist_ok=True)
     document = RunConfiguration(
         cylinderWakeCase.name, variant=variant,
         simulation=dict(tLimit=end_time, integrationScheme='symplecticEuler',
                         precision='float32', device='cuda:0', cudaGraph=False,
                         plot=True, video=True, show=False, quiet=True, progress=True,
-                        plotBackend='vispy', plotInterval=40, store=False,
+                        plotBackend='vispy', plotInterval=plot_interval, store=False,
                         exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1),
         params=dict(soundSpeed=26.0, targetDt=0.00025),
         solver=dict(mdbcNoPenShiftMode='off'),
     )
     if kernel is not None:
         document.simulation['kernel'] = kernel
+    if box_diameters is not None:
+        length_d, height_d = box_diameters
+        diameter = 2*cylinderWakeCase.params['obstacleSize']
+        length = length_d*diameter
+        dx = cylinderWakeCase.defaults['L']/cylinderWakeCase.defaults['nx']
+        document.simulation.update(L=length, nx=round(length/dx))
+        cx, cy = cylinderWakeCase.params['obstacleOffset']
+        inlet_distance = cylinderWakeCase.defaults['L']/2 + cx
+        document.params.update(Ly=height_d*diameter, obstacleOffset=[inlet_distance-length/2, cy])
     document.save(output / 'launch.json')
     spec = document.resolve(cylinderWakeCase)
     setup_close, update_close = wake_closeup()
@@ -65,7 +76,8 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
         initialized.update(
             fluid=int(fluid.sum()), wall_and_ghost=int((~fluid).sum()),
             dt=float(ctx.config.dt), c0=ctx.schemeConfig.fluid.fixedSoundSpeed,
-            rho0=ctx.schemeConfig.fluid.restDensity,
+            rho0=ctx.schemeConfig.fluid.restDensity, speed=ctx.param('U_target'),
+            diameter=2*ctx.param('obstacleSize'), dx=float(ctx.config.dx),
             fluid_sha256={name: sha256(getattr(state, name)[fluid].cpu().numpy().tobytes()).hexdigest()
                           for name in ('positions', 'velocities', 'masses', 'supports', 'densities')},
         )
@@ -81,15 +93,31 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
         fluid = state.kinds == 0
         density = state.densities / ctx.schemeConfig.fluid.restDensity
         inside = fluid & (gap < 0)
-        readings = torch.stack((
+        fields = (
             gap.masked_fill(~fluid, torch.inf).min() / ctx.config.dx,
             inside.sum(),
             density.masked_fill(~fluid, 0).sum() / initialized['fluid'],
             density.masked_fill(~fluid, torch.inf).min(),
             density.masked_fill(~fluid, -torch.inf).max(),
             state.velocities.square().sum(dim=1).masked_fill(~fluid, 0).max().sqrt(),
-        )).tolist()
-        row = dict(zip(('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity'), readings))
+        )
+        keys = ('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity')
+        if measure_loads and ctx.scratch.get('lastStageUpdate') is not None:
+            from warpSPH.rigidBody.loads import BodyLoadChannel
+            stage = ctx.scratch['lastStageUpdate']
+            channels = [BodyLoadChannel.pressure, BodyLoadChannel.viscous]
+            force = stage.wakeBodyLoads[0, channels, :2]
+            residual = (force - stage.wakeFluidReaction).abs().amax()
+            fields += (*force.flatten().unbind(), residual, stage.wakeLoadTime,
+                       stage.wakeMeasured[0, channels].all())
+            keys += (*force_columns, 'channels_measured')
+        row = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
+        if 'channels_measured' in row:
+            if not row.pop('channels_measured'):
+                raise RuntimeError('A cylinder force channel was unmeasured')
+            force_writer.writerow({key: row[key] for key in force_columns})
+            if len(accepted) % 128 == 1:
+                force_stream.flush()
         if energy is not None:
             row.update(energy.observe(ctx, system, local, gap, fluid, row['inside']))
         if pressure_model is not None:
@@ -126,13 +154,19 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
             registration = dict(error=f'{type(exc).__name__}: {exc}')
     print(f'Viewer {registration}', flush=True)
 
+    force_columns = ('pressure_drag', 'pressure_lift', 'viscous_drag', 'viscous_lift',
+                     'force_balance_error', 'force_time')
     start = perf_counter()
     try:
         previous_profile = sys.getprofile()
         if energy is not None:
             sys.setprofile(energy.trace)
         try:
-            result = run(case, spec)
+            with ((output/'forces.csv').open('w', newline='') if measure_loads else nullcontext()) as force_stream:
+                if measure_loads:
+                    force_writer = csv.DictWriter(force_stream, fieldnames=force_columns)
+                    force_writer.writeheader()
+                result = run(case, spec)
         finally:
             if energy is not None:
                 sys.setprofile(previous_profile)

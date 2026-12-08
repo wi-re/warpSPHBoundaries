@@ -14,7 +14,7 @@ from run_pcbi_tank import experiment_solver
 
 
 @contextmanager
-def paired_operators(solver, mode, output):
+def paired_operators(solver, mode, output, *, measure_loads=False):
     """Pair the stage pressure force with the density rate used by the integrator.
 
     For a stationary wall, a rate rho_i (v_i · b_i) has conjugate acceleration
@@ -25,6 +25,8 @@ def paired_operators(solver, mode, output):
     The gradient-fit experiments instead transpose the full discrete pressure
     operator, including its neighbouring fluid rows, at each stage.
     """
+    if measure_loads and mode != "mirror":
+        raise ValueError("Load measurement requires the mirrored pressure law")
     with ExitStack() as hooks:
         from warpSPH.enumTypes import PressureForceScheme
         from warpSPH.modules.momentum import inconsistent
@@ -147,7 +149,14 @@ def paired_operators(solver, mode, output):
                         coefficient = closure
                 sum_scheme = replace(scheme, pressureForceTerm=PressureForceScheme.nonConservative)
                 symmetric = solver.computePressureForceSurfaceAware(replace(state, pressures=p), config, sum_scheme, adjacency)
-                pressure = symmetric - (p / rho)[:, None] * coefficient
+                wall_acceleration = -(p / rho)[:, None] * coefficient
+                pressure = symmetric + wall_acceleration
+                if measure_loads:
+                    # With the i-only pressure law, 2*p produces the same
+                    # reflected wall force. Record its element reaction through
+                    # the solver's pressure kernel and ordinary body reduction.
+                    pressureWallAcceleration(stage['boundary'], replace(state, pressures=2*p),
+                                             config, pi_wall, stage['pressureGradients'], stage['stageLoads'])
 
                 def rate(vel):
                     moving = replace(state, velocities=vel)
@@ -168,7 +177,19 @@ def paired_operators(solver, mode, output):
             stage_calls += 1
             midpoint_positions = state.positions
             midpoint_rate = rate
-            return assemble(state, pressure, forcing, gravity, viscosity, contact, continuity, diffusion)
+            update = assemble(state, pressure, forcing, gravity, viscosity, contact, continuity, diffusion)
+            if measure_loads:
+                loads = stage['stageLoads']
+                update.wakeBodyLoads = loads.bodies
+                update.wakeMeasured = loads.measured
+                update.wakeLoadTime = stage['currentSystem'].t
+                # Independently sum exactly the wall accelerations used by the
+                # momentum update. Only this single-body experiment uses the check.
+                m = state.masses[:, None]
+                update.wakeFluidReaction = torch.stack((
+                    -(m*wall_acceleration).sum(0, dtype=torch.float64),
+                    -(m*stage['wallViscosity']).sum(0, dtype=torch.float64)))
+            return update
 
         def drift(state, config, scheme, adjacency, boundaryAdjacency=None):
             nonlocal drift_calls

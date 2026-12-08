@@ -39,12 +39,18 @@ def main():
     parser.add_argument('--until', type=float, default=0.6)
     parser.add_argument('--model', choices=MODELS, default='wall')
     parser.add_argument('--kernel', choices=('Wendland4', 'Wendland2'), default='Wendland4')
+    parser.add_argument('--box-diameters', type=int, nargs=2, metavar=('L', 'H'),
+                        help='Domain dimensions in diameters, retaining the registered dx and inlet distance.')
+    parser.add_argument('--wall-loads', action='store_true', help='Measure the mirrored cylinder reaction.')
+    parser.add_argument('--plot-interval', type=int, default=40)
     shift = parser.add_mutually_exclusive_group()
     shift.add_argument('--integrated-shift', action='store_true',
                        help='Complete the raw particle shift over the disc and bypass the wall projection.')
     shift.add_argument('--gradient-shift', action='store_true',
                        help='Ablate the wall tensile term only. The fluid shift retains its tensile term.')
     args = parser.parse_args()
+    if args.wall_loads and args.model != 'mirror':
+        parser.error('--wall-loads requires --model mirror')
     changes = MODELS[args.model]
     if changes == VOLUME and args.kernel != 'Wendland2':
         parser.error('The registered analytic disc occupancy is available only for Wendland2')
@@ -59,7 +65,7 @@ def main():
         pairing = nullcontext({})
         if args.model == 'mirror':
             from run_paired_tank import paired_operators
-            pairing = paired_operators(solver, 'mirror', output)
+            pairing = paired_operators(solver, 'mirror', output, measure_loads=args.wall_loads)
         with pairing as stages, ExitStack() as hooks:
             terms = ()
             if args.integrated_shift or args.gradient_shift:
@@ -74,11 +80,12 @@ def main():
                 hooks.enter_context(patch('warpSPH.modules.shifting.elementWall.elementWallShift',
                                           lambda boundary, state, domain, shift: shift))
             measure('elementDisc', output, args.until, local_only=True, kernel=args.kernel,
-                    pressure_model=args.model, additional_wall_terms=terms)
+                    pressure_model=args.model, additional_wall_terms=terms, box_diameters=args.box_diameters,
+                    measure_loads=args.wall_loads, plot_interval=args.plot_interval)
     path = output / 'summary.json'
     receipt = json.loads(path.read_text())
     receipt.update(pressure_model=args.model, kernel=args.kernel, integrated_shift=args.integrated_shift,
-                   gradient_only_wall_shift=args.gradient_shift, **stages)
+                   gradient_only_wall_shift=args.gradient_shift, wall_loads=args.wall_loads, **stages)
     path.write_text(json.dumps(receipt, indent=2))
 
 
