@@ -17,6 +17,7 @@ from warpSPH.enumTypes import PressureForceScheme
 from warpSPH.geometry.sdf import getSDF
 from warpSPH.modules.gravity import bodyForceVector
 from warpSPH.modules.noise.sampleDivergenceFree import sampleDivergenceFreeNoise
+from warpSPH.modules.shockCapturing.Rosswog2020.switch import smoothStep
 from warpSPH.modules.shifting.transport import shiftTransport
 from warpSPH.rigidBody import attachRigidBodies, withRoster
 from warpSPH.runner import Case, run
@@ -30,7 +31,12 @@ VERTICES = ((-1 / 3, 0.), (1 / 6, -.125), (1 / 6, .125))
 
 def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velocity_x=1.,
              random_speed=None, precision='float32', pressure_force_term=None, contact_mode='off',
-             disable_shifting=False, audit_shift=False, additional_wall_terms=(), polygonal=False):
+             disable_shifting=False, audit_shift=False, additional_wall_terms=(), polygonal=False,
+             initial_ramp_width=0., ramp_streamfunction=False):
+    if initial_ramp_width < 0 or (initial_ramp_width and random_speed is not None):
+        raise ValueError('The wall-distance ramp requires a nonnegative width and a streamwise initial flow.')
+    if ramp_streamfunction and not initial_ramp_width:
+        raise ValueError('The streamfunction ramp needs a positive width.')
     output.mkdir(parents=True, exist_ok=True)
     frames = output / 'frames'
     frames.mkdir(exist_ok=True)
@@ -100,6 +106,20 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
             require_terms(state.rigidBodies, additional_wall_terms, ctx.config.kernel, ctx.config.domain)
         if random_speed is None:
             state.velocities[fluid, 0] = ctx.param('velocityX')
+            if initial_ramp_width:
+                vertices = state.positions.new_tensor(VERTICES)
+                gap = distance(state.positions[fluid], *vertices)
+                if ramp_streamfunction:
+                    # Curl of U*y*s(distance), as in the registered cylinder wake.
+                    with torch.enable_grad():
+                        x = state.positions[fluid].detach().requires_grad_(True)
+                        psi = velocity_x * x[:, 1] * smoothStep(distance(x, *vertices) / initial_ramp_width)
+                        grad, = torch.autograd.grad(psi.sum(), x)
+                    state.velocities[fluid] = torch.stack((grad[:, 1], -grad[:, 0]), dim=1)
+                else:
+                    state.velocities[fluid, 0] *= smoothStep(gap / initial_ramp_width)
+                initial['initial_ramp_width_m'] = initial_ramp_width
+                initial['initial_ramp_profile'] = 'streamfunction' if ramp_streamfunction else 'velocity'
         else:
             positions, unit_velocity = ctx.scratch.pop('triangleNoise')
             assert torch.equal(positions, state.positions[fluid])
@@ -117,7 +137,11 @@ def simulate(output, wall, until, *, pressure_only=False, frame_stride=100, velo
         assert len(state.rigidBodies) == 1 and not state.rigidBodies[0].dynamic
         assert ctx.schemeConfig.mdbcNoPenShiftMode == contact_mode
         if random_speed is None:
-            assert (state.velocities[fluid] == state.velocities.new_tensor([velocity_x, 0])).all()
+            far = fluid.clone()
+            if initial_ramp_width:
+                far[fluid] = gap >= initial_ramp_width
+                assert state.velocities[fluid].isfinite().all()
+            assert (state.velocities[far] == state.velocities.new_tensor([velocity_x, 0])).all()
         else:
             assert torch.isclose(state.velocities[fluid].norm(dim=1).max(),
                                  state.velocities.new_tensor(random_speed), rtol=1e-6, atol=0.)
