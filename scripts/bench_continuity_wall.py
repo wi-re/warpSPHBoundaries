@@ -12,7 +12,8 @@ and reports millions of query-element interactions per second, counting
 live CSR candidates and the active (overlapping) subset. `--term laplacian`
 times the kernel Laplacian `fb.kernel_laplacian` contracted with the
 particle velocity. `--term viscosity` measures the full artificial
-mirror-viscosity caller and reaction force reduction. `--term pressure`
+mirror-viscosity caller and reaction force reduction; `--term morris` uses
+physical Morris viscosity for the same measurement. `--term pressure`
 times the warpSPH pressure caller and load reduction, including
 the per-body closest-point scan, `G` and the atomic element reactions, on
 a hydrostatic pressure field with its exact gradient. `--renormalized`
@@ -181,7 +182,7 @@ def _channel(dx, dtype, device, geometry, *, impulse=False):
 
 def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
     from warpSPH.configurations.simulationConfig import SimulationConfig
-    from warpSPH.enumTypes import PressureForceScheme
+    from warpSPH.enumTypes import PressureForceScheme, ViscosityTerm
     from warpSPH.modules.deltaSPH.elementWall import viscosityWallAcceleration
     from warpSPH.modules.mdbc.elementWall import elementWallImpulse
     from warpSPH.modules.momentum.elementWall import _continuityWall
@@ -199,6 +200,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
              else fb.Term.kernel_gradient,)
     if term in ("shift", "impulse"):
         terms = ()
+    if term == "morris":
+        terms = (fb.Term.morris_weight,)
     if term in _MOMENT_OPERATORS:
         terms = (_MOMENT_OPERATORS[term][0],)
     if term == "impulse":
@@ -240,7 +243,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                             sampledWallRows=SimpleNamespace(lengths=kinds.new_zeros(len(bodies))))
     scheme = SimpleNamespace(pressureForceRenormalized=renormalized, pressureForceTerm=PressureForceScheme.Antuono,
                              fluid=SimpleNamespace(restDensity=1.0, fixedSoundSpeed=10.0),
-                             diffusionParams=SimpleNamespace(inviscid=True, inviscidAlpha=0.01))
+                             diffusionParams=SimpleNamespace(inviscid=term != "morris", inviscidAlpha=0.01,
+                                                             viscidNu=0.005, viscousTerm=ViscosityTerm.morris1997))
     renorm = None
     if renormalized:
         matrices = torch.tensor([[1.1, 0.05], [0.05, 0.9]], dtype=dtype, device=device).expand(
@@ -264,7 +268,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
             pressureWallAcceleration(boundary, state, config, scheme, gradients, loads, renorm)
             reduceStageLoads(loads, state, boundary)
             return
-        if term == "viscosity":
+        if term in ("viscosity", "morris"):
             loads = newStageLoads(state)
             viscosityWallAcceleration(boundary, state, config, scheme, loads)
             reduceStageLoads(loads, state, boundary)
@@ -311,14 +315,14 @@ def main():
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity",
-                        choices=["continuity", "laplacian", "viscosity", "pressure", "shift", "impulse",
+                        choices=["continuity", "laplacian", "viscosity", "morris", "pressure", "shift", "impulse",
                                  *_MOMENT_OPERATORS])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     parser.add_argument("--allocation", action="store_true",
                         help="Record compiled CUDA resources for viscosity, impulse or a moment operator")
     arguments = parser.parse_args()
-    if arguments.allocation and (arguments.term not in ("viscosity", "impulse", *_MOMENT_OPERATORS)
+    if arguments.allocation and (arguments.term not in ("viscosity", "morris", "impulse", *_MOMENT_OPERATORS)
                                  or not wp.get_device(arguments.device).is_cuda):
         parser.error("--allocation needs CUDA and a viscosity, impulse or moment operator")
     kernel = KernelFunctions[arguments.kernel]
@@ -334,7 +338,7 @@ def main():
               f"({result['candidate_rate_M']:.1f} M candidates/s)", flush=True)
     root = Path(__file__).resolve().parents[1]
     out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity",
-                              "pressure": "pressure-wall",
+                              "pressure": "pressure-wall", "morris": "cylinder-morris/throughput",
                               "shift": "normal-wall-shift", "impulse": "wall-impulse",
                               **{term: f"wall-{term}" for term in _MOMENT_OPERATORS}}.get(
         arguments.term, "continuity-wall")

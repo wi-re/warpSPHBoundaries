@@ -1,4 +1,8 @@
-"""Check the read-only artificial mirror and its reaction on obstaclePair."""
+"""Check viscous wall accelerations and their reactions on registered obstacles."""
+
+from dataclasses import replace
+from pathlib import Path
+import subprocess
 
 import pytest
 import torch
@@ -7,14 +11,14 @@ from warpSPHCore.kernels.host_properties import sphKernel_xi
 
 from test_continuity_wall import _case_params, _probe_bodies
 from test_pressure_wall import _bitwise, _geometry, _near_rows, _run_rhs
-from test_registered_geometry import _obstacle_body, maple, run_observed_delta  # noqa: F401
+from test_registered_geometry import _maple_literal, _obstacle_body, maple, run_observed_delta  # noqa: F401
 from test_wall_laplacian import _laplacian_tolerance, _maple_reference
 
 
 pytestmark = pytest.mark.registered_case
 
 
-def test_physical_viscosity_with_element_bodies_fails_at_setup(tensor):
+def test_physical_monaghan_viscosity_with_element_bodies_fails_at_setup(tensor):
     from warpSPH.cases import importCase
 
     case = importCase("obstaclePair")
@@ -23,6 +27,58 @@ def test_physical_viscosity_with_element_bodies_fails_at_setup(tensor):
         run_observed_delta(case, tensor, lambda *_: pytest.fail("The case reached the RHS"),
                            probes=lambda ctx, state: _probe_bodies(ctx, state, case.name, "discs"),
                            steps=1, params=params)
+
+
+def test_cylinder_wake_morris_force(tensor, maple):
+    from warpSPH.cases import importCase
+    from warpSPH.rigidBody.loads import BodyLoadChannel
+
+    case = importCase("cylinderWake")
+    variant = case.variants["elementDisc"]
+    solver = dict(variant["solver"], diffusionParams={"viscousTerm": "morris1997"})
+    case = replace(case, defaults=dict(case.defaults, schemeOverrides=solver, kernel="Wendland4"))
+    nu = 0.005  # U D / 100 for this wake.
+    params = dict(case.params, **variant["params"])
+    params.update(inviscid=False, nu=nu)
+    samples = []
+
+    def observe(result, inputs):
+        if samples:
+            return
+        _, _, state, _, _, _, acceleration, loads = result
+        radius = params["obstacleSize"]
+        centre = state.positions.new_tensor(params["obstacleOffset"])
+        distance = torch.linalg.vector_norm(state.positions - centre, dim=1)
+        gap = (distance - radius) / state.supports
+        # Keep a resolved tangential signal even on the closest sampled ring.
+        upper = (state.positions[:, 1] - centre[1]) > radius * 0.8
+        indices = torch.stack([torch.where(upper, (gap - g).abs(), torch.inf).argmin()
+                               for g in (0.15, 0.4, 0.65)])
+        assert ((gap[indices] > 0) & (gap[indices] < 1)).all()
+        force = loads.bodies[0, BodyLoadChannel.viscous, :2]
+        reaction = -(state.masses[:, None] * acceleration).sum(0)
+        assert force[0].abs() > 1e-6
+        torch.testing.assert_close(force, reaction, atol=force[0].abs().item()*2e-5, rtol=2e-5)
+        for i in indices.tolist():
+            samples.append((state.positions[i].tolist(), centre.tolist(), radius, state.supports[i].item(),
+                            state.velocities[i].cpu().double(), acceleration[i].cpu().double()))
+
+    run_observed_delta(case, tensor, observe, probes=None, steps=1, params=params)
+    assert len(samples) == 3
+    reference = Path(__file__).resolve().parents[1] / "maple/moment_reference.mpl"
+    source = [f'read "{reference}":', 'Digits := 40:']
+    for query, centre, radius, h, _, _ in samples:
+        source.append(f'printf("WEIGHT %.17e\\n",evalf(MomentReference:-Moment('
+                      f'["disc",{_maple_literal(centre)},{_maple_literal(radius)}],'
+                      f'{_maple_literal(query)},{_maple_literal(h)},"Wendland4","K1",[0,0]))):')
+    result = subprocess.run([maple, "-q"], input="\n".join(source)+"\nquit:\n", text=True,
+                            capture_output=True, check=True)
+    weights = [float(line.split()[1]) for line in result.stdout.splitlines() if line.startswith("WEIGHT ")]
+    assert len(weights) == len(samples) and min(weights) > 0, result.stderr
+    tol = 0.002 if tensor(0).dtype == torch.float32 else 1e-10
+    for weight, (*_, velocity, acceleration) in zip(weights, samples, strict=True):
+        assert torch.dot(acceleration, velocity) < 0
+        torch.testing.assert_close(acceleration, -4*nu*weight*velocity, rtol=tol, atol=0)
 
 
 @pytest.mark.parametrize("kind", ["discs", "polygons", "triangles"])
