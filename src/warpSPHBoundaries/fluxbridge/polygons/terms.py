@@ -21,15 +21,16 @@ from ..types.terms import Term
 # Requests this discretization evaluates for every supported kernel and support.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_tensile_gradient})
-TERM_KERNELS = {Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland2})}
+TERM_KERNELS = {Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})}
 
 
 @wp.func
 def edge_tensile_gradient(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
                           element: int, kernel: wp.int32) -> vec2:
-    if kernel != wp.static(KernelFunctions.Wendland2.value):
+    c2 = kernel == wp.static(KernelFunctions.Wendland2.value)
+    if not c2 and kernel != wp.static(KernelFunctions.Wendland4.value):
         return vec2(scalar_t(wp.nan))
-    flux = tensile_edge_flux(query, points[element, 0], points[element, 1], support, True)
+    flux = tensile_edge_flux(query, points[element, 0], points[element, 1], support, c2)
     return -flux * (eval_C_d(2, kernel) / (scalar_t(5)*support))
 
 

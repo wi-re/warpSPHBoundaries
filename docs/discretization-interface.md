@@ -459,7 +459,7 @@ to its particle stencil before contact projection. Wall completion of its
 concentration gradient remains deferred.
 [Fluid-only stencil checks](../tests/test_pressure_wall.py)
 
-**Straight-edge tensile gradient.** For a Wendland C4 triangle or a Wendland C2 polygon
+**Straight-edge tensile gradient.** For a Wendland C4 triangle or a Wendland C2 or C4 polygon
 edge with support radius $H$, write $W=Cw(r)/H^2$ with $r=|x-y|/H$ and $w(0)=1$. The shared
 `kernel_tensile_gradient` returns the inverse-length vector
 $$

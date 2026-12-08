@@ -45,7 +45,7 @@ for d in [0,1/16,1/8,1/4] do
     printf("distance_dx=%g tensile_over_ordinary=%.10g\n",evalf(4*d),
            evalf(fifth/(20*subs(r=qref,w)^4*ordinary))):
 end do:
-# C2 contribution of one 2 dx floor edge directed to the left. The
+# Contribution of one 2 dx floor edge directed to the left. The
 # reference uses the tank support and signed outward normal (0,1).
 dx:=1/64:
 c2:=expand(((1-r)^4*(1+4*r))^5):
@@ -53,6 +53,8 @@ for q in [[0,0],[dx/2,dx/2],[dx,dx/2],[2*dx,3*dx/2],
           [3*dx,dx/2],[3*dx,3*dx],[0,31*dx/8],[0,4*dx],[5*dx,dx]] do
     mass:=line(c2,evalf(q[2]/h),evalf((-dx-q[1])/h),evalf((dx-q[1])/h)):
     printf("floor %.17g %.17g 0 %.20g\n",evalf(q[1]),evalf(q[2]),evalf(-7*mass/(Pi*5*h))):
+    mass:=line(shape,evalf(q[2]/h),evalf((-dx-q[1])/h),evalf((dx-q[1])/h)):
+    printf("floor_c4 %.17g %.17g 0 %.20g\n",evalf(q[1]),evalf(q[2]),evalf(-9*mass/(Pi*5*h))):
 end do:
 printf("PASS powered Wendland C4 triangle references\n"):
 quit:

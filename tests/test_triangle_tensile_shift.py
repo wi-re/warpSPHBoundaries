@@ -26,13 +26,16 @@ def _read(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
     out[i] = total
 
 
-@pytest.mark.parametrize("kind", ["triangles", "polygons"])
-def test_wall_power_gradient(tensor, maple, kind):
+@pytest.mark.parametrize("kind,kernel,label", [
+    ("triangles", KernelFunctions.Wendland4, "vector "),
+    ("polygons", KernelFunctions.Wendland2, "floor "),
+    ("polygons", KernelFunctions.Wendland4, "floor_c4 "),
+])
+def test_wall_power_gradient(tensor, maple, kind, kernel, label):
     path = Path(__file__).resolve().parents[1] / "maple/72_triangle_tensile_shift.mpl"
     ref = subprocess.run([maple, "-q", str(path)], capture_output=True, text=True, check=True)
     assert "PASS powered" in ref.stdout and not ref.stderr
     is_floor = kind == "polygons"
-    label = "floor " if is_floor else "vector "
     data = tensor([[float(v) for v in line.split()[1:]]
                    for line in ref.stdout.splitlines() if line.startswith(label)])
     assert data.shape == (9 if is_floor else 12, 4)
@@ -43,8 +46,7 @@ def test_wall_power_gradient(tensor, maple, kind):
                                torch.tensor([True, True], device=query.device), 2)
     if is_floor:
         pts = tensor([[[1/64, 0], [-1/64, 0]]])
-    kernel, unsupported = ((KernelFunctions.Wendland2, KernelFunctions.Wendland4) if is_floor
-                           else (KernelFunctions.Wendland4, KernelFunctions.Wendland2))
+    unsupported = KernelFunctions.Wendland6 if is_floor else KernelFunctions.Wendland2
     for vertices in ((pts,) if is_floor else (pts, pts.flip(1))):
         bodies = [SimpleNamespace(discretization=fb.Discretization(kind, vertices))]
         fb.require_terms(bodies, (fb.Term.kernel_tensile_gradient,), kernel, domain)
