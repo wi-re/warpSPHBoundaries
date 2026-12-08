@@ -13,6 +13,7 @@ class Term(Enum):
     kernel_gradient = "G"
     kernel_tensile_gradient = "integral (W/W(0))^4 grad W"
     kernel_laplacian = "L_0"
+    morris_weight = "I_0[K_1]"
     affine_gradient_trace = "C - λI"
     kernel_first_moment = "m_1"
     laplacian_first_moment = "L_j"

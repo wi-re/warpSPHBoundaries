@@ -212,6 +212,7 @@ The interface was accepted on 3 December 2026. Triangles, directed edges
 and discs expose `G` (`kernel_gradient`), `C − λI`
 (`kernel_affine_trace`), `L_0` (`kernel_laplacian`), `m_1`
 (`kernel_first_moment`) and `L_j` (`laplacian_first_moment`).
+Discs also expose the continuum Morris weight `I_0[K_1]` (`morris_weight`).
 Triangles and discs expose `λ`
 (`kernel_occupancy`) for Wendland C2. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
 
@@ -279,6 +280,7 @@ the contraction may use an equivalent analytic reduction.
 | --- | --- | --- | --- | --- |
 | `G`, gradient (exists) | `G = ∫_S ∇_i W dV = −∫_{∂E∩B} W n_E dS`, with `G_j = I_{e_j}[K_1]` | L⁻¹ | `d` | `(K_1, e_j)` |
 | `λ`, occupancy | `I_0[W]` | 1 | 1 | `(W, 0)` |
+| Morris weight | `I_0[K_1] = ∫_S −W_r/r dV` | L⁻² | 1 | `(K_1, 0)` |
 | `m_1`, first value moment | `(m_1)_a = I_{e_a}[W]` | L | `d` | `(W, e_a)` |
 | `C`, affine gradient | `C_ja = I_{e_j+e_a}[K_1]`, symmetric | 1 | `d(d+1)/2` | `(K_1, e_j+e_a)` |
 | `C − λI`, boundary trace of `C` (exists) | `C_ja − δ_ja λ = −∫_{∂E∩B} y_j W n_a dS`, since `K_1 y_a = −∂_a W` and `W(h_i) = 0`. Symmetric for a filled element; a directed edge's share is not | 1 | `d²` | `(K_1, e_j+e_a)`, `(W, 0)` |
@@ -516,7 +518,9 @@ follows the case's fluid viscosity law:
 
   The factor 4 is the doubled ghost velocity times Morris's density ratio
   `(ρ_i + ρ_j)/ρ_i = 2`. `−I_0[K_1] = ∫_S x_ib · ∇_i W / r² dV` is the
-  unregularized Morris integral, which is elementary.
+  unregularized Morris integral. The disc evaluates its radial primitive with
+  the existing factored circular area moments and restores the physical
+  factor `1/h²`.
 
 Neither variant carries a regularization or a lattice calibration (decided
 2 December 2026). The parked wakes used the sampled operator's
@@ -527,8 +531,9 @@ decided from the runs.
 `L_0` is available through the triangle, directed-edge and factored disc
 evaluators. The artificial mirror caller adds acceleration to the stage
 dissipation for constant and no-slip element walls in an element-only
-roster. Physical viscosity and other wall velocity conditions require
-their own evaluated wall terms at setup.
+roster. The physical Morris caller uses `morris_weight` for discs under
+the same mirror conditions. Other physical viscosity laws and other
+discretizations for Morris require their own evaluated wall terms at setup.
 [Laplacian coverage](../results/consistency-audit/history/integral-work-plan.md#direct-laplacian-for-the-first-target)
 
 The reaction force is the opposite of `m_i a_i` per element. The artificial

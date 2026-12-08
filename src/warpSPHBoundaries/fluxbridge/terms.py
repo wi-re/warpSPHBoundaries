@@ -133,6 +133,17 @@ def kernel_tensile_gradient(rows: InteractionRows, particle: int, hit: ElementIn
 
 
 @wp.func
+def morris_weight(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                  kernel: wp.int32) -> scalar_t:
+    """Positive continuum Morris weight; require_terms checks discretization support."""
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_terms.disc_morris_weight(hit.query, rows.supports[particle],
+                                             rows.points[element, 0], rows.radii[element], kernel)
+    return scalar_t(wp.nan)
+
+
+@wp.func
 def kernel_laplacian(rows: InteractionRows, particle: int, hit: ElementInteraction,
                      kernel: wp.int32) -> scalar_t:
     """Integral of Delta_x W(x - y, h_i) over the element's solid within the support.

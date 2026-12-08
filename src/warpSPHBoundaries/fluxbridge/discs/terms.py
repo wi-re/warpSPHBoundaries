@@ -65,14 +65,15 @@ from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 from .factored import disc_flux, poly
-from .volume import FIRST_LAPLACIAN, FIRST_MASS, OCCUPANCY, disc_volume_moment
+from .volume import FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_volume_moment
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
 
 # Requests this discretization evaluates, each within its support domain.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_tensile_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
-                   Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment})
+                   Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment,
+                   Term.morris_weight})
 TERM_KERNELS = {Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland4}),
                 Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
 
@@ -81,6 +82,17 @@ _c2_occupancy_moments = wp.types.vector(length=8, dtype=scalar_t)
 # additional degrees for W and two for its Laplacian.
 _first_mass_coefficients = wp.types.vector(length=16, dtype=scalar_t)
 _first_laplacian_coefficients = wp.types.vector(length=14, dtype=scalar_t)
+# The Morris normal flux has degree at most degree(W) + 1.
+_morris_coefficients = wp.types.vector(length=13, dtype=scalar_t)
+
+
+@wp.func
+def disc_morris_weight(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                       kernel: wp.int32) -> scalar_t:
+    """Integral of -W'(r)/r over occupied area, in inverse length squared."""
+    weight = disc_volume_moment(radius / support, wp.length(query - centre) / support,
+                                kernel, wp.static(MORRIS), _morris_coefficients())
+    return weight / (support * support)
 
 
 @wp.func
