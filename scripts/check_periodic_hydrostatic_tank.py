@@ -474,7 +474,8 @@ def check_pcbi_floor(stage, initial, unit_wall, unit_force, output):
 def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
              affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
-             device=None, precision=None, render=True, export_interval=None, shifting=False, additional_wall_terms=()):
+             device=None, precision=None, render=True, export_interval=None, shifting=False, additional_wall_terms=(),
+             position_jitter=0., jitter_seed=42):
     output.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(output, shifting=shifting)
     if device is not None or precision is not None:
@@ -574,6 +575,13 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
 
     def initialize(ctx, system):
         nonlocal fluid, surface
+        if position_jitter:
+            from warpSPH.modules.noise.shuffleParticles import shuffleParticles
+            state = system.state
+            generator = torch.Generator(device=state.positions.device).manual_seed(jitter_seed)
+            state.positions = shuffleParticles(state, ctx.config, ctx.schemeConfig, shiftIters=0,
+                                              jitterAmount=position_jitter, generator=generator)
+            initial.update(position_jitter_sigma_support=position_jitter, jitter_seed=jitter_seed)
         dambreakCase.initialConditions(ctx, system)
         state = system.state
         y = state.positions[:, 1]
