@@ -14,6 +14,7 @@ CONTACT = LOCAL + ('wake-contact.patch',)
 VOLUME = ('wake-volume-pressure.patch',)
 MODELS = {
     'wall': LOCAL,
+    'mirror': LOCAL,
     'whole': BASE + ('wake-whole.patch',),
     'contact': CONTACT,
     'contact-sum': CONTACT + ('wake-contact-sum.patch',),
@@ -30,6 +31,7 @@ def main():
         'wall and whole use the affine arc trace near the wall or throughout the fluid. '
         'contact and contact-difference use the closest-point increment with and without '
         'the moment inverse. contact-sum uses that fit in the ordinary wall pressure sum. '
+        'mirror evolves the matched reflected pressure and density operators. '
         'scale and product normalize the fluid weight, the latter with its product rule. '
         'affine-volume integrates the pressure increment across the occupied support.'))
     parser.add_argument('output', type=Path)
@@ -48,10 +50,15 @@ def main():
         if changes == VOLUME:
             from wake_volume_pressure import VOLUME_MODELS
             solver.volume_pressure = VOLUME_MODELS[args.model]
-        measure('elementDisc', output, args.until, local_only=True, kernel=args.kernel, pressure_model=args.model)
+        pairing = nullcontext({})
+        if args.model == 'mirror':
+            from run_paired_tank import paired_operators
+            pairing = paired_operators(solver, 'mirror', output)
+        with pairing as stages:
+            measure('elementDisc', output, args.until, local_only=True, kernel=args.kernel, pressure_model=args.model)
     path = output / 'summary.json'
     receipt = json.loads(path.read_text())
-    receipt.update(pressure_model=args.model, kernel=args.kernel)
+    receipt.update(pressure_model=args.model, kernel=args.kernel, **stages)
     path.write_text(json.dumps(receipt, indent=2))
 
 
