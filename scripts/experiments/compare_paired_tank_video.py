@@ -44,12 +44,17 @@ def read_run(path):
     if sonic is not None:
         onset = next(r['t'] for r in history if r['maxVelocity'] >= 5.)
         k = min(np.searchsorted([t for t, _ in frames], onset), len(frames)-1)
-        mesh = pv.read(frames[k][1])
-        pos = mesh.points[np.linalg.norm(mesh['velocity'], axis=1).argmax()]
+        for saved_time, filename in frames[k:]:
+            mesh = pv.read(filename)
+            speed = np.linalg.norm(mesh['velocity'], axis=1)
+            if speed.max() >= 5.:
+                break
+        pos = mesh.points[speed.argmax()]
         centre = (pos[0]/initial['dx'] + 128) % 256 - 128
         z = (pos[1]-initial['floor'])/initial['dx']
         zoom_bottom = min(-3.,z-9.) if z < 10 else z-11.
-        detail = 'First saved high-speed region'
+        detail = (f'First saved peak ≥5 m/s · {saved_time:.3f} s' if speed.max() >= 5.
+                  else f'Last saved peak · {saved_time:.3f} s')
     return initial, frames, centre, sonic, zoom_bottom, detail
 
 
