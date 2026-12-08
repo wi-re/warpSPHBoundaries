@@ -73,6 +73,7 @@ def main():
     parser.add_argument('--export-interval', type=float,
                         help='Export particle coordinates and fields as a VTK time series at this interval (seconds)')
     parser.add_argument('--device', default='cuda')
+    parser.add_argument('--kernel', choices=('Wendland2', 'Wendland4'), help='Override the registered case kernel')
     parser.add_argument('--precision', choices=('float32', 'float64'), default='float32')
     args = parser.parse_args()
     if args.position_jitter < 0:
@@ -95,7 +96,7 @@ def main():
                  kick_audit=args.kick_audit, render=not args.no_video, device=args.device, precision=args.precision,
                  export_interval=args.export_interval, shifting=args.shifting or args.integrated_shift,
                  additional_wall_terms=terms, position_jitter=args.position_jitter, jitter_seed=args.jitter_seed,
-                 floor_square_side=args.floor_square_side)
+                 floor_square_side=args.floor_square_side, kernel=args.kernel)
         receipt = args.output / 'summary.json'
         report = json.loads(receipt.read_text())
         report.update(pressure_model=('Reconstructed gradient throughout' if args.whole_tank

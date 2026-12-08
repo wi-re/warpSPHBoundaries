@@ -514,13 +514,13 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
              affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
              device=None, precision=None, render=True, export_interval=None, shifting=False, additional_wall_terms=(),
-             position_jitter=0., jitter_seed=42, floor_square_side=0.):
+             position_jitter=0., jitter_seed=42, floor_square_side=0., kernel=None):
     output.mkdir(parents=True, exist_ok=True)
     if floor_square_side and not element_diagnostic:
         raise ValueError('The floor-attached square requires the element tank')
     case, spec = tank_case(output, shifting=shifting)
-    if device is not None or precision is not None:
-        spec = spec.merged(**{k: v for k, v in dict(device=device, precision=precision).items() if v is not None})
+    overrides = dict(device=device, precision=precision, kernel=kernel)
+    spec = spec.merged(**{k: v for k, v in overrides.items() if v is not None})
     spec = spec.merged(nSteps=None, tLimit=end_time, plot=render, video=render, plotInterval=60, plotBackend='vispy',
                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1)
     if export_interval is not None and export_interval <= 0:
