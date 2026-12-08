@@ -42,6 +42,7 @@ def main():
     parser.add_argument('--box-diameters', type=int, nargs=2, metavar=('L', 'H'),
                         help='Domain dimensions in diameters, retaining the registered dx and inlet distance.')
     parser.add_argument('--wall-loads', action='store_true', help='Measure the mirrored cylinder reaction.')
+    parser.add_argument('--morris-nu', type=float, help='Use physical Morris viscosity (kinematic viscosity in m²/s).')
     parser.add_argument('--plot-interval', type=int, default=40)
     shift = parser.add_mutually_exclusive_group()
     shift.add_argument('--integrated-shift', action='store_true',
@@ -81,7 +82,7 @@ def main():
                                           lambda boundary, state, domain, shift: shift))
             measure('elementDisc', output, args.until, local_only=True, kernel=args.kernel,
                     pressure_model=args.model, additional_wall_terms=terms, box_diameters=args.box_diameters,
-                    measure_loads=args.wall_loads, plot_interval=args.plot_interval)
+                    measure_loads=args.wall_loads, plot_interval=args.plot_interval, morris_nu=args.morris_nu)
     path = output / 'summary.json'
     receipt = json.loads(path.read_text())
     receipt.update(pressure_model=args.model, kernel=args.kernel, integrated_shift=args.integrated_shift,

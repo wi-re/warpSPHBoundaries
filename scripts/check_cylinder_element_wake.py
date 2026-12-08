@@ -21,7 +21,8 @@ from warpSPHCore.math import periodic_difference
 
 
 def measure(variant, output, end_time, *, energy_audit=False, local_only=False, kernel=None, pressure_model=None,
-            additional_wall_terms=(), box_diameters=None, measure_loads=False, plot_interval=40):
+            additional_wall_terms=(), box_diameters=None, measure_loads=False, plot_interval=40,
+            morris_nu=None):
     output.mkdir(parents=True, exist_ok=True)
     document = RunConfiguration(
         cylinderWakeCase.name, variant=variant,
@@ -35,6 +36,9 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
     )
     if kernel is not None:
         document.simulation['kernel'] = kernel
+    if morris_nu is not None:
+        document.params.update(inviscid=False, nu=morris_nu)
+        document.solver['diffusionParams'] = {'viscousTerm': 'morris1997'}
     if box_diameters is not None:
         length_d, height_d = box_diameters
         diameter = 2*cylinderWakeCase.params['obstacleSize']
