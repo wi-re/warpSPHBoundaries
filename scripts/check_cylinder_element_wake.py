@@ -13,46 +13,47 @@ from time import perf_counter
 
 import torch
 
-from plot_wake_closeup import wake_closeup
 from warpSPH.cases.wallBounded.cylinderWake import cylinderWakeCase
 from warpSPH.runner import RunConfiguration, run
-from warpSPH.runner.media import encodeFrames
 from warpSPHCore.math import periodic_difference
 
 
 def measure(variant, output, end_time, *, energy_audit=False, local_only=False, kernel=None, pressure_model=None,
             additional_wall_terms=(), box_diameters=None, measure_loads=False, plot_interval=40,
-            morris_nu=None):
+            morris_nu=None, configuration=None, closeup=True):
     output.mkdir(parents=True, exist_ok=True)
-    document = RunConfiguration(
-        cylinderWakeCase.name, variant=variant,
-        simulation=dict(tLimit=end_time, integrationScheme='symplecticEuler',
-                        precision='float32', device='cuda:0', cudaGraph=False,
-                        plot=True, video=True, show=False, quiet=True, progress=True,
-                        plotBackend='vispy', plotInterval=plot_interval, store=False,
-                        exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1),
-        params=dict(soundSpeed=26.0, targetDt=0.00025),
-        solver=dict(mdbcNoPenShiftMode='off'),
-    )
-    if kernel is not None:
-        document.simulation['kernel'] = kernel
-    if morris_nu is not None:
-        document.params.update(inviscid=False, nu=morris_nu)
-        document.solver['diffusionParams'] = {'viscousTerm': 'morris1997'}
-    if box_diameters is not None:
-        length_d, height_d = box_diameters
-        diameter = 2*cylinderWakeCase.params['obstacleSize']
-        length = length_d*diameter
-        dx = cylinderWakeCase.defaults['L']/cylinderWakeCase.defaults['nx']
-        document.simulation.update(L=length, nx=round(length/dx))
-        cx, cy = cylinderWakeCase.params['obstacleOffset']
-        inlet_distance = cylinderWakeCase.defaults['L']/2 + cx
-        document.params.update(Ly=height_d*diameter, obstacleOffset=[inlet_distance-length/2, cy])
+    if configuration is None:
+        document = RunConfiguration(
+            cylinderWakeCase.name, variant=variant,
+            simulation=dict(tLimit=end_time, integrationScheme='symplecticEuler',
+                            precision='float32', device='cuda:0', cudaGraph=False,
+                            plot=True, video=True, show=False, quiet=True, progress=True,
+                            plotBackend='vispy', plotInterval=plot_interval, store=False,
+                            exportRoot=str(output), stallProgress=1e-3, velocityAlarmPlotInterval=1),
+            params=dict(soundSpeed=26.0, targetDt=0.00025),
+            solver=dict(mdbcNoPenShiftMode='off'),
+        )
+        if kernel is not None:
+            document.simulation['kernel'] = kernel
+        if morris_nu is not None:
+            document.params.update(inviscid=False, nu=morris_nu)
+            document.solver['diffusionParams'] = {'viscousTerm': 'morris1997'}
+        if box_diameters is not None:
+            length_d, height_d = box_diameters
+            diameter = 2*cylinderWakeCase.params['obstacleSize']
+            length = length_d*diameter
+            dx = cylinderWakeCase.defaults['L']/cylinderWakeCase.defaults['nx']
+            document.simulation.update(L=length, nx=round(length/dx))
+            cx, cy = cylinderWakeCase.params['obstacleOffset']
+            inlet_distance = cylinderWakeCase.defaults['L']/2 + cx
+            document.params.update(Ly=height_d*diameter, obstacleOffset=[inlet_distance-length/2, cy])
+    else:
+        document = replace(configuration, simulation={**configuration.simulation, 'tLimit': end_time,
+                                                      'exportRoot': str(output)})
+        if document.variant != variant:
+            raise ValueError('Run configuration and measured variant differ')
     document.save(output / 'launch.json')
     spec = document.resolve(cylinderWakeCase)
-    setup_close, update_close = wake_closeup()
-    close_frames = output / 'closeup-frames'
-    close_frames.mkdir(exist_ok=True)
     initialized = {}
     accepted = []
     close_plotter = None
@@ -141,8 +142,17 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
         cylinderWakeCase.updatePlot(ctx, system, main, step)
         update_close(replace(ctx, imagePath=str(close_frames)), system, close_plotter, step)
 
-    case = replace(cylinderWakeCase, initialConditions=initialize, diagnostics=observe,
-                   setupPlot=setup_plot, updatePlot=update_plot)
+    case = replace(cylinderWakeCase, initialConditions=initialize, diagnostics=observe)
+    if closeup:
+        from plot_wake_closeup import wake_closeup
+        setup_close, update_close = wake_closeup()
+        close_frames = output / 'closeup-frames'
+        close_frames.mkdir(exist_ok=True)
+        case = replace(case, setupPlot=setup_plot, updatePlot=update_plot)
+    else:
+        from warpSPH.cases.common.plotting import Field, particlePlot
+        speed_plot = particlePlot([Field('velocities', 'Speed (m/s)', mapping='L2Norm')], figsize=(14, 8))
+        case = replace(case, setupPlot=speed_plot[0], updatePlot=speed_plot[1])
     if energy is not None:
         case = replace(case, acceptedStep=accept)
     remote = None
@@ -188,7 +198,10 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
     else:
         if remote is not None:
             remote.close(status='failed' if result.diverged else 'completed', message=result.stopReason or '')
-    close_video = encodeFrames(str(close_frames), framerate=30, gif=False)
+    close_video = None
+    if closeup:
+        from warpSPH.runner.media import encodeFrames
+        close_video = encodeFrames(str(close_frames), framerate=30, gif=False)
 
     series = result.trajectory
     crossings = [row for row in series if row['inside'] > 0]
@@ -204,7 +217,7 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
         deepest_crossing=min(series, key=lambda row: row['gap_dx']),
         first_nonfinite=nonfinite[0] if nonfinite else None,
         peak_speed=max(row['maxVelocity'] for row in series if math.isfinite(row['maxVelocity'])),
-        initial=series[0], final=series[-1], video=result.videoPath, closeup=str(close_video),
+        initial=series[0], final=series[-1], video=result.videoPath, closeup=str(close_video) if close_video else None,
     )
     (output / 'summary.json').write_text(json.dumps(receipt, indent=2))
     (output / 'trajectory.json').write_text(json.dumps(series))
