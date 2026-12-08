@@ -7,7 +7,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
 from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
-                         disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment)
+                         disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment, disc_tensile_gradient)
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_kernel_gradient,
@@ -125,6 +125,10 @@ def kernel_tensile_gradient(rows: InteractionRows, particle: int, hit: ElementIn
         return triangle_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
     if rows.points.shape[1] == 2:
         return edge_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_tensile_gradient(hit.query, rows.supports[particle], rows.points[element, 0],
+                                     rows.radii[element], kernel)
     return vec2(scalar_t(wp.nan))
 
 

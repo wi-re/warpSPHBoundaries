@@ -477,6 +477,13 @@ scaling belong to the solver. The periodic triangle and open tank experiments ap
 sum before scaling the displacement.
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
+**Disc tensile gradient.** Wendland C4 discs return the same normalized vector
+in inverse metres. The circular trace uses the ordinary disc gradient's
+fifth-order tube map and radius domain $R\ge 2H$. The radial polynomial
+$w^5$ is integrated analytically on the transformed chord. The wake experiment
+can consume the term before transport scaling.
+[Disc reduction and curvature error](derivations/circle-boundary.md#fifth-power-wall-shift-for-the-two-dimensional-cylinder-wake)
+
 Comparing element and sampled walls in `obstaclePair` exercises assembly
 and containment under the same compact periodic forcing. The registered
 low-blockage cylinder wake uses a larger domain and streamwise Dirichlet

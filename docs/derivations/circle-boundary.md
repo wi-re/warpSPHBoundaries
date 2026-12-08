@@ -618,3 +618,18 @@ and $R_{\rm tens}=1/4$. The density weight and the final displacement scale
 are common to both terms. The [Maple reference](../../maple/73_disc_tensile_shift.mpl)
 prints the ordinary and tensile radial components and their weighted ratio for
 the registered $R=1/4$ m, $H=1/16$ m and $\Delta x=1/64$ m.
+
+### C4 evaluation in the existing disc gradient model
+
+For $R\ge 2H$ the Warp term uses the same fifth-order curvature polynomial
+$f_5$ as the ordinary gradient in section 5. In the half-chord integral set
+$d=|D-\rho|$, $v=(q-d)/(1-d)$ and $z=(q^2-d^2)/(4D\rho)$.
+The degree of $q w(q)^5 f_5(z)$ in $v$ is 51. Its measure is
+$\sqrt{(1-d)/(1+d)}\,dv/\sqrt{v(\kappa+(1-\kappa)v)}$,
+where $\kappa=2d/(1+d)$. The straight-edge Bernstein moment recurrence
+therefore applies with degree 51. Factoring $(1-d)^{30}(1-v)^{30}$ first
+leaves only 22 coefficients to contract. At $d=0$ the radial Jacobian $q$
+cancels the singular zeroth moment. Reflection supplies the other half-chord.
+Only the geometric factor $f$ is truncated. Its pointwise error bound in
+section 5 applies under the positive $w^5$ integral, relative to the same
+chord integral with $f=1$.

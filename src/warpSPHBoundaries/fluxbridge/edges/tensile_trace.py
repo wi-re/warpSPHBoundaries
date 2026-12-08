@@ -6,6 +6,7 @@ follow by finite algebra at Core precision.
 """
 
 import math
+from typing import Any
 
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
@@ -21,22 +22,31 @@ _degree = 41  # r w(r)^5, including the radial Jacobian
 _coeff = wp.types.vector(length=22, dtype=scalar_t)
 _moments = wp.types.vector(length=42, dtype=scalar_t)
 _inv_binomial = wp.constant(_moments([1 / math.comb(_degree, i) for i in range(42)]))
-_beta = wp.constant(_moments([
-    math.comb(41, i) * math.exp(math.lgamma(i + .5) + math.lgamma(42-i) - math.lgamma(42.5))
-    for i in range(42)]))
+
+
+def beta_weights(degree):
+    moments = wp.types.vector(length=degree+1, dtype=scalar_t)
+    return wp.constant(moments([
+        math.comb(degree, i) * math.exp(math.lgamma(i+.5) + math.lgamma(degree+1-i)
+                                         - math.lgamma(degree+1.5))
+        for i in range(degree+1)]))
+
+
+_beta = beta_weights(_degree)
+_weight_vector = wp.types.vector(length=Any, dtype=scalar_t)
 
 
 @wp.func
-def _weights(kappa: scalar_t, z: scalar_t) -> _moments:
-    # Integral of B_i^41(t) / sqrt(t*(kappa+z*t)), z=1-kappa.
+def chord_weights(kappa: scalar_t, z: scalar_t, beta: _weight_vector, degree: int):
+    # Integral of B_i^N(t) / sqrt(t*(kappa+z*t)), z=1-kappa.
     one = scalar_t(1)
     half = scalar_t(.5)
-    n = scalar_t(41)
+    n = scalar_t(degree)
     center = int(0)
-    weights = _moments()
+    weights = type(beta)()
     if kappa == scalar_t(0):
         # The i=0 coefficient of r w^5 vanishes on the centre line.
-        for i in range(1, 42):
+        for i in range(1, degree+1):
             weights[i] = one / scalar_t(i)
         return weights
     if kappa < one / scalar_t(16):
@@ -45,7 +55,7 @@ def _weights(kappa: scalar_t, z: scalar_t) -> _moments:
         root = wp.sqrt(z)
         h = scalar_t(2) * wp.log((one + root) / wp.sqrt(kappa)) / root
         delta = (one - half*kappa*h) / z
-        for j in range(1, 41):
+        for j in range(1, degree):
             h -= delta
             delta = (scalar_t(j)*delta - half*kappa*h) / (scalar_t(j+1)*z)
         weights[0] = h - delta
@@ -54,14 +64,14 @@ def _weights(kappa: scalar_t, z: scalar_t) -> _moments:
         center = wp.max(0, int(wp.ceil((kappa*(n-half)-one)/(one+kappa))))
         for j in range(2):
             i = center + j
-            weights[i] = _beta[i] * hyp2f1(half, scalar_t(42-i), scalar_t(42.5), z)
+            weights[i] = beta[i] * hyp2f1(half, scalar_t(degree+1-i), (n+scalar_t(1.5)), z)
     for j in range(center):
         i = center - j - 1
-        a = kappa*scalar_t(41-i)*(scalar_t(i)+half)
+        a = kappa*scalar_t(degree-i)*(scalar_t(i)+half)
         b = scalar_t(i+1)*(scalar_t(i+1)+kappa*(scalar_t(i)-n+half))
         weights[i] = (scalar_t((i+1)*(i+2))*weights[i+2] - b*weights[i+1]) / a
-    for i in range(center, 40):
-        a = kappa*scalar_t(41-i)*(scalar_t(i)+half)
+    for i in range(center, degree-1):
+        a = kappa*scalar_t(degree-i)*(scalar_t(i)+half)
         b = scalar_t(i+1)*(scalar_t(i+1)+kappa*(scalar_t(i)-n+half))
         weights[i+2] = (a*weights[i] + b*weights[i+1]) / scalar_t((i+1)*(i+2))
     return weights
@@ -75,7 +85,7 @@ def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t, c2: bool) -> scalar_t:
     one = scalar_t(1)
     radius = wp.sqrt(d*d+s*s)
     ratio = s/(radius+d)
-    weights = _weights(scalar_t(2)*d/(radius+d), ratio*ratio)
+    weights = chord_weights(scalar_t(2)*d/(radius+d), ratio*ratio, _beta, 41)
     c = scalar_t(0) if c2 else scalar_t(35)/scalar_t(3)
     linear = scalar_t(4) if c2 else scalar_t(6)
     q0 = one + d*(linear+c*d)

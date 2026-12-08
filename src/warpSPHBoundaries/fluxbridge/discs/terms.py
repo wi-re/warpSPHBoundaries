@@ -53,11 +53,14 @@ docs/derivations/disc-moments.md, as for the gradient. The constant
 Laplacian uses that reduction through the factored Carlson arc flux.
 """
 
+import math
+
 import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
+from ..edges.tensile_trace import beta_weights, chord_weights
 from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
@@ -68,9 +71,10 @@ TUBE_ORDER = 5
 RHO_MIN = 2.0
 
 # Requests this discretization evaluates, each within its support domain.
-TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_tensile_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment})
-TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
+TERM_KERNELS = {Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland4}),
+                Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
 
 _c2_occupancy_moments = wp.types.vector(length=8, dtype=scalar_t)
 # Maximum layer degree is eleven. The first-moment reductions need four
@@ -142,7 +146,7 @@ def check_domain(terms, group, supports, slot, flags):
     `supports` holds every query row's support. The tube-map gradient and
     C - λI are defined for radii of at least RHO_MIN supports of the query.
     """
-    if Term.kernel_gradient in terms or Term.affine_gradient_trace in terms:
+    if terms.intersection((Term.kernel_gradient, Term.affine_gradient_trace, Term.kernel_tensile_gradient)):
         wp.launch(_gradient_domain, (supports.shape[0], len(group)), inputs=[supports, group.radii, slot],
                   outputs=[flags], device=group.device)
 
@@ -250,6 +254,62 @@ def disc_kernel_gradient(query: vec2, support: scalar_t, centre: vec2, radius: s
                                    layers.coefficients[layer], _COS)
     magnitude = -eval_C_d(2, kernel) / support * wp.sqrt(radius / distance) * total
     return delta * (magnitude / distance)
+
+
+# q P(q)^5 (1-q)^30 times the degree-ten tube polynomial.
+_c4_chord_beta = beta_weights(51)
+_chord_coefficients = wp.types.vector(length=22, dtype=scalar_t)
+_inverse_choose = wp.constant(_chord_coefficients([1/math.comb(51, i) for i in range(22)]))
+
+
+@wp.func
+def disc_tensile_gradient(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                          kernel: wp.int32) -> vec2:
+    """Normalized C4 fifth-power gradient using the ordinary gradient's tube map."""
+    if radius < scalar_t(RHO_MIN)*support or kernel != wp.static(KernelFunctions.Wendland4.value):
+        return vec2(scalar_t(wp.nan))
+    delta = query-centre
+    distance = wp.length(delta)
+    d = wp.abs(distance-radius)/support
+    one = scalar_t(1)
+    if d >= one:
+        return vec2(scalar_t(0))
+    gap = one-d
+    # q=d+(1-d)v. Strip (1-v)^30 and contract the radial Jacobian q
+    # and the five quadratic factors P in homogeneous coordinates (1-v,v).
+    ratio = wp.sqrt(gap/(one+d))
+    weights = chord_weights(scalar_t(2)*d/(one+d), gap/(one+d), _c4_chord_beta, 51)
+    moments = _chord_coefficients()
+    for i in range(22):
+        moments[i] = weights[i]*_inverse_choose[i]
+    for i in range(21):
+        moments[i] = d*moments[i]+moments[i+1]
+    c = scalar_t(35)/scalar_t(3)
+    p0 = one+d*(scalar_t(6)+c*d)
+    p1 = scalar_t(2)*(one+scalar_t(3)*(one+d)+c*d)
+    p2 = scalar_t(7)+c
+    for k in range(5):
+        for i in range(19-2*k):
+            moments[i] = p0*moments[i]+p1*moments[i+1]+p2*moments[i+2]
+    # Each multiplication by z=(q²-d²) H²/(4 R distance) consumes
+    # two degrees. Contract the remaining slots with ((1-v)+v)^degree.
+    scale = (support/radius)*(support/distance)/scalar_t(4)
+    z1 = scalar_t(2)*d*gap*scale
+    z2 = (one+d)*gap*scale
+    total = scalar_t(0)
+    for n in range(6):
+        degree = 10-2*n
+        choose = one
+        moment = scalar_t(0)
+        for i in range(degree+1):
+            moment += choose*moments[i]
+            choose *= scalar_t(degree-i)/scalar_t(i+1)
+        total += _tube_weight(n, _COS)*moment
+        for i in range(degree-1):
+            moments[i] = z1*moments[i+1]+z2*moments[i+2]
+    radial = (-scalar_t(2)*eval_C_d(2,kernel)/(scalar_t(5)*support)
+              * wp.sqrt(radius/distance)*ratio*wp.pow(gap,scalar_t(30))*total)
+    return (delta/distance)*radial
 
 
 @wp.func
