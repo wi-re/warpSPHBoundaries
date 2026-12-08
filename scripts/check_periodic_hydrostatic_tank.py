@@ -103,11 +103,31 @@ def configure(ctx):
     alignInteriorDomainToLattice(domain, ctx.scratch['interiorDomain'], ctx.config.dx)
 
 
-def attach_floor(ctx, state, *, offset_dx=0.):
+def attach_floor(ctx, state, *, offset_dx=0., square_side=0.):
     """Append the stationary polygon at the physical floor to this state's roster."""
-    _, strips, _ = _channel(ctx.config.dx, state.positions.dtype, state.positions.device, 'polygons')
+    if square_side:
+        from warpSPH.caseUtils.attachedBoundary import floorAttachedPolygon
+        half = square_side / 2
+        roof = -1 + square_side
+        corners = [(-half, -1), (half, -1), (half, roof), (-half, roof)]
+        outline = floorAttachedPolygon((-2, -1), (2, 1), corners)
+        if outline is None:
+            raise ValueError('Square must fit inside the open tank')
+        # Omit the two sides and lid of the helper's closed tank. Reverse
+        # the exposed polyline so that the solid stays on its left.
+        edges = []
+        exposed = outline[:-2]
+        for a, b in zip(exposed[:-1], exposed[1:]):
+            n = max(1, round(max(abs(b - a)) / (2 * ctx.config.dx)))
+            t = torch.arange(n + 1, device=state.positions.device, dtype=state.positions.dtype)[:, None] / n
+            nodes = state.positions.new_tensor(a) + t * state.positions.new_tensor(b - a)
+            edges.append(torch.stack((nodes[1:], nodes[:-1]), dim=1))
+        geometry = fb.Discretization('polygons', torch.cat(edges))
+    else:
+        _, strips, _ = _channel(ctx.config.dx, state.positions.dtype, state.positions.device, 'polygons')
+        geometry = strips[0].discretization
     floor = RigidBody(
-        mass=None, inertia=None, sdf=None, kind=BCType.noSlip, discretization=strips[0].discretization,
+        mass=None, inertia=None, sdf=None, kind=BCType.noSlip, discretization=geometry,
         particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
         particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
         ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
@@ -126,14 +146,33 @@ def attach_floor(ctx, state, *, offset_dx=0.):
                       bodyAccelerations=append(state.bodyAccelerations, zero))
 
 
-def floor_system(ctx, *, offset_dx=0.):
+def _jittered_positions(ctx, state, sigma, seed):
+    from warpSPH.modules.noise.shuffleParticles import shuffleParticles
+    generator = torch.Generator(device=state.positions.device).manual_seed(seed)
+    return shuffleParticles(state, ctx.config, ctx.schemeConfig, shiftIters=0,
+                            jitterAmount=sigma, generator=generator)
+
+
+def floor_system(ctx, *, offset_dx=0., square_side=0., position_jitter=0., jitter_seed=42):
     dambreakCase.buildSystem(ctx)
     fluid, = (region for region in ctx.schemeConfig.regions if region.type == RegionType.Fluid)
     ctx.schemeConfig.regions = [fluid]
     system = initializeWeaklyCompressibleSimulation(
         [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False,
     )
-    system.state = attach_floor(ctx, system.state, offset_dx=offset_dx)
+    if square_side:
+        from warpSPH.cases.common.weaklyCompressible import buildRegionSystem, shapeSdf
+        half = square_side / 2
+        floor = ctx.scratch['interiorDomain'].min[1] + offset_dx * ctx.config.dx
+        centre = torch.stack((torch.zeros_like(floor), floor + half))
+        solid = shapeSdf('box', [half, half], offset=centre)
+        if position_jitter:
+            # Sample noise on the full lattice so surviving particles get
+            # exactly the same displacements as in the flat-floor control.
+            positions = _jittered_positions(ctx, system.state, position_jitter, jitter_seed)
+            fluid.particles = fluid.particles._replace(positions=positions)
+        system = buildRegionSystem(ctx, [fluid], solidSdfs=[solid])
+    system.state = attach_floor(ctx, system.state, offset_dx=offset_dx, square_side=square_side)
     return system
 
 
@@ -475,8 +514,10 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
              element_floor_offset_dx=0., local_only=False, surface_cutoff_y=None,
              affine_pressure_audit=False, normalized_pressure_audit=False, pcbi_pressure_audit=False,
              device=None, precision=None, render=True, export_interval=None, shifting=False, additional_wall_terms=(),
-             position_jitter=0., jitter_seed=42):
+             position_jitter=0., jitter_seed=42, floor_square_side=0.):
     output.mkdir(parents=True, exist_ok=True)
+    if floor_square_side and not element_diagnostic:
+        raise ValueError('The floor-attached square requires the element tank')
     case, spec = tank_case(output, shifting=shifting)
     if device is not None or precision is not None:
         spec = spec.merged(**{k: v for k, v in dict(device=device, precision=precision).items() if v is not None})
@@ -488,7 +529,9 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         spec = spec.merged(nSteps=1, plotInterval=1)
     label = 'Element floor diagnostic' if element_diagnostic else 'Sampled wall'
     if element_diagnostic:
-        case = replace(case, buildSystem=partial(floor_system, offset_dx=element_floor_offset_dx))
+        case = replace(case, buildSystem=partial(floor_system, offset_dx=element_floor_offset_dx,
+                                                 square_side=floor_square_side, position_jitter=position_jitter,
+                                                 jitter_seed=jitter_seed))
         if element_floor_offset_dx:
             label += f' · offset {element_floor_offset_dx:+.5f} Δx'
     setup, update = particlePlot([
@@ -576,11 +619,8 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
     def initialize(ctx, system):
         nonlocal fluid, surface
         if position_jitter:
-            from warpSPH.modules.noise.shuffleParticles import shuffleParticles
-            state = system.state
-            generator = torch.Generator(device=state.positions.device).manual_seed(jitter_seed)
-            state.positions = shuffleParticles(state, ctx.config, ctx.schemeConfig, shiftIters=0,
-                                              jitterAmount=position_jitter, generator=generator)
+            if not floor_square_side:
+                system.state.positions = _jittered_positions(ctx, system.state, position_jitter, jitter_seed)
             initial.update(position_jitter_sigma_support=position_jitter, jitter_seed=jitter_seed)
         dambreakCase.initialConditions(ctx, system)
         state = system.state
@@ -592,6 +632,8 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         if additional_wall_terms:
             fb.require_terms(state.rigidBodies, additional_wall_terms, ctx.config.kernel, ctx.config.domain)
         floor = float(state.bodyPoses[0, 1] - 1) if element_diagnostic else float(interior.min[1])
+        if floor_square_side:
+            initial.update(floor_square_side=floor_square_side, floor_square_centre_x=0.)
         initial.update(
             particles=int(fluid.sum()), top_row_particles=int(surface.sum()),
             floor=floor, authored_floor=float(interior.min[1]),
@@ -625,15 +667,19 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         p_reference = initial['reference_density'] * initial['gravity'] * (initial['surface'] - y).clamp_min(0.)
         gap = y - initial['floor']
         top_row = state.positions[surface, 1]
-        readings = torch.stack((
+        fields = (
             speed_squared.max().sqrt(), speed_squared.mean().sqrt(),
             (0.5 * mass * speed_squared).sum(), p.min(),
             (p - p_reference).square().mean().sqrt(), gap.min(), (gap < 0).sum(),
             top_row.mean(), top_row.min(), top_row.max(),
-        )).tolist()
-        row = dict(zip(('maxVelocity', 'rms_velocity', 'kinetic_energy', 'min_pressure',
-                         'pressure_rmse', 'floor_gap', 'inside_floor', 'surface_mean',
-                         'surface_min', 'surface_max'), readings, strict=True))
+        )
+        names = ('maxVelocity', 'rms_velocity', 'kinetic_energy', 'min_pressure', 'pressure_rmse',
+                 'floor_gap', 'inside_floor', 'surface_mean', 'surface_min', 'surface_max')
+        if floor_square_side:
+            inside = (position[:, 0].abs() < floor_square_side / 2) & (gap >= 0) & (gap < floor_square_side)
+            fields += (inside.sum(),)
+            names += ('inside_square',)
+        row = dict(zip(names, torch.stack(fields).tolist(), strict=True))
         if element_diagnostic and shifting and first_crossing is None and row['inside_floor']:
             # This tank applies elementWallShift to the accepted positions and
             # has no contact impulse. Resolve the two displacements at entry.

@@ -65,6 +65,8 @@ def main():
     parser.add_argument('--position-jitter', type=float, default=0.,
                         help='Initial Gaussian position noise, per-coordinate standard deviation in support radii')
     parser.add_argument('--jitter-seed', type=int, default=42)
+    parser.add_argument('--floor-square-side', type=float, default=0.,
+                        help='Side length in metres of a centred, floor-attached square')
     parser.add_argument('--integrated-shift', action='store_true',
                         help='Complete the particle shift over the floor and bypass geometric wall projection.')
     parser.add_argument('--no-video', action='store_true', help='Run without rendering frames or encoding a video')
@@ -75,6 +77,8 @@ def main():
     args = parser.parse_args()
     if args.position_jitter < 0:
         parser.error('--position-jitter must be nonnegative')
+    if not 0. <= args.floor_square_side < 1.:
+        parser.error('--floor-square-side must be nonnegative and below the water depth (1 m)')
 
     with experiment_solver(whole_tank=args.whole_tank), ExitStack() as hooks:
         from check_periodic_hydrostatic_tank import run_tank
@@ -90,7 +94,8 @@ def main():
         run_tank(args.output.resolve(), args.until, element_diagnostic=True, local_only=True,
                  kick_audit=args.kick_audit, render=not args.no_video, device=args.device, precision=args.precision,
                  export_interval=args.export_interval, shifting=args.shifting or args.integrated_shift,
-                 additional_wall_terms=terms, position_jitter=args.position_jitter, jitter_seed=args.jitter_seed)
+                 additional_wall_terms=terms, position_jitter=args.position_jitter, jitter_seed=args.jitter_seed,
+                 floor_square_side=args.floor_square_side)
         receipt = args.output / 'summary.json'
         report = json.loads(receipt.read_text())
         report.update(pressure_model=('Reconstructed gradient throughout' if args.whole_tank
