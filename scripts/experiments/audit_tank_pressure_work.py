@@ -6,6 +6,7 @@ probes of a live stage. The integrator consumes the original update.
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,10 +15,47 @@ import torch
 from run_pcbi_tank import experiment_solver
 
 
+def compression_by_layer(solver, stage, particle_sum, wall_scheme):
+    """Test the two weighted transposes on v_y = -(y - floor), with rate 1/s."""
+    from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+
+    state, config, scheme = (stage[k] for k in ('currentState', 'config', 'schemeConfig'))
+    x, y = state.positions.unbind(1)
+    gap = y - (state.bodyPoses[0, 1] - 1)
+    velocity = torch.stack((torch.zeros_like(x), -gap), dim=1)
+    moving = replace(state, velocities=velocity)
+    adjacency, boundary = stage['adjacency'], stage['boundary']
+    rate = (solver.computeMomentum(moving, config, scheme, adjacency)
+            + solver.continuityWallRate(boundary, moving, config.domain, config.kernel))
+    volume = state.masses.double() / state.densities.double()
+    momentum = state.masses.double()[:, None] * velocity.double()
+    result = []
+    for row in range(9):
+        mask = (x.abs() > 24 * config.dx) & (gap >= row * config.dx) & (gap < (row + 1) * config.dx)
+        # Unit virtual pressure on one row reads its volume-weighted mean
+        # (drho/dt)/rho via the kinetic pressure work over *all* particles.
+        p = mask.to(state.pressures.dtype)
+        fluid_sum = particle_sum(p)
+        cloud = solver.warpOperation(state, stage['props'], config.domain, p, adjacency=adjacency)
+        slope = solver.computeGradRhoL(state, config, scheme, adjacency, stage['renormalizationState_'], field=p)
+        trace = stage['wall_trace']
+        gradient = solver.applyPinv(cloud.unsqueeze(1) + slope.unsqueeze(1).bmm(trace),
+                                    stage['moment'] + trace).squeeze(1)
+        hybrid = torch.where(stage['touches_wall'][:, None], -gradient / state.densities[:, None], fluid_sum)
+        paired = fluid_sum + pressureWallAcceleration(boundary, replace(state, pressures=p), config,
+                                                       wall_scheme, slope)
+        weight = volume[mask].sum()
+        direct = (volume[mask] * rate[mask] / state.densities[mask]).sum() / weight
+        result.append(torch.stack((direct, -(momentum * paired).sum() / weight,
+                                   -(momentum * hybrid).sum() / weight)))
+    return torch.stack(result).cpu()
+
+
 def audit_tank(output, until, particle_ids):
     with experiment_solver() as solver:
         from check_periodic_hydrostatic_tank import run_tank
         from warpSPH.enumTypes import PressureForceScheme
+        from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
         from warpSPH.modules.pressure.wp_surfaceAware import computePressureSurfaceAwareWarp
 
         assemble = solver.assembleUpdate
@@ -26,9 +64,10 @@ def audit_tank(output, until, particle_ids):
         bins = None
         column_names = None
         stage_count = 0
+        wall_pressure_scheme = None
 
         def measure(*args, **kwargs):
-            nonlocal stage_count, step_start, column_names, bins
+            nonlocal stage_count, step_start, column_names, bins, wall_pressure_scheme
             stage = sys._getframe(1).f_locals
             state = stage['currentState']
             config = stage['config']
@@ -40,12 +79,23 @@ def audit_tank(output, until, particle_ids):
                     querySurfaceMask=state.surfaceIndicators, adjacency=stage['adjacency'])
 
             if stage_count == 0:
+                wall_pressure_scheme = replace(stage['schemeConfig'], pressureForceTerm=PressureForceScheme.i)
+            # p_i alone gives the stationary-wall force conjugate to wallRate.
+            # This probe has no reaction buffer and never enters the state update.
+            if stage_count == 0 or stage_count % 2 == 1:
+                adjoint_wall = pressureWallAcceleration(
+                    stage['boundary'], state, config, wall_pressure_scheme, stage['pressureGradients'])
+            if stage_count == 0:
                 bins = torch.arange(-128, 129, device=state.positions.device, dtype=state.positions.dtype) * config.dx
                 unit = particle_force(torch.ones_like(state.pressures), PressureForceScheme.nonConservative)
                 difference = particle_force(state.pressures, PressureForceScheme.conservative)
+                compression = compression_by_layer(
+                    solver, stage, lambda p: particle_force(p, PressureForceScheme.nonConservative),
+                    wall_pressure_scheme)
                 initial = dict(position=state.positions, pressure=state.pressures, wall=stage['touches_wall'],
                                gravity=stage['dvdt_gravity'], original=stage['original'], unit_sum=unit,
-                               difference=difference, actual=stage['dvdt_pressure'])
+                               difference=difference, actual=stage['dvdt_pressure'], adjoint_wall=adjoint_wall,
+                               compression_direct_paired_hybrid=compression)
                 torch.save({k: v.detach().cpu() for k, v in initial.items()}, output / 'initial.pt')
 
             t = float(stage['currentSystem'].t)
@@ -78,6 +128,7 @@ def audit_tank(output, until, particle_ids):
                 fluid_gradient = solver.applyPinv(stage['fluid_rhs'].unsqueeze(1), stage['moment']).squeeze(1)
                 delta = (stage['gradient'][wall] - fluid_gradient[wall]).double()
                 work = dict(pair=pair_work.sum(), wall=wall_work.sum(), bulk_switch=switch_work.sum(),
+                            adjoint_wall=(power(adjoint_wall) + pressure_weight * wall_rate).sum(),
                             viscosity=power(stage['dvdt_diss']).sum(),
                             diffusion=(pressure_weight * stage['drhodt_diss']).sum(),
                             outside_wall=wall_work[~inside].sum(),
