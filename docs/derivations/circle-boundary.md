@@ -535,3 +535,86 @@ weight and its coefficient inequality apply on each slice. A numerical
 bound normalized to a 3D physical gradient requires integrating those
 moments over the axial coordinate with the 3D normalization. Finite
 cylinders also have end-cap contributions.
+
+## Fifth-power wall shift for the two-dimensional cylinder wake
+
+Let the solid disc have centre $c$ and physical radius $R$. Hold the query support radius
+$H$ fixed when differentiating. Write $W=Cw(q)/H^2$, $q=|x-y|/H$, with $w(0)=1$ and
+$w(q)=0$ for $q\ge1$. Define $\rho=R/H$, $D=|x-c|/H$, and
+$e=(x-c)/|x-c|$ when $D>0$. The inverse-length quantity in the
+[shared tensile-gradient contract](../discretization-interface.md)
+is
+$$
+T=\int_{\Omega_b}\left(\frac{W}{W(0,H)}\right)^4\nabla_xW\,dA
+=-\frac{C}{5H^2}\int_{\partial\Omega_b}w(q)^5 n_b\,ds .
+$$
+The minus sign follows from $\nabla_xW=-\nabla_yW$. The support circle has zero flux.
+This converts the archived raw gradient $\int\nabla_x(W^5)\,dA$ to the current
+term by dividing by $5W(0,H)^4$.
+[Archived C2 and C4 disc reductions](../../parked/docs/derivations/fluxbridge-disc-scalar.md#resolved-c4-c6-and-cubic-fifth-power-gradients)
+
+Measure the polar angle $\phi$ at the disc centre from the outward query axis $e$.
+Put $a=|D-\rho|$, $b=D+\rho$, and $u=\min(1,b)$. The answer is zero at the centre
+by rotational symmetry, for zero disc radius, and for $a\ge1$ since the support sees
+no disc boundary of positive length. Otherwise set
+$q^2=D^2+\rho^2-2D\rho\cos\phi$ and let $\phi_*$ be the angle at $q=u$.
+The two halves of the arc have equal radial projections and opposite transverse
+projections, giving
+$$
+T=T_r e,\qquad T_r=-\frac{2C\rho}{5H}
+\int_0^{\phi_*} w(q)^5\cos\phi\,d\phi .
+$$
+For a whole disc boundary inside the support, $u=b$ and $\phi_*=\pi$.
+The radial component need not vanish in this case.
+
+### Exact sign-definite reduction
+
+Integrating by parts against $d(\sin\phi)$ eliminates the signed cosine.
+The endpoint product $w(q)^5\sin\phi$ vanishes at both ends, also for an
+unclipped circle. Since $2D\rho\sin\phi=\sqrt{(q^2-a^2)(b^2-q^2)}$ on this half-arc,
+$$
+\boxed{T_r=\frac{C}{HD}\int_a^u w(q)^4 w'(q)
+\sqrt{(q-a)(q+a)(b-q)(b+q)}\,dq .}
+$$
+Each factor under the root is nonnegative in the integration interval. A decreasing
+profile therefore points the geometric vector into the solid on both sides of its
+surface. The sign of the displacement also includes the solver's negative shift scale.
+
+For C4 use $C=9/\pi$ and $w=(1-q)^6P(q)$ with $P=1+6q+35q^2/3$.
+Differentiation gives
+$$
+-w^4w'=\tfrac{56}{3}\,q(1+5q)(1-q)^{29}P(q)^4 .
+$$
+For C2, $C=7/\pi$, $w=(1-q)^4(1+4q)$, and
+$-w^4w'=20q(1-q)^{19}(1+4q)^4$.
+These forms retain the support deficit explicitly.
+
+### Finite elliptic evaluation and checks
+
+For an exact reference let $w^5=\sum c_jq^j$, $P_0=D^2+\rho^2$,
+and $B_j=\int_0^{\phi_*}q^j\,d\phi$. Replacing $\cos\phi$ in the arc formula gives
+$$
+T_r=-\frac{C}{5HD}\sum_j c_j(P_0 B_j-B_{j+2}).
+$$
+C4 reaches $B_{42}$ and C2 reaches $B_{27}$. The Legendre endpoint primitives and
+finite degree recurrence in section 4 apply directly. At $a=0$,
+$q=2\rho\sin(\phi/2)$, so ordinary sine-power primitives suffice.
+The monomial contraction is a high-precision reference. Its large cancelling
+coefficients and the recurrence conditioning discussed in section 4 require a
+separate accuracy study for an FP32/FP64 evaluator.
+
+A separate volume check uses $D=\rho=1/2$. The chord becomes
+$q\sqrt{1-q^2}$. After expanding $q w^4w'$, each monomial integrates to
+$B((j+1)/2,3/2)/2$, where $B$ here is the beta function. This checks the
+normalization and orientation directly against the arc calculation. In the
+flat-wall limit at fixed signed gap $g=(|x-c|-R)/H$, the boundary formula tends to
+$-C/(5H)\int_{-\sqrt{1-g^2}}^{\sqrt{1-g^2}} w(\sqrt{g^2+t^2})^5\,dt$
+along the outward normal, for $|g|<1$.
+
+To assemble the geometric part of the raw shift, use
+$G+R_{\rm tens} T/w(q_{\rm ref})^4$ with the particle kernel's own reference
+distance. For the wake's legacy C4 shift $q_{\rm ref}=\Delta x/(2.171239H)$
+and $R_{\rm tens}=1/4$. The density weight and the final displacement scale
+are common to both terms. The [Maple reference](../../maple/73_disc_tensile_shift.mpl)
+prints the ordinary and tensile radial components and their weighted ratio for
+the registered $R=1/4$ m, $H=1/16$ m and $\Delta x=1/64$ m.
