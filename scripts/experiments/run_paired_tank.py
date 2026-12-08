@@ -1,4 +1,4 @@
-"""Evolve stationary-wall pressure/continuity pairs on the no-shift C4 tank."""
+"""Evolve stationary-wall pressure/continuity pairs on the no-shift hydrostatic tank."""
 import argparse
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
@@ -15,6 +15,16 @@ from run_pcbi_tank import experiment_solver
 
 @contextmanager
 def paired_operators(solver, mode, output):
+    """Pair the stage pressure force with the density rate used by the integrator.
+
+    For a stationary wall, a rate rho_i (v_i · b_i) has conjugate acceleration
+    -p_i b_i/rho_i. Their contributions to m_i (v_i · a_i) and
+    m_i p_i drho_i/rho_i² cancel for each particle. Reflecting normal velocity
+    across a face doubles the relative normal speed, giving b_i = 2 G_i for
+    the mirrored pair, where G_i is the integral of grad_i W over the solid.
+    The gradient-fit experiments instead transpose the full discrete pressure
+    operator, including its neighbouring fluid rows, at each stage.
+    """
     with ExitStack() as hooks:
         from warpSPH.enumTypes import PressureForceScheme
         from warpSPH.modules.momentum import inconsistent
@@ -55,6 +65,8 @@ def paired_operators(solver, mode, output):
                 elif mode == 'head-mirror':
                     # Integrate the taper on the hydrostatic slope, so the
                     # background's derivative cannot overshoot the physical slope.
+                    # For fixed support, d(head)/d(depth) = slope. The linear
+                    # EOS then gives grad(p_ref) = slope * rho_ref * gravity.
                     h = state.supports
                     depth = -state.positions[:, 1]
                     u = (depth / h - 1.).clamp(0., 1.)
