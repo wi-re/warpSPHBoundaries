@@ -58,7 +58,8 @@ def render(root, names=('analytic', 'sampled'), titles=('Analytic triangle', 'Sa
     axes[-1].set_xlabel('Time (s)')
     title = 'Continuity and pressure only' if pressure_only else 'Periodic triangle decay'
     if random_speed is None:
-        title += f' · initial $u_x$ = {velocity_x:g} m/s'
+        field = 'far-field ' if any(r['initial'].get('initial_ramp_width_m') for r in receipts) else ''
+        title += f' · initial {field}$u_x$ = {velocity_x:g} m/s'
     else:
         title += f' · initial random peak speed {random_speed:g} m/s'
     fig.suptitle(title, weight='bold')
