@@ -124,6 +124,28 @@ Use `--term first-mass` and `--term first-laplacian` for each planar
 geometry. C2 occupancy uses `--term occupancy --kernel Wendland2` on
 triangles and discs.
 
+## Open hydrostatic tank with mirrored pressure
+
+Use the registered dam-break fluid initialization with a full-width column,
+a floor and two side walls. The analytic run uses filled triangles and the
+solver's mirrored pressure and continuity pair. The sampled control uses
+the same fluid pressure sum. Both keep Barecasco detection active, turn
+shifting off and use the runner's standard particle plot and video export.
+
+```sh
+python scripts/check_mirrored_hydrostatic_tank.py analytic results/mirrored-open-tank/analytic --until 2
+python scripts/check_mirrored_hydrostatic_tank.py sampled results/mirrored-open-tank/sampled --until 2
+```
+
+Compare the initial fluid field hashes in `summary.json`. The trajectory
+records wall crossings by face, RMS speed, pressure RMS error relative
+to the initial hydrostatic head, and the dilated surface flags at wetted
+walls and contact lines. The pressure profile is a diagnostic. The solver
+uses the evolving EOS pressure. `tests/test_mirrored_tank.py` checks the
+first floor row against an independently integrated Maple kernel chord.
+The older periodic floor driver retains its fluid-only detector for the
+historical reconstruction experiments.
+
 ## Periodic hydrostatic tank
 
 For the field reproduction check, run `bash maple/verify_scripts.sh 70_affine_field_reproduction`.
