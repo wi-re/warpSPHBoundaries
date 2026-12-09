@@ -1,6 +1,6 @@
 """Advance the existing constant- and affine-reconstruction diagnostics with their paired density drift."""
 import argparse
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -15,7 +15,8 @@ from audit_square_pressure_pair import fit_rate, operations, product_force, prod
 from check_square_box_pressure import experiment
 
 
-def evolve(root, mode, duration, matched):
+@contextmanager
+def pressure_pair(mode, matched=True):
     # Observe the existing RHS and density-drift entry points, as in run_paired_tank.
     assemble = deltaSPH.assembleUpdate
     midpoint = None
@@ -64,7 +65,15 @@ def evolve(root, mode, duration, matched):
             # the stage pressure load unmeasured rather than emitting the mirror load.
             hooks.enter_context(patch.object(deltaSPH, 'pressureWallAcceleration',
                                              lambda boundary, state, *args, **kwargs: torch.zeros_like(state.velocities)))
+        counts = {}
+        yield counts
+        counts['drift_calls'] = drift_calls
+
+
+def evolve(root, mode, duration, matched):
+    with pressure_pair(mode, matched) as counts:
         summary = experiment(root / mode, 'analytic', 1.05, duration, video=True, shifting=True, speed_max=.1)
+    drift_calls = counts['drift_calls']
     if matched:
         assert drift_calls == summary['steps']
     print(mode, summary['steps'], drift_calls, summary['maximum'], summary['last'], flush=True)
