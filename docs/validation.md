@@ -151,7 +151,9 @@ clearance between the ceiling and the nearest fluid support.
 For the split tank, add `--particle-stride 48` to save particle IDs,
 positions and velocities as a ParaView time series. Open `particles/tank.pvd`
 to inspect any region or run the following command from the checkout for
-speed-colored wall and floor close-ups. The moving panel follows particle 0.
+four particle-resolved close-ups of the waterlines and bottom corners.
+The views stay fixed and share a speed scale in m/s. Each frame sets the
+upper limit to the 99th percentile of the visible particle speeds.
 
 ```sh
 python scripts/experiments/render_tank_velocity.py results/split-rectangle-tank/full/particles/tank.pvd results/split-rectangle-tank/velocity-detail
