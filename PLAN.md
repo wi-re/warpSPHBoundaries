@@ -21,8 +21,10 @@ step is qualified for the element body.
 Steps 1–12 are complete. Steps 13–14 remain in read-only qualification.
 The combined discrete-fluid and analytic-wall pressure force fails the
 constant-pressure tank check. The element obstacle configurations exposed
-by warpSPH also fail containment with the impulse off. Step 15 is blocked.
-[Validation procedure](docs/validation.md) · [Measurements](results/consistency-audit/)
+by warpSPH also fail containment with the impulse off. The mirrored pair
+and triangle surface coverage run in the open tank, where the first floor
+row still accelerates into the wall. Step 15 remains blocked.
+[Validation procedure](docs/validation.md) · [Measurements](results/consistency-audit/) · [Open tank comparison](results/mirrored-open-tank/verified/)
 
 ## Decisions
 
