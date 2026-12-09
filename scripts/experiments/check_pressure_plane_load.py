@@ -68,9 +68,9 @@ def cylinder_checkpoints(device, source=None):
     return sorted(results, key=lambda r: r['t'])
 
 
-def rejected_fit(status, state, config, time, stage):
-    from warpSPH.modules.liu import interpolateLiuLiu
-    from warpSPHCore import OperationDirection
+def rejected_fit(status, state, config, time, stage, *, tank_waterline=False):
+    from warpSPH.modules.liu import determinantThresholdFor, interpolateLiuLiu
+    from warpSPHCore import OperationDirection, ParticleType
 
     count, first = status
     # Independently revisit the first rejected point using a freshly built grid.
@@ -88,6 +88,39 @@ def rejected_fit(status, state, config, time, stage):
                   scaled_condition_number=float(torch.linalg.cond(dimensionless)))
     if torch.linalg.matrix_rank(dimensionless) == 3:
         record['unrestricted_pressure'] = float(torch.linalg.solve(dimensionless, rhs[0].double()*scale)[0])
+    if tank_waterline:
+        # Save the actual fluid stencil after the stop, including adjacent particles for context.
+        domain = config.domain
+        delta = periodic_difference(state.positions, first[:2], domain.periodic, domain.max - domain.min)
+        radius = delta.norm(dim=1)
+        near = (state.kinds == ParticleType.Fluid.value) & (radius < 1.6 * h)
+        record['stencil'] = dict(offsets=delta[near].tolist(), speed=state.velocities[near].norm(dim=1).tolist(),
+                                 in_support=(radius[near] < state.supports[near]).tolist(),
+                                 dx=float(config.dx), radius=float(h))
+        if 'unrestricted_pressure' in record:
+            # At fixed positions the fitted intercept is linear in the sampled pressures.
+            # Probe its weights to distinguish sensitivity of pressure from sensitivity of the full plane.
+            samples = (near & (radius < state.supports)).nonzero().flatten()
+            unit = torch.zeros_like(state.pressures)
+            weights = []
+            for sample in samples:
+                unit[sample] = 1.
+                _, _, _, _, column, _ = interpolateLiuLiu(
+                    first[:2].reshape(1, 2), state, unit, config,
+                    direction=OperationDirection.FluidToFluid, syncFree=True)
+                weights.append(torch.linalg.solve(dimensionless, column[0].double() * scale)[0])
+                unit[sample] = 0.
+            weights = torch.stack(weights)
+            record['pressure_sensitivity'] = dict(weights=weights.tolist(), pressures=state.pressures[samples].tolist(),
+                                                  max_error_gain=float(weights.abs().sum()))
+        # Slide the query along the same vertical wall, keeping the stopped fluid state fixed.
+        offsets = first.new_tensor([-2., -1., -.5, 0., .5, 1.])
+        points = first[:2] + torch.stack((torch.zeros_like(offsets), offsets * config.dx), dim=1)
+        _, _, counts, matrices, _, accepted = interpolateLiuLiu(
+            points, state, state.pressures, config, direction=OperationDirection.FluidToFluid, syncFree=True)
+        record['wall_profile'] = dict(dy_dx=offsets.tolist(), neighbours=counts.tolist(),
+                                      determinant=torch.linalg.det(matrices).tolist(), accepted=accepted.tolist(),
+                                      threshold=determinantThresholdFor(config.kernel))
     return record
 
 
@@ -269,7 +302,7 @@ def evolve(name, out, mode, duration, device, video, source=None):
     except (ValueError, RuntimeError):
         if last_stage is None or not int(last_stage[0][0]):
             raise
-        failure = rejected_fit(*last_stage)
+        failure = rejected_fit(*last_stage, tank_waterline=name == 'tank')
         return dict(rows=rows, mode=mode, steps=max(0, accepted), final_time=failure['t'],
                     stop='Wall contact pressure fit rejected', failure=failure, affine_contact_check=affine_contact_check, diverged=None, video=None)
     return dict(rows=rows, mode=mode, steps=result.nSteps, final_time=result.trajectory[-1]['t'],
