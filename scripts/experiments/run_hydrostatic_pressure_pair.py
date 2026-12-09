@@ -13,11 +13,13 @@ from warpSPH.rigidBody.loads import BodyLoadChannel
 from warpSPH.runner import CaseSpec, run
 from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
 
-from run_square_pressure_pair import pressure_pair
+from run_square_pressure_pair import product_pressure_pair
 from check_mirrored_hydrostatic_tank import observe, tank_case, tank_system
 
 
 def experiment(source, out, mode, mirrored_continuity):
+    if mode not in ('mirror', 'product'):
+        raise ValueError(f'Unsupported tank pressure pair: {mode}')
     out.mkdir(parents=True, exist_ok=True)
     case, _ = tank_case(out, shifting=True)
     spec = CaseSpec.load(source).merged(exportRoot=str(out), progress=False)
@@ -39,7 +41,7 @@ def experiment(source, out, mode, mirrored_continuity):
             nonlocal latest
             result = step(system, dt, config, schemeConfig, verbose, stageIndex)
             loads = result[-1]
-            latest = loads.bodies[:, channel, 1] if mode != 'affine_fit' else None
+            latest = loads.bodies[:, channel, 1]
             if not initial:
                 a, state = result[0].dvdt, result[2]
                 box = ctx.scratch['interiorDomain']
@@ -53,10 +55,9 @@ def experiment(source, out, mode, mirrored_continuity):
                                top_ay=float(a[state.positions[:, 1] == state.positions[:, 1].max(), 1].mean()),
                                initial_sha256={k: sha256(getattr(state, k).cpu().contiguous().numpy().tobytes()).hexdigest()
                                                for k in ('positions','velocities','supports','densities','masses')})
-                assert bool(loads.measured[0, channel]) == (latest is not None)
-                if latest is not None:
-                    initial['floor_support'] = -float(latest[0])
-                    initial['wall_support'] = -float(latest.sum())
+                assert bool(loads.measured[0, channel])
+                initial['floor_support'] = -float(latest[0])
+                initial['wall_support'] = -float(latest.sum())
                 (out/'first.json').write_text(json.dumps(initial, indent=2))
             return result
         ctx.bundle = replace(ctx.bundle, stepFunction=measured)
@@ -85,7 +86,7 @@ def experiment(source, out, mode, mirrored_continuity):
                                 figsize=(11, 6))
     driver = replace(case, buildSystem=partial(tank_system, split_rectangles=True),
                      initialConditions=initialize, diagnostics=diagnostics, setupPlot=plot, updatePlot=update)
-    pairing = nullcontext() if mode == 'mirror' else pressure_pair(mode, not mirrored_continuity)
+    pairing = nullcontext() if mode == 'mirror' else product_pressure_pair(not mirrored_continuity)
     with pairing as counts:
         result = run(driver, spec)
     if samples[-1][0] != result.trajectory[-1]['t']:
@@ -102,7 +103,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('spec', type=Path, help='Case spec from the full split-rectangle hydrostatic tank')
     parser.add_argument('output', type=Path)
-    parser.add_argument('mode', choices=('mirror','product','affine_fit'))
+    parser.add_argument('mode', choices=('mirror', 'product'))
     parser.add_argument('--mirror-continuity', action='store_true')
     args = parser.parse_args()
     experiment(args.spec, args.output.resolve(), args.mode, args.mirror_continuity)

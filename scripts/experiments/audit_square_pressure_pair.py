@@ -14,10 +14,9 @@ from warpSPH.modules.pressure import computePressureForceSurfaceAware
 from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
 from warpSPH.runner import CaseSpec, run
 from warpSPHCore import GradientScheme, OperationDirection, OperationProperties, SupportScheme, WarpOperation, warpOperation
-from warpSPHCore.linalg.pinv import applyPinv
 from warpSPHCore.wp_type_config import scalar_t
-from warpSPHBoundaries.fluxbridge.polygons.terms import edge_affine_trace, edge_kernel_gradient
-from warpSPHBoundaries.fluxbridge.types.geometry import mat22, vec2
+from warpSPHBoundaries.fluxbridge.polygons.terms import edge_kernel_gradient
+from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bench_continuity_wall import _occupancy
@@ -27,10 +26,9 @@ from check_square_box_pressure import build, tank_case
 
 @wp.kernel
 def face_terms(x: wp.array(dtype=vec2), h: wp.array(dtype=scalar_t), edges: wp.array2d(dtype=vec2),
-               kernel: wp.int32, gradients: wp.array2d(dtype=vec2), traces: wp.array2d(dtype=mat22)):
+               kernel: wp.int32, gradients: wp.array2d(dtype=vec2)):
     i, f = wp.tid()
     gradients[i, f] = edge_kernel_gradient(x[i], h[i], edges, f, kernel)
-    traces[i, f] = edge_affine_trace(x[i], h[i], edges, f, kernel)
 
 
 def wet_edges(ctx):
@@ -92,13 +90,8 @@ def product_rate(v, rho, beta, grad_beta, S, op, fluid_rate, mirror_rate):
     return fluid_rate(beta[:, None] * v) + mirror_rate(v) + rho * (S*b + op(WarpOperation.Interpolate, b))
 
 
-def fit_rate(v, rho, moment, gs, fluid_rate):
-    z = applyPinv(v.unsqueeze(1), moment).squeeze(1)
-    return fluid_rate(z) - 2*rho*(gs*z).sum(1)
-
-
 def audit(ctx, result):
-    update, adj, s, wall, _, wall_accel, *_ = result
+    update, adj, s, wall = result[:4]
     cfg, scheme = ctx.config, ctx.schemeConfig
     x, rho = s.positions, s.densities
     vol = s.masses / rho
@@ -106,21 +99,18 @@ def audit(ctx, result):
     assert (s.kinds == 0).all() and s.velocities.count_nonzero() == 0
     assert (rho == rho[0]).all() and (vol == vol[0]).all()
     op, fluid_force, fluid_rate, mirror_rate = operations(s, cfg, scheme, adj, wall)
-    beta, grad_beta, S, gs, unit_wall = product_weights(s, cfg, op, scheme, wall)
+    beta, grad_beta, S, _, unit_wall = product_weights(s, cfg, op, scheme, wall)
     edges = wet_edges(ctx)
     nfaces = len(edges)
     gface = x.new_empty((len(x), nfaces, 2))
-    trace = x.new_empty((len(x), nfaces, 2, 2))
     wp.launch(face_terms, dim=gface.shape[:2], inputs=[wp.from_torch(x, dtype=vec2),
               wp.from_torch(s.supports), wp.from_torch(edges, dtype=vec2), int(cfg.kernel.value)],
-              outputs=[wp.from_torch(gface, dtype=vec2), wp.from_torch(trace, dtype=mat22)],
+              outputs=[wp.from_torch(gface, dtype=vec2)],
               device=str(x.device))
     gw = -.5 * rho[:, None] * unit_wall
     # Independently decompose the triangle solid force over its eight wetted faces.
     tol = 1.e-8 if x.dtype == torch.float64 else .004
     torch.testing.assert_close(gface.sum(1), gw, atol=tol, rtol=tol)
-    moment = op(WarpOperation.Covariance)
-    combined = moment + trace.sum(1)
     tangent = edges[:, 1] - edges[:, 0]
     oriented_area = torch.stack((-tangent[:, 1], tangent[:, 0]), dim=1)
     mid = edges.mean(dim=1)
@@ -142,17 +132,10 @@ def audit(ctx, result):
             torch.testing.assert_close(update.dvdt, (af + aw) * (s.pressures[0] / 5), atol=tol, rtol=tol)
         mirror_faces = (2 * p * vol)[:, None, None] * gface
         product = product_force(rho, p, af, aw, beta, grad_beta, S, op)
-        rhs = op(WarpOperation.Gradient, p, GradientScheme.Difference).unsqueeze(1)
-        fit = applyPinv(rhs, moment)
-        # Reuse the fitted contact slope in the analytic face trace, as in the PCBI tank audit.
-        face_rhs = fit @ trace.transpose(0, 1)
-        grad = applyPinv(rhs + face_rhs.sum(0), combined).squeeze(1)
-        implicit_faces = torch.stack([vol[:, None] * applyPinv(r, combined).squeeze(1) for r in face_rhs], 1)
-        modes = {'mirror': (af + aw, mirror_faces), 'product': (product, mirror_faces),
-                 'affine_fit': (-grad / rho[:, None], implicit_faces)}
+        modes = {'mirror': af + aw, 'product': product}
+        loads = mirror_faces.sum(0)
         out[label] = {}
-        for mode, (a, face) in modes.items():
-            loads = face.sum(0)
+        for mode, a in modes.items():
             forces = s.masses[:, None] * a
             record = dict(acceleration_error_max=float((a-ref_a).norm(dim=1).max()),
                           face_force=loads.tolist(), exact_face_force=ref_face.tolist(),
@@ -163,14 +146,9 @@ def audit(ctx, result):
                 original = fluid_rate(v) + mirror_rate(v)
                 if mode == 'mirror':
                     paired = original
-                elif mode == 'product':
+                else:
                     # Transpose of the normalized pressure rows, for equal cell volumes.
                     paired = product_rate(v, rho, beta, grad_beta, S, op, fluid_rate, mirror_rate)
-                else:
-                    # The contact continuation uses the same fitted gradient, so the full
-                    # row reduces to M^-1 times the fluid difference-gradient row.
-                    torch.testing.assert_close(grad, fit.squeeze(1), atol=tol, rtol=tol)
-                    paired = fit_rate(v, rho, moment, gs, fluid_rate)
                 kinetic = (forces * v).sum(1)
                 def power(rate):
                     internal = vol * p / rho * rate

@@ -25,7 +25,7 @@ def run(output, paired, until, polygonal, sampled, initial_ramp_width=0., ramp_s
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('output', type=Path)
-    p.add_argument('--paired', choices=['transpose', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum', 'mirror', 'mirror-acoustic', 'incoming-mirror'])
+    p.add_argument('--paired', choices=['transpose', 'acoustic', 'transpose-sum', 'mirror', 'mirror-acoustic', 'incoming-mirror'])
     p.add_argument('--polygonal', action='store_true')
     p.add_argument('--until', type=float, default=1.)
     p.add_argument('--sampled', action='store_true')

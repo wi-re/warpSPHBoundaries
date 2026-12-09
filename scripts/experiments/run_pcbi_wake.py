@@ -9,14 +9,12 @@ from unittest.mock import patch
 
 from run_pcbi_tank import experiment_solver
 
-BASE = ('pcbi-tank.patch',)
-LOCAL = BASE + ('pcbi-tank-floor-only.patch',)
+LOCAL = ('pcbi-tank-floor-only.patch',)
 CONTACT = LOCAL + ('wake-contact.patch',)
 VOLUME = ('wake-volume-pressure.patch',)
 MODELS = {
     'wall': LOCAL,
     'mirror': (),
-    'whole': BASE + ('wake-whole.patch',),
     'contact': CONTACT,
     'contact-sum': CONTACT + ('wake-contact-sum.patch',),
     'contact-difference': CONTACT + ('wake-contact-difference.patch',),
@@ -29,7 +27,7 @@ MODELS = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
-        'wall and whole use the affine arc trace near the wall or throughout the fluid. '
+        'wall uses the affine arc trace in supports that overlap the wall. '
         'contact and contact-difference use the closest-point increment with and without '
         'the moment inverse. contact-sum uses that fit in the ordinary wall pressure sum. '
         'mirror evolves the matched reflected pressure and density operators. '

@@ -1,22 +1,19 @@
-"""Advance the existing constant- and affine-reconstruction diagnostics with their paired density drift."""
+"""Advance the normalized pressure diagnostic with its paired density drift."""
 import argparse
 from contextlib import contextmanager, ExitStack
 from pathlib import Path
 import sys
 from unittest.mock import patch
 
-import torch
 from warpSPH.modules.momentum import inconsistent
 from warpSPH.schemes.weaklyCompressible import deltaSPH
-from warpSPHCore import GradientScheme, WarpOperation
-from warpSPHCore.linalg.pinv import applyPinv
 
-from audit_square_pressure_pair import fit_rate, operations, product_force, product_rate, product_weights
+from audit_square_pressure_pair import operations, product_force, product_rate, product_weights
 from check_square_box_pressure import experiment
 
 
 @contextmanager
-def pressure_pair(mode, matched=True):
+def product_pressure_pair(matched=True):
     # Observe the existing RHS and density-drift entry points, as in run_paired_tank.
     assemble = deltaSPH.assembleUpdate
     midpoint = None
@@ -29,21 +26,13 @@ def pressure_pair(mode, matched=True):
         cfg, scheme, adj, wall = (stage[k] for k in ('config', 'schemeConfig', 'adjacency', 'boundary'))
         op, _, fluid_rate, mirror_rate = operations(state, cfg, scheme, adj, wall)
         rho, p = state.densities, state.pressures
-        if mode == 'product':
-            beta, gb, S, _, _ = product_weights(state, cfg, op, scheme, wall)
-            aw = stage['wallPressure']
-            pressure = product_force(rho, p, pressure-aw, aw, beta, gb, S, op)
-            def rate(v):
-                return product_rate(v, rho, beta, gb, S, op, fluid_rate, mirror_rate)
-        else:
-            # With contact pressure continued by the fitted slope, its affine trace
-            # cancels algebraically on a full-rank stencil (checked in the frozen audit).
-            moment = op(WarpOperation.Covariance)
-            rhs = op(WarpOperation.Gradient, p, GradientScheme.Difference)
-            pressure = -applyPinv(rhs.unsqueeze(1), moment).squeeze(1) / rho[:, None]
-            gs = op(WarpOperation.Gradient, torch.ones_like(p))
-            def rate(v):
-                return fit_rate(v, rho, moment, gs, fluid_rate)
+        beta, gb, S, _, _ = product_weights(state, cfg, op, scheme, wall)
+        aw = stage['wallPressure']
+        pressure = product_force(rho, p, pressure-aw, aw, beta, gb, S, op)
+
+        def rate(v):
+            return product_rate(v, rho, beta, gb, S, op, fluid_rate, mirror_rate)
+
         midpoint, paired_rate = state.positions, rate
         if matched:
             continuity = rate(state.velocities)
@@ -60,23 +49,18 @@ def pressure_pair(mode, matched=True):
         hooks.enter_context(patch.object(deltaSPH, 'assembleUpdate', assembled))
         if matched:
             hooks.enter_context(patch.object(inconsistent, 'computeMomentum', drift))
-        if mode == 'affine_fit':
-            # This force has no independently measured pressure reaction. Leave
-            # the stage pressure load unmeasured rather than emitting the mirror load.
-            hooks.enter_context(patch.object(deltaSPH, 'pressureWallAcceleration',
-                                             lambda boundary, state, *args, **kwargs: torch.zeros_like(state.velocities)))
         counts = {}
         yield counts
         counts['drift_calls'] = drift_calls
 
 
-def evolve(root, mode, duration, matched):
-    with pressure_pair(mode, matched) as counts:
-        summary = experiment(root / mode, 'analytic', 1.05, duration, video=True, shifting=True, speed_max=.1)
+def evolve(root, duration, matched):
+    with product_pressure_pair(matched) as counts:
+        summary = experiment(root / 'product', 'analytic', 1.05, duration, video=True, shifting=True, speed_max=.1)
     drift_calls = counts['drift_calls']
     if matched:
         assert drift_calls == summary['steps']
-    print(mode, summary['steps'], drift_calls, summary['maximum'], summary['last'], flush=True)
+    print('product', summary['steps'], drift_calls, summary['maximum'], summary['last'], flush=True)
 
 
 if __name__ == '__main__':
@@ -88,5 +72,4 @@ if __name__ == '__main__':
     root = args.output.resolve()
     if args.mirror_continuity:
         root = root / 'mirror-continuity'
-    for mode in ('product', 'affine_fit'):
-        evolve(root, mode, args.until, not args.mirror_continuity)
+    evolve(root, args.until, not args.mirror_continuity)

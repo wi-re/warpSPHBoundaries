@@ -1,6 +1,5 @@
 """Compare reconstructed surface traction with independent loads on three existing SPH cases."""
 import argparse
-from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
 import json
@@ -16,16 +15,13 @@ from warpSPH.cases.wallBounded.cylinderWake import cylinderWakeCase
 from warpSPH.cases.wallBounded.drivenSquare import oscillationAcceleration
 from warpSPH.io.hdf5 import loadState
 from warpSPH.rigidBody.transformation import getTransformationMatrix
-from warpSPH.rigidBody.loads import BodyLoadChannel, newStageLoads, reduceStageLoads
-from warpSPH.modules.density.gradRhoL import computeGradRhoL
-from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+from warpSPH.rigidBody.loads import BodyLoadChannel
 from warpSPH.runner import CaseSpec, run
 from warpSPH.systems.weaklyCompressible import WeaklyCompressibleState
 from warpSPHCore import DomainDescription, KernelFunctions
 from warpSPHCore.math import periodic_difference
 
 from pressure_plane_load import cross, disc, straight_faces
-from run_square_pressure_pair import pressure_pair
 from check_mirrored_hydrostatic_tank import tank_case, tank_system
 from check_square_box_pressure import build
 
@@ -125,12 +121,14 @@ def rejected_fit(status, state, config, time, stage, *, tank_waterline=False):
 
 
 def evolve(name, out, mode, duration, device, video, source=None, *, wake_startup=False):
+    if mode not in ('mirror', 'contact', 'mls_contact'):
+        raise ValueError(f'Unsupported pressure model: {mode}')
     square = name in ('square', 'spin')
     wake = name == 'wake'
-    sources = {'floor': 'hydrostatic-pressure-pair/affine_fit',
+    sources = {'floor': 'hydrostatic-pressure-pair/mirror',
                'square': 'square-box-pressure/5s/analytic-1.05',
                'spin': 'square-box-pressure/5s/analytic-1.05',
-               'tank': 'hydrostatic-pressure-pair/affine_fit',
+               'tank': 'hydrostatic-pressure-pair/mirror',
                'wake': 'cylinder-morris/parked-re100'}
     if source is None:
         source = ROOT / sources[name]
@@ -191,21 +189,9 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
                     affine_contact_check.update(check_affine_contact(result, config, schemeConfig, name))
             if accepted % 20 == 0:
                 state, loads = result[2], result[-1]
-                balance = None
-                if mode != 'affine_fit':
-                    balance = (loads.bodies[:, CHANNEL, :2].sum(dim=0, dtype=torch.float64)
-                               + (state.masses[:, None]*result[5]).sum(dim=0, dtype=torch.float64)).tolist()
-                contact_floor = None
-                if name == 'tank' and mode == 'affine_fit':
-                    # Evaluate the existing Taylor pair on the identical affine-fit stage.
-                    # The runner has no active hydrostatic Taylor closure.
-                    probe = newStageLoads(state)
-                    gradient = computeGradRhoL(state, config, schemeConfig, result[1], None, field=state.pressures)
-                    pressureWallAcceleration(result[3], state, config, replace(schemeConfig, elementMirrorPressure=False),
-                                             gradient, probe)
-                    reduceStageLoads(probe, state, result[3])
-                    contact_floor = float(probe.bodies[0, CHANNEL, 1])
-                latest = (torch.as_tensor(system.t).clone(), state, loads, balance, contact_floor)
+                balance = (loads.bodies[:, CHANNEL, :2].sum(dim=0, dtype=torch.float64)
+                           + (state.masses[:, None]*result[5]).sum(dim=0, dtype=torch.float64)).tolist()
+                latest = (torch.as_tensor(system.t).clone(), state, loads, balance)
             return result
         ctx.bundle = replace(ctx.bundle, stepFunction=measured)
 
@@ -214,7 +200,7 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
         accepted += 1
         if latest is None:
             return {}
-        time, st, loads, balance, contact_floor = latest
+        time, st, loads, balance = latest
         latest = None
         if wake:
             centre = st.positions.new_tensor(ctx.param('obstacleOffset'))
@@ -242,9 +228,6 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
                              viscous=(loads.bodies[0,BodyLoadChannel.viscous,:2]/scale).tolist()
                                      if loads.measured[0,BodyLoadChannel.viscous] else None,
                              gap_dx=float((r.min()-radius)/ctx.config.dx), inside=int((r<radius).sum())))
-            if mode == 'affine_fit':
-                refined, failed = disc(centre, radius, 2*count, st, ctx.config, st.pressures)
-                rows[-1].update(refined_trace=(refined/scale).tolist(), refined_invalid=int(failed))
             return {}
         if square:
             lo, hi = ctx.scratch['squareBounds']
@@ -296,8 +279,8 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
                        pressure_power=sum(a*b for a,b in zip(row['trace1'],vel.tolist())),
                        inside=int(((local > lo) & (local < hi)).all(1).sum()))
         else:
-            row.update(weight=weight, contact_floor=contact_floor)
-            if name == 'tank' and mode == 'affine_fit':
+            row.update(weight=weight)
+            if name == 'tank':
                 # Observe the two sides up to the zero-pressure height of the initial column.
                 # This integration limit is used only by the hydrostatic diagnostic.
                 level = lo.new_tensor((ctx.param('fillRatio') - .5) * ctx.spec.L)
@@ -321,18 +304,17 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
                                   figsize=(14, 8) if wake else (8, 8))
         driver = replace(driver, setupPlot=speed_plot[0], updatePlot=speed_plot[1])
     try:
-        with pressure_pair(mode) if mode == 'affine_fit' else nullcontext():
-            if wake:
-                # Match the archived Re=100 run's disc shift during the restart.
-                from unittest.mock import patch
-                from warpSPH.systems import weaklyCompressible
-                from integrated_shift import complete_particle_shift
-                with complete_particle_shift(weaklyCompressible, include_tensile_wall=True), patch(
-                    'warpSPH.modules.shifting.elementWall.elementWallShift', lambda boundary,state,domain,shift: shift
-                ):
-                    result = run(driver, spec)
-            else:
+        if wake:
+            # Match the archived Re=100 run's disc shift during the restart.
+            from unittest.mock import patch
+            from warpSPH.systems import weaklyCompressible
+            from integrated_shift import complete_particle_shift
+            with complete_particle_shift(weaklyCompressible, include_tensile_wall=True), patch(
+                'warpSPH.modules.shifting.elementWall.elementWallShift', lambda boundary,state,domain,shift: shift
+            ):
                 result = run(driver, spec)
+        else:
+            result = run(driver, spec)
     except (ValueError, RuntimeError):
         if last_stage is None or not int(last_stage[0][0]):
             raise
@@ -358,7 +340,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('case', choices=('tank','floor','square','spin','cylinder','wake'))
     parser.add_argument('output', type=Path)
-    parser.add_argument('--mode', choices=('affine_fit','mirror','contact'), default='affine_fit')
+    parser.add_argument('--mode', choices=('mirror', 'contact'), default='mirror')
     parser.add_argument('--duration', type=float, default=.5)
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--source', type=Path, help='Directory containing the original case export and checkpoints')

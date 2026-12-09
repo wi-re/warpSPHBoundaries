@@ -21,8 +21,7 @@ def plot_wake(run, total=False):
         raise ValueError('Total cylinder force requires measured viscous loads at every stage')
     quantity = 'Total' if total else 'Pressure'
     fig, axes = plt.subplots(2, 1, figsize=(11 if total else 9, 5.4), sharex=True, layout='constrained')
-    fit = ' (affine_fit)' if data['mode'] == 'affine_fit' else ''
-    fig.suptitle(f'Cylinder wake at Re = 100{fit}  |  {quantity} force on the cylinder')
+    fig.suptitle(f'Cylinder wake at Re = 100  |  {quantity} force on the cylinder')
     labels = ('Total drag $C_D$', 'Total lift $C_L$') if total else ('Pressure drag $C_{D,p}$', 'Pressure lift $C_{L,p}$')
     for component, ax, ylabel in zip((0, 1), axes, labels):
         for key, color, label, style in [('pair', '#086f76', 'Applied wall reaction', '-'),
@@ -50,67 +49,6 @@ def plot_wake(run, total=False):
     axes[1].axhline(0, color='#666', lw=.7, zorder=0)
     axes[1].set_xlabel('Simulation time (s)')
     fig.savefig(run/f'cylinder-{quantity.lower()}-loads.png', dpi=180)
-    plt.close(fig)
-
-
-def plot_affine_solids(root):
-    tank, square, spin = [read(root, name) for name in ('tank-affine-faces', 'square-affine', 'spin-affine')]
-    if any(run['mode'] != 'affine_fit' for run in (tank, square, spin)):
-        raise ValueError('This comparison requires affine_fit for all three simulations')
-    fig, axes = plt.subplots(2, 2, figsize=(10, 6), layout='constrained')
-    fig.suptitle('Read-only pressure loads from affine_fit')
-    rows = tank['rows']
-    t = [r['t'] for r in rows]
-    ax = axes[0, 0]
-    ax.plot(t, [-r['trace1'][1] for r in rows], color='#086f76', label='Floor surface integral')
-    ax.axhline(rows[0]['weight'], color='#555', ls='--', label='Water weight')
-    ax.set(ylabel='Downward load (N/m)', title='Hydrostatic floor')
-    ax.legend(frameon=False)
-    ax = axes[0, 1]
-    for j, label in enumerate(('Left wall', 'Right wall')):
-        ax.plot(t, [abs(r['side_force_x'][j]) if r['side_force_x'][j] is not None else np.nan for r in rows],
-                ls='--' if j == 1 else '-', label=label)
-    ax.set(ylabel='Outward load (N/m)', title='Wetted side walls')
-    ax.legend(frameon=False)
-    for ax, run, k, title, unit in [(axes[1, 0], square, 0, 'Oscillating square', 'Horizontal load (N/m)'),
-                                     (axes[1, 1], spin, 2, 'Rotating square', 'Torque per unit depth (N)')]:
-        rows = run['rows']
-        t = np.array([r['t'] for r in rows])
-        values = np.array([r['trace1'][k] for r in rows], dtype=float)
-        ax.plot(t, values, 'o-', ms=4, color='#086f76', label='Surface integral')
-        missing = ~np.isfinite(values)
-        ax.plot(t[missing], np.full(missing.sum(), .05), '|',
-                transform=ax.get_xaxis_transform(), color='#b5541a', ms=8, label='Incomplete face coverage')
-        ax.set(title=title, ylabel=unit)
-        ax.legend(frameon=False, fontsize=8)
-    for ax in axes.flat:
-        ax.set_xlabel('Simulation time (s)')
-        ax.grid(axis='y', alpha=.2)
-        ax.spines[['top', 'right']].set_visible(False)
-    fig.savefig(root/'affine-fit-solid-loads.png', dpi=180)
-    plt.close(fig)
-
-
-def plot_bulk_speed(root):
-    fig, (spread, peak) = plt.subplots(2, 1, figsize=(9, 5.3), sharex=True, layout='constrained')
-    fig.suptitle('Cylinder startup  |  Fluid speed away from the wake and return seam')
-    spread.set_title('Within 8D along the stream and 4–8D either side of the cylinder centreline', fontsize=10)
-    for run, label, color in [('wake-affine-panel-check', 'Affine fit', '#b5541a'),
-                              ('wake-mirror-startup', 'Mirrored pressure', '#086f76')]:
-        rows = read(root, run)['rows']
-        t = [r['t'] for r in rows]
-        q05, median, q95 = np.array([r['bulk_speed']['quantiles'] for r in rows]).T
-        spread.fill_between(t, q05, q95, color=color, alpha=.23)
-        spread.plot(t, median, color=color, label=label)
-        peak.plot(t, [r['bulk_speed']['max'] for r in rows], color=color)
-    spread.set_ylabel('Median and 5th–95th\npercentile speed (m/s)')
-    spread.legend(frameon=False)
-    peak.set(xlabel='Simulation time (s)', ylabel='Maximum speed (m/s)')
-    for ax in (spread, peak):
-        ax.axhline(1, lw=.8, color='#444', ls=':', zorder=0)
-        ax.grid(axis='y', alpha=.2)
-        ax.spines[['top', 'right']].set_visible(False)
-    fig.savefig(root/'cylinder-bulk-speed.png', dpi=180)
     plt.close(fig)
 
 
@@ -213,7 +151,7 @@ def plot(root):
     ax.legend()
 
     ax = axes[1, 1]
-    for name, color, label in [('affine', orange, 'Fluid gradient only'), ('mirror', blue, 'Mirrored wall'),
+    for name, color, label in [('mirror', blue, 'Mirrored wall'),
                                ('mls', teal, 'MLS contact pressure')]:
         rows = read(root, 'square-'+name)['rows']
         ax.plot([r['t'] for r in rows], [r['inside'] for r in rows], color=color, marker='.', label=label)
@@ -247,10 +185,9 @@ def plot(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('results', type=Path, help='Comparison root, or individual run directory for a detail plot')
-    parser.add_argument('--detail', choices=('wake', 'wake-total', 'waterline', 'square', 'affine-solids', 'wake-bulk'))
+    parser.add_argument('--detail', choices=('wake', 'wake-total', 'waterline', 'square'))
     args = parser.parse_args()
     if args.detail == 'wake-total':
         plot_wake(args.results, total=True)
     else:
-        {None: plot, 'wake': plot_wake, 'waterline': plot_waterline, 'square': plot_square,
-         'affine-solids': plot_affine_solids, 'wake-bulk': plot_bulk_speed}[args.detail](args.results)
+        {None: plot, 'wake': plot_wake, 'waterline': plot_waterline, 'square': plot_square}[args.detail](args.results)

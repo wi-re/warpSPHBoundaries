@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 
 @contextmanager
-def experiment_solver(*, whole_tank=False, changes=None, extra_modules=()):
+def experiment_solver(*, changes=None, extra_modules=()):
     patches = Path(__file__).resolve().parent
     package = Path(find_spec('warpSPH').origin).parent
     solver_name = 'warpSPH.schemes.weaklyCompressible.deltaSPH'
@@ -26,9 +26,7 @@ def experiment_solver(*, whole_tank=False, changes=None, extra_modules=()):
             shutil.copyfile(package / relative, target)
             files[name] = target
         if changes is None:
-            changes = ['pcbi-tank.patch']
-            if not whole_tank:
-                changes.append('pcbi-tank-floor-only.patch')
+            changes = ['pcbi-tank-floor-only.patch']
         for change in changes:
             subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patches / change)],
                            cwd=scratch, check=True)
@@ -58,8 +56,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--until', required=True, type=float, help='Simulated end time in seconds')
-    parser.add_argument('--whole-tank', action='store_true',
-                        help='Replace the surface-aware pressure force everywhere, including at the free surface')
     parser.add_argument('--kick-audit', action='store_true', help='Measure both stages of just the first step')
     parser.add_argument('--shifting', action='store_true', help='Enable the registered case particle shifting')
     parser.add_argument('--position-jitter', type=float, default=0.,
@@ -81,7 +77,7 @@ def main():
     if not 0. <= args.floor_square_side < 1.:
         parser.error('--floor-square-side must be nonnegative and below the water depth (1 m)')
 
-    with experiment_solver(whole_tank=args.whole_tank), ExitStack() as hooks:
+    with experiment_solver(), ExitStack() as hooks:
         from check_periodic_hydrostatic_tank import run_tank
         terms = ()
         if args.integrated_shift:
@@ -99,8 +95,7 @@ def main():
                  floor_square_side=args.floor_square_side, kernel=args.kernel)
         receipt = args.output / 'summary.json'
         report = json.loads(receipt.read_text())
-        report.update(pressure_model=('Reconstructed gradient throughout' if args.whole_tank
-                                      else 'Reconstructed gradient at floor'), precision=args.precision, device=args.device,
+        report.update(pressure_model='Reconstructed gradient at floor', precision=args.precision, device=args.device,
                       integrated_shift=args.integrated_shift)
         receipt.write_text(json.dumps(report, indent=2))
 

@@ -12,6 +12,9 @@ import torch
 
 from run_pcbi_tank import experiment_solver
 
+PAIRS = ('wall', 'mirror', 'transpose', 'closure', 'normal', 'normal-fit', 'balanced-mirror',
+         'buffered-mirror', 'head-mirror', 'acoustic', 'transpose-sum', 'mirror-acoustic', 'incoming-mirror')
+
 
 @contextmanager
 def paired_operators(solver, mode, output, *, measure_loads=False):
@@ -25,6 +28,8 @@ def paired_operators(solver, mode, output, *, measure_loads=False):
     The gradient-fit experiments instead transpose the full discrete pressure
     operator, including its neighbouring fluid rows, at each stage.
     """
+    if mode not in PAIRS:
+        raise ValueError(f'Unsupported wall pressure pair: {mode}')
     if measure_loads and mode != "mirror":
         raise ValueError("Load measurement requires the mirrored pressure law")
     with ExitStack() as hooks:
@@ -79,16 +84,9 @@ def paired_operators(solver, mode, output, *, measure_loads=False):
                 p = p - ph
                 gravity = gravity * (buoyancy_density / rho)[:, None]
 
-            if mode in ('transpose', 'normal-fit', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum'):
+            if mode in ('transpose', 'normal-fit', 'acoustic', 'transpose-sum'):
                 wall = stage['touches_wall']
                 props = replace(stage['props'], gradientMode=GradientScheme.Naive)
-                fitted_rows = wall
-                if mode == 'all-fit':
-                    fitted_rows = torch.ones_like(wall)
-                elif mode == 'interior-fit':
-                    fitted_rows = wall | (state.surfaceIndicators == 0)
-                if mode in ('all-fit', 'interior-fit'):
-                    pressure = torch.where(fitted_rows[:, None], -stage['gradient'] / rho[:, None], stage['original'])
                 projection_normal = None
                 if mode == 'normal-fit':
                     one = replace(state, pressures=torch.ones_like(p))
@@ -119,7 +117,7 @@ def paired_operators(solver, mode, output, *, measure_loads=False):
                 def rate(vel):
                     # If the fitted pressure gradient is b (I + L^T T) (M+T)^+,
                     # apply the same matrix to the column velocity in virtual work.
-                    fitted_vel = torch.where(fitted_rows[:, None], vel, 0.)
+                    fitted_vel = torch.where(wall[:, None], vel, 0.)
                     if projection_normal is not None:
                         fitted_vel = projection_normal * (vel * projection_normal).sum(1, keepdim=True)
                     original_vel = vel - fitted_vel
@@ -253,7 +251,7 @@ def run_pair(output, mode, until, interval, jitter, seed, flat, noise, wave, ker
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('pair', choices=['wall', 'mirror', 'transpose', 'closure', 'normal', 'normal-fit', 'balanced-mirror', 'buffered-mirror', 'head-mirror', 'acoustic', 'all-fit', 'interior-fit', 'transpose-sum', 'mirror-acoustic', 'incoming-mirror'])
+    parser.add_argument('pair', choices=PAIRS)
     parser.add_argument('--until', type=float, default=2.)
     parser.add_argument('--interval', type=float, default=.025)
     parser.add_argument('--jitter', type=float, default=.0025)
