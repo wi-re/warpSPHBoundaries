@@ -79,18 +79,22 @@ def tank_system(ctx, *, split_rectangles=False):
     ctx.config.regions = ctx.schemeConfig.regions = [fluid]
     system = initializeWeaklyCompressibleSimulation(
         [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False)
+    system.state = fixed_tank_walls(system.state, tank_geometry(ctx, split_rectangles))
+    return system
+
+
+def fixed_tank_walls(state, walls):
     bodies = [
         RigidBody(mass=None, inertia=None, kind=BCType.noSlip, sdf=None, discretization=wall,
                   particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
                   particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
                   ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
                   ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None)
-        for wall in tank_geometry(ctx, split_rectangles)
+        for wall in walls
     ]
-    pose = system.state.positions.new_zeros((len(bodies), 3))
-    system.state = withRoster(system.state, bodies, bodyPoses=pose,
-                              bodyVelocities=torch.zeros_like(pose), bodyAccelerations=torch.zeros_like(pose))
-    return system
+    pose = state.positions.new_zeros((len(bodies), 3))
+    return withRoster(state, bodies, bodyPoses=pose,
+                      bodyVelocities=torch.zeros_like(pose), bodyAccelerations=torch.zeros_like(pose))
 
 
 def observe(ctx, system, *, ceiling=False):
