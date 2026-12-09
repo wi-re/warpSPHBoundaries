@@ -6,10 +6,95 @@ from pathlib import Path
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import numpy as np
 
 
 def read(root, name):
     return json.loads((root/name/'loads.json').read_text())
+
+
+def plot_wake(run):
+    rows = json.loads((run/'loads.json').read_text())['rows']
+    time = [row['t'] for row in rows]
+    fig, axes = plt.subplots(2, 1, figsize=(9, 5.4), sharex=True, layout='constrained')
+    fig.suptitle('Cylinder wake at Re = 100  |  Pressure force on the cylinder')
+    for component, ax, ylabel in zip((0, 1), axes, ('Pressure drag $C_{D,p}$', 'Pressure lift $C_{L,p}$')):
+        for key, color, label, style in [('pair', '#086f76', 'Applied wall reaction', '-'),
+                                         ('trace', '#b5541a', 'Surface pressure integral', '--')]:
+            values = [row[key][component] for row in rows]
+            ax.plot(time, values, style, color=color, label=label, lw=1.7)
+        ax.set(ylabel=ylabel, xlim=(time[0], time[-1]))
+        ax.grid(axis='y', alpha=.22)
+        ax.spines[['top', 'right']].set_visible(False)
+    axes[0].legend(ncol=2, loc='lower right', frameon=False)
+    axes[1].axhline(0, color='#666', lw=.7, zorder=0)
+    axes[1].set_xlabel('Simulation time (s)')
+    fig.savefig(run/'cylinder-pressure-loads.png', dpi=180)
+    plt.close(fig)
+
+
+def plot_square(run):
+    rows = json.loads((run/'loads.json').read_text())['rows']
+    time = [row['t'] for row in rows]
+    reaction, surface, refined = np.array([[row[k][0] for k in ('pair', 'trace1', 'trace2')]
+                                            for row in rows]).T
+    difference = surface - reaction
+    relative_rms = np.linalg.norm(difference) / np.linalg.norm(reaction)
+    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(8.5, 5.2), layout='constrained')
+    fig.suptitle('Oscillating square  |  Horizontal pressure force per unit depth')
+    axes[0].plot(time, reaction, '.-', color='#086f76', label='Applied wall reaction')
+    axes[0].plot(time, surface, '.--', color='#b5541a', label='Surface pressure integral')
+    axes[0].set_ylabel('Force (N/m)')
+    axes[1].plot(time, difference, '.-', color='#67458a', label=f'Surface − reaction ({relative_rms:.1%} relative RMS)')
+    axes[1].plot(time, refined - surface, '.--', color='#777', label='Change from doubling panels per face')
+    axes[1].set(xlabel='Simulation time (s)', ylabel='Force difference (N/m)')
+    for ax in axes:
+        ax.axhline(0, color='#666', lw=.7, zorder=0)
+        ax.grid(axis='y', alpha=.2)
+        ax.legend(frameon=False, loc='upper left', bbox_to_anchor=(0., 1.02))
+        ax.spines[['top', 'right']].set_visible(False)
+        ax.margins(y=.25)
+    fig.savefig(run/'square-pressure-difference.png', dpi=180)
+    plt.close(fig)
+
+
+def plot_waterline(run):
+    failure = json.loads((run/'loads.json').read_text())['failure']
+    stencil, profile = failure['stencil'], failure['wall_profile']
+    dx = stencil['dx']
+    x, y = np.array(stencil['offsets']).T / dx
+    used = np.array(stencil['in_support'])
+    speed = np.array(stencil['speed'])
+    radius = stencil['radius']/dx
+    limit = radius * 1.4
+    fig, (ax, scan) = plt.subplots(1, 2, figsize=(9, 4.8), layout='constrained')
+    fig.suptitle(f'Hydrostatic tank at {failure["t"]:.5f} s  |  Side-wall pressure fit')
+    # The diagnostic can record the first contact at either side of a symmetric tank.
+    wall_side = np.sign(failure['first'][0])
+    ax.axvspan(0, wall_side*limit, color='#e7e7e7', zorder=0)
+    ax.axvline(0, color='#737373', lw=1)
+    ax.add_patch(plt.Circle((0, 0), radius, fill=False, ls='--', color='#535353', lw=1))
+    ax.scatter(x[~used], y[~used], c='0.76', s=28)
+    dots = ax.scatter(x[used], y[used], c=speed[used], s=54, cmap='viridis', vmin=0.)
+    ax.plot(0, 0, marker='x', color='#b83d20', ms=9, mew=2.2)
+    ax.text(wall_side*limit*.48, limit*.76, 'solid wall', ha='center', color='#555')
+    ax.text(-wall_side*limit*.53, limit*.76, 'air', ha='center', color='#555')
+    ax.set(xlim=(-limit, limit), ylim=(-limit, limit), aspect='equal', xlabel='Horizontal offset / Δx',
+           ylabel='Vertical offset / Δx', title=f'{used.sum()} fluid samples inside the kernel support')
+    fig.colorbar(dots, ax=ax, location='bottom', label='Fluid speed of samples in the fit (m/s)', shrink=.8)
+    height, det = profile['dy_dx'], profile['determinant']
+    scan.semilogy(height, det, color='#a7a7a7', lw=1, zorder=0)
+    for valid, color, marker, label in [(True, '#086f76', 'o', 'Accepted'), (False, '#b83d20', 'x', 'Rejected')]:
+        take = np.array(profile['accepted']) == valid
+        scan.scatter(np.array(height)[take], np.array(det)[take], color=color, marker=marker, label=label)
+    scan.axhline(profile['threshold'], ls='--', color='#555', lw=1, label='C4 cutoff (0.0018)')
+    scan.set(xlabel='Vertical offset along wall / Δx', ylabel='MLS matrix determinant',
+             title='Same fluid, moving the query along the wall')
+    scan.legend(loc='lower left', frameon=False)
+    scan.grid(axis='y', alpha=.17)
+    scan.spines[['top', 'right']].set_visible(False)
+    fig.savefig(run/'waterline-fit.png', dpi=180)
+    plt.close(fig)
 
 
 def plot(root):
@@ -80,5 +165,7 @@ def plot(root):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('results', type=Path)
-    plot(parser.parse_args().results)
+    parser.add_argument('results', type=Path, help='Comparison root, or individual run directory for a detail plot')
+    parser.add_argument('--detail', choices=('wake', 'waterline', 'square'))
+    args = parser.parse_args()
+    {None: plot, 'wake': plot_wake, 'waterline': plot_waterline, 'square': plot_square}[args.detail](args.results)

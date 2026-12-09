@@ -283,8 +283,11 @@ def evolve(name, out, mode, duration, device, video, source=None):
     driver = replace(case, buildSystem=build_system,
                      initialConditions=initialize, diagnostics=diagnostics)
     if video:
+        if wake:
+            spec = spec.merged(plotInterval=60)
         speed_plot = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm',
-                                         vMin=0., vMax=.5)], figsize=(8, 8))
+                                         vMin=0., vMax=1.5 if wake else .5)],
+                                  figsize=(14, 8) if wake else (8, 8))
         driver = replace(driver, setupPlot=speed_plot[0], updatePlot=speed_plot[1])
     try:
         with pressure_pair(mode) if mode == 'affine_fit' else nullcontext():
