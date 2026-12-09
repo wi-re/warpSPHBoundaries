@@ -124,7 +124,7 @@ def rejected_fit(status, state, config, time, stage, *, tank_waterline=False):
     return record
 
 
-def evolve(name, out, mode, duration, device, video, source=None):
+def evolve(name, out, mode, duration, device, video, source=None, *, wake_startup=False):
     square = name in ('square', 'spin')
     wake = name == 'wake'
     sources = {'floor': 'hydrostatic-pressure-pair/affine_fit',
@@ -139,11 +139,13 @@ def evolve(name, out, mode, duration, device, video, source=None):
         nSteps=None, exportRoot=str(out))
     spec = spec.merged(schemeOverrides={**spec.schemeOverrides, 'elementMirrorPressure': mode != 'contact',
                                        'pressureForceTerm': 'nonConservative'})
-    if wake:
+    if wake and not wake_startup:
         checkpoint = next(source.glob('*/trajectory/state_120000.h5'))
         with h5py.File(checkpoint) as f:
             start = float(f.attrs['time'])
         spec = spec.merged(resumeFrom=str(checkpoint.resolve()), tLimit=start+duration, store=False)
+    elif wake:
+        spec = spec.merged(resumeFrom=None, store=False)
     if name == 'floor':
         spec = spec.merged(params={'semiPeriodic': True})
     if name == 'square':
@@ -221,12 +223,28 @@ def evolve(name, out, mode, duration, device, video, source=None):
             scale = ctx.schemeConfig.fluid.restDensity * radius * ctx.param('U_target')**2
             force, failed = disc(centre, radius, count, st, ctx.config, st.pressures)
             domain = ctx.config.domain
-            r = periodic_difference(st.positions, centre, domain.periodic, domain.max-domain.min).norm(dim=1)
+            relative = periodic_difference(st.positions, centre, domain.periodic, domain.max-domain.min)
+            r = relative.norm(dim=1)
+            # Two lateral strips away from the cylinder, centreline wake, and streamwise return.
+            diameters = relative.abs() / (2 * radius)
+            bulk = (diameters[:, 0] <= 8) & (diameters[:, 1] >= 4) & (diameters[:, 1] <= 8)
+            velocities = st.velocities[bulk]
+            speed = velocities.norm(dim=1)
+            bulk_speed = None
+            if len(speed):
+                bulk_speed = dict(count=len(speed), quantiles=torch.quantile(
+                    speed, speed.new_tensor([.05, .5, .95])).tolist(), max=float(speed.max()),
+                    transverse_rms=float(velocities[:, 1].square().mean().sqrt()))
             rows.append(dict(t=float(time), trace=(force/scale).tolist(), invalid=int(failed),
-                             pair=(loads.bodies[0,CHANNEL,:2]/scale).tolist(), balance=balance,
+                             bulk_speed=bulk_speed,
+                             pair=(loads.bodies[0,CHANNEL,:2]/scale).tolist()
+                                  if loads.measured[0,CHANNEL] else None, balance=balance,
                              viscous=(loads.bodies[0,BodyLoadChannel.viscous,:2]/scale).tolist()
                                      if loads.measured[0,BodyLoadChannel.viscous] else None,
                              gap_dx=float((r.min()-radius)/ctx.config.dx), inside=int((r<radius).sum())))
+            if mode == 'affine_fit':
+                refined, failed = disc(centre, radius, 2*count, st, ctx.config, st.pressures)
+                rows[-1].update(refined_trace=(refined/scale).tolist(), refined_invalid=int(failed))
             return {}
         if square:
             lo, hi = ctx.scratch['squareBounds']
@@ -279,6 +297,17 @@ def evolve(name, out, mode, duration, device, video, source=None):
                        inside=int(((local > lo) & (local < hi)).all(1).sum()))
         else:
             row.update(weight=weight, contact_floor=contact_floor)
+            if name == 'tank' and mode == 'affine_fit':
+                # Observe the two sides up to the zero-pressure height of the initial column.
+                # This integration limit is used only by the hydrostatic diagnostic.
+                level = lo.new_tensor((ctx.param('fillRatio') - .5) * ctx.spec.L)
+                left_top, right_top = torch.stack((lo[0], level)), torch.stack((hi[0], level))
+                right_bed = torch.stack((hi[0], lo[1]))
+                start, end = torch.stack((lo, right_top)), torch.stack((left_top, right_bed))
+                panels = math.ceil(float(level - lo[1]) / ctx.config.dx)
+                sides, failed = straight_faces(start, end, centre, panels, st, ctx.config, st.pressures)
+                row.update(side_force_x=sides[:, 0].tolist(), side_invalid=failed.tolist(),
+                           wetted_height=float(level - lo[1]))
         rows.append(row)
         return {}
 
@@ -333,9 +362,13 @@ if __name__ == '__main__':
     parser.add_argument('--duration', type=float, default=.5)
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--source', type=Path, help='Directory containing the original case export and checkpoints')
+    parser.add_argument('--wake-startup', action='store_true', help='Start the cylinder case at its configured initial conditions')
     parser.add_argument('--video', action='store_true')
     args = parser.parse_args()
+    if args.wake_startup and args.case != 'wake':
+        parser.error('--wake-startup applies to the evolving cylinder wake')
     args.output.mkdir(exist_ok=True, parents=True)
     data = (cylinder_checkpoints(args.device, args.source) if args.case == 'cylinder' else
-            evolve(args.case, args.output, args.mode, args.duration, args.device, args.video, args.source))
+            evolve(args.case, args.output, args.mode, args.duration, args.device, args.video, args.source,
+                   wake_startup=args.wake_startup))
     (args.output/'loads.json').write_text(json.dumps(finite(data), indent=2, allow_nan=False))
