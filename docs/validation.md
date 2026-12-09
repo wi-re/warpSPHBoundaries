@@ -129,8 +129,12 @@ triangles and discs.
 Use the registered dam-break fluid initialization with a full-width column,
 a floor and two side walls. The analytic run uses filled triangles and the
 solver's mirrored pressure and continuity pair. The sampled control uses
-the same fluid pressure sum. Both keep Barecasco detection active, turn
-shifting off and use the runner's standard particle plot and video export.
+the same fluid pressure sum. Both run with delta-SPH particle shifting,
+the normal contact impulse, Barecasco surface detection and the case's
+density and velocity dissipation. Analytic walls project the proposed
+shift at contact. The runner records the resolved settings and exports the
+standard particle video. Use `--isolate-pressure` to disable both shifting
+and the impulse for a separate force diagnostic.
 
 ```sh
 python scripts/check_mirrored_hydrostatic_tank.py analytic results/mirrored-open-tank/analytic --until 2

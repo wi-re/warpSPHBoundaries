@@ -20,13 +20,18 @@ from warpSPHBoundaries import fluxbridge as fb
 from check_periodic_hydrostatic_tank import dambreakCase, tank_case
 
 
-def filled_strip(start, end, outward, segments):
-    """Tile one rectangular strip with pairs of triangles."""
+def filled_strip(start, end, outer_start, outer_end, segments, *, exposed_end=False):
+    """Tile a wall strip and tag its inner and outer surfaces for signed contact."""
     t = torch.arange(segments + 1, device=start.device, dtype=start.dtype)[:, None] / segments
     inner = start + t * (end - start)
-    outer = inner + outward
-    return torch.cat((torch.stack((inner[:-1], inner[1:], outer[:-1]), dim=1),
-                      torch.stack((inner[1:], outer[1:], outer[:-1]), dim=1)))
+    outer = outer_start + t * (outer_end - outer_start)
+    faces = torch.cat((torch.stack((inner[:-1], inner[1:], outer[:-1]), dim=1),
+                       torch.stack((inner[1:], outer[1:], outer[:-1]), dim=1)))
+    exposed = torch.full((2 * segments,), 1, dtype=torch.uint8, device=start.device)
+    exposed[segments:] = 2  # inner AB on the first triangle, outer BC on the second
+    if exposed_end:
+        exposed[-1] |= 1  # inner-to-outer AB at the open rim
+    return faces, exposed
 
 
 def tank_system(ctx):
@@ -43,17 +48,21 @@ def tank_system(ctx):
         domain = ctx.config.domain
         start = torch.stack((domain.min[0], lo[1]))
         end = torch.stack((domain.max[0], lo[1]))
-        faces = filled_strip(start, end, down, nx)
+        faces, exposed = filled_strip(start, end, start + down, end + down, nx)
     else:
-        # Extend the floor through the side-wall thickness. Both sides start at its upper face.
+        # The three strips share their corner diagonals. Only the rims have exposed caps.
         left = down.flip(0)
         bottom_right = torch.stack((hi[0], lo[1]))
         top_left = torch.stack((lo[0], hi[1]))
         ny = round(ctx.spec.L / (2 * ctx.config.dx))
-        faces = torch.cat((filled_strip(lo + left, bottom_right - left, down, nx),
-                           filled_strip(lo, top_left, left, ny), filled_strip(bottom_right, hi, -left, ny)))
+        outer_left = lo + left + down
+        outer_right = bottom_right - left + down
+        strips = (filled_strip(lo, bottom_right, outer_left, outer_right, nx),
+                  filled_strip(lo, top_left, outer_left, top_left + left, ny, exposed_end=True),
+                  filled_strip(bottom_right, hi, outer_right, hi - left, ny, exposed_end=True))
+        faces, exposed = (torch.cat(parts) for parts in zip(*strips, strict=True))
     body = RigidBody(mass=None, inertia=None, kind=BCType.noSlip, sdf=None,
-                     discretization=fb.Discretization('triangles', faces),
+                     discretization=fb.Discretization('triangles', faces, exposed_edges=exposed),
                      particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
                      particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
                      ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
@@ -116,10 +125,12 @@ def main():
     parser.add_argument('--until', type=float, default=2.)
     parser.add_argument('--periodic-x', action='store_true', help='Replace the two side walls with a periodic seam.')
     parser.add_argument('--initial-pressure', choices=['hydrostatic', 'zero'], default='hydrostatic')
+    parser.add_argument('--isolate-pressure', action='store_true',
+                        help='Disable particle shifting and the wall impulse for the force diagnostic.')
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    case, spec = tank_case(out)
+    case, spec = tank_case(out, shifting=not args.isolate_pressure)
     plot, update = particlePlot([
         Field('velocities', 'Speed (m/s)', mapping='L2Norm', vMin=0., vMax=.8),
         Field('densities', 'Density (kg/m³)', vMin=1., vMax=1.005),
@@ -132,6 +143,12 @@ def main():
         state = system.state
         fluid = state.kinds == ParticleType.Fluid.value
         initial['fluid_rows'] = int(fluid.sum())
+        sc = ctx.schemeConfig
+        initial['solver'] = dict(shifting=sc.shiftProperties.active, shift_scheme=sc.shiftProperties.scheme.name,
+                                 shift_projection=sc.shiftProperties.projectionScheme.name,
+                                 wall_impulse=sc.mdbcNoPenShiftMode, surface_detection=sc.surfaceDetectionConfig.active,
+                                 density_diffusion=sc.diffusionParams.densityDiffusionTerm.name,
+                                 artificial_viscosity_alpha=sc.diffusionParams.inviscidAlpha if sc.diffusionParams.inviscid else None)
         pressure = weaklyCompressibleEOS(state, ctx.schemeConfig)[fluid]
         initial['pressure_range'] = [float(pressure.min()), float(pressure.max())]
         if args.initial_pressure == 'zero' and initial['pressure_range'] != [0., 0.]:
@@ -143,14 +160,16 @@ def main():
 
     case = replace(case, buildSystem=tank_system if analytic else case.buildSystem,
                    initialConditions=initialize, diagnostics=observe, setupPlot=plot, updatePlot=update)
+    overrides = dict(pressureForceTerm='nonConservative', elementMirrorPressure=analytic)
+    if args.isolate_pressure:
+        overrides['mdbcNoPenShiftMode'] = 'off'
     spec = spec.merged(
         nSteps=None, tLimit=args.until,
         params={'semiPeriodic': args.periodic_x, 'hydrostaticInit': args.initial_pressure == 'hydrostatic'},
         kernel='Wendland4',
         plotBackend='vispy', plotInterval=60, show=False, video=True, plot=True, progress=True,
         exportRoot=str(out), stallProgress=1e-3, velocityAlarmPlotInterval=1,
-        schemeOverrides=dict(mdbcNoPenShiftMode='off', pressureForceTerm='nonConservative',
-                             elementMirrorPressure=analytic),
+        schemeOverrides=overrides,
     )
     result = run(case, spec)
     rows = result.trajectory
