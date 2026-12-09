@@ -1,0 +1,303 @@
+"""Compare reconstructed surface traction with independent loads on three existing SPH cases."""
+import argparse
+from contextlib import nullcontext
+from dataclasses import replace
+from functools import partial
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import h5py
+import torch
+import warp as wp
+from warpSPH.cases.common.plotting import Field, particlePlot
+from warpSPH.cases.wallBounded.cylinderWake import cylinderWakeCase
+from warpSPH.cases.wallBounded.drivenSquare import oscillationAcceleration
+from warpSPH.io.hdf5 import loadState
+from warpSPH.rigidBody.transformation import getTransformationMatrix
+from warpSPH.rigidBody.loads import BodyLoadChannel, newStageLoads, reduceStageLoads
+from warpSPH.modules.density.gradRhoL import computeGradRhoL
+from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+from warpSPH.runner import CaseSpec, run
+from warpSPH.systems.weaklyCompressible import WeaklyCompressibleState
+from warpSPHCore import DomainDescription, KernelFunctions
+from warpSPHCore.math import periodic_difference
+
+from pressure_plane_load import cross, disc, straight_faces
+from run_square_pressure_pair import pressure_pair
+from check_mirrored_hydrostatic_tank import tank_case, tank_system
+from check_square_box_pressure import build
+
+CHANNEL = BodyLoadChannel.pressure
+ROOT = Path(__file__).resolve().parents[2] / 'results'
+
+
+def cylinder_checkpoints(device, source=None):
+    wp.init()
+    case = source if source is not None else ROOT / 'cylinder-morris/parked-re100'
+    spec = json.loads((case / 'launch.json').read_text())
+    results = []
+    for path in sorted(case.glob('*/trajectory/state_*.h5')):
+        with h5py.File(path) as f:
+            stage = f['stages/stage_1']
+            state = loadState(stage['aux/1_state'], device, WeaklyCompressibleState)
+            domain = state.positions.new_tensor([f.attrs['L'], f.attrs['Ly']]) / 2
+            cfg = SimpleNamespace(domain=DomainDescription(-domain, domain, torch.ones_like(domain, dtype=torch.bool), 2),
+                                  kernel=KernelFunctions[spec['simulation']['kernel']])
+            centre = state.positions.new_tensor(spec['params']['obstacleOffset'])
+            radius = float(f.attrs['obstacleSize'])
+            count = math.ceil(2*math.pi*radius / float(f.attrs['dx']))
+            scale = .5 * float(f.attrs['rho0'] * f.attrs['U_target']**2) * 2*radius
+            record = dict(t=float(stage['wakeLoadTime'][()]), pair=(stage['wakeBodyLoads'][0, CHANNEL, :2]/scale).tolist())
+            if not stage['wakeMeasured'][0, CHANNEL]:
+                raise ValueError('Missing stage pressure reaction')
+            for factor in (1, 2):
+                force, failed = disc(centre, radius, count*factor, state, cfg, state.pressures)
+                record[f'trace{factor}'] = (force/scale).tolist()
+                record[f'invalid{factor}'] = int(failed)
+            slope = state.positions.new_tensor([.7, -.3])
+            local = periodic_difference(state.positions, centre, cfg.domain.periodic, 2*domain)
+            affine_pressure = 2 + local @ slope
+            force, failed = disc(centre, radius, count, state, cfg, affine_pressure)
+            record['affine_force_error'] = float((force + math.pi*radius**2*slope).norm())
+            record['affine_invalid'] = int(failed)
+            results.append(record)
+    if not results:
+        raise ValueError('No cylinder stage checkpoints')
+    return sorted(results, key=lambda r: r['t'])
+
+
+def rejected_fit(status, state, config, time, stage):
+    from warpSPH.modules.liu import interpolateLiuLiu
+    from warpSPHCore import OperationDirection
+
+    count, first = status
+    # Independently revisit the first rejected point using a freshly built grid.
+    _, _, neighbours, matrix, rhs, valid = interpolateLiuLiu(
+        first[:2].reshape(1, 2), state, state.pressures, config,
+        direction=OperationDirection.FluidToFluid, syncFree=True)
+    h = state.supports.max()
+    scale = torch.stack((torch.ones_like(h), h, h))
+    # Slopes are in support-radius units. Gradient equations are multiplied by h.
+    dimensionless = matrix[0].double() * scale[:, None] / scale[None, :]
+    record = dict(t=float(time), stage=int(stage) if stage is not None else None,
+                  rejected_contacts=int(count), first=first.tolist(),
+                  fresh_grid=dict(neighbours=int(neighbours[0]), det=float(torch.linalg.det(matrix)[0]),
+                                  valid=bool(valid[0])),
+                  scaled_condition_number=float(torch.linalg.cond(dimensionless)))
+    if torch.linalg.matrix_rank(dimensionless) == 3:
+        record['unrestricted_pressure'] = float(torch.linalg.solve(dimensionless, rhs[0].double()*scale)[0])
+    return record
+
+
+def evolve(name, out, mode, duration, device, video, source=None):
+    square = name in ('square', 'spin')
+    wake = name == 'wake'
+    sources = {'floor': 'hydrostatic-pressure-pair/affine_fit',
+               'square': 'square-box-pressure/5s/analytic-1.05',
+               'spin': 'square-box-pressure/5s/analytic-1.05',
+               'tank': 'hydrostatic-pressure-pair/affine_fit',
+               'wake': 'cylinder-morris/parked-re100'}
+    if source is None:
+        source = ROOT / sources[name]
+    spec = CaseSpec.load(next(source.glob('*/caseSpec.json'))).merged(
+        device=device, plot=video, video=video, show=False, progress=False, tLimit=duration,
+        nSteps=None, exportRoot=str(out))
+    spec = spec.merged(schemeOverrides={**spec.schemeOverrides, 'elementMirrorPressure': mode != 'contact',
+                                       'pressureForceTerm': 'nonConservative'})
+    if wake:
+        checkpoint = next(source.glob('*/trajectory/state_120000.h5'))
+        with h5py.File(checkpoint) as f:
+            start = float(f.attrs['time'])
+        spec = spec.merged(resumeFrom=str(checkpoint.resolve()), tLimit=start+duration, store=False)
+    if name == 'floor':
+        spec = spec.merged(params={'semiPeriodic': True})
+    if name == 'square':
+        spec.params.update(oscillationPeriod=.25, oscillationAmplitude=.015625)
+    case, _ = tank_case(out, shifting=True)
+    if wake:
+        case = cylinderWakeCase
+        build_system = case.buildSystem
+    else:
+        build_system = partial(build, analytic=True) if square else partial(tank_system, split_rectangles=name != 'floor')
+    rows = []
+    latest = None
+    accepted = -1
+    weight = 0.
+
+    last_stage = None
+    affine_contact_check = {}
+
+    def initialize(ctx, system):
+        nonlocal weight
+        case.initialConditions(ctx, system)
+        st = system.state
+        if square:
+            st.densities.mul_(1.05)
+            st.masses.mul_(1.05)
+            if name == 'spin':
+                st.bodyVelocities[-1, 2] = math.pi / 2
+            else:
+                # Start the centred square at rest at one end of its oscillation.
+                body = replace(st.rigidBodies[-1], prescribedAcceleration=oscillationAcceleration(ctx))
+                system.state = replace(st, rigidBodies=(*st.rigidBodies[:-1], body))
+        if name in ('tank', 'floor'):
+            weight = float(st.masses.sum()) * ctx.param('gravityMagnitude')
+        step = ctx.stepFunction
+
+        def measured(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
+            nonlocal latest, last_stage
+            result = step(system, dt, config, schemeConfig, verbose, stageIndex)
+            if mode == 'mls_contact':
+                last_stage = (result[5].fit_status, result[2], config, torch.as_tensor(system.t).clone(), stageIndex)
+                if not affine_contact_check:
+                    from mls_contact import check_affine_contact
+                    affine_contact_check.update(check_affine_contact(result, config, schemeConfig, name))
+            if accepted % 20 == 0:
+                state, loads = result[2], result[-1]
+                balance = None
+                if mode != 'affine_fit':
+                    balance = (loads.bodies[:, CHANNEL, :2].sum(dim=0, dtype=torch.float64)
+                               + (state.masses[:, None]*result[5]).sum(dim=0, dtype=torch.float64)).tolist()
+                contact_floor = None
+                if name == 'tank' and mode == 'affine_fit':
+                    # Evaluate the existing Taylor pair on the identical affine-fit stage.
+                    # The runner has no active hydrostatic Taylor closure.
+                    probe = newStageLoads(state)
+                    gradient = computeGradRhoL(state, config, schemeConfig, result[1], None, field=state.pressures)
+                    pressureWallAcceleration(result[3], state, config, replace(schemeConfig, elementMirrorPressure=False),
+                                             gradient, probe)
+                    reduceStageLoads(probe, state, result[3])
+                    contact_floor = float(probe.bodies[0, CHANNEL, 1])
+                latest = (torch.as_tensor(system.t).clone(), state, loads, balance, contact_floor)
+            return result
+        ctx.bundle = replace(ctx.bundle, stepFunction=measured)
+
+    def diagnostics(ctx, system):
+        nonlocal accepted, latest
+        accepted += 1
+        if latest is None:
+            return {}
+        time, st, loads, balance, contact_floor = latest
+        latest = None
+        if wake:
+            centre = st.positions.new_tensor(ctx.param('obstacleOffset'))
+            radius = ctx.param('obstacleSize')
+            count = math.ceil(2*math.pi*radius/ctx.config.dx)
+            scale = ctx.schemeConfig.fluid.restDensity * radius * ctx.param('U_target')**2
+            force, failed = disc(centre, radius, count, st, ctx.config, st.pressures)
+            domain = ctx.config.domain
+            r = periodic_difference(st.positions, centre, domain.periodic, domain.max-domain.min).norm(dim=1)
+            rows.append(dict(t=float(time), trace=(force/scale).tolist(), invalid=int(failed),
+                             pair=(loads.bodies[0,CHANNEL,:2]/scale).tolist(), balance=balance,
+                             gap_dx=float((r.min()-radius)/ctx.config.dx), inside=int((r<radius).sum())))
+            return {}
+        if square:
+            lo, hi = ctx.scratch['squareBounds']
+            corners = torch.stack((lo, torch.stack((hi[0], lo[1])), hi, torch.stack((lo[0], hi[1]))))
+            transform = getTransformationMatrix(st.bodyPoses[-1])
+            rotation, translation = transform[:2, :2], transform[:2, 2]
+            starts = corners @ rotation.T + translation
+            ends = starts.roll(-1, 0)
+            centre = starts.mean(0)
+            index = -1
+        else:
+            lo, hi = ctx.scratch['interiorDomain'].min, ctx.scratch['interiorDomain'].max
+            xlo = ctx.config.domain.min[0] if name == 'floor' else lo[0]
+            xhi = ctx.config.domain.max[0] if name == 'floor' else hi[0]
+            starts = torch.stack((xhi, lo[1]))[None, :]
+            ends = torch.stack((xlo, lo[1]))[None, :]
+            centre = (starts + ends).mean(0)/2
+            index = 0
+        count = round(float((ends[0]-starts[0]).norm())/ctx.config.dx)
+        present = bool(loads.measured[index, CHANNEL])
+        row = dict(t=float(time), pair=loads.bodies[index, CHANNEL].tolist() if present else None,
+                   speed_rms=float(st.velocities.square().sum(1).mean().sqrt()), balance=balance)
+        for factor in (1, 2):
+            faces, failed = straight_faces(starts, ends, centre, count*factor, st, ctx.config, st.pressures)
+            row[f'trace{factor}'] = faces.sum(0).tolist()
+            row[f'invalid{factor}'] = failed.tolist()
+            if factor == 1:
+                row['faces'] = faces.tolist()
+        if not rows:
+            g = st.positions.new_tensor([0. if name == 'floor' else .7, -.3])
+            p = 2 + (st.positions-centre) @ g
+            faces, failed = straight_faces(starts, ends, centre, count, st, ctx.config, p)
+            # Endpoint form of the exact affine line integrals in maple/pressure_plane_load.mpl.
+            a, b = starts - centre, ends - centre
+            pa, pb = 2 + a @ g, 2 + b @ g
+            edge = ends - starts
+            area = torch.stack((edge[:, 1], -edge[:, 0]), dim=1)
+            lever_integral = ((2*pa + pb)[:, None]*a + (pa + 2*pb)[:, None]*b)/6
+            expected_force = -.5*(pa + pb)[:, None]*area
+            expected_torque = -cross(lever_integral, area)
+            expected = torch.cat((expected_force, expected_torque[:, None]), dim=1)
+            row['affine_check'] = dict(loads=faces.tolist(), reference=expected.tolist(), invalid=failed.tolist(),
+                                       starts=starts.tolist(), ends=ends.tolist(), centre=centre.tolist(),
+                                       gradient=g.tolist(), centre_pressure=2.)
+        if square:
+            vel = st.bodyVelocities[-1]
+            local = (st.positions - translation) @ rotation
+            row.update(centre=centre.tolist(), angle=float(st.bodyPoses[-1, 2]), velocity=vel.tolist(),
+                       pressure_power=sum(a*b for a,b in zip(row['trace1'],vel.tolist())),
+                       inside=int(((local > lo) & (local < hi)).all(1).sum()))
+        else:
+            row.update(weight=weight, contact_floor=contact_floor)
+        rows.append(row)
+        return {}
+
+    driver = replace(case, buildSystem=build_system,
+                     initialConditions=initialize, diagnostics=diagnostics)
+    if video:
+        speed_plot = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm',
+                                         vMin=0., vMax=.5)], figsize=(8, 8))
+        driver = replace(driver, setupPlot=speed_plot[0], updatePlot=speed_plot[1])
+    try:
+        with pressure_pair(mode) if mode == 'affine_fit' else nullcontext():
+            if wake:
+                # Match the archived Re=100 run's disc shift during the restart.
+                from unittest.mock import patch
+                from warpSPH.systems import weaklyCompressible
+                from integrated_shift import complete_particle_shift
+                with complete_particle_shift(weaklyCompressible, include_tensile_wall=True), patch(
+                    'warpSPH.modules.shifting.elementWall.elementWallShift', lambda boundary,state,domain,shift: shift
+                ):
+                    result = run(driver, spec)
+            else:
+                result = run(driver, spec)
+    except (ValueError, RuntimeError):
+        if last_stage is None or not int(last_stage[0][0]):
+            raise
+        failure = rejected_fit(*last_stage)
+        return dict(rows=rows, mode=mode, steps=max(0, accepted), final_time=failure['t'],
+                    stop='Wall contact pressure fit rejected', failure=failure, affine_contact_check=affine_contact_check, diverged=None, video=None)
+    return dict(rows=rows, mode=mode, steps=result.nSteps, final_time=result.trajectory[-1]['t'],
+                stop=result.stopReason, diverged=result.diverged, video=result.videoPath, affine_contact_check=affine_contact_check)
+
+
+# Unavailable fits are explicit JSON nulls, with the per-face failure count alongside.
+def finite(value):
+    if isinstance(value, dict):
+        return {key: finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [finite(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('case', choices=('tank','floor','square','spin','cylinder','wake'))
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--mode', choices=('affine_fit','mirror','contact'), default='affine_fit')
+    parser.add_argument('--duration', type=float, default=.5)
+    parser.add_argument('--device', default='cuda:0')
+    parser.add_argument('--source', type=Path, help='Directory containing the original case export and checkpoints')
+    parser.add_argument('--video', action='store_true')
+    args = parser.parse_args()
+    args.output.mkdir(exist_ok=True, parents=True)
+    data = (cylinder_checkpoints(args.device, args.source) if args.case == 'cylinder' else
+            evolve(args.case, args.output, args.mode, args.duration, args.device, args.video, args.source))
+    (args.output/'loads.json').write_text(json.dumps(finite(data), indent=2, allow_nan=False))

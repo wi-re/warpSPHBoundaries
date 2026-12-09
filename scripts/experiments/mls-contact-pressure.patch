@@ -1,0 +1,113 @@
+--- a/src/warpSPH/modules/pressure/elementWall.py
++++ b/src/warpSPH/modules/pressure/elementWall.py
+@@ -1,4 +1,4 @@
+-"""Pressure force of non-particle wall elements on the fluid, and its reaction.
++"""Experimental contact-centred MLS pressure in the existing wall-pair and reaction kernel.
+
+ For the particle pairs, `computePressureForceSurfaceAware` evaluates
+ `a_i = -(1/rho_i) sum_j (m_j/rho_j) p_ij grad_i W_ij`. An element `E` of
+@@ -7,24 +7,25 @@
+ `p_iE` the configured pair pressure with the wall pressure replaced by the
+ body's contact pressure
+
+-    P^c_ib = P_i + grad P_i . (x^c_ib - x_i),
++    P^c_ib = MLS(p)(x^c_ib),
+
+ where `x^c_ib` is the closest point of body `b` to the query and `grad P_i`
+-the renormalized pressure gradient. Every element of the body uses the same
++unused by this experiment. Every element of the body uses the same
+ contact pressure for this query. The `symmetric` form takes the rest density
+ `rho_0` as the wall density. The element takes the opposite force,
+ `F_iE = (m_i/rho_i) p_iE G_iE`. Since `grad_x W` is parallel to `x_i - y`
+ and `p_iE` is constant on the element, each contribution acts along a line
+ through `x_i`, so the torque about the body centre is `(x_i - c_b) x F_iE`.
+-Only fluid rows act on the elements. With elementMirrorPressure the element
+-pair pressure is 2 P_i. It requires no reconstructed contact gradient. The
+-matching reflected continuity rate cancels its relative pressure work.
++Only fluid rows act on the elements. The trial retains reflected continuity while changing the pair pressure to P_i + P^c_ib.
+
+ The opt-in renormalized force uses the query's gated matrix L_i.
+ Its pressure acceleration is available with the sampled surface matrices.
+ The pressure reaction is unmeasured: a distributed renormalized torque
+ does not in general balance the torque of the point fluid force.
+ """
++
++from typing import Any
++from mls_contact import contact_inputs, contact_pressure
+
+ import torch
+ import warp as wp
+@@ -54,7 +55,9 @@
+     masses: wp.array(dtype=scalar_t),
+     densities: wp.array(dtype=scalar_t),
+     pressures: wp.array(dtype=scalar_t),
+-    gradients: wp.array(dtype=vec2),
++    query: Any, reference: Any, domain: Any, use_adjacency: bool, adjacency: Any,
++    grid: Any, correction: Any, properties: Any, points: wp.array(dtype=vec2), threshold: scalar_t,
++    failures: wp.array(dtype=wp.int32), first_failure: wp.array(dtype=scalar_t),
+     surface: wp.array(dtype=wp.int32),
+     matrices: wp.array(dtype=mat22),
+     form: wp.int32,
+@@ -74,13 +77,14 @@
+     count = fb.interaction_count(rows, particle)
+     candidate = int(0)
+     while candidate < count:
+-        end = candidate + 1
+-        pair = scalar_t(2) * pressure
+-        if gradients.shape[0] != 0:
+-            contact = fb.body_contact(rows, particle, candidate)
+-            end = int(contact.end)
+-            pair = pairPressure(form, pressure, pressure + wp.dot(gradients[particle], contact.offset),
+-                                surface[particle], density, restDensity)
++        contact = fb.body_contact(rows, particle, candidate)
++        end = int(contact.end)
++        pair = scalar_t(0)
++        if contact.active:
++            p_wall = contact_pressure(particle, rows.positions[particle] + contact.offset, pressures,
++                                      query, reference, domain, use_adjacency, adjacency, grid,
++                                      correction, properties, points, threshold, failures, first_failure)
++            pair = pairPressure(form, pressure, p_wall, surface[particle], density, restDensity)
+         for neighbor in range(candidate, end):
+             hit = fb.element_interaction(rows, particle, neighbor)
+             if hit.active:
+@@ -121,7 +125,7 @@
+
+
+ def pressureWallAcceleration(boundary, state, config, schemeConfig, pressureGradients, stageLoads=None,
+-                             renormalizationState=None):
++                             renormalizationState=None, fluidGrid=None):
+     """Element-wall pressure acceleration of every fluid row of `state`.
+
+     `boundary` is the stage's `BoundaryAdjacency`, prepared from `state`'s
+@@ -152,18 +156,15 @@
+         matrices = wp.from_torch(renormalizationState.renormalizationMatrices.contiguous(), dtype=mat22)
+     else:
+         matrices = wp.empty(0, dtype=mat22, device=str(state.positions.device))
+-    if schemeConfig.elementMirrorPressure:
+-        gradients = wp.empty(0, dtype=vec2, device=str(state.positions.device))
+-    else:
+-        gradients = wp.from_torch(pressureGradients.contiguous(), dtype=vec2)
+     form = int(schemeConfig.pressureForceTerm.value)
+     restDensity = float(schemeConfig.fluid.restDensity)
++    probe, acceleration.fit_status = contact_inputs(state, config, fluidGrid)
+     inputs = (
+         wp.from_torch(state.kinds),
+         wp.from_torch(state.masses),
+         wp.from_torch(state.densities),
+         wp.from_torch(state.pressures),
+-        gradients,
++        *probe,
+         wp.from_torch(surface.to(torch.int32)),
+         matrices,
+         form,
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -201,7 +201,7 @@
+                                                     renormalizationState_, field=currentState.pressures)
+             wallPressure = pressureWallAcceleration(boundary, currentState, config, schemeConfig,
+                                                     pressureGradients, stageLoads,
+-                                                    renormalizationState=pressureRenormalizationState)
++                                                    renormalizationState=pressureRenormalizationState, fluidGrid=adjacency.hashMap)
+
+     with record_function("[warpSPH] - [deltaSPH - 17] forcing"):
+         forcing = computeForcing(currentSystem, config.dt, currentSystem.t, config, schemeConfig)
