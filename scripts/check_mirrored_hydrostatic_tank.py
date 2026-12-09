@@ -153,10 +153,14 @@ def main():
     parser.add_argument('--initial-pressure', choices=['hydrostatic', 'zero'], default='hydrostatic')
     parser.add_argument('--isolate-pressure', action='store_true',
                         help='Disable particle shifting and the wall impulse for the force diagnostic.')
+    parser.add_argument('--particle-stride', type=int, metavar='STEPS',
+                        help='Save a VTK particle sequence for zooming and velocity-detail replay.')
     args = parser.parse_args()
     split = args.walls == 'split-rectangles'
     if args.periodic_x and split:
         parser.error('The split rectangular tank has two side walls and a dry ceiling.')
+    if args.particle_stride is not None and args.particle_stride < 1:
+        parser.error('--particle-stride must be positive.')
     out = args.output.resolve()
     out.mkdir(exist_ok=True, parents=True)
     case, spec = tank_case(out, shifting=not args.isolate_pressure)
@@ -193,6 +197,29 @@ def main():
     case = replace(case, buildSystem=build,
                    initialConditions=initialize, diagnostics=partial(observe, ceiling=split),
                    setupPlot=plot, updatePlot=update)
+    frames = []
+    if args.particle_stride:
+        from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
+        def record(ctx, system, step):
+            state = system.state
+            interior = ctx.scratch['interiorDomain']
+            t = ctx.readTime(system)
+            path = out / 'particles' / f'frame_{step:06d}.vtp'
+            export_particles_vtp(path, state, dict(uid=state.UIDs, velocity=state.velocities, density=state.densities),
+                                 domain=ctx.config.domain, metadata=dict(time=t, dx=ctx.config.dx,
+                                 lower=interior.min.tolist(), upper=interior.max.tolist()))
+            frames.append((t, path))
+
+        diagnostics = case.diagnostics
+        def record_diagnostics(ctx, system):
+            nonlocal frame_step
+            if frame_step % args.particle_stride == 0:
+                record(ctx, system, frame_step)
+            frame_step += 1
+            return diagnostics(ctx, system)
+
+        frame_step = 0
+        case = replace(case, diagnostics=record_diagnostics)
     overrides = dict(pressureForceTerm='nonConservative', elementMirrorPressure=analytic)
     if args.isolate_pressure:
         overrides['mdbcNoPenShiftMode'] = 'off'
@@ -205,6 +232,10 @@ def main():
         schemeOverrides=overrides,
     )
     result = run(case, spec)
+    if args.particle_stride:
+        if frames[-1][0] != result.trajectory[-1]['t']:
+            record(result.ctx, result.state, result.nSteps)
+        write_time_series_pvd(out / 'particles' / 'tank.pvd', frames)
     rows = result.trajectory
     summary = dict(initial=initial, final=rows[-1], steps=result.nSteps, diverged=result.diverged,
                    reason=result.stopReason, seconds=result.wallTime, video=result.videoPath,

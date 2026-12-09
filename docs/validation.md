@@ -148,6 +148,15 @@ the side walls fit between them. Each rectangle uses filled analytic
 triangles and a closed contact perimeter. The trajectory records the
 clearance between the ceiling and the nearest fluid support.
 
+For the split tank, add `--particle-stride 48` to save particle IDs,
+positions and velocities as a ParaView time series. Open `particles/tank.pvd`
+to inspect any region or run the following command from the checkout for
+speed-colored wall and floor close-ups. The moving panel follows particle 0.
+
+```sh
+python scripts/experiments/render_tank_velocity.py results/split-rectangle-tank/full/particles/tank.pvd results/split-rectangle-tank/velocity-detail
+```
+
 Use `--periodic-x` for a single floor spanning one horizontal period.
 For a release from uniform rest density, add `--initial-pressure zero`.
 The driver checks the initial fluid EOS pressure before stepping. Gravity
