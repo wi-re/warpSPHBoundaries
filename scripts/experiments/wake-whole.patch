@@ -1,7 +1,7 @@
 --- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
 +++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
 @@ -202,7 +202,7 @@
-             wallRate = continuityWallRate(boundary, currentState, config.domain, config.kernel)
+                                           mirrored=schemeConfig.elementMirrorPressure)
 
      with record_function("[warpSPH] - [deltaSPH - 14] pressure force"):
 -        # Flat, stationary polygon floor experiment; evaluate the contact-trace

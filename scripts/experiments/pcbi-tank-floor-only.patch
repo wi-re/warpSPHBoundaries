@@ -21,7 +21,7 @@
  from .graphRoute import graphedRHS, liveConfigKey, rhsIsGraphable
  from ...modules.surfaceDetection.stages import surfaceMaskAcrossStages
 @@ -202,25 +206,26 @@
-             wallRate = continuityWallRate(boundary, currentState, config.domain, config.kernel)
+                                           mirrored=schemeConfig.elementMirrorPressure)
 
      with record_function("[warpSPH] - [deltaSPH - 14] pressure force"):
 -        # Flat, stationary polygon floor experiment; evaluate the contact-trace

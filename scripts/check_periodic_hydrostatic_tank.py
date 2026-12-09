@@ -436,11 +436,14 @@ def diagnostic_admission():
 
 
 def diagnostic_surface_cutoff(cutoff_y):
-    """Clear the detector flags below a fixed height at both stages of the tank probe."""
+    """Preserve the periodic floor experiment's fluid-only detector and optional height cutoff."""
     detect = deltaSPH.detectFreeSurface
 
     def detect_with_cutoff(state, *args, **kwargs):
-        raw, expanded, *geometry = detect(state, *args, **kwargs)
+        result = detect(state, *args, **{**kwargs, "boundaryAdjacency": None})
+        if cutoff_y is None:
+            return result
+        raw, expanded, *geometry = result
         below = state.positions[:, 1] < cutoff_y
         return (raw.masked_fill(below, 0), expanded.masked_fill(below, 0), *geometry)
 
@@ -708,7 +711,7 @@ def run_tank(output, end_time, *, element_diagnostic=False, kick_audit=False,
         print(f'Viewer {registration}', flush=True)
 
     admission = diagnostic_admission() if element_diagnostic else nullcontext()
-    surface_cutoff = diagnostic_surface_cutoff(surface_cutoff_y) if surface_cutoff_y is not None else nullcontext()
+    surface_cutoff = diagnostic_surface_cutoff(surface_cutoff_y) if element_diagnostic else nullcontext()
     try:
         with admission, surface_cutoff:
             previous_profile = sys.getprofile()
