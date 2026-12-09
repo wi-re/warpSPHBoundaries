@@ -118,7 +118,32 @@ def _tensile(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
     out[particle] = total
 
 
+@wp.kernel(enable_backward=False)
+def _cover(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
+    i = wp.tid()
+    cover = vec2(scalar_t(0))
+    for j in range(fb.interaction_count(rows, i)):
+        hit = fb.element_interaction(rows, i, j)
+        if hit.active:
+            cover += fb.cover_vector(rows, i, hit)
+    out[i] = cover
+
+
+@wp.kernel(enable_backward=False)
+def _sector(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=scalar_t)):
+    i = wp.tid()
+    area = scalar_t(0)
+    for j in range(fb.interaction_count(rows, i)):
+        hit = fb.element_interaction(rows, i, j)
+        if hit.active:
+            area += fb.sector_area(rows, i, hit, vec2(scalar_t(0), scalar_t(-1)),
+                                   scalar_t(0.6), scalar_t(0.8))
+    out[i] = area
+
+
 _MOMENT_OPERATORS = {
+    "cover-vector": (fb.Term.cover_vector, _cover),
+    "sector-area": (fb.Term.sector_area, _sector),
     "tensile": (fb.Term.kernel_tensile_gradient, _tensile),
     "first-mass": (fb.Term.kernel_first_moment, _firstMass),
     "first-laplacian": (fb.Term.laplacian_first_moment, _firstLaplacian),
@@ -229,7 +254,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     body_velocities = torch.zeros((len(bodies), 3), dtype=dtype, device=device)
     rate = torch.zeros(len(positions), dtype=dtype, device=device)
     inputs = (wp.from_torch(densities), wp.from_torch(velocities, dtype=vec2),
-              wp.from_torch(body_velocities), int(kernel.value))
+              wp.from_torch(body_velocities), int(kernel.value), 1.0)
 
     acceleration = torch.zeros_like(positions)
     kinds = torch.zeros(len(positions), dtype=torch.int32, device=device)
@@ -241,7 +266,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                             masses=masses, densities=densities, pressures=pressures, surfaceIndicators=kinds,
                             bodyPoses=body_velocities, bodyVelocities=body_velocities, rigidBodies=bodies,
                             sampledWallRows=SimpleNamespace(lengths=kinds.new_zeros(len(bodies))))
-    scheme = SimpleNamespace(pressureForceRenormalized=renormalized, pressureForceTerm=PressureForceScheme.Antuono,
+    scheme = SimpleNamespace(elementMirrorPressure=False, pressureForceRenormalized=renormalized, pressureForceTerm=PressureForceScheme.Antuono,
                              fluid=SimpleNamespace(restDensity=1.0, fixedSoundSpeed=10.0),
                              diffusionParams=SimpleNamespace(inviscid=term != "morris", inviscidAlpha=0.01,
                                                              viscidNu=0.005, viscousTerm=ViscosityTerm.morris1997))
@@ -253,7 +278,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
 
     def launch():
         if term in _MOMENT_OPERATORS:
-            result = wp.from_torch(rate) if term == "occupancy" else wp.from_torch(acceleration, dtype=vec2)
+            result = wp.from_torch(rate) if term in ("occupancy", "sector-area") else wp.from_torch(acceleration, dtype=vec2)
             boundary.evaluate({geometry: _MOMENT_OPERATORS[term][1]}, positions, supports, domain,
                               inputs=(kernel.value,), outputs=(result,))
             return

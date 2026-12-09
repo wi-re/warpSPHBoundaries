@@ -10,6 +10,8 @@ class Term(Enum):
     point; each discretization declares the members it evaluates.
     """
 
+    cover_vector = "integral unit(x-y) dA"
+    sector_area = "solid area inside a support sector"
     kernel_gradient = "G"
     kernel_tensile_gradient = "integral (W/W(0))^4 grad W"
     kernel_laplacian = "L_0"

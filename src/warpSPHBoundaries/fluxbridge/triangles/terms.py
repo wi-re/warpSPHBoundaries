@@ -8,7 +8,8 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..edges.affine_trace import segment_affine_trace
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
-from ..edges.occupancy import occupancy_edge_chart, occupancy_interval, signed_chord_angle
+from ..edges.coverage import cone_trace, sector_edge
+from ..edges.occupancy import directed_edge_chart, occupancy_edge_chart, occupancy_interval, signed_chord_angle
 from ..edges.spatial_moments import segment_first_mass_flux
 from ..edges.tensile_trace import tensile_edge_flux
 from ..types.geometry import mat22, vec2
@@ -17,10 +18,10 @@ from .search import cross
 
 
 # Requests this discretization evaluates for every supported kernel and support.
-TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
+TERMS = frozenset({Term.cover_vector, Term.sector_area, Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_occupancy,
                    Term.kernel_tensile_gradient})
-TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2}),
+TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4}),
                 Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland4})}
 
 
@@ -152,3 +153,25 @@ def triangle_kernel_occupancy(query: vec2, support: scalar_t, points: wp.array2d
     flux = (occupancy_interval(da, a0, a1, kernel) + occupancy_interval(db, b0, b1, kernel)
             + occupancy_interval(dc, c0, c1, kernel))
     return base - orientation * flux
+
+
+@wp.func
+def triangle_cover_vector(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2), element: int) -> vec2:
+    """Integral of unit(query-y) dA, using the compact flux (h-r) on the contour."""
+    sign = wp.sign(cross(points[element, 1] - points[element, 0], points[element, 2] - points[element, 0]))
+    value = vec2(scalar_t(0))
+    for i in range(3):
+        d, lo, hi, tangent = directed_edge_chart(query, points[element, i], points[element, (i + 1) % 3], support)
+        value += vec2(tangent[1], -tangent[0]) * cone_trace(d, lo, hi)
+    return value * (sign * support * support)
+
+
+@wp.func
+def triangle_sector_area(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2), element: int,
+                        axis: vec2, sine: scalar_t, cosine: scalar_t) -> scalar_t:
+    sign = wp.sign(cross(points[element, 1] - points[element, 0], points[element, 2] - points[element, 0]))
+    area = scalar_t(0)
+    for i in range(3):
+        d, lo, hi, tangent = directed_edge_chart(query, points[element, i], points[element, (i + 1) % 3], support)
+        area += sector_edge(d, lo, hi, tangent, axis, sine, cosine)
+    return area * (sign * support * support)

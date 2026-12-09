@@ -222,13 +222,35 @@ def laplacian_first_moment(rows: InteractionRows, particle: int, hit: ElementInt
 def kernel_occupancy(rows: InteractionRows, particle: int, hit: ElementInteraction,
                      kernel: wp.int32) -> scalar_t:
     """Integral of W over the solid inside the live support, dimensionless."""
+    if rows.points.shape[1] == 3:
+        if kernel == wp.static(KernelFunctions.Wendland2.value) or kernel == wp.static(KernelFunctions.Wendland4.value):
+            return triangle_kernel_occupancy(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+        return scalar_t(wp.nan)
     if kernel != wp.static(KernelFunctions.Wendland2.value):
         return scalar_t(wp.nan)
-    if rows.points.shape[1] == 3:
-        return triangle_kernel_occupancy(hit.query, rows.supports[particle], rows.points,
-                                         int(hit.element), wp.static(KernelFunctions.Wendland2.value))
     if rows.points.shape[1] == 1:
         element = int(hit.element)
         return disc_kernel_occupancy(hit.query, rows.supports[particle], rows.points[element, 0],
                                      rows.radii[element])
+    return scalar_t(wp.nan)
+
+
+@wp.func
+def cover_vector(rows: InteractionRows, particle: int, hit: ElementInteraction) -> vec2:
+    """Integral of unit(query − source) over the occupied support, in area units."""
+    if rows.points.shape[1] == 3:
+        return triangle_terms.triangle_cover_vector(hit.query, rows.supports[particle], rows.points, int(hit.element))
+    return vec2(scalar_t(wp.nan))
+
+
+@wp.func
+def sector_area(rows: InteractionRows, particle: int, hit: ElementInteraction, axis: vec2,
+                sine: scalar_t, cosine: scalar_t) -> scalar_t:
+    """Solid area in the sector about axis with the supplied half-angle sine and cosine.
+
+    Axis points from query to source. A zero axis requests the entire support disk.
+    """
+    if rows.points.shape[1] == 3:
+        return triangle_terms.triangle_sector_area(hit.query, rows.supports[particle], rows.points,
+                                                  int(hit.element), axis, sine, cosine)
     return scalar_t(wp.nan)
