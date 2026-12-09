@@ -1,6 +1,7 @@
 """Compare open tanks with side walls or a horizontally periodic floor."""
 import argparse
 from dataclasses import replace
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -34,11 +35,13 @@ def filled_strip(start, end, outer_start, outer_end, segments, *, exposed_end=Fa
     return faces, exposed
 
 
-def tank_system(ctx):
-    fluid, = (region for region in prepareRegions(ctx) if region.type == RegionType.Fluid)
-    ctx.config.regions = ctx.schemeConfig.regions = [fluid]
-    system = initializeWeaklyCompressibleSimulation(
-        [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False)
+def rectangular_wall(start, end, outward, segments):
+    faces, exposed = filled_strip(start, end, start + outward, end + outward, segments, exposed_end=True)
+    exposed[0] |= 4  # CA closes the other end of this independent rectangle.
+    return fb.Discretization('triangles', faces, exposed_edges=exposed)
+
+
+def tank_geometry(ctx, split_rectangles):
     interior = ctx.scratch['interiorDomain']
     lo, hi = interior.min, interior.max
     down = lo.new_tensor((0., -ctx.param('band') * ctx.config.dx))
@@ -49,31 +52,48 @@ def tank_system(ctx):
         start = torch.stack((domain.min[0], lo[1]))
         end = torch.stack((domain.max[0], lo[1]))
         faces, exposed = filled_strip(start, end, start + down, end + down, nx)
-    else:
-        # The three strips share their corner diagonals. Only the rims have exposed caps.
-        left = down.flip(0)
-        bottom_right = torch.stack((hi[0], lo[1]))
-        top_left = torch.stack((lo[0], hi[1]))
-        ny = round(ctx.spec.L / (2 * ctx.config.dx))
-        outer_left = lo + left + down
-        outer_right = bottom_right - left + down
-        strips = (filled_strip(lo, bottom_right, outer_left, outer_right, nx),
-                  filled_strip(lo, top_left, outer_left, top_left + left, ny, exposed_end=True),
-                  filled_strip(bottom_right, hi, outer_right, hi - left, ny, exposed_end=True))
-        faces, exposed = (torch.cat(parts) for parts in zip(*strips, strict=True))
-    body = RigidBody(mass=None, inertia=None, kind=BCType.noSlip, sdf=None,
-                     discretization=fb.Discretization('triangles', faces, exposed_edges=exposed),
-                     particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
-                     particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
-                     ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
-                     ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None)
-    pose = lo.new_zeros((1, 3))
-    system.state = withRoster(system.state, [body], bodyPoses=pose,
+        return [fb.Discretization('triangles', faces, exposed_edges=exposed)]
+
+    left = down.flip(0)
+    bottom_right = torch.stack((hi[0], lo[1]))
+    top_left = torch.stack((lo[0], hi[1]))
+    ny = round(ctx.spec.L / (2 * ctx.config.dx))
+    if split_rectangles:
+        return [rectangular_wall(lo + left, bottom_right - left, down, nx),
+                rectangular_wall(lo, top_left, left, ny),
+                rectangular_wall(bottom_right, hi, -left, ny),
+                rectangular_wall(top_left + left, hi - left, -down, nx)]
+
+    # The joined strips share their corner diagonals. Only the rims have exposed caps.
+    outer_left = lo + left + down
+    outer_right = bottom_right - left + down
+    strips = (filled_strip(lo, bottom_right, outer_left, outer_right, nx),
+              filled_strip(lo, top_left, outer_left, top_left + left, ny, exposed_end=True),
+              filled_strip(bottom_right, hi, outer_right, hi - left, ny, exposed_end=True))
+    faces, exposed = (torch.cat(parts) for parts in zip(*strips, strict=True))
+    return [fb.Discretization('triangles', faces, exposed_edges=exposed)]
+
+
+def tank_system(ctx, *, split_rectangles=False):
+    fluid, = (region for region in prepareRegions(ctx) if region.type == RegionType.Fluid)
+    ctx.config.regions = ctx.schemeConfig.regions = [fluid]
+    system = initializeWeaklyCompressibleSimulation(
+        [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False)
+    bodies = [
+        RigidBody(mass=None, inertia=None, kind=BCType.noSlip, sdf=None, discretization=wall,
+                  particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
+                  particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
+                  ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
+                  ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None)
+        for wall in tank_geometry(ctx, split_rectangles)
+    ]
+    pose = system.state.positions.new_zeros((len(bodies), 3))
+    system.state = withRoster(system.state, bodies, bodyPoses=pose,
                               bodyVelocities=torch.zeros_like(pose), bodyAccelerations=torch.zeros_like(pose))
     return system
 
 
-def observe(ctx, system):
+def observe(ctx, system, *, ceiling=False):
     s = system.state
     fluid = s.kinds == ParticleType.Fluid.value
     xy = s.positions[fluid]
@@ -86,6 +106,9 @@ def observe(ctx, system):
     if not ctx.param('semiPeriodic'):
         side = torch.minimum(xy[:, 0] - interior.min[0], interior.max[0] - xy[:, 0])
         gap = torch.minimum(bed, side)
+    if ceiling:
+        roof = interior.max[1] - xy[:, 1]
+        gap = torch.minimum(gap, roof)
     speed2 = s.velocities[fluid].square().sum(1)
     # Same ambient level as the registered hydrostatic initialization.
     # This comparison is diagnostic only.
@@ -103,6 +126,9 @@ def observe(ctx, system):
     if not ctx.param('semiPeriodic'):
         fields.update(inside_left=(xy[:, 0] < interior.min[0]).sum(),
                       inside_right=(xy[:, 0] > interior.max[0]).sum())
+    if ceiling:
+        fields.update(inside_ceiling=(roof < 0).sum(),
+                      ceiling_clear_beyond_support_dx=((roof - s.supports[fluid]) / dx).min())
     if s.surfaceIndicators is not None:
         mask = s.surfaceIndicators[fluid] > 0
         h = s.supports[fluid]
@@ -120,7 +146,7 @@ def observe(ctx, system):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('walls', choices=['analytic', 'sampled'])
+    parser.add_argument('walls', choices=['analytic', 'split-rectangles', 'sampled'])
     parser.add_argument('output', type=Path)
     parser.add_argument('--until', type=float, default=2.)
     parser.add_argument('--periodic-x', action='store_true', help='Replace the two side walls with a periodic seam.')
@@ -128,6 +154,9 @@ def main():
     parser.add_argument('--isolate-pressure', action='store_true',
                         help='Disable particle shifting and the wall impulse for the force diagnostic.')
     args = parser.parse_args()
+    split = args.walls == 'split-rectangles'
+    if args.periodic_x and split:
+        parser.error('The split rectangular tank has two side walls and a dry ceiling.')
     out = args.output.resolve()
     out.mkdir(exist_ok=True, parents=True)
     case, spec = tank_case(out, shifting=not args.isolate_pressure)
@@ -135,13 +164,15 @@ def main():
         Field('velocities', 'Speed (m/s)', mapping='L2Norm', vMin=0., vMax=.8),
         Field('densities', 'Density (kg/m³)', vMin=1., vMax=1.005),
     ], figsize=(12, 5))
-    analytic = args.walls == 'analytic'
+    analytic = args.walls != 'sampled'
     initial = {}
 
     def initialize(ctx, system):
         dambreakCase.initialConditions(ctx, system)
         state = system.state
         fluid = state.kinds == ParticleType.Fluid.value
+        initial['wall_layout'] = args.walls
+        initial['wall_bodies'] = len(state.rigidBodies)
         initial['fluid_rows'] = int(fluid.sum())
         sc = ctx.schemeConfig
         initial['solver'] = dict(shifting=sc.shiftProperties.active, shift_scheme=sc.shiftProperties.scheme.name,
@@ -158,8 +189,10 @@ def main():
             for name in ('positions', 'supports', 'velocities', 'densities', 'masses')
         }
 
-    case = replace(case, buildSystem=tank_system if analytic else case.buildSystem,
-                   initialConditions=initialize, diagnostics=observe, setupPlot=plot, updatePlot=update)
+    build = partial(tank_system, split_rectangles=split) if analytic else case.buildSystem
+    case = replace(case, buildSystem=build,
+                   initialConditions=initialize, diagnostics=partial(observe, ceiling=split),
+                   setupPlot=plot, updatePlot=update)
     overrides = dict(pressureForceTerm='nonConservative', elementMirrorPressure=analytic)
     if args.isolate_pressure:
         overrides['mdbcNoPenShiftMode'] = 'off'

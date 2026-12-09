@@ -139,7 +139,14 @@ and the impulse for a separate force diagnostic.
 ```sh
 python scripts/check_mirrored_hydrostatic_tank.py analytic results/mirrored-open-tank/analytic --until 2
 python scripts/check_mirrored_hydrostatic_tank.py sampled results/mirrored-open-tank/sampled --until 2
+python scripts/check_mirrored_hydrostatic_tank.py split-rectangles results/split-rectangle-tank/full --until 2
 ```
+
+The `split-rectangles` case gives the floor, two side walls and dry ceiling
+one stationary body each. The floor and ceiling span the outer width, and
+the side walls fit between them. Each rectangle uses filled analytic
+triangles and a closed contact perimeter. The trajectory records the
+clearance between the ceiling and the nearest fluid support.
 
 Use `--periodic-x` for a single floor spanning one horizontal period.
 For a release from uniform rest density, add `--initial-pressure zero`.
