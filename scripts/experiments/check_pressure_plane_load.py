@@ -224,6 +224,8 @@ def evolve(name, out, mode, duration, device, video, source=None):
             r = periodic_difference(st.positions, centre, domain.periodic, domain.max-domain.min).norm(dim=1)
             rows.append(dict(t=float(time), trace=(force/scale).tolist(), invalid=int(failed),
                              pair=(loads.bodies[0,CHANNEL,:2]/scale).tolist(), balance=balance,
+                             viscous=(loads.bodies[0,BodyLoadChannel.viscous,:2]/scale).tolist()
+                                     if loads.measured[0,BodyLoadChannel.viscous] else None,
                              gap_dx=float((r.min()-radius)/ctx.config.dx), inside=int((r<radius).sum())))
             return {}
         if square:

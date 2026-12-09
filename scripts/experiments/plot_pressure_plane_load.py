@@ -13,23 +13,34 @@ def read(root, name):
     return json.loads((root/name/'loads.json').read_text())
 
 
-def plot_wake(run):
+def plot_wake(run, total=False):
     rows = json.loads((run/'loads.json').read_text())['rows']
     time = [row['t'] for row in rows]
-    fig, axes = plt.subplots(2, 1, figsize=(9, 5.4), sharex=True, layout='constrained')
-    fig.suptitle('Cylinder wake at Re = 100  |  Pressure force on the cylinder')
-    for component, ax, ylabel in zip((0, 1), axes, ('Pressure drag $C_{D,p}$', 'Pressure lift $C_{L,p}$')):
+    if total and any(row.get('viscous') is None for row in rows):
+        raise ValueError('Total cylinder force requires measured viscous loads at every stage')
+    quantity = 'Total' if total else 'Pressure'
+    fig, axes = plt.subplots(2, 1, figsize=(11 if total else 9, 5.4), sharex=True, layout='constrained')
+    fig.suptitle(f'Cylinder wake at Re = 100  |  {quantity} force on the cylinder')
+    labels = ('Total drag $C_D$', 'Total lift $C_L$') if total else ('Pressure drag $C_{D,p}$', 'Pressure lift $C_{L,p}$')
+    for component, ax, ylabel in zip((0, 1), axes, labels):
         for key, color, label, style in [('pair', '#086f76', 'Applied wall reaction', '-'),
                                          ('trace', '#b5541a', 'Surface pressure integral', '--')]:
-            values = [row[key][component] for row in rows]
+            values = np.array([row[key][component] for row in rows])
+            if total:
+                values += [row['viscous'][component] for row in rows]
+                label += ' + viscosity' if key == 'trace' else ' (pressure + viscosity)'
             ax.plot(time, values, style, color=color, label=label, lw=1.7)
         ax.set(ylabel=ylabel, xlim=(time[0], time[-1]))
         ax.grid(axis='y', alpha=.22)
         ax.spines[['top', 'right']].set_visible(False)
-    axes[0].legend(ncol=2, loc='lower right', frameon=False)
+    if total:
+        # Table 3, doi:10.1115/1.4053539 (20D wide, free-slip sides, open outlet).
+        axes[0].axhline(1.48, ls=':', color='#484848', label='Yu et al. mean at 5% blockage')
+    axes[0].legend(ncol=1 if total else 2, loc='center left' if total else 'lower right',
+                   bbox_to_anchor=(1.01, .5) if total else None, frameon=False)
     axes[1].axhline(0, color='#666', lw=.7, zorder=0)
     axes[1].set_xlabel('Simulation time (s)')
-    fig.savefig(run/'cylinder-pressure-loads.png', dpi=180)
+    fig.savefig(run/f'cylinder-{quantity.lower()}-loads.png', dpi=180)
     plt.close(fig)
 
 
@@ -166,6 +177,9 @@ def plot(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('results', type=Path, help='Comparison root, or individual run directory for a detail plot')
-    parser.add_argument('--detail', choices=('wake', 'waterline', 'square'))
+    parser.add_argument('--detail', choices=('wake', 'wake-total', 'waterline', 'square'))
     args = parser.parse_args()
-    {None: plot, 'wake': plot_wake, 'waterline': plot_waterline, 'square': plot_square}[args.detail](args.results)
+    if args.detail == 'wake-total':
+        plot_wake(args.results, total=True)
+    else:
+        {None: plot, 'wake': plot_wake, 'waterline': plot_waterline, 'square': plot_square}[args.detail](args.results)
