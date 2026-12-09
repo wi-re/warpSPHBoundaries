@@ -15,7 +15,7 @@ CONTACT = LOCAL + ('wake-contact.patch',)
 VOLUME = ('wake-volume-pressure.patch',)
 MODELS = {
     'wall': LOCAL,
-    'mirror': ('wake-mirror.patch',),
+    'mirror': (),
     'whole': BASE + ('wake-whole.patch',),
     'contact': CONTACT,
     'contact-sum': CONTACT + ('wake-contact-sum.patch',),
@@ -63,11 +63,7 @@ def main():
         if changes == VOLUME:
             from wake_volume_pressure import VOLUME_MODELS
             solver.volume_pressure = VOLUME_MODELS[args.model]
-        pairing = nullcontext({})
-        if args.model == 'mirror':
-            from run_paired_tank import paired_operators
-            pairing = paired_operators(solver, 'mirror', output, measure_loads=args.wall_loads)
-        with pairing as stages, ExitStack() as hooks:
+        with ExitStack() as hooks:
             terms = ()
             if args.integrated_shift or args.gradient_shift:
                 from warpSPH.systems import weaklyCompressible
@@ -86,7 +82,7 @@ def main():
     path = output / 'summary.json'
     receipt = json.loads(path.read_text())
     receipt.update(pressure_model=args.model, kernel=args.kernel, integrated_shift=args.integrated_shift,
-                   gradient_only_wall_shift=args.gradient_shift, wall_loads=args.wall_loads, **stages)
+                   gradient_only_wall_shift=args.gradient_shift, wall_loads=args.wall_loads)
     path.write_text(json.dumps(receipt, indent=2))
 
 

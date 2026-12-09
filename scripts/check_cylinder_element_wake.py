@@ -52,6 +52,9 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
                                                       'exportRoot': str(output)})
         if document.variant != variant:
             raise ValueError('Run configuration and measured variant differ')
+    if pressure_model == 'mirror':
+        document = replace(document, solver={**document.solver, 'elementMirrorPressure': True,
+                                              'pressureForceTerm': 'nonConservative'})
     document.save(output / 'launch.json')
     spec = document.resolve(cylinderWakeCase)
     initialized = {}
@@ -65,6 +68,23 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
 
     def initialize(ctx, system):
         cylinderWakeCase.initialConditions(ctx, system)
+        if measure_loads:
+            from warpSPH.rigidBody.loads import BodyLoadChannel
+
+            step = ctx.stepFunction
+            channels = [BodyLoadChannel.pressure, BodyLoadChannel.viscous]
+
+            def measure_stage(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
+                result = step(system, dt, config, schemeConfig, verbose, stageIndex)
+                _, _, state, _, _, pressure, viscous, loads = result
+                force = loads.bodies[0, channels, :2]
+                masses = state.masses[:, None]
+                reaction = torch.stack([-(masses * a).sum(0, dtype=torch.float64) for a in (pressure, viscous)])
+                ctx.scratch['cylinderForces'] = (*force.flatten(), (force - reaction).abs().amax(),
+                                                 system.t, loads.measured[0, channels].all())
+                return result
+
+            ctx.bundle = replace(ctx.bundle, stepFunction=measure_stage)
         state = system.state
         if additional_wall_terms:
             from warpSPHBoundaries import fluxbridge as fb
@@ -107,14 +127,8 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
             state.velocities.square().sum(dim=1).masked_fill(~fluid, 0).max().sqrt(),
         )
         keys = ('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity')
-        if measure_loads and ctx.scratch.get('lastStageUpdate') is not None:
-            from warpSPH.rigidBody.loads import BodyLoadChannel
-            stage = ctx.scratch['lastStageUpdate']
-            channels = [BodyLoadChannel.pressure, BodyLoadChannel.viscous]
-            force = stage.wakeBodyLoads[0, channels, :2]
-            residual = (force - stage.wakeFluidReaction).abs().amax()
-            fields += (*force.flatten().unbind(), residual, stage.wakeLoadTime,
-                       stage.wakeMeasured[0, channels].all())
+        if measure_loads and 'cylinderForces' in ctx.scratch:
+            fields += ctx.scratch['cylinderForces']
             keys += (*force_columns, 'channels_measured')
         row = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
         if 'channels_measured' in row:
