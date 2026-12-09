@@ -283,8 +283,8 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
     def on_stage(ctx, state, boundary, domain):
         current.update(boundary=boundary, extra=gap_rows(ctx, state) if gap_rows else None)
 
-    def observe(boundary, state, domain, kernel, *, out=None):
-        rate = original(boundary, state, domain, kernel, out=out)
+    def observe(boundary, state, domain, kernel, **kwargs):
+        rate = original(boundary, state, domain, kernel, **kwargs)
         assert boundary is current["boundary"]
         records.append(_capture(boundary, state, domain, kernel, rate,
                                 sweep=not records, extra_rows=current["extra"]))

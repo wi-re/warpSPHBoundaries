@@ -256,14 +256,16 @@ def maple():
     return maple
 
 
-def _attach_probes(state, probes):
+def _attach_probes(state, probes, regions):
     """`state` with element bodies `(body, pose, source)` appended to its roster.
 
     Returns the new state and the `(source, row)` pairs of bodies that
     follow a sampled body's velocity.
     """
-    from warpSPH.rigidBody import withRoster
+    from warpSPH.rigidBody import attachRigidBodies, withRoster
 
+    if not state.rigidBodies:
+        state = attachRigidBodies(state, regions)
     roster = len(state.rigidBodies)
     bodies, poses, velocities, pairs = [], [], [], []
     for row, (body, pose, source) in enumerate(probes, start=roster):
@@ -319,7 +321,7 @@ def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=Fa
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
         if probes is not None:
-            system.state, _ = _attach_probes(system.state, probes(ctx, system.state))
+            system.state, _ = _attach_probes(system.state, probes(ctx, system.state), ctx.schemeConfig.regions)
 
     sys.setprofile(trace)
     try:
@@ -369,7 +371,7 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
-        system.state, pairs = _attach_probes(system.state, make_bodies(ctx, system.state))
+        system.state, pairs = _attach_probes(system.state, make_bodies(ctx, system.state), ctx.schemeConfig.regions)
         context.update(ctx=ctx, pairs=pairs)
 
     def post_step(ctx, state, step):

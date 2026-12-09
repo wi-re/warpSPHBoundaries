@@ -47,7 +47,7 @@ def _run(case, tensor, *, steps, probes=None, params=None, graph=False, observe=
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
         if probes is not None:
-            system.state, _ = _attach_probes(system.state, probes(ctx, system.state))
+            system.state, _ = _attach_probes(system.state, probes(ctx, system.state), ctx.schemeConfig.regions)
 
     def trace(frame, event, result):
         nonlocal inputs

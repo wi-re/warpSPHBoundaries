@@ -47,7 +47,7 @@ def _run_openflow(tensor, with_disc):
         assert disc.kind == "discs"
         probed.update(radius=float(wp.to_torch(disc.radii)[0]),
                       support=float(system.state.supports.max()))
-        system.state, _ = _attach_probes(system.state, bodies if with_disc else bodies[:-1])
+        system.state, _ = _attach_probes(system.state, bodies if with_disc else bodies[:-1], ctx.schemeConfig.regions)
 
     state_type = tensor(0)
     error = None
@@ -105,7 +105,7 @@ def test_openflow_rejects_element_bodies_attached_during_dfsph_restore(tensor, t
 
     def restore_elements(ctx, system, _checkpoint):
         channel_walls = _channel_bodies(ctx, "polygons")[:-1]
-        system.state, _ = _attach_probes(system.state, channel_walls)
+        system.state, _ = _attach_probes(system.state, channel_walls, ctx.schemeConfig.regions)
 
     checkpoint = tmp_path / "trajectory" / "initial.h5"
     with pytest.raises(NotImplementedError, match="Non-particle body discretizations.*dfsph"):
