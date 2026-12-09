@@ -120,9 +120,84 @@ def rejected_fit(status, state, config, time, stage, *, tank_waterline=False):
     return record
 
 
-def evolve(name, out, mode, duration, device, video, source=None, *, wake_startup=False):
+def audit_wall_local_pressure(ctx, result, *, side_walls):
+    """Compare local pressure forces on the first tank RHS without changing its update."""
+    from warpSPH.modules.density.gradRhoL import computeGradRhoL
+    from warpSPH.modules.pressure import computePressureForceSurfaceAware
+    from warpSPH.modules.pressure.elementWall import pressureWallAcceleration
+
+    update, adjacency, state, boundary, _, mirrored = result[:6]
+    config, scheme = ctx.config, ctx.schemeConfig
+    contact_scheme = replace(scheme, elementMirrorPressure=False)
+    interior = ctx.scratch['interiorDomain']
+    x, y = state.positions.unbind(dim=1)
+    floor_gap = y - interior.min[1]
+    lake_level = (ctx.param('fillRatio') - .5) * ctx.spec.L
+    h, dx = state.supports, config.dx
+    floor = floor_gap < h
+    surface = lake_level - y < h
+    regions = {'flat_floor_first_row': floor_gap < dx}
+    near_wall = floor
+    if side_walls:
+        side_gap = torch.minimum(x - interior.min[0], interior.max[0] - x)
+        side = side_gap < h
+        near_wall = floor | side
+        regions = {'flat_floor_first_row': (floor_gap < dx) & ~side,
+                   'straight_side_first_row': (side_gap < dx) & ~floor & ~surface,
+                   'bottom_corners': floor & side,
+                   'waterline': surface & side}
+    regions['free_surface_away_from_walls'] = surface & ~near_wall
+    regions['interior_away_from_walls_and_surface'] = ~surface & ~near_wall
+
+    fluid = computePressureForceSurfaceAware(state, config, scheme, adjacency)
+    other = update.dvdt - (fluid + mirrored)
+    hydro_slope = state.positions.new_zeros(state.positions.shape)
+    hydro_slope[:, 1] = -scheme.fluid.restDensity * ctx.param('gravityMagnitude')
+    reference = other - hydro_slope / state.densities[:, None]
+    record = dict(dx=dx, rho0=scheme.fluid.restDensity)
+    for name in ('constant', 'hydrostatic'):
+        sampled = state
+        particle_force, wall_force, remainder = fluid, mirrored, other
+        known_slope = hydro_slope
+        if name == 'constant':
+            sampled = replace(state, pressures=torch.full_like(state.pressures, float(state.pressures.max())))
+            particle_force = computePressureForceSurfaceAware(sampled, config, scheme, adjacency)
+            wall_force = pressureWallAcceleration(boundary, sampled, config, scheme, None)
+            remainder = torch.zeros_like(other)
+            known_slope = torch.zeros_like(hydro_slope)
+        slope = computeGradRhoL(sampled, config, scheme, adjacency, None, field=sampled.pressures)
+        contact = pressureWallAcceleration(boundary, sampled, config, contact_scheme, slope)
+        exact_contact = pressureWallAcceleration(boundary, sampled, config, contact_scheme, known_slope)
+        baseline = particle_force + wall_force
+        local_force = torch.where(near_wall[:, None], -slope / state.densities[:, None], baseline)
+        variants = {'mirror': baseline, 'wall_only_taylor': particle_force + contact,
+                    'wall_only_prescribed_slope': particle_force + exact_contact,
+                    'wall_local_gradient_force': local_force}
+        record[name] = {}
+        for label, mask in regions.items():
+            region = dict(particles=int(mask.sum()))
+            if region['particles'] == 0:
+                continue
+            for variant, force in variants.items():
+                net = (force + remainder)[mask]
+                region[variant] = dict(mean=net.mean(0).tolist(),
+                                       rms=float(net.square().sum(1).mean().sqrt()),
+                                       peak=float(net.norm(dim=1).max()))
+            record[name][label] = region
+        record[name]['wall_only_outside_max_delta'] = float(
+            (variants['wall_only_taylor'] - baseline)[~near_wall].abs().max())
+        record[name]['local_gradient_outside_max_delta'] = float(
+            (local_force - baseline)[~near_wall].abs().max())
+    record['expected_hydrostatic_peak_from_initial_profile'] = float(reference.norm(dim=1).max())
+    return record
+
+
+def evolve(name, out, mode, duration, device, video, source=None, *, wake_startup=False,
+           first_pressure_audit=False):
     if mode not in ('mirror', 'contact', 'mls_contact'):
         raise ValueError(f'Unsupported pressure model: {mode}')
+    if first_pressure_audit and (name not in ('tank', 'floor') or mode != 'mirror'):
+        raise ValueError('The frozen pressure audit requires the mirrored tank or floor case')
     square = name in ('square', 'spin')
     wake = name == 'wake'
     sources = {'floor': 'hydrostatic-pressure-pair/mirror',
@@ -137,6 +212,10 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
         nSteps=None, exportRoot=str(out))
     spec = spec.merged(schemeOverrides={**spec.schemeOverrides, 'elementMirrorPressure': mode != 'contact',
                                        'pressureForceTerm': 'nonConservative'})
+    if first_pressure_audit:
+        spec = spec.merged(nSteps=1, tLimit=None, plot=False, video=False, store=False,
+                           params={'shifting': False},
+                           schemeOverrides={**spec.schemeOverrides, 'mdbcNoPenShiftMode': 'off'})
     if wake and not wake_startup:
         checkpoint = next(source.glob('*/trajectory/state_120000.h5'))
         with h5py.File(checkpoint) as f:
@@ -182,6 +261,9 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
         def measured(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
             nonlocal latest, last_stage
             result = step(system, dt, config, schemeConfig, verbose, stageIndex)
+            if first_pressure_audit and latest is None and not rows:
+                audit = audit_wall_local_pressure(ctx, result, side_walls=name == 'tank')
+                (out/'first-pressure.json').write_text(json.dumps(finite(audit), indent=2, allow_nan=False))
             if mode == 'mls_contact':
                 last_stage = (result[5].fit_status, result[2], config, torch.as_tensor(system.t).clone(), stageIndex)
                 if not affine_contact_check:
@@ -345,6 +427,8 @@ if __name__ == '__main__':
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--source', type=Path, help='Directory containing the original case export and checkpoints')
     parser.add_argument('--wake-startup', action='store_true', help='Start the cylinder case at its configured initial conditions')
+    parser.add_argument('--first-pressure-audit', action='store_true',
+                        help='Compare wall-local pressure variants on the initial tank or floor state')
     parser.add_argument('--video', action='store_true')
     args = parser.parse_args()
     if args.wake_startup and args.case != 'wake':
@@ -352,5 +436,5 @@ if __name__ == '__main__':
     args.output.mkdir(exist_ok=True, parents=True)
     data = (cylinder_checkpoints(args.device, args.source) if args.case == 'cylinder' else
             evolve(args.case, args.output, args.mode, args.duration, args.device, args.video, args.source,
-                   wake_startup=args.wake_startup))
+                   wake_startup=args.wake_startup, first_pressure_audit=args.first_pressure_audit))
     (args.output/'loads.json').write_text(json.dumps(finite(data), indent=2, allow_nan=False))
