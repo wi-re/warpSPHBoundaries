@@ -1,4 +1,4 @@
-"""Matched open hydrostatic tanks with a floor and two vertical side walls."""
+"""Compare open tanks with side walls or a horizontally periodic floor."""
 import argparse
 from dataclasses import replace
 from hashlib import sha256
@@ -37,14 +37,21 @@ def tank_system(ctx):
     interior = ctx.scratch['interiorDomain']
     lo, hi = interior.min, interior.max
     down = lo.new_tensor((0., -ctx.param('band') * ctx.config.dx))
-    left = down.flip(0)
-    bottom_right = torch.stack((hi[0], lo[1]))
-    top_left = torch.stack((lo[0], hi[1]))
-    # Extend the floor through the side-wall thickness. Both side strips start at its upper face.
     nx = round(ctx.param('W') / (2 * ctx.config.dx))
-    ny = round(ctx.spec.L / (2 * ctx.config.dx))
-    faces = torch.cat((filled_strip(lo + left, bottom_right - left, down, nx),
-                       filled_strip(lo, top_left, left, ny), filled_strip(bottom_right, hi, -left, ny)))
+    if ctx.param('semiPeriodic'):
+        # Tile exactly one period, from seam to seam, without end caps or overlap.
+        domain = ctx.config.domain
+        start = torch.stack((domain.min[0], lo[1]))
+        end = torch.stack((domain.max[0], lo[1]))
+        faces = filled_strip(start, end, down, nx)
+    else:
+        # Extend the floor through the side-wall thickness. Both sides start at its upper face.
+        left = down.flip(0)
+        bottom_right = torch.stack((hi[0], lo[1]))
+        top_left = torch.stack((lo[0], hi[1]))
+        ny = round(ctx.spec.L / (2 * ctx.config.dx))
+        faces = torch.cat((filled_strip(lo + left, bottom_right - left, down, nx),
+                           filled_strip(lo, top_left, left, ny), filled_strip(bottom_right, hi, -left, ny)))
     body = RigidBody(mass=None, inertia=None, kind=BCType.noSlip, sdf=None,
                      discretization=fb.Discretization('triangles', faces),
                      particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
@@ -65,10 +72,12 @@ def observe(ctx, system):
     depth = ctx.param('fillRatio') * ctx.spec.L
     level = interior.min[1] + depth
     dx = ctx.config.dx
-    side = torch.minimum(xy[:, 0] - interior.min[0], interior.max[0] - xy[:, 0])
     bed = xy[:, 1] - interior.min[1]
+    gap = bed
+    if not ctx.param('semiPeriodic'):
+        side = torch.minimum(xy[:, 0] - interior.min[0], interior.max[0] - xy[:, 0])
+        gap = torch.minimum(bed, side)
     speed2 = s.velocities[fluid].square().sum(1)
-    inside = (side < 0) | (bed < 0)
     # Same ambient level as the registered hydrostatic initialization.
     # This comparison is diagnostic only.
     nominal_level = depth - ctx.spec.L / 2
@@ -77,20 +86,23 @@ def observe(ctx, system):
     pressure = weaklyCompressibleEOS(s, ctx.schemeConfig)[fluid]
     fields = dict(
         rms_speed=speed2.mean().sqrt(), peak_speed=speed2.max().sqrt(),
-        min_wall_gap_dx=torch.minimum(side, bed).min() / dx,
-        inside=inside.sum(), inside_floor=(bed < 0).sum(),
-        inside_left=(xy[:, 0] < interior.min[0]).sum(),
-        inside_right=(xy[:, 0] > interior.max[0]).sum(),
+        min_wall_gap_dx=gap.min() / dx,
+        inside=(gap < 0).sum(), inside_floor=(bed < 0).sum(),
         top_height=xy[:, 1].max() - level,
         pressure_rms_over_head=(pressure - hydro).square().mean().sqrt() / (rho_g * depth),
     )
+    if not ctx.param('semiPeriodic'):
+        fields.update(inside_left=(xy[:, 0] < interior.min[0]).sum(),
+                      inside_right=(xy[:, 0] > interior.max[0]).sum())
     if s.surfaceIndicators is not None:
         mask = s.surfaceIndicators[fluid] > 0
         h = s.supports[fluid]
-        near = torch.minimum(bed, side) < h
+        near = gap < h
         submerged = xy[:, 1] < level - 2 * h
         waterline = (level - xy[:, 1]).abs() < dx
-        regions = {'submerged_wall': near & submerged, 'top': waterline, 'contact_line': waterline & (side < h)}
+        regions = {'submerged_wall': near & submerged, 'top': waterline}
+        if not ctx.param('semiPeriodic'):
+            regions['contact_line'] = waterline & (side < h)
         for name, region in regions.items():
             fields[name + '_count'] = region.sum()
             fields[name + '_flagged'] = (region & mask).sum()
@@ -102,6 +114,8 @@ def main():
     parser.add_argument('walls', choices=['analytic', 'sampled'])
     parser.add_argument('output', type=Path)
     parser.add_argument('--until', type=float, default=2.)
+    parser.add_argument('--periodic-x', action='store_true', help='Replace the two side walls with a periodic seam.')
+    parser.add_argument('--initial-pressure', choices=['hydrostatic', 'zero'], default='hydrostatic')
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(exist_ok=True, parents=True)
@@ -118,6 +132,10 @@ def main():
         state = system.state
         fluid = state.kinds == ParticleType.Fluid.value
         initial['fluid_rows'] = int(fluid.sum())
+        pressure = weaklyCompressibleEOS(state, ctx.schemeConfig)[fluid]
+        initial['pressure_range'] = [float(pressure.min()), float(pressure.max())]
+        if args.initial_pressure == 'zero' and initial['pressure_range'] != [0., 0.]:
+            raise ValueError(f"Requested zero initial EOS pressure, found {initial['pressure_range']}")
         initial['fluid_sha256'] = {
             name: sha256(getattr(state, name)[fluid].cpu().contiguous().numpy().tobytes()).hexdigest()
             for name in ('positions', 'supports', 'velocities', 'densities', 'masses')
@@ -126,7 +144,9 @@ def main():
     case = replace(case, buildSystem=tank_system if analytic else case.buildSystem,
                    initialConditions=initialize, diagnostics=observe, setupPlot=plot, updatePlot=update)
     spec = spec.merged(
-        nSteps=None, tLimit=args.until, params={'semiPeriodic': False}, kernel='Wendland4',
+        nSteps=None, tLimit=args.until,
+        params={'semiPeriodic': args.periodic_x, 'hydrostaticInit': args.initial_pressure == 'hydrostatic'},
+        kernel='Wendland4',
         plotBackend='vispy', plotInterval=60, show=False, video=True, plot=True, progress=True,
         exportRoot=str(out), stallProgress=1e-3, velocityAlarmPlotInterval=1,
         schemeOverrides=dict(mdbcNoPenShiftMode='off', pressureForceTerm='nonConservative',

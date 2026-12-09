@@ -137,6 +137,11 @@ python scripts/check_mirrored_hydrostatic_tank.py analytic results/mirrored-open
 python scripts/check_mirrored_hydrostatic_tank.py sampled results/mirrored-open-tank/sampled --until 2
 ```
 
+Use `--periodic-x` for a single floor spanning one horizontal period.
+For a release from uniform rest density, add `--initial-pressure zero`.
+The driver checks the initial fluid EOS pressure before stepping. Gravity
+and pressure evolution are active for both initializations.
+
 Compare the initial fluid field hashes in `summary.json`. The trajectory
 records wall crossings by face, RMS speed, pressure RMS error relative
 to the initial hydrostatic head, and the dilated surface flags at wetted
