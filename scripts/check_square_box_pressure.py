@@ -87,7 +87,7 @@ def measure_stage(ctx, result):
     return fields
 
 
-def experiment(root, layout, ratio, duration, video, shifting):
+def experiment(root, layout, ratio, duration, video, shifting, speed_max=.025):
     out = root / f'{layout}-{ratio:g}'
     out.mkdir(parents=True, exist_ok=True)
     case, spec = tank_case(out, shifting=shifting)
@@ -126,7 +126,7 @@ def experiment(root, layout, ratio, duration, video, shifting):
                     peak_displacement_dx=float(displacement.max()), inside=int(inside.sum()))
 
     plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm',
-                                      vMin=0., vMax=.025)], figsize=(8, 8))
+                                      vMin=0., vMax=speed_max)], figsize=(8, 8))
     spec = spec.merged(nx=64, L=1., kernel='Wendland4', nSteps=None, tLimit=duration,
                        params=dict(W=1., fillRatio=1., semiPeriodic=False, disableGravity=True,
                                    hydrostaticInit=False, referenceVelocity=1.),
@@ -152,6 +152,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path('results/square-box-pressure'))
     parser.add_argument('--until', type=float, default=.5)
+    parser.add_argument('--density-ratios', nargs='+', type=float, default=[1., 1.01],
+                        help='Initial densities as multiples of the rest density.')
+    parser.add_argument('--speed-max', type=float, default=.025, help='Upper limit of the video speed scale in m/s.')
     parser.add_argument('--no-video', action='store_true')
     parser.add_argument('--no-shifting', action='store_true',
                         help='Repeat with particle shifting disabled. Keep the wall contact impulse.')
@@ -160,9 +163,9 @@ def main():
     if args.no_shifting:
         root = root / 'without-shifting'
     hashes = set()
-    for ratio in (1., 1.01):
+    for ratio in args.density_ratios:
         for layout in ('sampled', 'analytic'):
-            summary = experiment(root, layout, ratio, args.until, not args.no_video, not args.no_shifting)
+            summary = experiment(root, layout, ratio, args.until, not args.no_video, not args.no_shifting, args.speed_max)
             hashes.add(summary['first']['fluid_position_hash'])
             print(layout, ratio, summary['last'], flush=True)
     assert len(hashes) == 1, 'Initial fluid lattices differ'
