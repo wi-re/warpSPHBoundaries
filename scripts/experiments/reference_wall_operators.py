@@ -6,7 +6,7 @@ Ferrand's physical face data comes from the caller's vertex discretization.
 Neither function advances the parent scheme's density or momentum.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 import warp as wp
@@ -15,6 +15,7 @@ from warpSPHBoundaries.fluxbridge.edges.kernel_trace import segment_kernel_flux
 from warpSPHBoundaries.fluxbridge.triangles.search import cross
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 from warpSPHBoundaries.fluxbridge.types.views import array_view
+from warpSPHCore import GradientScheme, LaplacianScheme, OperationDirection, OperationProperties, WarpOperation, warpOperation
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
@@ -35,6 +36,20 @@ class FerrandFaces:
 
 
 @dataclass(frozen=True)
+class FerrandVertices:
+    """Reconstructed thermodynamic and friction values of stationary vertices."""
+
+    density: torch.Tensor
+    pressure: torch.Tensor
+    shear_stress: torch.Tensor
+
+    def faces(self, endpoints):
+        """Average the two vertex rows of each authored face as in Eqs. (32), (38)."""
+        return FerrandFaces(self.density[endpoints].mean(dim=-1), self.pressure[endpoints].mean(dim=-1),
+                            self.shear_stress[endpoints].mean(dim=-2))
+
+
+@dataclass(frozen=True)
 class ReferenceWallTerms:
     """Fluid support fraction and wall-only rates, already divided by gamma."""
 
@@ -42,6 +57,77 @@ class ReferenceWallTerms:
     pressure: torch.Tensor
     density_rate: torch.Tensor
     viscosity: torch.Tensor
+
+
+def reconstruct_ferrand_vertices(fluid, vertices, config, adjacency, *, viscosity, body_acceleration,
+                                 fluid_wall_gaps, fluid_wall_normals):
+    """Shepard reconstruct Ferrand (30), (38) for a frozen planar no-slip case.
+
+    `fluid` contains the fluid particles only, and `vertices` is its separate
+    fixed wall vertex cloud. Use a Core gather list from vertices to fluid.
+    Supply each fluid particle's positive clearance and unit normal into
+    the fluid on its nearest plane, with non-overlapping wall support bands.
+    `body_acceleration` is the uniform external acceleration vector.
+    """
+    from warpSPH.modules.incompressible.wp_wallMoment import computeWallMomentWarp
+
+    rho = fluid.densities
+    velocity = fluid.velocities
+    speed_normal = (velocity * fluid_wall_normals).sum(dim=-1)
+    tangential = velocity - speed_normal[:, None] * fluid_wall_normals
+    shear = (rho * viscosity / fluid_wall_gaps)[:, None] * tangential
+    head = fluid.pressures / rho + .5 * velocity.square().sum(dim=-1)
+    fields = torch.column_stack((torch.ones_like(rho), rho, head, shear))
+    props = OperationProperties(config.kernel, WarpOperation.Interpolate,
+                                operationMode=OperationDirection.FluidToBoundary)
+    sums = warpOperation(vertices, props, config.domain, referenceValues=fields,
+                         adjacency=adjacency, referenceParticles=fluid)
+    # The existing moment includes rho_b, while the head uses apparent
+    # volume alone. Absorb the extra factor into its per-reference weight.
+    moment = computeWallMomentWarp(vertices, props, config.domain,
+                                   queryVolumes=vertices.masses / vertices.densities,
+                                   referenceVolumes=fluid.masses / rho.square(),
+                                   adjacency=adjacency, referenceParticles=fluid)
+    denominator = sums[:, 0]
+    vertex_density = sums[:, 1] / denominator
+    vertex_pressure = vertex_density * (sums[:, 2] + (moment * body_acceleration).sum(dim=-1)) / denominator
+    return FerrandVertices(vertex_density, vertex_pressure, sums[:, 3:] / denominator[:, None])
+
+
+def evaluate_ferrand_vertex_terms(fluid, vertices, values, config, adjacency, gamma, *, viscosity):
+    """Frozen Ferrand pair contribution from half-mass stationary planar vertices.
+
+    `vertices` is the caller's planar half-mass cloud with boundary kinds.
+    Use a Core gather list from fluid to vertices. `values` holds the current
+    reconstructed vertex pressure and density. The caller adds the segment
+    and the gamma-renormalized fluid-only terms if evaluating the full RHS.
+    The viscosity shares Core Brookshaw's small denominator regularization.
+    """
+    vertices = replace(vertices, densities=values.density)
+    props = OperationProperties(config.kernel, WarpOperation.Gradient, gradientMode=GradientScheme.Symmetric,
+                                operationMode=OperationDirection.BoundaryToFluid)
+    pressure = -warpOperation(fluid, props, config.domain, queryValues=fluid.pressures,
+                              referenceValues=values.pressure, adjacency=adjacency,
+                              referenceParticles=vertices) / (fluid.densities * gamma)[:, None]
+    wall_velocity = torch.zeros_like(vertices.positions)
+    props = replace(props, operation=WarpOperation.Divergence, gradientMode=GradientScheme.Difference)
+    divergence = warpOperation(fluid, props, config.domain, queryValues=fluid.velocities,
+                               referenceValues=wall_velocity, adjacency=adjacency,
+                               referenceParticles=vertices, consistentDivergence=True)
+    density_rate = -(fluid.densities / gamma) * divergence.squeeze(dim=-1)
+    props = replace(props, operation=WarpOperation.Laplacian, laplacianMode=LaplacianScheme.Brookshaw)
+    volume_laplacian = warpOperation(fluid, props, config.domain, queryValues=fluid.velocities,
+                                     referenceValues=wall_velocity, adjacency=adjacency,
+                                     referenceParticles=vertices)
+    mass_laplacian = warpOperation(fluid, props, config.domain, queryValues=fluid.velocities,
+                                   referenceValues=wall_velocity, adjacency=adjacency,
+                                   referenceParticles=vertices, queryVolumes=fluid.masses,
+                                   referenceVolumes=vertices.masses)
+    # (mu_i + mu_j) V_j / rho_i with mu = nu rho, split across two
+    # Core Brookshaw calls using V_j and m_j respectively.
+    momentum_rate = (.5 * viscosity / gamma)[:, None] * (
+        volume_laplacian + mass_laplacian / fluid.densities[:, None])
+    return ReferenceWallTerms(gamma, pressure, density_rate, momentum_rate)
 
 
 @wp.kernel(enable_backward=False)
