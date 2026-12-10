@@ -8,7 +8,7 @@ import json
 from run_pcbi_tank import experiment_solver
 
 
-def run_case(output, base_spec):
+def run_case(output, base_spec, projected):
     from check_mirrored_hydrostatic_tank import observe, tank_case, tank_system
     from warpSPH.cases.common.plotting import Field, particlePlot
     from warpSPH.modules.deltaSPH.elementWall import requireAffineViscosityWall
@@ -37,7 +37,7 @@ def run_case(output, base_spec):
     def initialize(ctx, system):
         initial(ctx, system)
         # Prepare the slip metadata and reject unsupported term requests before stepping.
-        requireAffineViscosityWall(system.state, ctx.config, ctx.schemeConfig)
+        requireAffineViscosityWall(system.state, ctx.config, ctx.schemeConfig, projected=projected)
 
     def record(ctx, system):
         state = system.state
@@ -62,7 +62,8 @@ def run_case(output, base_spec):
     viewer = None
     try:
         from warpsph_remote.publisher import SimulationPublisher
-        viewer = SimulationPublisher("Dam break | affine analytic wall viscosity", measurements=True)
+        label = "projected" if projected else "scalar Laplacian"
+        viewer = SimulationPublisher(f"Dam break | affine {label} wall viscosity", measurements=True)
         registration = dict(run_id=viewer.id, endpoint=viewer.info["endpoint"])
         case = viewer.bind_case(case)
     except Exception as error:
@@ -84,7 +85,7 @@ def run_case(output, base_spec):
     if frames[-1][0] != rows[-1]["t"]:
         record(result.ctx, result.state)
     write_time_series_pvd(output / "particles" / "tank.pvd", frames)
-    report = dict(viewer=registration, steps=result.nSteps, seconds=result.wallTime,
+    report = dict(projected=projected, viewer=registration, steps=result.nSteps, seconds=result.wallTime,
                   video=result.videoPath, diverged=result.diverged, reason=result.stopReason,
                   final=rows[-1], peak_speed=max(row["peak_speed"] for row in rows),
                   min_wall_gap_dx=min(row["min_wall_gap_dx"] for row in rows),
@@ -98,9 +99,12 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--base-spec", type=Path,
                         help="Optional saved CaseSpec to match an earlier baseline")
+    parser.add_argument("--projected", action="store_true",
+                        help="Continue the two-sided pair-direction-projected viscosity into the wall")
     args = parser.parse_args()
-    with experiment_solver(changes=["affine-wall-viscosity.patch"]):
-        run_case(args.output.resolve(), args.base_spec)
+    patch = "projected-wall-viscosity.patch" if args.projected else "affine-wall-viscosity.patch"
+    with experiment_solver(changes=[patch]):
+        run_case(args.output.resolve(), args.base_spec, args.projected)
 
 
 if __name__ == "__main__":
