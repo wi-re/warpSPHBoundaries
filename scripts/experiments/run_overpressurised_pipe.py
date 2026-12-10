@@ -5,6 +5,7 @@ rows between walls at 0 and 0.21 m. The period is 0.10 m. Figure 3 gives
 a pressure colour bin but no initial pressure, sound speed, support or
 elapsed time. The defaults below are assumptions for a matched experiment.
 Ferrand Eqs. (17) and (23) are measured on the initial state only.
+Use ``--rest-density 1`` to run in normalized mass and pressure units.
 """
 
 import argparse
@@ -42,7 +43,7 @@ PERIOD = .10
 GAP = .21
 C0 = 20.
 RHO0 = 1000.
-MODES = ('sampled', 'sampled-shift-corrected', 'mirror', 'contact-sum', 'difference', 'product',
+MODES = ('sampled', 'sampled-shift', 'sampled-shift-corrected', 'mirror', 'contact-sum', 'difference', 'product',
          'product-mirror-continuity', 'mirror-shift', 'mirror-shift-corrected')
 
 
@@ -95,7 +96,7 @@ def frozen_gradients(state, cfg, fluid_adjacency, endpoints, live_acceleration):
                                             eq23_vertices=vertices.pressure, eq23_segments=surface.pressure))
 
 
-def experiment(root, mode, pressure, until, video):
+def experiment(root, mode, pressure, until, video, *, rest_density=RHO0):
     output = root / mode
     output.mkdir(parents=True, exist_ok=True)
     sampled = mode.startswith('sampled')
@@ -109,7 +110,7 @@ def experiment(root, mode, pressure, until, video):
         params=dict(W=PERIOD, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True, fullyPeriodic=False,
                     hydrostaticInit=False, enableNoise=False, enableFreestream=False, obstacleActive=False,
                     disableGravity=True, alignBoundaryLattice=False, inviscid=True, alpha=.01,
-                    shifting='-shift' in mode, wallBC='noSlip', rho0=RHO0,
+                    shifting='-shift' in mode, wallBC='noSlip', rho0=rest_density,
                     referenceVelocity=1., machTarget=1. / C0),
         schemeOverrides=dict(elementMirrorPressure=not (sampled or difference or mode == 'contact-sum'),
                              pressureForceTerm='conservative' if difference else 'nonConservative',
@@ -127,7 +128,7 @@ def experiment(root, mode, pressure, until, video):
         ctx.config.domain.min[1] -= DX / 2
         ctx.config.domain.max[1] += DX / 2
         ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
-        ctx.schemeConfig.fluid.restDensity = RHO0
+        ctx.schemeConfig.fluid.restDensity = rest_density
         ctx.schemeConfig.fluid.polytropicExponent = 7.
         if mode.endswith('-shift-corrected'):
             ctx.schemeConfig.shiftProperties.correctdrhodt = True
@@ -186,15 +187,15 @@ def experiment(root, mode, pressure, until, video):
                                    (torch.arange(20, device=x0.device, dtype=x0.dtype) - 9.5) * DX)
         assert int(fluid.sum()) == 200 and ctx.config.domain.periodic.tolist() == [True, False]
         assert ctx.schemeConfig.fluid.fixedSoundSpeed == C0
-        rho = RHO0 * (1 + 7 * pressure / (RHO0 * C0**2)) ** (1 / 7)
+        rho = rest_density * (1 + 7 * pressure / (rest_density * C0**2)) ** (1 / 7)
         state.densities.fill_(rho)
         state.masses.fill_(rho * DX**2)
         state.pressures = weaklyCompressibleEOS(state, ctx.schemeConfig)
         torch.testing.assert_close(state.pressures[fluid], state.pressures.new_full((200,), pressure),
-                                   rtol=2.e-5, atol=.02)
+                                   rtol=2.e-5, atol=0.)
         first.update(pressure=float(state.pressures[fluid][0]), support=float(state.supports[fluid][0]),
                      lattice=sha256(x0.cpu().numpy().tobytes()).hexdigest(), fluid_count=int(fluid.sum()),
-                     rest_density=RHO0, sound_speed=C0, timestep=ctx.config.dt)
+                     rest_density=rest_density, sound_speed=C0, timestep=ctx.config.dt)
         step = ctx.stepFunction
 
         def measured(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
@@ -244,8 +245,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('mode', choices=MODES)
-    parser.add_argument('--pressure', type=float, default=25000.)
+    parser.add_argument('--rest-density', type=float, default=RHO0)
+    parser.add_argument('--pressure', type=float, help='Initial pressure in the chosen units (25 × rest density by default)')
     parser.add_argument('--until', type=float, default=.25)
     parser.add_argument('--no-video', action='store_true')
     args = parser.parse_args()
-    experiment(args.output.resolve(), args.mode, args.pressure, args.until, not args.no_video)
+    pressure = 25. * args.rest_density if args.pressure is None else args.pressure
+    experiment(args.output.resolve(), args.mode, pressure, args.until, not args.no_video,
+               rest_density=args.rest_density)
