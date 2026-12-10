@@ -331,6 +331,43 @@ python scripts/plot_periodic_hydrostatic_tank.py results/tank-settling/sampled \
     --element results/tank-settling/element --settling
 ```
 
+### Ferrand pressure in the overpressurised pipe and hydrostatic tank
+
+The pipe uses the lattice shown in Fig. 3. Its support, initial pressure,
+sound speed and duration are explicit comparison inputs. The frozen
+control records the geometric support fraction and the three Eq. (23)
+pressure contributions. Eqs. (17) and (23) then run with the same masses,
+time step and closed-pipe density evolution from Eq. (42). The geometric
+support fraction comes from the analytic occupancy at each position.
+[Ferrand et al., Fig. 3 and §§3.1–3.5](https://doi.org/10.1002/fld.3666)
+
+```sh
+out=results/ferrand-published-pressure
+mkdir -p "$out"
+python scripts/experiments/run_overpressurised_pipe.py "$out/frozen" \
+  mirror --rest-density 1 --until 0.0002 --no-video
+FERRAND_PIPE_INPUTS="$PWD/$out/frozen/mirror/pipe-inputs.mpl" \
+  bash maple/verify_scripts.sh 76_ferrand_pipe_pressure > "$out/maple.log"
+for equation in eq17 eq23; do
+  python scripts/experiments/run_overpressurised_pipe.py "$out/trajectory" \
+    "$equation" --rest-density 1 --until 0.25 --no-video
+done
+python scripts/experiments/plot_overpressurised_pipe.py "$out/trajectory" \
+  --frozen "$out/frozen/mirror/summary.json" --maple "$out/maple.log"
+```
+
+The hydrostatic pressure experiment evaluates Eqs. (23), (30) and (32)
+with the existing tank's δ-SPH continuity, diffusion, shifting and
+contact settings. Its wall vertices lie one particle spacing apart on
+the physical inner faces. A split-tank corner shares a quarter-volume
+vertex between its faces. The segment pressure requires a fluid donor
+at each endpoint.
+
+```sh
+python scripts/experiments/run_hydrostatic_pressure_pair.py \
+  path/to/tank/caseSpec.json "$out/hydrostatic" ferrand
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

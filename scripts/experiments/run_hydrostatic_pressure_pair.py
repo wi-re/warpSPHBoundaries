@@ -5,30 +5,121 @@ from dataclasses import replace
 from functools import partial
 from hashlib import sha256
 import json
+from math import isfinite
 from pathlib import Path
 
 import torch
+from warpSPHBoundaries import fluxbridge as fb
+from warpSPHCore import ParticleState
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.rigidBody.loads import BodyLoadChannel
 from warpSPH.runner import CaseSpec, run
 from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
 
-from run_square_pressure_pair import product_pressure_pair
-from check_mirrored_hydrostatic_tank import observe, tank_case, tank_system
+from run_square_pressure_pair import pressure_assembly, product_pressure_pair
+from check_mirrored_hydrostatic_tank import filled_strip, observe, rectangular_wall, tank_case, tank_system
+from reference_wall_operators import ferrand_pressure
+
+
+def ferrand_tank_walls(ctx):
+    """Author wall vertices at the fluid spacing on the tank's physical faces."""
+    interior = ctx.scratch['interiorDomain']
+    lo, hi = interior.min, interior.max
+    dx = ctx.config.dx
+    band = ctx.param('band')
+    down = lo.new_tensor((0., -band * dx))
+    left = down.flip(0)
+    device = lo.device
+    nx = round(ctx.param('W') / dx)
+    if ctx.param('semiPeriodic'):
+        domain = ctx.config.domain
+        start = torch.stack((domain.min[0], lo[1]))
+        end = torch.stack((domain.max[0], lo[1]))
+        faces, exposed = filled_strip(start, end, start + down, end + down, nx)
+        vertices = faces[:nx, 0].contiguous()
+        ids = torch.arange(nx, device=device)
+        endpoints = torch.full((2 * nx, 3, 2), -1, device=device, dtype=torch.long)
+        endpoints[:nx, 0] = torch.stack((ids, ids.roll(-1)), dim=1)
+        return [fb.Discretization('triangles', faces, exposed_edges=exposed)], vertices, endpoints, lo.new_full((nx,), .5)
+
+    # The registered bounded tank moves both sides in by half a spacing.
+    nx -= 1
+    ny = round(ctx.spec.L / dx) - 1
+    lower_right = torch.stack((hi[0], lo[1]))
+    upper_left = torch.stack((lo[0], hi[1]))
+    walls = [
+        rectangular_wall(lo + left, lower_right - left, down, nx + 2 * band),
+        rectangular_wall(lo, upper_left, left, ny),
+        rectangular_wall(lower_right, hi, -left, ny),
+        rectangular_wall(upper_left + left, hi - left, -down, nx + 2 * band),
+    ]
+    # Number the true perimeter counterclockwise. Corner vertices are shared
+    # across bodies and take the fluid wedge's quarter-cell initial volume.
+    side_count = 2 * (nx + ny)
+    horizontal = torch.arange(nx, device=device)
+    vertical = torch.arange(ny, device=device)
+    lower_ids = torch.arange(nx + 1, device=device)
+    right_ids = nx + torch.arange(ny + 1, device=device)
+    upper_ids = 2 * nx + ny - torch.arange(nx + 1, device=device)
+    left_ids = (-torch.arange(ny + 1, device=device)) % side_count
+    vertices = torch.cat((
+        lo + horizontal[:, None] * lo.new_tensor((dx, 0.)),
+        lower_right + vertical[:, None] * lo.new_tensor((0., dx)),
+        hi - horizontal[:, None] * lo.new_tensor((dx, 0.)),
+        upper_left - vertical[:, None] * lo.new_tensor((0., dx)),
+    ))
+    fractions = lo.new_full((side_count,), .5)
+    fractions[[0, nx, nx + ny, 2 * nx + ny]] = .25
+
+    endpoints = []
+    for count, start, ids in ((nx + 2 * band, band, lower_ids), (ny, 0, left_ids),
+                              (ny, 0, right_ids), (nx + 2 * band, band, upper_ids)):
+        indices = torch.full((2 * count, 3, 2), -1, device=device, dtype=torch.long)
+        indices[start:start + len(ids) - 1, 0] = torch.stack((ids[:-1], ids[1:]), dim=1)
+        endpoints.append(indices)
+    return walls, vertices, torch.cat(endpoints), fractions
 
 
 def experiment(source, out, mode, mirrored_continuity):
-    if mode not in ('mirror', 'product'):
+    if mode not in ('mirror', 'product', 'ferrand'):
         raise ValueError(f'Unsupported tank pressure pair: {mode}')
     out.mkdir(parents=True, exist_ok=True)
     case, _ = tank_case(out, shifting=True)
     spec = CaseSpec.load(source).merged(exportRoot=str(out), progress=False)
     initial = {}
+    first_operator = {}
     samples = []
+    vertices = endpoints = None
     accepted = 0
     latest = None
     weight = None
     channel = BodyLoadChannel.pressure
+    bounded = not spec.params['semiPeriodic']
+
+    def build(ctx):
+        nonlocal vertices, endpoints
+        if mode != 'ferrand':
+            return tank_system(ctx, split_rectangles=bounded)
+        walls, positions, endpoints, fractions = ferrand_tank_walls(ctx)
+        system = tank_system(ctx, walls=walls)
+        state = system.state
+        rho0 = ctx.schemeConfig.fluid.restDensity
+        vertices = ParticleState(positions, state.supports[0].expand(len(positions)).contiguous(),
+                                 fractions * (rho0 * ctx.config.dx**2),
+                                 state.kinds.new_ones(len(positions)), positions.new_full((len(positions),), rho0))
+        return system
+
+    def transform(stage, state, pressure, continuity):
+        gamma, fluid, vertex, segment = ferrand_pressure(state, stage['config'], stage['adjacency'],
+                                                          stage['boundary'], vertices, endpoints, stage['gravity'][0])
+        if not first_operator:
+            for key, term in (('fluid', fluid), ('vertices', vertex), ('segments', segment)):
+                invalid = ~term.isfinite().all(dim=1)
+                first_operator[key] = dict(invalid_count=int(invalid.sum()),
+                                           invalid_positions=state.positions[invalid][:16].tolist())
+            first_operator['gamma_range'] = [float(gamma.min()), float(gamma.max())]
+        stage['stageLoads'].measured[:, channel] = False
+        return fluid + vertex + segment, continuity
 
     def initialize(ctx, system):
         nonlocal weight
@@ -41,7 +132,8 @@ def experiment(source, out, mode, mirrored_continuity):
             nonlocal latest
             result = step(system, dt, config, schemeConfig, verbose, stageIndex)
             loads = result[-1]
-            latest = loads.bodies[:, channel, 1]
+            if mode != 'ferrand':
+                latest = loads.bodies[:, channel, 1]
             if not initial:
                 a, state = result[0].dvdt, result[2]
                 box = ctx.scratch['interiorDomain']
@@ -55,9 +147,15 @@ def experiment(source, out, mode, mirrored_continuity):
                                top_ay=float(a[state.positions[:, 1] == state.positions[:, 1].max(), 1].mean()),
                                initial_sha256={k: sha256(getattr(state, k).cpu().contiguous().numpy().tobytes()).hexdigest()
                                                for k in ('positions','velocities','supports','densities','masses')})
-                assert bool(loads.measured[0, channel])
-                initial['floor_support'] = -float(latest[0])
-                initial['wall_support'] = -float(latest.sum())
+                for key in ('rms_a', 'peak_a', 'floor_ay', 'top_ay'):
+                    if not isfinite(initial[key]):
+                        initial[key] = None
+                if latest is not None:
+                    assert bool(loads.measured[0, channel])
+                    initial['floor_support'] = -float(latest[0])
+                    initial['wall_support'] = -float(latest.sum())
+                if first_operator:
+                    initial['pressure_operator'] = first_operator
                 (out/'first.json').write_text(json.dumps(initial, indent=2))
             return result
         ctx.bundle = replace(ctx.bundle, stepFunction=measured)
@@ -74,7 +172,7 @@ def experiment(source, out, mode, mirrored_continuity):
 
     def diagnostics(ctx, system):
         nonlocal accepted
-        row = observe(ctx, system, ceiling=True)
+        row = observe(ctx, system, ceiling=bounded)
         if latest is not None:
             row.update(floor_support=-float(latest[0]), wall_support=-float(latest.sum()))
         if accepted % 100 == 0:
@@ -82,18 +180,22 @@ def experiment(source, out, mode, mirrored_continuity):
         accepted += 1
         return row
 
-    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm', vMin=0., vMax=.8)],
-                                figsize=(11, 6))
-    driver = replace(case, buildSystem=partial(tank_system, split_rectangles=True),
+    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm', vMin=0.)],
+                                figsize=(21, 7))
+    driver = replace(case, buildSystem=build,
                      initialConditions=initialize, diagnostics=diagnostics, setupPlot=plot, updatePlot=update)
-    pairing = nullcontext() if mode == 'mirror' else product_pressure_pair(not mirrored_continuity)
+    pairing = {'mirror': nullcontext, 'product': partial(product_pressure_pair, not mirrored_continuity),
+               'ferrand': partial(pressure_assembly, transform)}[mode]()
     with pairing as counts:
         result = run(driver, spec)
     if samples[-1][0] != result.trajectory[-1]['t']:
         record(result.ctx, result.state)
     write_time_series_pvd(out/'particles'/'tank.pvd', samples)
+    density_model = ('product-rule continuity and case diffusion' if mode == 'product' and not mirrored_continuity
+                     else 'case continuity and diffusion')
     report = dict(first=initial, steps=result.nSteps, last=result.trajectory[-1], diverged=result.diverged,
-                  stop=result.stopReason, video=result.videoPath, drift=counts)
+                  stop=result.stopReason, video=result.videoPath, drift=counts, pressure_mode=mode,
+                  density_model=density_model)
     (out/'trajectory.json').write_text(json.dumps(result.trajectory))
     (out/'summary.json').write_text(json.dumps(report, indent=2))
     print(mode, result.nSteps, report['last'], result.stopReason, flush=True)
@@ -103,7 +205,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('spec', type=Path, help='Case spec from the full split-rectangle hydrostatic tank')
     parser.add_argument('output', type=Path)
-    parser.add_argument('mode', choices=('mirror', 'product'))
+    parser.add_argument('mode', choices=('mirror', 'product', 'ferrand'))
     parser.add_argument('--mirror-continuity', action='store_true')
     args = parser.parse_args()
     experiment(args.spec, args.output.resolve(), args.mode, args.mirror_continuity)

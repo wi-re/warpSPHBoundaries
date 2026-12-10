@@ -74,12 +74,12 @@ def tank_geometry(ctx, split_rectangles):
     return [fb.Discretization('triangles', faces, exposed_edges=exposed)]
 
 
-def tank_system(ctx, *, split_rectangles=False):
+def tank_system(ctx, *, split_rectangles=False, walls=None):
     fluid, = (region for region in prepareRegions(ctx) if region.type == RegionType.Fluid)
     ctx.config.regions = ctx.schemeConfig.regions = [fluid]
     system = initializeWeaklyCompressibleSimulation(
         [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False)
-    system.state = fixed_tank_walls(system.state, tank_geometry(ctx, split_rectangles))
+    system.state = fixed_tank_walls(system.state, tank_geometry(ctx, split_rectangles) if walls is None else walls)
     return system
 
 
