@@ -157,6 +157,10 @@ def main():
     parser.add_argument('--initial-pressure', choices=['hydrostatic', 'zero'], default='hydrostatic')
     parser.add_argument('--isolate-pressure', action='store_true',
                         help='Disable particle shifting and the wall impulse for the force diagnostic.')
+    parser.add_argument('--no-wall-impulse', action='store_true',
+                        help='Disable the wall impulse independently of particle shifting.')
+    parser.add_argument('--speed-only', action='store_true',
+                        help='Render a close, high-resolution velocity panel with a dynamic color scale.')
     parser.add_argument('--particle-stride', type=int, metavar='STEPS',
                         help='Save a VTK particle sequence for zooming and velocity-detail replay.')
     args = parser.parse_args()
@@ -168,10 +172,23 @@ def main():
     out = args.output.resolve()
     out.mkdir(exist_ok=True, parents=True)
     case, spec = tank_case(out, shifting=not args.isolate_pressure)
-    plot, update = particlePlot([
+    fields = [Field('velocities', 'Speed (m/s)', mapping='L2Norm', vMin=0.)] if args.speed_only else [
         Field('velocities', 'Speed (m/s)', mapping='L2Norm', vMin=0., vMax=.8),
         Field('densities', 'Density (kg/m³)', vMin=1., vMax=1.005),
-    ], figsize=(12, 5))
+    ]
+    plot, update = particlePlot(fields, figsize=(21, 7) if args.speed_only else (12, 5))
+
+    def setup_plot(ctx, system):
+        if not args.speed_only:
+            return plot(ctx, system)
+        tank = ctx.scratch['interiorDomain']
+        depth = ctx.param('fillRatio') * ctx.spec.L
+        lo = tank.min + tank.min.new_tensor((-.14, -.10))
+        hi = torch.stack((tank.max[0] + .14, tank.min[1] + depth + .13))
+        view = replace(ctx.config.domain, min=lo, max=hi)
+        return plot(replace(ctx, config=replace(ctx.config, domain=view)), system)
+
+    setup_plot.usesWarp = plot.usesWarp
     analytic = args.walls != 'sampled'
     initial = {}
 
@@ -200,7 +217,7 @@ def main():
     build = partial(tank_system, split_rectangles=split) if analytic else case.buildSystem
     case = replace(case, buildSystem=build,
                    initialConditions=initialize, diagnostics=partial(observe, ceiling=split),
-                   setupPlot=plot, updatePlot=update)
+                   setupPlot=setup_plot, updatePlot=update)
     frames = []
     if args.particle_stride:
         from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
@@ -225,11 +242,12 @@ def main():
         frame_step = 0
         case = replace(case, diagnostics=record_diagnostics)
     overrides = dict(pressureForceTerm='nonConservative', elementMirrorPressure=analytic)
-    if args.isolate_pressure:
+    if args.isolate_pressure or args.no_wall_impulse:
         overrides['mdbcNoPenShiftMode'] = 'off'
     spec = spec.merged(
         nSteps=None, tLimit=args.until,
-        params={'semiPeriodic': args.periodic_x, 'hydrostaticInit': args.initial_pressure == 'hydrostatic'},
+        params={'semiPeriodic': args.periodic_x, 'hydrostaticInit': args.initial_pressure == 'hydrostatic',
+                **({'markerSize': 9} if args.speed_only else {})},
         kernel='Wendland4',
         plotBackend='vispy', plotInterval=60, show=False, video=True, plot=True, progress=True,
         exportRoot=str(out), stallProgress=1e-3, velocityAlarmPlotInterval=1,
