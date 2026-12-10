@@ -1,0 +1,240 @@
+"""Compare no-slip wall reactions in an obstacle-free periodic δ+-SPH channel.
+
+Run once for each wall model, writing each run to a same-named subdirectory,
+then pass their parent directory to plot_channel_drag.py. Reactions are
+streamwise forces on the walls per unit depth, positive with the flow.
+"""
+
+import argparse
+from dataclasses import replace
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+from run_pcbi_tank import experiment_solver
+
+
+def run_channel(output, model, nx, end_time, steps, video):
+    import torch
+    from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
+    from warpSPH.cases.boundaries.channelFlow import openFlowCase
+    from warpSPH.cases.common.plotting import Field, particlePlot
+    from warpSPH.cases.freeSurface.dambreak import dambreakTimestep, prepareRegions
+    from warpSPH.configurations.region import BCType, RegionType
+    from warpSPH.initializers import initializeWeaklyCompressibleSimulation
+    from warpSPH.modules.deltaSPH.elementWall import requireAffineViscosityWall
+    from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusion
+    from warpSPH.modules.deltaSPH.wp_viscosityDelta import alphaToNu
+    from warpSPH.rigidBody import attachRigidBodies
+    from warpSPH.rigidBody.loads import BodyLoadChannel
+    from warpSPH.runner import CaseSpec, run
+    from warpSPHBoundaries import fluxbridge as fb
+    from warpSPHCore import OperationDirection
+
+    output.mkdir(parents=True, exist_ok=True)
+    gap, period, initial_bulk = 0.0625, 0.125, 0.25
+    base = CaseSpec(caseName=openFlowCase.name, scheme=openFlowCase.scheme,
+                    params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
+    spec = base.merged(
+        caseName='channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
+        device='cuda:0', precision='float32', kernel='Wendland4', cudaGraph=False,
+        exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
+        plotInterval=180, progress=True, quiet=True, store=False, stallProgress=1e-3,
+        velocityAlarmPlotInterval=1,
+        params=dict(W=period, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True,
+                    fullyPeriodic=False, hydrostaticInit=False, enableNoise=False,
+                    enableFreestream=False, enableKolmogorovForcing=False, obstacleActive=False,
+                    disableGravity=True, alignBoundaryLattice=False, shifting=True, wallBC='noSlip',
+                    referenceVelocity=1., machTarget=.1),
+        schemeOverrides=dict(mdbcNoPenShiftMode='impulse', elementMirrorPressure=True,
+                             pressureForceTerm='nonConservative'),
+    )
+    setup = {}
+    profiles = []
+    channels = [BodyLoadChannel.pressure, BodyLoadChannel.viscous]
+
+    def configure(ctx):
+        openFlowCase.configureScheme(ctx)
+        ctx.config.domain.periodic[1] = False
+        # The nonperiodic sampler includes endpoints. An extra half cell of
+        # padding on each side puts both physical walls between lattice rows.
+        ctx.config.domain.min[1] -= ctx.config.dx / 2
+        ctx.config.domain.max[1] += ctx.config.dx / 2
+
+    def build(ctx):
+        regions = prepareRegions(ctx)
+        if model != 'sampled':
+            regions = [region for region in regions if region.type == RegionType.Fluid]
+        ctx.config.regions = ctx.schemeConfig.regions = regions
+        system = initializeWeaklyCompressibleSimulation(
+            regions, ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False)
+        if model == 'sampled':
+            system.state = attachRigidBodies(system.state, regions)
+        else:
+            domain = ctx.config.domain
+            interior = ctx.scratch['interiorDomain']
+            walls = []
+            for y, outer in ((interior.min[1], domain.min[1]), (interior.max[1], domain.max[1])):
+                start = torch.stack((domain.min[0], y))
+                end = torch.stack((domain.max[0], y))
+                outer_start = torch.stack((domain.min[0], outer))
+                outer_end = torch.stack((domain.max[0], outer))
+                triangles, exposed = filled_strip(start, end, outer_start, outer_end, nx)
+                walls.append(fb.Discretization('triangles', triangles, exposed_edges=exposed))
+            system.state = fixed_tank_walls(system.state, walls)
+        return system
+
+    def initialize(ctx, system):
+        openFlowCase.initialConditions(ctx, system)
+        state = system.state
+        fluid = state.kinds == 0
+        heights = state.positions[:, 1] / gap + .5
+        profile = heights * (1 - heights)
+        mass = state.masses[fluid].sum()
+        profile_mean = (state.masses[fluid] * profile[fluid]).sum() / mass
+        state.velocities[fluid, 0] = initial_bulk * profile[fluid] / profile_mean
+
+        support = float(state.supports[fluid][0])
+        c0 = ctx.schemeConfig.fluid.fixedSoundSpeed
+        alpha = ctx.schemeConfig.diffusionParams.inviscidAlpha
+        # Use the same finite drive in all runs. This conversion sets its
+        # scale, independent of the kernel packing factor in the actual law.
+        drive_scale = alphaToNu(alpha, c0, support, 2)
+        acceleration = 12 * drive_scale * initial_bulk / gap**2
+        ctx.schemeConfig.bodyForce = (acceleration, 0.)
+        if model == 'projected':
+            requireAffineViscosityWall(state, ctx.config, ctx.schemeConfig, projected=True)
+
+        assert ctx.config.domain.periodic.tolist() == [True, False]
+        assert not ctx.schemeConfig.surfaceDetectionConfig.active
+        assert all(body.kind.name == 'noSlip' for body in state.rigidBodies)
+        assert int(fluid.sum()) == 2 * nx**2, (int(fluid.sum()), state.positions[fluid].amin(0).tolist(),
+                                             state.positions[fluid].amax(0).tolist(), ctx.config.dx)
+        setup.update(model=model, period=period, gap=gap, dx=ctx.config.dx, support=support,
+                     rest_density=ctx.schemeConfig.fluid.restDensity,
+                     fluid_count=int(fluid.sum()), fluid_mass=float(mass), initial_bulk=initial_bulk,
+                     body_acceleration=acceleration, drive=float(mass) * acceleration,
+                     drive_scale_nu=drive_scale, c0=c0, alpha=alpha, initial_dt=float(ctx.config.dt),
+                     fluid_initial_sha256={name: sha256(getattr(state, name)[fluid].cpu().numpy().tobytes()).hexdigest()
+                                           for name in ('positions', 'velocities', 'masses', 'supports', 'densities')})
+        print(json.dumps(setup), flush=True)
+
+        # Same stage-load tap as the cylinder benchmark. Keep the device values
+        # until the case diagnostics read them together with the accepted state.
+        step = ctx.stepFunction
+        ctx.scratch['dragSampleDue'] = True
+
+        def measure_stage(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
+            result = step(system, dt, config, schemeConfig, verbose, stageIndex)
+            loads = result[-1]
+            if model == 'sampled':
+                if not ctx.scratch['dragSampleDue']:
+                    return result
+                # Replay only the boundary-to-fluid subset of the stage's
+                # usual viscosity operation. Sampled viscosity has no load
+                # channel in the solver. Negate the fluid's wall force.
+                _, adjacency, state = result[:3]
+                acceleration = computeVelocityDiffusion(
+                    state, config, schemeConfig, adjacency, operationMode=OperationDirection.BoundaryToFluid,
+                    boundaryVelocitiesPrepared=True, wallKinds=(BCType.noSlip,), time=system.t)
+                reaction = -(state.masses * acceleration[:, 0]).masked_fill(state.kinds != 0, 0).sum()
+                pressure = loads.bodies[:, BodyLoadChannel.pressure, 0].sum()
+                force_x = torch.stack((pressure, reaction))[None, :]
+                measured = loads.measured[:, BodyLoadChannel.pressure].all()
+            else:
+                force_x = loads.bodies[:, channels, 0]
+                measured = loads.measured[:, channels].all()
+            ctx.scratch.setdefault('initialWallDrag', force_x)
+            ctx.scratch['wallDrag'] = (force_x, measured, system.t)
+            return result
+
+        ctx.bundle = replace(ctx.bundle, stepFunction=measure_stage)
+
+    def observe(ctx, system):
+        state = system.state
+        fluid = state.kinds == 0
+        x_velocity, y_velocity = state.velocities[fluid].unbind(dim=1)
+        masses = state.masses[fluid]
+        y = state.positions[fluid, 1]
+        speed = state.velocities[fluid].norm(dim=1)
+        fields = [(masses * x_velocity).sum() / masses.sum(), y.abs().max(), speed.max(),
+                  y_velocity.square().mean().sqrt()]
+        keys = ['bulk_speed', 'max_abs_y', 'maxVelocity', 'rms_crossflow']
+        sample = ctx.scratch.pop('wallDrag', None)
+        if sample is not None:
+            force, measured, stage_time = sample
+            pressure, viscous = force.sum(dim=0)
+            fields.extend((pressure, viscous, measured, stage_time))
+            keys.extend(('pressure_drag', 'viscous_drag', 'loads_measured', 'force_time'))
+            if force.shape[0] == 2:
+                fields.extend(force[:, 1].unbind())
+                keys.extend(('bottom_viscous_drag', 'top_viscous_drag'))
+        values = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
+        if not values.pop('loads_measured', True):
+            raise RuntimeError('Pressure or viscosity did not measure the wall reaction')
+        return values
+
+    def accept(ctx, system, step):
+        ctx.scratch['dragSampleDue'] = step % 32 == 0
+
+    def record_profile(ctx, system, step):
+        state = system.state
+        fluid = state.kinds == 0
+        samples = torch.column_stack((state.positions[fluid, 1], state.velocities[fluid, 0],
+                                      state.masses[fluid])).tolist()
+        profiles.append(dict(t=ctx.readTime(system), step=step, samples=samples))
+
+    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm')], figsize=(12, 6))
+    case = replace(openFlowCase, configureScheme=configure, buildSystem=build,
+                   initialConditions=initialize, timestep=dambreakTimestep, diagnostics=observe,
+                   setupPlot=plot, updatePlot=update, acceptedStep=accept, extraData=None)
+    viewer = None
+    try:
+        from warpsph_remote.publisher import SimulationPublisher
+
+        viewer = SimulationPublisher(f'Periodic channel drag | {model}', measurements=True)
+        registration = dict(run_id=viewer.id, endpoint=viewer.info['endpoint'])
+        case = viewer.bind_case(case)
+    except Exception as error:
+        registration = dict(error=f'{type(error).__name__}: {error}')
+    print(f'Viewer {registration}', flush=True)
+
+    try:
+        result = run(case, spec)
+        if viewer is not None:
+            viewer.finish(result.ctx, result.state, result.nSteps)
+    except BaseException:
+        if viewer is not None:
+            viewer.close(status='failed')
+        raise
+    else:
+        if viewer is not None:
+            viewer.close(status='failed' if result.diverged else 'completed', message=result.stopReason or '')
+    record_profile(result.ctx, result.state, result.nSteps)
+    report = dict(**setup, steps=result.nSteps, wall_seconds=result.wallTime, diverged=result.diverged,
+                  stop_reason=result.stopReason, video=result.videoPath, viewer=registration,
+                  initial_wall_drag=result.ctx.scratch['initialWallDrag'].tolist())
+    (output / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
+    (output / 'trajectory.json').write_text(json.dumps(result.trajectory) + '\n')
+    (output / 'profiles.json').write_text(json.dumps(profiles) + '\n')
+    print(json.dumps(dict(report, final=result.trajectory[-1])), flush=True)
+    return result.diverged
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('model', choices=('scalar', 'projected', 'sampled'))
+    parser.add_argument('--nx', type=int, default=16, help='Fluid particle rows across the gap')
+    parser.add_argument('--until', type=float, default=3.)
+    parser.add_argument('--steps', type=int)
+    parser.add_argument('--no-video', action='store_true')
+    args = parser.parse_args()
+    changes = ['projected-wall-viscosity.patch'] if args.model == 'projected' else []
+    with experiment_solver(changes=changes):
+        return run_channel(args.output.resolve(), args.model, args.nx, args.until, args.steps, not args.no_video)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
