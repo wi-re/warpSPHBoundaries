@@ -34,24 +34,32 @@ def run_channel(output, model, nx, end_time, steps, video):
 
     output.mkdir(parents=True, exist_ok=True)
     gap, period, initial_bulk = 0.0625, 0.125, 0.25
+    # The artificial-viscosity coefficient is proportional to alpha * H.
+    # Keep that product at the 16-row value when changing resolution.
+    alpha_at_reference_spacing = .01
+    reference_rows = 16
     base = CaseSpec(caseName=openFlowCase.name, scheme=openFlowCase.scheme,
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
         caseName='channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
         device='cuda:0', precision='float32', kernel='Wendland4', cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
-        plotInterval=180, progress=True, quiet=True, store=False, stallProgress=1e-3,
+        plotInterval=round(180 * nx / reference_rows), progress=True, quiet=True, store=False,
+        stallProgress=1e-3,
         velocityAlarmPlotInterval=1,
         params=dict(W=period, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True,
                     fullyPeriodic=False, hydrostaticInit=False, enableNoise=False,
                     enableFreestream=False, enableKolmogorovForcing=False, obstacleActive=False,
                     disableGravity=True, alignBoundaryLattice=False, shifting=True, wallBC='noSlip',
-                    referenceVelocity=1., machTarget=.1),
+                    referenceVelocity=1., machTarget=.1,
+                    alpha=alpha_at_reference_spacing * nx / reference_rows),
         schemeOverrides=dict(mdbcNoPenShiftMode='impulse', elementMirrorPressure=True,
                              pressureForceTerm='nonConservative'),
     )
     setup = {}
     profiles = []
+    profile_speeds = iter((.35, .40))
+    next_profile_speed = next(profile_speeds, None)
     channels = [BodyLoadChannel.pressure, BodyLoadChannel.viscous]
 
     def configure(ctx):
@@ -152,6 +160,7 @@ def run_channel(output, model, nx, end_time, steps, video):
         ctx.bundle = replace(ctx.bundle, stepFunction=measure_stage)
 
     def observe(ctx, system):
+        nonlocal next_profile_speed
         state = system.state
         fluid = state.kinds == 0
         x_velocity, y_velocity = state.velocities[fluid].unbind(dim=1)
@@ -173,17 +182,21 @@ def run_channel(output, model, nx, end_time, steps, video):
         values = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
         if not values.pop('loads_measured', True):
             raise RuntimeError('Pressure or viscosity did not measure the wall reaction')
+        if next_profile_speed is not None and values['bulk_speed'] >= next_profile_speed:
+            record_profile(ctx, system, reference_speed=next_profile_speed,
+                           bulk_speed=values['bulk_speed'])
+            next_profile_speed = next(profile_speeds, None)
         return values
 
     def accept(ctx, system, step):
         ctx.scratch['dragSampleDue'] = step % 32 == 0
 
-    def record_profile(ctx, system, step):
+    def record_profile(ctx, system, **label):
         state = system.state
         fluid = state.kinds == 0
         samples = torch.column_stack((state.positions[fluid, 1], state.velocities[fluid, 0],
                                       state.masses[fluid])).tolist()
-        profiles.append(dict(t=ctx.readTime(system), step=step, samples=samples))
+        profiles.append(dict(t=ctx.readTime(system), samples=samples, **label))
 
     plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm')], figsize=(12, 6))
     case = replace(openFlowCase, configureScheme=configure, buildSystem=build,
@@ -211,7 +224,7 @@ def run_channel(output, model, nx, end_time, steps, video):
     else:
         if viewer is not None:
             viewer.close(status='failed' if result.diverged else 'completed', message=result.stopReason or '')
-    record_profile(result.ctx, result.state, result.nSteps)
+    record_profile(result.ctx, result.state, step=result.nSteps)
     report = dict(**setup, steps=result.nSteps, wall_seconds=result.wallTime, diverged=result.diverged,
                   stop_reason=result.stopReason, video=result.videoPath, viewer=registration,
                   initial_wall_drag=result.ctx.scratch['initialWallDrag'].tolist())

@@ -10,17 +10,86 @@ import numpy as np
 
 LABELS = {'scalar': 'Analytic · scalar mirror', 'projected': 'Analytic · projected affine',
           'sampled': 'Sampled · no-slip'}
+SHARED_SPEEDS = (.35, .40)
+WALL_DISTANCES_MM = (2, 4, 8)
 
 
 def load_run(root, model):
     path = root / model
     summary = json.loads((path / 'summary.json').read_text())
     rows = json.loads((path / 'trajectory.json').read_text())
-    profile, = json.loads((path / 'profiles.json').read_text())
-    return summary, rows, profile
+    profiles = json.loads((path / 'profiles.json').read_text())
+    return summary, rows, profiles
 
 
-def plot_comparison(root, models):
+def mass_weighted_profile(run, profile, *, fold=False):
+    y, velocity, mass = np.asarray(profile['samples']).T
+    gap = run['gap']
+    coordinate = gap / 2 - np.abs(y) if fold else gap / 2 + y
+    nrows = round((gap / 2 if fold else gap) / run['dx'])
+    bins = np.clip(np.floor(coordinate / run['dx']).astype(int), 0, nrows - 1)
+    mass_in_bin = np.bincount(bins, weights=mass, minlength=nrows)
+    occupied = mass_in_bin > 0
+    mean_y = np.bincount(bins, weights=mass * coordinate, minlength=nrows)[occupied] / mass_in_bin[occupied]
+    mean_u = np.bincount(bins, weights=mass * velocity, minlength=nrows)[occupied] / mass_in_bin[occupied]
+    return mean_y, mean_u
+
+
+def compare_near_wall(root, runs, colors, coarse):
+    base, _, base_profiles = next(iter(runs.values()))
+    wall_view = base['gap'] / 6
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True, layout='constrained')
+    metrics = {}
+    for model, (run, rows, profiles) in runs.items():
+        by_speed = {profile.get('reference_speed'): profile for profile in profiles}
+        metrics[model] = {}
+        for ax, speed in zip(axes, (*SHARED_SPEEDS, None), strict=True):
+            profile = by_speed.get(speed)
+            if profile is None:
+                continue
+            distance, velocity = mass_weighted_profile(run, profile, fold=True)
+            label = LABELS[model] if speed == SHARED_SPEEDS[0] else None
+            shown = distance <= wall_view + run['dx']
+            ax.plot(1e3 * distance[shown], velocity[shown], 'o-', color=colors[model], ms=3.5, label=label)
+            velocities = np.interp(np.asarray(WALL_DISTANCES_MM) * 1e-3, distance, velocity,
+                                   left=np.nan, right=np.nan)
+            key = f'bulk_{speed:.2f}' if speed is not None else 'final'
+            metrics[model][key] = dict(
+                time=profile['t'], bulk_speed=profile.get('bulk_speed', rows[-1]['bulk_speed']),
+                first_band_distance_mm=1e3 * distance[0], first_band_speed_m_s=velocity[0],
+                velocity_m_s_by_distance_mm={str(d): float(v) if np.isfinite(v) else None
+                                             for d, v in zip(WALL_DISTANCES_MM, velocities, strict=True)},
+            )
+
+        if coarse is not None:
+            prior, _, prior_profiles = load_run(coarse, model)
+            for key in ('gap', 'period', 'body_acceleration', 'drive_scale_nu'):
+                if not np.isclose(run[key], prior[key]):
+                    raise ValueError(f'{model} changes {key} between resolutions')
+            if not np.isclose(profiles[-1]['t'], prior_profiles[-1]['t'], atol=prior['initial_dt']):
+                raise ValueError(f'{model} final profiles use different times')
+            distance, velocity = mass_weighted_profile(prior, prior_profiles[-1], fold=True)
+            shown = distance <= wall_view + prior['dx']
+            axes[-1].plot(1e3 * distance[shown], velocity[shown], '--', color=colors[model], lw=1.3)
+
+    for ax, speed in zip(axes[:-1], SHARED_SPEEDS, strict=True):
+        ax.set_title(f'Bulk speed {speed:.2f} m/s')
+    axes[-1].set_title(f'Final profiles at {base_profiles[-1]["t"]:.2f} s')
+    if coarse is not None:
+        axes[-1].plot([], [], 'k--', lw=1.3, label='Coarser lattice')
+        axes[-1].legend(loc='lower right', frameon=False)
+    for ax in axes:
+        ax.set(xlabel='Distance from wall (mm)', xlim=(0., 1e3 * wall_view))
+        ax.grid(alpha=.2)
+    axes[0].set_ylabel('Mean streamwise velocity (m/s)')
+    axes[0].set_ylim(bottom=0.)
+    axes[0].legend(loc='lower right', fontsize=8, frameon=False)
+    fig.savefig(root / 'near-wall-profiles.png', dpi=200)
+    plt.close(fig)
+    return metrics
+
+
+def plot_comparison(root, models, coarse):
     runs = {model: load_run(root, model) for model in models}
     base, _, _ = runs[models[0]]
     for run, _, _ in runs.values():
@@ -33,7 +102,8 @@ def plot_comparison(root, models):
     balance_stress = base['drive'] / wall_length
     drag_ax.axhline(1e3 * balance_stress, color='0.35', ls='--', lw=1.2, label='Steady force balance')
     metrics = {}
-    for model, (run, rows, profile) in runs.items():
+    colors = {}
+    for model, (run, rows, profiles) in runs.items():
         t = np.array([row['t'] for row in rows])
         bulk = np.array([row['bulk_speed'] for row in rows])
         measured = np.array([i for i, row in enumerate(rows) if 'force_time' in row])
@@ -44,17 +114,11 @@ def plot_comparison(root, models):
         signal, = drag_ax.plot(np.r_[0., force_time], 1e3 * np.r_[initial_viscous, viscous] / wall_length,
                                label=LABELS[model], lw=2.)
         color = signal.get_color()
+        colors[model] = color
         speed_ax.plot(t, bulk, color=color, lw=2.)
 
-        y, velocity, mass = np.asarray(profile['samples']).T
-        eta = y / run['gap'] + .5
-        nrows = round(run['gap'] / run['dx'])
-        bins = np.clip(np.floor(eta * nrows).astype(int), 0, nrows - 1)
-        mass_in_bin = np.bincount(bins, weights=mass, minlength=nrows)
-        occupied = mass_in_bin > 0
-        mean_y = np.bincount(bins, weights=mass * eta, minlength=nrows)[occupied] / mass_in_bin[occupied]
-        mean_u = np.bincount(bins, weights=mass * velocity, minlength=nrows)[occupied] / mass_in_bin[occupied]
-        profile_ax.plot(mean_u, mean_y, 'o-', color=color, ms=3.5, lw=1.5)
+        mean_y, mean_u = mass_weighted_profile(run, profiles[-1])
+        profile_ax.plot(mean_u, mean_y / run['gap'], 'o-', color=color, ms=3.5, lw=1.5)
 
         force_from_momentum = run['drive'] - run['fluid_mass'] * np.diff(bulk) / np.diff(t)
         residual = force_from_momentum[measured - 1] - (pressure + viscous)
@@ -64,7 +128,7 @@ def plot_comparison(root, models):
         stage_speed = np.r_[bulk[0], np.interp(force_time, t, bulk)]
         stage_drag = np.r_[initial_viscous, viscous]
         drag_at_shared_speed = {}
-        for shared_speed in (.35, .40):
+        for shared_speed in SHARED_SPEEDS:
             crossings = np.flatnonzero(stage_speed >= shared_speed)
             value = None
             if len(crossings) and crossings[0] > 0:
@@ -92,6 +156,12 @@ def plot_comparison(root, models):
     speed_ax.set(xlabel='Time (s)', ylabel='Bulk streamwise velocity (m/s)')
     profile_ax.set(xlabel='Final streamwise velocity (m/s)', ylabel='Height across channel / gap', ylim=(0., 1.))
     fig.savefig(root / 'channel-drag.png', dpi=200)
+    plt.close(fig)
+    if all(all(s in {p.get('reference_speed') for p in profiles} for s in SHARED_SPEEDS)
+           for _, _, profiles in runs.values()):
+        near_wall = compare_near_wall(root, runs, colors, coarse)
+        for model in models:
+            metrics[model]['near_wall'] = near_wall[model]
     (root / 'comparison.json').write_text(json.dumps(metrics, indent=2) + '\n')
 
 
@@ -99,5 +169,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('--models', choices=tuple(LABELS), nargs='+', default=tuple(LABELS))
+    parser.add_argument('--coarse', type=Path, help='Directory of coarser runs for the final profile comparison')
     args = parser.parse_args()
-    plot_comparison(args.root, args.models)
+    plot_comparison(args.root, args.models, args.coarse)
