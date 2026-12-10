@@ -13,16 +13,27 @@ from check_square_box_pressure import experiment
 
 
 @contextmanager
+def pressure_assembly(transform):
+    """Replace pressure and continuity at the same assembly point in a benchmark."""
+    assemble = deltaSPH.assembleUpdate
+
+    def assembled(state, pressure, forcing, gravity, dissipation, contact, continuity, diffusion):
+        pressure, continuity = transform(sys._getframe(1).f_locals, state, pressure, continuity)
+        return assemble(state, pressure, forcing, gravity, dissipation, contact, continuity, diffusion)
+
+    with patch.object(deltaSPH, 'assembleUpdate', assembled):
+        yield
+
+
+@contextmanager
 def product_pressure_pair(matched=True):
     # Observe the existing RHS and density-drift entry points, as in run_paired_tank.
-    assemble = deltaSPH.assembleUpdate
     midpoint = None
     paired_rate = None
     drift_calls = 0
 
-    def assembled(state, pressure, forcing, gravity, dissipation, contact, continuity, diffusion):
+    def transform(stage, state, pressure, continuity):
         nonlocal midpoint, paired_rate
-        stage = sys._getframe(1).f_locals
         cfg, scheme, adj, wall = (stage[k] for k in ('config', 'schemeConfig', 'adjacency', 'boundary'))
         op, _, fluid_rate, mirror_rate = operations(state, cfg, scheme, adj, wall)
         rho, p = state.densities, state.pressures
@@ -36,7 +47,7 @@ def product_pressure_pair(matched=True):
         midpoint, paired_rate = state.positions, rate
         if matched:
             continuity = rate(state.velocities)
-        return assemble(state, pressure, forcing, gravity, dissipation, contact, continuity, diffusion)
+        return pressure, continuity
 
     def drift(state, config, schemeConfig, adjacency, boundaryAdjacency=None):
         nonlocal drift_calls
@@ -46,7 +57,7 @@ def product_pressure_pair(matched=True):
         return paired_rate(state.velocities)
 
     with ExitStack() as hooks:
-        hooks.enter_context(patch.object(deltaSPH, 'assembleUpdate', assembled))
+        hooks.enter_context(pressure_assembly(transform))
         if matched:
             hooks.enter_context(patch.object(inconsistent, 'computeMomentum', drift))
         counts = {}

@@ -1,9 +1,9 @@
 """Stationary flat-wall terms for the Ferrand and Chiron experiments.
 
-These are read-only stage diagnostics on a filled analytic wall roster.
-They replace Chiron's cutface quadrature with its planar analytic limit.
-Ferrand's physical face data comes from the caller's vertex discretization.
-Neither function advances the parent scheme's density or momentum.
+The analytic terms operate on a filled triangle roster. Chiron's cutface
+quadrature is evaluated in its planar analytic limit. Ferrand's segment
+data comes from the caller's wall vertices. Time advancement belongs to
+the benchmark runner.
 """
 
 from dataclasses import dataclass, replace
@@ -17,6 +17,7 @@ from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 from warpSPHBoundaries.fluxbridge.types.views import array_view
 from warpSPHCore import GradientScheme, LaplacianScheme, OperationDirection, OperationProperties, WarpOperation, warpOperation
 from warpSPHCore.kernels.properties import eval_C_d
+from warpSPHCore.radiusSearch import buildVerletList
 from warpSPHCore.wp_type_config import scalar_t
 
 
@@ -33,6 +34,7 @@ class FerrandFaces:
     density: torch.Tensor
     pressure: torch.Tensor
     shear_stress: torch.Tensor
+    active: torch.Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -45,10 +47,12 @@ class FerrandVertices:
 
     def faces(self, endpoints):
         """Average the two vertex rows of each authored face as in Eqs. (32), (38)."""
+        active = (endpoints >= 0).all(dim=-1)
+        endpoints = endpoints.clamp_min(0)
         density = self.density[endpoints].mean(dim=-1)
         pressure = density * (self.pressure[endpoints] / self.density[endpoints]).mean(dim=-1)
         return FerrandFaces(density, pressure,
-                            self.shear_stress[endpoints].mean(dim=-2))
+                            self.shear_stress[endpoints].mean(dim=-2), active)
 
 
 @dataclass(frozen=True)
@@ -62,7 +66,7 @@ class ReferenceWallTerms:
 
 
 def reconstruct_ferrand_vertices(fluid, vertices, config, adjacency, *, viscosity, body_acceleration,
-                                 fluid_wall_gaps, fluid_wall_normals):
+                                 fluid_wall_gaps=None, fluid_wall_normals=None):
     """Shepard reconstruct Ferrand (30), (38) for a frozen planar no-slip case.
 
     `fluid` contains the fluid particles only, and `vertices` is its separate
@@ -75,9 +79,12 @@ def reconstruct_ferrand_vertices(fluid, vertices, config, adjacency, *, viscosit
 
     rho = fluid.densities
     velocity = fluid.velocities
-    speed_normal = (velocity * fluid_wall_normals).sum(dim=-1)
-    tangential = velocity - speed_normal[:, None] * fluid_wall_normals
-    shear = (rho * viscosity / fluid_wall_gaps)[:, None] * tangential
+    if viscosity:
+        speed_normal = (velocity * fluid_wall_normals).sum(dim=-1)
+        tangential = velocity - speed_normal[:, None] * fluid_wall_normals
+        shear = (rho * viscosity / fluid_wall_gaps)[:, None] * tangential
+    else:
+        shear = torch.zeros_like(velocity)
     head = fluid.pressures / rho + .5 * velocity.square().sum(dim=-1)
     fields = torch.column_stack((torch.ones_like(rho), rho, head, shear))
     props = OperationProperties(config.kernel, WarpOperation.Interpolate,
@@ -96,6 +103,36 @@ def reconstruct_ferrand_vertices(fluid, vertices, config, adjacency, *, viscosit
     return FerrandVertices(vertex_density, vertex_pressure, sums[:, 3:] / denominator[:, None])
 
 
+def ferrand_pair_acceleration(fluid, config, adjacency, gamma, *, vertices=None, values=None):
+    """Particle contribution in Ferrand Eq. (28), including one query gamma."""
+    if vertices is None:
+        direction = OperationDirection.FluidToFluid
+        pressure = None
+    else:
+        direction = OperationDirection.BoundaryToFluid
+        pressure = values.pressure
+        vertices = replace(vertices, densities=values.density)
+    props = OperationProperties(config.kernel, WarpOperation.Gradient, gradientMode=GradientScheme.Symmetric,
+                                operationMode=direction)
+    gradient = warpOperation(fluid, props, config.domain, queryValues=fluid.pressures,
+                             referenceValues=pressure, adjacency=adjacency, referenceParticles=vertices)
+    return -gradient / (fluid.densities * gamma)[:, None]
+
+
+def ferrand_pressure(fluid, config, fluid_adjacency, boundary, vertices, endpoints, gravity):
+    """Eq. (28) split into fluid, vertex and analytic segment accelerations."""
+    to_wall = buildVerletList(vertices, config.domain, referenceParticles=fluid, backend='warp')
+    to_fluid = buildVerletList(fluid, config.domain, referenceParticles=vertices, backend='warp')
+    values = reconstruct_ferrand_vertices(fluid, vertices, config, to_wall, viscosity=0.,
+                                          body_acceleration=gravity)
+    surface = evaluate_reference('ferrand', fluid, config, boundary, viscosity=0.,
+                                 ferrand_faces=values.faces(endpoints))
+    particle = ferrand_pair_acceleration(fluid, config, fluid_adjacency, surface.gamma)
+    vertex = ferrand_pair_acceleration(fluid, config, to_fluid, surface.gamma,
+                                       vertices=vertices, values=values)
+    return surface.gamma, particle, vertex, surface.pressure
+
+
 def evaluate_ferrand_vertex_terms(fluid, vertices, values, config, adjacency, gamma, *, viscosity):
     """Frozen Ferrand pair contribution from half-mass stationary planar vertices.
 
@@ -105,14 +142,11 @@ def evaluate_ferrand_vertex_terms(fluid, vertices, values, config, adjacency, ga
     and the gamma-renormalized fluid-only terms if evaluating the full RHS.
     The viscosity shares Core Brookshaw's small denominator regularization.
     """
+    pressure = ferrand_pair_acceleration(fluid, config, adjacency, gamma, vertices=vertices, values=values)
     vertices = replace(vertices, densities=values.density)
-    props = OperationProperties(config.kernel, WarpOperation.Gradient, gradientMode=GradientScheme.Symmetric,
-                                operationMode=OperationDirection.BoundaryToFluid)
-    pressure = -warpOperation(fluid, props, config.domain, queryValues=fluid.pressures,
-                              referenceValues=values.pressure, adjacency=adjacency,
-                              referenceParticles=vertices) / (fluid.densities * gamma)[:, None]
     wall_velocity = torch.zeros_like(vertices.positions)
-    props = replace(props, operation=WarpOperation.Divergence, gradientMode=GradientScheme.Difference)
+    props = OperationProperties(config.kernel, WarpOperation.Divergence, gradientMode=GradientScheme.Difference,
+                                operationMode=OperationDirection.BoundaryToFluid)
     divergence = warpOperation(fluid, props, config.domain, queryValues=fluid.velocities,
                                referenceValues=wall_velocity, adjacency=adjacency,
                                referenceParticles=vertices, consistentDivergence=True)
@@ -180,6 +214,7 @@ def _ferrand(rows: fb.InteractionRows, kernel: int, nu: scalar_t,
              rho: wp.array(dtype=scalar_t), pressure: wp.array(dtype=scalar_t),
              velocity: wp.array(dtype=vec2), face_rho: wp.array2d(dtype=scalar_t),
              face_pressure: wp.array2d(dtype=scalar_t), face_shear: wp.array2d(dtype=vec2),
+             active_face: wp.array2d(dtype=wp.bool),
              gamma_out: wp.array(dtype=scalar_t), pressure_out: wp.array(dtype=vec2),
              density_rate: wp.array(dtype=scalar_t), viscosity_out: wp.array(dtype=vec2)):
     i = wp.tid()
@@ -198,7 +233,7 @@ def _ferrand(rows: fb.InteractionRows, kernel: int, nu: scalar_t,
             orientation = wp.sign(cross(b - a, c - a))
             exposed = int(rows.exposed_edges[element])
             for side in range(3):
-                if exposed & (1 << side):
+                if exposed & (1 << side) and active_face[element, side]:
                     start = rows.points[element, side]
                     end = rows.points[element, (side + 1) % 3]
                     edge = end - start
@@ -247,10 +282,14 @@ def evaluate_reference(model, state, config, boundary, *, viscosity, sound_speed
     elif model == 'ferrand' and ferrand_faces is not None:
         operation = _ferrand
         shape = (len(boundary.groups['triangles']), 3)
+        active = ferrand_faces.active
+        if active is None:
+            active = torch.ones(shape, dtype=torch.bool, device=wp.device_to_torch(device))
         inputs = (kernel, viscosity, *fields,
                   array_view(ferrand_faces.density, scalar_t, shape, 'Ferrand face density', device),
                   array_view(ferrand_faces.pressure, scalar_t, shape, 'Ferrand face pressure', device),
-                  array_view(ferrand_faces.shear_stress, scalar_t, (*shape, 2), 'Ferrand face stress', device).view(vec2))
+                  array_view(ferrand_faces.shear_stress, scalar_t, (*shape, 2), 'Ferrand face stress', device).view(vec2),
+                  array_view(active, wp.bool, shape, 'Ferrand physical face flag', device))
     else:
         raise ValueError('Choose chiron with sound_speed, or ferrand with its complete face traces.')
 
