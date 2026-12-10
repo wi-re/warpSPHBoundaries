@@ -47,14 +47,17 @@ MODES = ('sampled', 'sampled-shift', 'sampled-shift-corrected', 'mirror', 'conta
          'product-mirror-continuity', 'mirror-shift', 'mirror-shift-corrected')
 
 
-def row_report(positions, vectors):
+def row_report(positions, vectors, *, gamma=None):
     heights, rows = positions[:, 1].unique(sorted=True, return_inverse=True)
     records = []
     for index, height in enumerate(heights.tolist()):
         subset = {name: value[rows == index] for name, value in vectors.items()}
-        records.append(dict(height_above_floor=height + GAP / 2,
-                            mean_ay={name: float(value[:, 1].mean()) for name, value in subset.items()},
-                            peak_acceleration={name: float(value.norm(dim=1).max()) for name, value in subset.items()}))
+        record = dict(height_above_floor=height + GAP / 2,
+                      mean_ay={name: float(value[:, 1].mean()) for name, value in subset.items()},
+                      peak_acceleration={name: float(value.norm(dim=1).max()) for name, value in subset.items()})
+        if gamma is not None:
+            record['gamma'] = float(gamma[rows == index].mean())
+        records.append(record)
     return records
 
 
@@ -80,20 +83,16 @@ def frozen_gradients(state, cfg, fluid_adjacency, endpoints, live_acceleration):
     props = OperationProperties(cfg.kernel, WarpOperation.Gradient, gradientMode=GradientScheme.Symmetric,
                                 operationMode=OperationDirection.FluidToFluid)
     fluid = -warpOperation(state, props, cfg.domain, queryValues=state.pressures,
-                           adjacency=fluid_adjacency) / rho[:, None]
-    # In Eq. (17) each particle pressure is individually divided by its
-    # support fraction. A planar vertex has gamma=1/2. In this uniform state
-    # the Eq. (23) surface pressure force is exactly twice the Eq. (17) term.
-    previous = state.pressures / surface.gamma
-    legacy_fluid = warpOperation(state, props, cfg.domain, queryValues=previous, adjacency=fluid_adjacency)
-    legacy_vertex = warpOperation(state, replace(props, operationMode=OperationDirection.BoundaryToFluid),
-                                  cfg.domain, queryValues=previous, referenceValues=2 * values.pressure,
-                                  adjacency=to_fluid, referenceParticles=replace(vertex, densities=values.density))
-    legacy = -(legacy_fluid + legacy_vertex) / rho[:, None] + .5 * surface.pressure
-    ferrand = fluid / surface.gamma[:, None] + vertices.pressure + surface.pressure
+                           adjacency=fluid_adjacency) / (rho * surface.gamma)[:, None]
+    # Both equations divide the particle sum by the query's gamma. Here
+    # pressure and density are uniform, so Eq. (23) has two equal segment
+    # coefficients where Eq. (17) has one.
+    particles = fluid + vertices.pressure
+    legacy = particles + .5 * surface.pressure
+    ferrand = particles + surface.pressure
     return row_report(state.positions, dict(mirror=live_acceleration, eq17=legacy, eq23=ferrand,
-                                            eq23_fluid=fluid / surface.gamma[:, None],
-                                            eq23_vertices=vertices.pressure, eq23_segments=surface.pressure))
+                                            eq23_fluid=fluid, eq23_vertices=vertices.pressure,
+                                            eq23_segments=surface.pressure), gamma=surface.gamma)
 
 
 def experiment(root, mode, pressure, until, video, *, rest_density=RHO0):
