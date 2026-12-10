@@ -7,7 +7,7 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import kernel_layers
 from ..types.geometry import vec2
 from .affine_trace import first_kernel_trace
-from .line_moments import integrate_layer, tail_moments
+from .line_moments import integrate_layer, laplacian_layer_traces, tail_moments
 from .occupancy import directed_edge_chart
 from .spatial_moments import compact_moment
 
@@ -92,6 +92,30 @@ def segment_first_laplacian_flux(query: vec2, a: vec2, b: vec2, support: scalar_
     normal_flux = radial_trace(d, lo, hi, kernel, scalar_t(1), scalar_t(0))
     normal_flux -= hi*w1 - lo*w0
     return (d*(w1 - w0))*tangent + normal_flux*normal
+
+
+@wp.func
+def segment_affine_laplacian_flux(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                                 kernel: int) -> tuple[scalar_t, vec2]:
+    """Zeroth and first Laplacian flux with a shared chord recurrence per layer."""
+    d, lo, hi, tangent = directed_edge_chart(query, a, b, support)
+    zero = scalar_t(0)
+    if wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return zero, vec2(zero)
+    layers = kernel_layers(kernel)
+    if layers.count < 0:
+        return scalar_t(wp.nan), vec2(scalar_t(wp.nan))
+    flux = scalar_t(0)
+    normal_flux = scalar_t(0)
+    jump = scalar_t(0)
+    for layer in range(layers.count):
+        constant, first, value_jump = laplacian_layer_traces(
+            d, lo, hi, layers.radii[layer], layers.degree, layers.coefficients[layer])
+        flux += constant
+        normal_flux += first
+        jump += value_jump
+    normal = vec2(tangent[1], -tangent[0])
+    return flux, (d * jump) * tangent + normal_flux * normal
 
 
 @wp.func

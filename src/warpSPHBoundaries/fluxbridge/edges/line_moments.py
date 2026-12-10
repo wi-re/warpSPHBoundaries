@@ -112,6 +112,61 @@ def integrate_layer(d2: scalar_t, start: scalar_t, end: scalar_t, radius: scalar
 
 
 @wp.func
+def laplacian_layer_traces(height: scalar_t, start: scalar_t, end: scalar_t,
+                           radius: scalar_t, degree: int, coefficients: Any
+                           ) -> tuple[scalar_t, scalar_t, scalar_t]:
+    """Shared chord traces of d w'/r, r w', and the endpoint difference of w."""
+    zero = scalar_t(0)
+    distance = wp.abs(height)
+    chord2 = (radius - distance) * (radius + distance)
+    if chord2 <= zero:
+        return zero, zero, zero
+    chord = wp.sqrt(chord2)
+    s0, s1 = wp.max(start, -chord), wp.min(end, chord)
+    if s1 <= s0:
+        return zero, zero, zero
+    d2 = height * height
+    r0, r1 = wp.sqrt(d2 + s0 * s0), wp.sqrt(d2 + s1 * s1)
+    u0 = (chord - s0) * (chord + s0) / (radius + r0)
+    u1 = (chord - s1) * (chord + s1) / (radius + r1)
+    trace = s1 - s0
+    weightedInverse = scalar_t(0)
+    deficit = radius * trace
+    # The small deficit near grazing needs the factored seed. In this range
+    # recovering d U from R T - deficit divides by at least half the radius.
+    grazing = scalar_t(2) * distance >= radius
+    if grazing:
+        deficit = interval_deficit_seed(radius, distance, d2, s0, s1, r0, r1)
+        weightedInverse = (radius * trace - deficit) / height
+    elif height != zero:
+        weightedInverse = height * inverse_radius_interval(s0, s1, r0, r1, distance)
+        deficit -= height * weightedInverse
+    p0 = scalar_t(1)
+    p1 = scalar_t(1)
+    constantFlux = scalar_t(0)
+    radialTrace = scalar_t(0)
+    valueJump = scalar_t(0)
+    endpoint = coefficients[0] * trace
+    for k in range(1, degree + 1):
+        p0 *= u0
+        p1 *= u1
+        order = scalar_t(k)
+        nextTrace = ((s1 * p1 - s0 * p0) + order * deficit) / (order + scalar_t(1))
+        derivative = -order * coefficients[k]
+        constantFlux += derivative * weightedInverse
+        radialTrace += derivative * (radius * trace - nextTrace)
+        endpoint += coefficients[k] * (s1 * p1 - s0 * p0)
+        valueJump += coefficients[k] * (p1 - p0)
+        deficit = radius * (nextTrace + deficit) - chord2 * trace
+        if grazing:
+            weightedInverse = (radius * nextTrace - deficit) / height
+        else:
+            weightedInverse = radius * weightedInverse - height * trace
+        trace = nextTrace
+    return constantFlux, radialTrace - endpoint, valueJump
+
+
+@wp.func
 def signed_chord_angle(height: scalar_t, lower: scalar_t, upper: scalar_t) -> scalar_t:
     """Integral of d/(d²+s²) on an oriented line interval."""
     if height == scalar_t(0) or lower >= upper:

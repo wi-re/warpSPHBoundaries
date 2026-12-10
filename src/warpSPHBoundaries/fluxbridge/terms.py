@@ -3,16 +3,19 @@
 import warp as wp
 from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.enumTypes import KernelFunctions
+from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
 from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
                          disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment, disc_tensile_gradient)
+from .edges.laplacian import segment_affine_laplacian_flux
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_kernel_gradient,
                              edge_kernel_laplacian, edge_laplacian_first_moment, edge_tensile_gradient)
 from .triangles import terms as triangle_terms
+from .triangles.search import cross
 from .triangles.terms import (triangle_affine_trace, triangle_kernel_first_moment,
                               triangle_kernel_gradient, triangle_kernel_laplacian,
                               triangle_kernel_occupancy, triangle_laplacian_first_moment,
@@ -216,6 +219,32 @@ def laplacian_first_moment(rows: InteractionRows, particle: int, hit: ElementInt
         return disc_laplacian_first_moment(hit.query, support, rows.points[element, 0],
                                            rows.radii[element], kernel)
     return vec2(scalar_t(wp.nan))
+
+
+@wp.func
+def affine_laplacian(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                     kernel: wp.int32, value_at_query: vec2, jacobian: mat22) -> vec2:
+    """Integrate a vector affine field against ΔW for a straight-sided element."""
+    element = int(hit.element)
+    vertices = rows.points.shape[1]
+    if vertices != 2 and vertices != 3:
+        return vec2(scalar_t(wp.nan))
+    support = rows.supports[particle]
+    a, b = rows.points[element, 0], rows.points[element, 1]
+    if vertices == 2:
+        flux, first = segment_affine_laplacian_flux(hit.query, a, b, support, kernel)
+    else:
+        c = rows.points[element, 2]
+        orientation = wp.sign(cross(b - a, c - a))
+        if orientation == scalar_t(0):
+            return vec2(scalar_t(0))
+        ab, first_ab = segment_affine_laplacian_flux(hit.query, a, b, support, kernel)
+        bc, first_bc = segment_affine_laplacian_flux(hit.query, b, c, support, kernel)
+        ca, first_ca = segment_affine_laplacian_flux(hit.query, c, a, support, kernel)
+        flux = orientation * (ab + bc + ca)
+        first = orientation * (first_ab + first_bc + first_ca)
+    return (eval_C_d(2, kernel) / (support * support)) * (
+        flux * value_at_query + support * (jacobian * first))
 
 
 @wp.func

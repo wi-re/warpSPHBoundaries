@@ -543,6 +543,28 @@ section. The section has a third component only for operators with an
 evaluated torque. Distributed viscous torque needs the first moments
 `L_j` (or the Morris equivalent). [Reactions](#reactions)
 
+The read-only **affine direct-Laplacian** caller takes a velocity Jacobian
+`D_ab = ∂v_a/∂x_b`. For each straight-sided body it uses the plane at the
+closest surface point `b`. With normal projector `N = nnᵀ`, tangent
+projector `P = I − N`, and wall-relative velocity Jacobian `Dᵣ`, its
+solid-side trace and Jacobian are `(0, DᵣN)` for no slip. For free slip they
+are `(P[v_i − u_b(x_i) + Dᵣ(b − x_i)], PDᵣP + NDᵣN)`. These are the odd and
+even extensions of an affine field satisfying the respective planar wall
+conditions. Restore the rigid velocity after reflection. With `q` the
+resulting solid-side velocity evaluated at `x_i` and `Dₛ` its Jacobian, the
+wall contribution is
+
+$$a_i = \frac{\rho_0\,\nu_\alpha}{\rho_i}\big[(q-v_i)L_0+D_s L_1\big],
+\qquad \nu_\alpha=\frac{\alpha c h_i}{8\xi}.$$
+
+`L_1` is centred at the query. The straight-edge evaluator forms both
+moment contractions from one recurrence over each clipped chord. The
+reflection is exact for one planar face
+and a compatible affine field. At a corner, the closest-surface plane is a
+local approximation. Matching the sampled projected artificial viscosity
+would require tensor moments of its pair-direction weight. The affine
+caller is evaluated separately from the time step during qualification.
+
 **No-penetration at an element wall.** The primary wall terms must contain
 the fluid in ordinary operation. The contact-normal impulse is a geometric
 fallback for exceptional contacts. The caller in

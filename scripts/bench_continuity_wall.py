@@ -22,6 +22,8 @@ unmeasured. `--term shift` times the read-only contact-normal projection,
 including placement and eager validity checks of the prepared adjacency.
 `--term impulse` times the read-only local signed contact and velocity
 correction, with the same placement and validity checks.
+`--term affine-viscosity` times the affine acceleration and reaction with
+an already prepared velocity Jacobian on the straight-sided channel.
 `first-mass`, `first-laplacian`, `occupancy` and `tensile` time the shared evaluator and
 its row reduction over the prepared adjacency.
 Run once per precision, e.g.
@@ -206,6 +208,7 @@ def _channel(dx, dtype, device, geometry, *, impulse=False):
 
 
 def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
+    from warpSPH.configurations.region import BCType
     from warpSPH.configurations.simulationConfig import SimulationConfig
     from warpSPH.enumTypes import PressureForceScheme, ViscosityTerm
     from warpSPH.modules.deltaSPH.elementWall import viscosityWallAcceleration
@@ -217,13 +220,13 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     from warpSPH.rigidBody.loads import newStageLoads, reduceStageLoads
 
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
-    positions, bodies, domain = _channel(dx, dtype, device, geometry, impulse=term == "impulse")
+    positions, bodies, domain = _channel(dx, dtype, device, geometry, impulse=term in ("impulse", "affine-viscosity"))
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
     config = SimulationConfig(domain=domain, device=positions.device, dtype=dtype, kernel=kernel, dx=dx)
     verlet_scale = config.verletScale if term in ("shift", "impulse") else 1.0
     terms = (fb.Term.kernel_laplacian if term in ("laplacian", "viscosity")
              else fb.Term.kernel_gradient,)
-    if term in ("shift", "impulse"):
+    if term in ("shift", "impulse", "affine-viscosity"):
         terms = ()
     if term == "morris":
         terms = (fb.Term.morris_weight,)
@@ -270,6 +273,14 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                              fluid=SimpleNamespace(restDensity=1.0, fixedSoundSpeed=10.0),
                              diffusionParams=SimpleNamespace(inviscid=term != "morris", inviscidAlpha=0.01,
                                                              viscidNu=0.005, viscousTerm=ViscosityTerm.morris1997))
+    if term == "affine-viscosity":
+        from warpSPH.modules.deltaSPH.elementWall import affineViscosityWallAcceleration, requireAffineViscosityWall
+
+        for body in bodies:
+            body.kind = BCType.noSlip
+        slip = requireAffineViscosityWall(state, config, scheme)
+        velocity_jacobian = positions.new_zeros((len(positions), 2, 2))
+        velocity_jacobian[:, 0, 1] = 1
     renorm = None
     if renormalized:
         matrices = torch.tensor([[1.1, 0.05], [0.05, 0.9]], dtype=dtype, device=device).expand(
@@ -293,9 +304,12 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
             pressureWallAcceleration(boundary, state, config, scheme, gradients, loads, renorm)
             reduceStageLoads(loads, state, boundary)
             return
-        if term in ("viscosity", "morris"):
+        if term in ("viscosity", "morris", "affine-viscosity"):
             loads = newStageLoads(state)
-            viscosityWallAcceleration(boundary, state, config, scheme, loads)
+            if term == "affine-viscosity":
+                affineViscosityWallAcceleration(boundary, state, config, scheme, velocity_jacobian, slip, loads)
+            else:
+                viscosityWallAcceleration(boundary, state, config, scheme, loads)
             reduceStageLoads(loads, state, boundary)
             return
         if term == "laplacian":
@@ -340,14 +354,14 @@ def main():
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--term", default="continuity",
-                        choices=["continuity", "laplacian", "viscosity", "morris", "pressure", "shift", "impulse",
+                        choices=["continuity", "laplacian", "viscosity", "affine-viscosity", "morris", "pressure", "shift", "impulse",
                                  *_MOMENT_OPERATORS])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     parser.add_argument("--allocation", action="store_true",
                         help="Record compiled CUDA resources for viscosity, impulse or a moment operator")
     arguments = parser.parse_args()
-    if arguments.allocation and (arguments.term not in ("viscosity", "morris", "impulse", *_MOMENT_OPERATORS)
+    if arguments.allocation and (arguments.term not in ("viscosity", "affine-viscosity", "morris", "impulse", *_MOMENT_OPERATORS)
                                  or not wp.get_device(arguments.device).is_cuda):
         parser.error("--allocation needs CUDA and a viscosity, impulse or moment operator")
     kernel = KernelFunctions[arguments.kernel]
@@ -362,7 +376,7 @@ def main():
               f"{result['active_rate_M']:.1f} M active/s "
               f"({result['candidate_rate_M']:.1f} M candidates/s)", flush=True)
     root = Path(__file__).resolve().parents[1]
-    out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity",
+    out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity", "affine-viscosity": "affine-wall-viscosity",
                               "pressure": "pressure-wall", "morris": "cylinder-morris/throughput",
                               "shift": "normal-wall-shift", "impulse": "wall-impulse",
                               **{term: f"wall-{term}" for term in _MOMENT_OPERATORS}}.get(
@@ -380,6 +394,8 @@ def main():
             operation = _MOMENT_OPERATORS[arguments.term][1]
         elif arguments.term == "impulse":
             from warpSPH.modules.mdbc.elementWall import _elementWallImpulse as operation
+        elif arguments.term == "affine-viscosity":
+            from warpSPH.modules.deltaSPH.elementWall import _affineViscosityWall as operation
         else:
             from warpSPH.modules.deltaSPH.elementWall import _viscosityWall as operation
 
