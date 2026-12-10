@@ -150,6 +150,107 @@ def stability_diagnostics(root, runs, colors, coarse):
     return metrics
 
 
+def compare_shifting(baseline, control, model):
+    if model == 'sampled':
+        raise ValueError('The contact comparison uses the analytic wall impulse')
+    shifted, shifted_rows, _ = load_run(baseline, model)
+    unshifted, unshifted_rows, _ = load_run(control, model)
+    for key in ('fluid_initial_sha256', 'drive', 'period', 'gap', 'alpha'):
+        if shifted[key] != unshifted[key]:
+            raise ValueError(f'{model} changes {key} in the shifting control')
+    if not shifted.get('shifting', True) or unshifted['shifting']:
+        raise ValueError('The shifting control requires a shifted baseline and an unshifted run')
+
+    end = min(shifted_rows[-1]['t'], unshifted_rows[-1]['t'])
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 4), layout='constrained')
+    crossflow_ax, band_ax, gap_ax = axes
+    metrics = {}
+    for key, label, run, history in (('shifted', 'Shifting on', shifted, shifted_rows),
+                                     ('unshifted', 'Shifting off', unshifted, unshifted_rows)):
+        rows = [row for row in history if row['t'] <= end]
+        time = np.array([row['t'] for row in rows])
+        crossflow = 1e3 * np.array([row['rms_crossflow'] for row in rows])
+        gap_dx = (run['gap'] / 2 - np.array([row['max_abs_y'] for row in rows])) / run['dx']
+        signal, = crossflow_ax.semilogy(time, np.where(crossflow > 0, crossflow, np.nan), label=label)
+        gap_ax.plot(time, gap_dx, color=signal.get_color())
+        # The analytic impulse in warpSPH/modules/mdbc/elementWall.py can
+        # only act below this gap, evaluated after shifting.
+        contact = np.flatnonzero(gap_dx < .25)
+        onset = np.flatnonzero(crossflow >= 1.)
+        metrics[key] = dict(
+            first_eligible_contact_time=time[contact[0]] if contact.size else None,
+            crossflow_crossing_time=time[onset[0]] if onset.size else None,
+            bulk_speed_at_crossing=rows[onset[0]]['bulk_speed'] if onset.size else None,
+            minimum_gap_before_crossing_dx=gap_dx[:onset[0] + 1].min() if onset.size else None,
+            crossflow_mm_s_at_end=crossflow[-1], time_at_end=time[-1],
+        )
+        if key == 'unshifted':
+            for label, field in (('Within one support of a wall', 'rms_crossflow_wall_band'),
+                                 ('Central half', 'rms_crossflow_central_half')):
+                values = 1e3 * np.array([row[field] for row in rows])
+                band_ax.semilogy(time, np.where(values > 0, values, np.nan), label=label)
+                crossed = np.flatnonzero(values >= 1.)
+                metrics[key][field + '_crossing_time'] = time[crossed[0]] if crossed.size else None
+
+    for ax in (crossflow_ax, band_ax):
+        ax.axhline(1., color='0.45', lw=.8, ls=':')
+        ax.set(ylabel='Crossflow RMS (mm/s)', ylim=(1e-3, None))
+        ax.legend(loc='lower right', frameon=False, fontsize=8)
+    band_ax.set_title('Shifting off')
+    gap_ax.axhline(.25, color='0.45', lw=.8, ls=':', label='Impulse threshold')
+    gap_ax.set(ylabel='Minimum wall gap / particle spacing')
+    gap_ax.legend(loc='lower left', frameon=False, fontsize=8)
+    for ax in axes:
+        ax.set(xlabel='Time (s)', xlim=(0., end))
+        ax.grid(alpha=.2)
+    fig.savefig(control / 'shift-control.png', dpi=200)
+    plt.close(fig)
+    (control / 'shift-control.json').write_text(json.dumps(metrics, indent=2) + '\n')
+
+
+def summarize_transverse_work(root, model):
+    _, history, _ = load_run(root, model)
+    parts = {'fluid_pressure': 'Fluid pressure', 'wall_pressure': 'Wall pressure',
+             'fluid_viscosity': 'Fluid viscosity', 'wall_viscosity': 'Wall viscosity'}
+    onset = next(i for i, row in enumerate(history) if row['rms_crossflow_wall_band'] >= 1e-3)
+    # The last crossing out of the low-amplitude range before the sustained rise.
+    i = next(i for i in range(onset - 1, -1, -1) if history[i]['rms_crossflow_wall_band'] < 1e-4)
+    start = history[i + 1]['t']
+    rows = [row for row in history if row['t'] >= start and 'wall_band_power_total' in row]
+    time = np.array([row['t'] for row in rows])
+    data = {key: np.array([row[f'wall_band_power_{key}'] for row in rows]) for key in parts}
+    total = np.array([row['wall_band_power_total'] for row in rows])
+
+    def cumulative(power):
+        return np.r_[0., np.cumsum(.5 * (power[1:] + power[:-1]) * np.diff(time))]
+
+    work = {key: cumulative(values) for key, values in data.items()}
+    total_work = cumulative(total)
+    residual = total - sum(data.values())
+    energy_change = .5 * (rows[-1]['rms_crossflow_wall_band']**2 - rows[0]['rms_crossflow_wall_band']**2)
+    metrics = dict(start_time=time[0], end_time=time[-1],
+                   work_per_mass={key: values[-1] for key, values in work.items()},
+                   net_work_per_mass=total_work[-1],
+                   measured_band_energy_change_per_mass=energy_change,
+                   relative_work_residual=cumulative(np.abs(residual))[-1] / cumulative(np.abs(total))[-1])
+    (root / 'transverse-work.json').write_text(json.dumps(metrics, indent=2) + '\n')
+
+    fig, (ax, net_ax) = plt.subplots(1, 2, figsize=(10, 4), layout='constrained')
+    for key, values in work.items():
+        ax.plot(time, 1e6 * values, label=parts[key])
+    net_ax.plot(time, 1e6 * (work['fluid_pressure'] + work['wall_pressure']), label='Net pressure')
+    net_ax.plot(time, 1e6 * (work['fluid_viscosity'] + work['wall_viscosity']), label='Net viscosity')
+    net_ax.plot(time, 1e6 * total_work, 'k--', label='Measured total')
+    ax.set_title('Fluid and wall contributions')
+    net_ax.set_title('Net work by term')
+    for panel in (ax, net_ax):
+        panel.set(xlabel='Time (s)', ylabel='Transverse work per unit mass (µJ/kg)')
+        panel.grid(alpha=.2)
+        panel.legend(frameon=False, fontsize=8)
+    fig.savefig(root / 'transverse-work.png', dpi=200)
+    plt.close(fig)
+
+
 def plot_comparison(root, models, coarse):
     runs = {model: load_run(root, model) for model in models}
     base, _, _ = runs[models[0]]
@@ -234,5 +335,16 @@ if __name__ == '__main__':
     parser.add_argument('root', type=Path)
     parser.add_argument('--models', choices=tuple(LABELS), nargs='+', default=tuple(LABELS))
     parser.add_argument('--coarse', type=Path, help='Directory of coarser runs for the final profile comparison')
+    parser.add_argument('--unshifted', type=Path, help='Compare one model with a run at the same resolution, shifting off')
+    parser.add_argument('--transverse-work', action='store_true', help='Summarize the transverse work audit in the run')
     args = parser.parse_args()
-    plot_comparison(args.root, args.models, args.coarse)
+    if args.transverse_work:
+        if len(args.models) != 1 or args.unshifted is not None:
+            parser.error('--transverse-work requires exactly one audited run')
+        summarize_transverse_work(args.root, args.models[0])
+    elif args.unshifted is not None:
+        if len(args.models) != 1:
+            parser.error('--unshifted requires exactly one model')
+        compare_shifting(args.root, args.unshifted, args.models[0])
+    else:
+        plot_comparison(args.root, args.models, args.coarse)

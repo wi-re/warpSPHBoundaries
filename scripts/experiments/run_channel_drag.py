@@ -15,7 +15,7 @@ import sys
 from run_pcbi_tank import experiment_solver
 
 
-def run_channel(output, model, nx, end_time, steps, video):
+def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -32,6 +32,12 @@ def run_channel(output, model, nx, end_time, steps, video):
     from warpSPHBoundaries import fluxbridge as fb
     from warpSPHCore import OperationDirection
 
+    audit = None
+    if audit_transverse:
+        from cylinder_wake_energy import WakeEnergy
+
+        audit = WakeEnergy(output)
+    previous_transverse = None
     output.mkdir(parents=True, exist_ok=True)
     gap, period, initial_bulk = 0.0625, 0.125, 0.25
     # The artificial-viscosity coefficient is proportional to alpha * H.
@@ -50,7 +56,7 @@ def run_channel(output, model, nx, end_time, steps, video):
         params=dict(W=period, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True,
                     fullyPeriodic=False, hydrostaticInit=False, enableNoise=False,
                     enableFreestream=False, enableKolmogorovForcing=False, obstacleActive=False,
-                    disableGravity=True, alignBoundaryLattice=False, shifting=True, wallBC='noSlip',
+                    disableGravity=True, alignBoundaryLattice=False, shifting=shifting, wallBC='noSlip',
                     referenceVelocity=1., machTarget=.1,
                     alpha=alpha_at_reference_spacing * nx / reference_rows),
         schemeOverrides=dict(mdbcNoPenShiftMode='impulse', elementMirrorPressure=True,
@@ -120,6 +126,7 @@ def run_channel(output, model, nx, end_time, steps, video):
         assert int(fluid.sum()) == 2 * nx**2, (int(fluid.sum()), state.positions[fluid].amin(0).tolist(),
                                              state.positions[fluid].amax(0).tolist(), ctx.config.dx)
         setup.update(model=model, period=period, gap=gap, dx=ctx.config.dx, support=support,
+                     shifting=ctx.schemeConfig.shiftProperties.active,
                      rest_density=ctx.schemeConfig.fluid.restDensity,
                      fluid_count=int(fluid.sum()), fluid_mass=float(mass), initial_bulk=initial_bulk,
                      body_acceleration=acceleration, drive=float(mass) * acceleration,
@@ -134,7 +141,16 @@ def run_channel(output, model, nx, end_time, steps, video):
         ctx.scratch['dragSampleDue'] = True
 
         def measure_stage(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
-            result = step(system, dt, config, schemeConfig, verbose, stageIndex)
+            if audit is not None and ctx.scratch['dragSampleDue']:
+                old_profile = sys.getprofile()
+                try:
+                    sys.setprofile(audit.trace)
+                    result = step(system, dt, config, schemeConfig, verbose, stageIndex)
+                finally:
+                    sys.setprofile(old_profile)
+                ctx.scratch['transverseKickDt'] = 2 * dt  # full symplectic Euler kick from its midpoint stage
+            else:
+                result = step(system, dt, config, schemeConfig, verbose, stageIndex)
             loads = result[-1]
             if model == 'sampled':
                 if not ctx.scratch['dragSampleDue']:
@@ -160,7 +176,7 @@ def run_channel(output, model, nx, end_time, steps, video):
         ctx.bundle = replace(ctx.bundle, stepFunction=measure_stage)
 
     def observe(ctx, system):
-        nonlocal next_profile_speed
+        nonlocal next_profile_speed, previous_transverse
         state = system.state
         fluid = state.kinds == 0
         x_velocity, y_velocity = state.velocities[fluid].unbind(dim=1)
@@ -170,6 +186,11 @@ def run_channel(output, model, nx, end_time, steps, video):
         fields = [(masses * x_velocity).sum() / masses.sum(), y.abs().max(), speed.max(),
                   y_velocity.square().mean().sqrt()]
         keys = ['bulk_speed', 'max_abs_y', 'maxVelocity', 'rms_crossflow']
+        distance = gap / 2 - y.abs()
+        for key, mask in (('wall_band', distance <= setup['support']), ('central_half', distance >= gap / 4)):
+            weights = masses * mask
+            fields.append(((weights * y_velocity.square()).sum() / weights.sum()).sqrt())
+            keys.append(f'rms_crossflow_{key}')
         sample = ctx.scratch.pop('wallDrag', None)
         if sample is not None:
             force, measured, stage_time = sample
@@ -179,6 +200,26 @@ def run_channel(output, model, nx, end_time, steps, video):
             if force.shape[0] == 2:
                 fields.extend(force[:, 1].unbind())
                 keys.extend(('bottom_viscous_drag', 'top_viscous_drag'))
+        if audit is not None:
+            if audit.stage is not None and previous_transverse is not None:
+                # Kinetic work of the full kick, using the mean of the two
+                # accepted velocities. The closure includes any contact impulse.
+                stage = audit.stage
+                mean_v = .5 * (y_velocity + previous_transverse)
+                midpoint_y = stage['currentState'].positions[:, 1]
+                weights = masses * (gap / 2 - midpoint_y.abs() <= setup['support'])
+                wall_pressure = stage['wallPressure'][:, 1]
+                wall_viscosity = stage['wallViscosity'][:, 1]
+                accelerations = (stage['dvdt_pressure'][:, 1] - wall_pressure, wall_pressure,
+                                 stage['dvdt_diss'][:, 1] - wall_viscosity, wall_viscosity,
+                                 (y_velocity - previous_transverse) / ctx.scratch['transverseKickDt'])
+                fields.extend((weights * mean_v * acceleration).sum() / weights.sum()
+                              for acceleration in accelerations)
+                keys.extend(('wall_band_power_fluid_pressure', 'wall_band_power_wall_pressure',
+                             'wall_band_power_fluid_viscosity', 'wall_band_power_wall_viscosity',
+                             'wall_band_power_total'))
+                audit.stage = None
+            previous_transverse = y_velocity
         values = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
         if not values.pop('loads_measured', True):
             raise RuntimeError('Pressure or viscosity did not measure the wall reaction')
@@ -243,10 +284,15 @@ def main():
     parser.add_argument('--until', type=float, default=3.)
     parser.add_argument('--steps', type=int)
     parser.add_argument('--no-video', action='store_true')
+    parser.add_argument('--no-shifting', action='store_true', help='Disable the existing δ+ particle shift')
+    parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the analytic RHS terms')
     args = parser.parse_args()
+    if args.audit_transverse and args.model == 'sampled':
+        parser.error('--audit-transverse uses the returned analytic wall terms')
     changes = ['projected-wall-viscosity.patch'] if args.model == 'projected' else []
     with experiment_solver(changes=changes):
-        return run_channel(args.output.resolve(), args.model, args.nx, args.until, args.steps, not args.no_video)
+        return run_channel(args.output.resolve(), args.model, args.nx, args.until, args.steps, not args.no_video,
+                           shifting=not args.no_shifting, audit_transverse=args.audit_transverse)
 
 
 if __name__ == '__main__':
