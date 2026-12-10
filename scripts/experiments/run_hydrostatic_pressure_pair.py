@@ -9,16 +9,19 @@ from math import isfinite
 from pathlib import Path
 
 import torch
+import warp as wp
 from warpSPHBoundaries import fluxbridge as fb
 from warpSPHCore import ParticleState
 from warpSPH.cases.common.plotting import Field, particlePlot
+from warpSPH.enumTypes import EquationOfState
 from warpSPH.rigidBody.loads import BodyLoadChannel
 from warpSPH.runner import CaseSpec, run
 from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
 
 from run_square_pressure_pair import pressure_assembly, product_pressure_pair
+from bench_continuity_wall import _occupancy
 from check_mirrored_hydrostatic_tank import filled_strip, observe, rectangular_wall, tank_case, tank_system
-from reference_wall_operators import ferrand_pressure
+from reference_wall_operators import ferrand_pressure, reconstruct_gpusph_vertices
 
 
 def ferrand_tank_walls(ctx):
@@ -90,6 +93,7 @@ def experiment(source, out, mode, mirrored_continuity):
     first_operator = {}
     samples = []
     vertices = endpoints = None
+    vertex_gamma = None
     accepted = 0
     latest = None
     weight = None
@@ -110,8 +114,31 @@ def experiment(source, out, mode, mirrored_continuity):
         return system
 
     def transform(stage, state, pressure, continuity):
+        nonlocal vertex_gamma
+        boundary = stage['boundary']
+        config = stage['config']
+        if vertex_gamma is None:
+            neighbors = fb.build_adjacency(boundary.groups['triangles'], vertices.positions, vertices.supports,
+                                           config.domain)
+            occupancy = torch.empty_like(vertices.densities)
+            static = replace(boundary, lists={'triangles': neighbors}, status=wp.to_torch(neighbors.status))
+            static.evaluate({'triangles': _occupancy}, vertices.positions, vertices.supports, config.domain,
+                            inputs=(int(config.kernel.value),), outputs=(wp.from_torch(occupancy),))
+            vertex_gamma = 1 - occupancy
+
+        def reconstruct(fluid, vertices, config, adjacency):
+            values = reconstruct_gpusph_vertices(fluid, vertices, config, adjacency, gamma=vertex_gamma,
+                                                 gravity=stage['gravity'],
+                                                 sound_speed=stage['schemeConfig'].fluid.fixedSoundSpeed)
+            if not first_operator:
+                with (out/'initial-wall-vertices.json').open('w') as report:
+                    json.dump(dict(positions=vertices.positions.tolist(), pressure=values.pressure.tolist(),
+                                   density=values.density.tolist(), gamma=vertex_gamma.tolist()), report)
+            return values
+
         gamma, fluid, vertex, segment = ferrand_pressure(state, stage['config'], stage['adjacency'],
-                                                          stage['boundary'], vertices, endpoints, stage['gravity'][0])
+                                                          boundary, vertices, endpoints, stage['gravity'][0],
+                                                          reconstruct=reconstruct)
         if not first_operator:
             for key, term in (('fluid', fluid), ('vertices', vertex), ('segments', segment)):
                 invalid = ~term.isfinite().all(dim=1)
@@ -123,6 +150,8 @@ def experiment(source, out, mode, mirrored_continuity):
 
     def initialize(ctx, system):
         nonlocal weight
+        if mode == 'ferrand' and ctx.schemeConfig.fluid.eosType != EquationOfState.isoThermal:
+            raise NotImplementedError('The GPUSPH vertex comparison uses the tank’s isothermal EOS.')
         case.initialConditions(ctx, system)
         state = system.state
         weight = float(state.masses.double().sum()) * ctx.param('gravityMagnitude')
@@ -196,6 +225,8 @@ def experiment(source, out, mode, mirrored_continuity):
     report = dict(first=initial, steps=result.nSteps, last=result.trajectory[-1], diverged=result.diverged,
                   stop=result.stopReason, video=result.videoPath, drift=counts, pressure_mode=mode,
                   density_model=density_model)
+    if mode == 'ferrand':
+        report['wall_states'] = 'GPUSPH vertex pressure reconstruction and Ferrand segment endpoint averages'
     (out/'trajectory.json').write_text(json.dumps(result.trajectory))
     (out/'summary.json').write_text(json.dumps(report, indent=2))
     print(mode, result.nSteps, report['last'], result.stopReason, flush=True)

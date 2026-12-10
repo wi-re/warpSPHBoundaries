@@ -356,12 +356,19 @@ python scripts/experiments/plot_overpressurised_pipe.py "$out/trajectory" \
   --frozen "$out/frozen/mirror/summary.json" --maple "$out/maple.log"
 ```
 
-The hydrostatic pressure experiment evaluates Eqs. (23), (30) and (32)
+The hydrostatic pressure experiment uses Ferrand's Eqs. (23) and (32)
 with the existing tank's δ-SPH continuity, diffusion, shifting and
-contact settings. Its wall vertices lie one particle spacing apart on
+contact settings. Wall vertices lie one particle spacing apart on
 the physical inner faces. A split-tank corner shares a quarter-volume
-vertex between its faces. The segment pressure requires a fluid donor
-at each endpoint.
+vertex between its faces.
+
+The pressure reconstruction at each vertex follows GPUSPH. It clips
+each donor's hydrostatically extrapolated gauge pressure at zero
+and divides the weighted sum by the larger of the Shepard weight and
+`0.1 * gamma` at the vertex. The tank's isothermal EOS determines the
+vertex density. An empty stencil gives zero gauge pressure and reference
+density. Ferrand's endpoint average supplies the segment state.
+[GPUSPH vertex reconstruction](https://github.com/GPUSPH/gpusph/blob/master/src/cuda/boundary_conditions_kernel.cu#L2215-L2243)
 
 ```sh
 python scripts/experiments/run_hydrostatic_pressure_pair.py \

@@ -14,11 +14,14 @@ from warpSPHBoundaries import fluxbridge as fb
 from warpSPHBoundaries.fluxbridge.edges.kernel_trace import segment_kernel_flux
 from warpSPHBoundaries.fluxbridge.triangles.search import cross
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
-from warpSPHBoundaries.fluxbridge.types.views import array_view
+from warpSPHBoundaries.fluxbridge.types.views import array_view, domain_view
 from warpSPHCore import GradientScheme, LaplacianScheme, OperationDirection, OperationProperties, WarpOperation, warpOperation
+from warpSPHCore.dataTypes.domain_t import domainData
+from warpSPHCore.kernels.kernel import sphKernel_
 from warpSPHCore.kernels.properties import eval_C_d
+from warpSPHCore.math.wp_distance import computeDistanceVec
 from warpSPHCore.radiusSearch import buildVerletList
-from warpSPHCore.wp_type_config import scalar_t
+from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
 
 
 @dataclass(frozen=True)
@@ -119,12 +122,59 @@ def ferrand_pair_acceleration(fluid, config, adjacency, gamma, *, vertices=None,
     return -gradient / (fluid.densities * gamma)[:, None]
 
 
-def ferrand_pressure(fluid, config, fluid_adjacency, boundary, vertices, endpoints, gravity):
+@wp.kernel(enable_backward=False)
+def _gpusph_vertex_pressure(positions: wp.array(dtype=vec2), supports: wp.array(dtype=scalar_t),
+                           gamma: wp.array(dtype=scalar_t), fluid_x: wp.array(dtype=vec2),
+                           masses: wp.array(dtype=scalar_t), rho: wp.array(dtype=scalar_t),
+                           pressure: wp.array(dtype=scalar_t), offsets: wp.array(dtype=offset_t),
+                           counts: wp.array(dtype=index_t), neighbors: wp.array(dtype=index_t),
+                           domain: domainData, kernel: wp.int32, gravity: wp.array(dtype=vec2),
+                           wall_pressure: wp.array(dtype=scalar_t)):
+    i = wp.tid()
+    numerator = scalar_t(0)
+    weight_sum = scalar_t(0)
+    for k in range(int(counts[i])):
+        j = neighbors[offsets[i] + offset_t(k)]
+        displacement = computeDistanceVec(positions[i], fluid_x[j], domain)
+        weight = masses[j] / rho[j] * sphKernel_(displacement, supports[i], kernel)
+        head = pressure[j] + rho[j] * wp.dot(gravity[0], displacement)
+        numerator += weight * wp.max(head, scalar_t(0))
+        weight_sum += weight
+    wall_pressure[i] = numerator / wp.max(weight_sum, scalar_t(0.1) * gamma[i])
+
+
+def reconstruct_gpusph_vertices(fluid, vertices, config, adjacency, *, gamma, gravity, sound_speed):
+    """GPUSPH's hydrostatic pressure gather and Shepard floor at wall vertices.
+
+    The inverse is the tank's isothermal EOS. Geometry, search and W use the
+    same analytic wall rows and Warp Core operators as the Ferrand benchmark.
+    """
+    from warpSPHCore.autograd.stream import torchWarpStream
+
+    pressure = torch.empty_like(vertices.densities)
+    with torchWarpStream(fluid.positions.device):
+        wp.launch(_gpusph_vertex_pressure, dim=len(vertices.positions), device=str(fluid.positions.device),
+                  inputs=(wp.from_torch(vertices.positions, dtype=vec2), wp.from_torch(vertices.supports),
+                          wp.from_torch(gamma), wp.from_torch(fluid.positions, dtype=vec2),
+                          wp.from_torch(fluid.masses), wp.from_torch(fluid.densities),
+                          wp.from_torch(fluid.pressures), wp.from_torch(adjacency.edgeOffsets),
+                          wp.from_torch(adjacency.numNeighbors), wp.from_torch(adjacency.paddedJ),
+                          domain_view(config.domain, wp.get_device(str(fluid.positions.device)), 2),
+                          int(config.kernel.value), wp.from_torch(gravity, dtype=vec2)),
+                  outputs=(wp.from_torch(pressure),))
+    return FerrandVertices(vertices.densities + pressure / sound_speed**2, pressure,
+                            torch.zeros_like(vertices.positions))
+
+
+def ferrand_pressure(fluid, config, fluid_adjacency, boundary, vertices, endpoints, gravity, *, reconstruct=None):
     """Eq. (28) split into fluid, vertex and analytic segment accelerations."""
     to_wall = buildVerletList(vertices, config.domain, referenceParticles=fluid, backend='warp')
     to_fluid = buildVerletList(fluid, config.domain, referenceParticles=vertices, backend='warp')
-    values = reconstruct_ferrand_vertices(fluid, vertices, config, to_wall, viscosity=0.,
-                                          body_acceleration=gravity)
+    if reconstruct is None:
+        values = reconstruct_ferrand_vertices(fluid, vertices, config, to_wall, viscosity=0.,
+                                              body_acceleration=gravity)
+    else:
+        values = reconstruct(fluid, vertices, config, to_wall)
     surface = evaluate_reference('ferrand', fluid, config, boundary, viscosity=0.,
                                  ferrand_faces=values.faces(endpoints))
     particle = ferrand_pair_acceleration(fluid, config, fluid_adjacency, surface.gamma)
