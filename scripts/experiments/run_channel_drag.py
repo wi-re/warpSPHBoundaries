@@ -3,6 +3,10 @@
 Run once for each wall model, writing each run to a same-named subdirectory,
 then pass their parent directory to plot_channel_drag.py. Reactions are
 streamwise forces on the walls per unit depth, positive with the flow.
+
+For the Re=10 startup use ``sampled --poiseuille`` and plot_poiseuille.py.
+For the read-only paper wall evaluation use ``scalar --poiseuille
+--frozen-wall-probes``. That command uses the same case setup and lattice.
 """
 
 import argparse
@@ -15,13 +19,15 @@ import sys
 from run_pcbi_tank import experiment_solver
 
 
-def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False):
+def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
+                poiseuille=False, frozen_probe=False):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
     from warpSPH.cases.common.plotting import Field, particlePlot
     from warpSPH.cases.freeSurface.dambreak import dambreakTimestep, prepareRegions
     from warpSPH.configurations.region import BCType, RegionType
+    from warpSPH.enumTypes import EquationOfState
     from warpSPH.initializers import initializeWeaklyCompressibleSimulation
     from warpSPH.modules.deltaSPH.elementWall import requireAffineViscosityWall
     from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusion
@@ -39,18 +45,26 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         audit = WakeEnergy(output)
     previous_transverse = None
     output.mkdir(parents=True, exist_ok=True)
-    gap, period, initial_bulk = 0.0625, 0.125, 0.25
+    # Chiron et al. §8.2 defines the fluid, gap and forcing. The streamwise
+    # period follows the same Re=10 test in Eirís et al. §5.4.
+    gap, period, initial_bulk = (1., .5, 0.) if poiseuille else (.0625, .125, .25)
+    poiseuille_nu, poiseuille_acceleration = .1, .8
     # The artificial-viscosity coefficient is proportional to alpha * H.
     # Keep that product at the 16-row value when changing resolution.
     alpha_at_reference_spacing = .01
     reference_rows = 16
+    overrides = dict(mdbcNoPenShiftMode='impulse', elementMirrorPressure=True,
+                     pressureForceTerm='nonConservative')
+    if poiseuille:
+        overrides['diffusionParams'] = {'viscousTerm': 'morris1997'}
     base = CaseSpec(caseName=openFlowCase.name, scheme=openFlowCase.scheme,
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
-        caseName='channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
-        device='cuda:0', precision='float32', kernel='Wendland4', cudaGraph=False,
+        caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
+        device='cuda:0', precision='float32', kernel='Wendland2' if poiseuille else 'Wendland4', cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
-        plotInterval=round(180 * nx / reference_rows), progress=True, quiet=True, store=False,
+        plotInterval=max(1, round((250 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
+        progress=True, quiet=True, store=False,
         stallProgress=1e-3,
         velocityAlarmPlotInterval=1,
         params=dict(W=period, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True,
@@ -58,18 +72,23 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                     enableFreestream=False, enableKolmogorovForcing=False, obstacleActive=False,
                     disableGravity=True, alignBoundaryLattice=False, shifting=shifting, wallBC='noSlip',
                     referenceVelocity=1., machTarget=.1,
+                    inviscid=not poiseuille, nu=poiseuille_nu if poiseuille else 0.,
                     alpha=alpha_at_reference_spacing * nx / reference_rows),
-        schemeOverrides=dict(mdbcNoPenShiftMode='impulse', elementMirrorPressure=True,
-                             pressureForceTerm='nonConservative'),
+        schemeOverrides=overrides,
     )
     setup = {}
     profiles = []
-    profile_speeds = iter((.35, .40))
+    profile_times = iter((0., .5, 1., 2., 5., 10.)) if poiseuille else iter(())
+    next_profile_time = next(profile_times, None)
+    profile_speeds = iter(()) if poiseuille else iter((.35, .40))
     next_profile_speed = next(profile_speeds, None)
     channels = [BodyLoadChannel.pressure, BodyLoadChannel.viscous]
 
     def configure(ctx):
         openFlowCase.configureScheme(ctx)
+        if poiseuille:
+            ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
+            ctx.schemeConfig.fluid.polytropicExponent = 7.
         ctx.config.domain.periodic[1] = False
         # The nonperiodic sampler includes endpoints. An extra half cell of
         # padding on each side puts both physical walls between lattice rows.
@@ -94,7 +113,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                 end = torch.stack((domain.max[0], y))
                 outer_start = torch.stack((domain.min[0], outer))
                 outer_end = torch.stack((domain.max[0], outer))
-                triangles, exposed = filled_strip(start, end, outer_start, outer_end, nx)
+                segments = round(period / (2 * ctx.config.dx))
+                triangles, exposed = filled_strip(start, end, outer_start, outer_end, segments)
                 walls.append(fb.Discretization('triangles', triangles, exposed_edges=exposed))
             system.state = fixed_tank_walls(system.state, walls)
         return system
@@ -114,8 +134,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         alpha = ctx.schemeConfig.diffusionParams.inviscidAlpha
         # Use the same finite drive in all runs. This conversion sets its
         # scale, independent of the kernel packing factor in the actual law.
-        drive_scale = alphaToNu(alpha, c0, support, 2)
-        acceleration = 12 * drive_scale * initial_bulk / gap**2
+        drive_scale = poiseuille_nu if poiseuille else alphaToNu(alpha, c0, support, 2)
+        acceleration = poiseuille_acceleration if poiseuille else 12 * drive_scale * initial_bulk / gap**2
         ctx.schemeConfig.bodyForce = (acceleration, 0.)
         if model == 'projected':
             requireAffineViscosityWall(state, ctx.config, ctx.schemeConfig, projected=True)
@@ -123,10 +143,13 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         assert ctx.config.domain.periodic.tolist() == [True, False]
         assert not ctx.schemeConfig.surfaceDetectionConfig.active
         assert all(body.kind.name == 'noSlip' for body in state.rigidBodies)
-        assert int(fluid.sum()) == 2 * nx**2, (int(fluid.sum()), state.positions[fluid].amin(0).tolist(),
-                                             state.positions[fluid].amax(0).tolist(), ctx.config.dx)
+        expected_count = nx * round(period / ctx.config.dx)
+        assert int(fluid.sum()) == expected_count, (int(fluid.sum()), expected_count, ctx.config.dx)
         setup.update(model=model, period=period, gap=gap, dx=ctx.config.dx, support=support,
                      shifting=ctx.schemeConfig.shiftProperties.active,
+                     viscosity_term=('artificial' if ctx.schemeConfig.diffusionParams.inviscid
+                                     else ctx.schemeConfig.diffusionParams.viscousTerm.name),
+                     eos=ctx.schemeConfig.fluid.eosType.name,
                      rest_density=ctx.schemeConfig.fluid.restDensity,
                      fluid_count=int(fluid.sum()), fluid_mass=float(mass), initial_bulk=initial_bulk,
                      body_acceleration=acceleration, drive=float(mass) * acceleration,
@@ -176,7 +199,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         ctx.bundle = replace(ctx.bundle, stepFunction=measure_stage)
 
     def observe(ctx, system):
-        nonlocal next_profile_speed, previous_transverse
+        nonlocal next_profile_speed, next_profile_time, previous_transverse
         state = system.state
         fluid = state.kinds == 0
         x_velocity, y_velocity = state.velocities[fluid].unbind(dim=1)
@@ -227,6 +250,9 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
             record_profile(ctx, system, reference_speed=next_profile_speed,
                            bulk_speed=values['bulk_speed'])
             next_profile_speed = next(profile_speeds, None)
+        if next_profile_time is not None and ctx.readTime(system) >= next_profile_time:
+            record_profile(ctx, system, reference_time=next_profile_time, bulk_speed=values['bulk_speed'])
+            next_profile_time = next(profile_times, None)
         return values
 
     def accept(ctx, system, step):
@@ -237,12 +263,23 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         fluid = state.kinds == 0
         samples = torch.column_stack((state.positions[fluid, 1], state.velocities[fluid, 0],
                                       state.masses[fluid])).tolist()
+        if poiseuille:
+            label['uids'] = state.UIDs[fluid].tolist()
         profiles.append(dict(t=ctx.readTime(system), samples=samples, **label))
 
     plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm')], figsize=(12, 6))
     case = replace(openFlowCase, configureScheme=configure, buildSystem=build,
                    initialConditions=initialize, timestep=dambreakTimestep, diagnostics=observe,
                    setupPlot=plot, updatePlot=update, acceptedStep=accept, extraData=None)
+    if frozen_probe:
+        from probe_poiseuille_walls import probe_walls
+        from warpSPH.runner.runner import prepareContext
+
+        ctx = prepareContext(case, spec)
+        system = case.buildSystem(ctx)
+        case.initialConditions(ctx, system)
+        probe_walls(output, system.state, ctx.config, setup)
+        return False
     viewer = None
     try:
         from warpsph_remote.publisher import SimulationPublisher
@@ -280,19 +317,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('model', choices=('scalar', 'projected', 'sampled'))
-    parser.add_argument('--nx', type=int, default=16, help='Fluid particle rows across the gap')
-    parser.add_argument('--until', type=float, default=3.)
+    parser.add_argument('--nx', type=int, help='Fluid particle rows across the gap (16, or 50 for Poiseuille)')
+    parser.add_argument('--until', type=float, help='End time in seconds (3, or 20 for Poiseuille)')
     parser.add_argument('--steps', type=int)
     parser.add_argument('--no-video', action='store_true')
     parser.add_argument('--no-shifting', action='store_true', help='Disable the existing δ+ particle shift')
     parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the analytic RHS terms')
+    parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
+    parser.add_argument('--frozen-wall-probes', action='store_true',
+                        help='Evaluate the reference walls on the Poiseuille lattice without stepping')
     args = parser.parse_args()
     if args.audit_transverse and args.model == 'sampled':
         parser.error('--audit-transverse uses the returned analytic wall terms')
+    if args.frozen_wall_probes and (not args.poiseuille or args.model != 'scalar'):
+        parser.error('--frozen-wall-probes uses the analytic strip setup (scalar --poiseuille)')
+    nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
+    until = args.until if args.until is not None else (20. if args.poiseuille else 3.)
     changes = ['projected-wall-viscosity.patch'] if args.model == 'projected' else []
     with experiment_solver(changes=changes):
-        return run_channel(args.output.resolve(), args.model, args.nx, args.until, args.steps, not args.no_video,
-                           shifting=not args.no_shifting, audit_transverse=args.audit_transverse)
+        return run_channel(args.output.resolve(), args.model, nx, until, args.steps, not args.no_video,
+                           shifting=not args.no_shifting and not args.poiseuille,
+                           audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
+                           frozen_probe=args.frozen_wall_probes)
 
 
 if __name__ == '__main__':
