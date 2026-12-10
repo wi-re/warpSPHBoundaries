@@ -46,13 +46,16 @@ def row_drift(initial, profile, run):
     dx = run['dx']
     row = np.floor((y0 + run['gap'] / 2) / dx).astype(int)
     displacement = y - y0
-    row_mean = np.bincount(row, weights=displacement) / np.bincount(row)
+    counts = np.bincount(row)
+    row_mean = np.bincount(row, weights=displacement) / counts
     drift = (displacement - row_mean[row]) / dx
     wall_band = run['gap'] / 2 - np.abs(y0) <= run['support']
     centre = np.abs(y0) < run['gap'] / 4
+    row_rms = np.sqrt(np.bincount(row, weights=drift**2) / counts)
     return dict(within_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift**2))),
                 wall_band_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift[wall_band]**2))),
-                central_half_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift[centre]**2))))
+                central_half_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift[centre]**2))),
+                initial_row_drift_rms_dx=row_rms.tolist())
 
 
 def compare(root, models):
@@ -71,23 +74,27 @@ def compare(root, models):
     heights = np.linspace(0., gap, 150)
     fig, axes = plt.subplots(2, 2, figsize=(10, 7), layout='constrained')
     bulk_ax, shear_ax, profile_ax, crossflow_ax = axes.flat
+    drift_fig, drift_axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True, layout='constrained')
     bulk_ax.plot(time_grid, theory[:, 0], 'k--', lw=1.2, label='No-slip reference')
     shear_ax.plot(time_grid, theory[:, 1], 'k--', lw=1.2)
     profile_ax.plot(startup(base, finish, heights)[0], heights, 'k--', lw=1.2)
     metrics = {}
     for model, (run, rows, profiles) in runs.items():
         time, bulk, transverse = np.array([(r['t'], r['bulk_speed'], r['rms_crossflow']) for r in rows]).T
-        signal, = bulk_ax.plot(time, bulk, label=LABELS.get(run['model'], run['model']))
+        wall = LABELS.get(run['model'], run['model'])
+        shift = 'on' if run['shifting'] else 'off'
+        label = f'{wall}, shift {shift}'
+        signal, = bulk_ax.plot(time, bulk, label=label)
         color = signal.get_color()
         force = [(r['force_time'], r['viscous_drag']) for r in rows if 'force_time' in r]
         force_time, wall_drag = np.asarray(force).T
         shear_ax.plot(force_time, wall_drag / (2 * run['period']), color=color)
-        for key, style, label in (('rms_crossflow', '-', 'All fluid'),
-                                  ('rms_crossflow_wall_band', '--', 'Within one support of a wall'),
-                                  ('rms_crossflow_central_half', ':', 'Central half')):
+        for key, style, band_label in (('rms_crossflow', '-', 'All fluid'),
+                                       ('rms_crossflow_wall_band', '--', 'Within one support of a wall'),
+                                       ('rms_crossflow_central_half', ':', 'Central half')):
             crossflow = np.array([r[key] for r in rows])
             crossflow_ax.semilogy(time, np.where(crossflow > 0, crossflow, np.nan), style, color=color,
-                                  label=label if model == models[0] else None)
+                                  label=band_label if model == models[0] else None)
         mean_y, mean_u = mass_weighted_profile(run, profiles[-1])
         profile_ax.plot(mean_u, mean_y, 'o', ms=3, color=color)
 
@@ -102,6 +109,11 @@ def compare(root, models):
                 profile_rmse_over_peak=float(np.sqrt(np.mean((mean_u - exact)**2)) / peak),
                 **row_drift(profiles[0], profile, run),
             ))
+        for axis, index in zip(drift_axes, (max(len(profiles) - 2, 0), -1), strict=True):
+            profile = profile_metrics[index]
+            drift = np.array(profile['initial_row_drift_rms_dx'])
+            row_heights = (np.arange(len(drift)) + .5) * run['dx']
+            axis.scatter(row_heights, drift, s=12, color=color, label=f"{label} ({profile['time']:.2f} s)")
         metrics[model] = dict(
             profiles=profile_metrics, reynolds=peak * gap / nu, fluid_count=run['fluid_count'],
             peak_crossflow_rms=float(transverse.max()),
@@ -120,6 +132,14 @@ def compare(root, models):
         ax.grid(alpha=.2)
     fig.savefig(root / 'poiseuille-re10.png', dpi=200)
     plt.close(fig)
+    for axis in drift_axes:
+        axis.set_yscale('symlog', linthresh=1e-5)
+        axis.set(xlabel='Initial height above floor (m)', xlim=(0., gap), ylim=(0., None))
+        axis.legend(frameon=False)
+        axis.grid(alpha=.2)
+    drift_axes[0].set_ylabel('Within-row displacement RMS (Δx)')
+    drift_fig.savefig(root / 'poiseuille-row-drift.png', dpi=200)
+    plt.close(drift_fig)
     (root / 'comparison.json').write_text(json.dumps(metrics, indent=2) + '\n')
 
 
