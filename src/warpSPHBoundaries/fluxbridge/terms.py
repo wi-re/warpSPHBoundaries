@@ -19,7 +19,7 @@ from .triangles.search import cross
 from .triangles.terms import (triangle_affine_trace, triangle_kernel_first_moment,
                               triangle_kernel_gradient, triangle_kernel_laplacian,
                               triangle_kernel_occupancy, triangle_laplacian_first_moment,
-                              triangle_tensile_gradient)
+                              triangle_projected_affine, triangle_tensile_gradient)
 from .types.elements import _ELEMENT_LAYOUTS
 from .types.geometry import mat22, vec2
 from .types.interactions import ElementInteraction, InteractionRows
@@ -245,6 +245,16 @@ def affine_laplacian(rows: InteractionRows, particle: int, hit: ElementInteracti
         first = orientation * (first_ab + first_bc + first_ca)
     return (eval_C_d(2, kernel) / (support * support)) * (
         flux * value_at_query + support * (jacobian * first))
+
+
+@wp.func
+def projected_affine(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                     kernel: wp.int32, difference: vec2, jacobian: mat22) -> vec2:
+    """Integrate −(W_r/r³) y (y·(difference + J y)) over the supported solid."""
+    if rows.points.shape[1] == 3:
+        return triangle_projected_affine(hit.query, rows.supports[particle], rows.points,
+                                         int(hit.element), kernel, difference, jacobian)
+    return vec2(scalar_t(wp.nan))
 
 
 @wp.func

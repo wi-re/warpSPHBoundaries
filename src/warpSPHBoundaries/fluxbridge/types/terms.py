@@ -19,4 +19,5 @@ class Term(Enum):
     affine_gradient_trace = "C - λI"
     kernel_first_moment = "m_1"
     laplacian_first_moment = "L_j"
+    projected_affine = "affine projected viscosity"
     kernel_occupancy = "λ"

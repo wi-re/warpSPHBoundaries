@@ -6,10 +6,12 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..edges.affine_trace import segment_affine_trace
+from ..edges.angular_moments import projected_affine_edge, projected_affine_origin
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
 from ..edges.coverage import cone_trace, sector_edge
-from ..edges.occupancy import directed_edge_chart, occupancy_edge_chart, occupancy_interval, signed_chord_angle
+from ..edges.occupancy import (LocalContour, directed_edge_chart, observe_contact_edge, occupied_angle,
+                               occupancy_edge_chart, occupancy_interval, signed_chord_angle)
 from ..edges.spatial_moments import segment_first_mass_flux
 from ..edges.tensile_trace import tensile_edge_flux
 from ..types.geometry import mat22, vec2
@@ -19,7 +21,7 @@ from .search import cross
 
 # Requests this discretization evaluates for every supported kernel and support.
 TERMS = frozenset({Term.cover_vector, Term.sector_area, Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
-                   Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_occupancy,
+                   Term.kernel_first_moment, Term.laplacian_first_moment, Term.projected_affine, Term.kernel_occupancy,
                    Term.kernel_tensile_gradient})
 TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4}),
                 Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland4})}
@@ -80,6 +82,35 @@ def triangle_kernel_laplacian(query: vec2, support: scalar_t, points: wp.array2d
             + segment_laplacian_flux(query, b, c, support, kernel)
             + segment_laplacian_flux(query, c, a, support, kernel))
     return flux * (wp.sign(signed_area) * eval_C_d(2, kernel) / (support * support))
+
+
+@wp.func
+def triangle_projected_affine(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                              element: int, kernel: wp.int32, value: vec2, gradient: mat22) -> vec2:
+    """Contract P2 and P3 over a triangle, with y measured from the query."""
+    a, b, c = vec2(points[element, 0]), vec2(points[element, 1]), vec2(points[element, 2])
+    area = cross(b-a, c-a)
+    if area == scalar_t(0):
+        return vec2(scalar_t(0))
+    if area < scalar_t(0):
+        b, c = c, b
+    grad_unit = support * gradient
+    result = (projected_affine_edge(query, a, b, support, kernel, value, grad_unit)
+              + projected_affine_edge(query, b, c, support, kernel, value, grad_unit)
+              + projected_affine_edge(query, c, a, support, kernel, value, grad_unit))
+    # Strictly exterior queries need no angular moment, including those
+    # arbitrarily close to a face. The signed compact edge shares suffice.
+    d0, d1, d2 = cross(a-query,b-query), cross(b-query,c-query), cross(c-query,a-query)
+    if d0 >= scalar_t(0) and d1 >= scalar_t(0) and d2 >= scalar_t(0):
+        contour = LocalContour()
+        angle = scalar_t(2) * wp.atan2(scalar_t(0), scalar_t(-1))
+        if d0 == scalar_t(0) or d1 == scalar_t(0) or d2 == scalar_t(0):
+            contour = observe_contact_edge(contour, query, a, b, support)
+            contour = observe_contact_edge(contour, query, b, c, support)
+            contour = observe_contact_edge(contour, query, c, a, support)
+            angle = occupied_angle(contour, True)
+        result += projected_affine_origin(contour, angle, kernel, value, grad_unit)
+    return -eval_C_d(2, kernel) * result / (support * support)
 
 
 @wp.func

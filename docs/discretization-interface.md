@@ -561,9 +561,35 @@ $$a_i = \frac{\rho_0\,\nu_\alpha}{\rho_i}\big[(q-v_i)L_0+D_s L_1\big],
 moment contractions from one recurrence over each clipped chord. The
 reflection is exact for one planar face
 and a compatible affine field. At a corner, the closest-surface plane is a
-local approximation. Matching the sampled projected artificial viscosity
-would require tensor moments of its pair-direction weight. The affine
-caller is evaluated separately from the time step during qualification.
+local approximation. The affine caller is evaluated separately from the
+time step during qualification.
+
+The two-sided **projected** request uses the same pair direction as the
+particle artificial viscosity. For $y=s-x_i$, a solid-side affine relative
+velocity $b+By=u_s(s)-v_i$ gives the contracted wall quantity
+
+$$-\int_S \frac{W_r(r)}{r^3}\,y\,[y\cdot(b+By)]\,dA.$$
+
+The caller multiplies this by $\rho_0\alpha c h_i/(\xi\rho_i)$, with
+mirrored density $\rho_s=\rho_i$. This is the unregularized continuum
+form of the two-sided pair kernel. The fluid kernel retains its
+$10^{-14}h_i^2$ denominator shift. For the affine extension the caller
+reflects the field anchored at the particle, including the evaluation
+point. It applies odd relative velocity for no slip and reflects only the
+normal component for free slip. Zero Jacobian recovers constant reflected
+velocity about a stationary wall.
+
+The projected contraction requests both symmetric angular moments via
+`Term.projected_affine`. In unit-support coordinates their compact radial
+primitives are $w(r)$ at spatial degree two and
+$r w(r)+\int_r^1 w(q)\,dq$ at degree three. Both share one clipped chord
+and radial recurrence per edge and kernel layer. A filled triangle adds
+the occupied-direction contribution for interior and exact-contour
+queries. Pair forces are central, so the reaction torque uses the lever
+from the body centre to the fluid query. This request currently supports
+filled triangles with the two-sided artificial law. Directed polygons
+also need the occupied-direction terms assembled across their edge
+row before the operator can be enabled for them.
 
 **No-penetration at an element wall.** The primary wall terms must contain
 the fluid in ordinary operation. The contact-normal impulse is a geometric

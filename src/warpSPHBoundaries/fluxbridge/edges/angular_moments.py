@@ -1,13 +1,18 @@
 """Compact Hessian and projected-viscosity shares. Powers include both tensor axes."""
 import warp as wp
+from warpSPHCore.kernels.eval_kernel import eval_k
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import kernel_layers
-from ..types.geometry import vec2
+from ..types.geometry import mat22, vec2
 from .laplacian import laplacian_flux
-from .occupancy import LocalContour
+from .occupancy import LocalContour, directed_edge_chart
 from .surface_moments import cutoff_tangent
 from .spatial_moments import clipped_line, compact_moment, radial_coefficients
+
+trace_powers_t = wp.types.vector(length=13, dtype=scalar_t)
+vec3 = wp.types.vector(length=3, dtype=scalar_t)
+vec4 = wp.types.vector(length=4, dtype=scalar_t)
 
 
 @wp.func
@@ -126,6 +131,127 @@ def occupied_tensor_component(contour: LocalContour, angle: scalar_t, j: int, k:
     elif contour.on_contour:
         value = half*(b[1]*b[1] - a[1]*a[1])
     return value
+
+
+@wp.func
+def affine_angular_contraction(second: vec3, third: vec4, value: vec2, gradient: mat22) -> vec2:
+    """Contract the symmetric angular tensors, with components in ascending normal degree."""
+    mixed = gradient[0, 1] + gradient[1, 0]
+    return vec2(
+        second[0]*value[0] + second[1]*value[1]
+        + third[0]*gradient[0, 0] + third[1]*mixed + third[2]*gradient[1, 1],
+        second[1]*value[0] + second[2]*value[1]
+        + third[1]*gradient[0, 0] + third[2]*mixed + third[3]*gradient[1, 1],
+    )
+
+
+@wp.func
+def third_angle_primitive(t: scalar_t, n: scalar_t) -> vec4:
+    """Angular antiderivative in the (direction of increasing angle, polar origin) chart."""
+    tn = t*t*t / scalar_t(3)
+    nn = n*n*n / scalar_t(3)
+    return vec4(nn - n, tn, -nn, t - tn)
+
+
+@wp.func
+def projected_affine_edge(query: vec2, a: vec2, b: vec2, support: scalar_t,
+                          kernel: int, value: vec2, gradient: mat22) -> vec2:
+    """Compact two-sided projected force share in support units; uses the signed W_r profile."""
+    d, lo, hi, tangent = directed_edge_chart(query, a, b, support)
+    zero = scalar_t(0)
+    if d == zero or wp.abs(d) >= scalar_t(1) or hi <= lo:
+        return vec2(zero)
+    normal = vec2(tangent[1], -tangent[0])
+    chart = wp.matrix_from_cols(tangent, normal)
+    layers = kernel_layers(kernel)
+    second = vec3(zero)
+    third = vec4(zero)
+    d2 = d*d
+    d3 = d2*d
+    for layer in range(layers.count):
+        radius = layers.radii[layer]
+        line = clipped_line(d, lo, hi, radius)
+        if line.hi <= line.lo:
+            continue
+        r0, r1 = line.r0, line.r1
+        poly = radial_coefficients(radius, layers.degree, layers.coefficients[layer])
+        n0, n1 = d/r0, d/r1
+        s0, s1 = line.lo/r0, line.hi/r1
+        log_ratio = wp.log(r1/r0)
+        traces = trace_powers_t()
+        traces[0] = line.signed_angle
+        traces[1] = d * line.inverse
+        traces[2] = d * (line.hi-line.lo)
+        nn = (line.signed_angle + s1*n1 - s0*n0) * scalar_t(0.5)
+        tn = (n0-n1) * (n0+n1) * scalar_t(0.5)
+        second += poly[0] * vec3(traces[0]-nn, tn, nn)
+        nn, tn = d*(s1-s0), d*(n0-n1)
+        second += poly[1] * vec3(traces[1]-nn, tn, nn)
+        nn, tn = d2*traces[0], d2*log_ratio
+        second += poly[2] * vec3(traces[2]-nn, tn, nn)
+        # The cubic compact primitive is Σ c_j [j r^(j+1)+R^(j+1)]/(j+1).
+        # Accumulate all constant terms before applying the shared angular endpoints.
+        radial_mass = zero
+        radius_power = radius
+        start_power = scalar_t(1)
+        end_power = scalar_t(1)
+        for k in range(1, layers.degree + 2):
+            coefficient = poly[k-1] / scalar_t(k)
+            radial_mass += coefficient * radius_power
+            radius_power *= radius
+            if k >= 3:
+                start_power *= r0
+                end_power *= r1
+                order = scalar_t(k-2)
+                traces[k] = (d*(line.hi*end_power-line.lo*start_power)
+                             + order*d2*traces[k-2]) / (order+scalar_t(1))
+                if k <= layers.degree:
+                    nn = d2 * traces[k-2]
+                    tn = d2 * (end_power-start_power) / order
+                    second += poly[k] * vec3(traces[k]-nn, tn, nn)
+            if k >= 2:
+                nnn = d2*(s1-s0)
+                tnn = d2*(n0-n1)
+                if k == 3:
+                    nnn = d3 * traces[0]
+                    tnn = d3 * log_ratio
+                elif k > 3:
+                    nnn = d3 * traces[k-3]
+                    tnn = d3 * (end_power/r1-start_power/r0) / scalar_t(k-3)
+                tt_n = d * traces[k-1] - nnn
+                ttt = d * (end_power*r1-start_power*r0) / scalar_t(k-1) - tnn
+                third += (scalar_t(k-1)*coefficient) * vec4(ttt, tt_n, tnn, nnn)
+        third += radial_mass * (third_angle_primitive(s1,n1)-third_angle_primitive(s0,n0))
+    return chart * affine_angular_contraction(second, third, wp.transpose(chart)*value,
+                                               wp.transpose(chart)*gradient*chart)
+
+
+@wp.func
+def projected_affine_origin(contour: LocalContour, angle: scalar_t, kernel: int,
+                            value: vec2, gradient: mat22) -> vec2:
+    """Occupied-direction correction to the compact projected shares, in world axes."""
+    zero = scalar_t(0)
+    if angle == zero:
+        return vec2(zero)
+    work = vec3(occupied_tensor_component(contour, angle, 0, 0),
+                occupied_tensor_component(contour, angle, 0, 1),
+                occupied_tensor_component(contour, angle, 1, 1))
+    second = -eval_k(zero, 2, kernel) * work
+    third = vec4(zero)
+    if contour.on_contour:
+        layers = kernel_layers(kernel)
+        radial_mass = zero
+        for layer in range(layers.count):
+            radius = layers.radii[layer]
+            power = radius
+            for k in range(layers.degree+1):
+                radial_mass += layers.coefficients[layer,k] * power / scalar_t(k+1)
+                power *= radius
+        a, b = contour.outgoing, contour.incoming
+        # The (x,y) edge chart uses clockwise coordinates. The occupied
+        # sector is counterclockwise, so swap the endpoint order here.
+        third = -radial_mass * (third_angle_primitive(a[0],a[1])-third_angle_primitive(b[0],b[1]))
+    return affine_angular_contraction(second, third, value, gradient)
 
 
 @wp.func

@@ -8,9 +8,9 @@ import torch
 from test_registered_geometry import _maple_literal, maple
 
 
-@pytest.mark.parametrize("wall", ["triangles", "polygons"])
+@pytest.mark.parametrize("wall,projected", [("triangles", False), ("polygons", False), ("triangles", True)])
 @pytest.mark.parametrize("slip", ["noSlip", "freeSlip"])
-def test_affine_viscosity_on_tank_floor(tensor, wall, slip, maple, monkeypatch, tmp_path):
+def test_affine_viscosity_on_tank_floor(tensor, wall, projected, slip, maple, monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "scripts"))
     from check_mirrored_hydrostatic_tank import fixed_tank_walls, tank_case, tank_system
@@ -19,11 +19,12 @@ def test_affine_viscosity_on_tank_floor(tensor, wall, slip, maple, monkeypatch, 
     from warpSPH.modules.deltaSPH.elementWall import (
         affineViscosityWallAcceleration, requireAffineViscosityWall,
     )
+    from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusion
     from warpSPH.modules.reconstruction.gradient import computeVelocityJacobian
     from warpSPH.rigidBody.elements import buildBoundaryAdjacency
     from warpSPH.rigidBody.loads import BodyLoadChannel, newStageLoads, reduceStageLoads
     from warpSPH.runner.runner import prepareContext
-    from warpSPHCore import SupportScheme, buildVerletList
+    from warpSPHCore import OperationDirection, SupportScheme, buildVerletList
     from warpSPHCore.kernels.host_properties import sphKernel_xi
     from warpSPHBoundaries import fluxbridge as fb
 
@@ -57,7 +58,7 @@ def test_affine_viscosity_on_tank_floor(tensor, wall, slip, maple, monkeypatch, 
         state.velocities = torch.stack((1. + shear * x, -shear * gap), dim=1)
         derivative = tensor([0., -shear])
 
-    slip_rows = requireAffineViscosityWall(state, ctx.config, ctx.schemeConfig)
+    slip_rows = requireAffineViscosityWall(state, ctx.config, ctx.schemeConfig, projected=projected)
     adjacency = buildVerletList(
         state, ctx.config.domain, supportMode=SupportScheme.SuperSymmetric,
         **neighborSearchOptions(ctx.config),
@@ -68,7 +69,7 @@ def test_affine_viscosity_on_tank_floor(tensor, wall, slip, maple, monkeypatch, 
     boundary = buildBoundaryAdjacency(state, ctx.config.domain)
     loads = newStageLoads(state)
     acceleration = affineViscosityWallAcceleration(
-        boundary, state, ctx.config, ctx.schemeConfig, gradient, slip_rows, loads,
+        boundary, state, ctx.config, ctx.schemeConfig, gradient, slip_rows, loads, projected=projected,
     )
     reduceStageLoads(loads, state, boundary)
     # Distinct exterior gaps centred on the registered floor, with all
@@ -79,7 +80,19 @@ def test_affine_viscosity_on_tank_floor(tensor, wall, slip, maple, monkeypatch, 
     ])
     assert ((gap[rows] > 0) & (gap[rows] < state.supports[rows])).all()
     data = torch.stack((gap[rows], state.supports[rows]), dim=1).tolist()
-    source = rf"""
+    if projected:
+        source = rf'''read "{root / "maple/moment_reference.mpl"}":
+Digits := 45:
+solid := ["polygon",[[[-1,-1],[1,-1],[1,0],[-1,0]]]]:
+for row in {_maple_literal(data)} do
+    d,h := op(row):
+    Q := (p,q) -> -MomentReference:-Moment(solid,[0,d],h,"Wendland4","Wr/r^3",[p,q]):
+    printf("MOMENTS %.25e %.25e %.25e %.25e\n",evalf(Q(2,0)),evalf(Q(0,2)),evalf(Q(2,1)),evalf(Q(0,3))):
+end do:
+quit:
+'''
+    else:
+        source = rf"""
 Digits := 50:
 W := (1-q)^6*(1+6*q+35/3*q^2):
 Wr := diff(W,q):
@@ -98,25 +111,42 @@ quit:
                             capture_output=True, check=True, timeout=120)
     moments = tensor([[float(word) for word in line.split()[1:]] for line in result.stdout.splitlines()
                       if line.startswith("MOMENTS ")])
-    assert moments.shape == (len(rows), 2), result.stdout + result.stderr
+    assert moments.shape == (len(rows), 4 if projected else 2), result.stdout + result.stderr
     fluid, diffusion = ctx.schemeConfig.fluid, ctx.schemeConfig.diffusionParams
-    scale = fluid.restDensity * diffusion.inviscidAlpha * fluid.fixedSoundSpeed / (
-        8 * sphKernel_xi(ctx.config.kernel.value, 2))
+    scale = fluid.restDensity * diffusion.inviscidAlpha * fluid.fixedSoundSpeed / sphKernel_xi(ctx.config.kernel.value, 2)
+    if not projected:
+        scale /= 8
     factor = scale * state.supports[rows] / state.densities[rows]
-    expected = (factor * moments[:, 1])[:, None] * derivative
-    assert (expected.norm(dim=1) > .005).sum() >= 3
+    if projected and slip == "noSlip":
+        expected = (factor * moments[:, 2])[:, None] * derivative
+        constant = moments[:, 0]
+    elif projected:
+        expected = (factor * (moments[:, 3] - moments[:, 2]))[:, None] * derivative
+        constant = moments[:, 1]
+    else:
+        expected = (factor * moments[:, 1])[:, None] * derivative
+        constant = moments[:, 0]
+    assert expected[0].norm() > .01
     tolerance = 4e-5 if like.dtype == torch.float32 else 2e-11
     torch.testing.assert_close(acceleration[rows], expected, atol=tolerance, rtol=tolerance)
     fluid_forces = state.masses[:, None] * acceleration
     reaction = loads.bodies[:, BodyLoadChannel.viscous, :2].sum(0)
     torch.testing.assert_close(reaction, -fluid_forces.sum(0),
                                atol=tolerance * fluid_forces.norm(dim=1).sum().item(), rtol=0)
+    if projected:
+        fluid_torque = x * fluid_forces[:, 1] - y * fluid_forces[:, 0]
+        wall_torque = loads.bodies[:, BodyLoadChannel.viscous, 2].sum()
+        torch.testing.assert_close(wall_torque, -fluid_torque.sum(),
+                                   atol=tolerance * fluid_torque.abs().sum().item(), rtol=0)
+        bulk = computeVelocityDiffusion(state, ctx.config, ctx.schemeConfig, adjacency,
+                                        operationMode=OperationDirection.FluidToFluid)
+        print(slip, "discrete bulk plus analytic wall (m/s²)", (bulk + acceleration)[rows].tolist())
     # Extra constant slip changes the query velocity while preserving the
     # Jacobian and the continuation of the constrained component.
     offset = tensor([.125, 0.] if slip == "noSlip" else [0., .125])
     state.velocities = state.velocities + offset
     shifted = affineViscosityWallAcceleration(
-        boundary, state, ctx.config, ctx.schemeConfig, gradient, slip_rows)
-    torch.testing.assert_close(shifted[rows], expected - (factor * moments[:, 0])[:, None] * offset,
+        boundary, state, ctx.config, ctx.schemeConfig, gradient, slip_rows, projected=projected)
+    torch.testing.assert_close(shifted[rows], expected - ((2 if projected else 1) * factor * constant)[:, None] * offset,
                                atol=tolerance, rtol=tolerance)
     print(wall, slip, "max force error (m/s²)", (acceleration[rows] - expected).abs().max().item())
