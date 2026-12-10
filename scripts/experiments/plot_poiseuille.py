@@ -82,8 +82,10 @@ def compare(root, models):
     for model, (run, rows, profiles) in runs.items():
         time, bulk, transverse = np.array([(r['t'], r['bulk_speed'], r['rms_crossflow']) for r in rows]).T
         wall = LABELS.get(run['model'], run['model'])
-        shift = 'on' if run['shifting'] else 'off'
-        label = f'{wall}, shift {shift}'
+        shift = 'shift on' if run['shifting'] else 'shift off'
+        if run['shifting'] and run.get('shift_corrections'):
+            shift = 'corrected shift'
+        label = f'{wall}, {shift}'
         signal, = bulk_ax.plot(time, bulk, label=label)
         color = signal.get_color()
         force = [(r['force_time'], r['viscous_drag']) for r in rows if 'force_time' in r]
