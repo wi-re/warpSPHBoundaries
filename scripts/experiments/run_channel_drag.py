@@ -5,6 +5,7 @@ then pass their parent directory to plot_channel_drag.py. Reactions are
 streamwise forces on the walls per unit depth, positive with the flow.
 
 For the Re=10 startup use ``sampled --poiseuille`` and plot_poiseuille.py.
+Use ``--shifting`` to enable the standard shift in that preset.
 For the read-only paper wall evaluation use ``scalar --poiseuille
 --frozen-wall-probes``. That command uses the same case setup and lattice.
 """
@@ -322,7 +323,8 @@ def main():
     parser.add_argument('--until', type=float, help='End time in seconds (3, or 20 for Poiseuille)')
     parser.add_argument('--steps', type=int)
     parser.add_argument('--no-video', action='store_true')
-    parser.add_argument('--no-shifting', action='store_true', help='Disable the existing δ+ particle shift')
+    parser.add_argument('--shifting', action=argparse.BooleanOptionalAction,
+                        help='Control the existing δ+ particle shift (off by default for Poiseuille)')
     parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the analytic RHS terms')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
     parser.add_argument('--frozen-wall-probes', action='store_true',
@@ -334,10 +336,11 @@ def main():
         parser.error('--frozen-wall-probes uses the analytic strip setup (scalar --poiseuille)')
     nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
     until = args.until if args.until is not None else (20. if args.poiseuille else 3.)
+    shifting = not args.poiseuille if args.shifting is None else args.shifting
     changes = ['projected-wall-viscosity.patch'] if args.model == 'projected' else []
     with experiment_solver(changes=changes):
         return run_channel(args.output.resolve(), args.model, nx, until, args.steps, not args.no_video,
-                           shifting=not args.no_shifting and not args.poiseuille,
+                           shifting=shifting,
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
                            frozen_probe=args.frozen_wall_probes)
 
