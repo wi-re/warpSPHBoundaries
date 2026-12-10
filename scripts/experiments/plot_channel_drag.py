@@ -89,6 +89,67 @@ def compare_near_wall(root, runs, colors, coarse):
     return metrics
 
 
+def stability_diagnostics(root, runs, colors, coarse):
+    """Expose departures from one-dimensional channel flow in saved data."""
+    fig, axes = plt.subplots(2, len(runs), figsize=(4.2 * len(runs), 6), sharey='row',
+                             squeeze=False, layout='constrained')
+    metrics = {}
+    for column, (model, (run, rows, profiles)) in enumerate(runs.items()):
+        history_ax, profile_ax = axes[:, column]
+        color = colors[model]
+        time = np.array([row['t'] for row in rows])
+        crossflow = np.array([row['rms_crossflow'] for row in rows])
+        history_ax.semilogy(time, np.where(crossflow > 0, 1e3 * crossflow, np.nan), color=color)
+        if coarse is not None:
+            _, prior_rows, _ = load_run(coarse, model)
+            values = np.array([row['rms_crossflow'] for row in prior_rows])
+            history_ax.semilogy([row['t'] for row in prior_rows],
+                                np.where(values > 0, 1e3 * values, np.nan), '--', color=color)
+        history_ax.axhline(1., color='0.45', lw=.8, ls=':')
+        crossed = np.flatnonzero(crossflow >= 1e-3)
+        metrics[model] = dict(
+            crossflow_rms_at_end=crossflow[-1], peak_crossflow_rms=crossflow.max(),
+            first_time_crossflow_rms_above_1_mm_s=time[crossed[0]] if crossed.size else None,
+            snapshots=[],
+        )
+
+        # Interpolate each wall-normal mean separately over the full gap, so
+        # shear across a bin and top–bottom asymmetry do not inflate the scatter.
+        gap = run['gap']
+        for profile in profiles:
+            y, velocity, mass = np.asarray(profile['samples']).T
+            height = y + gap / 2
+            mean_y, mean_u = mass_weighted_profile(run, profile)
+            residual = velocity - np.interp(height, mean_y, mean_u)
+            core = np.abs(y) <= gap / 4
+            weights = mass[core]
+            core_residual = residual[core]
+            metrics[model]['snapshots'].append(dict(
+                t=profile['t'], bulk_speed=profile.get('bulk_speed', rows[-1]['bulk_speed']),
+                core_streamwise_residual_rms=np.sqrt(np.average(core_residual**2, weights=weights)),
+                max_abs_core_streamwise_residual=np.max(np.abs(core_residual)),
+                core_mass_fraction_with_abs_residual_over_10_mm_s=np.average(
+                    np.abs(core_residual) > .01, weights=weights),
+            ))
+        profile_ax.axvspan(.25, .75, color='0.9', zorder=0)
+        profile_ax.axhline(0., color='0.45', lw=.8)
+        profile_ax.scatter(height / gap, 1e3 * residual, color=color, s=4, alpha=.4, linewidths=0)
+        history_ax.set(title=LABELS[model], xlabel='Time (s)', ylim=(1e-3, None))
+        profile_ax.set(xlabel='Height across channel / gap', xlim=(0., 1.))
+        history_ax.grid(alpha=.2)
+        profile_ax.grid(alpha=.2)
+
+    axes[0, 0].set_ylabel('Crossflow RMS (mm/s)')
+    axes[1, 0].set_ylabel('Final streamwise residual (mm/s)')
+    if coarse is not None:
+        axes[0, 0].plot([], [], '-', color='0.25', label='Finer lattice')
+        axes[0, 0].plot([], [], '--', color='0.25', label='Coarser lattice')
+        axes[0, 0].legend(loc='lower right', frameon=False, fontsize=8)
+    fig.savefig(root / 'channel-stability.png', dpi=200)
+    plt.close(fig)
+    return metrics
+
+
 def plot_comparison(root, models, coarse):
     runs = {model: load_run(root, model) for model in models}
     base, _, _ = runs[models[0]]
@@ -162,6 +223,9 @@ def plot_comparison(root, models, coarse):
         near_wall = compare_near_wall(root, runs, colors, coarse)
         for model in models:
             metrics[model]['near_wall'] = near_wall[model]
+    stability = stability_diagnostics(root, runs, colors, coarse)
+    for model in models:
+        metrics[model]['stability'] = stability[model]
     (root / 'comparison.json').write_text(json.dumps(metrics, indent=2) + '\n')
 
 
