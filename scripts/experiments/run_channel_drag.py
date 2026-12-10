@@ -63,7 +63,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
         device='cuda:0', precision='float32', kernel='Wendland2' if poiseuille else 'Wendland4', cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
-        plotInterval=max(1, round((250 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
+        plotInterval=max(1, round((100 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
         progress=True, quiet=True, store=False,
         stallProgress=1e-3,
         velocityAlarmPlotInterval=1,
@@ -267,7 +267,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
             label['uids'] = state.UIDs[fluid].tolist()
         profiles.append(dict(t=ctx.readTime(system), samples=samples, **label))
 
-    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm')], figsize=(12, 6))
+    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm')],
+                                figsize=(7, 10) if poiseuille else (12, 6))
     case = replace(openFlowCase, configureScheme=configure, buildSystem=build,
                    initialConditions=initialize, timestep=dambreakTimestep, diagnostics=observe,
                    setupPlot=plot, updatePlot=update, acceptedStep=accept, extraData=None)

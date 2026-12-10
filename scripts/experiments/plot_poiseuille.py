@@ -47,7 +47,12 @@ def row_drift(initial, profile, run):
     row = np.floor((y0 + run['gap'] / 2) / dx).astype(int)
     displacement = y - y0
     row_mean = np.bincount(row, weights=displacement) / np.bincount(row)
-    return float(np.sqrt(np.mean((displacement - row_mean[row])**2)) / dx)
+    drift = (displacement - row_mean[row]) / dx
+    wall_band = run['gap'] / 2 - np.abs(y0) <= run['support']
+    centre = np.abs(y0) < run['gap'] / 4
+    return dict(within_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift**2))),
+                wall_band_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift[wall_band]**2))),
+                central_half_initial_row_drift_rms_dx=float(np.sqrt(np.mean(drift[centre]**2))))
 
 
 def compare(root, models):
@@ -72,12 +77,17 @@ def compare(root, models):
     metrics = {}
     for model, (run, rows, profiles) in runs.items():
         time, bulk, transverse = np.array([(r['t'], r['bulk_speed'], r['rms_crossflow']) for r in rows]).T
-        signal, = bulk_ax.plot(time, bulk, label=LABELS.get(model, model))
+        signal, = bulk_ax.plot(time, bulk, label=LABELS.get(run['model'], run['model']))
         color = signal.get_color()
         force = [(r['force_time'], r['viscous_drag']) for r in rows if 'force_time' in r]
         force_time, wall_drag = np.asarray(force).T
         shear_ax.plot(force_time, wall_drag / (2 * run['period']), color=color)
-        crossflow_ax.semilogy(time, np.where(transverse > 0, transverse, np.nan), color=color)
+        for key, style, label in (('rms_crossflow', '-', 'All fluid'),
+                                  ('rms_crossflow_wall_band', '--', 'Within one support of a wall'),
+                                  ('rms_crossflow_central_half', ':', 'Central half')):
+            crossflow = np.array([r[key] for r in rows])
+            crossflow_ax.semilogy(time, np.where(crossflow > 0, crossflow, np.nan), style, color=color,
+                                  label=label if model == models[0] else None)
         mean_y, mean_u = mass_weighted_profile(run, profiles[-1])
         profile_ax.plot(mean_u, mean_y, 'o', ms=3, color=color)
 
@@ -90,7 +100,7 @@ def compare(root, models):
                 time=time_profile, reference_bulk_speed=exact_bulk,
                 bulk_speed=float(profile.get('bulk_speed', bulk[-1])),
                 profile_rmse_over_peak=float(np.sqrt(np.mean((mean_u - exact)**2)) / peak),
-                within_initial_row_drift_rms_dx=row_drift(profiles[0], profile, run),
+                **row_drift(profiles[0], profile, run),
             ))
         metrics[model] = dict(
             profiles=profile_metrics, reynolds=peak * gap / nu, fluid_count=run['fluid_count'],
@@ -105,6 +115,7 @@ def compare(root, models):
     profile_ax.set(xlabel='Final streamwise velocity (m/s)', ylabel='Height above floor (m)', ylim=(0., gap))
     crossflow_ax.set(xlabel='Time (s)', ylabel='Transverse velocity RMS (m/s)')
     bulk_ax.legend(frameon=False)
+    crossflow_ax.legend(frameon=False)
     for ax in axes.flat:
         ax.grid(alpha=.2)
     fig.savefig(root / 'poiseuille-re10.png', dpi=200)
