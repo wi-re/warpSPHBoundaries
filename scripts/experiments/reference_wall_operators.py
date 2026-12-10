@@ -45,7 +45,9 @@ class FerrandVertices:
 
     def faces(self, endpoints):
         """Average the two vertex rows of each authored face as in Eqs. (32), (38)."""
-        return FerrandFaces(self.density[endpoints].mean(dim=-1), self.pressure[endpoints].mean(dim=-1),
+        density = self.density[endpoints].mean(dim=-1)
+        pressure = density * (self.pressure[endpoints] / self.density[endpoints]).mean(dim=-1)
+        return FerrandFaces(density, pressure,
                             self.shear_stress[endpoints].mean(dim=-2))
 
 
