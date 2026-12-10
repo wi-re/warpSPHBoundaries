@@ -1,0 +1,16 @@
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -177,4 +177,9 @@
+-        from ...modules.deltaSPH.elementWall import viscosityWallAcceleration
+-        with record_function("[warpSPH] - [deltaSPH - 12] element viscosity"):
+-            wallViscosity = viscosityWallAcceleration(boundary, currentState, config,
+-                                                       schemeConfig, stageLoads)
++        from ...modules.deltaSPH.elementWall import affineViscosityWallAcceleration
++        from ...modules.reconstruction.gradient import computeVelocityJacobian
++        from ...utils.syncFree import deviceConstant
++        with record_function("[warpSPH] - [deltaSPH - 12] affine element viscosity"):
++            velocityJacobian = computeVelocityJacobian(currentState, config, SupportScheme.SuperSymmetric, adjacency)
++            slip = deviceConstant([int(body.kind == BCType.freeSlip) for body in currentState.rigidBodies],
++                                  torch.int32, currentState.positions.device)
++            wallViscosity = affineViscosityWallAcceleration(
++                boundary, currentState, config, schemeConfig, velocityJacobian, slip, stageLoads)
