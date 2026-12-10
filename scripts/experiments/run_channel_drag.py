@@ -6,6 +6,8 @@ streamwise forces on the walls per unit depth, positive with the flow.
 
 For the Re=10 startup use ``sampled --poiseuille`` and plot_poiseuille.py.
 Use ``--shifting`` to enable the standard shift in that preset.
+Add ``--shift-corrections`` to enable its density and velocity corrections
+and set the field-projection flag.
 For the read-only paper wall evaluation use ``scalar --poiseuille
 --frozen-wall-probes``. That command uses the same case setup and lattice.
 """
@@ -21,7 +23,7 @@ from run_pcbi_tank import experiment_solver
 
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
-                poiseuille=False, frozen_probe=False):
+                poiseuille=False, frozen_probe=False, shift_corrections=False):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -87,6 +89,10 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
 
     def configure(ctx):
         openFlowCase.configureScheme(ctx)
+        if shift_corrections:
+            ctx.schemeConfig.shiftProperties.correctdrhodt = True
+            ctx.schemeConfig.shiftProperties.correctdvdt = True
+            ctx.schemeConfig.shiftProperties.projectQuantities = True
         if poiseuille:
             ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
             ctx.schemeConfig.fluid.polytropicExponent = 7.
@@ -148,6 +154,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         assert int(fluid.sum()) == expected_count, (int(fluid.sum()), expected_count, ctx.config.dx)
         setup.update(model=model, period=period, gap=gap, dx=ctx.config.dx, support=support,
                      shifting=ctx.schemeConfig.shiftProperties.active,
+                     shift_corrections=shift_corrections,
                      viscosity_term=('artificial' if ctx.schemeConfig.diffusionParams.inviscid
                                      else ctx.schemeConfig.diffusionParams.viscousTerm.name),
                      eos=ctx.schemeConfig.fluid.eosType.name,
@@ -325,6 +332,8 @@ def main():
     parser.add_argument('--no-video', action='store_true')
     parser.add_argument('--shifting', action=argparse.BooleanOptionalAction,
                         help='Control the existing δ+ particle shift (off by default for Poiseuille)')
+    parser.add_argument('--shift-corrections', action='store_true',
+                        help='Enable the density, velocity and field-projection flags for shifting')
     parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the analytic RHS terms')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
     parser.add_argument('--frozen-wall-probes', action='store_true',
@@ -336,13 +345,13 @@ def main():
         parser.error('--frozen-wall-probes uses the analytic strip setup (scalar --poiseuille)')
     nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
     until = args.until if args.until is not None else (20. if args.poiseuille else 3.)
-    shifting = not args.poiseuille if args.shifting is None else args.shifting
+    shifting = (args.shift_corrections or not args.poiseuille) if args.shifting is None else args.shifting
     changes = ['projected-wall-viscosity.patch'] if args.model == 'projected' else []
     with experiment_solver(changes=changes):
         return run_channel(args.output.resolve(), args.model, nx, until, args.steps, not args.no_video,
                            shifting=shifting,
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
-                           frozen_probe=args.frozen_wall_probes)
+                           frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections)
 
 
 if __name__ == '__main__':
