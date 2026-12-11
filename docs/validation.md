@@ -612,6 +612,18 @@ python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2
 python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2 --detail-at 8
 ```
 
+For the 5 mm refinement, retain the same material and solver parameters and
+run the two wall treatments sequentially. The refinement plot evaluates both
+resolutions at the experimental stations with the same 20 mm search half-width.
+
+```sh
+for walls in analytic sampled; do
+    python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2-dx005/$walls" "$walls" \
+        results/cantero-weir-s1e2/reference/data.xlsx --nx 200 --cuda-graph --snapshot-at 8.458
+done
+python scripts/experiments/compare_cantero_weir_resolution.py results/cantero-weir-s1e2 results/cantero-weir-s1e2-dx005
+```
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both

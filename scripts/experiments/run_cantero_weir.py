@@ -72,6 +72,9 @@ def main():
     parser.add_argument('reference', type=Path, help='Authors’ unsteady Setup 1 Experiment 2 data.xlsx')
     parser.add_argument('--nx', type=int, default=50, help='Spacings per metre of flume height')
     parser.add_argument('--until', type=float, default=15.0)
+    parser.add_argument('--cuda-graph', action='store_true', help='Use the runner’s CUDA graph execution')
+    parser.add_argument('--snapshot-at', type=float, action='append', default=[], metavar='TIME',
+                        help='Also record the first accepted state at or after this time in seconds')
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -84,7 +87,7 @@ def main():
         bed.insert(index, (x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])))
     bed_xy = [(x - LENGTH / 2, z - HEIGHT / 2) for x, z in bed]
     snapshots = []
-    snapshot_times = iter(sorted(time for time in profiles if time <= args.until))
+    snapshot_times = iter(sorted(time for time in set(profiles).union(args.snapshot_at) if 0 <= time <= args.until))
     next_snapshot = next(snapshot_times, None)
 
     def configure(ctx):
@@ -136,7 +139,7 @@ def main():
     spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(
         device='cuda:0', precision='float32', L=HEIGHT, nx=args.nx, kernel='Wendland4',
-        integrationScheme='symplecticEuler', tLimit=args.until, cudaGraph=False,
+        integrationScheme='symplecticEuler', tLimit=args.until, cudaGraph=args.cuda_graph,
         plot=True, show=False, video=False, plotBackend='vispy', plotInterval=max(1, 3*args.nx),
         store=False, quiet=True, progress=True, exportRoot=str(output),
         params=dict(W=LENGTH, fillRatio=surface / HEIGHT, fluidWidth=GATE / LENGTH,
