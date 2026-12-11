@@ -19,12 +19,10 @@ step is qualified for the element body.
 ## Status
 
 Steps 1–12 are complete. Steps 13–14 remain in read-only qualification.
-The combined discrete-fluid and analytic-wall pressure force fails the
-constant-pressure tank check. The element obstacle configurations exposed
-by warpSPH also fail containment with the impulse off. The mirrored pair
-and triangle surface coverage run in the open tank, where the first floor
-row still accelerates into the wall. Step 15 remains blocked.
-[Validation procedure](docs/validation.md) · [Measurements](results/consistency-audit/) · [Open tank comparison](results/mirrored-open-tank/verified/)
+Rest balance, obstacle containment and several driven-flow outputs fail
+their checks. The source of the bulk flow errors and the contribution of
+wall terms are open. Step 15 remains blocked.
+[Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
 ## Decisions
 
@@ -219,6 +217,72 @@ register use, occupancy, spills, local-memory traffic and launch costs.
 Maple references on the same representable inputs, and the caller's
 physical output passes its caller check above. Run the straight-sided
 qualification checks before the exact disc evaluator.
+
+#### Diagnose the solver discrepancies within Steps 13–14
+
+Use the existing callers, saved trajectories and standard replay to compare
+physical outputs. Element probes leave the accepted solver update unchanged.
+Use ordinary runner configurations for sampled or periodic controls. Keep the
+coverage pass moving where a check fails. Record results and full run inputs
+under `results/` and bring the findings to the joint review before proposing
+a change to the live wall law.
+[Confirmed runs, references and missing comparisons](results/solver-case-audit/case-audit.md)
+
+1. **Match the baseline inputs.** Start with the sampled Re = 10 Poiseuille
+   run, the walled inviscid Taylor–Green pair and the existing registered
+   straight-sided probes. For each replay, capture source revisions, fluid
+   initialization, kernel and support, precision, timestep and integration
+   stages, wall representation and contour, EOS, viscosity, diffusion,
+   shifting and rate corrections, free-surface and contact policies, and
+   forcing. Match initial fluid fields and physical sampling times before
+   attributing differences to a wall. Record admission failures as such.
+   Set comparison tolerances from measurement uncertainty, reference
+   resolution or an independently computed scale for the physical output.
+2. **Locate the first departure in a straight-sided flow.** Use warpSPH's
+   `tgv-wc` for the periodic Taylor–Green control. Tile the same slip cell
+   and verify spacing, phase, Mach number, EOS, timestep, bulk operators
+   and shift settings against the walled benchmark before comparing.
+   Compare velocities, pressure offset and pressure shape, signed wall
+   clearance, and energy histories from startup through the first departure.
+   Use the saved wall states to replay common stencils and trace the
+   terms before integrating them. Account for pressure work, the barotropic
+   energy change implied by continuity, diffusion, physical and artificial
+   viscosity, shift transport and rate terms, and contact impulse where
+   enabled. Use the integrator's stage weights and retain the near-wall and
+   interior signals. If the wall-free control shares the defect, trace the
+   shared solver terms first. If the error appears only with walls, find the
+   first differing stage contribution, test it on a frozen flat support and
+   the registered triangle cases, then use the directed-polygon wall probes.
+   Keep the constant-pressure tank as a stencil check and the hydrostatic
+   tank as the activation gate. Do not introduce a pressure fit to make
+   either diagnostic pass.
+3. **Check circular wall momentum and load transfer after the straight-sided
+   probes.** Recover the historical Taylor–Couette setup and compare archival
+   and current profiles at common inputs before calling the difference a
+   code regression. Compare one recorded change at a time on matched states.
+   Check inner and outer azimuthal and radial profiles and the angular
+   momentum budget. Check the reaction torque per wall against the exact
+   Couette stress once steady flow is established. On the existing wakes,
+   separate pressure and viscous drag, lift and shedding period, startup
+   clearance and seam recirculation. Verify the applied force and moment
+   using the consumer's stage loads. Record unavailable reaction channels
+   as gaps. A measured net force cannot establish a distributed torque.
+4. **Check whether the same effects explain the transient benchmarks.**
+   Use the matched analytic and sampled Lobovský and sloshing recordings.
+   Match the probe, dry-state handling and smoothing before comparing
+   pressure peaks, timing and impulse. Report instantaneous volume change
+   and its history separately from mass conservation. Use the hump gauge
+   elevations and bore arrival to check free-surface kinematics against
+   Dal et al. and the lab on the same stations. Where both wall treatments
+   miss the physical reference, check shared settings and observation
+   methods before attributing extra error to analytic walls. Leave the
+   unrun open-channel case and interrupted square sill outside this pass.
+
+Report the first resolved discrepancy, the affected operator or open
+dependency, and the control that distinguished it from shared solver error.
+Include the raw physical outputs, existing-renderer comparisons, and the
+relevant FP32/FP64 CUDA throughput measurements at the geometry milestone.
+Use this evidence to decide at review which change, if any, to test next.
 
 **Joint review:** present the implemented and qualified requests with their
 assembled read-only outputs, replay comparisons and operation costs. Keep
