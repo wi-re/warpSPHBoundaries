@@ -1,0 +1,184 @@
+"""Run circular Couette spin-up with the current Warp δ-SPH solver."""
+
+import argparse
+from dataclasses import replace
+from hashlib import sha256
+import json
+from math import pi
+from pathlib import Path
+import sys
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from check_mirrored_hydrostatic_tank import fixed_tank_walls
+from warpSPH.cases.common.plotting import Field, particlePlot
+from warpSPH.cases.common.weaklyCompressible import (
+    boundaryRegion, buildRegionSystem, fluidRegion, setupTimestep, shapeSdf,
+)
+from warpSPH.cases.wallBounded.movingObstacle import movingObstacleCase
+from warpSPH.configurations.region import BCType
+from warpSPH.rigidBody import attachRigidBodies
+from warpSPH.runner import CaseSpec, run
+from warpSPH.runner.media import encodeFrames
+from warpSPHBoundaries import fluxbridge as fb
+from warpSPHCore import ParticleType
+
+
+INNER, OUTER = .2, .5
+OMEGA, NU, RHO = 1., .0185, 1.
+COEFFICIENT = OMEGA * INNER**2 * OUTER**2 / (OUTER**2 - INNER**2)
+
+
+def exact_velocity(radius):
+    return COEFFICIENT * (1 / radius - radius / OUTER**2)
+
+
+def plot_profiles(profiles, path):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(9, 4), layout='constrained')
+    FigureCanvasAgg(figure)
+    velocity, error = figure.subplots(1, 2)
+    radii = [INNER + i * (OUTER - INNER) / 200 for i in range(201)]
+    velocity.plot(radii, [exact_velocity(r) for r in radii], '--', color='black', label='Exact steady profile')
+    for sample in profiles:
+        t = sample['time_s']
+        if sample is not profiles[-1] and t > 5.01:
+            continue
+        bins = sample['bins']
+        velocity.plot([row['radius_m'] for row in bins], [row['velocity_m_s'] for row in bins],
+                      '.-', label=f'{t:g} s' if t < 1 else f'{t:.1f} s')
+    final = profiles[-1]
+    error.axhline(0, color='black', linestyle='--', linewidth=1)
+    error.plot([row['radius_m'] for row in final['bins']],
+               [1000 * (row['velocity_m_s'] - row['exact_m_s']) for row in final['bins']], '.-')
+    velocity.set(xlabel='Radius (m)', ylabel='Azimuthal velocity (m/s)', title='Taylor–Couette spin-up')
+    error.set(xlabel='Radius (m)', ylabel='Sampled minus exact (mm/s)', title=f'Profile error at {final["time_s"]:.1f} s')
+    velocity.legend()
+    for axis in (velocity, error):
+        axis.set_xlim(INNER, OUTER)
+        axis.grid(alpha=.2)
+    figure.savefig(path, dpi=180)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('walls', choices=('sampled', 'analytic'))
+    parser.add_argument('--nx', type=int, default=48)
+    parser.add_argument('--until', type=float, default=25.)
+    parser.add_argument('--no-video', action='store_true')
+    args = parser.parse_args()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    analytic = args.walls == 'analytic'
+    profiles = []
+    targets = iter(t for t in (1., 2., 5., 10., 15., 20.) if t < args.until)
+    next_target = next(targets, float('inf'))
+    setup = dict(inner_radius_m=INNER, outer_radius_m=OUTER, rotation_rad_s=OMEGA,
+                 kinematic_viscosity_m2_s=NU, rest_density_kg_m3=RHO,
+                 gap_reynolds=OMEGA * INNER * (OUTER - INNER) / NU,
+                 exact_inner_torque_per_depth_N=-4 * pi * RHO * NU * COEFFICIENT)
+
+    def build(ctx):
+        inner = shapeSdf('circle', INNER)
+        interior = shapeSdf('circle', OUTER)
+        outer = shapeSdf('circle', OUTER, invert=True)
+        dx = ctx.config.dx
+        ctx.config.domain.min += dx / 2
+        ctx.config.domain.max += dx / 2
+        fluid = fluidRegion(ctx, interior)
+        if not analytic:
+            return buildRegionSystem(ctx, [fluid, boundaryRegion(ctx, inner, kind=BCType.noSlip),
+                                          boundaryRegion(ctx, outer, kind=BCType.noSlip)])
+
+        system = buildRegionSystem(ctx, [fluid], solidSdfs=(inner,))
+        positions = system.state.positions
+        walls = tuple(fb.Discretization('discs', positions.new_zeros((1, 1, 2)), positions.new_tensor([r]))
+                      for r in (INNER, -OUTER))
+        system.state = fixed_tank_walls(system.state, walls)
+        return system
+
+    def initialize(ctx, system):
+        setupTimestep(ctx, system)
+        if not analytic:
+            system.state = attachRigidBodies(system.state, ctx.config.regions)
+        state = system.state
+        state.bodyVelocities[0, 2] = OMEGA
+        fluid = state.kinds == ParticleType.Fluid.value
+        setup.update(dx_m=ctx.config.dx, support_m=float(state.supports[fluid][0]),
+                     fluid_count=int(fluid.sum()), initial_dt_s=float(ctx.config.dt),
+                     sampled_wall_particles=int((state.kinds == ParticleType.Boundary.value).sum()),
+                     c0_m_s=ctx.schemeConfig.fluid.fixedSoundSpeed,
+                     viscosity=ctx.schemeConfig.diffusionParams.viscousTerm.name,
+                     shifting=ctx.schemeConfig.shiftProperties.active,
+                     initial_fluid={key: sha256(getattr(state, key)[fluid].cpu().numpy().tobytes()).hexdigest()
+                                    for key in ('positions', 'velocities', 'densities', 'masses', 'supports')})
+        (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
+
+    def profile(state, t):
+        fluid = state.kinds == ParticleType.Fluid.value
+        x, y = state.positions[fluid].T
+        u, v = state.velocities[fluid].T
+        radius = torch.hypot(x, y)
+        tangent = (x * v - y * u) / radius
+        radial = (x * u + y * v) / radius
+        edges = torch.linspace(INNER, OUTER, 13, device=radius.device, dtype=radius.dtype)
+        bins = (radius[None, :] >= edges[:-1, None]) & (radius[None, :] < edges[1:, None])
+        weights = bins.to(radius.dtype)
+        count = weights.sum(1)
+        averages = (weights @ torch.stack((radius, tangent, exact_velocity(radius)), dim=1)) / count[:, None]
+        rows = [dict(radius_m=r, velocity_m_s=speed, exact_m_s=exact, count=int(n))
+                for (r, speed, exact), n in zip(averages.tolist(), count.tolist(), strict=True) if n]
+        penetration = torch.maximum(INNER - radius, radius - OUTER)
+        return dict(time_s=t, bins=rows, max_abs_radial_velocity_m_s=float(radial.abs().max()),
+                    inside_wall=int((penetration > 0).sum()),
+                    max_penetration_m=max(0., float(penetration.max())),
+                    tangential_mae_m_s=float((tangent - exact_velocity(radius)).abs().mean()),
+                    tangential_peak_m_s=float(tangent.max()))
+
+    def observe(ctx, system):
+        nonlocal next_target
+        t = ctx.readTime(system)
+        if t >= next_target:
+            profiles.append(profile(system.state, t))
+            next_target = next(targets, float('inf'))
+        return {}
+
+    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm', vMin=0.)], figsize=(9, 8))
+    case = replace(movingObstacleCase, name='taylorCouette', buildSystem=build, initialConditions=initialize,
+                   acceptedStep=None, diagnostics=observe, setupPlot=plot, updatePlot=update)
+    spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
+    spec = spec.merged(
+        caseName='taylorCouette', L=2 * OUTER, nx=args.nx, periodic=False, kernel='Wendland2',
+        device='cuda:0', precision='float32', integrationScheme='symplecticEuler', cudaGraph=True,
+        tLimit=args.until, plot=not args.no_video, show=False, video=False, store=False,
+        plotBackend='vispy', plotInterval=max(1, round(1.5 * args.nx)), exportRoot=str(output),
+        quiet=True, progress=True,
+        params=dict(band=4, rho0=RHO, obstacleOmega=OMEGA, inviscid=False, nu=NU,
+                    soundSpeed=10., targetDt=.001 * 48 / args.nx, freeSurface=False, gravity=False,
+                    markerSize=5, flowDrive='mean'),
+        schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative',
+                             mdbcNoPenShiftMode='impulse',
+                             diffusionParams=dict(viscousTerm='morris1997', densityDiffusionTerm='fourtakas2019')),
+    )
+    spec.save(output / 'caseSpec.json')
+    try:
+        result = run(case, spec)
+    except NotImplementedError as error:
+        (output / 'rejected.json').write_text(json.dumps(dict(error=str(error)), indent=2) + '\n')
+        raise
+    end = result.trajectory[-1]['t']
+    profiles.append(profile(result.state.state, end))
+    summary = dict(end_s=end, steps=result.nSteps, diverged=result.diverged,
+                   stop_reason=result.stopReason, profiles=profiles)
+    (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    plot_profiles(profiles, output / 'velocity-profile.png')
+    if spec.plot and not encodeFrames(result.ctx.imagePath, str(output), width=1000, gif=False):
+        raise RuntimeError('No velocity video was encoded')
+
+
+if __name__ == '__main__':
+    main()
