@@ -597,7 +597,8 @@ Cantero-Chinchilla et al.'s [flume experiment, S1E2U](https://doi.org/10.1038/s4
 uses closed end gates. Use `UnsteadyExperiments_Pan_Plots/Setup1/Exp2/data.xlsx`
 from the [authors’ archive](https://zenodo.org/records/16210418). Both runs
 use the bed coordinates in the 2 s profile and a reservoir level from the
-initial profile. The benchmark starts with the release gate removed and
+initial profile. The sampling box includes the full wall band below the
+lowest measured bed point. The benchmark starts with the release gate removed and
 uses no-slip walls in a 2D longitudinal section. The laboratory release
 has a finite gate travel time. The comparison samples the first accepted
 state at or after each experimental profile and estimates elevation from
@@ -612,16 +613,22 @@ python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2
 python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2 --detail-at 8
 ```
 
-For the 5 mm refinement, retain the same material and solver parameters and
-run the two wall treatments sequentially. The refinement plot evaluates both
-resolutions at the experimental stations with the same 20 mm search half-width.
+For the 5 mm refinement, rerun both resolutions with the same bed padding
+and compare the wave train and returning bore through 10 s. The refinement plot
+evaluates both resolutions at the experimental stations with the same 20 mm
+search half-width.
 
 ```sh
-for walls in analytic sampled; do
+for walls in sampled analytic; do
     python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2-dx005/$walls" "$walls" \
-        results/cantero-weir-s1e2/reference/data.xlsx --nx 200 --cuda-graph --snapshot-at 8.458
+        results/cantero-weir-s1e2/reference/data.xlsx --nx 200 --until 10 --cuda-graph --snapshot-at 8.458
 done
-python scripts/experiments/compare_cantero_weir_resolution.py results/cantero-weir-s1e2 results/cantero-weir-s1e2-dx005
+for walls in sampled analytic; do
+    python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2-padded-dx020/$walls" "$walls" \
+        results/cantero-weir-s1e2/reference/data.xlsx --nx 50 --until 10 --cuda-graph --snapshot-at 8.458
+done
+python scripts/experiments/compare_cantero_weir_resolution.py \
+    results/cantero-weir-s1e2-padded-dx020 results/cantero-weir-s1e2-dx005
 ```
 
 ## Local signed contact and impulse

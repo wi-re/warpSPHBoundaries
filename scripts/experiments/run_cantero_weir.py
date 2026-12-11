@@ -4,6 +4,7 @@ import argparse
 from dataclasses import replace
 from hashlib import sha256
 import json
+from math import ceil
 from pathlib import Path
 from statistics import median
 import sys
@@ -94,6 +95,10 @@ def main():
         dambreakCase.configureScheme(ctx)
         ctx.config.domain.min += ctx.config.dx / 2
         ctx.config.domain.max += ctx.config.dx / 2
+        # Keep the configured wall band below the lowest measured bed point.
+        # Whole spacings preserve the phase of the existing fluid lattice.
+        bed_below_datum = max(0., -min(z for _, z in bed))
+        ctx.config.domain.min[1] -= ceil(bed_below_datum / ctx.config.dx) * ctx.config.dx
 
     def build(ctx):
         roof = HEIGHT / 2 + 2 * ctx.spec.n_h * ctx.config.dx
