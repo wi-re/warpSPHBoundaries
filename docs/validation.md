@@ -409,6 +409,30 @@ python scripts/experiments/run_lobovsky_impact.py "$fine/sampled" sampled --nx 2
 python scripts/experiments/plot_lobovsky_impact.py "$fine" --coarse "$out"
 ```
 
+Add `--record` on both runs and choose a fresh output directory to save the
+velocity movies and particle states. The analytic run uses warpSPHPlotting's
+VTK export because the standard HDF5 trajectory writer requires mass and
+inertia on static analytic bodies. The sampled run uses the runner's HDF5
+trajectory. Both movies use the same viewport and frame cadence, with a
+speed scale that updates on each frame.
+
+Compute volume per unit span as the sum of `mass / density` over fluid
+particles and measure its signed change from the recorded initial state.
+Compare pressure against the black ISPH curves in [Simone, Cannata and
+Fourtakas (2026), Figure 13](https://www.mdpi.com/2077-1312/14/9/863).
+Use the [full-size Figure 13 image](https://mdpi-res.com/jmse/jmse-14-00863/article_deploy/html/images/jmse-14-00863-g013.png)
+to digitize the visible trace. The red experimental line obscures parts of
+the ISPH curve near impact. The comparison displays the published curve as
+drawn and the local runs at 10 ms FWHM, on a common dimensional time and
+pressure scale.
+
+```sh
+recording=results/lobovsky-impact-h300-nx240-recorded
+python scripts/experiments/run_lobovsky_impact.py "$recording/analytic" analytic --nx 240 --record
+python scripts/experiments/run_lobovsky_impact.py "$recording/sampled" sampled --nx 240 --record
+python scripts/experiments/analyze_lobovsky_recording.py "$recording" --published-figure "$recording/reference/simone-figure13.png"
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

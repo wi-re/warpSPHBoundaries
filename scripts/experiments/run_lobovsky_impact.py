@@ -10,8 +10,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_mirrored_hydrostatic_tank import tank_system
+from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import dambreakCase
 from warpSPH.runner import CaseSpec, run
+from warpSPH.runner.media import encodeFrames
 
 
 TANK_WIDTH = 1.61
@@ -37,6 +39,7 @@ def main():
     parser.add_argument('--nx', type=int, default=120, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float, default=0.70)
     parser.add_argument('--progress', action='store_true')
+    parser.add_argument('--record', action='store_true', help='Record velocity video and particle states')
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -73,6 +76,37 @@ def main():
         dambreakCase, configureScheme=configure, initialConditions=initialize,
         buildSystem=partial(tank_system, split_rectangles=True) if analytic else dambreakCase.buildSystem,
     )
+    frame_stride = max(1, round(args.nx / 5))
+    frames = []
+    if args.record:
+        speed = Field('velocities', f'{args.walls.capitalize()} walls · Speed (m/s)',
+                      mapping='L2Norm', vMin=0.)
+        setup_plot, update_plot = particlePlot([speed], figsize=(24, 10))
+        case = replace(case, setupPlot=setup_plot, updatePlot=update_plot)
+    if args.record and analytic:
+        from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
+
+        # The runner's HDF5 trajectory requires mass and inertia for every
+        # body. Static analytic walls have neither. Use the VTK particle export.
+        def record(ctx, system):
+            state = system.state
+            time = ctx.readTime(system)
+            path = output / 'particles' / f'frame_{len(frames):05d}.vtp'
+            export_particles_vtp(path, state, dict(kind=state.kinds, mass=state.masses,
+                                                  density=state.densities, velocity=state.velocities),
+                                 metadata=dict(time=time))
+            frames.append((time, path))
+
+        diagnostic_count = 0
+
+        def observe(ctx, system):
+            nonlocal diagnostic_count
+            if diagnostic_count % frame_stride == 0:
+                record(ctx, system)
+            diagnostic_count += 1
+            return dambreakCase.diagnostics(ctx, system)
+
+        case = replace(case, diagnostics=observe)
     # Keep the current dam-break wall model and use Lobovský's sensor geometry
     # with warpSPH's existing per-step pressure diagnostic. The 2D tank uses
     # instantaneous gate removal and the current closed rectangular wall layout.
@@ -80,14 +114,17 @@ def main():
     spec = spec.merged(
         device='cuda:0', precision='float32', cudaGraph=False,
         L=TANK_HEIGHT, nx=args.nx, kernel='Wendland4', tLimit=args.until,
-        plot=False, video=False, show=False, store=False, progress=args.progress,
+        plot=args.record, video=False, show=False, plotBackend='vispy',
+        plotInterval=frame_stride, store=args.record and not analytic,
+        storeMode='trajectory', exportInterval=0.001, progress=args.progress,
         exportRoot=str(output),
         params=dict(W=TANK_WIDTH, fillRatio=FILL_HEIGHT / TANK_HEIGHT,
                     fluidWidth=RESERVOIR_WIDTH / TANK_WIDTH, alignBoundaryLattice=False,
                     semiPeriodic=False, fullyPeriodic=False, wallPeriodic=False,
                     obstacleActive=False, hydrostaticInit=True, machTarget=0.1,
                     wallBC='noSlip', shifting=True,
-                    pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS),
+                    pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS,
+                    **({'markerSize': 3} if args.record else {})),
         schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
     )
     spec.save(output / 'caseSpec.json')
@@ -103,8 +140,14 @@ def main():
                    diverged=result.diverged, stop_reason=result.stopReason,
                    pressure_samples=len(samples),
                    max_penetrating=max(row.get('nPenetrating', 0) for row in rows))
+    if frames:
+        if frames[-1][0] != rows[-1]['t']:
+            record(result.ctx, result.state)
+        write_time_series_pvd(output / 'particles' / 'trajectory.pvd', frames)
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print(json.dumps(summary), flush=True)
+    if args.record and not encodeFrames(result.ctx.imagePath, str(output), gif=False):
+        raise RuntimeError('The runner did not encode a velocity video')
     return int(result.diverged)
 
 
