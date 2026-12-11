@@ -71,7 +71,9 @@
       <parameter key="Visco" value="0.1"/>
       <parameter key="DensityDT" value="1"/>
       <parameter key="DensityDTvalue" value="0.1"/>
-      <parameter key="Shifting" value="0"/>
+      <parameter key="Shifting" value="3"/>
+      <parameter key="DtIni" value="0.0009765625"/>
+      <parameter key="DtFixed" value="0.0009765625"/>
       <parameter key="RhopOutMin" value="0.7"/>
       <parameter key="RhopOutMax" value="1.3"/>
       <parameter key="TimeMax" value="20"/>
