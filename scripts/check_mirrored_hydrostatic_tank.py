@@ -41,11 +41,11 @@ def rectangular_wall(start, end, outward, segments):
     return fb.Discretization('triangles', faces, exposed_edges=exposed)
 
 
-def tank_geometry(ctx, split_rectangles):
+def tank_geometry(ctx, split_rectangles, *, width=None, height=None):
     interior = ctx.scratch['interiorDomain']
     lo, hi = interior.min, interior.max
     down = lo.new_tensor((0., -ctx.param('band') * ctx.config.dx))
-    nx = round(ctx.param('W') / (2 * ctx.config.dx))
+    nx = round((ctx.param('W') if width is None else width) / (2 * ctx.config.dx))
     if ctx.param('semiPeriodic'):
         # Tile exactly one period, from seam to seam, without end caps or overlap.
         domain = ctx.config.domain
@@ -57,7 +57,7 @@ def tank_geometry(ctx, split_rectangles):
     left = down.flip(0)
     bottom_right = torch.stack((hi[0], lo[1]))
     top_left = torch.stack((lo[0], hi[1]))
-    ny = round(ctx.spec.L / (2 * ctx.config.dx))
+    ny = round((ctx.spec.L if height is None else height) / (2 * ctx.config.dx))
     if split_rectangles:
         return [rectangular_wall(lo + left, bottom_right - left, down, nx),
                 rectangular_wall(lo, top_left, left, ny),
