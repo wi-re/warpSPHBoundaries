@@ -19,10 +19,9 @@ step is qualified for the element body.
 ## Status
 
 Steps 1–12 are complete. Steps 13–14 remain in read-only qualification.
-The sampled Re = 10 channel reproduces the reference bulk flow with both
-kernels. Active contact differs on the same particle state. Rest balance
-and obstacle containment remain open. Step 15 remains blocked.
-[Matched channel and contact replay](results/poiseuille-parity/report.md) ·
+Rest balance, obstacle containment and several driven-flow outputs fail
+their checks. The source of the bulk flow errors and the contribution of
+wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
 ## Decisions
