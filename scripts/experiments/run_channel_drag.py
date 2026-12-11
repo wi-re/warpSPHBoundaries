@@ -60,8 +60,6 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                      pressureForceTerm='nonConservative')
     if poiseuille:
         overrides['diffusionParams'] = {'viscousTerm': 'morris1997'}
-    # GenCase has five sampled rows per wall. The sampler includes the endpoint.
-    wall_padding = 4 if poiseuille and model == 'sampled' else 5
     base = CaseSpec(caseName=openFlowCase.name, scheme=openFlowCase.scheme,
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
@@ -72,7 +70,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         progress=True, quiet=True, store=False,
         stallProgress=1e-3,
         velocityAlarmPlotInterval=1,
-        params=dict(W=period, band=wall_padding, fillRatio=1., fluidWidth=1., semiPeriodic=True,
+        params=dict(W=period, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True,
                     fullyPeriodic=False, hydrostaticInit=False, enableNoise=False,
                     enableFreestream=False, enableKolmogorovForcing=False, obstacleActive=False,
                     disableGravity=True, alignBoundaryLattice=False, shifting=shifting, wallBC='noSlip',
