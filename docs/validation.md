@@ -644,8 +644,11 @@ video color scale describes speeds within the flume view. The runner records
 the highest fluid centre within one particle spacing of each gauge in
 Figs. 8–9 and adds half a spacing to estimate stage. The plot uses approximate
 measurements digitized from the lab traces reproduced in Fig. 5 of
-[Kocaman (2017)](https://doi.org/10.22161/ijaers.4.12.30). The profiles at
+[Yılmaz et al. (2017)](https://doi.org/10.22161/ijaers.4.12.30). The profiles at
 3.68 and 5.72 s use experimental markers from the original Fig. 7(d, f).
+[Dal et al. (2018), Fig. 3](https://www.academia.edu/figures/50552415/figure-3-comparison-of-the-experimental-results-and-the-nu)
+compares three stations with DualSPHysics. Their P1, P2 and P3 are the
+original experiment's P1, P3 and P5, at x = 4.50, 5.40 and 6.40 m.
 
 ```sh
 for walls in sampled analytic; do

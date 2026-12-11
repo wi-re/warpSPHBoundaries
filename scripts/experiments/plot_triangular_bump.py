@@ -13,7 +13,7 @@ from plot_cantero_weir import fluid_snapshot, surface_at
 from run_triangular_bump import BED, DEPTH, GATE, GRAVITY, HEIGHT, LENGTH
 
 
-# Selected points on the experiment curve in Fig. 5 of Kocaman (2017),
+# Selected points on the experiment curve in Fig. 5 of Yılmaz et al. (2017),
 # https://doi.org/10.22161/ijaers.4.12.30, from the lab data of Özmen-Çağatay
 # et al. (2014), Fig. 9, https://doi.org/10.1016/j.jher.2014.01.005.
 # The axes are t sqrt(g / h0) and free-surface elevation / h0. P5 and P6
