@@ -520,6 +520,37 @@ probe measures the actual wall and fluid viscosity contributions and changes
 only the supplied wall velocities in its two stencil controls.
 [Runs and comparison](../results/poiseuille-re10/dual-comparison/report.md)
 
+### Measure the DualSPHysics force on the steady profile
+
+Use the same generated particle file and a copy of its XML. Under
+`case.execution`, add the following initializer. For height $z$ in metres
+above the floor it gives the fluid the exact velocity $4z(1-z)$ m/s.
+
+```xml
+<special><initialize><fluidvelocity mkfluid="0">
+  <direction x="1" y="0" z="0"/>
+  <velocity3 z="0" v="0" z2="0.5" v2="1" z3="1" v3="0"/>
+</fluidvelocity></initialize></special>
+```
+
+Apply the [force observation patch](../scripts/experiments/dualsphysics/observe_frozen_viscosity.patch)
+with `patch -p1` in a build copy of DualSPHysics 5.4.355
+(`ef3721a8`, `src/source`). Build the CPU executable and run it on this
+case with `-ompthreads:1 -tmax:0.0001 -sv:binx,info,csv`. The probe reads
+the first predictor force before any particle moves. It excludes periodic
+copies. `PROBE_PAIR` records fluid ID, wall-neighbor flag, height, velocity,
+pressure, streamwise viscous acceleration and total pair acceleration.
+`PROBE_WALL` records wall ID, height, tangential velocity supplied to
+viscosity, boundary mode and pressure. The physical wall stays stationary.
+
+Average each force over the 25 fluid particles at a given height and
+add the two neighbor contributions and the 0.8 m/s² drive. The exact
+steady net acceleration is zero. At −0.01 m both codes supplied a wall
+velocity of −0.083039 m/s to viscosity. At +0.01 m both produced a net
+acceleration of −4.2014 m/s². The stock and instrumented DualSPHysics
+builds wrote byte-identical particle CSVs before and after the first step.
+[Measured wall velocity and first-row forces](../results/poiseuille-frozen-dual/summary.json) · [All 50 row means](../results/poiseuille-frozen-dual/row-means.csv)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
