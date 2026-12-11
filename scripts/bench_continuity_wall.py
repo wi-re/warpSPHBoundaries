@@ -6,6 +6,8 @@ each wall is a strip of triangle pairs with edge length 2 dx; `polygons`
 uses the same walls as directed edges (solid on the left). `discs` instead
 places a row of discs of radius 4 supports (the registered obstacle size)
 along the channel's centre line, without fluid particles inside them.
+`--geometry cavity` uses the Taylor–Couette outer radius and samples the
+fluid band that overlaps that circular wall.
 For each resolution it times the
 warpSPH operation kernel (`elementWall._continuityWall`) over the Core CSR
 and reports millions of query-element interactions per second, counting
@@ -154,6 +156,17 @@ _MOMENT_OPERATORS = {
 
 
 def _channel(dx, dtype, device, geometry, *, impulse=False):
+    if geometry == "cavity":
+        radius = 0.5
+        axis = (torch.arange(round(2 * radius / dx), dtype=dtype, device=device) + 0.5) * dx - radius
+        positions = torch.stack(torch.meshgrid(axis, axis, indexing="ij"), dim=-1).reshape(-1, 2)
+        gap = radius - positions.norm(dim=1)
+        positions = positions[(gap > 0) & (gap < 4 * dx)]
+        body = SimpleNamespace(discretization=fb.Discretization(
+            "discs", positions.new_zeros((1, 1, 2)), positions.new_tensor([-radius])))
+        domain = DomainDescription(positions.new_tensor([-1., -1.]), positions.new_tensor([1., 1.]),
+                                   torch.zeros(2, dtype=torch.bool, device=device), 2)
+        return positions, [body], domain
     columns = int(round(4 / dx))
     rows = int(round(2 / dx))
     x = (torch.arange(columns, dtype=dtype, device=device) + 0.5) * dx - 2
@@ -223,6 +236,9 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     affine = term in ("affine-viscosity", "projected-viscosity")
     projected = term == "projected-viscosity"
     positions, bodies, domain = _channel(dx, dtype, device, geometry, impulse=term == "impulse" or affine)
+    cavity = geometry == "cavity"
+    if cavity:
+        geometry = "discs"
     supports = torch.full((len(positions),), 4 * dx, dtype=dtype, device=device)
     config = SimulationConfig(domain=domain, device=positions.device, dtype=dtype, kernel=kernel, dx=dx)
     verlet_scale = config.verletScale if term in ("shift", "impulse") else 1.0
@@ -249,7 +265,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     velocities = torch.zeros_like(positions)
     velocities[:, 0] = 1
     if term == "impulse":
-        toward = -1 if geometry == "discs" else 1
+        toward = -1 if geometry == "discs" and not cavity else 1
         velocities[:, 1] = toward * positions[:, 1].sign()
     shift = None
     if term == "shift":
@@ -352,7 +368,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--geometry", default="triangles", choices=["triangles", "polygons", "discs"])
+    parser.add_argument("--geometry", default="triangles", choices=["triangles", "polygons", "discs", "cavity"])
     parser.add_argument("--kernel", default="Wendland4", choices=[
         "Wendland2", "Wendland4", "Wendland6", "CubicSpline", "QuarticSpline", "QuinticSpline", "B7"])
     parser.add_argument("--levels", type=int, nargs="+", default=[6, 7, 8, 9, 10])
