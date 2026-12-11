@@ -36,8 +36,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
-    parser.add_argument('--nx', type=int, default=120, help='Particle spacings over the tank height')
-    parser.add_argument('--until', type=float, default=0.70)
+    parser.add_argument('--nx', type=int, help='Particle spacings over the tank height')
+    parser.add_argument('--until', type=float)
+    parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
     parser.add_argument('--progress', action='store_true')
     parser.add_argument('--record', action='store_true', help='Record velocity video and particle states')
     args = parser.parse_args()
@@ -60,8 +61,8 @@ def main():
             tank_max_m=interval.max.tolist(),
             fluid_min_m=state.positions[fluid].amin(0).tolist(),
             fluid_max_m=state.positions[fluid].amax(0).tolist(),
-            gauge_heights_m=GAUGE_HEIGHTS,
-            gauge_radius_m=GAUGE_RADIUS,
+            gauge_heights_m=ctx.param('pressureProbeHeights'),
+            gauge_radius_m=ctx.param('pressureProbeDiscRadius'),
             wall_impulse=ctx.schemeConfig.mdbcNoPenShiftMode,
             shifting=ctx.schemeConfig.shiftProperties.active,
             sound_speed_m_s=float(ctx.schemeConfig.fluid.fixedSoundSpeed),
@@ -76,7 +77,25 @@ def main():
         dambreakCase, configureScheme=configure, initialConditions=initialize,
         buildSystem=partial(tank_system, split_rectangles=True) if analytic else dambreakCase.buildSystem,
     )
-    frame_stride = max(1, round(args.nx / 5))
+    # Keep the current wall model and use Lobovský's geometry and gauges by
+    # default. A saved CaseSpec can vary the existing solver controls.
+    spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
+    spec = spec.merged(
+        device='cuda:0', precision='float32', cudaGraph=False,
+        L=TANK_HEIGHT, nx=120, kernel='Wendland4', tLimit=0.70,
+        params=dict(W=TANK_WIDTH, fillRatio=FILL_HEIGHT / TANK_HEIGHT,
+                    fluidWidth=RESERVOIR_WIDTH / TANK_WIDTH, alignBoundaryLattice=False,
+                    semiPeriodic=False, fullyPeriodic=False, wallPeriodic=False,
+                    obstacleActive=False, hydrostaticInit=True, machTarget=0.1,
+                    wallBC='noSlip', shifting=True,
+                    pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS),
+        schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
+    )
+    if args.case_spec:
+        spec = CaseSpec.load(args.case_spec)
+    nx = spec.nx if args.nx is None else args.nx
+    end_time = spec.tLimit if args.until is None else args.until
+    frame_stride = max(1, round(nx / 5))
     frames = []
     if args.record:
         speed = Field('velocities', f'{args.walls.capitalize()} walls · Speed (m/s)',
@@ -107,25 +126,13 @@ def main():
             return dambreakCase.diagnostics(ctx, system)
 
         case = replace(case, diagnostics=observe)
-    # Keep the current dam-break wall model and use Lobovský's sensor geometry
-    # with warpSPH's existing per-step pressure diagnostic. The 2D tank uses
-    # instantaneous gate removal and the current closed rectangular wall layout.
-    spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(
-        device='cuda:0', precision='float32', cudaGraph=False,
-        L=TANK_HEIGHT, nx=args.nx, kernel='Wendland4', tLimit=args.until,
+        nx=nx, tLimit=end_time,
         plot=args.record, video=False, show=False, plotBackend='vispy',
         plotInterval=frame_stride, store=args.record and not analytic,
         storeMode='trajectory', exportInterval=0.001, progress=args.progress,
         exportRoot=str(output),
-        params=dict(W=TANK_WIDTH, fillRatio=FILL_HEIGHT / TANK_HEIGHT,
-                    fluidWidth=RESERVOIR_WIDTH / TANK_WIDTH, alignBoundaryLattice=False,
-                    semiPeriodic=False, fullyPeriodic=False, wallPeriodic=False,
-                    obstacleActive=False, hydrostaticInit=True, machTarget=0.1,
-                    wallBC='noSlip', shifting=True,
-                    pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS,
-                    **({'markerSize': 3} if args.record else {})),
-        schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
+        params={'markerSize': 3} if args.record else {},
     )
     spec.save(output / 'caseSpec.json')
     result = run(case, spec)
@@ -133,7 +140,7 @@ def main():
     (output / 'trajectory.json').write_text(json.dumps(rows) + '\n')
     samples = [row for row in rows if row['step'] >= 0]
     for row in samples:
-        for gauge in range(len(GAUGE_HEIGHTS)):
+        for gauge in range(len(setup['gauge_heights_m'])):
             if f'pProbe{gauge}Star' not in row:
                 raise RuntimeError(f"Missing pressure for gauge {gauge + 1} at step {row['step']}")
     summary = dict(**setup, steps=result.nSteps, end_time_s=rows[-1]['t'],

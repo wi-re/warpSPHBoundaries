@@ -433,6 +433,26 @@ python scripts/experiments/run_lobovsky_impact.py "$recording/sampled" sampled -
 python scripts/experiments/analyze_lobovsky_recording.py "$recording" --published-figure "$recording/reference/simone-figure13.png"
 ```
 
+For a longer volume measurement, use `--until 2` for both recorded runs and
+omit `--published-figure` in the analysis command. The volume report gives
+the final change, extrema over the recorded frames, and the time-weighted
+mean over the last 0.25 s.
+
+Use `--case-spec` with a saved `caseSpec.json` to vary existing solver
+parameters on this geometry. For a comparison with [Antuono et al., §8.3
+and Fig. 8.7](https://doi.org/10.1201/9781351119542-5), use `Wendland2`,
+`params.wallBC=freeSlip`, `params.shifting=false`,
+`schemeOverrides.diffusionParams.densityDiffusionTerm=deltaSPH`, and
+`schemeOverrides.mdbcNoPenShiftMode=off` on the sampled-wall case. The
+pressure sum and the kernel support radius of four particle spacings are
+shared with the baseline. Run the time-integrator and sound-speed changes
+separately to show their effects. This comparison still uses warpSPH's
+sampled wall model. The active analytic solver has no coverage for the
+published density-diffusion term or free-slip mirror viscosity.
+`scripts/experiments/compare_lobovsky_impact_controls.py` reads completed
+run directories and compares the first-impact peak at P1 for the wall probe,
+its Shepard estimate, and the probe one particle spacing inside the fluid.
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

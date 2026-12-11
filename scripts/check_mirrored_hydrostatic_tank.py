@@ -79,13 +79,15 @@ def tank_system(ctx, *, split_rectangles=False, walls=None):
     ctx.config.regions = ctx.schemeConfig.regions = [fluid]
     system = initializeWeaklyCompressibleSimulation(
         [fluid], ctx.config, ctx.schemeConfig, ctx.SimulationSystem, ctx.SimulationState, verbose=False)
-    system.state = fixed_tank_walls(system.state, tank_geometry(ctx, split_rectangles) if walls is None else walls)
+    wall_kind = BCType[ctx.param('wallBC')]
+    system.state = fixed_tank_walls(system.state, tank_geometry(ctx, split_rectangles) if walls is None else walls,
+                                   wall_kind=wall_kind)
     return system
 
 
-def fixed_tank_walls(state, walls):
+def fixed_tank_walls(state, walls, *, wall_kind=BCType.noSlip):
     bodies = [
-        RigidBody(mass=None, inertia=None, kind=BCType.noSlip, sdf=None, discretization=wall,
+        RigidBody(mass=None, inertia=None, kind=wall_kind, sdf=None, discretization=wall,
                   particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
                   particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
                   ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
