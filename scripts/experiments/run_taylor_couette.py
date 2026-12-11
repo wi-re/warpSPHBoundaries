@@ -18,9 +18,11 @@ from warpSPH.cases.common.weaklyCompressible import (
 )
 from warpSPH.cases.wallBounded.movingObstacle import movingObstacleCase
 from warpSPH.configurations.region import BCType
+from warpSPH.geometry import ParticleSet
 from warpSPH.rigidBody import attachRigidBodies
 from warpSPH.runner import CaseSpec, run
 from warpSPH.runner.media import encodeFrames
+from warpSPH.sample import sampleShellv2
 from warpSPHBoundaries import fluxbridge as fb
 from warpSPHCore import ParticleType
 
@@ -55,7 +57,8 @@ def plot_profiles(profiles, path):
     error.plot([row['radius_m'] for row in final['bins']],
                [1000 * (row['velocity_m_s'] - row['exact_m_s']) for row in final['bins']], '.-')
     velocity.set(xlabel='Radius (m)', ylabel='Azimuthal velocity (m/s)', title='Taylor–Couette spin-up')
-    error.set(xlabel='Radius (m)', ylabel='Sampled minus exact (mm/s)', title=f'Profile error at {final["time_s"]:.1f} s')
+    error.set(xlabel='Radius (m)', ylabel='Simulated minus exact (mm/s)',
+              title=f'Profile error at {final["time_s"]:.1f} s')
     velocity.legend()
     for axis in (velocity, error):
         axis.set_xlim(INNER, OUTER)
@@ -67,17 +70,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('sampled', 'analytic'))
-    parser.add_argument('--nx', type=int, default=48)
+    parser.add_argument('--nx', type=int, default=50,
+                        help='Requested spacings across the diameter, rounded to put both walls between rings')
     parser.add_argument('--until', type=float, default=25.)
     parser.add_argument('--no-video', action='store_true')
     args = parser.parse_args()
+    if args.nx < 1:
+        parser.error('--nx must be positive')
+    # Over each five radial cells, two lie inside the inner cylinder.
+    nx = 10 * max(1, round(args.nx / 10))
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     analytic = args.walls == 'analytic'
     profiles = []
     targets = iter(t for t in (1., 2., 5., 10., 15., 20.) if t < args.until)
     next_target = next(targets, float('inf'))
-    setup = dict(inner_radius_m=INNER, outer_radius_m=OUTER, rotation_rad_s=OMEGA,
+    setup = dict(sampling='sampleShellv2', requested_nx=args.nx, nx=nx,
+                 inner_radius_m=INNER, outer_radius_m=OUTER, rotation_rad_s=OMEGA,
                  kinematic_viscosity_m2_s=NU, rest_density_kg_m3=RHO,
                  gap_reynolds=OMEGA * INNER * (OUTER - INNER) / NU,
                  exact_inner_torque_per_depth_N=-4 * pi * RHO * NU * COEFFICIENT)
@@ -86,13 +95,22 @@ def main():
         inner = shapeSdf('circle', INNER)
         interior = shapeSdf('circle', OUTER)
         outer = shapeSdf('circle', OUTER, invert=True)
-        dx = ctx.config.dx
-        ctx.config.domain.min += dx / 2
-        ctx.config.domain.max += dx / 2
-        fluid = fluidRegion(ctx, interior)
+        particles, shells = sampleShellv2(ctx.config.nx // 2, ctx.config.domain, ctx.config.targetNeighbors)
+        # Use the standard shell areas for masses and the common support of
+        # the wall solver, as in warpSPH's sampled cylinder wake.
+        particles = particles._replace(supports=torch.full_like(particles.supports, ctx.spec.n_h * ctx.config.dx))
+        inner_shells = round(INNER / ctx.config.dx)
+        outer_shells = ctx.spec.nx // 2
+        inner_end = sum(len(shell[4]) for shell in shells[:inner_shells])
+        outer_end = sum(len(shell[4]) for shell in shells[:outer_shells])
+        inner_rows = ParticleSet(*(field[:inner_end] for field in particles))
+        fluid_rows = ParticleSet(*(field[inner_end:outer_end] for field in particles))
+        outer_rows = ParticleSet(*(field[outer_end:] for field in particles))
+        setup.update(fluid_rings=outer_shells - inner_shells)
+        fluid = fluidRegion(ctx, interior, particles=fluid_rows)
         if not analytic:
-            return buildRegionSystem(ctx, [fluid, boundaryRegion(ctx, inner, kind=BCType.noSlip),
-                                          boundaryRegion(ctx, outer, kind=BCType.noSlip)])
+            return buildRegionSystem(ctx, [fluid, boundaryRegion(ctx, inner, kind=BCType.noSlip, particles=inner_rows),
+                                          boundaryRegion(ctx, outer, kind=BCType.noSlip, particles=outer_rows)])
 
         system = buildRegionSystem(ctx, [fluid], solidSdfs=(inner,))
         positions = system.state.positions
@@ -108,7 +126,9 @@ def main():
         state = system.state
         state.bodyVelocities[0, 2] = OMEGA
         fluid = state.kinds == ParticleType.Fluid.value
+        radius = state.positions[fluid].norm(dim=1)
         setup.update(dx_m=ctx.config.dx, support_m=float(state.supports[fluid][0]),
+                     initial_wall_gaps_m=[float(radius.min()) - INNER, OUTER - float(radius.max())],
                      fluid_count=int(fluid.sum()), initial_dt_s=float(ctx.config.dt),
                      sampled_wall_particles=int((state.kinds == ParticleType.Boundary.value).sum()),
                      c0_m_s=ctx.schemeConfig.fluid.fixedSoundSpeed,
@@ -147,19 +167,19 @@ def main():
             next_target = next(targets, float('inf'))
         return {}
 
-    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm', vMin=0.)], figsize=(9, 8))
+    plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm', vMin=0.)], figsize=(11, 10))
     case = replace(movingObstacleCase, name='taylorCouette', buildSystem=build, initialConditions=initialize,
                    acceptedStep=None, diagnostics=observe, setupPlot=plot, updatePlot=update)
     spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(
-        caseName='taylorCouette', L=2 * OUTER, nx=args.nx, periodic=False, kernel='Wendland2',
+        caseName='taylorCouette', L=2 * OUTER, nx=nx, periodic=False, kernel='Wendland4',
         device='cuda:0', precision='float32', integrationScheme='symplecticEuler', cudaGraph=True,
         tLimit=args.until, plot=not args.no_video, show=False, video=False, store=False,
-        plotBackend='vispy', plotInterval=max(1, round(1.5 * args.nx)), exportRoot=str(output),
+        plotBackend='vispy', plotInterval=max(1, round(1.5 * nx)), exportRoot=str(output),
         quiet=True, progress=True,
         params=dict(band=4, rho0=RHO, obstacleOmega=OMEGA, inviscid=False, nu=NU,
-                    soundSpeed=10., targetDt=.001 * 48 / args.nx, freeSurface=False, gravity=False,
-                    markerSize=5, flowDrive='mean'),
+                    soundSpeed=10., targetDt=.001 * 48 / nx, freeSurface=False, gravity=False,
+                    markerSize=8, flowDrive='mean'),
         schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative',
                              mdbcNoPenShiftMode='impulse',
                              diffusionParams=dict(viscousTerm='morris1997', densityDiffusionTerm='fourtakas2019')),
