@@ -609,6 +609,7 @@ for walls in analytic sampled; do
         results/cantero-weir-s1e2/reference/data.xlsx
 done
 python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2
+python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2 --detail-at 8
 ```
 
 ## Local signed contact and impulse

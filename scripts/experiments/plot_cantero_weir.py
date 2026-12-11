@@ -12,15 +12,23 @@ import numpy as np
 
 from analyze_lobovsky_recording import fluid_area
 
+LEE_REACH = (7.4, 9.0)
+JET_REACH = (6.95, 7.25)
 
-def fluid_snapshot(path):
+
+def fluid_snapshot(path, *, kinematics=False):
     piece = ET.parse(path).find('./PolyData/Piece')
     fields = {node.attrib['Name']: node.text for node in piece.findall('./PointData/DataArray')}
     fluid = np.fromstring(fields['kind'], dtype=int, sep=' ') == 0
     positions = np.fromstring(piece.find('./Points/DataArray').text, sep=' ').reshape(-1, 3)
-    area = fluid_area(np.fromstring(fields['mass'], sep=' ')[fluid],
-                      np.fromstring(fields['density'], sep=' ')[fluid])
-    return positions[fluid, :2] + [7.5, .5], area
+    positions = positions[fluid, :2] + [7.5, .5]
+    mass = np.fromstring(fields['mass'], sep=' ')[fluid]
+    density = np.fromstring(fields['density'], sep=' ')[fluid]
+    area = fluid_area(mass, density)
+    if kinematics:
+        velocity = np.fromstring(fields['velocity'], sep=' ').reshape(-1, 2)[fluid]
+        return positions, velocity, mass / density
+    return positions, area
 
 
 def surface_at(positions, stations, spacing):
@@ -76,7 +84,7 @@ def compare(root):
         if len(predictions) == 2:
             common = np.isfinite(predictions['analytic']) & np.isfinite(predictions['sampled'])
             over_weir = common & (abs(x - crest_x) <= .5)
-            lee_reach = common & (7.4 <= x) & (x <= 9.0)
+            lee_reach = common & (LEE_REACH[0] <= x) & (x <= LEE_REACH[1])
             for wall, predicted in predictions.items():
                 error = predicted - lab
                 rows[wall].update(mae_m=float(np.abs(error[common]).mean()) if common.any() else None,
@@ -100,11 +108,99 @@ def compare(root):
     fig.suptitle('Surge over the submerged weir · Cantero-Chinchilla et al. S1E2U')
     fig.savefig(root/'surface-comparison.png', dpi=170)
     plt.close(fig)
-    (root/'comparison.json').write_text(json.dumps(dict(crest_x_m=float(crest_x), lee_reach_m=[7.4, 9.0], runs=summaries,
+    (root/'comparison.json').write_text(json.dumps(dict(crest_x_m=float(crest_x), lee_reach_m=LEE_REACH, runs=summaries,
                                                         profiles=metrics), indent=2) + '\n')
+
+
+def lee_detail(root, time):
+    reference = json.loads((root/'analytic'/'reference.json').read_text())
+    x, measured, _ = np.array(reference['profiles'][str(float(time))]).T
+    bed_x, bed_z = np.array(reference['bed']).T
+    stations = (LEE_REACH[0] <= x) & (x <= LEE_REACH[1])
+    profile_view = (6.25, 10.6)
+    runs = {}
+    for wall in ('analytic', 'sampled'):
+        directory = root/wall
+        summary = json.loads((directory/'summary.json').read_text())
+        snapshot, = (row for row in summary['snapshots'] if row['target_s'] == time)
+        positions, velocity, area = fluid_snapshot(directory/snapshot['file'], kinematics=True)
+        runs[wall] = (positions, velocity, area, summary['dx_m'], snapshot['actual_s'])
+
+    figure, axes = plt.subplots(2, 2, figsize=(11.7, 6.9), layout='constrained')
+    surface_axis, velocity_axis = axes[1]
+    vmax = max(np.linalg.norm(velocity, axis=1).max() for _, velocity, *_ in runs.values())
+    metrics = {'lee_reach_m': LEE_REACH, 'jet_reach_m': JET_REACH,
+               'laboratory_mean_elevation_m': float(measured[stations].mean())}
+    for ax, (wall, (positions, velocity, area, dx, actual_time)), color in zip(
+            axes[0], runs.items(), ('#205c85', '#b85238'), strict=True):
+        px, py = positions.T
+        view = (profile_view[0] <= px) & (px <= profile_view[1])
+        speed = np.linalg.norm(velocity[view], axis=1)
+        points = ax.scatter(px[view], py[view], c=speed, s=2.5, linewidths=0,
+                            cmap='viridis', vmin=0., vmax=vmax)
+        ax.plot(bed_x, bed_z, color='#54493f', lw=.9)
+        ax.axvspan(*LEE_REACH, color='#788594', alpha=.13, zorder=-1)
+        ax.set(xlim=profile_view, ylim=(-.025, .39), ylabel='Elevation (m)',
+               xlabel='Distance along flume (m)', title=f'{wall.capitalize()} walls')
+
+        elevation = surface_at(positions, x, dx)
+        surface_axis.plot(x, elevation, color=color, lw=1.45, label=wall.capitalize())
+        height = py - np.interp(px, bed_x, bed_z)
+        reach = (LEE_REACH[0] <= px) & (px <= LEE_REACH[1])
+        bins = np.arange(0, 8 * dx, dx)
+        bands = [(reach & (low <= height) & (height < low + dx)) for low in bins]
+        speed_by_height = [float(np.average(velocity[band, 0], weights=area[band])) if band.any() else None
+                           for band in bands]
+        velocity_axis.stairs(np.asarray(speed_by_height, dtype=float), 100 * np.r_[bins, bins[-1] + dx],
+                             orientation='horizontal', baseline=None, color=color, lw=1.45,
+                             label=wall.capitalize())
+        jet = (JET_REACH[0] <= px) & (px < JET_REACH[1])
+        jet_top = np.zeros(len(px), dtype=bool)
+        # Compare the highest layer in short strips so the slope does not weight
+        # the upstream end of the jet more heavily than the downstream end.
+        cuts = np.linspace(*JET_REACH, 7)
+        for left, right in zip(cuts[:-1], cuts[1:], strict=True):
+            strip = jet & (left <= px) & (px < right)
+            if strip.any():
+                jet_top |= strip & (height >= height[strip].max() - dx)
+        jet_bottom = jet & (0 <= height) & (height < dx)
+        jet_speed = np.linalg.norm(velocity, axis=1)
+        metrics[wall] = dict(actual_s=actual_time, mean_elevation_m=float(elevation[stations].mean()),
+                             station_elevation_range_m=float(np.ptp(elevation[stations])),
+                             mean_streamwise_velocity_below_dx_m_s=speed_by_height[0],
+                             mean_streamwise_velocity_m_s=float(np.average(velocity[reach, 0], weights=area[reach])),
+                             velocity_bin_bottoms_m=bins.tolist(), velocity_bin_width_m=dx,
+                             streamwise_velocity_by_bin_m_s=speed_by_height,
+                             jet_depth_from_volume_m=float(area[jet].sum() / (JET_REACH[1] - JET_REACH[0])),
+                             jet_unit_discharge_m2_s=float(np.dot(area[jet], velocity[jet, 0]) /
+                                                           (JET_REACH[1] - JET_REACH[0])),
+                             jet_top_speed_m_s=float(np.average(jet_speed[jet_top], weights=area[jet_top]))
+                             if jet_top.any() else None,
+                             jet_bottom_speed_m_s=float(np.average(jet_speed[jet_bottom], weights=area[jet_bottom]))
+                             if jet_bottom.any() else None)
+
+    figure.colorbar(points, ax=axes[0].tolist(), label='Particle speed (m/s)')
+    surface_axis.plot(x, measured, '--', color='#292529', lw=1.3, label='Lab')
+    surface_axis.axvspan(*LEE_REACH, color='#788594', alpha=.13, zorder=-1)
+    surface_axis.set(xlim=profile_view, ylim=(-.025, .39), title='Free-surface profiles',
+                     xlabel='Distance along flume (m)', ylabel='Elevation (m)')
+    velocity_axis.set(title='Velocity in the shaded reach', xlabel='Mean streamwise velocity (m/s)',
+                      ylabel='Height above bed (cm)')
+    for ax in axes[1]:
+        ax.grid(alpha=.22)
+        ax.legend(frameon=False)
+    figure.suptitle(f'Flow downstream of the weir at {time:g} s')
+    figure.savefig(root/f'lee-detail-{time:g}s.png', dpi=175)
+    plt.close(figure)
+    (root/f'lee-detail-{time:g}s.json').write_text(json.dumps(metrics, indent=2) + '\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    compare(parser.parse_args().root)
+    parser.add_argument('--detail-at', type=float, help='Compare lee-side velocities at a recorded profile time')
+    args = parser.parse_args()
+    if args.detail_at is None:
+        compare(args.root)
+    else:
+        lee_detail(args.root, args.detail_at)
