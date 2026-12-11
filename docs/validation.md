@@ -551,6 +551,70 @@ acceleration of −4.2014 m/s². The stock and instrumented DualSPHysics
 builds wrote byte-identical particle CSVs before and after the first step.
 [Measured wall velocity and first-row forces](../results/poiseuille-frozen-dual/summary.json) · [All 50 row means](../results/poiseuille-frozen-dual/row-means.csv)
 
+### Isolate the existing particle shift
+
+For each solver, start the channel from rest twice with Wendland C2, the
+sampled no-slip walls and no-penetration disabled. Change only the shifting
+switch between runs. The exact solution has zero transverse velocity. Also
+measure the streamwise RMS error at the actual particle heights and the
+error in bulk velocity. Smoother particle motion alone does not establish
+a more accurate streamwise profile.
+
+For these settings, the two implementations form the following raw
+displacements before applying their shift limits. $H$ is the compact
+support radius, $W_{ij}$ is the kernel, and $m_j$ and $\rho_j$ are the
+neighbor's mass and density.
+
+$$
+\Delta\mathbf{x}^{\rm Dual}_i =
+  -\Delta t\,H\,|\mathbf u_i|
+     \sum_j \frac{m_j}{\rho_j}\nabla_i W_{ij}.
+$$
+
+DualSPHysics full shifting uses the individual particle speed and includes
+fixed-wall neighbors. The coefficient is −2 with smoothing length $H/2$.
+It clips each component to 0.1 initial spacings.
+[DualSPHysics shift](../../DualSPHysics/src/source/JSphShifting.cpp)
+
+$$
+\Delta\mathbf{x}^{\rm warp}_i =
+ -2\,\mathrm{CFL}\,M h_w^2 \sum_j
+ \frac{m_j}{2(\rho_i+\rho_j)}
+ \left[1+0.25\left(\frac{W_{ij}}{W_0}\right)^4\right]\nabla_i W_{ij}.
+$$
+
+This is warpSPH's existing `deltaSPH` shift in this case. It uses CFL
+0.3 and a common Mach number $M=U_{\max}/c_0$ (set to 0.1 when below
+$10^{-6}$). For Core's kernel scale $s$, $h_w=H/s$ and the equal-mass
+channel has $W_0=W(\Delta p/s)$, with initial spacing $\Delta p$. The
+solver caps the displacement magnitude at $0.5 U_{\max}\Delta t$ when
+the cap is positive and each component at half a spacing. Density and
+velocity transport corrections are disabled in both warpSPH runs.
+[Pair sum](../../warpSPH/src/warpSPH/sample/_warp_deltaShift.py) · [Scaling](../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Limits](../../warpSPH/src/warpSPH/modules/shifting/wrapper.py)
+
+For the DualSPHysics pair, use one copy of the generated channel with
+`DtIni` and `DtFixed` both set to the warpSPH nominal step,
+0.001264910766528468 s. Set `case` to its GenCase output prefix.
+The warpSPH pair uses the existing channel time-step selection.
+
+```bash
+root=results/poiseuille-native-shift
+DualSPHysics5.4CPU_linux64 "$case" "$root/dual-off" -shifting:none -ompthreads:4 -sv:binx,info,csv -svres:1
+DualSPHysics5.4CPU_linux64 "$case" "$root/dual-on" -shifting:full -ompthreads:4 -sv:binx,info,csv -svres:1
+python scripts/experiments/run_channel_drag.py "$root/warp-off" sampled --poiseuille --contact off --no-shifting --no-video
+python scripts/experiments/run_channel_drag.py "$root/warp-on" sampled --poiseuille --contact off --shifting --no-video
+for shift in off on; do
+    python scripts/experiments/compare_dualsphysics_poiseuille.py "$root/dual-$shift" "$root/warp-$shift" "$root/compare-$shift"
+done
+```
+
+Turning on the existing shift reduced transverse velocity and vertical
+particle drift in both codes. At 20 s the shifted streamwise velocity
+profiles differed by 0.048 mm/s RMS across all 50 height bins. Both had
+an 8.90 mm/s RMS streamwise error against the exact solution at the
+particles' heights. This channel gives no reason to replace the warpSPH
+shift. [Four-run comparison](../results/poiseuille-native-shift/report.md) · [Shifted profiles](../results/poiseuille-native-shift/compare-on/profiles.csv)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
