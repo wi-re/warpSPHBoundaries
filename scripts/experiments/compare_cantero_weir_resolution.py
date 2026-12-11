@@ -1,4 +1,4 @@
-"""Compare coarse and refined weir jets at the measured 8 s profile."""
+"""Compare coarse and refined weir jets and the return of the reflected bore."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ from plot_cantero_weir import JET_REACH, LEE_REACH, fluid_snapshot, surface_at
 
 TIME = 8.
 SCREENSHOT_TIME = 8.458
+REFLECTION_TIME = 10.
 WAVE_REACH = (7.65, 8.8)
 COMPARISON_WIDTH = .02
 
@@ -45,31 +46,37 @@ def measure(directory, x, bed_x, bed_z, time):
 
 def compare(coarse, fine):
     ref = json.loads((fine/'analytic'/'reference.json').read_text())
-    x, lab, _ = np.asarray(ref['profiles'][str(TIME)]).T
     bed_x, bed_z = np.asarray(ref['bed']).T
-    wave = (WAVE_REACH[0] <= x) & (x <= WAVE_REACH[1])
     metrics = dict(time_s=TIME, wave_reach_m=WAVE_REACH, jet_reach_m=JET_REACH,
-                   lee_reach_m=LEE_REACH, comparison_window_half_width_m=COMPARISON_WIDTH,
-                   lab=dict(wave_reach_mean_surface_m=float(lab[wave].mean()),
-                            wave_reach_surface_range_m=float(np.ptp(lab[wave]))))
-    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.2), sharex=True, sharey=True, layout='constrained')
-    for ax, wall in zip(axes, ('analytic', 'sampled'), strict=True):
-        metrics[wall] = {}
-        ax.fill_between(bed_x, -.04, bed_z, color='#ddd8cb')
-        ax.plot(x, lab, '--', color='#292529', lw=1.3, label='Lab')
-        ax.axvspan(*WAVE_REACH, color='#788594', alpha=.15, zorder=-1)
-        for root, label, color in [(coarse, 'Coarse', '#9b542c'), (fine, 'Refined', '#205c85')]:
-            surface, measured = measure(root/wall, x, bed_x, bed_z, TIME)
-            metrics[wall][label.lower()] = measured
-            ax.plot(x, surface, color=color, lw=1.35, label=f'{label}, {1000*measured["spacing_m"]:g} mm')
-        ax.set(title=f'{wall.capitalize()} walls', xlim=(6.25, 10.6), ylim=(-.025, .39),
-               xlabel='Distance along flume (m)')
-        ax.grid(axis='y', alpha=.2)
-    axes[0].set_ylabel('Water surface elevation (m)')
-    axes[1].legend(frameon=False)
-    fig.suptitle('Submerged weir · free surface at 8 s')
+                   lee_reach_m=LEE_REACH, comparison_window_half_width_m=COMPARISON_WIDTH)
+    reflection = metrics['reflection_at_10s'] = dict(time_s=REFLECTION_TIME)
+    fig, axes = plt.subplots(2, 2, figsize=(11.6, 7), sharex=True, sharey=True, layout='constrained')
+    for row, time, report in zip(axes, (TIME, REFLECTION_TIME), (metrics, reflection), strict=True):
+        x, lab, lab_bed = np.asarray(ref['profiles'][str(time)]).T
+        wave = (WAVE_REACH[0] <= x) & (x <= WAVE_REACH[1])
+        jet = (JET_REACH[0] <= x) & (x < JET_REACH[1])
+        report['lab'] = dict(wave_reach_mean_surface_m=float(lab[wave].mean()),
+                             wave_reach_surface_range_m=float(np.ptp(lab[wave])),
+                             jet_mean_depth_at_stations_m=float((lab[jet] - lab_bed[jet]).mean()))
+        for ax, wall in zip(row, ('analytic', 'sampled'), strict=True):
+            report[wall] = {}
+            ax.fill_between(bed_x, -.04, bed_z, color='#ddd8cb')
+            ax.plot(x, lab, '--', color='#292529', lw=1.3, label='Lab')
+            ax.axvspan(*WAVE_REACH, color='#788594', alpha=.15, zorder=-1)
+            for root, label, color in [(coarse, 'Coarse', '#9b542c'), (fine, 'Refined', '#205c85')]:
+                surface, measured = measure(root/wall, x, bed_x, bed_z, time)
+                report[wall][label.lower()] = measured
+                ax.plot(x, surface, color=color, lw=1.35, label=f'{label}, {1000*measured["spacing_m"]:g} mm')
+            ax.set(title=f'{wall.capitalize()} walls · {time:g} s', xlim=(6.25, 10.6), ylim=(-.025, .39))
+            ax.grid(axis='y', alpha=.2)
+        row[0].set_ylabel('Water surface elevation (m)')
+    for ax in axes[1]:
+        ax.set_xlabel('Distance along flume (m)')
+    axes[0, 1].legend(frameon=False)
+    fig.suptitle('Submerged weir · free surface during the reflected surge')
     fig.savefig(fine/'resolution-comparison.png', dpi=175)
     plt.close(fig)
+    x = np.asarray(ref['profiles'][str(TIME)])[:, 0]
     metrics['refined_at_screenshot_time'] = {
         wall: measure(fine/wall, x, bed_x, bed_z, SCREENSHOT_TIME)[1]
         for wall in ('analytic', 'sampled')
