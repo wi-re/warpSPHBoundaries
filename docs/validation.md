@@ -612,8 +612,17 @@ Turning on the existing shift reduced transverse velocity and vertical
 particle drift in both codes. At 20 s the shifted streamwise velocity
 profiles differed by 0.048 mm/s RMS across all 50 height bins. Both had
 an 8.90 mm/s RMS streamwise error against the exact solution at the
-particles' heights. This channel gives no reason to replace the warpSPH
-shift. [Four-run comparison](../results/poiseuille-native-shift/report.md) · [Shifted profiles](../results/poiseuille-native-shift/compare-on/profiles.csv)
+particles' heights. This measures what enabling each shift does.
+
+With shifting **disabled**, the cause of the discrepancy remains open.
+At 10 s the streamwise RMS errors agreed within 0.009 mm/s, but the RMS
+transverse speeds were already 0.171 mm/s in warpSPH and 0.031 mm/s in
+DualSPHysics. At 20 s warpSPH exceeded DualSPHysics by 0.594 mm/s in
+streamwise RMS error and by 0.693 mm/s in RMS transverse speed. Splitting
+the streamwise mean-square error by distance from the walls shows that
+the excess at 20 s comes from particles beyond one kernel support (0.08 m)
+from the walls. This locates the final error, without identifying where it
+originated. [Four-run comparison](../results/poiseuille-native-shift/report.md) · [Unshifted transverse velocity history](../results/poiseuille-native-shift/unshifted-crossflow.csv) · [Unshifted streamwise error by region](../results/poiseuille-native-shift/unshifted-regions.csv)
 
 ## Obstacle cases
 
