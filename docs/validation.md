@@ -375,6 +375,32 @@ python scripts/experiments/run_hydrostatic_pressure_pair.py \
   path/to/tank/caseSpec.json "$out/hydrostatic" ferrand
 ```
 
+### Lobovský dam-break impact pressure
+
+The 300 mm fill uses the 1.61 m by 0.60 m tank and 0.60 m reservoir in
+[Lobovský et al.](https://arxiv.org/html/1308.0115#S2). The matched 2D runs
+use instantaneous gate removal, a closed rectangular tank, 5 mm particle
+spacing and the existing no-slip δ-SPH wall settings. Shifting and wall
+impulse are enabled. The 2D comparison uses the four centreline gauges at
+3, 15, 30 and 80 mm above the bed. The off-centre gauge requires spanwise
+resolution.
+
+The existing dam-break diagnostic evaluates the fluid pressure at each
+gauge every accepted timestep using the 4.2 mm transducer diameter. It
+also records a Shepard estimate and an in-fluid companion probe. These
+reconstructed gauge traces measure fluid pressure. The force applied by
+the wall operator is a separate observable. The default spacing exceeds
+the transducer diameter, so the lowest gauge and sharpest pressure peaks
+need a spatial refinement check. Compare the raw peak with the experimental
+peak range in [Table 2](https://arxiv.org/html/1308.0115#S5.SS1).
+
+```sh
+out=results/lobovsky-impact-h300
+python scripts/experiments/run_lobovsky_impact.py "$out/analytic" analytic
+python scripts/experiments/run_lobovsky_impact.py "$out/sampled" sampled
+python scripts/experiments/plot_lobovsky_impact.py "$out"
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
