@@ -15,6 +15,7 @@ TIME = 8.
 SCREENSHOT_TIME = 8.458
 REFLECTION_TIME = 10.
 WAVE_REACH = (7.65, 8.8)
+WAVE_COLUMNS = np.linspace(*WAVE_REACH, 13)
 COMPARISON_WIDTH = .02
 
 
@@ -28,6 +29,7 @@ def measure(directory, x, bed_x, bed_z, time):
     wave = (WAVE_REACH[0] <= x) & (x <= WAVE_REACH[1])
     px, py = positions.T
     height = py - np.interp(px, bed_x, bed_z)
+    column_depth = np.histogram(px, bins=WAVE_COLUMNS, weights=area)[0] / np.diff(WAVE_COLUMNS)
     bed_layer = ((LEE_REACH[0] <= px) & (px <= LEE_REACH[1])
                  & (0 <= height) & (height < COMPARISON_WIDTH))
     jet = (JET_REACH[0] <= px) & (px < JET_REACH[1])
@@ -37,6 +39,8 @@ def measure(directory, x, bed_x, bed_z, time):
                    spacing_m=spacing, wave_reach_mean_surface_m=float(surface[wave].mean()),
                    wave_reach_surface_range_m=float(np.ptp(surface[wave])),
                    wave_reach_native_window_range_m=float(np.ptp(native_surface[wave])),
+                   wave_reach_column_depth_range_m=float(np.ptp(column_depth)),
+                   wave_reach_mean_column_depth_m=float(column_depth.mean()),
                    jet_depth_m=float(depth), jet_depth_in_spacings=float(depth / spacing),
                    jet_unit_discharge_m2_s=float(np.dot(area[jet], velocity[jet, 0]) / jet_width),
                    lee_bed_layer_streamwise_velocity_m_s=float(np.average(velocity[bed_layer, 0],
@@ -48,7 +52,8 @@ def compare(coarse, fine):
     ref = json.loads((fine/'analytic'/'reference.json').read_text())
     bed_x, bed_z = np.asarray(ref['bed']).T
     metrics = dict(time_s=TIME, wave_reach_m=WAVE_REACH, jet_reach_m=JET_REACH,
-                   lee_reach_m=LEE_REACH, comparison_window_half_width_m=COMPARISON_WIDTH)
+                   lee_reach_m=LEE_REACH, comparison_window_half_width_m=COMPARISON_WIDTH,
+                   column_edges_m=WAVE_COLUMNS.tolist())
     reflection = metrics['reflection_at_10s'] = dict(time_s=REFLECTION_TIME)
     fig, axes = plt.subplots(2, 2, figsize=(11.6, 7), sharex=True, sharey=True, layout='constrained')
     for row, time, report in zip(axes, (TIME, REFLECTION_TIME), (metrics, reflection), strict=True):

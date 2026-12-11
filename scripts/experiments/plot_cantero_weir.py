@@ -136,7 +136,7 @@ def lee_detail(root, time):
         px, py = positions.T
         view = (profile_view[0] <= px) & (px <= profile_view[1])
         speed = np.linalg.norm(velocity[view], axis=1)
-        points = ax.scatter(px[view], py[view], c=speed, s=2.5, linewidths=0,
+        points = ax.scatter(px[view], py[view], c=speed, s=2.5 * (dx / .02)**2, linewidths=0,
                             cmap='viridis', vmin=0., vmax=vmax)
         ax.plot(bed_x, bed_z, color='#54493f', lw=.9)
         ax.axvspan(*LEE_REACH, color='#788594', alpha=.13, zorder=-1)
