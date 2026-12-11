@@ -591,6 +591,26 @@ element entry the audit writes the midpoint pressure, continuity and normal
 acceleration on the entering particles, along with their clearances before
 and after shifting.
 
+## Surge over a submerged weir
+
+Cantero-Chinchilla et al.'s [flume experiment, S1E2U](https://doi.org/10.1038/s41597-025-05783-2)
+uses closed end gates. Use `UnsteadyExperiments_Pan_Plots/Setup1/Exp2/data.xlsx`
+from the [authors’ archive](https://zenodo.org/records/16210418). Both runs
+use the bed coordinates in the 2 s profile and a reservoir level from the
+initial profile. The benchmark starts with the release gate removed and
+uses no-slip walls in a 2D longitudinal section. The laboratory release
+has a finite gate travel time. The comparison samples the first accepted
+state at or after each experimental profile and estimates elevation from
+the highest nearby fluid centre plus half a particle spacing.
+
+```sh
+for walls in analytic sampled; do
+    python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2/$walls" "$walls" \
+        results/cantero-weir-s1e2/reference/data.xlsx
+done
+python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2
+```
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
