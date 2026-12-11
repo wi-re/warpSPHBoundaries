@@ -129,6 +129,7 @@ def lee_detail(root, time):
     figure, axes = plt.subplots(2, 2, figsize=(11.7, 6.9), layout='constrained')
     surface_axis, velocity_axis = axes[1]
     vmax = max(np.linalg.norm(velocity, axis=1).max() for _, velocity, *_ in runs.values())
+    top = .39
     metrics = {'lee_reach_m': LEE_REACH, 'jet_reach_m': JET_REACH,
                'laboratory_mean_elevation_m': float(measured[stations].mean())}
     for ax, (wall, (positions, velocity, area, dx, actual_time)), color in zip(
@@ -136,14 +137,16 @@ def lee_detail(root, time):
         px, py = positions.T
         view = (profile_view[0] <= px) & (px <= profile_view[1])
         speed = np.linalg.norm(velocity[view], axis=1)
-        points = ax.scatter(px[view], py[view], c=speed, s=2.5 * (dx / .02)**2, linewidths=0,
+        points = ax.scatter(px[view], py[view], c=speed, s=2.5 * dx / .02, linewidths=0,
                             cmap='viridis', vmin=0., vmax=vmax)
         ax.plot(bed_x, bed_z, color='#54493f', lw=.9)
         ax.axvspan(*LEE_REACH, color='#788594', alpha=.13, zorder=-1)
-        ax.set(xlim=profile_view, ylim=(-.025, .39), ylabel='Elevation (m)',
+        ax.set(xlim=profile_view, ylabel='Elevation (m)',
                xlabel='Distance along flume (m)', title=f'{wall.capitalize()} walls')
 
         elevation = surface_at(positions, x, dx)
+        shown = (profile_view[0] <= x) & (x <= profile_view[1])
+        top = max(top, float(py[view].max()) + dx, float(np.nanmax(elevation[shown])) + dx)
         surface_axis.plot(x, elevation, color=color, lw=1.45, label=wall.capitalize())
         height = py - np.interp(px, bed_x, bed_z)
         reach = (LEE_REACH[0] <= px) & (px <= LEE_REACH[1])
@@ -180,9 +183,11 @@ def lee_detail(root, time):
                              if jet_bottom.any() else None)
 
     figure.colorbar(points, ax=axes[0].tolist(), label='Particle speed (m/s)')
+    for ax in axes[0]:
+        ax.set_ylim(-.025, top)
     surface_axis.plot(x, measured, '--', color='#292529', lw=1.3, label='Lab')
     surface_axis.axvspan(*LEE_REACH, color='#788594', alpha=.13, zorder=-1)
-    surface_axis.set(xlim=profile_view, ylim=(-.025, .39), title='Free-surface profiles',
+    surface_axis.set(xlim=profile_view, ylim=(-.025, top), title='Free-surface profiles',
                      xlabel='Distance along flume (m)', ylabel='Elevation (m)')
     velocity_axis.set(title='Velocity in the shaded reach', xlabel='Mean streamwise velocity (m/s)',
                       ylabel='Height above bed (cm)')
