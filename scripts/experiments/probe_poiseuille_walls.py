@@ -48,3 +48,52 @@ def probe_walls(output, state, config, setup):
                   columns=['fluid_support_fraction', 'pressure_ax', 'pressure_ay', 'density_rate',
                            'viscous_ax', 'viscous_ay'], cases=records)
     (output / 'frozen-wall-probes.json').write_text(json.dumps(report, allow_nan=False) + '\n')
+
+
+def probe_sampled_viscosity(output, system, ctx, setup):
+    """Apply the ordinary stage to the exact steady profile on the initial lattice."""
+    from warpSPHCore import OperationDirection
+    from warpSPH.configurations.region import BCType
+    from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusion
+    from warpSPH.modules.mdbc.viscosityVelocity import computeViscosityBoundaryVelocities
+
+    state = system.state
+    fluid = state.kinds == 0
+    half_gap = 0.5 * setup['gap']
+    drive = setup['body_acceleration']
+    nu = setup['drive_scale_nu']
+
+    def parabola(y):
+        return drive * (half_gap - y) * (half_gap + y) / (2 * nu)
+
+    state.velocities[fluid, 0] = parabola(state.positions[fluid, 1])
+    update, adjacency, stage, *_ = ctx.stepFunction(system, ctx.config.dt, ctx.config, ctx.schemeConfig)
+    y = stage.positions[:, 1]
+    wall = stage.kinds == 1
+    keywords = dict(wallKinds=(BCType.noSlip,), time=system.t)
+    args = (ctx.config, ctx.schemeConfig, adjacency)
+    reference = computeViscosityBoundaryVelocities(stage, ctx.config, ctx.schemeConfig,
+                                                    adjacency=adjacency, **keywords)
+    fluid_ax = computeVelocityDiffusion(stage, *args, operationMode=OperationDirection.FluidToFluid,
+                                        **keywords)[:, 0]
+    wall_ax = computeVelocityDiffusion(stage, *args, operationMode=OperationDirection.BoundaryToFluid,
+                                       **keywords)[:, 0]
+    # Read-only stencil controls. Change only the velocity supplied by the
+    # wall rows. The polynomial continuation tests the complete lattice moment.
+    mirror = -parabola(2 * half_gap - y.abs())
+    controls = {}
+    for name, exact in [('exact_reflection', mirror), ('quadratic_continuation', parabola(y))]:
+        velocities = stage.velocities.clone()
+        velocities[wall, 0] = exact[wall]
+        control = replace(stage, velocities=velocities)
+        controls[name] = computeVelocityDiffusion(
+            control, *args, operationMode=OperationDirection.BoundaryToFluid,
+            boundaryVelocitiesPrepared=True)[:, 0]
+    fields = dict(height_m=y[fluid] + half_gap, fluid_ax=fluid_ax[fluid],
+                  sampled_wall_ax=wall_ax[fluid], stage_ax=update.dvdt[fluid, 0],
+                  **{name + '_wall_ax': value[fluid] for name, value in controls.items()})
+    rows = dict(height_m=(y[wall] + half_gap).tolist(), prepared_u=reference[wall, 0].tolist(),
+                exact_reflected_u=mirror[wall].tolist())
+    report = dict(setup=setup, fluid={name: values.tolist() for name, values in fields.items()},
+                  wall=rows, exact_total_viscous_ax=-drive)
+    (output / 'sampled-viscosity.json').write_text(json.dumps(report, allow_nan=False) + '\n')

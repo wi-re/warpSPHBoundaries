@@ -281,13 +281,16 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                    initialConditions=initialize, timestep=dambreakTimestep, diagnostics=observe,
                    setupPlot=plot, updatePlot=update, acceptedStep=accept, extraData=None)
     if frozen_probe:
-        from probe_poiseuille_walls import probe_walls
+        from probe_poiseuille_walls import probe_sampled_viscosity, probe_walls
         from warpSPH.runner.runner import prepareContext
 
         ctx = prepareContext(case, spec)
         system = case.buildSystem(ctx)
         case.initialConditions(ctx, system)
-        probe_walls(output, system.state, ctx.config, setup)
+        if model == 'sampled':
+            probe_sampled_viscosity(output, system, ctx, setup)
+        else:
+            probe_walls(output, system.state, ctx.config, setup)
         return False
     viewer = None
     try:
@@ -337,12 +340,12 @@ def main():
     parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the analytic RHS terms')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
     parser.add_argument('--frozen-wall-probes', action='store_true',
-                        help='Evaluate the reference walls on the Poiseuille lattice without stepping')
+                        help='Evaluate the sampled viscosity or analytic reference terms on the frozen Poiseuille lattice')
     args = parser.parse_args()
     if args.audit_transverse and args.model == 'sampled':
         parser.error('--audit-transverse uses the returned analytic wall terms')
-    if args.frozen_wall_probes and (not args.poiseuille or args.model != 'scalar'):
-        parser.error('--frozen-wall-probes uses the analytic strip setup (scalar --poiseuille)')
+    if args.frozen_wall_probes and (not args.poiseuille or args.model == 'projected'):
+        parser.error('--frozen-wall-probes requires sampled or scalar --poiseuille')
     nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
     until = args.until if args.until is not None else (20. if args.poiseuille else 3.)
     shifting = (args.shift_corrections or not args.poiseuille) if args.shifting is None else args.shifting
