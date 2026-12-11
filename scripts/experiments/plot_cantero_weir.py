@@ -76,10 +76,12 @@ def compare(root):
         if len(predictions) == 2:
             common = np.isfinite(predictions['analytic']) & np.isfinite(predictions['sampled'])
             over_weir = common & (abs(x - crest_x) <= .5)
+            lee_reach = common & (7.4 <= x) & (x <= 9.0)
             for wall, predicted in predictions.items():
                 error = predicted - lab
                 rows[wall].update(mae_m=float(np.abs(error[common]).mean()) if common.any() else None,
-                                  weir_bias_m=float(error[over_weir].mean()) if over_weir.any() else None)
+                                  weir_bias_m=float(error[over_weir].mean()) if over_weir.any() else None,
+                                  lee_bias_m=float(error[lee_reach].mean()) if lee_reach.any() else None)
             rows['common_stations'] = int(common.sum())
         rows['measured_stations'] = len(x)
         rows['last_measured_station_m'] = float(x[-1])
@@ -98,7 +100,7 @@ def compare(root):
     fig.suptitle('Surge over the submerged weir · Cantero-Chinchilla et al. S1E2U')
     fig.savefig(root/'surface-comparison.png', dpi=170)
     plt.close(fig)
-    (root/'comparison.json').write_text(json.dumps(dict(crest_x_m=float(crest_x), runs=summaries,
+    (root/'comparison.json').write_text(json.dumps(dict(crest_x_m=float(crest_x), lee_reach_m=[7.4, 9.0], runs=summaries,
                                                         profiles=metrics), indent=2) + '\n')
 
 
