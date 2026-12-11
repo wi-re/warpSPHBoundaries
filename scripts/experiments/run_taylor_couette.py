@@ -36,6 +36,42 @@ def exact_velocity(radius):
     return COEFFICIENT * (1 / radius - radius / OUTER**2)
 
 
+def radial_velocity(positions, velocities, radius):
+    return (positions * velocities).sum(dim=1) / radius
+
+
+def plot_radial_velocity(runs, path, earlier_profiles=()):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(10.5, 4), layout='constrained')
+    FigureCanvasAgg(figure)
+    history, profile = figure.subplots(1, 2)
+    profile.axhline(0, color='black', linewidth=1, linestyle='--', label='Exact solution')
+    colors = {'Analytic walls': '#1863a7', 'Sampled walls': '#bf4c21'}
+    for label, result in runs.items():
+        times, peaks = zip(*result['radial_peaks'], strict=True)
+        color = colors[label]
+        history.semilogy(times, [1000 * peak if peak > 0 else float('nan') for peak in peaks],
+                         color=color, label=f'{label}, C4 rings')
+        radius, velocity = zip(*result['radial_samples'], strict=True)
+        profile.scatter(radius, [1000 * speed for speed in velocity], s=6, alpha=.35,
+                        linewidths=0, color=color, label=label)
+    for label, samples in earlier_profiles:
+        history.scatter([row['time_s'] for row in samples],
+                        [1000 * row['max_abs_radial_velocity_m_s'] for row in samples],
+                        marker='x', s=25, color=colors[label], label=f'{label}, C2 grid')
+    end = max(result['end_s'] for result in runs.values())
+    history.set(xlabel='Time (s)', ylabel='Peak absolute radial velocity (mm/s)',
+                title='Radial motion during spin-up', xlim=(0, 1.02 * end))
+    profile.set(xlabel='Radius (m)', ylabel='Signed radial velocity (mm/s)',
+                title=f'Radial velocity at {end:.1f} s', xlim=(INNER, OUTER))
+    for axis in (history, profile):
+        axis.grid(alpha=.2)
+        axis.legend(frameon=False, fontsize=8)
+    figure.savefig(path, dpi=180)
+
+
 def plot_profiles(profiles, path):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -83,6 +119,9 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     analytic = args.walls == 'analytic'
     profiles = []
+    radial_peaks = [(0., 0.)]
+    radial_sample_interval = .1
+    next_radial_sample = radial_sample_interval
     targets = iter(t for t in (1., 2., 5., 10., 15., 20.) if t < args.until)
     next_target = next(targets, float('inf'))
     setup = dict(sampling='sampleShellv2', requested_nx=args.nx, nx=nx,
@@ -138,13 +177,17 @@ def main():
                                     for key in ('positions', 'velocities', 'densities', 'masses', 'supports')})
         (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
 
-    def profile(state, t):
+    def profile(state, t, *, radial_samples=None):
         fluid = state.kinds == ParticleType.Fluid.value
-        x, y = state.positions[fluid].T
-        u, v = state.velocities[fluid].T
+        positions = state.positions[fluid]
+        velocities = state.velocities[fluid]
+        x, y = positions.T
+        u, v = velocities.T
         radius = torch.hypot(x, y)
         tangent = (x * v - y * u) / radius
-        radial = (x * u + y * v) / radius
+        radial = radial_velocity(positions, velocities, radius)
+        if radial_samples is not None:
+            radial_samples.extend(torch.stack((radius, radial), dim=1).tolist())
         edges = torch.linspace(INNER, OUTER, 13, device=radius.device, dtype=radius.dtype)
         bins = (radius[None, :] >= edges[:-1, None]) & (radius[None, :] < edges[1:, None])
         weights = bins.to(radius.dtype)
@@ -160,11 +203,19 @@ def main():
                     tangential_peak_m_s=float(tangent.max()))
 
     def observe(ctx, system):
-        nonlocal next_target
+        nonlocal next_target, next_radial_sample
         t = ctx.readTime(system)
         if t >= next_target:
             profiles.append(profile(system.state, t))
             next_target = next(targets, float('inf'))
+        if t >= next_radial_sample:
+            state = system.state
+            fluid = state.kinds == ParticleType.Fluid.value
+            positions = state.positions[fluid]
+            radius = torch.hypot(*positions.T)
+            peak = radial_velocity(positions, state.velocities[fluid], radius).abs().max()
+            radial_peaks.append((t, float(peak)))
+            next_radial_sample += radial_sample_interval
         return {}
 
     plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm', vMin=0.)], figsize=(11, 10))
@@ -191,11 +242,17 @@ def main():
         (output / 'rejected.json').write_text(json.dumps(dict(error=str(error)), indent=2) + '\n')
         raise
     end = result.trajectory[-1]['t']
-    profiles.append(profile(result.state.state, end))
+    radial_samples = []
+    final = profile(result.state.state, end, radial_samples=radial_samples)
+    profiles.append(final)
+    if end > radial_peaks[-1][0]:
+        radial_peaks.append((end, final['max_abs_radial_velocity_m_s']))
     summary = dict(end_s=end, steps=result.nSteps, diverged=result.diverged,
-                   stop_reason=result.stopReason, profiles=profiles)
+                   stop_reason=result.stopReason, profiles=profiles,
+                   radial_peaks=radial_peaks, radial_samples=radial_samples)
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     plot_profiles(profiles, output / 'velocity-profile.png')
+    plot_radial_velocity({f'{args.walls.capitalize()} walls': summary}, output / 'radial-velocity.png')
     if spec.plot and not encodeFrames(result.ctx.imagePath, str(output), width=1000, gif=False):
         raise RuntimeError('No velocity video was encoded')
 
