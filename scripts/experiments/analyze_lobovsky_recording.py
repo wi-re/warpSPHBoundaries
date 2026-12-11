@@ -20,6 +20,7 @@ FIGURE_SHAPE = (2168, 2739)
 PANELS = ((273, 1262, 840, 88, 3.16), (1709, 2686, 811, 68, 2.1),
           (279, 1256, 1941, 1169, 1.7), (1697, 2694, 1956, 1166, 0.9))
 TIME_SCALE = np.sqrt(0.30 / 9.81)
+PUBLISHED_COMPARISON_END_S = 0.70
 COLORS = {'analytic': '#276482', 'sampled': '#b55231'}
 
 
@@ -68,15 +69,21 @@ def plot_volume(root, runs):
         axis.plot(times, change, color=COLORS[walls], label=f'{walls.capitalize()} walls')
         highest = int(np.argmax(change))
         lowest = int(np.argmin(change))
+        window_start = max(0., times[-1] - 0.25)
+        window_times = np.r_[window_start, times[times > window_start]]
+        late_average = np.trapezoid(np.interp(window_times, times, change), window_times) / (
+            times[-1] - window_start)
         report[walls] = dict(
             initial_area_m2=areas[0], final_area_m2=areas[-1], final_change_percent=change[-1],
             maximum_change_percent=change[highest], maximum_change_time_s=times[highest],
             minimum_change_percent=change[lowest], minimum_change_time_s=times[lowest],
+            late_window_start_s=window_start, late_mean_change_percent=float(late_average),
             max_frame_interval_s=float(np.diff(times).max()),
             frame_time_s=times.tolist(), frame_area_m2=areas.tolist(),
         )
     axis.axhline(0., color='0.6', linewidth=0.8)
-    axis.set(title='Lobovský dam break · 2.5 mm particle spacing', xlabel='Time after release (s)',
+    spacing_mm = 1000. * runs['analytic'][0]['dx_m']
+    axis.set(title=f'Lobovský dam break · {spacing_mm:g} mm particle spacing', xlabel='Time after release (s)',
              ylabel='Change in fluid volume per unit span (%)')
     axis.grid(alpha=.22)
     axis.legend(frameon=False)
@@ -110,7 +117,7 @@ def plot_published(root, runs, source):
         raise ValueError(f'Expected the full-size Figure 13 PNG with shape {FIGURE_SHAPE}')
     figure, panels = plt.subplots(2, 2, figsize=(10.5, 7), sharex=True, layout='constrained')
     figure.suptitle('Lobovský dam break · comparison with published incompressible SPH')
-    end_time = min(run[2][-1] for run in runs.values())
+    end_time = min(PUBLISHED_COMPARISON_END_S, *(run[2][-1] for run in runs.values()))
     report = {}
     for gauge, (axis, panel) in enumerate(zip(panels.flat, PANELS, strict=True)):
         t, p = digitize_panel(image, panel, end_time)
@@ -140,11 +147,12 @@ def plot_published(root, runs, source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('recording', type=Path)
-    parser.add_argument('--published-figure', type=Path, required=True)
+    parser.add_argument('--published-figure', type=Path)
     args = parser.parse_args()
     runs = read_pair(args.recording)
     plot_volume(args.recording, runs)
-    plot_published(args.recording, runs, args.published_figure)
+    if args.published_figure:
+        plot_published(args.recording, runs, args.published_figure)
 
 
 if __name__ == '__main__':
