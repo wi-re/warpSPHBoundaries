@@ -510,24 +510,100 @@ python scripts/experiments/compare_dualsphysics_poiseuille.py "$root/dual/wendla
 
 ### What changed in the sampled channel
 
-The table compares the earlier warpSPH `--poiseuille` run with the
-`--dualsphysics` preset and DualSPHysics 5.4.355 CPU (`ef3721a8`).
-Here `H` is the compact support radius (twice the DualSPHysics smoothing
-length), and the neighbor volume is `Vⱼ = mⱼ/ρⱼ`.
+The reference is DualSPHysics 5.4.355 CPU (`ef3721a8`). The warpSPH
+`--dualsphysics` preset selects the following operations for this channel.
 
-| Term | Earlier warpSPH run | Change in the comparison preset |
-| --- | --- | --- |
-| Initial particles | Six fixed rows per wall, 300 wall particles in total. The padding count omitted the endpoint row. | Reduced the padding from five to four to generate the five rows per wall (250 particles) in GenCase. Both start the same 1,250 fluid sites from rest. The checker compares translated coordinates, velocities, densities, masses and support for both particle sets. [Case driver](../scripts/experiments/run_channel_drag.py) · [Initialization checker](../scripts/experiments/compare_dualsphysics_poiseuille.py) |
-| Time and density update | Each solver chose its own step. warpSPH used the drift velocity for continuity. | Both take a fixed 1/1024 s step. warpSPH advances density with the midpoint rate. DualSPHysics applies a rational density corrector, so the two updates still differ. [Case driver](../scripts/experiments/run_channel_drag.py) · [DualSPHysics deck](../scripts/experiments/dualsphysics/Poiseuille_Def.xml) |
-| Density diffusion | The Fourtakas term used fluid neighbors only. | DDT1 takes the density difference across both fluid and mDBC neighbors. In this channel its contribution to the density rate is `δ H c₀ Σⱼ Vⱼ (ρᵢ − ρⱼ) (rᵢⱼ · ∇Wᵢⱼ) / (rᵢⱼ² + (0.05 H)²)`. warpSPH commit `3b0d6202`. [Neighbor selection](../../warpSPH/src/warpSPH/modules/deltaSPH/densityDiffusion.py) · [Pair term](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py) |
-| Laminar viscosity | Morris pair weight `Vⱼ ν (ρᵢ + ρⱼ) / ρᵢ`. | The DualSPHysics weight is `4 mⱼ ν / (ρᵢ + ρⱼ)`, multiplying the same regularized velocity-difference term. The weights agree at equal density and differ as density varies. warpSPH commit `f6bdee51`. [Viscosity pair term](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) |
-| Particle shifting | Shifting was off. warpSPH's existing δ-SPH shift, when selected, scales with the maximum speed. | Full shifting uses each particle's corrector-stage speed and the concentration gradient from fluid and mDBC neighbors. The fluid displacement is `−Δt H ‖uᵢ‖ Σⱼ Vⱼ ∇Wᵢⱼ`, limited to 0.1 particle spacings per component. This matches `ShiftCoef = −2` and `ShiftTFS = 0`. warpSPH commit `1ce9d765`. [Shift calculation](../../warpSPH/src/warpSPH/modules/shifting/wrapper.py) · [Stage selection](../../warpSPH/src/warpSPH/modules/shifting/transport.py) |
-| Kernel and pressure | The run used Wendland C2 with the summed-pressure force. | Wendland C2 keeps that force. Selecting cubic spline adds `[W(r)/W(H/3)]⁴ (Tᵢ + Tⱼ)` to the pair pressure coefficient `(pᵢ + pⱼ)/(ρᵢ ρⱼ)`, where `T = a p/ρ²` and `a` is 0.01 for positive pressure and −0.2 otherwise. The term enters both fluid acceleration and the sampled wall reaction. warpSPH commit `a15db62f`. [Pressure pair term](../../warpSPH/src/warpSPH/modules/pressure/_warp_surfaceAware.py) · [Wall reaction](../../warpSPH/src/warpSPH/modules/pressure/surfaceAware.py) |
-| Optional no-penetration | warpSPH's `finalize` mode evaluated contact after integration. Replacing the position component on active contact discarded the particle shift on that axis. | `finalize` now evaluates contact on the last force stage. On a corrected component it starts from the initial velocity, adds the contact increment, and advances the initial coordinate by that velocity times Δt plus the particle shift. The impulse magnitude still differs between solvers. warpSPH commit `1bf9e989`. [Contact update](../../warpSPH/src/warpSPH/modules/mdbc/corrections.py) |
+**Initial state and time step.** Each solver starts 1,250 fluid particles
+from rest. The earlier warpSPH run generated six fixed particle rows per
+wall because the sampler included an endpoint. Reducing the padding by
+one row gives the five rows per wall in GenCase (250 wall particles).
+The checker compares translated coordinates, velocities, densities,
+masses and support for both particle sets. Previously each solver chose
+its own time step. Both now take a fixed 1/1024 s step in this comparison.
+warpSPH advances density using the rate evaluated halfway through that
+step. DualSPHysics still uses its own rational density update.
+[Case driver](../scripts/experiments/run_channel_drag.py) · [GenCase deck](../scripts/experiments/dualsphysics/Poiseuille_Def.xml) · [Initialization checker](../scripts/experiments/compare_dualsphysics_poiseuille.py)
 
-The case already used sampled no-slip mDBC walls. Both solvers reconstruct
-wall state from the fluid around a ghost point. Their criteria for accepting
-a reconstruction with sparse neighbors still differ. [warpSPH reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/english2025.py) · [DualSPHysics reconstruction](../../DualSPHysics/src/source/JSphCpu_mdbc.cpp)
+**How the density of a fluid particle changes.** In δ-SPH, the continuity
+equation includes a diffusion term that damps particle-scale density
+fluctuations. The DualSPHysics input selects its Molteni–Colagrossi option
+with `DensityDT=1` and strength `DensityDTvalue=0.1`. For a fluid particle
+next to a wall, the earlier warpSPH Fourtakas calculation used the
+densities of neighboring fluid particles. I added the pair formula used
+by this DualSPHysics option. The sum now also uses the density that the
+modified dynamic boundary condition (mDBC) assigns to each neighboring
+wall particle. A denser neighbor contributes to increasing the fluid
+particle's density, a less dense neighbor to decreasing it, and an
+equal-density pair contributes zero. The result goes into the **fluid
+particle's density rate**. Wall density comes from the wall reconstruction.
+
+For compact support radius `H`, sound speed `c₀`, and neighbor volume
+`Vⱼ = mⱼ/ρⱼ`, the added rate is
+`δ H c₀ Σⱼ Vⱼ (ρᵢ − ρⱼ) (rᵢⱼ · ∇ᵢWᵢⱼ) / (rᵢⱼ² + (0.05 H)²)`,
+where `rᵢⱼ = xᵢ − xⱼ`. warpSPH commit `3b0d6202`.
+[DualSPHysics pair calculation](../../DualSPHysics/src/source/JSphCpu.cpp) · [warpSPH pair calculation](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py) · [Neighbor selection](../../warpSPH/src/warpSPH/modules/deltaSPH/densityDiffusion.py)
+
+**How viscosity acts on a pair.** Both solvers use the relative velocity
+of two neighboring particles to calculate viscous acceleration.
+The earlier warpSPH Morris weight was `Vⱼ ν (ρᵢ + ρⱼ) / ρᵢ`.
+The comparison uses the DualSPHysics weight `4 mⱼ ν / (ρᵢ + ρⱼ)` with
+the same velocity difference and regularized kernel-gradient factor.
+The weights agree for equal densities. warpSPH commit `f6bdee51`.
+[Viscosity implementation](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py)
+
+**Which shifting algorithm was added.** I added a selectable warpSPH
+implementation of DualSPHysics' existing full particle shifting algorithm,
+named `dualsphysicsFull`. The earlier channel run had shifting disabled.
+Enabling warpSPH's existing δ-SPH shifting would give a different
+displacement. It weights close pairs by an extra kernel-dependent factor
+and uses a speed scale shared by the particles.
+
+In the added option each fluid particle estimates which direction has
+more particle volume around it, counting both fluid and fixed wall
+neighbors. The solver adds a small displacement in the opposite direction
+to keep the fluid particles evenly spaced. Its size depends on **that
+particle's own speed** at the predicted half-step. A stationary particle
+therefore gets zero displacement even if other particles are moving. In
+this channel the displacement is `−Δt H ‖uᵢ‖ Σⱼ Vⱼ ∇ᵢWᵢⱼ`, capped at
+one tenth of the initial spacing along each axis. This implements
+`Shifting=3`, `ShiftCoef=−2`, and `ShiftTFS=0` using the existing gradient
+operation. warpSPH commit `1ce9d765`.
+[DualSPHysics displacement](../../DualSPHysics/src/source/JSphShifting.cpp) · [Earlier warpSPH shift](../../warpSPH/src/warpSPH/modules/shifting/delta.py) · [Added warpSPH option](../../warpSPH/src/warpSPH/modules/shifting/wrapper.py)
+
+**What “tensile correction” means for the cubic run.** Both kernels
+already existed. With its cubic spline kernel, DualSPHysics adds a
+short-range repulsive term to the **pressure force** between neighbors.
+Under negative pressure the ordinary pressure force can pull particles
+together and cause clumping. The extra term opposes that attraction.
+It also gives a smaller repulsive contribution under positive pressure.
+I implemented that pressure term in warpSPH for the cubic comparison,
+including its contribution to the reaction on a sampled wall. The
+Wendland comparison uses the ordinary summed-pressure force.
+
+Specifically, DualSPHysics adds `[W(r)/W(H/3)]⁴ (Tᵢ + Tⱼ)` to
+`(pᵢ + pⱼ)/(ρᵢ ρⱼ)`, with `T = a p/ρ²` and `a = 0.01` for positive
+pressure or `−0.2` otherwise. The kernel ratio makes the correction
+strongest at short separation. warpSPH commit `a15db62f`.
+[DualSPHysics GetKernelCubic_Tensil](../../DualSPHysics/src/source/FunSphKernel.h) · [warpSPH pressure calculation](../../warpSPH/src/warpSPH/modules/pressure/_warp_surfaceAware.py) · [Wall reaction](../../warpSPH/src/warpSPH/modules/pressure/surfaceAware.py)
+
+**Which part of the wall treatment changed.** The existing no-slip mDBC
+uses nearby fluid samples to reconstruct wall-particle properties at
+each force evaluation. The change was in a separate, optional operation
+(`--contact finalize`) that corrects a fluid particle moving into a wall.
+That operation still writes the result at the end of the step. Previously
+it calculated the correction from the already advanced and shifted
+particle. Now it uses the predicted half-step position and velocity used
+for the force calculation. Previously, if contact corrected one velocity
+component, rebuilding the final coordinate on that axis erased the
+particle shift. Now the final coordinate on that axis is
+`starting coordinate + Δt × corrected velocity + particle shift`.
+
+This fixes the choice of input state and the lost displacement. The
+solvers still give different changes in velocity for an approaching
+particle, as measured below. They also use different criteria for
+reconstructing wall state when few fluid neighbors are available.
+warpSPH commit `1bf9e989`.
+[Contact update](../../warpSPH/src/warpSPH/modules/mdbc/corrections.py) · [Position update and call order](../../warpSPH/src/warpSPH/systems/weaklyCompressible.py) · [warpSPH wall reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/english2025.py) · [DualSPHysics wall reconstruction](../../DualSPHysics/src/source/JSphCpu_mdbc.cpp)
 
 Use a separate output directory for each pair of options.
 
