@@ -26,7 +26,7 @@ including placement and eager validity checks of the prepared adjacency.
 correction, with the same placement and validity checks.
 `--term affine-viscosity` and `--term projected-viscosity` time the affine
 acceleration and reaction with a prepared velocity Jacobian.
-`first-mass`, `first-laplacian`, `occupancy` and `tensile` time the shared evaluator and
+`first-mass`, `first-laplacian`, `occupancy`, `affine-trace` and `tensile` time the shared evaluator and
 its row reduction over the prepared adjacency.
 Run once per precision, e.g.
 
@@ -51,7 +51,7 @@ from warpSPHCore.wp_type_config import scalar_t
 from warpSPHCore.enumTypes import KernelFunctions
 
 from warpSPHBoundaries import fluxbridge as fb
-from warpSPHBoundaries.fluxbridge.types.geometry import vec2
+from warpSPHBoundaries.fluxbridge.types.geometry import mat22, vec2
 
 
 @wp.kernel(enable_backward=False)
@@ -145,6 +145,17 @@ def _sector(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=scalar_t)
     out[i] = area
 
 
+@wp.kernel(enable_backward=False)
+def _affineTrace(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=mat22)):
+    i = wp.tid()
+    total = mat22()
+    for j in range(fb.interaction_count(rows, i)):
+        hit = fb.element_interaction(rows, i, j)
+        if hit.active:
+            total += fb.kernel_affine_trace(rows, i, hit, kernel)
+    out[i] = total
+
+
 _MOMENT_OPERATORS = {
     "cover-vector": (fb.Term.cover_vector, _cover),
     "sector-area": (fb.Term.sector_area, _sector),
@@ -152,6 +163,7 @@ _MOMENT_OPERATORS = {
     "first-mass": (fb.Term.kernel_first_moment, _firstMass),
     "first-laplacian": (fb.Term.laplacian_first_moment, _firstLaplacian),
     "occupancy": (fb.Term.kernel_occupancy, _occupancy),
+    "affine-trace": (fb.Term.affine_gradient_trace, _affineTrace),
 }
 
 
@@ -278,6 +290,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
               wp.from_torch(body_velocities), int(kernel.value), 1.0)
 
     acceleration = torch.zeros_like(positions)
+    if term == "affine-trace":
+        trace = positions.new_zeros((len(positions), 2, 2))
     kinds = torch.zeros(len(positions), dtype=torch.int32, device=device)
     masses = torch.full((len(positions),), dx * dx, dtype=dtype, device=device)
     pressures = 1 - positions[:, 1]
@@ -308,7 +322,12 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
 
     def launch():
         if term in _MOMENT_OPERATORS:
-            result = wp.from_torch(rate) if term in ("occupancy", "sector-area") else wp.from_torch(acceleration, dtype=vec2)
+            if term in ("occupancy", "sector-area"):
+                result = wp.from_torch(rate)
+            elif term == "affine-trace":
+                result = wp.from_torch(trace, dtype=mat22)
+            else:
+                result = wp.from_torch(acceleration, dtype=vec2)
             boundary.evaluate({geometry: _MOMENT_OPERATORS[term][1]}, positions, supports, domain,
                               inputs=(kernel.value,), outputs=(result,))
             return
