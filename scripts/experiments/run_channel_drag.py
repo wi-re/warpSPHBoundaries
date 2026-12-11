@@ -24,7 +24,7 @@ from run_pcbi_tank import experiment_solver
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                dualsphysics=False, kernel=None, contact_probe=None):
+                dualsphysics=False, kernel=None, contact_probe=None, device='cuda:0'):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -40,7 +40,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     from warpSPH.rigidBody.loads import BodyLoadChannel
     from warpSPH.runner import CaseSpec, run
     from warpSPHBoundaries import fluxbridge as fb
-    from warpSPHCore import OperationDirection
+    from warpSPHCore import OperationDirection, get_torch_precision
 
     audit = None
     if audit_transverse:
@@ -70,7 +70,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
         caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
-        device='cuda:0', precision='float32', kernel=kernel or ('Wendland2' if poiseuille else 'Wendland4'), cudaGraph=False,
+        device=device, precision=str(get_torch_precision()).removeprefix('torch.'),
+        kernel=kernel or ('Wendland2' if poiseuille else 'Wendland4'), cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
         plotInterval=max(1, round((100 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
         progress=True, quiet=True, store=False,
@@ -386,6 +387,7 @@ def main():
     parser.add_argument('--dualsphysics', action='store_true',
                         help='Run the sampled Poiseuille control with DDT1, full shifting, fixed dt and optional contact')
     parser.add_argument('--kernel', choices=('Wendland2', 'CubicSpline'))
+    parser.add_argument('--device', default='cuda:0', help='Warp execution device')
     parser.add_argument('--replay-contact', nargs=2, type=Path, metavar=('DUAL_OFF_RUN', 'DUAL_ON_RUN'),
                         help='Replay two DualSPHysics one-step outputs from the same evolved channel state')
     parser.add_argument('--frozen-wall-probes', action='store_true',
@@ -411,7 +413,8 @@ def main():
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
                            frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections,
                            contact=args.contact or ('off' if args.dualsphysics else 'impulse'),
-                           dualsphysics=args.dualsphysics, kernel=args.kernel, contact_probe=args.replay_contact)
+                           dualsphysics=args.dualsphysics, kernel=args.kernel, contact_probe=args.replay_contact,
+                           device=args.device)
 
 
 if __name__ == '__main__':

@@ -62,12 +62,11 @@ def replay_contact(case, spec, dual_off, dual_on, output):
             state.velocities[rows] = state.velocities.new_tensor(samples[:, 4:6])
             state.densities[rows] = state.densities.new_tensor(samples[:, 6])
 
-    # One CPU step uses the production Warp entry point and keeps the GPU free
-    # for the full channel runs. Both start at the exact same exported state.
+    # Both production steps start from the same exported state.
     replay = replace(case, initialConditions=restore, diagnostics=None, acceptedStep=None)
     outputs = []
     for policy in ('off', 'finalize'):
-        single = spec.merged(nSteps=1, dt=dt, device='cpu', plot=False, video=False,
+        single = spec.merged(nSteps=1, dt=dt, plot=False, video=False,
                              schemeOverrides={**spec.schemeOverrides, 'mdbcNoPenShiftMode': policy})
         result = run(replay, single)
         if result.diverged or result.nSteps != 1:
