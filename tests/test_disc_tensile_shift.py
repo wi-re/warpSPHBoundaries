@@ -29,7 +29,8 @@ def _wall_shift_terms(rows: fb.InteractionRows, kernel: int, ordinary: wp.array(
     tensile[i] = t
 
 
-def test_disc_wake_tensile_gradient(tensor, maple):
+@pytest.mark.parametrize("orientation", [1, -1])
+def test_disc_wake_tensile_gradient(tensor, maple, orientation):
     path = Path(__file__).resolve().parents[1] / "maple/73_disc_tensile_shift.mpl"
     ref = subprocess.run([maple, "-q", str(path)], capture_output=True, text=True, check=True)
     assert "PASS disc tensile shift" in ref.stdout and not ref.stderr
@@ -43,12 +44,13 @@ def test_disc_wake_tensile_gradient(tensor, maple):
     direction = tensor([[1, 0], [0, -1], [-1, 0], [0, 1]] * 2)
     query = direction * (.25 + tensor(gaps)[:, None]/64)
     h = query.new_full((len(query),), 1/16)
-    body = fb.Discretization("discs", tensor([[[0, 0]]]), tensor([.25]))
+    body = fb.Discretization("discs", tensor([[[0, 0]]]), tensor([orientation * .25]))
     bodies = [SimpleNamespace(discretization=body)]
     groups = fb.ElementGroups(bodies, device=str(query.device))
     groups.update(torch.eye(3, device=query.device, dtype=query.dtype).unsqueeze(0))
+    periodic = orientation == 1
     domain = DomainDescription(tensor([-1, -1]), tensor([1, 1]),
-                               torch.tensor([True, True], device=query.device), 2)
+                               torch.tensor([periodic, periodic], device=query.device), 2)
     term = (fb.Term.kernel_tensile_gradient,)
     kernel = KernelFunctions.Wendland4
     fb.require_terms(bodies, term, kernel, domain)
@@ -64,6 +66,6 @@ def test_disc_wake_tensile_gradient(tensor, maple):
                 outputs=(wp.from_torch(g, dtype=vec2), wp.from_torch(t, dtype=vec2)))
     assert wp.to_torch(adj.status).item() == 0
     tolerance = 5e-6 if query.dtype == torch.float32 else 1e-11
-    torch.testing.assert_close(t, tensile[:, None]*direction, rtol=tolerance, atol=0)
-    torch.testing.assert_close(g, ordinary[:, None]*direction,
+    torch.testing.assert_close(t, orientation*tensile[:, None]*direction, rtol=tolerance, atol=0)
+    torch.testing.assert_close(g, orientation*ordinary[:, None]*direction,
                                rtol=2e-3 if query.dtype == torch.float32 else 5e-11, atol=0)

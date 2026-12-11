@@ -5,8 +5,9 @@ The tree uses heap indexing. The root is at 1 and node i has children
 authored element order. Empty leaves use inverted bounds so their parents
 can combine children with componentwise min and max.
 
-Disc nodes bound the centres and carry the largest radius below them.
-The search adds that radius to the particle support when testing the box.
+Disc nodes bound the centres and carry the largest reach below them.
+Exterior solids contribute infinite reach. The leaf test decides whether
+the support lies wholly inside the cavity.
 """
 
 import warp as wp
@@ -47,7 +48,7 @@ def write_leaf_bounds(
     upper[leaf] = leaf_upper
     if max_radius.shape[0] != 0:
         if leaf_lower[0] <= leaf_upper[0]:
-            max_radius[leaf] = radius
+            max_radius[leaf] = scalar_t(wp.inf) if radius < scalar_t(0) else radius
         else:
             max_radius[leaf] = scalar_t(0)
 

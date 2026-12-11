@@ -20,7 +20,12 @@ def checked_element_bounds(points: wp.array2d(dtype=point_t), radius: scalar_t, 
                            domain: domainData, status: wp.array(dtype=wp.int32)):
     """Flag bad geometry and give it an empty box in the search tree."""
     lower, upper = point_bounds(points, element)
-    valid = valid_bounds(lower, upper, radius, domain) and wp.isfinite(radius) and radius >= scalar_t(0)
+    valid = valid_bounds(lower, upper, wp.abs(radius), domain) and wp.isfinite(radius)
+    if radius < scalar_t(0):
+        # A single minimum-image chart cannot describe a support that overlaps
+        # several copies of the cavity cut out of the solid.
+        for axis in range(domain.dim):
+            valid = valid and not domain.periodicity[axis]
     for vertex in range(points.shape[1]):
         valid = valid and wp.isfinite(points[element, vertex])
     if not valid:

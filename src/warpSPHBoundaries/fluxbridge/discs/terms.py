@@ -97,7 +97,7 @@ def disc_morris_weight(query: vec2, support: scalar_t, centre: vec2, radius: sca
 
 @wp.func
 def disc_kernel_occupancy(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t) -> scalar_t:
-    """Integral of Wendland C2 over the disc inside the query support."""
+    """Integral of Wendland C2 over the occupied part of the query support."""
     return disc_volume_moment(radius / support, wp.length(query - centre) / support,
                               wp.static(KernelFunctions.Wendland2.value), wp.static(OCCUPANCY),
                               _c2_occupancy_moments())
@@ -110,7 +110,8 @@ def _disc_first_moment(query: vec2, support: scalar_t, centre: vec2, radius: sca
     distance = wp.length(outward)
     if distance == scalar_t(0):
         return vec2(scalar_t(0))
-    axial = disc_volume_moment(radius / support, distance / support, kernel, term, coefficients)
+    axial = wp.sign(radius) * disc_volume_moment(wp.abs(radius) / support, distance / support,
+                                                kernel, term, coefficients)
     return (axial / distance) * outward
 
 
@@ -135,9 +136,9 @@ def disc_kernel_laplacian(query: vec2, support: scalar_t, centre: vec2, radius: 
     # Wendland6 needs degree 11 for the Laplacian contraction, the highest
     # degree among the layered profiles. The gradient contraction is unused.
     h_inv = scalar_t(1) / support
-    unused, laplacian = disc_flux(radius * h_inv, wp.length(query - centre) * h_inv,
+    unused, laplacian = disc_flux(wp.abs(radius) * h_inv, wp.length(query - centre) * h_inv,
                                  kernel, moments_t(), False)
-    return laplacian * h_inv * h_inv
+    return wp.sign(radius) * laplacian * h_inv * h_inv
 
 # Weight families of the tube expansion.
 _COS, _DIFFERENCE, _SINE = 0, 1, 2
@@ -148,7 +149,7 @@ def _gradient_domain(supports: wp.array(dtype=scalar_t), radii: wp.array(dtype=s
                      slot: int, flags: wp.array(dtype=wp.int32)):
     # The comparison disc_kernel_gradient makes, for every query and disc.
     query, element = wp.tid()
-    if radii[element] < scalar_t(RHO_MIN) * supports[query]:
+    if wp.abs(radii[element]) < scalar_t(RHO_MIN) * supports[query]:
         wp.atomic_max(flags, slot, 1)
 
 
@@ -246,6 +247,8 @@ def disc_kernel_gradient(query: vec2, support: scalar_t, centre: vec2, radius: s
                          kernel: wp.int32) -> vec2:
     """Tube-map integral of the kernel gradient over a disc of radius >= 2 h."""
     zero = vec2(scalar_t(0), scalar_t(0))
+    orientation = wp.sign(radius)
+    radius = wp.abs(radius)
     if radius < scalar_t(RHO_MIN) * support:
         return vec2(scalar_t(wp.nan), scalar_t(wp.nan))
     delta = query - centre
@@ -265,7 +268,7 @@ def disc_kernel_gradient(query: vec2, support: scalar_t, centre: vec2, radius: s
         total = total + _arc_layer(a, inverse_b, layers.radii[layer], layers.degree,
                                    layers.coefficients[layer], _COS)
     magnitude = -eval_C_d(2, kernel) / support * wp.sqrt(radius / distance) * total
-    return delta * (magnitude / distance)
+    return delta * (orientation * magnitude / distance)
 
 
 # q P(q)^5 (1-q)^30 times the degree-ten tube polynomial.
@@ -278,6 +281,8 @@ _inverse_choose = wp.constant(_chord_coefficients([1/math.comb(51, i) for i in r
 def disc_tensile_gradient(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
                           kernel: wp.int32) -> vec2:
     """Normalized C4 fifth-power gradient using the ordinary gradient's tube map."""
+    orientation = wp.sign(radius)
+    radius = wp.abs(radius)
     if radius < scalar_t(RHO_MIN)*support or kernel != wp.static(KernelFunctions.Wendland4.value):
         return vec2(scalar_t(wp.nan))
     delta = query-centre
@@ -321,7 +326,7 @@ def disc_tensile_gradient(query: vec2, support: scalar_t, centre: vec2, radius: 
             moments[i] = z1*moments[i+1]+z2*moments[i+2]
     radial = (-scalar_t(2)*eval_C_d(2,kernel)/(scalar_t(5)*support)
               * wp.sqrt(radius/distance)*ratio*wp.pow(gap,scalar_t(30))*total)
-    return (delta/distance)*radial
+    return (delta/distance)*(orientation*radial)
 
 
 @wp.func
@@ -329,6 +334,8 @@ def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scal
                       kernel: wp.int32) -> mat22:
     """Tube-map C - λI of a disc of radius >= 2 h for the query (module docstring)."""
     zero = mat22(scalar_t(0))
+    orientation = wp.sign(radius)
+    radius = wp.abs(radius)
     if radius < scalar_t(RHO_MIN) * support:
         return mat22(scalar_t(wp.nan))
     delta = query - centre
@@ -356,7 +363,7 @@ def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scal
     rho = radius / support
     # 2/sqrt(b), b = 4 A rho in support units.
     scale = scalar_t(1) / wp.sqrt(distance * radius / (support * support))
-    weight = -eval_C_d(2, kernel) * rho * scale
+    weight = -orientation * eval_C_d(2, kernel) * rho * scale
     axis = delta / distance
     normal = vec2(-axis[1], axis[0])
     return (wp.outer(axis, axis) * (weight * (rho * difference - gap * cosine))

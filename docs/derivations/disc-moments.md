@@ -37,6 +37,25 @@ For the plots the centre is $(-d,0)$ and the outward axis is $+x$. The full disc
 
 The disc volume evaluator has one scalar output per request. Occupancy, Morris and the radial second derivative each use the normal flux of their own radial primitive. The two axial first moments each use an angularly weighted boundary trace of the requested profile. The transverse gradient moment uses the angular integral alone. The axial gradient moment requires the trace minus that transverse integral. Both are local intermediates in the axial calculation, and only the axial result leaves the interaction. [Request-specific contractions](../../scripts/disc_moments/volume.py)
 
+### Exterior of a circular cavity
+
+For a cavity, the solid occupies the complement of the filled circle. The
+kernel gradient, normalized tensile gradient, constant Laplacian and first
+moments of $W$ and $\Delta W$ have zero full-support integrals. The full-support
+$C-\lambda I$ also vanishes. Their cavity terms therefore reverse the sign of
+the corresponding filled-disc terms at the same query and support. The gap
+and signed normal reverse together, which preserves the position on the circle.
+
+For occupancy and Morris viscosity, the full-support integrals are $1$ and
+$2\pi W(0)$, respectively. The scalar reduction evaluates the angular
+fraction on the exterior side at each support knot and reverses the flux on
+the physical circle. On a clipped arc the two rim angles are
+$\operatorname{atan2}(s,c)$ for the disc and $\operatorname{atan2}(s,-c)$ for
+the cavity, where $s\geq0$ and $c$ are the unnormalized sine and cosine of
+the intersection angle. A concentric cavity reduces to the radial tail from
+the circle to each kernel knot. The candidate search includes queries whose
+support intersects the exterior, including supports wholly in the solid.
+
 ### Second Laplacian moment and rigid-rotation trace
 
 Let $P$ be homogeneous of degree two and let $K_\Delta=W_{rr}+W_r/r$.

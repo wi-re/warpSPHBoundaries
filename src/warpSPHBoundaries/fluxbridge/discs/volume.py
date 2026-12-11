@@ -1,5 +1,6 @@
 """Exact disc volume moments at unit support, in the outward radial frame."""
 import warp as wp
+from warpSPHCore.kernels.eval_kernel import eval_k
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
@@ -153,13 +154,22 @@ def angular_quotient(profile: poly, degree: int, near: scalar_t, far: scalar_t,
 
 
 @wp.func
-def _disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, moments: poly,
+def _disc_volume_moment(signed_rho: scalar_t, d: scalar_t, kernel: int, term: int, moments: poly,
                         radial_weight: scalar_t, tangent_weight: scalar_t):
-    """Evaluate the requested scalar over the unit-support disc lens, +x outward."""
+    """Evaluate the unit-support disc moment in the outward radial frame."""
     result = scalar_t(0)
     zero = scalar_t(0)
     one = scalar_t(1)
+    exterior = signed_rho < zero
+    rho = wp.abs(signed_rho)
     gap = rho - d
+    if exterior:
+        if gap >= one:
+            return zero
+        if gap <= -one:
+            if term == OCCUPANCY:
+                return one
+            return scalar_t(2)*scalar_t(wp.pi)*eval_C_d(2,kernel)*eval_k(zero,2,kernel)
     if rho <= zero or gap <= -one:
         return result
     norm = eval_C_d(2, kernel)
@@ -168,6 +178,19 @@ def _disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, mome
         return scalar_t(wp.nan)
     half_circle = wp.atan2(zero, -one)
     if d == zero or gap >= one:
+        if exterior:
+            for layer in range(layers.count):
+                knot = layers.radii[layer]
+                tail = knot - rho
+                if tail > zero:
+                    for n in range(layers.degree + 1):
+                        c = layers.coefficients[layer,n]
+                        if term == OCCUPANCY:
+                            result += c * integer_power(tail,n+1) * (rho/scalar_t(n+1)
+                                      + tail/scalar_t((n+1)*(n+2)))
+                        elif n > 0:
+                            result += c * integer_power(tail,n)
+            return norm*scalar_t(2)*half_circle*result
         if term == FIRST_MASS or term == FIRST_LAPLACIAN:
             return zero
         rim_term = term
@@ -196,14 +219,27 @@ def _disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, mome
     for layer in range(layers.count):
         knot = layers.radii[layer]
         if gap >= knot:
-            result += rim_contribution(layers,layer,knot,half_circle,zero,term,
-                                       radial_weight,tangent_weight)
+            if not exterior:
+                result += rim_contribution(layers,layer,knot,half_circle,zero,term,
+                                           radial_weight,tangent_weight)
             continue
         margin = (wp.max(knot,half_span)-centre)+wp.min(knot,half_span)
         if margin <= zero:
+            if exterior:
+                result += rim_contribution(layers,layer,knot,half_circle,zero,term,
+                                          radial_weight,tangent_weight)
             continue
         excess = (centre-knot)+half_span
-        if excess > zero and term != FIRST_MASS and term != FIRST_LAPLACIAN:
+        if exterior:
+            # Use the exterior rim angle directly, including at internal
+            # tangency. Reverse the physical circle flux below.
+            theta = half_circle
+            if excess > zero:
+                opposite = wp.sqrt(margin*(knot+near))*wp.sqrt(excess*(far+knot))
+                theta = wp.atan2(opposite,gap*far-knot*knot)
+            result += rim_contribution(layers,layer,knot,theta,zero,term,
+                                      radial_weight,tangent_weight)
+        elif excess > zero and term != FIRST_MASS and term != FIRST_LAPLACIAN:
             opposite = wp.sqrt(margin*(knot+near))*wp.sqrt(excess*(far+knot))
             adjacent = knot*knot-gap*far
             theta = wp.atan2(opposite,adjacent)
@@ -238,7 +274,8 @@ def _disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, mome
             profile, endpoint = euler_polynomial(layers,layer,derivative,radial_power,near,
                                                  remainder,half_width,type(moments)(),False)
             flux = normal_polynomial(profile,degree-derivative,near,mid,half_width,normal)
-            result += scalar_t(2)*measure*integrate(flux,normal*endpoint,near,width,rf,moments,term==MORRIS)
+            arc = scalar_t(2)*measure*integrate(flux,normal*endpoint,near,width,rf,moments,term==MORRIS)
+            result += -arc if exterior else arc
         elif term == GRADIENT_XX or term == GRADIENT_YY or term == _WEIGHTED_QUADRATIC_LAPLACIAN:
             if term != _WEIGHTED_QUADRATIC_LAPLACIAN:
                 radial_weight = one if term == GRADIENT_XX else zero
@@ -272,6 +309,10 @@ def _disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, mome
                     layers,layer,1,remainder,half_width,type(moments)())
                 axial = angular_quotient(laplacian,degree-1,near,far,mid,half_width,diameter,lower)
                 result -= first_factor*wp.dot(axial,moments)
+    if exterior:
+        # Both exposed scalar weights are nonnegative. At grazing contact
+        # the rim and arc can coincide to working precision.
+        result = wp.max(zero,result)
     return norm*result
 
 
@@ -287,6 +328,8 @@ def disc_weighted_quadratic_laplacian(rho: scalar_t, d: scalar_t, kernel: int, m
 def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, moments: poly):
     """Evaluate one named scalar request in the outward radial frame."""
     if term < OCCUPANCY or term > LAPLACIAN_TRACE:
+        return scalar_t(wp.nan)
+    if rho < scalar_t(0) and term != OCCUPANCY and term != MORRIS:
         return scalar_t(wp.nan)
     if term >= LAPLACIAN_XX:
         one = scalar_t(1)

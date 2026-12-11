@@ -45,7 +45,9 @@ this library defines and interprets:
   identify the exposed sides AB, BC and CA;
 - `polygons`: start and end of each directed edge, with the solid on its
   left. Bounded solids have counter-clockwise outer loops and clockwise holes;
-- `discs`: one centre per disc and a separate vector of radii.
+- `discs`: one centre per circle and a separate vector of signed radii. A
+  positive radius fills the circle. A negative radius occupies its exterior
+  in a nonperiodic domain. The magnitude is the geometric radius in both cases.
 
 `ElementGroups(bodies, device=...)` takes the roster
 (`state.rigidBodies`) and builds one world-space group per kind across all
@@ -180,6 +182,7 @@ support and its element is in the run. The closest point of each element
 | triangle (filled) | `x_i` inside the triangle; otherwise the nearest of the three clamped edge projections (`ab`, `bc`, `ca` on a tie) |
 | directed edge | the clamped projection on the edge: the closest contour point |
 | disc (filled) | `x_i` inside the disc; otherwise `c + R (x_i − c)/‖x_i − c‖` |
+| disc (cavity) | `x_i` outside the circle; otherwise `c + R (x_i − c)/‖x_i − c‖`. At the centre the evaluator chooses the point on the positive x-axis. |
 
 The per-body directed-edge evaluator uses the local oriented contour to
 distinguish an exterior query from one inside the solid within reach of
@@ -269,7 +272,7 @@ own explicit term.
 | Dimension | `d` from Core's domain, fixed per discretization (`_ELEMENT_LAYOUTS`). |
 | Kernel and support | The case's simulation kernel `W(r) = C_d h_i^{-d} k(r/h_i)` at the query support `h_i` (gather): Wendland2/4/6 and the cubic, quartic, quintic and B7 splines. Other Core kernels are rejected at setup. With equal wall and fluid supports this is the sampled `SuperSymmetric` pair. |
 | Radial profiles | `W`, `K_1 = −W_r/r`, `W_rr` and `K_Δ = W_rr − (d−1)K_1`. `K_1 ≥ 0` for these kernels. |
-| Domain and measure | `S = E ∩ B(x_i, h_i)` with geometric area (2D) or volume (3D). The geometric volume weight matches a sampled volume weight when the samples represent that same volume. Triangles, tetrahedra and discs are filled elements. For boundary-only geometries, volume moments are defined on the solid enclosed by the oriented loops or shell. |
+| Domain and measure | `S = E ∩ B(x_i, h_i)` with geometric area (2D) or volume (3D). The geometric volume weight matches a sampled volume weight when the samples represent that same volume. Triangles and tetrahedra are filled elements. The signed disc radius selects the occupied side of its circle. For boundary-only geometries, volume moments are defined on the solid side of the oriented loops or shell. |
 | Moment | `I_α[K] = ∫_S y^α K(r) dV` for a multi-index `α`. |
 | Unit support | `I_α[K] = h_i^{sum(α)−ℓ} Î_α[K]`, with `ℓ = 0` for `W` and `ℓ = 2` for `K_1`, `W_rr` and `K_Δ`. Evaluators work at unit support and restore the power. |
 

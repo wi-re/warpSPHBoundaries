@@ -16,7 +16,8 @@ class Discretization:
     """One body's rest elements, expressed relative to its centre of mass.
 
     Points have shape (elements, points per element, dimension). For discs use
-    one centre per element and a separate vector of constant radii.
+    one centre per element and a separate vector of signed radii. A
+    negative radius describes a circular cavity in a nonperiodic domain.
     For triangle surface contact, exposed_edges holds one uint8 bitmask per
     element for the exposed sides AB, BC and CA, in bits 0, 1 and 2.
     """
