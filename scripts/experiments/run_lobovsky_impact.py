@@ -34,7 +34,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
+    parser.add_argument('--nx', type=int, default=120, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float, default=0.70)
+    parser.add_argument('--progress', action='store_true')
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -77,8 +79,8 @@ def main():
     spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(
         device='cuda:0', precision='float32', cudaGraph=False,
-        L=TANK_HEIGHT, nx=120, kernel='Wendland4', tLimit=args.until,
-        plot=False, video=False, show=False, store=False, progress=False,
+        L=TANK_HEIGHT, nx=args.nx, kernel='Wendland4', tLimit=args.until,
+        plot=False, video=False, show=False, store=False, progress=args.progress,
         exportRoot=str(output),
         params=dict(W=TANK_WIDTH, fillRatio=FILL_HEIGHT / TANK_HEIGHT,
                     fluidWidth=RESERVOIR_WIDTH / TANK_WIDTH, alignBoundaryLattice=False,

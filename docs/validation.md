@@ -392,13 +392,21 @@ reconstructed gauge traces measure fluid pressure. The force applied by
 the wall operator is a separate observable. The default spacing exceeds
 the transducer diameter, so the lowest gauge and sharpest pressure peaks
 need a spatial refinement check. Compare the raw peak with the experimental
-peak range in [Table 2](https://arxiv.org/html/1308.0115#S5.SS1).
+peak range in [Table 2](https://arxiv.org/html/1308.0115#S5.SS1). For the
+filtered comparisons, use 5, 10 and 20 ms Gaussian full widths at half
+maximum on a common time grid. Set dry gauge samples to ambient pressure.
+The plot uses 10 ms and shows both spatial resolutions. The fixed-window
+impulse from 0.40 to 0.60 s compares the two simulation traces before and
+after filtering. The published peak range includes unfiltered measurements.
 
 ```sh
 out=results/lobovsky-impact-h300
 python scripts/experiments/run_lobovsky_impact.py "$out/analytic" analytic
 python scripts/experiments/run_lobovsky_impact.py "$out/sampled" sampled
-python scripts/experiments/plot_lobovsky_impact.py "$out"
+fine=results/lobovsky-impact-h300-nx240
+python scripts/experiments/run_lobovsky_impact.py "$fine/analytic" analytic --nx 240
+python scripts/experiments/run_lobovsky_impact.py "$fine/sampled" sampled --nx 240
+python scripts/experiments/plot_lobovsky_impact.py "$fine" --coarse "$out"
 ```
 
 ## Obstacle cases
