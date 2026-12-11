@@ -23,8 +23,7 @@ from run_pcbi_tank import experiment_solver
 
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
-                poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                dualsphysics=False, kernel=None, contact_probe=None, device='cuda:0'):
+                poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse'):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -40,7 +39,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     from warpSPH.rigidBody.loads import BodyLoadChannel
     from warpSPH.runner import CaseSpec, run
     from warpSPHBoundaries import fluxbridge as fb
-    from warpSPHCore import OperationDirection, get_torch_precision
+    from warpSPHCore import OperationDirection
 
     audit = None
     if audit_transverse:
@@ -61,17 +60,11 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                      pressureForceTerm='nonConservative')
     if poiseuille:
         overrides['diffusionParams'] = {'viscousTerm': 'morris1997'}
-    if dualsphysics:
-        overrides['timeCentredContinuity'] = False
-        overrides['diffusionParams'] = {'densityDiffusionTerm': 'dualsphysicsDDT1', 'viscousTerm': 'dualsphysicsLaminar'}
-        if kernel == 'CubicSpline':
-            overrides['pressureForceTerm'] = 'dualsphysicsCubic'
     base = CaseSpec(caseName=openFlowCase.name, scheme=openFlowCase.scheme,
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
         caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
-        device=device, precision=str(get_torch_precision()).removeprefix('torch.'),
-        kernel=kernel or ('Wendland2' if poiseuille else 'Wendland4'), cudaGraph=False,
+        device='cuda:0', precision='float32', kernel='Wendland2' if poiseuille else 'Wendland4', cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
         plotInterval=max(1, round((100 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
         progress=True, quiet=True, store=False,
@@ -86,10 +79,6 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                     alpha=alpha_at_reference_spacing * nx / reference_rows),
         schemeOverrides=overrides,
     )
-    if dualsphysics:
-        # Padding adds an endpoint row to each sampled wall. Four interior
-        # padding bands therefore give the five GenCase wall rows.
-        spec = spec.merged(dt=1 / 1024, adaptiveDt=False, params={'shiftScheme': 'dualsphysicsFull', 'band': 4})
     setup = {}
     profiles = []
     profile_times = iter((0., .5, 1., 2., 5., 10.)) if poiseuille else iter(())
@@ -139,8 +128,6 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
 
     def initialize(ctx, system):
         openFlowCase.initialConditions(ctx, system)
-        if dualsphysics:
-            ctx.config.dt = ctx.spec.dt
         state = system.state
         fluid = state.kinds == 0
         heights = state.positions[:, 1] / gap + .5
@@ -178,20 +165,11 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                      drive_scale_nu=drive_scale, c0=c0, alpha=alpha, initial_dt=float(ctx.config.dt),
                      fluid_initial_sha256={name: sha256(getattr(state, name)[fluid].cpu().numpy().tobytes()).hexdigest()
                                            for name in ('positions', 'velocities', 'masses', 'supports', 'densities')})
-        if not contact_probe and (dualsphysics or (poiseuille and not video)):
+        if poiseuille and not video:
             from warpSPH.runner import resolvedConfiguration
             manifest = resolvedConfiguration(ctx)
             (output / 'resolvedConfiguration.json').write_text(json.dumps(manifest, indent=2) + '\n')
-        if dualsphysics and not contact_probe:
-            import numpy as np
-            physical = state.kinds != 2   # Ghost evaluation sites have no DualSPHysics particle ID.
-            np.savez(output / 'initial.npz', **{
-                key: getattr(state, key)[physical].detach().cpu().numpy()
-                for key in ('positions', 'velocities', 'densities', 'masses', 'supports', 'kinds')})
-            setup.update(kernel=ctx.config.kernel.name, density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
-                         shift_scheme=ctx.schemeConfig.shiftProperties.scheme.name, dualsphysics=True)
-        if not contact_probe:
-            print(json.dumps(setup), flush=True)
+        print(json.dumps(setup), flush=True)
 
         # Same stage-load tap as the cylinder benchmark. Keep the device values
         # until the case diagnostics read them together with the accepted state.
@@ -317,12 +295,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     plot, update = particlePlot([Field('velocities', 'Fluid speed (m/s)', mapping='L2Norm')],
                                 figsize=(7, 10) if poiseuille else (12, 6))
     case = replace(openFlowCase, configureScheme=configure, buildSystem=build,
-                   initialConditions=initialize, timestep=None if dualsphysics else dambreakTimestep, diagnostics=observe,
+                   initialConditions=initialize, timestep=dambreakTimestep, diagnostics=observe,
                    setupPlot=plot, updatePlot=update, acceptedStep=accept, extraData=None)
-    if contact_probe:
-        from replay_poiseuille_contact import replay_contact
-        replay_contact(case, spec, *contact_probe, output)
-        return False
     if frozen_probe:
         from probe_poiseuille_walls import probe_sampled_viscosity, probe_walls
         from warpSPH.runner.runner import prepareContext
@@ -378,43 +352,27 @@ def main():
     parser.add_argument('--no-video', action='store_true')
     parser.add_argument('--shifting', action=argparse.BooleanOptionalAction,
                         help='Control the existing δ+ particle shift (off by default for Poiseuille)')
-    parser.add_argument('--contact', choices=('impulse', 'finalize', 'off'),
+    parser.add_argument('--contact', choices=('impulse', 'off'), default='impulse',
                         help='Select the existing runner contact policy for the channel comparison')
     parser.add_argument('--shift-corrections', action='store_true',
                         help='Enable the density, velocity and field-projection flags for shifting')
     parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the stage forces on sampled kicks')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
-    parser.add_argument('--dualsphysics', action='store_true',
-                        help='Run the sampled Poiseuille control with DDT1, full shifting, fixed dt and optional contact')
-    parser.add_argument('--kernel', choices=('Wendland2', 'CubicSpline'))
-    parser.add_argument('--device', default='cuda:0', help='Warp execution device')
-    parser.add_argument('--replay-contact', nargs=2, type=Path, metavar=('DUAL_OFF_RUN', 'DUAL_ON_RUN'),
-                        help='Replay two DualSPHysics one-step outputs from the same evolved channel state')
     parser.add_argument('--frozen-wall-probes', action='store_true',
                         help='Evaluate the sampled viscosity or analytic reference terms on the frozen Poiseuille lattice')
     args = parser.parse_args()
-    if args.replay_contact and not args.dualsphysics:
-        parser.error('--replay-contact requires --dualsphysics')
-    if args.dualsphysics:
-        if args.model != 'sampled' or args.shift_corrections or args.nx not in (None, 50):
-            parser.error('--dualsphysics requires the 50-row sampled channel without shift transport corrections')
-        if args.contact == 'impulse':
-            parser.error('DualSPHysics contact uses --contact finalize. Use --contact off for the control.')
-        args.poiseuille = True
     if args.frozen_wall_probes and (not args.poiseuille or args.model == 'projected'):
         parser.error('--frozen-wall-probes requires sampled or scalar --poiseuille')
     nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
     until = args.until if args.until is not None else (20. if args.poiseuille else 3.)
-    shifting = (args.dualsphysics or args.shift_corrections or not args.poiseuille) if args.shifting is None else args.shifting
+    shifting = (args.shift_corrections or not args.poiseuille) if args.shifting is None else args.shifting
     changes = ['projected-wall-viscosity.patch'] if args.model == 'projected' else []
     with experiment_solver(changes=changes):
         return run_channel(args.output.resolve(), args.model, nx, until, args.steps, not args.no_video,
                            shifting=shifting,
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
                            frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections,
-                           contact=args.contact or ('off' if args.dualsphysics else 'impulse'),
-                           dualsphysics=args.dualsphysics, kernel=args.kernel, contact_probe=args.replay_contact,
-                           device=args.device)
+                           contact=args.contact)
 
 
 if __name__ == '__main__':

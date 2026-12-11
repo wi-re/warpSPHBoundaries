@@ -2,7 +2,6 @@
 
 import argparse
 import csv
-import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -10,79 +9,6 @@ import numpy as np
 
 from plot_channel_drag import load_run, mass_weighted_profile
 from plot_poiseuille import startup
-
-
-def dual_particles(path):
-    with path.open() as stream:
-        return [{key.split(' [')[0]: value for key, value in row.items() if key}
-                for row in csv.DictReader(stream, delimiter=';')]
-
-
-def dual_options(directory):
-    return dict(line.strip().split('=', 1) for line in (directory / 'Run.out').read_text().splitlines()
-                if '=' in line)
-
-
-def check_initialization(dual, warp, run):
-    """Check physical rows in the two coordinate charts, before either solver steps."""
-    options = dual_options(dual)
-    expected = {'Boundary': '"mDBC"', 'SlipMode': '"No-slip"', 'StepAlgorithm': '"Symplectic"',
-                'Viscosity': '"Laminar"', 'DensityDiffusion': '"Molteni and Colagrossi 2009"',
-                'Shifting': '"Full"' if run['shifting'] else '"None"',
-                'No Penetration': {'finalize': 'True', 'off': 'False'}[run['contact']],
-                'Kernel': {'Wendland2': '"Wendland"', 'CubicSpline': '"CubicSpline"'}[run['kernel']]}
-    for key, value in expected.items():
-        if options.get(key) != value:
-            raise ValueError(f'DualSPHysics {key}={options.get(key)}, expected {value}')
-    for key, value in [('FixedDt', run['initial_dt']), ('KernelSize', run['support']),
-                       ('Cs0', run['c0']), ('Visco', run['drive_scale_nu']), ('Dp', run['dx']),
-                       ('RhopZero', run['rest_density']), ('DensityDiffusionValue', .1), ('Gamma', 7.)]:
-        np.testing.assert_allclose(float(options[key]), value, rtol=2e-7, atol=0, err_msg=key)
-    if run['shifting']:
-        np.testing.assert_equal(float(options['ShiftCoef']), -2.)
-    manifest = json.loads((warp / 'resolvedConfiguration.json').read_text())
-    scheme = manifest['solverConfig']
-    for key, expected_value in [('densityDiffusionTerm', 'dualsphysicsDDT1'),
-                                ('viscousTerm', 'dualsphysicsLaminar'), ('densityDelta', .1)]:
-        np.testing.assert_equal(scheme['diffusionParams'][key], expected_value)
-    np.testing.assert_equal(scheme['mdbcDensityScheme'], 'english2025')
-    np.testing.assert_equal(scheme['mdbcNoPenShiftMode'], run['contact'])
-    np.testing.assert_equal(scheme['shiftProperties']['active'], run['shifting'])
-    np.testing.assert_equal(scheme['shiftProperties']['scheme'], 'dualsphysicsFull')
-    np.testing.assert_equal(scheme['pressureForceTerm'], 'dualsphysicsCubic' if run['kernel'] == 'CubicSpline' else 'nonConservative')
-    acceleration = np.fromstring(options['Gravity'].strip('()'), sep=',')
-    np.testing.assert_allclose(acceleration, [run['body_acceleration'], 0., 0.], atol=0, rtol=2e-7)
-    rows = dual_particles(dual / 'data/PartCsv_0000.csv')
-    dual_types = np.array([int(row['Type']) for row in rows])
-    positions = np.array([[float(row['Pos.x']), float(row['Pos.z'])] for row in rows])
-    velocities = np.array([[float(row['Vel.x']), float(row['Vel.z'])] for row in rows])
-    densities = np.array([float(row['Rho']) for row in rows])
-    # Sorting by site avoids ordering differences from particle sorting and
-    # roundoff in particles that belong to the same lattice column.
-    def site_order(points):
-        cells = np.rint(points / run['dx'] - .5).astype(int)
-        if len(np.unique(cells, axis=0)) != len(points):
-            raise ValueError('Duplicate initial lattice site')
-        return np.lexsort((cells[:, 1], cells[:, 0]))
-
-    receipt = {}
-    with np.load(warp / 'initial.npz') as initial:
-        chart = initial['positions'].astype(float) + [run['period'] / 2, run['gap'] / 2]
-        np.testing.assert_array_equal(np.unique(dual_types), [0, 3])
-        np.testing.assert_array_equal(np.unique(initial['kinds']), [0, 1])
-        for label, wt, dt, mass in [('fluid', 0, 3, 'MassFluid'), ('wall', 1, 0, 'MassBound')]:
-            w = np.flatnonzero(initial['kinds'] == wt)
-            d = np.flatnonzero(dual_types == dt)
-            w, d = w[site_order(chart[w])], d[site_order(positions[d])]
-            # GenCase CSV prints single-precision coordinates. Allow one FP32
-            # ulp at the channel length scale for translation and printing.
-            np.testing.assert_allclose(chart[w], positions[d], rtol=0, atol=np.finfo('f4').eps * run['gap'])
-            np.testing.assert_array_equal(initial['velocities'][w], velocities[d])
-            np.testing.assert_array_equal(initial['densities'][w], densities[d])
-            np.testing.assert_allclose(initial['masses'][w], float(options[mass]), rtol=2e-7, atol=0)
-            np.testing.assert_allclose(initial['supports'][w], float(options['KernelSize']), rtol=2e-7, atol=0)
-            receipt[label] = dict(particles=len(w), max_coordinate_difference_m=float(abs(chart[w] - positions[d]).max()))
-    return receipt
 
 
 def dual_profiles(directory):
@@ -94,7 +20,10 @@ def dual_profiles(directory):
             continue
         part = int(output['Part'])
         path = directory / 'data' / f'PartCsv_{part:04d}.csv'
-        particles = dual_particles(path)
+        with path.open() as stream:
+            rows = csv.DictReader(stream, delimiter=';')
+            particles = [{key.split(' [')[0]: value for key, value in row.items() if key}
+                         for row in rows]
         fluid = [p for p in particles if int(p['Type']) == 3]
         ids = sorted(int(p['Idp']) for p in fluid)
         if initial_ids is None:
@@ -109,9 +38,6 @@ def compare(dual, warp, output):
     run, history, profiles = load_run(warp.parent, warp.name)
     peak = run['body_acceleration'] * run['gap']**2 / (8 * run['drive_scale_nu'])
     output.mkdir(parents=True, exist_ok=True)
-    if run.get('dualsphysics'):
-        initial = check_initialization(dual, warp, run)
-        (output / 'initialization.json').write_text(json.dumps(initial, indent=2) + '\n')
     metrics = []
     rows = []
     cross = {r['t']: r['rms_crossflow'] for r in history}
@@ -175,36 +101,7 @@ def compare(dual, warp, output):
         ax.legend(frameon=False)
     fig.savefig(output / 'velocity.png', dpi=180)
     plt.close(fig)
-    tables = [('profiles', rows), ('metrics', metrics)]
-    if run.get('dualsphysics'):
-        differences = []
-        dual_by_time = dict(dual_data)
-        nrows = round(run['gap'] / run['dx'])
-
-        def bin_velocity(frame):
-            height, velocity = frame[:, :2].T
-            bins = np.floor(height / run['dx']).astype(int)
-            inside = (bins >= 0) & (bins < nrows)
-            count = np.bincount(bins[inside], minlength=nrows)
-            total = np.bincount(bins[inside], weights=velocity[inside], minlength=nrows)
-            return np.divide(total, count, where=count > 0, out=np.full(nrows, np.nan))
-
-        for time, state in warp_data:
-            if time not in dual_by_time:
-                raise ValueError(f'Missing DualSPHysics output for matched fixed-step frame at {time} s')
-            other = dual_by_time[time]
-            warp_u, dual_u = bin_velocity(state), bin_velocity(other)
-            common = np.isfinite(warp_u) & np.isfinite(dual_u)
-            if not common.any():
-                raise ValueError(f'The two channel profiles have no common occupied bins at {time} s')
-            error = warp_u[common] - dual_u[common]
-            differences.append(dict(time_s=time, bulk_difference_m_s=state[:, 1].mean()-other[:, 1].mean(),
-                                    warp_occupied_rows=np.isfinite(warp_u).sum(), dual_occupied_rows=np.isfinite(dual_u).sum(),
-                                    common_occupied_rows=common.sum(),
-                                    rms_row_difference_m_s=np.sqrt(np.mean(error**2)),
-                                    max_abs_row_difference_m_s=abs(error).max()))
-        tables.append(('solver_difference', differences))
-    for name, records in tables:
+    for name, records in [('profiles', rows), ('metrics', metrics)]:
         with (output / f'{name}.csv').open('w', newline='') as stream:
             writer = csv.DictWriter(stream, fieldnames=records[0])
             writer.writeheader()
