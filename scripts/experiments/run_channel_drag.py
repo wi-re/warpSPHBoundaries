@@ -23,7 +23,7 @@ from run_pcbi_tank import experiment_solver
 
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
-                poiseuille=False, frozen_probe=False, shift_corrections=False):
+                poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse'):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -56,7 +56,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     # Keep that product at the 16-row value when changing resolution.
     alpha_at_reference_spacing = .01
     reference_rows = 16
-    overrides = dict(mdbcNoPenShiftMode='impulse', elementMirrorPressure=True,
+    overrides = dict(mdbcNoPenShiftMode=contact, elementMirrorPressure=True,
                      pressureForceTerm='nonConservative')
     if poiseuille:
         overrides['diffusionParams'] = {'viscousTerm': 'morris1997'}
@@ -153,6 +153,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         expected_count = nx * round(period / ctx.config.dx)
         assert int(fluid.sum()) == expected_count, (int(fluid.sum()), expected_count, ctx.config.dx)
         setup.update(model=model, period=period, gap=gap, dx=ctx.config.dx, support=support,
+                     contact=ctx.schemeConfig.mdbcNoPenShiftMode,
                      shifting=ctx.schemeConfig.shiftProperties.active,
                      shift_corrections=shift_corrections,
                      viscosity_term=('artificial' if ctx.schemeConfig.diffusionParams.inviscid
@@ -164,6 +165,10 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                      drive_scale_nu=drive_scale, c0=c0, alpha=alpha, initial_dt=float(ctx.config.dt),
                      fluid_initial_sha256={name: sha256(getattr(state, name)[fluid].cpu().numpy().tobytes()).hexdigest()
                                            for name in ('positions', 'velocities', 'masses', 'supports', 'densities')})
+        if poiseuille and not video:
+            from warpSPH.runner import resolvedConfiguration
+            manifest = resolvedConfiguration(ctx)
+            (output / 'resolvedConfiguration.json').write_text(json.dumps(manifest, indent=2) + '\n')
         print(json.dumps(setup), flush=True)
 
         # Same stage-load tap as the cylinder benchmark. Keep the device values
@@ -237,18 +242,30 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                 # accepted velocities. The closure includes any contact impulse.
                 stage = audit.stage
                 mean_v = .5 * (y_velocity + previous_transverse)
-                midpoint_y = stage['currentState'].positions[:, 1]
-                weights = masses * (gap / 2 - midpoint_y.abs() <= setup['support'])
-                wall_pressure = stage['wallPressure'][:, 1]
-                wall_viscosity = stage['wallViscosity'][:, 1]
-                accelerations = (stage['dvdt_pressure'][:, 1] - wall_pressure, wall_pressure,
-                                 stage['dvdt_diss'][:, 1] - wall_viscosity, wall_viscosity,
-                                 (y_velocity - previous_transverse) / ctx.scratch['transverseKickDt'])
-                fields.extend((weights * mean_v * acceleration).sum() / weights.sum()
-                              for acceleration in accelerations)
-                keys.extend(('wall_band_power_fluid_pressure', 'wall_band_power_wall_pressure',
-                             'wall_band_power_fluid_viscosity', 'wall_band_power_wall_viscosity',
-                             'wall_band_power_total'))
+                if model == 'sampled':
+                    # Sampled walls are already part of both particle operators.
+                    pressure_y = stage['dvdt_pressure'][fluid, 1]
+                    viscous_y = stage['dvdt_diss'][fluid, 1]
+                    accepted_y = (y_velocity - previous_transverse) / ctx.scratch['transverseKickDt']
+                    for label, acceleration in (('pressure', pressure_y), ('viscosity', viscous_y),
+                                                ('accepted', accepted_y)):
+                        fields.append((masses * mean_v * acceleration).sum() / masses.sum())
+                        keys.append(f'transverse_power_{label}')
+                    fields.append((accepted_y - pressure_y - viscous_y).abs().max())
+                    keys.append('transverse_acceleration_closure_max')
+                else:
+                    midpoint_y = stage['currentState'].positions[:, 1]
+                    weights = masses * (gap / 2 - midpoint_y.abs() <= setup['support'])
+                    wall_pressure = stage['wallPressure'][:, 1]
+                    wall_viscosity = stage['wallViscosity'][:, 1]
+                    accelerations = (stage['dvdt_pressure'][:, 1] - wall_pressure, wall_pressure,
+                                     stage['dvdt_diss'][:, 1] - wall_viscosity, wall_viscosity,
+                                     (y_velocity - previous_transverse) / ctx.scratch['transverseKickDt'])
+                    fields.extend((weights * mean_v * acceleration).sum() / weights.sum()
+                                  for acceleration in accelerations)
+                    keys.extend(('wall_band_power_fluid_pressure', 'wall_band_power_wall_pressure',
+                                 'wall_band_power_fluid_viscosity', 'wall_band_power_wall_viscosity',
+                                 'wall_band_power_total'))
                 audit.stage = None
             previous_transverse = y_velocity
         values = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
@@ -335,15 +352,15 @@ def main():
     parser.add_argument('--no-video', action='store_true')
     parser.add_argument('--shifting', action=argparse.BooleanOptionalAction,
                         help='Control the existing δ+ particle shift (off by default for Poiseuille)')
+    parser.add_argument('--contact', choices=('impulse', 'off'), default='impulse',
+                        help='Select the existing runner contact policy for the channel comparison')
     parser.add_argument('--shift-corrections', action='store_true',
                         help='Enable the density, velocity and field-projection flags for shifting')
-    parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the analytic RHS terms')
+    parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the stage forces on sampled kicks')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
     parser.add_argument('--frozen-wall-probes', action='store_true',
                         help='Evaluate the sampled viscosity or analytic reference terms on the frozen Poiseuille lattice')
     args = parser.parse_args()
-    if args.audit_transverse and args.model == 'sampled':
-        parser.error('--audit-transverse uses the returned analytic wall terms')
     if args.frozen_wall_probes and (not args.poiseuille or args.model == 'projected'):
         parser.error('--frozen-wall-probes requires sampled or scalar --poiseuille')
     nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
@@ -354,7 +371,8 @@ def main():
         return run_channel(args.output.resolve(), args.model, nx, until, args.steps, not args.no_video,
                            shifting=shifting,
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
-                           frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections)
+                           frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections,
+                           contact=args.contact)
 
 
 if __name__ == '__main__':
