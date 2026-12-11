@@ -7,6 +7,9 @@ and runnable drivers. The original local experiment reports are indexed in
 The reports and their original relative paths are also recoverable from
 commit `ffd65ec`.
 
+See the [solver benchmark references](benchmark-references.md) for the
+published SPH comparisons, measured data and exact physical solutions.
+
 ## Current checks
 
 The active tests cover world-space placement, particle-to-element adjacency
