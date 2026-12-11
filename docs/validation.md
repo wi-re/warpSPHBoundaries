@@ -508,13 +508,26 @@ python scripts/experiments/run_channel_drag.py "$root/wendland" sampled --dualsp
 python scripts/experiments/compare_dualsphysics_poiseuille.py "$root/dual/wendland" "$root/wendland" "$root/compare-wendland"
 ```
 
-The deck and `--dualsphysics` use a fixed step of 1/1024 s, five fixed
-particle rows per wall, DDT1 with sampled mDBC neighbors, laminar viscosity
-and full particle shifting with coefficient −2. Both use the corrector
-velocities and positions for shifting. The comparison verifies both physical
-particle sets at startup, including velocities, densities, masses and support.
-It records the number of occupied height bins in each solver and compares
-their row velocities wherever both sampled the bin.
+### What changed in the sampled channel
+
+The table compares the earlier warpSPH `--poiseuille` run with the
+`--dualsphysics` preset and DualSPHysics 5.4.355 CPU (`ef3721a8`).
+Here `H` is the compact support radius (twice the DualSPHysics smoothing
+length), and the neighbor volume is `Vⱼ = mⱼ/ρⱼ`.
+
+| Term | Earlier warpSPH run | Change in the comparison preset |
+| --- | --- | --- |
+| Initial particles | Six fixed rows per wall, 300 wall particles in total. The padding count omitted the endpoint row. | Reduced the padding from five to four to generate the five rows per wall (250 particles) in GenCase. Both start the same 1,250 fluid sites from rest. The checker compares translated coordinates, velocities, densities, masses and support for both particle sets. [Case driver](../scripts/experiments/run_channel_drag.py) · [Initialization checker](../scripts/experiments/compare_dualsphysics_poiseuille.py) |
+| Time and density update | Each solver chose its own step. warpSPH used the drift velocity for continuity. | Both take a fixed 1/1024 s step. warpSPH advances density with the midpoint rate. DualSPHysics applies a rational density corrector, so the two updates still differ. [Case driver](../scripts/experiments/run_channel_drag.py) · [DualSPHysics deck](../scripts/experiments/dualsphysics/Poiseuille_Def.xml) |
+| Density diffusion | The Fourtakas term used fluid neighbors only. | DDT1 takes the density difference across both fluid and mDBC neighbors. In this channel its contribution to the density rate is `δ H c₀ Σⱼ Vⱼ (ρᵢ − ρⱼ) (rᵢⱼ · ∇Wᵢⱼ) / (rᵢⱼ² + (0.05 H)²)`. warpSPH commit `3b0d6202`. [Neighbor selection](../../warpSPH/src/warpSPH/modules/deltaSPH/densityDiffusion.py) · [Pair term](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py) |
+| Laminar viscosity | Morris pair weight `Vⱼ ν (ρᵢ + ρⱼ) / ρᵢ`. | The DualSPHysics weight is `4 mⱼ ν / (ρᵢ + ρⱼ)`, multiplying the same regularized velocity-difference term. The weights agree at equal density and differ as density varies. warpSPH commit `f6bdee51`. [Viscosity pair term](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) |
+| Particle shifting | Shifting was off. warpSPH's existing δ-SPH shift, when selected, scales with the maximum speed. | Full shifting uses each particle's corrector-stage speed and the concentration gradient from fluid and mDBC neighbors. The fluid displacement is `−Δt H ‖uᵢ‖ Σⱼ Vⱼ ∇Wᵢⱼ`, limited to 0.1 particle spacings per component. This matches `ShiftCoef = −2` and `ShiftTFS = 0`. warpSPH commit `1ce9d765`. [Shift calculation](../../warpSPH/src/warpSPH/modules/shifting/wrapper.py) · [Stage selection](../../warpSPH/src/warpSPH/modules/shifting/transport.py) |
+| Kernel and pressure | The run used Wendland C2 with the summed-pressure force. | Wendland C2 keeps that force. Selecting cubic spline adds `[W(r)/W(H/3)]⁴ (Tᵢ + Tⱼ)` to the pair pressure coefficient `(pᵢ + pⱼ)/(ρᵢ ρⱼ)`, where `T = a p/ρ²` and `a` is 0.01 for positive pressure and −0.2 otherwise. The term enters both fluid acceleration and the sampled wall reaction. warpSPH commit `a15db62f`. [Pressure pair term](../../warpSPH/src/warpSPH/modules/pressure/_warp_surfaceAware.py) · [Wall reaction](../../warpSPH/src/warpSPH/modules/pressure/surfaceAware.py) |
+| Optional no-penetration | warpSPH's `finalize` mode evaluated contact after integration. Replacing the position component on active contact discarded the particle shift on that axis. | `finalize` now evaluates contact on the last force stage. On a corrected component it starts from the initial velocity, adds the contact increment, and advances the initial coordinate by that velocity times Δt plus the particle shift. The impulse magnitude still differs between solvers. warpSPH commit `1bf9e989`. [Contact update](../../warpSPH/src/warpSPH/modules/mdbc/corrections.py) |
+
+The case already used sampled no-slip mDBC walls. Both solvers reconstruct
+wall state from the fluid around a ghost point. Their criteria for accepting
+a reconstruction with sparse neighbors still differ. [warpSPH reconstruction](../../warpSPH/src/warpSPH/modules/mdbc/english2025.py) · [DualSPHysics reconstruction](../../DualSPHysics/src/source/JSphCpu_mdbc.cpp)
 
 Use a separate output directory for each pair of options.
 
@@ -526,15 +539,36 @@ Use a separate output directory for each pair of options.
 | No-penetration disabled | `-mdbc_noslip:0` | `--contact off` |
 | Shifting disabled | `-shifting:none` | `--no-shifting` |
 
-The sampled wall treatments retain different active-contact laws.
-DualSPHysics 5.4 uses the numerical Cartesian separation in metres in
-its correction factor. warpSPH uses the signed normal separation divided
-by the wall's ghost-offset length. The one-step replay compares the
-change caused by enabling contact on each particle, starting both solvers
-from the same evolved fluid state. Pass the off and on DualSPHysics output
-directories from that single step to `--dualsphysics --replay-contact OFF ON`.
-[Contact replay](../scripts/experiments/replay_poiseuille_contact.py) ·
-[Matched channel measurements](../results/poiseuille-parity/report.md)
+### What the contact switch changed
+
+**Startup from rest with shifting throughout, 0–20 s.** Enabling
+no-penetration gave identical saved output within each solver for the
+observables checked. All 41 DualSPHysics particle CSVs were byte-identical
+between its off and on runs. The warpSPH profile files were byte-identical
+at 0, 0.5, 1, 2, 5, 10 and 20 s. Across solvers the 20 s bulk velocities
+were 0.659046 m/s (DualSPHysics) and 0.659185 m/s (warpSPH), against
+0.666667 m/s analytically. These samples measure the developed flow.
+They do not establish what either solver does when a particle approaches
+the wall closely enough to trigger a correction. [Startup measurements](../results/poiseuille-parity/report.md)
+
+**One step from an approaching-wall state.** After evolving the same
+channel without shifting until 18.5 s, particle 350 was 3.694 mm above
+the bottom wall and moving toward it. Both solvers advanced that state
+by 1/1024 s with shifting enabled, once with contact off and once with
+it on. Positive velocity points away from the bottom wall.
+
+| Particle 350, vertical velocity after the step (mm/s) | Contact off | Contact on | Change on enabling contact |
+| --- | ---: | ---: | ---: |
+| DualSPHysics | −1.250148 | +1.250334 | +2.500482 |
+| warpSPH | −1.250164 | −0.916780 | +0.333384 |
+
+DualSPHysics reversed the particle. warpSPH slowed its approach and it
+was still moving toward the wall. The two codes apply different impulses.
+For each eligible Cartesian component, DualSPHysics 5.4.355 scales the
+relative velocity component by a factor based on the numerical separation
+in metres divided by the unit-normal component. warpSPH projects relative
+velocity onto the wall normal and scales it using signed normal distance
+divided by the ghost-offset length. [DualSPHysics contact law](../../DualSPHysics/src/source/JSphCpu.cpp) · [warpSPH contact law](../../warpSPH/src/warpSPH/modules/mdbc/_warp_nopenshift.py) · [Particle-level off/on values](../results/poiseuille-parity/probe-warp/contact.csv)
 
 To exercise an active contact, evolve the same channel without shifting to
 18.5 s. Particle 350 then approaches the bottom wall. Restart with shifting
