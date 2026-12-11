@@ -18,10 +18,14 @@ def dual_particles(path):
                 for row in csv.DictReader(stream, delimiter=';')]
 
 
+def dual_options(directory):
+    return dict(line.strip().split('=', 1) for line in (directory / 'Run.out').read_text().splitlines()
+                if '=' in line)
+
+
 def check_initialization(dual, warp, run):
     """Check physical rows in the two coordinate charts, before either solver steps."""
-    options = dict(line.strip().split('=', 1) for line in (dual / 'Run.out').read_text().splitlines()
-                   if '=' in line)
+    options = dual_options(dual)
     expected = {'Boundary': '"mDBC"', 'SlipMode': '"No-slip"', 'StepAlgorithm': '"Symplectic"',
                 'Viscosity': '"Laminar"', 'DensityDiffusion': '"Molteni and Colagrossi 2009"',
                 'Shifting': '"Full"' if run['shifting'] else '"None"',

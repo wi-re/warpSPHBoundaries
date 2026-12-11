@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from compare_dualsphysics_poiseuille import dual_particles
+from compare_dualsphysics_poiseuille import dual_options, dual_particles
 
 
 def _frames(directory):
@@ -27,6 +27,14 @@ def _frames(directory):
 def replay_contact(case, spec, dual_off, dual_on, output):
     from warpSPH.runner import run
 
+    off, on = dual_options(dual_off), dual_options(dual_on)
+    np.testing.assert_equal([off['No Penetration'], on['No Penetration']], ['False', 'True'])
+    for key in ('Boundary', 'SlipMode', 'Kernel', 'StepAlgorithm', 'Gravity', 'Viscosity', 'Visco',
+                'DensityDiffusion', 'DensityDiffusionValue', 'Shifting', 'FixedDt', 'Gamma', 'Cs0',
+                'KernelSize', 'MassFluid', 'MassBound'):
+        np.testing.assert_equal(off[key], on[key], err_msg=key)
+    np.testing.assert_equal(off['Kernel'], {'Wendland2': '"Wendland"', 'CubicSpline': '"CubicSpline"'}[spec.kernel])
+    np.testing.assert_equal(off['Shifting'], '"Full"' if spec.params['shifting'] else '"None"')
     (t0, start), (t1, end_off) = _frames(dual_off)
     (s0, other_start), (s1, end_on) = _frames(dual_on)
     np.testing.assert_array_equal([s0, s1], [t0, t1])
