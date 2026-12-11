@@ -76,12 +76,14 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
 
             def measure_stage(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
                 result = step(system, dt, config, schemeConfig, verbose, stageIndex)
-                _, _, state, _, _, pressure, viscous, loads = result
+                state, loads = result[2], result[-1]
                 force = loads.bodies[0, channels, :2]
-                masses = state.masses[:, None]
-                reaction = torch.stack([-(masses * a).sum(0, dtype=torch.float64) for a in (pressure, viscous)])
-                ctx.scratch['cylinderForces'] = (*force.flatten(), (force - reaction).abs().amax(),
-                                                 system.t, loads.measured[0, channels].all())
+                ctx.scratch['cylinderForces'] = (*force.flatten(), system.t, *loads.measured[0, channels])
+                if variant == 'elementDisc':
+                    pressure, viscous = result[5:7]
+                    masses = state.masses[:, None]
+                    reaction = torch.stack([-(masses * a).sum(0, dtype=torch.float64) for a in (pressure, viscous)])
+                    ctx.scratch['cylinderReactionError'] = (force - reaction).abs().amax()
                 return result
 
             ctx.bundle = replace(ctx.bundle, stepFunction=measure_stage)
@@ -129,12 +131,16 @@ def measure(variant, output, end_time, *, energy_audit=False, local_only=False, 
         keys = ('gap_dx', 'inside', 'rho_mean', 'rho_min', 'rho_max', 'maxVelocity')
         if measure_loads and 'cylinderForces' in ctx.scratch:
             fields += ctx.scratch['cylinderForces']
-            keys += (*force_columns, 'channels_measured')
+            keys += (*force_columns[:4], 'force_time', 'pressure_measured', 'viscous_measured')
+            if 'cylinderReactionError' in ctx.scratch:
+                fields += (ctx.scratch['cylinderReactionError'],)
+                keys += ('force_balance_error',)
         row = dict(zip(keys, torch.stack(fields).tolist(), strict=True))
-        if 'channels_measured' in row:
-            if not row.pop('channels_measured'):
-                raise RuntimeError('A cylinder force channel was unmeasured')
-            force_writer.writerow({key: row[key] for key in force_columns})
+        if 'pressure_measured' in row:
+            for channel in ('pressure', 'viscous'):
+                if not row.pop(f'{channel}_measured'):
+                    del row[f'{channel}_drag'], row[f'{channel}_lift']
+            force_writer.writerow({key: row.get(key) for key in force_columns})
             if len(accepted) % 128 == 1:
                 force_stream.flush()
         if energy is not None:
@@ -242,9 +248,17 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('variant', choices=('default', 'elementDisc'))
     parser.add_argument('output', type=Path)
-    parser.add_argument('--end-time', type=float, default=2.0)
+    parser.add_argument('--configuration', type=Path, help='Saved cylinderWake run configuration')
+    parser.add_argument('--end-time', type=float, help='Override the configured end time')
     parser.add_argument('--energy-audit', action='store_true')
+    parser.add_argument('--measure-loads', action='store_true', help='Record the available cylinder reactions')
+    parser.add_argument('--no-closeup', action='store_true', help='Only render the registered case view')
     parser.add_argument('--local-only', action='store_true', help='Keep measurements and video on disk')
     args = parser.parse_args()
-    measure(args.variant, args.output.resolve(), args.end_time, energy_audit=args.energy_audit,
-            local_only=args.local_only)
+    configuration = RunConfiguration.load(args.configuration) if args.configuration else None
+    end_time = args.end_time
+    if end_time is None:
+        end_time = configuration.simulation.get('tLimit', 2.0) if configuration else 2.0
+    measure(args.variant, args.output.resolve(), end_time, energy_audit=args.energy_audit,
+            local_only=args.local_only, measure_loads=args.measure_loads, configuration=configuration,
+            closeup=not args.no_closeup)

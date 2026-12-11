@@ -551,6 +551,21 @@ done
 python scripts/plot_cylinder_wake_energy.py results/wake
 ```
 
+To rerun a saved cylinder configuration and compare loads, pass its
+`launch.json` with `--configuration` and enable `--measure-loads`. The CSV
+keeps unavailable load channels empty. The sampled δ-SPH wall records a
+pressure reaction and the analytic disc also records its viscous reaction.
+Use the same averaging window for both walls. The load report estimates the
+Strouhal number from lift peak intervals and a Hann-windowed lift spectrum.
+
+```sh
+for variant in default elementDisc; do
+    python scripts/check_cylinder_element_wake.py "$variant" "results/wake-load-rerun/$variant" \
+        --configuration "results/wake-loads/$variant/launch.json" --measure-loads --local-only --no-closeup
+    python scripts/experiments/plot_wake_loads.py "results/wake-load-rerun/$variant" --average-from 45
+done
+```
+
 To evolve the tank pressure reconstructions on the fixed analytic disc,
 run each model into its own directory. The volume probes need Wendland C2
 for analytic disc occupancy. Compare each with its own kernel control.
