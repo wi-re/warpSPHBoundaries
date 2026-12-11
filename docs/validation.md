@@ -500,12 +500,67 @@ the channel geometry and fluid configuration in `run_channel_drag.py`.
 The element case requires a straight-wall Morris viscosity integral.
 
 ```bash
+root=results/poiseuille-parity
+mkdir -p "$root/dual"
+GenCase_linux64 scripts/experiments/dualsphysics/Poiseuille_Def "$root/dual/Poiseuille"
+DualSPHysics5.4CPU_linux64 "$root/dual/Poiseuille" "$root/dual/wendland" -wendland -mdbc_noslip:0 -ompthreads:4 -sv:binx,info,csv -svres:1
+python scripts/experiments/run_channel_drag.py "$root/wendland" sampled --dualsphysics --no-video
+python scripts/experiments/compare_dualsphysics_poiseuille.py "$root/dual/wendland" "$root/wendland" "$root/compare-wendland"
+```
+
+The deck and `--dualsphysics` use a fixed step of 1/1024 s, five fixed
+particle rows per wall, DDT1 with sampled mDBC neighbors, laminar viscosity
+and full particle shifting with coefficient −2. Both use the corrector
+velocities and positions for shifting. The comparison verifies both physical
+particle sets at startup, including velocities, densities, masses and support.
+It records the number of occupied height bins in each solver and compares
+their row velocities wherever both sampled the bin.
+
+Use a separate output directory for each pair of options.
+
+| Configuration | DualSPHysics | warpSPH |
+| --- | --- | --- |
+| Wendland C2 | `-wendland` | `--kernel Wendland2` |
+| Cubic spline with tensile correction | `-cubic` | `--kernel CubicSpline` |
+| No-penetration enabled | `-mdbc_noslip:1` | `--contact finalize` |
+| No-penetration disabled | `-mdbc_noslip:0` | `--contact off` |
+| Shifting disabled | `-shifting:none` | `--no-shifting` |
+
+The sampled wall treatments retain different active-contact laws.
+DualSPHysics 5.4 uses the numerical Cartesian separation in metres in
+its correction factor. warpSPH uses the signed normal separation divided
+by the wall's ghost-offset length. The one-step replay compares the
+change caused by enabling contact on each particle, starting both solvers
+from the same evolved fluid state. Pass the off and on DualSPHysics output
+directories from that single step to `--dualsphysics --replay-contact OFF ON`.
+[Contact replay](../scripts/experiments/replay_poiseuille_contact.py) ·
+[Matched channel measurements](../results/poiseuille-parity/report.md)
+
+To exercise an active contact, evolve the same channel without shifting to
+18.5 s. Particle 350 then approaches the bottom wall. Restart with shifting
+enabled for one step. DualSPHysics 5.4.355 CPU requires the saved normal
+array in the PART before it reads the extra-data file. The small utility
+below uses its own binary-data API to copy the saved normals by particle ID.
+Set `dsobj` to the directory containing the reference CPU build's headers
+and object files. Create the replay in a fresh directory.
+
+```bash
+DualSPHysics5.4CPU_linux64 "$root/dual/Poiseuille" "$root/unshifted-source" -shifting:none -svextraparts:1 -ompthreads:4 -sv:binx,info,csv
+g++ -std=c++17 -include cstdint -I "$dsobj" scripts/experiments/dualsphysics/restore_channel_normals.cpp "$dsobj"/{JBinaryData,Functions,JObject,JException}.o -o "$root/restore_channel_normals"
+mkdir -p "$root/restart-data"
+cp "$root/unshifted-source/data"/{PartExtra_0037.bi4,Part_Head.ibi4} "$root/restart-data/"
+"$root/restore_channel_normals" "$root/restart-data/PartExtra_0037.bi4" "$root/unshifted-source/data/Part_0037.bi4" "$root/restart-data/Part_0037.bi4"
+for contact in 0 1; do
+    DualSPHysics5.4CPU_linux64 "$root/dual/Poiseuille" "$root/probe-$contact" -partbegin:37:37 "$root/restart-data" -tmax:18.5009 -svsteps:1 -mdbc_noslip:"$contact" -ompthreads:4 -sv:binx,info,csv
+done
+python scripts/experiments/run_channel_drag.py "$root/probe-warp" sampled --dualsphysics --device cpu --no-video --replay-contact "$root/probe-0" "$root/probe-1"
+```
+
+The original `--poiseuille` preset remains available for the startup and
+wall-stencil diagnostics.
+
+```bash
 root=results/poiseuille-re10
-mkdir -p "$root/dualsphysics"
-GenCase_linux64 scripts/experiments/dualsphysics/Poiseuille_Def "$root/dualsphysics/Poiseuille"
-DualSPHysics5.4CPU_linux64 "$root/dualsphysics/Poiseuille" "$root/dualsphysics/run" -ompthreads:4 -sv:binx,info,csv -svres:1
-python scripts/experiments/run_channel_drag.py "$root/sampled-no-contact" sampled --poiseuille --contact off --audit-transverse --no-video
-python scripts/experiments/compare_dualsphysics_poiseuille.py "$root/dualsphysics/run" "$root/sampled-no-contact" "$root/contact-matched-comparison"
 python scripts/experiments/run_channel_drag.py "$root/sampled-viscosity-probe" sampled --poiseuille --frozen-wall-probes --no-video
 python scripts/experiments/trace_poiseuille_startup.py "$root/short-sampled"
 ```
