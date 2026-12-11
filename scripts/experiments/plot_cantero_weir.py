@@ -16,12 +16,12 @@ LEE_REACH = (7.4, 9.0)
 JET_REACH = (6.95, 7.25)
 
 
-def fluid_snapshot(path, *, kinematics=False):
+def fluid_snapshot(path, *, kinematics=False, origin=(7.5, .5)):
     piece = ET.parse(path).find('./PolyData/Piece')
     fields = {node.attrib['Name']: node.text for node in piece.findall('./PointData/DataArray')}
     fluid = np.fromstring(fields['kind'], dtype=int, sep=' ') == 0
     positions = np.fromstring(piece.find('./Points/DataArray').text, sep=' ').reshape(-1, 3)
-    positions = positions[fluid, :2] + [7.5, .5]
+    positions = positions[fluid, :2] + origin
     mass = np.fromstring(fields['mass'], sep=' ')[fluid]
     density = np.fromstring(fields['density'], sep=' ')[fluid]
     area = fluid_area(mass, density)

@@ -631,6 +631,29 @@ python scripts/experiments/compare_cantero_weir_resolution.py \
     results/cantero-weir-s1e2-padded-dx020 results/cantero-weir-s1e2-dx005
 ```
 
+## Dry-bed dam break over a triangular hump
+
+[Özmen-Çağatay et al. (2014)](https://doi.org/10.1016/j.jher.2014.01.005)
+released a 0.25 m deep reservoir into an 8.90 m flume through a gate at
+x = 4.65 m. The symmetric hump starts at x = 6.15 m, rises 0.075 m over
+0.50 m, and ends at x = 7.15 m. The benchmark uses a longitudinal section,
+starts with the gate removed, and retains the free-falling discharge in an
+empty region beyond and below the outlet. Both runs use the same fluid
+lattice, Wendland C4, shifting, and the no-penetration impulse. The dynamic
+video color scale describes speeds within the flume view. The runner records
+the highest fluid centre within one particle spacing of each gauge in
+Figs. 8–9 and adds half a spacing to estimate stage. The plot uses approximate
+measurements digitized from the lab traces reproduced in Fig. 5 of
+[Kocaman (2017)](https://doi.org/10.22161/ijaers.4.12.30). The profiles at
+3.68 and 5.72 s use experimental markers from the original Fig. 7(d, f).
+
+```sh
+for walls in sampled analytic; do
+    python scripts/experiments/run_triangular_bump.py "results/triangular-bump/dx005/$walls" "$walls"
+done
+python scripts/experiments/plot_triangular_bump.py results/triangular-bump/dx005
+```
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
