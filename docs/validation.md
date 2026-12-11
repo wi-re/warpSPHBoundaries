@@ -483,6 +483,43 @@ python scripts/experiments/run_spheric_sloshing.py "$out/sampled" sampled
 python scripts/experiments/analyze_spheric_sloshing.py "$out" ../warpSPHCases/cases/free-surface/sloshing-tank
 ```
 
+## Startup Poiseuille flow against DualSPHysics
+
+Use the Re = 10 periodic channel at the coarsest spacing in Chiron et al.
+§8.2. The full gap is 1 m, the spacing is 0.02 m, the kinematic viscosity
+is 0.1 m²/s and the streamwise acceleration is 0.8 m/s².
+Both solvers start from rest on 25 × 50 fluid sites with a support radius
+of 0.08 m. The exact steady peak is 1 m/s. The transient profile, bulk
+velocity and wall traction follow from the [Maple calculation](../maple/75_poiseuille_startup.mpl).
+[Published setup and Fig. 17](https://doi.org/10.1016/j.cpc.2018.08.001)
+
+Run from this checkout with `GenCase_linux64` and
+`DualSPHysics5.4CPU_linux64` on the path and the warpSPH CUDA environment
+active. The sampled-wall driver uses the registered openFlow setup with
+the channel geometry and fluid configuration in `run_channel_drag.py`.
+The element case requires a straight-wall Morris viscosity integral.
+
+```bash
+root=results/poiseuille-re10
+mkdir -p "$root/dualsphysics"
+GenCase_linux64 scripts/experiments/dualsphysics/Poiseuille_Def "$root/dualsphysics/Poiseuille"
+DualSPHysics5.4CPU_linux64 "$root/dualsphysics/Poiseuille" "$root/dualsphysics/run" -ompthreads:4 -sv:binx,info,csv -svres:1
+python scripts/experiments/run_channel_drag.py "$root/sampled-no-contact" sampled --poiseuille --contact off --audit-transverse --no-video
+python scripts/experiments/compare_dualsphysics_poiseuille.py "$root/dualsphysics/run" "$root/sampled-no-contact" "$root/contact-matched-comparison"
+python scripts/experiments/run_channel_drag.py "$root/sampled-viscosity-probe" sampled --poiseuille --frozen-wall-probes --no-video
+python scripts/experiments/trace_poiseuille_startup.py "$root/short-sampled"
+```
+
+For the original warpSPH channel control use `--contact impulse`.
+The transverse audit measures pressure and viscosity power on every 32nd
+accepted kick and compares their sum with the change in accepted velocity.
+The 64-step startup trace records both RHS evaluations per step. It
+replays continuity with only streamwise velocity, then with the initial
+streamwise row alignment and a rebuilt Core adjacency. The frozen steady
+probe measures the actual wall and fluid viscosity contributions and changes
+only the supplied wall velocities in its two stencil controls.
+[Runs and comparison](../results/poiseuille-re10/dual-comparison/report.md)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
