@@ -7,6 +7,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import numpy as np
 
 from plot_cantero_weir import fluid_snapshot, surface_at
@@ -68,6 +69,13 @@ def crossing(time, stage, start, height):
     return float(np.interp(height, stage[i:i + 2], time[i:i + 2]))
 
 
+def gauge_trace(rows, index, bed_elevation):
+    t = np.asarray([row['time_s'] for row in rows])
+    z = np.asarray([row['stage_m'][index] for row in rows], dtype=float)
+    z[np.isnan(z)] = bed_elevation
+    return t, z
+
+
 def gauge_plot(root, runs):
     fig, axes = plt.subplots(3, 2, figsize=(11, 8), sharex=True, sharey=True, layout='constrained')
     stations = runs['analytic']['gauges_m']
@@ -87,9 +95,7 @@ def gauge_plot(root, runs):
             location['bore_threshold_m'] = bore[1]
             location['lab_bore_crossing_s'] = crossing(t_lab, z_lab, *bore)
         for wall, color in zip(WALLS, COLORS, strict=True):
-            t = np.asarray([row['time_s'] for row in traces[wall]])
-            z = np.asarray([row['stage_m'][i] for row in traces[wall]], dtype=float)
-            z[np.isnan(z)] = np.interp(x, bed_x, bed_z)
+            t, z = gauge_trace(traces[wall], i, np.interp(x, bed_x, bed_z))
             ax.plot(t, 100 * z, color=color, lw=1.25, label=wall.capitalize())
             lab_overlap = t <= t_lab[-1]
             error = z[lab_overlap] - np.interp(t[lab_overlap], t_lab, z_lab)
@@ -107,6 +113,44 @@ def gauge_plot(root, runs):
     fig.savefig(root / 'gauge-comparison.png', dpi=185)
     plt.close(fig)
     (root / 'gauge-comparison.json').write_text(json.dumps(metrics, indent=2) + '\n')
+
+
+def dualsphysics_overlay(root, runs, reference):
+    """Align our gauge traces with the original axes of Dal et al., Fig. 3."""
+    image = plt.imread(reference).copy()
+    # Pixel centres at (T=0, T=60, h/h0=0, h/h0=1) in the authors' 763×912 image.
+    plots = ((83, 749, 238, 24), (91, 755, 558, 343), (82, 749, 861, 646))
+    # Replace the three inset raster legends with one legible legend. Their
+    # rectangles sit above the data at these streamwise gauges.
+    for left, right, top, bottom in ((155, 638, 27, 64), (198, 647, 346, 386), (185, 638, 651, 690)):
+        image[top:bottom, left:right] = 255
+    time_max = 60 * np.sqrt(DEPTH / GRAVITY)
+    elevation_max = 100 * DEPTH
+    traces = {wall: json.loads((root / wall / 'gauges.json').read_text()) for wall in WALLS}
+    bed_x, bed_z = np.array(BED).T
+    fig, axes = plt.subplots(3, 1, figsize=(10.8, 8.4), sharex=True, sharey=True, layout='constrained')
+    for dal, (ax, index, (left, right, bottom, top)) in enumerate(zip(axes, (0, 2, 4), plots, strict=True), 1):
+        x = runs['analytic']['gauges_m'][index]
+        half_dt = time_max / (right - left) / 2
+        half_dz = elevation_max / (bottom - top) / 2
+        ax.imshow(image[top:bottom + 1, left:right + 1], interpolation='nearest', aspect='auto',
+                  extent=(-half_dt, time_max + half_dt, -half_dz, elevation_max + half_dz))
+        for wall, color, style in zip(WALLS, ('#007485', '#762d8d'), ('-', '--'), strict=True):
+            t, z = gauge_trace(traces[wall], index, np.interp(x, bed_x, bed_z))
+            ax.plot(t, z * 100, color=color, linestyle=style, lw=1.6, label=f'warpSPH {wall}, 5 mm')
+        ax.set_title(f'{x:.2f} m from inlet · Dal P{dal} · lab P{index + 1}', loc='left', fontsize=11)
+        ax.set(xlim=(0, time_max), ylim=(0, elevation_max), yticks=range(0, 26, 5), xticks=range(10))
+    published = [Line2D([], [], marker='o', mfc='none', mec='.15', linestyle='none', label='Lab'),
+                 Line2D([], [], color='.65', label='DualSPHysics, 10 mm'),
+                 Line2D([], [], color='.15', linestyle='--', label='DualSPHysics, 5 mm'),
+                 Line2D([], [], color='#d02221', label='DualSPHysics, 2.5 mm')]
+    axes[0].legend(handles=published + axes[0].get_legend_handles_labels()[0],
+                   loc='upper right', ncols=3, fontsize=9, frameon=False)
+    fig.suptitle('Triangular hump · Published DualSPHysics and warpSPH', fontsize=14)
+    fig.supxlabel('Time after gate release (s)')
+    fig.supylabel('Water surface above the flume datum (cm)')
+    fig.savefig(root / 'dualsphysics-overlay.png', dpi=200)
+    plt.close(fig)
 
 
 def bump_detail(root, runs):
@@ -176,9 +220,12 @@ def bump_detail(root, runs):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
+    parser.add_argument('--dual-figure', type=Path, help='Original Dal et al. Fig. 3 JPEG (763 × 912)')
     args = parser.parse_args()
     runs = {wall: json.loads((args.root / wall / 'summary.json').read_text()) for wall in WALLS}
     if runs['analytic']['initial_fluid'] != runs['sampled']['initial_fluid']:
         raise ValueError('The two dam-break runs started from different fluid fields')
     gauge_plot(args.root, runs)
     bump_detail(args.root, runs)
+    if args.dual_figure is not None:
+        dualsphysics_overlay(args.root, runs, args.dual_figure)

@@ -657,6 +657,10 @@ done
 python scripts/experiments/plot_triangular_bump.py results/triangular-bump/dx005
 ```
 
+Pass `--dual-figure` with the original 763 × 912 JPEG from the Fig. 3 page
+to overlay the warpSPH traces on the published plots after converting the
+axes to seconds and centimetres.
+
 ## Local signed contact and impulse
 
 `tests/test_wall_impulse.py` checks the read-only impulse on both
