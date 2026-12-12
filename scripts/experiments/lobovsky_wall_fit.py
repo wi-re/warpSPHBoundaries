@@ -114,3 +114,34 @@ def wall_controls(state, config, scheme, adj, indices, origin, native, wall, obs
             control = replace(fields, densities=rho, pressures=fields.pressures.clone())
             control.pressures[sites] = weaklyCompressibleEOS(control, scheme)[sites]
             yield case + ' with ' + label, control, neighborhood
+
+
+def install_stock_ghosts(state, origin, spacing, path):
+    """Set the static benchmark geometry once, using only coordinates from the observer."""
+    rows = np.genfromtxt(path, delimiter=',', names=True,
+                         usecols=('x_m', 'z_m', 'dual_gx_m', 'dual_gz_m'))
+    native_wall = np.column_stack((rows['x_m'], rows['z_m']))
+    native_ghost = np.column_stack((rows['dual_gx_m'], rows['dual_gz_m']))
+    assert np.isfinite(native_ghost).all()
+    assert not getattr(state, 'rigidBodies', ())
+    walls = torch.nonzero(state.kinds == 1).flatten()
+    positions = (state.positions[walls] - origin).cpu().numpy()
+    def cells(points):
+        return np.rint(points / spacing - 0.5).astype(int)
+
+    lookup = {tuple(site): i for i, site in enumerate(cells(positions))}
+    assert len(lookup) == len(walls)
+    order = [lookup[tuple(site)] for site in cells(native_wall)]
+    assert len(set(order)) == len(native_wall) == 4520
+    np.testing.assert_allclose(positions[order], native_wall, atol=2e-7, rtol=0)
+    target = walls[order]
+    ghost = state.ghostIndices[target]
+    assert torch.all(state.kinds[ghost] == 2) and torch.equal(state.ghostIndices[ghost], target)
+    points = state.positions.new_tensor(native_ghost) + origin
+    changed = int(torch.count_nonzero((state.positions[ghost] - points).norm(dim=1) > 1e-6))
+    assert changed == 140
+    state.positions[ghost] = points
+    offset = points - state.positions[target]
+    state.ghostOffsets[ghost] = offset
+    state.ghostOffsets[target] = -offset
+    return dict(matched=len(target), moved_over_one_micrometre=changed)

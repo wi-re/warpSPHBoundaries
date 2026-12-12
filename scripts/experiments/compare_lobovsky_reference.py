@@ -1,4 +1,4 @@
-"""Compare the H300 wall-pressure impulse, arrival and approaching surge at 5 mm."""
+"""Compare Lobovský wall-pressure and surge histories at 5 mm spacing."""
 import argparse
 from pathlib import Path
 
@@ -70,11 +70,13 @@ def warp_history(path, native):
                     initial_density_difference_rms_kg_m3=np.sqrt(np.mean(initial_error**2)))
         samples = [(0., 0., 0., initial[:,0].max()+dx/2)]
         first = dict(first_outside_one_spacing_s=None, first_crossed_face='')
+        worst = 0.
         for key in sorted(f['times'], key=lambda k:int(k.removeprefix('frame_'))):
             t = float(f['times'][key][0])
             points = f['positions'][key][:][fluid].astype(float) - shift
             rho = f['densities'][key][:][fluid].astype(float)
             assert np.isfinite(points).all() and np.all(np.isfinite(rho) & (rho>0))
+            worst = max(worst, containment(points, dx)['end_max_incursion_mm'])
             if first['first_outside_one_spacing_s'] is None:
                 face = crossed_faces(points, dx)
                 if face:
@@ -83,10 +85,10 @@ def warp_history(path, native):
             bed = points[:,1] <= 2*dx
             samples.append((t, p*.001, coverage, points[bed,0].max()+dx/2))
     assert abs(t-.70) < .0003
-    return np.array(samples).T, init, {**containment(points, dx), **first}
+    return np.array(samples).T, init, {**containment(points, dx), **first, 'max_incursion_mm': worst}
 
 
-def compare(root, dual, precisions=('fp32', 'fp64')):
+def compare(root, dual, precisions=('fp32', 'fp64'), runs=None):
     native = np.loadtxt(dual/'check-fluid_0000.csv', delimiter=';', skiprows=4, usecols=(0,2,7))
     p, k = [np.loadtxt(dual/f'pressure-wall_{name}.csv', delimiter=';', skiprows=4)
             for name in ('Press', 'Kcorr')]
@@ -119,10 +121,12 @@ def compare(root, dual, precisions=('fp32', 'fp64')):
         frame = dual/'snapshots'/f"fluid_{int(crossed[0]['part']):04d}.csv"
         face = crossed_faces(np.loadtxt(frame, delimiter=';', skiprows=4, usecols=(0,2)), .005)
     end['DualSPHysics'].update(first_outside_one_spacing_s=first_time, first_crossed_face=face)
+    end['DualSPHysics']['max_incursion_mm'] = max(0., -1000*history['min_tank_clearance_m'].min())
     inits = []
-    for label in precisions:
-        name = 'warpSPH ' + label.upper()
-        (t, pressure, kc, front), init, end[name] = warp_history(root/label, native)
+    if runs is None:
+        runs = [('warpSPH ' + label.upper(), root/label) for label in precisions]
+    for name, directory in runs:
+        (t, pressure, kc, front), init, end[name] = warp_history(directory, native)
         histories[name] = (t, pressure, kc)
         fronts[name] = (t, front)
         inits.append(dict(solver=name, **init))
@@ -134,6 +138,8 @@ def compare(root, dual, precisions=('fp32', 'fp64')):
     ax.plot(labband['time_s'], labband['median_kPa'], color='black', label='Lab median')
     fx.plot(labfront['time_s'], labfront['experiment_m'], color='black', label='Lab')
     output = []
+    stock_grid, stock_p = smooth_trace(p[:,1], np.where(k[:,2] >= .10, p[:,2]*.001, 0.), 10.)
+    lab_interval = (labband['time_s'] >= .445) & (labband['time_s'] <= .595)
     for name, (t, pressure, kc) in histories.items():
         assert np.all(np.diff(t)>0)
         signal = np.where(kc >= .10, pressure, 0.)
@@ -143,16 +149,24 @@ def compare(root, dual, precisions=('fp32', 'fp64')):
         assert len(arrived) > 0
         ft, front = fronts[name]
         residual = np.interp(labfront['time_s'], ft, front) - labfront['experiment_m']
+        pressure_residual = filtered[impact] - np.interp(grid[impact], stock_grid, stock_p)
+        lab_residual = np.interp(labband['time_s'][lab_interval], grid, filtered) - labband['median_kPa'][lab_interval]
         output.append(dict(solver=name, impulse_Pa_s=1000*impulse(t, signal),
                            arrival_1kPa_s=t[arrived[0]], filtered_peak_kPa=filtered[impact].max(),
-                           front_rmse_mm=1000*np.sqrt(np.mean(residual**2)), **end[name]))
+                           front_rmse_mm=1000*np.sqrt(np.mean(residual**2)),
+                           filtered_pressure_rmse_vs_dual_kPa=np.sqrt(np.mean(pressure_residual**2)),
+                           filtered_pressure_rmse_vs_lab_median_kPa=np.sqrt(np.mean(lab_residual**2)), **end[name]))
         ax.plot(grid, filtered, label=name)
         fx.plot(ft, front, label=name)
     write_csv(root/'comparison.csv', output)
     ax.set(xlim=(.39,.61), xlabel='Time after release (s)', ylabel='P1 pressure, 10 ms FWHM (kPa)')
     fx.set(xlim=(0,.455), ylim=(.57,1.67), xlabel='Time after release (s)', ylabel='Bed-front position (m)')
-    ax.legend(fontsize=8)
-    fx.legend(fontsize=8)
+    if len(runs) > 2:
+        handles, labels = ax.get_legend_handles_labels()
+        fig.legend(handles, labels, loc='outside lower center', ncol=4, fontsize=8)
+    else:
+        ax.legend(fontsize=8)
+        fx.legend(fontsize=8)
     fig.savefig(root/'impact.png', dpi=160)
     plt.close(fig)
 
@@ -163,5 +177,8 @@ if __name__ == '__main__':
     parser.add_argument('dual', type=Path)
     parser.add_argument('--precisions', nargs='+', choices=('fp32', 'fp64'), default=('fp32', 'fp64'),
                         help='Recorded warpSPH runs to score in this directory')
+    parser.add_argument('--run', nargs=2, action='append', metavar=('LABEL','DIRECTORY'),
+                        help='Compare named runs on the same plot and in the same table')
     args = parser.parse_args()
-    compare(args.root, args.dual, args.precisions)
+    runs = [(label, Path(directory)) for label, directory in args.run] if args.run else None
+    compare(args.root, args.dual, args.precisions, runs)

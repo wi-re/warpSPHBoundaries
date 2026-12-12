@@ -185,8 +185,8 @@ over the 7,200 fluid particles against stock DualSPHysics.
 | Both native fallback rules on native ghosts | 0.00116 | 0.0134 |
 
 These controls isolate instantaneous density and pressure effects at impact.
-The same rules have not been substituted into an independently advancing
-trajectory. The velocity supplied to artificial viscosity differs by
+The independent trajectories below measure their influence from release through
+0.70 s. The velocity supplied to artificial viscosity differs by
 0.0798 m/s RMS on the earlier 1,918-site selection. Its contribution was
 not isolated by these density controls.
 [Impact-stage controls](../results/lobovsky-reference/wall-reconstruction/rates.csv)
@@ -251,7 +251,7 @@ $\|a-b\|^2=(\|a\|-\|b\|)^2+2(\|a\|\|b\|-a\cdot b)$ over particles
 attributes 11.04% to magnitude differences and 88.96% to direction differences.
 [Paired pressure accelerations and positions](../results/lobovsky-reference/equations/impact-pressure-acceleration.csv)
 
-### Independent trajectories through 0.70 s
+### Viscosity-length trajectories through 0.70 s
 
 Only the artificial-viscosity length changed between the two FP64 warpSPH runs.
 The same wall probe, kernel-coverage cutoff and 10 ms filter were applied throughout.
@@ -270,6 +270,48 @@ earlier run crossed that threshold at the recorded output times.
 [Before](../results/lobovsky-reference/spacing-ablation/comparison.csv) ·
 [After](../results/lobovsky-reference/viscosity-length/comparison.csv) ·
 [Corrected stage measurements](../results/lobovsky-reference/viscosity-length/rates.csv)
+
+### Independent trajectories with the sampled-wall controls
+
+The baseline is the FP64 DualSPHysics scheme with the corrected viscosity
+length. Each experiment advanced all 7,200 fluid particles from release to
+0.70003 s in 8,056 steps. Initial fluid position, velocity, density, mass
+and support hashes agree across runs. The baseline repeat differed by less than 0.000001 Pa·s in impulse
+and agreed to the displayed precision across the table. The combined trajectory code also reproduced the
+same-state pressure-acceleration and density-diffusion replay errors,
+0.00116 m/s² and 0.0134 kg/m³/s. Shifting and no-penetration were off.
+[Run checks](../results/lobovsky-reference/wall-trajectories/run-checks.csv) ·
+[Direct stage check](../results/lobovsky-reference/wall-trajectories/impact-check/rates.csv)
+
+The impulse is the signed integral of P1 pressure from 0.40 to 0.60 s.
+Peak and pressure-curve RMS use the same 10 ms Gaussian filter. Curve RMS
+is relative to DualSPHysics over that interval with times measured from gate
+release. Front error is relative to the laboratory measurements. Incursion
+is the largest distance a fluid centre passed any tank face over the stored
+frames through 0.70 s.
+
+| Wall treatment | P1 impulse (Pa·s) | P1 peak (kPa) | 1 kPa arrival (s) | P1 curve RMS error (kPa) | Front RMS error (mm) | Max incursion (mm) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| DualSPHysics | 644.0 | 10.80 | 0.44151 | 0.000 | 24.47 | 3.28 |
+| Baseline | 575.1 | 9.10 | 0.44065 | 1.327 | 23.67 | 5.12 |
+| Low-volume rule | 545.4 | 10.36 | 0.44065 | 1.586 | 24.24 | 5.33 |
+| Fit rejection | 525.2 | 9.78 | 0.44152 | 2.064 | 23.60 | 1.62 |
+| Both rules | 606.0 | 8.86 | 0.44117 | 1.041 | 24.45 | 3.27 |
+| Stock ghosts | 588.3 | 8.30 | 0.44065 | 1.288 | 23.67 | 5.12 |
+| Both rules + stock ghosts | 610.3 | 9.14 | 0.44117 | 1.075 | 24.45 | 5.65 |
+
+The two rules plus the reference ghosts close 51% of the baseline impulse
+gap, from 68.9 to 33.7 Pa·s. Both rules on the original ghosts already
+recover 30.9 Pa·s, and have a slightly lower pressure-curve RMS error against
+DualSPHysics. Substituting the reference ghosts as well takes one fluid centre
+more than 5 mm beyond the downstream face at 0.67631 s. The two-rule run
+on the original ghosts stays within one spacing. In the 99 laboratory
+trials the impulse median is 650.3 Pa·s (central 95% range 616.2–744.5);
+the combined run gives 610.3 Pa·s. Its front-position error is 24.45 mm,
+against 23.67 mm for the baseline and 24.47 mm for DualSPHysics.
+[Pressure and front curves](../results/lobovsky-reference/wall-trajectories/impact.png) ·
+[Trajectory measurements](../results/lobovsky-reference/wall-trajectories/comparison.csv) ·
+[Laboratory trial statistics](../results/dual-case-survey/dambreak/dp5mm/experimental-p1.json)
 
 ## Reproduction
 
@@ -308,3 +350,33 @@ For the wall controls, also apply the
 to the same disposable native build and repeat the 5 mm stock run. Pass
 `--wall-fit` to the replay using the new output directory. The replay writes
 `wall-fit.csv` and the force and diffusion controls in `rates.csv`.
+
+### Reproducing the independent wall trajectories
+
+Use the 5 mm sampled-wall driver, warpSPH revision `9e286c2c`, FP64,
+the same reference pressure files and a fresh output directory per trajectory.
+In disposable copies of that warpSPH revision, apply the
+[low-volume patch](../scripts/experiments/dualsphysics/lobovsky_low_volume.patch)
+or the [fit-rejection patch](../scripts/experiments/dualsphysics/lobovsky_fit_rejection.patch)
+individually, or apply both. Each patch changes the ghost density selected
+inside the existing wall reconstruction at every force evaluation.
+For a geometry-only run, use the original source. Run each command with its
+corresponding copy of warpSPH on the Python import path.
+
+```sh
+export warpSPHCore_PRECISION=float64
+# Example for both patches and reference ghost geometry
+out=results/lobovsky-reference/wall-trajectories/combined
+ghosts=results/lobovsky-reference/wall-reconstruction/wall-fit.csv
+python scripts/experiments/run_lobovsky_impact.py "$out/fp64" sampled \
+  --dualsphysics --record --progress --stock-ghosts "$ghosts"
+python scripts/experiments/compare_lobovsky_reference.py "$out" \
+  results/dual-case-survey/dambreak/dp5mm --precisions fp64
+```
+
+Omitting `--stock-ghosts` selects the original warpSPH geometry. The
+geometry input supplies the coordinates of the 4,520 matched static wall
+and ghost sites. All fluid and wall densities and pressures are calculated
+by the advancing solver. The 463 additional warpSPH wall sites stay active
+under their existing rules. The scorer's repeatable `--run LABEL DIRECTORY`
+argument plots named trajectories together.

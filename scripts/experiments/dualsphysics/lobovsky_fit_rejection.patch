@@ -1,0 +1,12 @@
+--- a/src/warpSPH/modules/mdbc/english2025.py
++++ b/src/warpSPH/modules/mdbc/english2025.py
+@@ -224,3 +224,9 @@
+         firstRow = torch.where(valid[:, None], inverse[:, 0, :], 0)
+         value = (firstRow * rhs).sum(dim=1)
++        # Use the native determinant and Shepard rule on sufficiently covered ghosts.
++        coverage = M[ghostRows]
++        reject = (coverage >= 0.1) & ((torch.linalg.det(matrix).abs() < 0.001) | ~valid)
++        shepard = Sdelta[ghostRows] / (coverage + 1e-30)
++        value = torch.where(reject, shepard, value)
++        valid = valid | reject
+         matrixFit = (ghostRows, value, valid & torch.isfinite(value))

@@ -44,6 +44,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
+    parser.add_argument('--stock-ghosts', type=Path, help='Use the recorded static reference ghost positions at matched wall sites')
     parser.add_argument('--nx', type=int, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float)
     parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
@@ -64,6 +65,10 @@ def main():
         state = system.state
         fluid = state.kinds == 0
         interval = ctx.scratch['interiorDomain']
+        if args.stock_ghosts:
+            from lobovsky_wall_fit import install_stock_ghosts
+            setup['stock_ghosts'] = install_stock_ghosts(state, interval.min, ctx.config.dx, args.stock_ghosts)
+            system.adjacency = None
         setup.update(
             walls=args.walls,
             dx_m=float(ctx.config.dx),

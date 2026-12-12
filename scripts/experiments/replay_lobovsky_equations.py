@@ -32,7 +32,7 @@ def by_id(values, col):
     return ordered
 
 
-def replay(root, spec_file, wall_fit=False):
+def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
     if wall_fit:
         from lobovsky_wall_fit import capture_fit, compare_wall_fit, wall_controls
         native_fit = read_rows(root/'dual.log', 'GHOST')
@@ -54,6 +54,10 @@ def replay(root, spec_file, wall_fit=False):
     def evaluate(ctx, system):
         dambreakCase.initialConditions(ctx, system)
         state = system.state
+        if stock_ghosts is not None:
+            from lobovsky_wall_fit import install_stock_ghosts
+            install_stock_ghosts(state, ctx.scratch['interiorDomain'].min, ctx.config.dx, stock_ghosts)
+            system.adjacency = None
         assert ctx.scheme.name == 'DualSPHysics' and state.positions.dtype == torch.float64
         assert ctx.schemeConfig.pressureForceTerm.name == 'nonConservative'
         assert ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name == 'dualsphysicsDDT1'
@@ -257,5 +261,6 @@ if __name__=='__main__':
     parser.add_argument('root',type=Path)
     parser.add_argument('spec',type=Path)
     parser.add_argument('--wall-fit', action='store_true', help='Compare observed mDBC fits at impact')
+    parser.add_argument('--stock-ghosts', type=Path, help='Use the same reference geometry as the trajectory experiment')
     args=parser.parse_args()
-    replay(args.root,args.spec,args.wall_fit)
+    replay(args.root,args.spec,args.wall_fit,args.stock_ghosts)
