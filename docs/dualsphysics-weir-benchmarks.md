@@ -66,23 +66,30 @@ gate. The simulation removes the gate at the start. This dataset
 provides the laboratory profiles used below.
 [Data descriptor](https://www.nature.com/articles/s41597-025-05783-2) · [S1E2U data archive](https://zenodo.org/records/16210418)
 
-| Profile time (s) | 20 mm surface MAE (cm) | 20 mm lee elevation bias (cm) |
-| ---: | ---: | ---: |
-| 0 | 0.60 | −0.68 |
-| 1 | 0.92 | +0.77 |
-| 2 | 1.07 | +1.30 |
-| 4 | 1.68 | +0.26 |
-| 8 | 4.95 | +9.20 |
-| 10 | 5.23 | +6.57 |
-| 15 | 2.43 | −1.01 |
+The surface estimator for this table uses a 20 mm search half-width
+at both resolutions. It adds half the run's particle spacing to the
+highest centre in that window.
 
-The 20 mm model tracks the main release through 2 s. The reflected
-flow at 8–10 s has too much water in the lee region (7.4–9.0 m)
-and too little farther downstream. All 9,710 fluid particles remain
-through 15 s. The deepest sampled centre beneath the extrapolated bed
-is 4.62 mm, with none below one spacing. The area from particle mass
-over density changes from 3.878 m² to 3.872 m² per 2D section.
-[Profiles](../results/dual-case-survey/weir/cantero-dx020/profiles.png) · [Section errors](../results/dual-case-survey/weir/cantero-dx020/profile-metrics.csv) · [Particle accounting](../results/dual-case-survey/weir/cantero-dx020/physics.json)
+| Profile time (s) | 20 mm surface MAE (cm) | 5 mm surface MAE (cm) | 20 mm lee elevation bias (cm) | 5 mm lee elevation bias (cm) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.60 | 0.17 | −0.68 | −0.18 |
+| 1 | 0.92 | 0.57 | +0.77 | +0.78 |
+| 2 | 1.07 | 1.31 | +1.30 | +1.08 |
+| 4 | 1.68 | 1.51 | +0.26 | +0.58 |
+| 8 | 4.95 | 3.20 | +9.20 | +5.34 |
+| 10 | 5.23 | 3.23 | +6.57 | +0.77 |
+| 15 | 2.43 | — | −1.01 | — |
+
+Both models track the main release through 2 s. The 20 mm run predicts
+too much water in the lee region (7.4–9.0 m) during the reflected surge.
+The 5 mm run reduces that excess, especially at 10 s, while the
+whole-flume mean error remains 3.23 cm. The 20 mm run retains all
+9,710 fluid particles through 15 s. The 5 mm run retains its 157,028
+through 10 s. The deepest saved centres beneath the measured bed are
+4.62 and 1.26 mm, respectively, with none below one spacing. The areas
+from particle mass over density change from 3.878 to 3.872 m² and
+from 3.908 to 3.914 m², respectively.
+[20 mm profiles](../results/dual-case-survey/weir/cantero-dx020/profiles.png) · [5 mm profiles](../results/dual-case-survey/weir/cantero-gpu-dx005/profiles.png) · [5 mm section errors](../results/dual-case-survey/weir/cantero-gpu-dx005/profile-metrics.csv) · [5 mm particle accounting](../results/dual-case-survey/weir/cantero-gpu-dx005/physics.json)
 
 ## Reproduction
 
@@ -106,6 +113,9 @@ python scripts/experiments/cantero_weir_reference.py "$workbook" "$root/cantero-
 python scripts/experiments/dualsphysics/run_weir.py cantero "$root/cantero-dx020" --solver "$solver" \
     --dp .02 --until 15 --interval .05 --reference "$root/cantero-reference.json"
 python scripts/experiments/dualsphysics/compare_weir.py "$root/cantero-dx020" --reference "$root/cantero-reference.json"
+python scripts/experiments/dualsphysics/run_weir.py cantero "$root/cantero-gpu-dx005" --solver "$gpu_solver" \
+    --dp .005 --until 10 --interval .10 --reference "$root/cantero-reference.json" --gpu
+python scripts/experiments/dualsphysics/compare_weir.py "$root/cantero-gpu-dx005" --reference "$root/cantero-reference.json"
 ```
 
 Use `UnsteadyExperiments_Pan_Plots/Setup1/Exp2/data.xlsx` from the authors'

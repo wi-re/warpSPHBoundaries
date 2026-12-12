@@ -191,8 +191,12 @@ def compare(root, reference, partvtkout):
             if not triangular:
                 jet = (lab_x >= JET_REACH[0]) & (lab_x <= JET_REACH[1])
                 lee = (lab_x >= LEE_REACH[0]) & (lab_x <= LEE_REACH[1])
+                physical_window = np.fmax(top_surface(x, z, lab_x, .02, dp/2), bed)
+                physical_window_error = physical_window - lab_z
                 row.update(jet_bias_m=float(np.mean(error[jet])) if jet.any() else None,
-                           lee_bias_m=float(np.mean(error[lee])) if lee.any() else None)
+                           lee_bias_m=float(np.mean(error[lee])) if lee.any() else None,
+                           common_window_mae_m=float(np.mean(np.abs(physical_window_error))),
+                           common_window_lee_bias_m=float(np.mean(physical_window_error[lee])) if lee.any() else None)
             profile_metrics.append(row)
 
     assert not targets and trace[-1]['time_s'] >= spec['duration_s']
