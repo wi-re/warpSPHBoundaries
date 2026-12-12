@@ -55,7 +55,7 @@ def snapshots(root, bindir, spacing, case):
             initial = set(ids)
         assert set(ids) <= initial
         clearance = np.minimum.reduce([x, length-x, z] +
-                                      ([height-z] if case != 'cruchaga' else [])).min()
+                                      ([height-z] if case in ('lobovsky', 'martin-moyce') else [])).min()
         bed = z <= 2*spacing
         result = dict(time_s=times[i], part=part, fluid=len(state),
                       sum_mass_kg_per_m=len(state)*1000*spacing**2,
@@ -362,7 +362,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--bindir', type=Path, default=Path('../DualSPHysics/bin/linux'))
-    parser.add_argument('--case', choices=GEOMETRIES, default='lobovsky')
+    parser.add_argument('--case', choices=('lobovsky', 'martin-moyce', 'cruchaga'), default='lobovsky')
     parser.add_argument('--spacing', type=float, required=True)
     parser.add_argument('--figure13', type=Path)
     parser.add_argument('--lobovsky-ascii', type=Path)

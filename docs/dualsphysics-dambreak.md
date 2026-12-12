@@ -2,12 +2,12 @@
 
 Run the stock DualSPHysics 5.4.355 CPU solver from
 [source ef3721a](https://github.com/DualSPHysics/DualSPHysics/tree/ef3721a861fda961f0e2f9ec4cd317b19de99086)
-with GenCase 5.4.354.01 and MeasureTool/PartVTK 5.4.266.01. The three cases
+with GenCase 5.4.354.01 and MeasureTool/PartVTK 5.4.266.01. The four cases
 start from hydrostatic water at rest with instantaneous gate release,
 gravity of 9.81 m/s², Tait exponent 7, Wendland C2, Symplectic stepping,
 artificial viscosity $\alpha=0.01$ and density diffusion mode 1 with
 coefficient 0.1. Shifting and no-penetration are off. Lobovský uses
-no-slip mDBC2, Martin and Moyce uses free-slip mDBC2 and the Cruchaga
+no-slip mDBC2, Martin and Moyce and Marrone use free-slip mDBC2 and the Cruchaga
 run uses DBC, as the 2018 DualSPHysics study predates mDBC.
 
 ## Lobovský H300 impact
@@ -67,6 +67,48 @@ and 0.58 kPa against the ISPH ordinates visible in Simone, Cannata and
 Fourtakas Fig. 13 over 0.44–0.65 s. The published experimental curve
 obscures some peak ordinates. The paper applies no filter to its traces.
 [Published ISPH, Figure 13](https://doi.org/10.3390/jmse14090863) · [Solver and ISPH traces](../results/dual-case-survey/dambreak/dp2p5mm/pressure-comparison.png)
+
+## Marrone and Buchner dry-bed wall impact
+
+The October notebook and stored warpSPH series used the distinct
+Marrone §3.1 geometry. Water of depth $H=0.6$ m fills a reservoir
+$2H$ wide. The right wall is at $5.366H$. Use sound speed
+$40\sqrt{gH}$ and $\Delta p=H/40$, the coarsest panel in Marrone
+Fig. 5. The open top extends to 1.8 m in the present input. The
+historical notebook used an approximately 1 m tall numerical box and
+compared surge and kinetic energy with saved warpSPH runs.
+[Marrone et al., §3.1 and Figs. 2–5](https://doi.org/10.1016/j.cma.2010.12.016)
+
+The right-wall pressure probes are at 0.160, 0.584 and 1.000 m above the
+bed. MeasureTool supplies fluid-only pressures at nine points across
+each 90 mm transducer. Under the 2D assumption, area-average the sampled
+pressure using the exact circular-strip area of each 10 mm interval.
+A kernel-volume sum below 0.10 represents dry exposure and contributes
+ambient pressure. The P0 point sits at the bottom of the
+right wall. The coarsest SPH curve and Buchner measurements are digitized
+from Fig. 5. Their uncertainties include plot resolution and possible
+overlap at the pressure maxima.
+
+| Gauge | RMSE in $p/(\rho_0 gH)$ against Marrone $H/\Delta p=40$ | RMSE against Buchner |
+|---|---:|---:|
+| P1 | 0.250 | 0.283 |
+| P2 | 0.040 | 0.057 |
+
+The P1 signal underestimates the first measured plateau and then
+overshoots after the plunging wave. P2 reproduces the slower pressure
+rise with a later overshoot. The bottom corner peak is $4.74\rho_0gH$,
+versus $2.3\rho_0gH$ from the small-angle theory and approximately
+$2.7$–$3.0\rho_0gH$ in the higher-resolution SPH curves of Marrone
+Fig. 4. The surge reaches within one particle spacing of the wall at
+time $t\sqrt{g/H}=2.446$. In Fig. 4, Marrone's numerical tongue is
+just upstream at 2.36. The simulated
+pre-impact bed-front speed is $1.68\sqrt{gH}$, compared with the
+simulated near-impact maximum horizontal velocity of about
+$1.95\sqrt{gH}$ quoted by Marrone. These velocities measure different
+properties. The solver ran to 1.90 s and retained 3,199 of 3,200 fluid
+particles. The excluded particle crossed the right wall below its
+crest. Recorded area per unit span fell by 0.0083%.
+[Pressure comparison](../results/dual-case-survey/marrone/h40/pressure-comparison.png) · [Particle and front checks](../results/dual-case-survey/marrone/h40/physical-summary.json)
 
 ## Martin and Moyce rectangular dry-bed release
 
@@ -163,4 +205,11 @@ done
 python "$scripts/compare_dambreak.py" "$root/martin-moyce" --case martin-moyce --spacing .015625
 python "$scripts/compare_dambreak.py" "$root/cruchaga-open" --case cruchaga --spacing .002 \
   --cruchaga-slide17 "$root/reference/cruchaga-17.png" --vargas-figure4 "$root/reference/vargas-09.png"
+
+marrone=results/dual-case-survey/marrone
+mkdir -p "$marrone/reference"
+pdftoppm -f 4 -l 4 -r 170 -png ../warpSPH/literature/marrone2011_delta-sph-violent-impact-flows.pdf \
+  "$marrone/reference/marrone"
+python "$scripts/run_dambreak.py" "$marrone/h40" "$solver" --case marrone --threads 3
+python "$scripts/compare_marrone.py" "$marrone/h40" "$marrone/reference/marrone-04.png"
 ```

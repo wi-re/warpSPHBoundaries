@@ -11,13 +11,17 @@ TANK_HEIGHT = 0.60
 RESERVOIR_LENGTH = 0.60
 FILL_HEIGHT = 0.30
 GAUGE_HEIGHTS = (0.003, 0.015, 0.030, 0.080)
+MARRONE_GAUGES = (.160, .584, 1.)
+MARRONE_RADIUS = .045
+MARRONE_OFFSETS = tuple(i*.01 for i in range(-4, 5))
 SOUND_SPEED = 24.26107994298687
 GEOMETRIES = {
     'lobovsky': (TANK_LENGTH, TANK_HEIGHT, RESERVOIR_LENGTH, FILL_HEIGHT),
     'martin-moyce': (4., 2., 2/3, 4/3),
     'cruchaga': (.420, .444, .114, .228),
+    'marrone': (5.366*.6, 1.8, 1.2, .6),
 }
-END_TIMES = {'lobovsky': .70, 'martin-moyce': 4., 'cruchaga': 1.20}
+END_TIMES = {'lobovsky': .70, 'martin-moyce': 4., 'cruchaga': 1.20, 'marrone': 1.90}
 
 
 def write_case(path, spacing, case_name):
@@ -27,6 +31,8 @@ def write_case(path, spacing, case_name):
 
     length, height, reservoir, fill = GEOMETRIES[case_name]
     sound_speed = SOUND_SPEED if case_name == 'lobovsky' else 10*sqrt(2*9.81*height)
+    if case_name == 'marrone':
+        sound_speed = 40*sqrt(9.81*fill)
     case = ET.Element('case')
     definition = tag(case, 'casedef')
     constants = tag(definition, 'constantsdef')
@@ -69,13 +75,13 @@ def write_case(path, spacing, case_name):
     walls = [(-outer, length+outer, -outer, -half, 0, 0, 0, 1),
              (-outer, -half, half, height-half, 0, 0, 1, 0),
              (length+half, length+outer, half, height-half, length, 0, -1, 0)]
-    if case_name != 'cruchaga':
+    if case_name in ('lobovsky', 'martin-moyce'):
         lid = (-outer, length+outer, height+half, height+outer, 0, height, 0, -1)
         if case_name == 'lobovsky':
             walls.insert(1, lid)
         else:
             walls.append(lid)
-    else:
+    elif case_name == 'cruchaga':
         left, right, top = 2.25*reservoir, 2.75*reservoir, reservoir/2
         first = ceil(left/spacing - 0.5)*spacing + half
         last = floor(right/spacing - 0.5)*spacing + half
@@ -97,11 +103,12 @@ def write_case(path, spacing, case_name):
             tag(outputs, 'tout', time=start, timeout=interval)
     parameters = tag(execution, 'parameters')
     for key, value in dict(Boundary=1 if case_name == 'cruchaga' else 2,
-                           SlipMode=3 if case_name == 'martin-moyce' else 2,
+                           SlipMode=3 if case_name in ('martin-moyce', 'marrone') else 2,
                            NoPenetration=0, StepAlgorithm=2,
                            Kernel=2, ViscoTreatment=1, Visco=0.01, DensityDT=1,
                            DensityDTvalue=0.1, Shifting=0, RhopOutMin=700, RhopOutMax=1300,
-                           TimeMax=END_TIMES[case_name], TimeOut=0.005, SavePosDouble=1).items():
+                           TimeMax=END_TIMES[case_name], TimeOut=.001 if case_name == 'marrone' else .005,
+                           SavePosDouble=1).items():
         tag(parameters, 'parameter', key=key, value=value)
     if case_name == 'cruchaga':
         # The experimental tank is open. Above-wall splash must stay in the
@@ -125,6 +132,16 @@ def run(options):
     command('gencase', bindir/'GenCase_linux64', 'DamBreak_Def', 'DamBreak', '-save:all')
     command('solver', options.solver.resolve(), 'DamBreak', 'run', '-cpu',
             f'-ompthreads:{options.threads}', '-sv:binx,info', '-svres:1')
+    if options.case == 'marrone':
+        x = GEOMETRIES['marrone'][0]
+        heights = [0., *(z+dz for z in MARRONE_GAUGES for dz in MARRONE_OFFSETS)]
+        # MeasureTool accepts long probe lists from disk without a command-line size limit.
+        (root/'gauge-locations.txt').write_text('POINTS\n' + '\n'.join(
+            f'{x:.8f} 0 {height:.8f}' for height in heights) + '\n')
+        command('pressure-marrone', bindir/'MeasureTool_linux64', '-dirdata', 'run/data',
+                '-points', 'gauge-locations.txt', '-onlytype:-all,+fluid', '-vars:-all,+press,+kcorr',
+                '-kcusedummy:0', '-kclimit:0.01', f'-threads:{options.threads}', '-savecsv', 'pressure-marrone')
+        return
     if options.case != 'lobovsky':
         return
     # MeasureTool computes the usual normalized SPH interpolant. Retain its
@@ -147,5 +164,5 @@ if __name__ == '__main__':
     parser.add_argument('--threads', type=int, default=4)
     options = parser.parse_args()
     if options.spacing is None:
-        options.spacing = {'lobovsky': .005, 'martin-moyce': .015625, 'cruchaga': .002}[options.case]
+        options.spacing = {'lobovsky': .005, 'martin-moyce': .015625, 'cruchaga': .002, 'marrone': .015}[options.case]
     run(options)
