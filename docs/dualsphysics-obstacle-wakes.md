@@ -59,7 +59,7 @@ The approach probe averaged 0.939 m/s. Interior fluid area fell from 678.167 to 
 
 ## Archive coverage
 
-The Re 20 inputs and both reference time series are in revision `bc85c32` at `notebooks/examples/09_flow_past_cylinder.ipynb` and `results/examples/flow_past_cylinder_quick_{delta,dfsph}.npz`. The same notebook's Re 100 circle used 22D × 11D, $D/\Delta p=14$ and the old driven frame. The current [circular Re 100 control](dualsphysics-cylinder.md) covers that shedding regime in the later, wider 34D × 20D domain at $D/\Delta p=16$. The Re 40 files are `wake_disk_Re40_r{10_morris_port,20,20_morris}.npz` in `../warpSPHDevelopment/curvatureBoundaries/archives/tmp-20261128/loose`. The historical 34D × 20D square results are under `../warpSPHDevelopment/curvatureBoundaries/results/cylinder-wake-fluxbridge-20261126/square-wake-t160`.
+The Re 20 inputs and both reference time series are in revision `bc85c32` at `notebooks/examples/09_flow_past_cylinder.ipynb` and `results/examples/flow_past_cylinder_quick_{delta,dfsph}.npz`. The same notebook's Re 100 circle used 22D × 11D, $D/\Delta p=14$ and the old driven frame. DualSPHysics ran both the [notebook geometry](dualsphysics-cylinder.md#archived-22d--11d-channel) and the [later 34D × 20D domain](dualsphysics-cylinder.md) at $D/\Delta p=16$ in the wider case. The Re 40 files are `wake_disk_Re40_r{10_morris_port,20,20_morris}.npz` in `../warpSPHDevelopment/curvatureBoundaries/archives/tmp-20261128/loose`. The historical 34D × 20D square results are under `../warpSPHDevelopment/curvatureBoundaries/results/cylinder-wake-fluxbridge-20261126/square-wake-t160`.
 
 ## Reproduction
 

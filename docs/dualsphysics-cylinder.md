@@ -86,6 +86,39 @@ shifted DualSPHysics drag coefficients are 36.1% and 34.9% low. Qu et al.
 provide the separate pressure/viscous split in the wider domain above.
 [Yu et al., §3.3.1 and Table 3](https://backend.orbit.dtu.dk/ws/portalfiles/portal/267867658/Journal_of_OMAE.pdf#page=12)
 
+## Archived 22D × 11D channel
+
+The earlier full circular-wake notebook used $D/\Delta p=14$, a 22D × 11D box,
+$h=2\Delta p$, $c_0=10$ m/s and 120 convective times. At these parameters
+the stock GPU run completed 65,319 steps, starting with 47,260 fluid centres
+and 156 fixed centres before open-boundary setup. The earlier notebook
+prescribed velocity in a 1.5D frame on both seams. DualSPHysics used an
+open streamwise inlet and outlet and a periodic transverse seam. The
+earlier CPU attempt stopped after 49 s. The values below come from the
+complete GPU trajectory starting from the original particle file.
+
+Over the notebook's 60–120 s force window, the mean total drag coefficient
+was 1.044, with 0.885 from pressure and 0.159 from viscosity. Qu D2 gives
+1.315, 0.979 and 0.336 respectively in its wider domain. The archived
+warpSPH run gave mean total drag 1.541 over the same interval
+(`bc85c32:results/examples/flow_past_cylinder_full_delta.npz`). The
+approach speed in DualSPHysics averaged 0.976 m/s. The downstream probe
+had no neighbours in any of 121 late frames. The pressure-lift peak intervals
+gave $St=0.190$ and the spectral maximum gave 0.331. These data leave the
+physical shedding rate unresolved. The volume per unit span between the
+open ends fell from 240.34 to 214.23 m², with zero runtime exclusions.
+Up to six centres entered the cylinder and the greatest penetration was
+108 mm. [Force, support and containment](../results/dual-case-survey/cylinder-re100-archive/comparison.json) · [Drag and lift histories](../results/dual-case-survey/cylinder-re100-archive/wake.png)
+
+To reproduce the notebook-geometry control with the same OpenMP and binary
+environment as the other wakes, run:
+
+```bash
+out=results/dual-case-survey/cylinder-re100-archive
+python scripts/experiments/dualsphysics/run_obstacle_wakes.py circle-re100 "$out" --backend gpu --solver "$gpu_solver" --threads 4
+PYTHONPATH=scripts/experiments python scripts/experiments/dualsphysics/compare_obstacle_wakes.py circle-re100 "$out" --computeforces "$computeforces"
+```
+
 ## Reproduction
 
 Run in the checkout root with the official GPU solver, GenCase, PartVTK
