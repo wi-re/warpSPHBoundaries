@@ -46,8 +46,9 @@ Dal's coarse result. It is absent from the laboratory trace.
 
 The two measured free-surface transects have MAEs of 1.73 cm at 3.68 s
 and 1.95 cm at 5.72 s. At 10.5 s, 7,911 of the initial 11,625 particles
-remain, of which 194 have passed the outlet. DualSPHysics reports 3,714
-position exclusions and zero density exclusions. No saved fluid centre
+remain, of which 194 have passed the outlet. PartVTKOut confirms that
+all 3,714 exclusions are downstream of the outlet and at or below
+the numerical cut. DualSPHysics reports zero density exclusions. No saved fluid centre
 inside the flume is below the bed or to the left of the upstream end.
 [Gauges](../results/dual-case-survey/weir/dx010/gauges.png) · [Published-point comparisons](../results/dual-case-survey/weir/dx010/gauge-metrics.json) · [Particle accounting](../results/dual-case-survey/weir/dx010/physics.json)
 

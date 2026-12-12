@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import matplotlib
@@ -144,7 +145,7 @@ def profile_fig(root, spec, data):
     plt.close(fig)
 
 
-def compare(root, reference):
+def compare(root, reference, partvtkout):
     spec = json.loads((root/'spec.json').read_text())
     dp = spec['spacing_m']
     triangular = spec['case'] == 'triangular'
@@ -200,6 +201,21 @@ def compare(root, reference):
                    excluded_by_position=sum(r['excluded_position'] for r in trace),
                    excluded_by_density=sum(r['excluded_density'] for r in trace))
     assert trace[0]['count']-trace[-1]['count'] == summary['excluded_by_position']+summary['excluded_by_density']
+    if trace[0]['count'] != trace[-1]['count']:
+        excluded = root/'excluded.csv'
+        log = root/'excluded.log'
+        with log.open('w') as stream:
+            subprocess.run([str(partvtkout.resolve()), '-dirdata', str(root/'run/data'),
+                            '-savecsv', str(excluded), '-onlynew'], stdout=stream,
+                           stderr=subprocess.STDOUT, check=True)
+        x, z, motive, ids = np.loadtxt(excluded, skiprows=1, delimiter=';',
+                                      usecols=(0, 2, 4, 5), ndmin=2).T
+        assert len(ids) == len(np.unique(ids)) == trace[0]['count']-trace[-1]['count']
+        assert np.count_nonzero(motive == 1) == summary['excluded_by_position']
+        summary['exclusion_coordinates'] = dict(x_min_m=float(x.min()), x_max_m=float(x.max()),
+                                                z_min_m=float(z.min()), z_max_m=float(z.max()),
+                                                past_outlet_and_below_cut=int(np.count_nonzero(
+                                                    (x >= spec['length']) & (z <= -2.))))
     if triangular:
         gauges_plot(root, spec, trace)
         save_csv(root/'gauges.csv', [
@@ -218,5 +234,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
     parser.add_argument('--reference', type=Path, default=Path('results/cantero-weir-s1e2/sampled/reference.json'))
+    parser.add_argument('--partvtkout', type=Path, default=Path('../DualSPHysics/bin/linux/PartVTKOut_linux64'))
     arguments = parser.parse_args()
-    compare(arguments.run, arguments.reference)
+    compare(arguments.run, arguments.reference, arguments.partvtkout)
