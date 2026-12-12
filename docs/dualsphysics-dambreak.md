@@ -155,6 +155,9 @@ checkout at the revision above. Repeat the FP64 command with that checkout
 and a fresh output root, then run the same comparison with `--precisions fp64`.
 [Experimental patch](../scripts/experiments/dualsphysics/warp_ghost_spacing.patch) · [Measurements](../results/lobovsky-reference/spacing-ablation/comparison.csv) · [Pressure and front curves](../results/lobovsky-reference/spacing-ablation/impact.png)
 
+The [comparison of the equations](lobovsky-equations.md) traces the remaining
+differences through the predictor and corrector on the same fluid-particle states.
+
 ## Marrone and Buchner dry-bed wall impact
 
 The October notebook and stored warpSPH series used the distinct

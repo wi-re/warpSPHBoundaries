@@ -1,0 +1,61 @@
+--- a/JSphCpu.cpp
++++ b/JSphCpu.cpp
+@@ -762,4 +762,5 @@
+   for(int p1=int(pinit);p1<pfin;p1++){
+     float visc=0,arp1=0,deltap1=0;
++    float px=0,pz=0,vx=0,vz=0;
+     tfloat3 acep1=TFloat3(0);
+     tsymatrix3f two_strainp1={0,0,0,0,0,0};
+@@ -862,4 +863,5 @@
+             const float p_vpm=-prs*massp2;
+             acep1.x+=p_vpm*frx; acep1.y+=p_vpm*fry; acep1.z+=p_vpm*frz;
++            px+=p_vpm*frx; pz+=p_vpm*frz;
+           }
+
+@@ -1003,4 +1005,5 @@
+                 const float pi_visc=(-visco*cbar*amubar/robar)*massp2;
+                 acep1.x-=pi_visc*frx; acep1.y-=pi_visc*fry; acep1.z-=pi_visc*frz;
++                vx-=pi_visc*frx; vz-=pi_visc*frz;
+               }
+             }
+@@ -1081,4 +1084,7 @@
+
+
++    if((Nstep==0 || Nstep==6800) && CODE_IsNormal(code[p1]) && CODE_IsFluid(code[p1])){
++      printf("PAIR,%u,%u,%u,%u,%.17g,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",Nstep,unsigned(InterStep==INTERSTEP_SymCorrector),idp[p1],unsigned(boundp2),TimeStep,pos[p1].x,pos[p1].z,velrho[p1].x,velrho[p1].z,velrho[p1].w,press[p1],arp1,deltap1,px,pz,vx,vz);
++    }
+     //-Sum results together. | Almacena resultados.
+     if(shift||arp1||acep1.x||acep1.y||acep1.z||visc){
+@@ -1349,4 +1355,6 @@
+       ,t.psiclean,t.psicleanrhs,cspsiclean);     //<vs_diclean>
+
++    if(Nstep==0 || Nstep==6800)for(unsigned p=0;p<t.npb;p++)if(CODE_IsNormal(t.code[p]))
++      printf("WALL,%u,%u,%u,%.17g,%.17g,%.9g,%.9g,%u,%.9g,%.9g\n",Nstep,unsigned(InterStep==INTERSTEP_SymCorrector),t.idp[p],t.pos[p].x,t.pos[p].z,t.velrho[p].w,t.press[p],unsigned(t.boundmode[p]),t.tangenvel[p].x,t.tangenvel[p].z);
+     //-Interaction of DEM Floating-Bound & Floating-Floating. //(DEM)
+     if(UseDEM)InteractionForcesDEM(CaseNfloat,t.divdata,t.dcell
+--- a/JSphCpuSingle.cpp
++++ b/JSphCpuSingle.cpp
+@@ -898,2 +898,13 @@
+   const double dt=SymplecticDtPre;
++  auto observeStage=[&](unsigned stage){
++    if(Nstep!=6800)return;
++    for(unsigned p=Npb;p<Np;p++)if(CODE_IsNormal(Code_c->cptr()[p]) && CODE_IsFluid(Code_c->cptr()[p])){
++      const tdouble3 pos=Pos_c->cptr()[p];
++      const tfloat4 vr=Velrho_c->cptr()[p];
++      const tfloat3 ace=(stage<2? Ace_c->cptr()[p]: TFloat3(0));
++      printf("STEP_STATE,%u,%u,%.17g,%.17g,%.17g,%.17g,%.9g,%.9g,%.9g,%.17g,%.17g,%.9g\n",
++        Idp_c->cptr()[p],stage,TimeStep,dt,pos.x,pos.z,vr.x,vr.z,vr.w,
++        double(ace.x)+Gravity.x,double(ace.z)+Gravity.z,(stage<2? Ar_c->cptr()[p]: 0.f));
++    }
++  };
+   if(CaseNmoving)CalcMotion(dt);          //-Calculate motion for moving bodies.
+@@ -909,2 +920,3 @@
+   if(Shifting)RunShifting(dt*.5);         //-Standard shifting.
++  observeStage(0);
+   ComputeSymplecticPre(dt);               //-Apply Symplectic-Predictor to particles (periodic particles become invalid).
+@@ -924,3 +936,5 @@
+   if(Shifting)RunShifting(dt);            //-Standard shifting.
++  observeStage(1);
+   ComputeSymplecticCorr(dt);              //-Apply Symplectic-Corrector to particles (periodic particles become invalid).
++  observeStage(2);
+   if(CaseNfloat)RunFloating(dt,false);    //-Control of floating bodies.
