@@ -84,7 +84,9 @@ def compare(root, case, centre):
     reference = REFERENCES[case]
     if not times[-1] >= end-.00001:
         raise ValueError('Incomplete run')
-    result = dict(window_s=(start, end), published=reference, steps=sum(int(row['Steps'].replace(',', '')) for row in rows),
+    receipt = table(run/'Run.csv')[0]
+    result = dict(window_s=(start, end), published=reference,
+                  steps=int(receipt['Steps'].replace(',', '')),
                   excluded={name: sum(int(row[name].replace(',', '')) for row in rows)
                             for name in ('NpOutPos', 'NpOutRho', 'NpOutMov')})
     force = {}
@@ -116,7 +118,7 @@ def compare(root, case, centre):
     stats = table(probes/'channel_stats.csv', skip=3)
     if len(stats) != len(rows):
         raise ValueError('Missing volume records')
-    radius = 2 * float(table(run/'Run.csv')[0]['H'])
+    radius = 2 * float(receipt['H'])
     clearance = []
     wake_probe_distances = []
     volume = []

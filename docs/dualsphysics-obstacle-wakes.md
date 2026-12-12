@@ -39,6 +39,24 @@ The late total lift RMS was 0.0841, against zero for the symmetric steady soluti
 
 [Re 40 measurements](../results/dual-case-survey/cylinder-re40/comparison.json) · [Re 40 trajectory diagnostics](../results/dual-case-survey/cylinder-re40/wake.png)
 
+## Re 100 square cylinder at 5% blockage
+
+The official stock GPU build completed 150,584 steps to 160.001 s, with 391,104 initial fluid points and 576 fixed points. The stock result below uses the same 120–160 convective-time window as the archived square run. The archived periodic run gave mean total drag 1.6443 and late lift-cycle frequencies from 0.1448 to 0.1516. Its planar wall integrals, shifting and streamwise driving differ from the stock DualSPHysics setup.
+
+| Quantity | DualSPHysics | Sohankar et al. (1998), table III case 5 |
+| --- | ---: | ---: |
+| Mean total drag coefficient | 1.186 | 1.460 |
+| Mean pressure drag coefficient | 1.130 | 1.414 |
+| Mean friction drag coefficient | 0.0559 | 0.0460 |
+| Lift coefficient RMS about its mean | 0.0293 | 0.139 |
+| Strouhal number | Unresolved | 0.146 |
+
+Mean drag fell 18.8% below the published result. The pressure deficit of 0.284 accounted for that shortfall despite a 0.0099 excess friction coefficient. The late pressure-lift peak spacings varied from 3.1 to 9.2 convective times. The inverse mean spacing gave 0.187 and the strongest spectral peak gave 0.066. All 81 late saved frames had zero fluid neighbours within one kernel radius of the wake probe, located 3D downstream of the square centre. The final nearest recorded centre was 0.660 m from the probe, with 0.167 m support. The force fluctuations do not establish the physical shedding frequency. [Sohankar, Norberg and Davidson (1998), table III](https://www.cfd-sweden.se/lada/postscript_files/Sohankar_num-fluids.pdf)
+
+The approach probe averaged 0.939 m/s. Interior fluid area fell from 678.167 to 608.535 m² (10.27%). The maximum simultaneous count inside the square was 34 fluid centres, and the deepest recorded incursion was 55.7 mm. The runtime counters log zero position, speed and density exclusions. The pressure gauge agrees with postprocessed pressure drag within $9.50\times 10^{-6}$ in coefficient over 320 aligned frames.
+
+[Square measurements](../results/dual-case-survey/square-re100/comparison.json) · [Square trajectory diagnostics](../results/dual-case-survey/square-re100/wake.png)
+
 ## Archive coverage
 
 The Re 20 inputs and both reference time series are in revision `bc85c32` at `notebooks/examples/09_flow_past_cylinder.ipynb` and `results/examples/flow_past_cylinder_quick_{delta,dfsph}.npz`. The same notebook's Re 100 circle used 22D × 11D, $D/\Delta p=14$ and the old driven frame. The current [circular Re 100 control](dualsphysics-cylinder.md) covers that shedding regime in the later, wider 34D × 20D domain at $D/\Delta p=16$. The Re 40 files are `wake_disk_Re40_r{10_morris_port,20,20_morris}.npz` in `../warpSPHDevelopment/curvatureBoundaries/archives/tmp-20261128/loose`. The historical 34D × 20D square results are under `../warpSPHDevelopment/curvatureBoundaries/results/cylinder-wake-fluxbridge-20261126/square-wake-t160`.
@@ -54,4 +72,14 @@ python scripts/experiments/dualsphysics/compare_obstacle_wakes.py \
     circle-re20 results/dual-case-survey/cylinder-re20 --computeforces "$computeforces"
 ```
 
-Use case `circle-re40` for the 10-cell Re 40 case and `square-re100` with `--backend gpu` for the 24-cell square. GenCase and the other postprocessors default to `../DualSPHysics/bin/linux`. Each comparison writes `comparison.json` and `wake.png` under its results directory.
+Use case `circle-re40` for the 10-cell Re 40 case. The CPU binary was built from DualSPHysics revision `ef3721a861fda961f0e2f9ec4cd317b19de99086`. The square and force postprocessor use binaries from the official 5.4.3 distribution. GenCase and the other postprocessors default to `../DualSPHysics/bin/linux`.
+
+```sh
+LD_LIBRARY_PATH="$PWD/../DualSPHysics/bin/linux" \
+    python scripts/experiments/dualsphysics/run_obstacle_wakes.py \
+    square-re100 results/dual-case-survey/square-re100 --solver "$gpu_solver" --backend gpu
+python scripts/experiments/dualsphysics/compare_obstacle_wakes.py \
+    square-re100 results/dual-case-survey/square-re100 --computeforces "$computeforces"
+```
+
+Each comparison writes `comparison.json` and `wake.png` under its results directory.
