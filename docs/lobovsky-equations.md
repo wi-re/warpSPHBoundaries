@@ -532,6 +532,49 @@ python scripts/experiments/compare_lobovsky_p1_inputs.py results/lobovsky-refere
   "$dual" "$out/native-states" "$out/p1-inputs.csv"
 ```
 
+#### Normalization of the sampled-wall velocity
+
+For a fixed no-slip wall, write $S=\sum_j V_j W_{gj}$ for the ghost's kernel
+sum and $d=x_g-x_b$ for its offset. For a supported ghost, DualSPHysics uses
+
+$$
+u_g=\frac{\sum_j V_j W_{gj}u_j}{S},\qquad n=\frac{d}{\lVert d\rVert},\qquad
+u_b^\nu=-[u_g-(u_g\cdot n)n].
+$$
+
+The warpSPH velocity gather divides by $S+10^{-7}$ and its normal by
+$\lVert d\rVert+10^{-7}\,{\rm m}$. In a disposable copy of the combined run,
+use the positive denominators themselves and permit a zero output on empty
+rows. The fluid mass, support, release positions, velocities and densities
+have identical setup hashes. Both trajectories took the same 11,143 steps.
+
+| Paired measurement against DualSPHysics | Combined run | Exact normalization |
+| --- | ---: | ---: |
+| Wall reference velocity RMS error at impact on common fluid inputs, 1,918 wall sites with absolute stock pressure above 1 Pa (m/s) | 0.000855 | 0.0000000276 |
+| Near-bed viscous acceleration RMS error on the common impact inputs (m/s²) | 0.0000176 | 0.0000150 |
+| Near-bed trajectory velocity RMS error at 0.30 s (m/s) | 0.04666 | 0.04589 |
+| P1 signed impulse (Pa·s), native 643.99 | 658.32 | 656.42 |
+| Filtered P1 curve RMS difference (kPa) | 0.298 | 0.312 |
+| Filtered P1 peak (kPa), native 10.799 | 10.957 | 10.956 |
+
+The P1 comparison uses common accepted steps and the $K=0.10$ reporting rule.
+The worst raw discrepancy remains 0 versus 17.53 kPa at 0.450751 s.
+This substitution explains the wall velocity residual on matched states and
+has little leverage on the pressure peak. On the combined run there is also
+a release-stage near-bed density-diffusion discrepancy of 0.06586 kg/m³/s
+(reference RMS 1.3322). Supplying stock wall density and pressure reduces
+it to 0.01966 kg/m³/s. The Wendland kernel coefficients differ as documented
+above. Attribution of the later P1 discrepancy to either residual remains open.
+[Same-state replay](../results/lobovsky-reference/wall-velocity-normalization/impact/rates.csv) ·
+[Particle trajectory](../results/lobovsky-reference/wall-velocity-normalization/matched-fluid-history.csv) ·
+[P1 trajectory](../results/lobovsky-reference/wall-velocity-normalization/p1/p1-errors.csv)
+
+To reproduce, apply the [wall velocity normalization patch](../scripts/experiments/dualsphysics/lobovsky_wall_velocity_normalization.patch)
+on top of the combined three-substitution source, repeat its full trajectory
+and common-state impact replay, then run the downstream P1 comparison on the
+new trajectory. The [diaphragm comparison](dualsphysics-dambreak.md#p1-sensing-area)
+measures an independent difference between the numerical gauge and the lab sensor.
+
 ## Reproduction
 
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
