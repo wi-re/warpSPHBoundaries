@@ -48,7 +48,8 @@ def _read_probe(log, directory):
     # The stock CSV uses eight significant decimal digits; the stage dump round-trips FP32.
     np.testing.assert_allclose(saved[:, 3:], f[:, 5:8], rtol=1e-7, atol=0)
     fits = by_id(records('WALL_FIT,')) if any(line.startswith('WALL_FIT,') for line in lines) else None
-    return f, b, by_id(records('STATE_WALL,')), initial, fits
+    steps = records('STEP_STATE,') if any(line.startswith('STEP_STATE,') for line in lines) else None
+    return f, b, by_id(records('STATE_WALL,')), initial, fits, steps
 
 
 def replay_rates(output, system, ctx, setup, log, directory):
@@ -58,7 +59,7 @@ def replay_rates(output, system, ctx, setup, log, directory):
     from warpSPH.modules.pressure import computePressureForceSurfaceAware
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
-    f, b, walls, initial, fits = _read_probe(log, directory)
+    f, b, walls, initial, fits, steps = _read_probe(log, directory)
     opts = dict(line.strip().split('=', 1) for line in (directory / 'Run.out').read_text().splitlines() if '=' in line)
     for k, v in [('Kernel', '"Wendland"'), ('Shifting', '"None"'), ('No Penetration', 'False'),
                  ('Boundary', '"mDBC"'), ('SlipMode', '"No-slip"'), ('Viscosity', '"Laminar"'),
@@ -101,6 +102,9 @@ def replay_rates(output, system, ctx, setup, log, directory):
     state.densities[fluid] = state.densities.new_tensor(f[:, 7])
     system.t = state.positions.new_tensor(f[0, 2])
     system.adjacency = None
+    if steps is not None:
+        from replay_channel_step import compare_step
+        compare_step(output, system.initializeNewState(), ctx, fluid, f, steps, center, setup['period'])
     observed = {}
 
     def capture(frame, event, result):

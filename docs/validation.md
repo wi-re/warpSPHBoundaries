@@ -904,6 +904,67 @@ wall velocities. The probe reproduced all 12 stock particle frames through
 5.5 s byte for byte and retained the previous predictor observations.
 [Per-particle forces](../results/poiseuille-viscosity-state/warp/particles.csv) · [Wall inputs](../results/poiseuille-viscosity-state/warp/walls.csv) · [Regional RMS differences](../results/poiseuille-viscosity-state/warp/paired-rms.csv) · [Force and work comparison](../results/poiseuille-viscosity-state/comparison.json)
 
+### Kick and drift in the unshifted channel
+
+warpSPH's `velocityVerlet` kicks the velocity through half a timestep,
+drifts the position through a full timestep with that velocity, evaluates
+acceleration at the drifted position, then applies the second half kick.
+The channel selects `symplecticEuler` in warpSPH and `Symplectic` in
+DualSPHysics. Both evaluate acceleration at a predicted midpoint and
+advance the original velocity with that midpoint acceleration. With
+$h=\Delta t/2$, the position and velocity stages are
+
+$$
+x_m=x_n+h v_n,\qquad v_m=v_n+h a_n,\qquad
+v_{n+1}=v_n+\Delta t\,a_m,\qquad
+x_{n+1}=x_n+h(v_n+v_{n+1}).
+$$
+
+DualSPHysics adds one displacement to a double-precision position. The
+warpSPH run adds $h v_n$ and $h v_{n+1}$ separately to a single-precision
+position. [warpSPH integrators](../../warpSPHIntegrators/src/warpSPHIntegrators/drivers/mechanics/verlet.py) · [DualSPHysics CPU predictor and corrector](../../DualSPHysics/src/source/JSphCpu.cpp)
+
+At 5.00019226 s the two runs started the step with identical fluid
+velocities and densities for all 1,250 IDs. Repacking the positions into
+warpSPH's precision introduced a 6.60 nm RMS transverse difference at
+the start. The timestep was 1.26491 ms. The table compares measured
+changes within each solver, pairing particles by their original IDs.
+
+| Transverse quantity | DualSPHysics | warpSPH |
+|---|---:|---:|
+| RMS velocity change (mm/s) | 0.00377350 | 0.00377588 |
+| RMS displacement required by the trapezoidal drift (nm) | 38.63 | 38.63 |
+| RMS error in the stored displacement relative to that drift (nm) | <0.000001 | 9.30 |
+| Particles whose stored height stayed the same | 0 | 150 |
+
+The paired RMS velocity-change difference was 0.00003743 mm/s. Multiplying
+the measured midpoint acceleration difference by the timestep reproduces
+that gap to the quoted precision. Holding warpSPH's two velocities fixed
+and rounding the position just once in an offline calculation changed 349
+final heights and reduced the drift error to 5.13 nm RMS.
+
+The density correctors also differ. Write $R_m$ for the total midpoint
+density rate, $C_m(v)$ for its velocity-linear continuity term evaluated on
+midpoint geometry and density, and $\bar v=(v_n+v_{n+1})/2$. The updates are
+
+$$
+\rho_{n+1}^{\rm Dual}=\rho_n\frac{1+\epsilon}{1-\epsilon},
+\quad \epsilon=\frac{hR_m}{\rho_m},\qquad
+\rho_{n+1}^{\rm warp}=\rho_n+\Delta t\,[R_m-C_m(v_m)+C_m(\bar v)].
+$$
+
+Evaluating each expression in its implementation's arithmetic reproduced
+every stored fluid density. Applying the DualSPHysics expression to warpSPH's
+own midpoint inputs changed 18 of 1,250 final densities. The corrector runs
+after the midpoint force evaluation. This one-step replay measures the
+immediate differences and leaves their accumulated effect at 20 s open.
+
+To reproduce, apply the [step observation patch](../scripts/experiments/dualsphysics/observe_channel_step.patch)
+alongside the rate observation patch in the same disposable CPU source tree.
+Run the same-state recipe above with `root=results/poiseuille-integrator-step`.
+All 12 DualSPHysics particle CSVs through 5.5 s matched the uninstrumented run byte for byte.
+[Recorded stages by particle ID](../results/poiseuille-integrator-step/warp/integrator-stages.csv) · [Step statistics](../results/poiseuille-integrator-step/warp/integrator-step.json)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

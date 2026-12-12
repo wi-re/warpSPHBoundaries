@@ -1,0 +1,26 @@
+--- a/JSphCpuSingle.cpp
++++ b/JSphCpuSingle.cpp
+@@ -898,2 +898,13 @@
+   const double dt=SymplecticDtPre;
++  auto observeStage=[&](unsigned stage){
++    if(Nstep!=3953)return;
++    for(unsigned p=Npb;p<Np;p++)if(CODE_IsNormal(Code_c->cptr()[p]) && CODE_IsFluid(Code_c->cptr()[p])){
++      const tdouble3 pos=Pos_c->cptr()[p];
++      const tfloat4 vr=Velrho_c->cptr()[p];
++      const tfloat3 ace=(stage<2? Ace_c->cptr()[p]: TFloat3(0));
++      printf("STEP_STATE,%u,%u,%.17g,%.17g,%.17g,%.17g,%.9g,%.9g,%.9g,%.17g,%.17g,%.9g\n",
++        Idp_c->cptr()[p],stage,TimeStep,dt,pos.x,pos.z,vr.x,vr.z,vr.w,
++        double(ace.x)+Gravity.x,double(ace.z)+Gravity.z,(stage<2? Ar_c->cptr()[p]: 0.f));
++    }
++  };
+   if(CaseNmoving)CalcMotion(dt);          //-Calculate motion for moving bodies.
+@@ -909,2 +920,3 @@
+   if(Shifting)RunShifting(dt*.5);         //-Standard shifting.
++  observeStage(0);
+   ComputeSymplecticPre(dt);               //-Apply Symplectic-Predictor to particles (periodic particles become invalid).
+@@ -924,3 +936,5 @@
+   if(Shifting)RunShifting(dt);            //-Standard shifting.
++  observeStage(1);
+   ComputeSymplecticCorr(dt);              //-Apply Symplectic-Corrector to particles (periodic particles become invalid).
++  observeStage(2);
+   if(CaseNfloat)RunFloating(dt,false);    //-Control of floating bodies.
