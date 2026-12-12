@@ -36,8 +36,10 @@ def extract(root, bindir, computeforces, width, height, centre, square):
     run('volume', bindir / 'PartVTK_linux64', '-savestatscsv', probes / 'channel',
         f'-onlypos:0:-0.1:{-height/2}:{width}:0.1:{height/2}',
         '-onlytype:-all,+fluid', '-vars:-all,+rhop,+vol')
+    xmin, xmax, half_height = ((centre-.75, centre+.75, .75) if square
+                              else (centre-.75, centre+3.5, 1.5))
     run('clearance', bindir / 'PartVTK_linux64', '-savecsv', probes / 'fluid',
-        f'-onlypos:{centre-.75}:-0.1:-0.75:{centre+.75}:0.1:0.75',
+        f'-onlypos:{xmin}:-0.1:{-half_height}:{xmax}:0.1:{half_height}',
         '-onlytype:-all,+fluid', '-vars:-all,+idp')
     if not square:
         run('centreline', bindir / 'MeasureTool_linux64',
@@ -141,6 +143,13 @@ def compare(root, case, centre):
         axes[1].set(xlabel='Time (s)', ylabel='Pressure lift coefficient')
     else:
         result['centreline'], xp, support = centreline(probes, start, end, centre)
+        node_x = xp + centre + .5
+        distances = np.hypot(node_x[:, None]-x, z).min(axis=1)
+        radius = 4 / CASES[case][-1]
+        result['centreline'].update(
+            final_nearest_particle_min_m=float(distances.min()),
+            final_nodes_with_fluid_inside_support=int(np.count_nonzero(distances < radius)),
+            nominal_kernel_radius_m=radius)
         axes[1].plot(xp, support, label=f'Maximum kernel sum over {start:g}–{end:g} s')
         axes[1].axhline(.5, color='black', lw=.6, ls='--', label='Interpolation threshold')
         axes[1].set(xlabel='Distance from rear surface (D)', ylabel='Centreline kernel sum')
