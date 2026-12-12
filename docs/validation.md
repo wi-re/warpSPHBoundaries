@@ -730,6 +730,18 @@ fell from 1.302 to 1.170 mm/s (10%). The coefficient brings the endpoint
 closer and leaves the early transverse growth unexplained.
 [Trajectory metrics](../results/poiseuille-diffusion-length/comparison.csv) · [Transverse-speed history](../results/poiseuille-diffusion-length/crossflow.png)
 
+The early transverse-speed excess is concentrated near the walls. Match
+the half-support warpSPH trajectory to the DualSPHysics particle frames by
+completed step count. At 8.5 s the RMS transverse speeds within 0.08 m of
+either wall were 0.1421 mm/s in warpSPH and 0.0180 mm/s in DualSPHysics.
+In the central half of the channel they were 0.0146 and 0.0113 mm/s.
+At 10 s each solver had 200 of 1,250 fluid particles in the wall band.
+Its fraction of the difference in domain mean-square transverse speed was
+$(200/1250)(0.40289^2-0.06600^2)/(0.17231^2-0.03107^2)=0.880$.
+The region measurements locate the growing motion. Identifying the force
+that amplifies it requires measuring the work on that motion during onset.
+[Step-matched regional speeds](../results/poiseuille-diffusion-length/early-wall-crossflow.csv)
+
 To reproduce, use the unshifted commands above with warpSPH revisions
 `e418b0d1` and `983cf23d`, separate output directories and the same
 DualSPHysics input. Apply the same-state replay to both revisions with
