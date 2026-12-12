@@ -646,7 +646,9 @@ from pressure alone. The final column is $\sqrt{\sum_i (q_i^W-q_i^D)^2/N}$.
 | Total density rate, kg/(m³ s) | 2.63726e−4 | 2.61399e−4 | 3.15e−5 |
 | Pressure acceleration, mm/s² | 3.28452 | 3.28439 | 0.02317 |
 
-**Where the original density-rate difference came from.** The channel has zero gravity.
+**Where the original density-rate difference came from.** The channel has
+zero wall-normal gravity. DualSPHysics supplies the streamwise drive through
+its gravity vector, and warpSPH supplies it as a body force.
 Writing $\mathbf r_{ij}=\mathbf x_i-\mathbf x_j$, both diffusion sums contain
 $2\delta c_0 h\,(m_j/\rho_j)(\rho_i-\rho_j)\,\mathbf r_{ij}\cdot\nabla_i W_{ij}$
 in real arithmetic. They evaluate it differently.
@@ -695,6 +697,80 @@ All 12 particle CSVs through 5.5 s matched the stock executable and the
 previous unshifted trajectory byte for byte. The replay writes per-ID values,
 paired statistics for the wall and interior regions, and input checks.
 [Particle rates](../results/poiseuille-same-state/warp/particles.csv) · [Paired statistics](../results/poiseuille-same-state/warp/paired-rms.csv) · [Wall pressures](../results/poiseuille-same-state/warp/walls.csv) · [Input checks](../results/poiseuille-same-state/warp/inputs.json)
+
+### What DualSPHysics DensityDT=1 does at an mDBC wall
+
+The XML selects density-diffusion **mode** 1 and coefficient $\delta=0.1$.
+The earlier warpSPH option added in commit `3b0d6202` was reverted in
+`8f9c9c13`. The subsequent half-support change only matched the length
+prefactor. The current channel still selects `fourtakas2019` in warpSPH.
+
+Let $F_i$ be the fluid neighbors, $B_i$ the participating fixed mDBC
+neighbors, $\mathbf r_{ij}=\mathbf x_i-\mathbf x_j$, $r=|\mathbf r_{ij}|$,
+and $H=2h=0.08$ m. With the hydrostatic correction zero in this channel,
+define the common numerator
+
+$$
+A_{ij}=2\delta h c_0\,\frac{m_j}{\rho_j}(\rho_i-\rho_j)
+           \,\mathbf r_{ij}\cdot\nabla_i W_{ij}.
+$$
+
+The two implemented contributions to $\dot\rho_i$, in kg/(m³ s), are
+
+$$
+D_i^{\rm Dual,1}=\sum_{j\in F_i\cup B_i}\frac{A_{ij}}{r^2+(0.1h)^2},
+\qquad
+D_i^{\rm warp}=\sum_{j\in F_i}\frac{A_{ij}}{(r+10^{-14}H)^2}.
+$$
+
+DualSPHysics computes $m_j(\rho_i/\rho_j-1)$, which equals
+$(m_j/\rho_j)(\rho_i-\rho_j)$ in real arithmetic. The neighbor set and
+denominator differ even in exact arithmetic. At the 0.02 m lattice
+spacing the Dual pair weight is $0.02^2/(0.02^2+0.004^2)=0.96154$
+times the warpSPH weight, for identical density and gradient inputs.
+The comment in warpSPH that all DualSPHysics modes exclude wall neighbors
+is incorrect for mode 1 with mDBC.
+[DualSPHysics CPU pair sum](../../DualSPHysics/src/source/JSphCpu.cpp) · [warpSPH neighbor selection](../../warpSPH/src/warpSPH/modules/deltaSPH/densityDiffusion.py) · [warpSPH pair sum](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py)
+
+At the 8.50020035 s predictor, DualSPHysics' measured wall-neighbor sum
+was $4.1205\times10^{-5}$ kg/(m³ s) RMS across the 200 near-wall
+fluid particles and zero on the remaining 1,050. Evaluate warpSPH at those
+same fluid positions (rounded to FP32), velocities and densities. Comparing
+the two native sums gives a near-wall paired RMS difference of
+$3.7662\times10^{-5}$ kg/(m³ s). Subtracting the recorded wall sum from
+the DualSPHysics side of that comparison leaves $5.9333\times10^{-6}$
+kg/(m³ s). To reproduce, change the observation step in the rate patch
+from 3953 to 6720, build as above, set `-tmax:8.501` and replay the rates.
+All 18 particle frames from the instrumented run matched the mode-1
+baseline byte for byte.
+[Measured particle contributions](../results/poiseuille-ddt/warp-onset/particles.csv) · [Paired RMS rates](../results/poiseuille-ddt/warp-onset/paired-rms.csv)
+
+DualSPHysics' built-in mode 3 provides a trajectory comparison. In this
+channel it uses the same regularized denominator and sums over $F_i$,
+including fluid targets next to a wall. Its hydrostatic term depends on
+vertical gravity, which is zero. Mode 3 also forms the density difference
+before dividing by $\rho_j$, so changing modes is a wall-neighbor control
+in real arithmetic with a different floating-point evaluation of fluid pairs.
+Both runs used the same executable, generated input, fixed step, mDBC walls
+and disabled shifting and contact. All 41 mode-1 particle frames reproduced
+the original run byte for byte.
+
+| Near-wall RMS transverse speed (mm/s) | Dual mode 1 | Dual mode 3 | warpSPH |
+|---|---:|---:|---:|
+| 8.5 s | 0.01797 | 0.01880 | 0.14213 |
+| 10 s | 0.06600 | 0.06030 | 0.40289 |
+
+The wall band is one compact support from either wall. Across the five
+half-second frames from 8 to 10 s, the RMS gap in **whole-channel** transverse
+speed between warpSPH and DualSPHysics was 0.07459 mm/s with mode 1 and
+0.07500 mm/s with mode 3. The mode matters later. At the 20 s Dual output
+the whole-channel RMS speed was 3.818 mm/s in mode 1 and 2.158 mm/s in
+mode 3. The corresponding streamwise RMS errors against the startup solution
+were 8.881 and 7.017 mm/s. To reproduce, run the fixed-step unshifted
+reference command above with `-ddt:1` and `-ddt:3` in separate directories.
+Pass the two directories, the warpSPH run directory, and an output CSV path
+to `scripts/experiments/compare_channel_ddt.py`.
+[Step-matched transverse speeds](../results/poiseuille-ddt/transverse.csv) · [Mode 1 profile errors](../results/poiseuille-ddt/profile-1/metrics.csv) · [Mode 3 profile errors](../results/poiseuille-ddt/profile-3/metrics.csv)
 
 ### Effect of the diffusion length on the unshifted trajectory
 
