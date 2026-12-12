@@ -1,0 +1,28 @@
+--- a/JSphCpu.cpp
++++ b/JSphCpu.cpp
+@@ -46,0 +47,5 @@
++#include <vector>
++
++// Read-only channel probe. Each row is written by its own OpenMP iteration.
++static std::vector<tfloat4> workForces;
++static bool observeWork(unsigned step){ return step>=4744 && step<7906; }
+@@ -1090,0 +1096,9 @@
++    if(observeWork(Nstep) && InterStep==INTERSTEP_SymCorrector){
++      if(boundp2){
++        workForces[p1].z=observed_pressure_z;
++        workForces[p1].w=observed_visc_z;
++      }else{
++        workForces[p1].x=observed_pressure_z;
++        workForces[p1].y=observed_visc_z;
++      }
++    }
+@@ -1338,0 +1353,2 @@
++    if(observeWork(Nstep) && InterStep==INTERSTEP_SymCorrector)
++      workForces.resize(t.npb+t.npf);
+@@ -1984,0 +2001,6 @@
++        if(observeWork(Nstep) && CODE_IsNormal(rcode) && CODE_IsFluid(rcode)){
++          const tfloat4 f=workForces[p];
++          printf("WORK,%u,%u,%.17g,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
++            Nstep,Idp_c->cptr()[p],TimeStep,dt,PosPre_c->cptr()[p].z,
++            velrhoprec[p].z,rvelrhonew.z,f.x,f.y,f.z,f.w);
++        }

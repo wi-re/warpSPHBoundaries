@@ -1063,6 +1063,76 @@ Run the same-state recipe above with `root=results/poiseuille-integrator-step`.
 All 12 DualSPHysics particle CSVs through 5.5 s matched the uninstrumented run byte for byte.
 [Recorded stages by particle ID](../results/poiseuille-integrator-step/warp/integrator-stages.csv) · [Step statistics](../results/poiseuille-integrator-step/warp/integrator-step.json)
 
+### Pressure and viscosity work during unshifted transverse growth
+
+Start both solvers from rest using the half-support warpSPH run and the
+DualSPHysics mode-1 reference configuration above. Track the 200 fluid
+particles initially within one kernel support (0.08 m) of either wall and
+also the full set of 1,250 fluid particles. Each particle has the same mass.
+At every measured step the same IDs still make up the wall band.
+
+For either cohort let $\langle\cdot\rangle$ be its particle mean. The
+specific kinetic energy of transverse motion is $K_z=\langle v_z^2\rangle/2$.
+For each accepted kick use its actual midpoint force and the two accepted
+velocities to measure the signed work per unit mass in J/kg,
+
+$$
+W^q_z=\sum_n \Delta t_n
+\left\langle \frac{v_{z,n}+v_{z,n+1}}{2}\,a^q_{z,m}\right\rangle,\qquad
+q\in\{\text{pressure},\text{viscosity}\}.
+$$
+
+Positive work supplies transverse energy. Compare the sum to the independent
+endpoint change $K_{z,\rm end}-K_{z,\rm start}$. Both force terms include
+fluid and wall neighbors. The streamwise drive has zero transverse component.
+
+Over the 1,581 kicks between the 8 s and 10 s output frames, pressure
+supplied transverse energy and viscosity removed it on both trajectories.
+
+| Cohort | Solver | Pressure work (µJ/kg) | Viscous work (µJ/kg) | Measured energy change (µJ/kg) |
+|---|---|---:|---:|---:|
+| Near-wall | DualSPHysics | +0.385498 | −0.383460 | +0.002038 |
+| Near-wall | warpSPH | +15.666032 | −15.586749 | +0.079283 |
+| All fluid | DualSPHysics | +0.093185 | −0.093421 | −0.000236 |
+| All fluid | warpSPH | +3.239872 | −3.226205 | +0.013667 |
+
+The budgets were already different in the first measured half-second,
+6–6.5 s. Near-wall pressure supplied 0.03806 µJ/kg in warpSPH and
+0.00971 µJ/kg in DualSPHysics. From 7.5 to 8 s their near-wall energy
+changes had opposite signs (+0.001277 and −0.000253 µJ/kg respectively).
+From 8 to 10 s warpSPH had about 41 times as much near-wall pressure work
+and 41 times as much viscous energy loss. Dividing each by the trapezoidal
+time integral of $\langle v_z^2\rangle$ gives pressure and viscosity rates
+of +198.53 and −197.52 s⁻¹ in warpSPH versus +124.97 and −124.31 s⁻¹ in
+DualSPHysics. Those rates depend on the spatial pattern of velocity and
+pressure. In the final half-second the pressure rates were already close
+(198.40 and 198.05 s⁻¹), although the absolute pressure work was 8.050 and
+0.255 µJ/kg. The measurement identifies what supplies and removes energy
+on each trajectory. The cause of the earlier difference in motion remains open.
+
+For 8–10 s the near-wall work sum agreed with the endpoint energy change
+within $2.2\times10^{-15}$ J/kg on both runs. All 21 DualSPHysics particle
+CSVs matched the uninstrumented reference byte for byte. The warpSPH
+whole-channel and wall-band RMS transverse speeds matched the prior run
+at every accepted step through 10 s. With observation enabled warpSPH took
+125.75 s for 7,906 steps (15.91 ms/step) and DualSPHysics took 11.37 s for
+7,907 steps (1.44 ms/step). The comparison ends at completed step 7,906.
+[Half-second budgets](../results/poiseuille-transverse-work/windows.csv) · [Every accepted kick](../results/poiseuille-transverse-work/steps.csv) · [Near-wall work figure](../results/poiseuille-transverse-work/wall-work.png)
+
+To reproduce, apply the [rate observer](../scripts/experiments/dualsphysics/observe_channel_rates.patch)
+and then the [work observer](../scripts/experiments/dualsphysics/observe_channel_work.patch)
+to a build copy of the DualSPHysics CPU source. With the fixed-step generated
+case and instrumented executable from the recipe above, run
+
+```bash
+root=results/poiseuille-transverse-work
+mkdir -p "$root"
+set -o pipefail
+"$probe_exe" "$case" "$root/dual" -shifting:none -ompthreads:4 -tmax:10.001 -sv:binx,info,csv -svres:1 | gzip -1 > "$root/dual.log.gz"
+python scripts/experiments/run_channel_drag.py "$root/warp" sampled --poiseuille --no-shifting --contact off --steps 7906 --until 10.001 --work-steps 4744 7906 --no-video
+python scripts/experiments/compare_channel_work.py "$root"
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

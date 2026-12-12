@@ -24,7 +24,7 @@ from run_pcbi_tank import experiment_solver
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                rate_replay=None):
+                rate_replay=None, work_steps=None):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -43,7 +43,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     from warpSPHCore import OperationDirection
 
     audit = None
-    if audit_transverse:
+    if audit_transverse or work_steps:
         from cylinder_wake_energy import WakeEnergy
 
         audit = WakeEnergy(output)
@@ -131,6 +131,11 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         openFlowCase.initialConditions(ctx, system)
         state = system.state
         fluid = state.kinds == 0
+        if work_steps:
+            ctx.scratch['workStep'] = 0
+            ctx.scratch['workIds'] = state.UIDs[fluid].clone()
+            ctx.scratch['workWall'] = gap/2 - state.positions[fluid, 1].abs() <= state.supports[fluid]
+            assert torch.all(state.masses[fluid] == state.masses[fluid][0])
         heights = state.positions[:, 1] / gap + .5
         profile = heights * (1 - heights)
         mass = state.masses[fluid].sum()
@@ -178,7 +183,9 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         ctx.scratch['dragSampleDue'] = True
 
         def measure_stage(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
-            if audit is not None and ctx.scratch['dragSampleDue']:
+            record_work = (work_steps[0] <= ctx.scratch['workStep'] < work_steps[1]
+                           if work_steps else ctx.scratch['dragSampleDue'])
+            if audit is not None and record_work:
                 old_profile = sys.getprofile()
                 try:
                     sys.setprofile(audit.trace)
@@ -247,6 +254,19 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                     # Sampled walls are already part of both particle operators.
                     pressure_y = stage['dvdt_pressure'][fluid, 1]
                     viscous_y = stage['dvdt_diss'][fluid, 1]
+                    if work_steps:
+                        assert torch.equal(ctx.scratch['workIds'], state.UIDs[fluid])
+                        wall = ctx.scratch['workWall']
+                        assert torch.equal(wall, distance <= setup['support'])
+                        old, new = previous_transverse.double(), y_velocity.double()
+                        dt = ctx.scratch['transverseKickDt']
+                        mean = (old + new) / 2
+                        for region, mask in [('all', slice(None)), ('wall', wall)]:
+                            for channel, value in [('start', old.square()/2), ('end', new.square()/2),
+                                                   ('pressure', dt * mean * pressure_y),
+                                                   ('viscosity', dt * mean * viscous_y)]:
+                                fields.append(value[mask].mean())
+                                keys.append(f'work_{region}_{channel}_J_kg')
                     accepted_y = (y_velocity - previous_transverse) / ctx.scratch['transverseKickDt']
                     for label, acceleration in (('pressure', pressure_y), ('viscosity', viscous_y),
                                                 ('accepted', accepted_y)):
@@ -283,6 +303,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
 
     def accept(ctx, system, step):
         ctx.scratch['dragSampleDue'] = step % 32 == 0
+        if work_steps:
+            ctx.scratch['workStep'] = step
 
     def record_profile(ctx, system, **label):
         state = system.state
@@ -361,6 +383,8 @@ def main():
     parser.add_argument('--shift-corrections', action='store_true',
                         help='Enable the density, velocity and field-projection flags for shifting')
     parser.add_argument('--audit-transverse', action='store_true', help='Measure transverse work of the stage forces on sampled kicks')
+    parser.add_argument('--work-steps', nargs=2, type=int, metavar=('FIRST', 'STOP'),
+                        help='Record every accepted transverse kick in the half-open step interval')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
     parser.add_argument('--frozen-wall-probes', action='store_true',
                         help='Evaluate the sampled viscosity or analytic reference terms on the frozen Poiseuille lattice')
@@ -372,6 +396,9 @@ def main():
     nx = args.nx if args.nx is not None else (50 if args.poiseuille else 16)
     until = args.until if args.until is not None else (20. if args.poiseuille else 3.)
     shifting = (args.shift_corrections or not args.poiseuille) if args.shifting is None else args.shifting
+    if args.work_steps and not (args.poiseuille and args.model == 'sampled' and not shifting
+                                and args.contact == 'off' and 0 <= args.work_steps[0] < args.work_steps[1]):
+        parser.error('--work-steps requires a nonempty interval and sampled --poiseuille --no-shifting --contact off')
     if args.replay_rates and (not args.poiseuille or args.model != 'sampled' or shifting
                               or args.contact != 'off' or args.frozen_wall_probes or args.shift_corrections):
         parser.error('--replay-rates requires sampled --poiseuille --no-shifting --contact off')
@@ -381,7 +408,7 @@ def main():
                            shifting=shifting,
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
                            frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections,
-                           contact=args.contact, rate_replay=args.replay_rates)
+                           contact=args.contact, rate_replay=args.replay_rates, work_steps=args.work_steps)
 
 
 if __name__ == '__main__':
