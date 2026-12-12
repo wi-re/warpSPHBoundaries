@@ -1,0 +1,26 @@
+--- a/FunctionsCuda.cpp
++++ b/FunctionsCuda.cpp
+@@ -80,9 +80,9 @@
+   g.mp=deviceProp.multiProcessorCount;
+   g.coresmp=_ConvertSMVer2Cores(deviceProp.major,deviceProp.minor);
+   g.cores=g.coresmp*g.mp;
+-  g.clockrate=deviceProp.clockRate;
++  cudaDeviceGetAttribute(&g.clockrate,cudaDevAttrClockRate,gid);
+ #if CUDART_VERSION >= 5000
+-  g.clockratemem=deviceProp.memoryClockRate;
++  cudaDeviceGetAttribute(&g.clockratemem,cudaDevAttrMemoryClockRate,gid);
+   g.busmem=deviceProp.memoryBusWidth;
+   g.cachelv2=deviceProp.l2CacheSize;
+ #endif
+@@ -91,9 +91,9 @@
+   g.regsblock=deviceProp.regsPerBlock;
+   g.maxthmp=deviceProp.maxThreadsPerMultiProcessor;
+   g.maxthblock=deviceProp.maxThreadsPerBlock;
+-  g.overlap=deviceProp.deviceOverlap;
++  cudaDeviceGetAttribute(&g.overlap,cudaDevAttrGpuOverlap,gid);
+   g.overlapcount=deviceProp.asyncEngineCount;
+-  g.limitrun=deviceProp.kernelExecTimeoutEnabled;
++  cudaDeviceGetAttribute(&g.limitrun,cudaDevAttrKernelExecTimeout,gid);
+   g.integrated=deviceProp.integrated;
+   g.maphostmem=deviceProp.canMapHostMemory;
+   g.eccmode=deviceProp.ECCEnabled;
