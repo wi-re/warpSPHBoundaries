@@ -30,27 +30,29 @@ a raster, and the curves often overlap the plotted lab markers. The
 digitized values characterize agreement at the selected points.
 [Laboratory digitization](../scripts/experiments/triangular_bump_reference.py) · [Dal et al. full text and Fig. 3](https://www.academia.edu/43481383/Validation_of_the_dam_break_flow_over_triangular_bottom_obstacle_using_SPH)
 
-The 10 mm CPU run overtops the crest at about 0.90 s, using the
-crest elevation plus 5 mm as the detection level. It subsequently
-reflects the bore upstream. At the 5.40 m gauge it crosses the
-13.75 cm stage level at 3.89 s, compared with 4.91 s in the lab,
-and reaches 20.05 cm compared with 17.25 cm. The 6.40 m gauge
-oscillates as the hump is first wetted, a feature also visible in
-Dal's coarse result. It is absent from the laboratory trace.
+The 10 mm CPU and 5 mm GPU runs overtop the crest at 0.90 and 0.84 s,
+using crest elevation plus 5 mm as the detection level. The digitized
+lab trace gives 0.86 s. The return bore still reaches the 5.40 m gauge
+early. The 13.75 cm stage level is crossed at 3.89 and 4.25 s, compared
+with 4.91 s in the lab. The peaks are 20.05 and 19.51 cm, compared with
+17.25 cm. The 6.40 m gauge oscillates as the hump is first wetted,
+a feature also visible in Dal's coarse result which is absent from the
+laboratory trace.
 
-| Lab gauge (location) | Mean absolute error versus lab (cm) | Mean absolute error versus Dal's 10 mm run (cm) |
-| --- | ---: | ---: |
-| P1 (4.50 m) | 2.04 | 1.45 |
-| P3 (5.40 m) | 1.74 | 2.12 |
-| P5 (6.40 m) | 1.47 | 2.58 |
+| Lab gauge (location) | 10 mm MAE versus lab (cm) | 5 mm MAE versus lab (cm) | 10 mm MAE versus Dal (cm) | 5 mm MAE versus Dal (cm) |
+| --- | ---: | ---: | ---: | ---: |
+| P1 (4.50 m) | 2.04 | 1.34 | 1.45 | 1.01 |
+| P3 (5.40 m) | 1.74 | 0.90 | 2.12 | 2.41 |
+| P5 (6.40 m) | 1.47 | 1.05 | 2.58 | 2.04 |
 
-The two measured free-surface transects have MAEs of 1.73 cm at 3.68 s
-and 1.95 cm at 5.72 s. At 10.5 s, 7,911 of the initial 11,625 particles
-remain, of which 194 have passed the outlet. PartVTKOut confirms that
-all 3,714 exclusions are downstream of the outlet and at or below
-the numerical cut. DualSPHysics reports zero density exclusions. No saved fluid centre
-inside the flume is below the bed or to the left of the upstream end.
-[Gauges](../results/dual-case-survey/weir/dx010/gauges.png) · [Published-point comparisons](../results/dual-case-survey/weir/dx010/gauge-metrics.json) · [Particle accounting](../results/dual-case-survey/weir/dx010/physics.json)
+At 5 mm, mean absolute errors in the transects at 3.68 and 5.72 s
+are 1.39 and 1.02 cm, down from 1.73 and 1.95 cm at 10 mm. The two
+runs report 3,714 and 16,142 position exclusions, respectively. The
+stock PartVTKOut tool confirms every exclusion is past the outlet and
+at or below the −2 m numerical cut. Both runs have zero density and
+invalid-motion exclusions. All saved fluid centres in the flume lie
+above the bed, and none pass through the upstream wall.
+[10 mm gauges](../results/dual-case-survey/weir/dx010/gauges.png) · [5 mm gauges](../results/dual-case-survey/weir/gpu-dx005/gauges.png) · [5 mm published-point comparison](../results/dual-case-survey/weir/gpu-dx005/gauge-metrics.json) · [5 mm particle accounting](../results/dual-case-survey/weir/gpu-dx005/physics.json)
 
 ## Cantero-Chinchilla S1E2U submerged weir
 
@@ -83,18 +85,19 @@ over density changes from 3.878 m² to 3.872 m² per 2D section.
 
 ## Reproduction
 
-Set `solver` to a DualSPHysics 5.4.355 CPU or GPU executable. The GPU path
-requires `--gpu` on `run_weir.py`. The code uses the repository's GenCase
-executable by default. Use an analysis environment with NumPy,
-Matplotlib, h5py and OpenPyXL.
+Set `solver` to the DualSPHysics 5.4.355 CPU executable and `gpu_solver`
+to the 5.4.355 executable from the developers' distribution. The driver
+uses the repository's GenCase by default. The analysis uses NumPy,
+Matplotlib, h5py and OpenPyXL, and calls PartVTKOut if particles were
+excluded. [Official executable index](https://dual.sphysics.org/sphcourse/DualSPHysics-bin/dualsphysics/bin/)
 
 ```bash
 root=results/dual-case-survey/weir
 mkdir -p "$root"
 python scripts/experiments/dualsphysics/run_weir.py triangular "$root/dx010" --solver "$solver" --dp .01
-python scripts/experiments/dualsphysics/run_weir.py triangular "$root/dx005" --solver "$solver" --dp .005
+python scripts/experiments/dualsphysics/run_weir.py triangular "$root/gpu-dx005" --solver "$gpu_solver" --dp .005 --gpu
 python scripts/experiments/dualsphysics/compare_weir.py "$root/dx010"
-python scripts/experiments/dualsphysics/compare_weir.py "$root/dx005"
+python scripts/experiments/dualsphysics/compare_weir.py "$root/gpu-dx005"
 python scripts/experiments/cantero_weir_reference.py "$workbook" "$root/cantero-reference.json"
 python scripts/experiments/dualsphysics/run_weir.py cantero "$root/cantero-dx020" --solver "$solver" \
     --dp .02 --until 15 --interval .05 --reference "$root/cantero-reference.json"

@@ -175,7 +175,8 @@ def compare(root, reference, partvtkout):
                           farthest_x_m=float(x.max()), density_min_kg_m3=float(rho.min()),
                           density_max_kg_m3=float(rho.max()), in_flume_area_m2=inside_mass_area,
                           excluded_position=int(counts['NpOutPos'].replace(',', '')),
-                          excluded_density=int(counts['NpOutRho'].replace(',', ''))))
+                          excluded_density=int(counts['NpOutRho'].replace(',', '')),
+                          excluded_motion=int(counts['NpOutMov'].replace(',', ''))))
         if targets and time >= targets[0]:
             target = targets.pop(0)
             lab_x, lab_z = profiles[target].T
@@ -199,9 +200,11 @@ def compare(root, reference, partvtkout):
                    deepest_interior_bed_clearance_m=min(r['minimum_bed_clearance_m'] for r in trace),
                    max_centres_more_than_dp_below_bed=max(r['bed_below_one_spacing'] for r in trace),
                    excluded_by_position=sum(r['excluded_position'] for r in trace),
-                   excluded_by_density=sum(r['excluded_density'] for r in trace))
-    assert trace[0]['count']-trace[-1]['count'] == summary['excluded_by_position']+summary['excluded_by_density']
-    if trace[0]['count'] != trace[-1]['count']:
+                   excluded_by_density=sum(r['excluded_density'] for r in trace),
+                   excluded_by_motion=sum(r['excluded_motion'] for r in trace))
+    removed = trace[0]['count']-trace[-1]['count']
+    assert removed == summary['excluded_by_position']+summary['excluded_by_density']+summary['excluded_by_motion']
+    if removed:
         excluded = root/'excluded.csv'
         log = root/'excluded.log'
         with log.open('w') as stream:
@@ -210,7 +213,7 @@ def compare(root, reference, partvtkout):
                            stderr=subprocess.STDOUT, check=True)
         x, z, motive, ids = np.loadtxt(excluded, skiprows=1, delimiter=';',
                                       usecols=(0, 2, 4, 5), ndmin=2).T
-        assert len(ids) == len(np.unique(ids)) == trace[0]['count']-trace[-1]['count']
+        assert len(ids) == len(np.unique(ids)) == removed
         assert np.count_nonzero(motive == 1) == summary['excluded_by_position']
         summary['exclusion_coordinates'] = dict(x_min_m=float(x.min()), x_max_m=float(x.max()),
                                                 z_min_m=float(z.min()), z_max_m=float(z.max()),
@@ -222,8 +225,12 @@ def compare(root, reference, partvtkout):
             dict(time_s=r['time_s'], **{f'P{i+1}_m': stage for i, stage in enumerate(r['stage_m'])})
             for r in trace
         ])
-        summary['crest_wetting_5mm_s'] = crossing(np.array([r['time_s'] for r in trace]),
-            np.array([r['stage_m'][-1] for r in trace]), 0., .080)
+        lab_t, lab_z = np.asarray(LAB[-1]).T
+        threshold = gauge_bed[-1] + .005
+        summary['lab_crest_wetting_5mm_s'] = crossing(
+            lab_t*np.sqrt(spec['depth']/G), lab_z*spec['depth'], 0., threshold)
+        summary['crest_wetting_5mm_s'] = crossing(
+            np.array([r['time_s'] for r in trace]), np.array([r['stage_m'][-1] for r in trace]), 0., threshold)
     save_csv(root/'flow-history.csv', [{k: v for k, v in r.items() if k != 'stage_m'} for r in trace])
     save_csv(root/'profile-metrics.csv', profile_metrics)
     (root/'physics.json').write_text(json.dumps(summary, indent=2)+'\n')
