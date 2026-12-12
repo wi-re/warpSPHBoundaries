@@ -131,7 +131,7 @@ $z=0.21$ m. The innermost ghost displacement is one $dp$ to provide
 the mirror stencil for this vertex-aligned lattice. The local Fig. 3
 reconstruction chose the pressure, sound speed, support and duration.
 The published figure supplies a qualitative uniform-pressure comparison.
-[Ferrand et al., Fig. 3](https://doi.org/10.1002/fld.3666) · [Previous replay](../validation.md#ferrand-pressure-in-the-overpressurised-pipe-and-hydrostatic-tank)
+[Ferrand et al., Fig. 3](https://doi.org/10.1002/fld.3666) · [Previous replay](validation.md#ferrand-pressure-in-the-overpressurised-pipe-and-hydrostatic-tank)
 
 | At 0.25 s | DualSPHysics mDBC | Local Ferrand Eq. (23) |
 |---|---:|---:|

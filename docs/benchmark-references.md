@@ -9,6 +9,8 @@ setup, probe and observable. See [validation procedures](validation.md) for
 driver commands and [the discretization contract](discretization-interface.md)
 for supported requests.
 
+The [DualSPHysics benchmark survey](dualsphysics-benchmarks.md) gives the measured accuracy of the reference solver on the previously run published cases.
+
 | Case | SPH comparison | Independent physical or operator reference |
 | --- | --- | --- |
 | Flat and corner wall probes | Direct particle sums on the specified lattice. For published wall operators, compare each term on the same frozen state using the equations from [Ferrand et al.](https://doi.org/10.1002/fld.3666), [Mayrhofer et al.](https://arxiv.org/abs/1304.3692), [Chiron et al.](https://doi.org/10.1016/j.cpc.2018.08.001) and [Boregowda and Liu](https://doi.org/10.1016/j.matcom.2023.03.018). | Constant and affine fields, finite lattice sums and exact support integrals. [Maple inputs and pressure balance procedure](validation.md#periodic-hydrostatic-tank) |
