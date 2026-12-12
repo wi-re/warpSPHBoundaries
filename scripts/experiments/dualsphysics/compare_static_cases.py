@@ -7,12 +7,25 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import matplotlib.pyplot as plt
+import mpmath as mp
 import numpy as np
 from PIL import Image
 
 
 def eos(rho, rho0, b, gamma):
     return b*((rho/rho0)**gamma-1)
+
+
+def hydrostatic_pressure(z, level, g, rho0, b, gamma):
+    """Evaluate the Maple-verified barotropic hydrostat on the observed heights."""
+    heights, index = np.unique(z, return_inverse=True)
+    with mp.workdps(35):
+        surface, gravity, rest, bulk, exponent = map(mp.mpf, (level, g, rho0, b, gamma))
+        coefficient = (exponent-1)*rest*gravity/(bulk*exponent)
+        power = exponent/(exponent-1)
+        pressure = [bulk*(mp.power(1+coefficient*(surface-mp.mpf(float(height))), power)-1)
+                    for height in heights]
+    return np.asarray(pressure, dtype=float)[index]
 
 
 def constants(run):
@@ -37,7 +50,6 @@ def summarize(run, case):
     has_side_walls, is_pipe = case.startswith('english-'), case == 'ferrand-pipe'
     level = .5 if has_side_walls else 1.
     g = 9.81
-    c0sq = b*gamma/rho0
     initial = read_frame(run, 0)
     comparisons = []
     for frame in frames:
@@ -52,8 +64,8 @@ def summarize(run, case):
             exact = np.full_like(rho, 25.)
             gap = np.minimum(z, .21-z)
         else:
-            cold_density = rho0*(1+(gamma-1)*g*(level-z)/c0sq)**(1/(gamma-1))
-            exact = eos(cold_density, rho0, b, gamma)
+            endpoint = frame is frames[0] or frame is frames[-1]
+            exact = hydrostatic_pressure(z, level, g, rho0, b, gamma) if endpoint else None
             if has_side_walls:
                 wedge_h = 0. if case == 'english-flat-archive' else .24
                 slope = .24/.2773 if case == 'english-wedge-archive' else 1.
@@ -65,14 +77,18 @@ def summarize(run, case):
         stats = dict(time_s=time, fluid_count=len(rho), fill_per_span_m2=(mass/rho).sum(),
                      kinetic_energy=.5*mass*speed_sq.sum(), rms_speed_m_s=np.sqrt(speed_sq.mean()),
                      peak_speed_m_s=np.sqrt(speed_sq.max()), final_vertical_displacement_dp=np.max(abs(z-initial[:, 1]))/dp,
-                     rms_pressure_error_pa=np.sqrt(np.mean((pressure-exact)**2)),
+                     rms_pressure_error_pa=np.sqrt(np.mean((pressure-exact)**2)) if exact is not None else None,
                      min_clearance_m=float(gap.min()), count_outside=int(np.count_nonzero(gap < 0)))
         if has_side_walls:
             margin = 2*dp
             bulk = (z > margin) & (z < level-margin) & (np.abs(x) < 1.2-margin)
-            linear = rho0*g*np.maximum(level-z, 0)
-            stats['bulk_linear_hydrostatic_rms_over_head'] = np.sqrt(
-                np.mean(((pressure[bulk]-linear[bulk])/(rho0*g*level))**2))
+            stats['bulk_linear_hydrostatic_rms_over_head'] = None
+            if exact is not None:
+                with mp.workdps(35):
+                    head = mp.mpf(rho0)*mp.mpf(g)
+                    linear = np.asarray([head*(mp.mpf(level)-mp.mpf(float(height))) for height in z[bulk]], dtype=float)
+                stats['bulk_linear_hydrostatic_rms_over_head'] = np.sqrt(
+                    np.mean(((pressure[bulk]-linear)/(rho0*g*level))**2))
         comparisons.append(stats)
         if is_pipe and index == 1:
             assert int(frame['Steps']) == 1, 'Pipe first output must follow the first kick'
