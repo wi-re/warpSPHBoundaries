@@ -589,6 +589,66 @@ and common-state impact replay, then run the downstream P1 comparison on the
 new trajectory. The [diaphragm comparison](dualsphysics-dambreak.md#p1-sensing-area)
 measures an independent difference between the numerical gauge and the lab sensor.
 
+### Which pre-impact differences reach P1?
+
+At 0.200028 s, copy selected DualSPHysics fluid fields into the running
+warpSPH scheme once. Advance with the same integrator, reconstructed walls
+and accepted timestep schedule in every run. Match fluid IDs by release site.
+The control imports warpSPH's own state. Its near-bed velocity differs from
+the uninterrupted trajectory by at most $2.91\times10^{-7}$ m/s RMS through
+0.62 s. The largest reported pressure difference between those controls is
+$1.84\times10^{-6}$ kPa.
+
+| Fluid fields copied from DualSPHysics at 0.20 s | Near-bed velocity RMS difference at 0.30 s (m/s) | P1 at 0.450751 s (kPa) |
+| --- | ---: | ---: |
+| None | 0.046664 | 0 |
+| Densities only | 0.046674 | 0 |
+| Positions only | 0.028030 | 16.70 |
+| Velocities only | 0.026512 | 16.89 |
+| Positions, velocities and densities of two particles | 0.025967 | 17.80 |
+| Positions, velocities and densities of all particles | 0.000043 | 17.55 |
+| DualSPHysics reference | 0 | 17.53 |
+
+The velocity metric is $\sqrt{\sum_i |\mathbf v_i^{W}-\mathbf v_i^{D}|^2/N}$
+over the 956 fluid particles within 20 mm of the bed in DualSPHysics at
+0.30 s. The pressure column includes the gauge's $K=0.10$ reporting cutoff.
+At release, substituting the native fluid positions gives the same
+0.046664 m/s and the same zero pressure reading as the control.
+
+The two particles were selected by velocity difference at 0.20 s, before
+looking at the gauge. IDs 11303 and 11422 account for 53.24% of the squared
+velocity difference across all 7,200 particles. Their native centres are
+0.343 mm apart, about 3 mm above the bed and 0.78 m upstream of P1.
+The initial spacing is 5 mm. At 0.15 s the pair is still 16.48 mm apart
+in both solvers and its velocity discrepancy is already 0.000165 m/s RMS.
+At 0.20 s the separation is 0.481 mm in warpSPH and 0.343 mm in DualSPHysics,
+and the velocity discrepancy has grown to 0.00717 m/s. On those two particles the vector RMS
+difference in predictor pressure acceleration is 0.509 m/s² on the
+independently evolved states and 0.00268 m/s² on the same native state.
+The corresponding viscosity acceleration differences are 0.181 and
+0.000055 m/s².
+
+Over the full 0.40–0.60 s impact window, the 10 ms filtered P1 curve
+differs from DualSPHysics by 0.298 kPa RMS in the control, 0.112 kPa with
+the two particles replaced, and 0.061 kPa with all particles replaced.
+The eight native fluid particles within gauge support at 0.450751 s had a
+velocity difference of only 0.000011 m/s RMS at 0.20 s. Their position
+difference grows from 0.104 mm at 0.44005 s to 0.294 mm at 0.45004 s.
+Restarting the entire fluid state at 0.444447 s reduces the filtered P1
+curve difference over 0.465–0.490 s from 0.792 to 0.000011 kPa.
+
+These controlled runs locate a contribution from a close particle passage
+near the bed. Positions and velocities have already diverged there by
+0.20 s, and subsequent evolution amplifies their differences. Which
+earlier interaction first generated that difference remains open. The
+shared overprediction of the laboratory peak also remains open.
+[Field substitutions](../results/lobovsky-reference/state-restart/field-comparison.csv) ·
+[Pressure curves and velocity history](../results/lobovsky-reference/state-restart/restarts.png) ·
+[Filtered pressure scores](../results/lobovsky-reference/state-restart/p1-comparison.csv) ·
+[Predictor accelerations](../results/lobovsky-reference/state-restart/forces-020/predictor-accelerations.csv) ·
+[Two-particle trajectories](../results/lobovsky-reference/state-restart/pair-history.csv) ·
+[P1 contributor history](../results/lobovsky-reference/state-restart/p1-contributor-history.csv)
+
 ## Reproduction
 
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
@@ -738,3 +798,32 @@ the stock output directory and a fresh report directory.
 python scripts/experiments/compare_lobovsky_p1.py "$root/bed-ablation/all-three/fp64" \
   results/dual-case-survey/dambreak/dp5mm "$root/bed-ablation/p1"
 ```
+
+### Reproducing the fluid-state restarts
+
+Use the same experimental warpSPH source and environment as the combined
+release-density and viscosity trajectory above. The restart reads that
+trajectory, the native predictor records and the accepted timestep schedule.
+For the contributor history, export the native fluid snapshot for part 359
+into `wall-velocity-normalization/native-states/fluid_0359.csv` using the
+same PartVTK particle fields as the other snapshots.
+
+```sh
+root=results/lobovsky-reference
+dual=results/dual-case-survey/dambreak/dp5mm
+out="$root/state-restart"
+observer="$root/bed-ablation/reference/dual.log"
+restart=scripts/experiments/restart_lobovsky_trajectory.py
+python "$restart" "$root" "$dual" "$observer" warp .62 "$out/from-warp-020"
+python "$restart" "$root" "$dual" "$observer" dual .62 "$out/from-dual-020"
+python "$restart" "$root" "$dual" "$observer" pair .62 "$out/pair-020"
+for field in positions velocities densities; do
+  python "$restart" "$root" "$dual" "$observer" "$field" .475 "$out/$field"
+done
+python "$restart" "$root" "$dual" "$observer" positions .475 "$out/positions-release" --at-release
+python "$restart" "$root" "$dual" "$root/equations/dual.log" dual .51 "$out/from-dual-impact"
+python scripts/experiments/score_lobovsky_restarts.py "$root" "$dual"
+```
+
+The 0.20 s replay command above also exports the two acceleration components
+from each solver for every native fluid ID in `predictor-accelerations.csv`.

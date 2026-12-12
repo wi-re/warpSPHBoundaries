@@ -274,6 +274,15 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None, trajectory=None, 
                         compare(step,stage_name,name,terms[name][0][bed],observed_value[bed],
                                 'near bed, independently evolved fluid')
                     if step and trajectory is not None:
+                        columns = [f[:,2]]
+                        header = ['id']
+                        for term, field in [('pressure', 'dvdt_pressure'), ('viscosity', 'dvdt_diss')]:
+                            native, common = terms[term+'_m_s2']
+                            for label, values in [('dual', native), ('common', common), ('evolved', observed[field])]:
+                                columns.append(values)
+                                header.extend(f'{label}_{term}_{axis}_m_s2' for axis in ('x','z'))
+                        np.savetxt(root/'predictor-accelerations.csv', np.column_stack(columns), delimiter=',',
+                                   header=','.join(header), comments='')
                         accepted = ctx.integrator.function(state=alternate,dt=ctx.config.dt,f=ctx.stepFunction,
                             config=ctx.config,schemeConfig=ctx.schemeConfig,verbose=False).state.state
                         with h5py.File(trajectory) as history:
