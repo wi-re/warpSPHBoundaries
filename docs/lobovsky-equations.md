@@ -313,6 +313,66 @@ against 23.67 mm for the baseline and 24.47 mm for DualSPHysics.
 [Trajectory measurements](../results/lobovsky-reference/wall-trajectories/comparison.csv) ·
 [Laboratory trial statistics](../results/dual-case-survey/dambreak/dp5mm/experimental-p1.json)
 
+### Independent trajectories on the recorded DualSPHysics timesteps
+
+The only change relative to the 610.3 Pa·s run was the accepted step
+schedule. Both warpSPH runs used the two wall-density rules, the same
+static ghost geometry and identical initial fluid arrays. The CPU reference
+observer reproduced all 1,207 output times and step counts of the original
+reference. The first accepted step was 412.18 µs, the minimum 34.69 µs,
+and the median 61.55 µs. warpSPH reproduced all 11,143 accepted times
+exactly through 0.7000717543 s. This prescribes the recorded schedule
+independently of warpSPH's own force estimates.
+
+| Measurement | Stock DualSPHysics | warpSPH on its own steps | warpSPH on stock steps |
+| --- | ---: | ---: | ---: |
+| P1 signed impulse, 0.40–0.60 s (Pa·s) | 644.0 | 610.3 | 585.7 |
+| P1 impulse at common stock output times (Pa·s) | 644.0 | 609.5 | 588.0 |
+| Filtered P1 peak (kPa) | 10.80 | 9.14 | 8.98 |
+| P1 arrival (s) | 0.44151 | 0.44117 | 0.44129 |
+| Front RMS error against the experiment (mm) | 24.47 | 24.45 | 24.44 |
+| Maximum incursion over saved frames (mm) | 3.28 | 5.65 | 2.71 |
+
+Matching the timesteps increased the signed impulse discrepancy, including
+when sampling all three pressure traces at the same times. The pressure-curve
+RMS error changes little and its ranking depends on the observation cadence.
+[Scores](../results/lobovsky-reference/timestep-replay/comparison.csv) ·
+[Common-time control](../results/lobovsky-reference/timestep-replay/common-times/comparison.csv)
+
+Pairing each fluid particle by its release lattice site and then preserving
+its identity gives the following errors on the matched schedule. Position
+and velocity here are RMS Euclidean vector differences. The bed band contains
+particles within one kernel radius (20 mm) of the bed in the reference state.
+
+| Time (s) | Position RMS (mm) | Velocity RMS (m/s) | Particles in bed band (of 7,200) | Bed-band share of squared velocity error |
+| --- | ---: | ---: | ---: | ---: |
+| 0.10004 | 0.0127 | 0.00134 | 549 | 5.2% |
+| 0.20003 | 0.240 | 0.01258 | 724 | 98.2% |
+| 0.30001 | 2.681 | 0.06344 | 956 | 99.1% |
+| 0.40005 | 7.302 | 0.09869 | 1,153 | 98.6% |
+| 0.44005 | 9.611 | 0.11626 | 1,243 | 98.0% |
+
+The trajectories therefore separate along the bed before the downstream-wall
+impact. Spatial concentration alone cannot identify which force caused it.
+[Matched particle histories](../results/lobovsky-reference/timestep-replay/matched-fluid-history.csv)
+
+Two further differences have direct measurements. First, evaluating the first
+force-stage EOS on each solver's own initialized fluid densities gives
+41.48 Pa RMS pressure difference. At the top fluid row ($z=0.2975$ m) the
+native pressure is 0 Pa versus 24.53 Pa in warpSPH. At the bottom row
+($z=0.0025$ m) it is 2,894.00 versus 2,962.25 Pa. Over all release sites,
+the native pressures agree within 0.071 Pa with $\rho_0g(0.2975-z)$.
+warpSPH initializes $\rho/\rho_0=1+g(0.3000-z)/c_0^2$ and evaluates the
+Tait EOS during its first force call. Second, on the identical impact
+fluid state, with matched walls, the viscosity acceleration still differs by
+0.06048 m/s² (3.95% of the stock viscosity signal), compared with 0.00116 m/s²
+for the pressure force. For a nonzero approaching pair with equal physical
+inputs, the warpSPH to DualSPHysics viscosity-force ratio is
+$(\rho_0/\rho_j)[r^2+0.0025H^2]/[r^2+10^{-14}H^2]$.
+These measurements do not apportion the trajectory discrepancy between
+initialization and viscosity.
+[Initial pressure and matched-state force measurements](../results/lobovsky-reference/timestep-replay/impact-check/rates.csv)
+
 ## Reproduction
 
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
@@ -380,3 +440,38 @@ and ghost sites. All fluid and wall densities and pressures are calculated
 by the advancing solver. The 463 additional warpSPH wall sites stay active
 under their existing rules. The scorer's repeatable `--run LABEL DIRECTORY`
 argument plots named trajectories together.
+
+### Reproducing the timestep control
+
+Apply the [accepted-step observer](../scripts/experiments/dualsphysics/observe_accepted_dt.patch)
+in a disposable native CPU build and run the original tank through 0.70 s.
+The observer records the step actually taken and both candidate steps computed
+for the next advance. Extract its records from stdout.
+
+```sh
+out=results/lobovsky-reference/timestep-replay
+awk -F, 'BEGIN {print "step,time_s,dt_s,predictor_limit_s,corrector_limit_s"}
+  /^ACCEPTED_DT,/ {print substr($0,index($0,",")+1)}' "$out/dual.log" > "$out/accepted-dt.csv"
+```
+
+Use the same FP64 warpSPH source with both wall-rule patches as in the combined
+wall experiment. Supply the additional schedule to the existing benchmark driver.
+
+```sh
+walls=results/lobovsky-reference/wall-trajectories/combined/fp64
+ghosts=results/lobovsky-reference/wall-reconstruction/wall-fit.csv
+python scripts/experiments/run_lobovsky_impact.py "$out/fp64" sampled --dualsphysics \
+  --record --progress --stock-ghosts "$ghosts" --stock-timesteps "$out/accepted-dt.csv"
+python scripts/experiments/compare_lobovsky_reference.py "$out" \
+  results/dual-case-survey/dambreak/dp5mm --run 'warpSPH steps' "$walls" \
+  --run 'DualSPHysics steps' "$out/fp64"
+```
+
+The driver checks every accepted time. To compare P1 at common observation
+times, supply `--stock-output-times` to the scorer and use a second output
+directory. The scorer linearly interpolates each coverage-filtered pressure
+trace onto the stock output timestamps before integration and filtering.
+
+Run `python scripts/experiments/check_lobovsky_matched_steps.py "$out" results/dual-case-survey/dambreak/dp5mm`
+to reproduce the per-particle trajectory comparison. The script validates
+the saved warpSPH times against the times in the stock particle snapshots.

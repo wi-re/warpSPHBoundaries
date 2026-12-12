@@ -88,7 +88,7 @@ def warp_history(path, native):
     return np.array(samples).T, init, {**containment(points, dx), **first, 'max_incursion_mm': worst}
 
 
-def compare(root, dual, precisions=('fp32', 'fp64'), runs=None):
+def compare(root, dual, precisions=('fp32', 'fp64'), runs=None, stock_output_times=False):
     native = np.loadtxt(dual/'check-fluid_0000.csv', delimiter=';', skiprows=4, usecols=(0,2,7))
     p, k = [np.loadtxt(dual/f'pressure-wall_{name}.csv', delimiter=';', skiprows=4)
             for name in ('Press', 'Kcorr')]
@@ -143,6 +143,11 @@ def compare(root, dual, precisions=('fp32', 'fp64'), runs=None):
     for name, (t, pressure, kc) in histories.items():
         assert np.all(np.diff(t)>0)
         signal = np.where(kc >= .10, pressure, 0.)
+        if stock_output_times:
+            sample_times = p[:,1]
+            sample_times = sample_times[(sample_times >= t[0]) & (sample_times <= t[-1])]
+            signal = np.interp(sample_times, t, signal)
+            t = sample_times
         grid, filtered = smooth_trace(t, signal, 10.)
         impact = (grid >= .40) & (grid <= .60)
         arrived = np.flatnonzero((t >= .38) & (signal >= 1.))
@@ -179,6 +184,8 @@ if __name__ == '__main__':
                         help='Recorded warpSPH runs to score in this directory')
     parser.add_argument('--run', nargs=2, action='append', metavar=('LABEL','DIRECTORY'),
                         help='Compare named runs on the same plot and in the same table')
+    parser.add_argument('--stock-output-times', action='store_true',
+                        help='Sample the coverage-filtered P1 signal at native output times before scoring')
     args = parser.parse_args()
     runs = [(label, Path(directory)) for label, directory in args.run] if args.run else None
-    compare(args.root, args.dual, args.precisions, runs)
+    compare(args.root, args.dual, args.precisions, runs, args.stock_output_times)

@@ -1,6 +1,8 @@
 """Measure the 300 mm Lobovský dam-break impact with the current δ-SPH walls."""
 
 import argparse
+from bisect import bisect_left
+import csv
 from dataclasses import replace
 from functools import partial
 from hashlib import sha256
@@ -45,6 +47,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
     parser.add_argument('--stock-ghosts', type=Path, help='Use the recorded static reference ghost positions at matched wall sites')
+    parser.add_argument('--stock-timesteps', type=Path, help='Advance on the recorded DualSPHysics accepted steps')
     parser.add_argument('--nx', type=int, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float)
     parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
@@ -59,9 +62,29 @@ def main():
     analytic = args.walls == 'analytic'
 
     setup = {}
+    if args.stock_timesteps:
+        with args.stock_timesteps.open() as stream:
+            recorded = list(csv.DictReader(stream))
+        times = [float(row['time_s']) for row in recorded]
+        steps = [float(row['dt_s']) for row in recorded]
+        assert times[0] == 0 and all(dt > 0 for dt in steps)
+        assert all(t + dt == following for t, dt, following in zip(times, steps, times[1:]))
+        assert [int(row['step']) for row in recorded] == list(range(len(steps)))
+        times.append(times[-1] + steps[-1])
+        # The runner requests the next step even after it reaches the final time.
+        steps.append(min(float(recorded[-1][key]) for key in ('predictor_limit_s', 'corrector_limit_s')))
+
+        def recorded_timestep(ctx, system):
+            t = ctx.readTime(system)
+            i = bisect_left(times, t - 1e-12)
+            if i == len(times) or abs(t - times[i]) > 1e-12:
+                raise ValueError(f'Accepted time {t} is absent from the reference schedule')
+            return steps[i]
 
     def initialize(ctx, system):
         dambreakCase.initialConditions(ctx, system)
+        if args.stock_timesteps:
+            ctx.config.dt = steps[0]
         state = system.state
         fluid = state.kinds == 0
         interval = ctx.scratch['interiorDomain']
@@ -93,6 +116,8 @@ def main():
         dambreakCase, configureScheme=configure, initialConditions=initialize,
         buildSystem=partial(tank_system, split_rectangles=True) if analytic else dambreakCase.buildSystem,
     )
+    if args.stock_timesteps:
+        case = replace(case, timestep=recorded_timestep)
     # Keep the current wall model and use Lobovský's geometry and gauges by
     # default. A saved CaseSpec can vary the existing solver controls.
     spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
@@ -160,6 +185,9 @@ def main():
     rows = result.trajectory
     (output / 'trajectory.json').write_text(json.dumps(rows) + '\n')
     samples = [row for row in rows if row['step'] >= 0]
+    if args.stock_timesteps:
+        assert len(samples) == len(times) - 1
+        assert all(abs(row['t'] - t) <= 1e-12 for row, t in zip(samples, times[1:], strict=True))
     for row in samples:
         for gauge in range(len(setup['gauge_heights_m'])):
             if f'pProbe{gauge}Star' not in row:

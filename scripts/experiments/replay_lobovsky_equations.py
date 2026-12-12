@@ -17,6 +17,7 @@ from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusio
 from warpSPH.modules.mdbc.viscosityVelocity import computeViscosityBoundaryVelocities
 from warpSPH.modules.pressure.surfaceAware import computePressureForceSurfaceAware, computePressureSurfaceAwareWarp
 from warpSPH.modules.momentum import computeMomentum
+from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
 from warpSPHCore import (GradientScheme, OperationDirection, OperationProperties, SupportScheme,
                          WarpOperation, warpOperation)
 
@@ -79,6 +80,8 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
         init = by_id(pairs[(pairs[:,0]==0)&(pairs[:,1]==0)&(pairs[:,3]==0)], 2)
         fi, _ = map_rows(0,init[:,5:7])
         compare(0, 'initial', 'density_kg_m3', init[:,9], state.densities[fi].cpu().numpy())
+        initial_pressure = weaklyCompressibleEOS(state, ctx.schemeConfig)[fi].detach().cpu().numpy()
+        compare(0, 'initial', 'fluid_pressure_Pa', init[:,10], initial_pressure)
         for step in [0,6800]:
             for index, stage_name in enumerate(['predictor','corrector']):
                 selected = pairs[(pairs[:,0]==step)&(pairs[:,1]==index)]
