@@ -68,6 +68,43 @@ Fourtakas Fig. 13 over 0.44–0.65 s. The published experimental curve
 obscures some peak ordinates. The paper applies no filter to its traces.
 [Published ISPH, Figure 13](https://doi.org/10.3390/jmse14090863) · [Solver and ISPH traces](../results/dual-case-survey/dambreak/dp2p5mm/pressure-comparison.png)
 
+### P1 sensing area
+
+Keeping the native particle trajectories fixed, move the pressure sampling
+points vertically across the 4.2 mm circular sensing face centred 3 mm above
+the bed. For each point apply the same $K\ge0.10$ wetting rule. Average the
+resulting gauge pressure over the entire diaphragm, assuming no spanwise
+variation as in the 2D solver. A horizontal strip at vertical offset $s$ has
+width $2\sqrt{R^2-s^2}$ for $R=2.1$ mm. The existing warpSPH seven-point
+disc sampling gives the first estimate. Refining the chord integration from
+21 to 63 points changes the filtered peak by at most 0.05 kPa across the two
+resolutions. The table uses 63 points and the established 10 ms filter.
+[Lobovský et al., experimental sensor](https://arxiv.org/html/1308.0115#S2.SS5.SSS2)
+
+| Particle spacing | First 1 kPa, centre / disc (s) | Filtered peak, centre / disc (kPa) | Signed impulse, centre / disc (Pa·s) |
+| --- | ---: | ---: | ---: |
+| 5 mm | 0.44151 / 0.44129 | 10.80 / 8.76 | 644.0 / 613.7 |
+| 2.5 mm | 0.43576 / 0.43552 | 10.22 / 9.45 | 657.6 / 640.9 |
+
+At both resolutions the finite diaphragm lowers the filtered peak and
+changes the recorded arrival by less than 0.25 ms. Both filtered disc
+peaks exceed the laboratory median of 6.70 kPa and the central 95% upper
+limit of 7.27 kPa. At 5 mm the disc impulse also falls just below the
+experimental lower bound of 616.2 Pa·s.
+[5 mm samples](../results/lobovsky-reference/wall-velocity-normalization/sensor/dp5mm/sensor-comparison.csv) ·
+[2.5 mm samples](../results/lobovsky-reference/wall-velocity-normalization/sensor/dp2p5mm/sensor-comparison.csv)
+
+Run the same measurement for each saved stock particle resolution.
+
+```sh
+export PYTHONPATH="scripts/experiments:scripts${PYTHONPATH:+:$PYTHONPATH}"
+for spacing in dp5mm dp2p5mm; do
+  python scripts/experiments/dualsphysics/compare_lobovsky_sensor.py \
+    "results/dual-case-survey/dambreak/$spacing" ../DualSPHysics/bin/linux/MeasureTool_linux64 \
+    "results/lobovsky-reference/wall-velocity-normalization/sensor/$spacing"
+done
+```
+
 ### Comparison with the warpSPH reference scheme at 5 mm
 
 The primary observable is the signed pressure impulse at the 3 mm wall sensor,
