@@ -1,0 +1,165 @@
+"""Compare the H300 wall-pressure impulse, arrival and approaching surge at 5 mm."""
+import argparse
+from pathlib import Path
+
+import h5py
+import matplotlib.pyplot as plt
+import numpy as np
+
+from compare_channel_work import load_json, write_csv
+from plot_lobovsky_impact import impulse, smooth_trace
+from warpSPHCore.kernels.host_wendland import wendland2_C_d, wendland2_k
+
+
+def wall_probe(points, density, mass, support, c0):
+    # Gauge centre in the laboratory frame, 3 mm above the downstream bed.
+    q = np.linalg.norm(points - [1.61, .003], axis=1) / support
+    near = q < 1
+    if not np.any(near):
+        return 0., 0.
+    rho = density[near]
+    kernel = np.array([wendland2_k(r) for r in q[near]]) * float(wendland2_C_d(2)) / support**2
+    weights = (mass / rho) * kernel
+    pressure = (1000 * c0**2 / 7) * ((rho/1000)**7 - 1)
+    return float(np.average(pressure, weights=weights)), float(weights.sum())
+
+
+def containment(points, dx):
+    x, z = points.T
+    clearance = np.minimum.reduce([x, 1.61-x, z, .60-z])
+    return dict(end_max_incursion_mm=1000*max(0., -clearance.min()),
+                end_fluid_centres_outside_by_one_spacing=int((clearance < -dx).sum()))
+
+
+def crossed_faces(points, dx):
+    x, z = points.T
+    distances = (x.min(), 1.61-x.max(), z.min(), .60-z.max())
+    return ', '.join(face for face, d in zip(('upstream','downstream','bed','lid'), distances) if d < -dx)
+
+
+def warp_history(path, native):
+    case = load_json(path/'summary.json')
+    dx = case['dx_m']
+    assert not case['diverged'] and case['end_time_s'] >= .7
+    assert dx == .005 and not case['shifting'] and case['wall_impulse'] == 'off'
+    config = load_json(next(path.glob('*/resolvedConfiguration.json')))
+    solver = config['solverConfig']
+    assert config['simulationConfig']['dtype'] == 'torch.float' + path.name.removeprefix('fp')
+    assert solver['schemeName'] == 'DualSPHysics' and solver['pressureForceTerm'] == 'nonConservative'
+    assert solver['restDensity'] == 1000 and solver['eosType'] == 'stiffTait' and solver['polytropicExponent'] == 7
+    assert solver['diffusionParams']['approachOnly'] and solver['diffusionParams']['inviscidAlpha'] == .01
+    c0 = case['sound_speed_m_s']
+    with h5py.File(next(path.glob('*/trajectory.h5'))) as f:
+        fluid = f['combinedKinds'][:] == 0
+        mass = f['combinedMasses'][:][fluid]
+        support = f['combinedSupports'][:][fluid]
+        assert np.all(mass == mass[0]) and np.all(support == support[0])
+        np.testing.assert_allclose([mass[0], support[0]], [.025, .02], rtol=1e-6)
+        assert fluid.sum() == len(native) == 7200
+        shift = np.array(case['tank_min_m'])
+        initial = f['combinedPositions'][:][fluid].astype(float) - shift
+
+        def order(xz):
+            x,z = np.rint(xz/dx-.5).astype(int).T
+            return np.lexsort((x,z))
+
+        a, b = order(initial), order(native[:, :2])
+        np.testing.assert_array_equal(np.rint(initial[a]/dx-.5), np.rint(native[b,:2]/dx-.5))
+        initial_error = f['combinedDensities'][:][fluid][a] - native[b,2]
+        init = dict(max_coordinate_difference_m=np.abs(initial[a]-native[b,:2]).max(),
+                    initial_density_difference_rms_kg_m3=np.sqrt(np.mean(initial_error**2)))
+        samples = [(0., 0., 0., initial[:,0].max()+dx/2)]
+        first = dict(first_outside_one_spacing_s=None, first_crossed_face='')
+        for key in sorted(f['times'], key=lambda k:int(k.removeprefix('frame_'))):
+            t = float(f['times'][key][0])
+            points = f['positions'][key][:][fluid].astype(float) - shift
+            rho = f['densities'][key][:][fluid].astype(float)
+            assert np.isfinite(points).all() and np.all(np.isfinite(rho) & (rho>0))
+            if first['first_outside_one_spacing_s'] is None:
+                face = crossed_faces(points, dx)
+                if face:
+                    first = dict(first_outside_one_spacing_s=t, first_crossed_face=face)
+            p, coverage = wall_probe(points, rho, mass[0], support[0], c0)
+            bed = points[:,1] <= 2*dx
+            samples.append((t, p*.001, coverage, points[bed,0].max()+dx/2))
+    assert abs(t-.70) < .0003
+    return np.array(samples).T, init, {**containment(points, dx), **first}
+
+
+def compare(root, dual):
+    native = np.loadtxt(dual/'check-fluid_0000.csv', delimiter=';', skiprows=4, usecols=(0,2,7))
+    p, k = [np.loadtxt(dual/f'pressure-wall_{name}.csv', delimiter=';', skiprows=4)
+            for name in ('Press', 'Kcorr')]
+    np.testing.assert_array_equal(p[:,:2], k[:,:2])
+    # Independent check of the offline Warp gauge against MeasureTool on native particle output.
+    check = []
+    for path in sorted((dual/'snapshots').glob('fluid_[0-9]*.csv')):
+        part = int(path.stem.split('_')[-1])
+        if .4 <= p[part,1] <= .6 and k[part,2] >= .10:
+            values = np.loadtxt(path, delimiter=';', skiprows=4, usecols=(0,2,7))
+            obs, vol = wall_probe(values[:,:2], values[:,2], .025, .02, 24.26107994298687)
+            check.append(dict(time_s=p[part,1], pressure_error_Pa=obs-p[part,2],
+                              kernel_sum_error=vol-k[part,2]))
+    assert len(check) > 0
+    assert max(abs(row['pressure_error_Pa']) for row in check) < 1.
+    assert max(abs(row['kernel_sum_error']) for row in check) < .0001
+    write_csv(root/'probe-crosscheck.csv', check)
+    labfront = np.genfromtxt(dual/'experimental-front.csv', delimiter=',', names=True)
+    labband = np.genfromtxt(dual/'experimental-p1-band.csv', delimiter=',', names=True)
+    histories = {'DualSPHysics': (p[:,1], p[:,2]*.001, k[:,2])}
+    fronts = {'DualSPHysics': (labfront['time_s'], labfront['dual_m'])}
+    last = sorted((dual/'snapshots').glob('fluid_[0-9]*.csv'))[-1]
+    assert abs(p[int(last.stem.split('_')[-1]),1]-.7) < .0003
+    end = {'DualSPHysics': containment(np.loadtxt(last, delimiter=';', skiprows=4, usecols=(0,2)), .005)}
+    history = np.genfromtxt(dual/'physical-history.csv', delimiter=',', names=True)
+    crossed = history[history['min_tank_clearance_m'] < -.005]
+    first_time, face = None, ''
+    if len(crossed):
+        first_time = crossed[0]['time_s']
+        frame = dual/'snapshots'/f"fluid_{int(crossed[0]['part']):04d}.csv"
+        face = crossed_faces(np.loadtxt(frame, delimiter=';', skiprows=4, usecols=(0,2)), .005)
+    end['DualSPHysics'].update(first_outside_one_spacing_s=first_time, first_crossed_face=face)
+    inits = []
+    for label in ('fp32','fp64'):
+        name = 'warpSPH ' + label.upper()
+        (t, pressure, kc, front), init, end[name] = warp_history(root/label, native)
+        histories[name] = (t, pressure, kc)
+        fronts[name] = (t, front)
+        inits.append(dict(solver=name, **init))
+    write_csv(root/'initial-state.csv', inits)
+
+    fig, (ax, fx) = plt.subplots(1, 2, figsize=(10, 3.8), layout='constrained')
+    ax.fill_between(labband['time_s'], labband['p025_kPa'], labband['p975_kPa'],
+                    color='0.85', label='Lab central 95%')
+    ax.plot(labband['time_s'], labband['median_kPa'], color='black', label='Lab median')
+    fx.plot(labfront['time_s'], labfront['experiment_m'], color='black', label='Lab')
+    output = []
+    for name, (t, pressure, kc) in histories.items():
+        assert np.all(np.diff(t)>0)
+        signal = np.where(kc >= .10, pressure, 0.)
+        grid, filtered = smooth_trace(t, signal, 10.)
+        impact = (grid >= .40) & (grid <= .60)
+        arrived = np.flatnonzero((t >= .38) & (signal >= 1.))
+        assert len(arrived) > 0
+        ft, front = fronts[name]
+        residual = np.interp(labfront['time_s'], ft, front) - labfront['experiment_m']
+        output.append(dict(solver=name, impulse_Pa_s=1000*impulse(t, signal),
+                           arrival_1kPa_s=t[arrived[0]], filtered_peak_kPa=filtered[impact].max(),
+                           front_rmse_mm=1000*np.sqrt(np.mean(residual**2)), **end[name]))
+        ax.plot(grid, filtered, label=name)
+        fx.plot(ft, front, label=name)
+    write_csv(root/'comparison.csv', output)
+    ax.set(xlim=(.39,.61), xlabel='Time after release (s)', ylabel='P1 pressure, 10 ms FWHM (kPa)')
+    fx.set(xlim=(0,.455), ylim=(.57,1.67), xlabel='Time after release (s)', ylabel='Bed-front position (m)')
+    ax.legend(fontsize=8)
+    fx.legend(fontsize=8)
+    fig.savefig(root/'impact.png', dpi=160)
+    plt.close(fig)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path)
+    parser.add_argument('dual', type=Path)
+    args = parser.parse_args()
+    compare(args.root, args.dual)

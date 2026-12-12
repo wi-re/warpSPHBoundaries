@@ -13,6 +13,8 @@ from check_mirrored_hydrostatic_tank import tank_system
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import dambreakCase
 from warpSPH.runner import CaseSpec, run
+from warpSPH.enumTypes import EquationOfState
+from warpSPHCore import get_torch_precision
 from warpSPH.runner.media import encodeFrames
 
 
@@ -26,6 +28,12 @@ GAUGE_RADIUS = 0.0021
 
 def configure(ctx):
     dambreakCase.configureScheme(ctx)
+    if ctx.spec.scheme == 'DualSPHysics':
+        # Physical water units and the EOS/viscosity branch of the stock H300 input.
+        ctx.schemeConfig.fluid.restDensity = 1000.
+        ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
+        ctx.schemeConfig.fluid.polytropicExponent = 7.
+        ctx.schemeConfig.diffusionParams.approachOnly = True
     # Phase the regular lattice so the nominal tank and reservoir faces lie
     # between rows. The published geometry and probe positions stay fixed.
     ctx.config.domain.min += ctx.config.dx / 2
@@ -41,7 +49,10 @@ def main():
     parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
     parser.add_argument('--progress', action='store_true')
     parser.add_argument('--record', action='store_true', help='Record velocity video and particle states')
+    parser.add_argument('--dualsphysics', action='store_true', help='Run the stock H300 settings with the warpSPH reference scheme')
     args = parser.parse_args()
+    if args.dualsphysics and (args.walls != 'sampled' or args.case_spec):
+        parser.error('--dualsphysics uses the sampled-wall benchmark input')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     analytic = args.walls == 'analytic'
@@ -91,6 +102,11 @@ def main():
                     pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS),
         schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
     )
+    if args.dualsphysics:
+        spec = spec.merged(scheme='DualSPHysics', kernel='Wendland2', cflFactor=.2,
+                           precision=str(get_torch_precision()).removeprefix('torch.'),
+                           params=dict(shifting=False, alpha=.01, pressureProbeDiscRadius=0.),
+                           schemeOverrides=dict(mdbcNoPenShiftMode='off', pressureForceTerm='nonConservative'))
     if args.case_spec:
         spec = CaseSpec.load(args.case_spec)
     nx = spec.nx if args.nx is None else args.nx
@@ -130,7 +146,7 @@ def main():
         nx=nx, tLimit=end_time,
         plot=args.record, video=False, show=False, plotBackend='vispy',
         plotInterval=frame_stride, store=args.record and not analytic,
-        storeMode='trajectory', exportInterval=0.001, progress=args.progress,
+        storeMode='trajectory', exportInterval=0.00025 if spec.scheme == 'DualSPHysics' else 0.001, progress=args.progress,
         exportRoot=str(output),
         params={'markerSize': 3} if args.record else {},
     )
