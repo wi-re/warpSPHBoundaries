@@ -95,7 +95,7 @@ def compare(root):
                   initial_interior_volume_m2=clear[0, 4], final_interior_volume_m2=clear[-1, 4],
                   simulation_exclusions={key:sum(int(row[key].replace(',', '')) for row in outputs)
                                          for key in ('NpOutPos','NpOutRho','NpOutMov')},
-                  steps=sum(int(row['Steps'].replace(',', '')) for row in outputs))
+                  steps=int(table(run/'Run.csv')[0]['Steps'].replace(',', '')))
     x, z, rho = np.loadtxt(probes/'field_0070.csv', delimiter=';', skiprows=4, usecols=(0, 2, 4)).T
     result['nearest_final_particle_to_wake_gauge_m'] = float(np.min(np.hypot(x+3., z)))
     xbins = np.linspace(-17, 17, 137)
