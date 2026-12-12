@@ -745,6 +745,53 @@ Five of six focused CPU diffusion tests passed in both trees. The
 uncorrected-gradient cancellation test gave 0.221898 against a limit of 0.2
 in both. [Original test log](../results/poiseuille-diffusion-length/baseline-tests.log) · [Changed test log](../results/poiseuille-diffusion-length/diffusion-tests.log)
 
+### Source of the wall-pressure difference at 5 s
+
+On the same unshifted predictor at 5.00019 s, both solvers used a matrix
+fit at all 250 common wall sites. Their ghost positions agreed within 16 nm.
+For these stationary horizontal walls the normal component of the body force
+is zero, so pressure cloning adds no normal acceleration term.
+
+Let $A$ be the ghost's moment matrix and
+$b(f)=\sum_j (m_j/\rho_j) f_j(W_j,\partial_x W_j,\partial_z W_j)^T$.
+The first row of $A^{-1}$ gives the fitted value. DualSPHysics accumulates the
+absolute-density right-hand side using $m_j$ and stores the fitted density
+in FP32. warpSPH fits the offset $\rho_j-\rho_0$ and supplies that offset
+directly to the Tait equation. In exact arithmetic the fits differ by
+$\rho_0$, since $b(1)$ is the first column of $A$.
+
+Two controls separate the fit from the equation of state. First, evaluate
+warpSPH's pressure equation using each solver's stored wall densities. Second,
+accumulate $b(\rho-\rho_0)$ alongside the native DualSPHysics fit, with its
+actual neighbors, weights and inverse matrix. The extra sum only writes to
+the observation log. Feed its fitted offset into the same warpSPH equation.
+The reference wall pressure has RMS 855 µPa in DualSPHysics.
+
+| Wall pressure supplied | RMS difference from DualSPHysics wall pressure (µPa) | RMS difference from warpSPH wall pressure (µPa) |
+|---|---:|---:|
+| Native warpSPH | 12.03 | 0 |
+| warpSPH equation on stored warpSPH density | 12.20 | 3.42 |
+| warpSPH equation on stored DualSPHysics density | 0.0000463 | 12.03 |
+| warpSPH equation on the centered DualSPHysics fit | 12.03 | 0.000144 |
+
+The native wall-pressure difference comes from the finite-precision density
+fit and the density supplied to the pressure equation. Rounding warpSPH's
+fitted offset into its stored density alone leaves almost the entire
+difference. Feeding DualSPHysics' stored wall densities through warpSPH's
+pressure equation reduces the paired fluid pressure-acceleration difference
+from 0.02317 to 0.00001481 mm/s². The native DualSPHysics wall-normal pressure
+acceleration has RMS 3.285 mm/s². This test isolates one predictor and does
+not measure how that discrepancy accumulates in the trajectory.
+[Wall pressures by ID](../results/poiseuille-wall-pressure/warp/walls.csv) · [Wall statistics](../results/poiseuille-wall-pressure/wall-summary.json) · [Fluid acceleration controls](../results/poiseuille-wall-pressure/warp/paired-rms.csv)
+
+To reproduce, apply both the existing rate observation patch and the
+[wall fit observation patch](../scripts/experiments/dualsphysics/observe_channel_wall_fit.patch)
+to the CPU build copy, then run the 5 s predictor recipe above with
+`root=results/poiseuille-wall-pressure`. The replay reads the additional
+`WALL_FIT` records when present. All 12 saved particle frames through 5.5 s
+matched the stock unshifted run byte for byte. The earlier wall and fluid
+rate observations also reproduced exactly.
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

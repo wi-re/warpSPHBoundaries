@@ -1,0 +1,26 @@
+--- a/JSphCpu_mdbc.cpp
++++ b/JSphCpu_mdbc.cpp
+@@ -264,1 +264,3 @@
++      const bool observewall=sim2d && Nstep==3953 && InterStep==INTERSTEP_SymPredictor && CODE_IsNormal(code[p1]);
++      tfloat3 centered=TFloat3(0);
+       //-Calculates ghost node position.
+@@ -311,3 +313,7 @@
+             const float vfrz=frz*volp2;
+-
++            if(observewall){
++              const float delta=velrhop2.w-RhopZero;
++              centered.x+=vwab*delta; centered.y+=vfrx*delta; centered.z+=vfrz*delta;
++            }
++
+             //===== Velocity =====
+@@ -352,3 +358,10 @@
+               if(condinf<=50 && !CODE_IsFlexStrucFlex(code[p1]))//-If matrix is well conditioned use matrix inverse for density and shepherd for velocity.
++              {
+                 rhofinal=float(invacorr2.a11*rhop1 + invacorr2.a12*gradrhop1.x + invacorr2.a13*gradrhop1.z);
++                if(observewall){
++                  const double delta=invacorr2.a11*centered.x + invacorr2.a12*centered.y + invacorr2.a13*centered.z;
++                  printf("WALL_FIT,%u,%.17g,%.17g,%.17g,%.9g,%.17g,%.9g\n",
++                    idp[p1],TimeStep,gposp1.x,gposp1.z,rhofinal,delta,condinf);
++                }
++              }
+               else//-If ill conditioned use shepherd.

@@ -47,15 +47,18 @@ def _read_probe(log, directory):
     np.testing.assert_allclose(saved[:, 1:3], f[:, 3:5], rtol=0, atol=1.2e-7)
     # The stock CSV uses eight significant decimal digits; the stage dump round-trips FP32.
     np.testing.assert_allclose(saved[:, 3:], f[:, 5:8], rtol=1e-7, atol=0)
-    return f, b, by_id(records('STATE_WALL,')), initial
+    fits = by_id(records('WALL_FIT,')) if any(line.startswith('WALL_FIT,') for line in lines) else None
+    return f, b, by_id(records('STATE_WALL,')), initial, fits
 
 
 def replay_rates(output, system, ctx, setup, log, directory):
     from warpSPH.modules.deltaSPH.densityDiffusion import computeDensityDiffusion
+    from warpSPH.modules.eos import weaklyCompressibleEOS
+    from warpSPH.modules.mdbc.english2025 import computeMdbcDensityEnglish2025
     from warpSPH.modules.pressure import computePressureForceSurfaceAware
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
-    f, b, walls, initial = _read_probe(log, directory)
+    f, b, walls, initial, fits = _read_probe(log, directory)
     opts = dict(line.strip().split('=', 1) for line in (directory / 'Run.out').read_text().splitlines() if '=' in line)
     for k, v in [('Kernel', '"Wendland"'), ('Shifting', '"None"'), ('No Penetration', 'False'),
                  ('Boundary', '"mDBC"'), ('SlipMode', '"No-slip"'), ('Viscosity', '"Laminar"'),
@@ -105,8 +108,11 @@ def replay_rates(output, system, ctx, setup, log, directory):
             return
         if frame.f_code is computeDensityDiffusion.__code__:
             observed['diffusion_scaling'] = frame.f_locals['drhodt_scaling']
+        elif fits is not None and frame.f_code is computeMdbcDensityEnglish2025.__code__:
+            rows, _, fitted = frame.f_locals['matrixFit']
+            observed['fitted_ghosts'] = rows[fitted]
         elif frame.f_code is _deltaSPH_rhs.__code__:
-            for key in ('drhodt_diss', 'dvdt_pressure'):
+            for key in ('drhodt_diss', 'dvdt_pressure', 'densityPerturbation'):
                 observed[key] = frame.f_locals[key]
 
     previous = sys.getprofile()
@@ -168,14 +174,54 @@ def replay_rates(output, system, ctx, setup, log, directory):
             w.writerow(cols)
             w.writerows(zip(*cols.values(), strict=True))
 
+    wall_fields = dict(id=walls[:, 0].astype(int), z_m=walls[:, 2], dual_pressure=walls[:, 6],
+                       warp_pressure=host(stage.pressures[wall]), dual_mode=walls[:, 7].astype(int))
+    wall_controls = []
+    if fits is not None:
+        # The fit probe emits a record only for the 2D matrix branch. Check coverage
+        # before comparing its centered fit with the native wall fields.
+        np.testing.assert_array_equal(fits[:, 0], walls[:, 0])
+        np.testing.assert_array_equal(fits[:, 1], f[0, 2])
+        np.testing.assert_array_equal(fits[:, 4].astype('f4'), walls[:, 5].astype('f4'))
+        ghosts = torch.where(stage.kinds == 2)[0]
+        ghost_of_wall = dict(zip(host(stage.ghostIndices[ghosts]), host(ghosts), strict=True))
+        assert len(ghost_of_wall) == len(ghosts)
+        matched_ghosts = [ghost_of_wall[i] for i in host(wall)]
+        assert np.isin(matched_ghosts, host(observed['fitted_ghosts'])).all()
+        ghost_positions = host(stage.positions[matched_ghosts]) + center
+        ghost_error = ghost_positions - fits[:, 2:4]
+        ghost_error[:, 0] -= setup['period'] * np.rint(ghost_error[:, 0] / setup['period'])
+        offsets = observed['densityPerturbation']
+        wall_fields.update(dual_stored_density=walls[:, 5].astype('f4'),
+                           warp_stored_density=host(stage.densities[wall]),
+                           warp_density_offset=host(offsets[wall]), dual_centered_fit_offset=fits[:, 5],
+                           dual_fit_condition=fits[:, 6], ghost_position_difference_m=np.linalg.norm(ghost_error, axis=1))
+
+        # Only the resulting wall pressures enter these force replays. All fluid
+        # pressures, volume weights and particle positions stay at their stage values.
+        dual_densities = stage.densities.clone()
+        dual_densities[wall] = dual_densities.new_tensor(walls[:, 5])
+        dual_offsets = offsets.clone()
+        dual_offsets[wall] = dual_offsets.new_tensor(fits[:, 5])
+        for label, densities, perturbation in [('warp_stored', stage.densities, None),
+                                               ('dual_stored', dual_densities, None),
+                                               ('dual_centered_fit', dual_densities, dual_offsets)]:
+            eos = weaklyCompressibleEOS(replace(stage, densities=densities), ctx.schemeConfig,
+                                        densityPerturbation=perturbation)
+            field = stage.pressures.clone()
+            field[wall] = eos[wall]
+            wall_fields[label + '_eos_pressure'] = host(field[wall])
+            key = label + '_wall_pressure_control'
+            columns[key] = pressure_acceleration(replace(stage, pressures=field))
+            wall_controls.append(key)
+    write_csv('walls.csv', wall_fields)
     write_csv('particles.csv', columns)
-    write_csv('walls.csv', dict(id=walls[:, 0].astype(int), z_m=walls[:, 2], dual_pressure=walls[:, 6],
-                                warp_pressure=host(stage.pressures[wall]), dual_mode=walls[:, 7].astype(int)))
     comparisons = [('dual_continuity', 'warp_continuity'), ('dual_diffusion', 'warp_diffusion'),
                    ('dual_diffusion_fluid', 'warp_diffusion'),
                    ('dual_diffusion_fluid', 'warp_diffusion_dual_length'), ('dual_density_rate', 'warp_density_rate'),
                    *(('dual_pressure_az', key) for key in ('warp_pressure_az', 'dual_fluid_pressure_control',
                       'dual_wall_pressure_control', 'all_dual_pressure_control'))]
+    comparisons.extend(('dual_pressure_az', key) for key in wall_controls)
     distance = np.minimum(f[:, 4], setup['gap'] - f[:, 4])
     with (output / 'paired-rms.csv').open('w') as stream:
         writer = csv.writer(stream)
