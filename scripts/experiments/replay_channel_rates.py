@@ -1,0 +1,191 @@
+"""Compare two production predictor RHS evaluations on one sampled channel state."""
+
+import csv
+from dataclasses import replace
+import json
+import sys
+
+import numpy as np
+import torch
+
+
+def _read_probe(log, directory):
+    lines = log.read_text().splitlines()
+    def records(prefix):
+        rows = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
+        if not rows:
+            raise ValueError(f'{log} contains no {prefix.rstrip(",")} records')
+        return np.loadtxt(rows, delimiter=',')
+
+    def by_id(a):
+        if not np.isfinite(a).all() or len(np.unique(a[:, 0])) != len(a):
+            raise ValueError('Duplicate IDs or nonfinite data in the DualSPHysics probe')
+        return a[np.argsort(a[:, 0])]
+
+    pairs = records('STATE_PAIR,')
+    f, b = (by_id(pairs[pairs[:, 1] == k]) for k in (0, 1))
+    np.testing.assert_array_equal(f[:, 0], b[:, 0])
+    np.testing.assert_array_equal(f[:, 2:9], b[:, 2:9])
+    assert np.unique(f[:, 2]).size == 1
+    with (directory / 'RunPARTs.csv').open() as stream:
+        frames = {float(r['TimeStep [s]']): int(r['Part']) for r in csv.DictReader(stream, delimiter=';')
+                  if r['Part'].isdigit()}
+    part = min(frames, key=lambda t: abs(t - f[0, 2]))
+    np.testing.assert_allclose(part, f[0, 2], atol=1e-12, rtol=0)
+
+    def fluid_frame(part_number):
+        with (directory / 'data' / f'PartCsv_{part_number:04}.csv').open() as stream:
+            rows = csv.DictReader(stream, delimiter=';')
+            return by_id(np.array([[float(r[k]) for k in ('Idp', 'Pos.x [m]', 'Pos.z [m]', 'Vel.x [m/s]',
+                                                           'Vel.z [m/s]', 'Rho [kg/m^3]')]
+                                   for r in rows if int(r['Type']) == 3]))
+
+    initial = fluid_frame(0)
+    saved = fluid_frame(frames[part])
+    np.testing.assert_array_equal(initial[:, 0], f[:, 0])
+    np.testing.assert_array_equal(saved[:, 0], f[:, 0])
+    np.testing.assert_allclose(saved[:, 1:3], f[:, 3:5], rtol=0, atol=1.2e-7)
+    # The stock CSV uses eight significant decimal digits; the stage dump round-trips FP32.
+    np.testing.assert_allclose(saved[:, 3:], f[:, 5:8], rtol=1e-7, atol=0)
+    return f, b, by_id(records('STATE_WALL,')), initial
+
+
+def replay_rates(output, system, ctx, setup, log, directory):
+    from warpSPHCore import sphKernel_xi
+    from warpSPH.modules.pressure import computePressureForceSurfaceAware
+    from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
+
+    f, b, walls, initial = _read_probe(log, directory)
+    opts = dict(line.strip().split('=', 1) for line in (directory / 'Run.out').read_text().splitlines() if '=' in line)
+    for k, v in [('Kernel', '"Wendland"'), ('Shifting', '"None"'), ('No Penetration', 'False'),
+                 ('Boundary', '"mDBC"'), ('SlipMode', '"No-slip"'), ('Viscosity', '"Laminar"'),
+                 ('StepAlgorithm', '"Symplectic"'), ('DensityDiffusion', '"Molteni and Colagrossi 2009"')]:
+        np.testing.assert_equal(opts[k], v)
+    state = system.state
+    center = np.array([setup['period'], setup['gap']]) / 2
+    dx = setup['dx']
+    np.testing.assert_allclose([float(opts[k]) for k in ('Dp', 'KernelSize', 'Cs0', 'FixedDt')],
+                               [dx, setup['support'], setup['c0'], float(ctx.config.dt)], rtol=2e-7)
+    np.testing.assert_allclose([float(opts[k]) for k in ('RhopZero', 'Gamma', 'DensityDiffusionValue')],
+                               [setup['rest_density'], ctx.schemeConfig.fluid.polytropicExponent,
+                                ctx.schemeConfig.diffusionParams.densityDelta], rtol=2e-7)
+
+    def host(v):
+        return v.detach().cpu().numpy()
+
+    def site_indices(kind, sites):
+        rows = np.flatnonzero(host(state.kinds) == kind)
+        points = host(state.positions)[rows].astype(float) + center
+        cells = np.rint(points / dx - .5).astype(int)
+        lookup = {tuple(c): i for c, i in zip(cells, rows)}
+        assert len(lookup) == len(rows)
+        mapped = np.array([lookup[tuple(c)] for c in np.rint(sites / dx - .5).astype(int)])
+        assert len(np.unique(mapped)) == len(mapped)
+        np.testing.assert_allclose(host(state.positions)[mapped] + center, sites, atol=2e-7, rtol=0)
+        return torch.as_tensor(mapped, device=state.positions.device)
+
+    fluid = site_indices(0, initial[:, 1:3])
+    wall = site_indices(1, walls[:, 1:3])
+    assert len(fluid) == setup['fluid_count'] == int((state.kinds == 0).sum())
+    physical_wall = np.flatnonzero(host(state.kinds) == 1)
+    extra = np.setdiff1d(physical_wall, host(wall))
+    zmin, zmax = f[:, 4].min(), f[:, 4].max()
+    extra_z = host(state.positions)[extra, 1] + center[1]
+    assert np.all(np.maximum(zmin - extra_z, extra_z - zmax) > setup['support'])
+
+    state.positions[fluid] = state.positions.new_tensor(f[:, 3:5] - center)
+    state.velocities[fluid] = state.velocities.new_tensor(f[:, 5:7])
+    state.densities[fluid] = state.densities.new_tensor(f[:, 7])
+    system.t = state.positions.new_tensor(f[0, 2])
+    system.adjacency = None
+    observed = {}
+
+    def capture(frame, event, result):
+        if event == 'return' and frame.f_code is _deltaSPH_rhs.__code__ and result is not None:
+            for key in ('drhodt_diss', 'dvdt_pressure'):
+                observed[key] = frame.f_locals[key]
+
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(capture)
+        update, adj, stage, *_ = ctx.stepFunction(system, ctx.config.dt / 2, ctx.config, ctx.schemeConfig, stageIndex=0)
+    finally:
+        sys.setprofile(previous)
+    velocity = host(stage.velocities[fluid])
+    density = host(stage.densities[fluid])
+    np.testing.assert_array_equal(velocity, f[:, 5:7].astype('f4'))
+    np.testing.assert_array_equal(density, f[:, 7].astype('f4'))
+    pos = host(stage.positions[fluid])
+    np.testing.assert_array_equal(pos, (f[:, 3:5] - center).astype('f4'))
+    np.testing.assert_allclose(host(stage.masses[fluid]), float(opts['MassFluid']), rtol=2e-7)
+    np.testing.assert_allclose(host(stage.supports[fluid]), float(opts['KernelSize']), rtol=2e-7)
+
+    def pressure_acceleration(st):
+        return host(computePressureForceSurfaceAware(st, ctx.config, ctx.schemeConfig, adj)[fluid, 1])
+
+    reference_z = f[:, 11] + b[:, 11]
+    warp_z = host(observed['dvdt_pressure'][fluid, 1])
+    np.testing.assert_array_equal(warp_z, pressure_acceleration(stage))
+
+    # Keep the force operator, positions and densities fixed. Substitute only pressure inputs.
+    def with_pressures(use_fluid, use_wall):
+        pressure = stage.pressures.clone()
+        if use_fluid:
+            pressure[fluid] = pressure.new_tensor(f[:, 8])
+        if use_wall:
+            pressure[wall] = pressure.new_tensor(walls[:, 6])
+        return pressure_acceleration(replace(stage, pressures=pressure))
+
+    kin = host(update.drhodt_kin[fluid])
+    total = host(update.drhodt[fluid])
+    dual_kin = f[:, 9] + b[:, 9]
+    dual_diff = f[:, 10] + b[:, 10]
+    warp_length = setup['support'] / float(sphKernel_xi(ctx.config.kernel.value, ctx.config.dim))
+    dual_length = float(opts['KernelH'].split()[0])
+    diffusion = host(observed['drhodt_diss'][fluid])
+    # Diffusion is linear in its length prefactor. Hold the measured pair sum fixed.
+    matched_length_diffusion = diffusion.astype(float) * (dual_length / warp_length)
+    columns = dict(id=f[:, 0].astype(int), x_m=f[:, 3], z_m=f[:, 4], rho_kg_m3=density,
+                   dual_continuity=dual_kin, warp_continuity=kin,
+                   dual_diffusion_fluid=f[:, 10], dual_diffusion_wall=b[:, 10],
+                   dual_diffusion=dual_diff, warp_diffusion=diffusion, warp_diffusion_dual_length=matched_length_diffusion,
+                   dual_density_rate=dual_kin+dual_diff, warp_density_rate=total,
+                   dual_fluid_pressure=f[:, 8], warp_fluid_pressure=host(stage.pressures[fluid]),
+                   dual_pressure_az=reference_z, warp_pressure_az=warp_z,
+                   dual_fluid_pressure_control=with_pressures(True, False),
+                   dual_wall_pressure_control=with_pressures(False, True),
+                   all_dual_pressure_control=with_pressures(True, True))
+
+    def write_csv(name, cols):
+        with (output / name).open('w') as stream:
+            w = csv.writer(stream)
+            w.writerow(cols)
+            w.writerows(zip(*cols.values(), strict=True))
+
+    write_csv('particles.csv', columns)
+    write_csv('walls.csv', dict(id=walls[:, 0].astype(int), z_m=walls[:, 2], dual_pressure=walls[:, 6],
+                                warp_pressure=host(stage.pressures[wall]), dual_mode=walls[:, 7].astype(int)))
+    comparisons = [('dual_continuity', 'warp_continuity'), ('dual_diffusion', 'warp_diffusion'),
+                   ('dual_diffusion_fluid', 'warp_diffusion'),
+                   ('dual_diffusion_fluid', 'warp_diffusion_dual_length'), ('dual_density_rate', 'warp_density_rate'),
+                   *(('dual_pressure_az', key) for key in ('warp_pressure_az', 'dual_fluid_pressure_control',
+                      'dual_wall_pressure_control', 'all_dual_pressure_control'))]
+    distance = np.minimum(f[:, 4], setup['gap'] - f[:, 4])
+    with (output / 'paired-rms.csv').open('w') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['region', 'count', 'reference', 'comparison', 'reference_rms', 'comparison_rms',
+                         'rms_difference', 'max_abs_difference', 'id_at_max'])
+        for region, mask in [('all', np.ones(len(f), dtype=bool)), ('wall', distance <= setup['support']),
+                             ('interior', distance > setup['support'])]:
+            for a, c in comparisons:
+                ref = columns[a][mask].astype(float)
+                value = columns[c][mask].astype(float)
+                err = value - ref
+                rms = [np.sqrt(np.mean(v*v)) for v in (ref, value, err)]
+                worst = np.argmax(abs(err))
+                writer.writerow([region, len(ref), a, c, *rms, abs(err[worst]), int(f[mask, 0][worst])])
+    (output / 'inputs.json').write_text(json.dumps(dict(time_s=f[0, 2], fluid=len(f), common_walls=len(wall),
+        extra_walls_outside_support=len(extra), fluid_position_max_error_m=float(abs(pos + center - f[:, 3:5]).max()),
+        wall_position_max_error_m=float(abs(host(stage.positions[wall]) + center - walls[:, 1:3]).max()),
+        dual_diffusion_length_m=dual_length, warp_diffusion_length_m=warp_length,
+        fluid_velocity_and_density_bitwise_equal=True), indent=2)+'\n')

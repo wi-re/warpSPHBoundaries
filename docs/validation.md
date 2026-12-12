@@ -624,6 +624,78 @@ the excess at 20 s comes from particles beyond one kernel support (0.08 m)
 from the walls. This locates the final error, without identifying where it
 originated. [Four-run comparison](../results/poiseuille-native-shift/report.md) · [Unshifted transverse velocity history](../results/poiseuille-native-shift/unshifted-crossflow.csv) · [Unshifted streamwise error by region](../results/poiseuille-native-shift/unshifted-regions.csv)
 
+### Unshifted density and pressure rates at 5 s
+
+At 5.00019226 s the independent trajectories still have similar RMS transverse
+speeds (warpSPH 0.0256 mm/s, DualSPHysics 0.0287 mm/s). Take the accepted
+DualSPHysics state at this time and evaluate the next predictor once in each
+solver. Compare the same 1,250 fluid IDs. All fluid velocities and densities
+round-trip exactly in FP32. Translating to warpSPH's centered FP32 coordinates
+changes fluid positions by at most 15 nm. Common stationary wall sites differ
+by at most 34 nm. Both solvers reconstruct their own wall fields.
+
+For each ID, split the density rate as $\dot\rho_i=C_i+D_i$, with $C_i$ the
+continuity contribution from relative particle velocity and $D_i$ the density
+diffusion. Measure $a^p_{z,i}$, the wall-normal component of acceleration
+from pressure alone. The final column is $\sqrt{\sum_i (q_i^W-q_i^D)^2/N}$.
+
+| Predictor quantity | DualSPHysics RMS | warpSPH RMS | Paired RMS difference |
+|---|---:|---:|---:|
+| Continuity, kg/(m³ s) | 2.67132e−4 | 2.67134e−4 | 1.70e−7 |
+| Density diffusion, kg/(m³ s) | 9.57057e−5 | 6.48640e−5 | 3.15e−5 |
+| Total density rate, kg/(m³ s) | 2.63726e−4 | 2.61399e−4 | 3.15e−5 |
+| Pressure acceleration, mm/s² | 3.28452 | 3.28439 | 0.02317 |
+
+**Where the density-rate difference comes from.** The channel has zero gravity.
+Writing $\mathbf r_{ij}=\mathbf x_i-\mathbf x_j$, both diffusion sums contain
+$2\delta c_0 h\,(m_j/\rho_j)(\rho_i-\rho_j)\,\mathbf r_{ij}\cdot\nabla_i W_{ij}$
+in real arithmetic. They evaluate it differently.
+
+- DualSPHysics uses $h=H/2=0.04000$ m for support radius $H=0.08$ m, divides
+  by $r_{ij}^2+(0.1h)^2$, and includes fluid and active mDBC wall neighbors.
+  Its implementation forms the density factor as $m_j(\rho_i/\rho_j-1)$.
+  [Pair sum](../../DualSPHysics/src/source/JSphCpu.cpp) · [Constants](../../DualSPHysics/src/source/JSph.cpp)
+- warpSPH uses $h=H/\xi=0.028355$ m, with $\xi$ the 2D Wendland C2 packing
+  ratio times its kernel scale. Its configured Fourtakas sum uses fluid
+  neighbors, forms the density difference before volume weighting, and
+  divides by $(r_{ij}+10^{-14}H)^2$.
+  [Length and neighbor selection](../../warpSPH/src/warpSPH/modules/deltaSPH/densityDiffusion.py) · [Pair sum](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_densityDelta.py)
+
+The DualSPHysics probe records the fluid and wall sums separately. Comparing
+only the fluid contributions gives a paired RMS difference of 2.467e−5
+kg/(m³ s). Multiplying the recorded warpSPH fluid sum by the independently
+determined length ratio $0.04/0.028355$ reduces that to 2.479e−6 kg/(m³ s).
+This isolates the linear prefactor while preserving every pair weight.
+DualSPHysics' wall contribution alone has RMS 9.879e−6 kg/(m³ s) over all
+particles. These RMS values are correlated and do not add linearly.
+
+**Where the pressure-acceleration difference comes from.** Re-evaluate the
+warpSPH pressure force on the same stage with just one pressure field
+substituted. Using DualSPHysics fluid pressures gives 0.02317 mm/s² paired
+RMS error. Using its wall pressures gives 0.00001479 mm/s². For the 1,050
+particles beyond one kernel support of both walls, the native pressure-force
+difference is already 0.00001445 mm/s². This locates the discrepancy in the
+wall pressure supplied to the force at this instant. A single predictor does
+not establish the effect of either discrepancy on the 20 s velocity errors.
+
+To reproduce, apply the [rate observation patch](../scripts/experiments/dualsphysics/observe_channel_rates.patch)
+with `patch -p1` inside a disposable copy of DualSPHysics 5.4.355
+(`ef3721a8`, `src/source`) and build its CPU executable. Use the same fixed-step
+input as the four-run comparison above. The probe records step 3953 before the
+predictor advances the fluid. Set `probe_exe` to the instrumented executable.
+
+```bash
+root=results/poiseuille-same-state
+mkdir -p "$root"
+"$probe_exe" "$case" "$root/dual" -shifting:none -ompthreads:4 -tmax:5.501 -sv:binx,info,csv -svres:1 > "$root/dual.log"
+python scripts/experiments/run_channel_drag.py "$root/warp" sampled --poiseuille --no-shifting --contact off --no-video --replay-rates "$root/dual.log" "$root/dual"
+```
+
+All 12 particle CSVs through 5.5 s matched the stock executable and the
+previous unshifted trajectory byte for byte. The replay writes per-ID values,
+paired statistics for the wall and interior regions, and input checks.
+[Particle rates](../results/poiseuille-same-state/warp/particles.csv) · [Paired statistics](../results/poiseuille-same-state/warp/paired-rms.csv) · [Wall pressures](../results/poiseuille-same-state/warp/walls.csv) · [Input checks](../results/poiseuille-same-state/warp/inputs.json)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
