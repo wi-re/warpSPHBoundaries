@@ -792,6 +792,60 @@ to the CPU build copy, then run the 5 s predictor recipe above with
 matched the stock unshifted run byte for byte. The earlier wall and fluid
 rate observations also reproduced exactly.
 
+### Move the subtraction outside the wall fit
+
+On warpSPH `983cf23d`, the [experimental patch](../scripts/experiments/poiseuille-absolute-wall-fit.patch)
+changes the matrix-fit input from $\rho_j-\rho_0$ to $\rho_j$ and subtracts
+$\rho_0$ after the fit. Thus the wall offset becomes $L_g(\rho)-\rho_0$.
+The pressure equation, FP32 arithmetic, Shepard fallback, diffusion length
+$H/2$, and particle initialization are the same in both runs. Shifting and
+contact are off. The experiment loads the patch into a temporary copy of the
+wall module.
+
+At the same 5 s predictor, all 250 wall pressures changed. The paired wall
+pressure difference from DualSPHysics went from 12.03 to 15.49 µPa RMS. The
+wall-normal pressure-acceleration difference over the 1,250 fluid particles
+went from 0.02317 to 0.02199 mm/s². Subtraction order alone does not reproduce
+the rounding of the DualSPHysics CPU sums in warpSPH's GPU implementation.
+[Replay measurements](../results/poiseuille-wall-fit-order/replay-comparison.json)
+
+| RMS quantity (mm/s) | DualSPHysics | Centered fit | Absolute-density fit |
+|---|---:|---:|---:|
+| Transverse speed at 10 s | 0.0311 | 0.1723 | 0.2049 |
+| Transverse speed at 20 s | 3.8175 | 3.7553 | 4.6189 |
+| Streamwise error against the exact profile at 20 s | 8.8814 | 9.2360 | 8.4626 |
+
+Moving the subtraction lowered the 20 s streamwise error and increased
+the transverse speed. Across the 21 half-second outputs from 10 to 20 s,
+the RMS gap to the DualSPHysics transverse-speed history increased from
+1.170 to 1.209 mm/s. The two warpSPH runs started with identical particle
+fields. Matching particles by ID at 20 s gives an RMS difference of
+7.72 mm in height and 28.35 mm/s in streamwise velocity. Both retained
+all 1,250 particles and completed 15,814 steps, taking 186.61 s for the
+centered fit and 185.60 s for the reordered fit (11.80 and 11.74 ms/step).
+The reordering has a measurable trajectory effect and gives mixed accuracy
+on this case. The centered fit remains the production choice.
+[Velocity errors](../results/poiseuille-wall-fit-order/comparison.csv) · [Transverse history](../results/poiseuille-wall-fit-order/crossflow-history.csv) · [Paired particle differences](../results/poiseuille-wall-fit-order/paired-particles.csv)
+
+Run the following from the checkout root in the channel benchmark environment
+with `scripts/experiments` on `PYTHONPATH`. Use `mode = "replay"` for the
+5 s state and `mode = "trajectory"` in a fresh process for the 20 s run.
+
+```python
+from pathlib import Path
+from run_channel_drag import run_channel
+from run_pcbi_tank import experiment_solver
+
+root = Path("results/poiseuille-wall-fit-order")
+dual = Path("results/poiseuille-wall-pressure")
+mode = "replay"
+inputs = (dual / "dual.log", dual / "dual") if mode == "replay" else None
+with experiment_solver(changes=["poiseuille-absolute-wall-fit.patch"],
+                       extra_modules=["warpSPH.modules.mdbc.english2025"]):
+    run_channel(root / mode, "sampled", 50, 20., None, False, shifting=False,
+                poiseuille=True, contact="off", rate_replay=inputs)
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
