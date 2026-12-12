@@ -80,7 +80,7 @@ def compare(root, case, centre):
     square = case.startswith('square')
     steady = case in ('circle-re20', 'circle-re40')
     end = CASES[case][5]
-    start = {'circle-re20': 14., 'circle-re40': 105., 'circle-re100': 90., 'square-re100': 120.}[case]
+    start = {'circle-re20': 14., 'circle-re40': 105., 'circle-re100': 60., 'square-re100': 120.}[case]
     reference = REFERENCES[case]
     if not times[-1] >= end-.00001:
         raise ValueError('Incomplete run')
