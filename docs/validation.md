@@ -1491,6 +1491,29 @@ mkdir -p "$root/impact"
 python scripts/experiments/dualsphysics/replay_symplectic.py "$root/impact" --device cuda:0
 ```
 
+### Pressure equation selected by the reference preset
+
+For the unshifted Wendland reference, DualSPHysics 5.4.355 computes
+$\mathbf a_i^p=-\sum_j m_j (p_i+p_j)\nabla_i W_{ij}/(\rho_i\rho_j)$.
+The channel driver explicitly selects this existing warpSPH operator.
+The named warpSPH reference preset at `4ace15b0` still inherits the
+Antuono pressure option. For a negative-pressure query outside the
+surface class that option uses $p_j-p_i$ in the numerator. The force
+difference for those queries at fixed inputs is consequently
+$2p_i\sum_j m_j\nabla_i W_{ij}/(\rho_i\rho_j)$, which can be small on
+an approximately symmetric lattice. [DualSPHysics force](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/JSphCpu.cpp#L859-L865)
+
+In the saved 5.00019 s channel predictor, supplying the same recorded
+fluid and wall pressures to each operator changed the transverse
+acceleration of 600 of 1,250 particles. The RMS discrepancy against
+DualSPHysics was $4.08\times10^{-6}$ m/s² with the inherited option and
+$1.47\times10^{-8}$ m/s² with the pressure sum, on a reference signal of
+$3.28\times10^{-3}$ m/s². Both operators gave the same results on the
+200 near-wall particles in that state. The pressure-choice difference
+affects the public preset. The channel pressure-work comparison above
+already uses the pressure sum throughout.
+[Per-particle pressures and accelerations](../results/dual-case-survey/symplectic/step/particles.csv) · [Errors by region](../results/dual-case-survey/symplectic/step/paired-rms.csv)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

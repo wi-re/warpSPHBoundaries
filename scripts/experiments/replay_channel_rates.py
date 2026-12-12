@@ -135,21 +135,21 @@ def replay_rates(output, system, ctx, setup, log, directory):
     np.testing.assert_allclose(host(stage.masses[fluid]), float(opts['MassFluid']), rtol=2e-7)
     np.testing.assert_allclose(host(stage.supports[fluid]), float(opts['KernelSize']), rtol=2e-7)
 
-    def pressure_acceleration(st):
-        return host(computePressureForceSurfaceAware(st, ctx.config, ctx.schemeConfig, adj)[fluid, 1])
+    def pressure_acceleration(st, scheme=None):
+        return host(computePressureForceSurfaceAware(st, ctx.config, scheme or ctx.schemeConfig, adj)[fluid, 1])
 
     reference_z = f[:, 11] + b[:, 11]
     warp_z = host(observed['dvdt_pressure'][fluid, 1])
     np.testing.assert_array_equal(warp_z, pressure_acceleration(stage))
 
     # Keep the force operator, positions and densities fixed. Substitute only pressure inputs.
-    def with_pressures(use_fluid, use_wall):
+    def with_pressures(use_fluid, use_wall, scheme=None):
         pressure = stage.pressures.clone()
         if use_fluid:
             pressure[fluid] = pressure.new_tensor(f[:, 8])
         if use_wall:
             pressure[wall] = pressure.new_tensor(walls[:, 6])
-        return pressure_acceleration(replace(stage, pressures=pressure))
+        return pressure_acceleration(replace(stage, pressures=pressure), scheme)
 
     kin = host(update.drhodt_kin[fluid])
     total = host(update.drhodt[fluid])
@@ -180,6 +180,11 @@ def replay_rates(output, system, ctx, setup, log, directory):
             w.writerows(zip(*cols.values(), strict=True))
 
     if ctx.scheme.name == 'DualSPHysics':
+        # The channel requests the pressure sum. Measure the reference preset's
+        # inherited pressure choice on the identical recorded pressure fields.
+        preset = type(ctx.schemeConfig)()
+        columns['preset_pressure_az_shared'] = with_pressures(
+            True, True, replace(ctx.schemeConfig, pressureForceTerm=preset.pressureForceTerm))
         from warpSPH.modules.deltaSPH.densityDiffusion import computeScalarFieldDiffusion
         from warpSPHCore import OperationDirection
         term = ctx.schemeConfig.diffusionParams.densityDiffusionTerm
@@ -291,6 +296,8 @@ def replay_rates(output, system, ctx, setup, log, directory):
                    *(('dual_pressure_az', key) for key in ('warp_pressure_az', 'dual_fluid_pressure_control',
                       'dual_wall_pressure_control', 'all_dual_pressure_control'))]
     comparisons.extend(('dual_pressure_az', key) for key in wall_controls)
+    if 'preset_pressure_az_shared' in columns:
+        comparisons.append(('dual_pressure_az', 'preset_pressure_az_shared'))
     comparisons.extend(viscosity_comparisons)
     if 'warp_ddt1_total_shared' in columns:
         comparisons.extend([('dual_diffusion_fluid', 'warp_ddt1_fluid_shared'),
