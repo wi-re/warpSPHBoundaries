@@ -58,7 +58,7 @@ continuity. The pressures entering the force follow
 $p(\rho)=\rho_0c_0^2[(\rho/\rho_0)^7-1]/7$ after each solver reconstructs
 its boundary density.
 
-The artificial viscosity laws differ even for two fluid particles. With
+The artificial viscosity laws at warpSPH revision `fe594bcb` differ even for two fluid particles. With
 $s=\min(0,(v_i-v_j)\cdot r)$ and $\bar\rho=(\rho_i+\rho_j)/2$, the pair
 accelerations for this configuration are
 
@@ -76,7 +76,7 @@ For 2D Wendland C2 in warpSPH, $\xi=1.487\times1.897367\simeq2.82$.
 The effective viscosity length is 7.09 mm in warpSPH and 10.00 mm in
 DualSPHysics. The density weight and short-distance denominator also differ.
 
-## Measured stage differences
+## Measured stage differences before correcting the viscosity length
 
 DualSPHysics supplied the positions, velocities and densities of all 7,200
 fluid particles at release and again during wall impact at 0.444447 s.
@@ -146,6 +146,73 @@ apportion that integrated impulse difference.
 
 [All stage measurements and controls](../results/lobovsky-reference/equations/rates.csv)
 
+## Kernel lengths and the viscosity correction
+
+The measured case uses fixed support, sampled stationary walls and Wendland C2.
+Here $H=20$ mm is the cutoff and $h=H/2=10$ mm is the DualSPHysics smoothing
+length. Core's 2D kernel scale is $s_K=1.897367$ and its packing coefficient
+gives $\xi=1.487s_K$. These quantities enter different operations.
+
+| Operation | Length or coefficient actually used | Evidence at wall impact |
+| --- | --- | --- |
+| Particle search, kernel value and gradient | Same cutoff $H$ and same Wendland polynomial. With $q=r/H$, $W=A(1+4q)(1-q)^4/h^2$ and $\nabla_iW=-B(1-q)^3r_{ij}/h^4$. Stock uses $A=0.557$, $B=2.7852$. Core uses $7/(4\pi)$ and $35/(4\pi)$ respectively. | The coefficients differ by 0.00759% and 0.000413% respectively. |
+| Initialization and equation of state | warpSPH initializes fluid density with $\rho_0(1+g\,\mathrm{depth}/c_0^2)$. Both evaluate Tait pressure with the same $c_0$, $\gamma$ and $\rho_0$. | Initial density differs by 0.0691 kg/m³ RMS. Fluid pressure on the same midpoint densities differs by 0.0353 Pa RMS. |
+| Sampled mDBC density and pressure | Uses the kernel, its gradient and ghost geometry with the configured 5 mm particle spacing. Wall reconstruction and fallback rules differ as described above. | 2.30 kPa wall-pressure error on the 1,918 matched sites with $\lvert p_\mathrm{stock}\rvert>1$ Pa. |
+| Continuity and pressure acceleration | The pair equations above use the kernel gradient without a separate smoothing-length multiplier. The case explicitly selects the pressure sum. | With common physical pair inputs, RMS errors are 0.0119 kg/m³/s and 0.000143 m/s² respectively. |
+| Mode-1 density diffusion | Both use $\delta H c_0$ and $r^2+(0.05H)^2$. | 98.84 kg/m³/s RMS error with each solver's own walls, 0.00994 with common wall density and pressure. |
+| Artificial viscosity | Corrected the length from $H/\xi$ to $H/2$ in the registered scheme's particle interactions, including sampled walls. warpSPH still multiplies by $\rho_0/\rho_j$ and uses $r^2+10^{-14}H^2$. | The paired RMS error fell from 0.424 to 0.0608 m/s². Supplying all stock pair inputs leaves 0.0605 m/s². |
+| Gravity and stage integration | Constant gravity $(0,-9.81)$ m/s². The predictor, velocity kick, trapezoidal drift and Padé density update use the supplied rates and timestep. | The same-rate, same-step integrator residuals are given above. Total acceleration with independent walls still differs by 6.750 m/s² after the viscosity change. |
+| Timestep selection | warpSPH's acoustic bound uses $H/s_K$. Its acceleration bound uses $0.25\sqrt{H/(a_{\max}+10^{-7})}/s_K$, and its viscosity bound uses $0.125H^2/(\nu s_K)$. Stock starts at $h/c_0$ and subsequently uses its acceleration and acoustic/pair-velocity criteria. | 86.90 µs versus 38.80 µs at impact. The viscosity-length correction changes the force coefficient only. |
+
+On the same 1,918 wall sites, the paired density difference is 4.843 kg/m³ RMS.
+The reconstructed wall velocity supplied to viscosity differs by 0.07981 m/s RMS
+(8.28% of the stock signal). The gravity and external forcing differences
+are both zero at every measured stage.
+
+The stock timestep before limits is
+$\mathrm{CFL}\min(\sqrt{h/a_{\max}},\ h/[\max(c_0,10v_{\max})+hD_{\max}])$,
+where $D_{\max}$ is the nonnegative maximum of the pairwise
+$(v_{ij}\cdot r_{ij})/(r_{ij}^2+(0.05H)^2)$.
+The stock run excluded zero particles through 0.70 s. Shifting and optional
+no-penetration were off, and the Wendland run exercises no cubic tensile term.
+The analytic element-wall viscosity implementation also contains $H/\xi$;
+the sampled mDBC result above does not qualify that separate discretization.
+The optional shared delta shifting code also uses $H/s_K$ in its displacement
+scale. This comparison supplies no measurement with shifting enabled.
+
+### Pressure acceleration by particle
+
+At the impact midpoint the two component RMS accelerations are 34.7948 and
+34.9252 m/s². Their difference is 0.1304 m/s². Subtracting corresponding
+vectors first gives 6.7498 m/s² RMS over the same 7,200 particles.
+One particle 3.97 mm from the downstream wall and 8.76 mm above the bed
+has $(a_x,a_z)=(1211.26,695.00)$ m/s² in stock and $(1573.55,38.49)$ m/s²
+in warpSPH. It contributes 85.70% of the squared difference. The five largest
+contributors account for 99.73%. Summing
+$\|a-b\|^2=(\|a\|-\|b\|)^2+2(\|a\|\|b\|-a\cdot b)$ over particles
+attributes 11.04% to magnitude differences and 88.96% to direction differences.
+[Paired pressure accelerations and positions](../results/lobovsky-reference/equations/impact-pressure-acceleration.csv)
+
+### Independent trajectories through 0.70 s
+
+Only the artificial-viscosity length changed between the two FP64 warpSPH runs.
+The same wall probe, kernel-coverage cutoff and 10 ms filter were applied throughout.
+
+| Quantity | Stock DualSPHysics | warpSPH before | warpSPH after |
+| --- | ---: | ---: | ---: |
+| P1 pressure impulse (Pa·s) | 644.0 | 608.0 | 575.1 |
+| P1 filtered peak (kPa) | 10.80 | 8.95 | 9.10 |
+| Arrival at 1 kPa (s) | 0.44151 | 0.43665 | 0.44065 |
+| Front-position RMS error against the experiment (mm) | 24.47 | 27.45 | 23.67 |
+
+The pressure impulse discrepancy grew from 5.6% to 10.7%. Arrival and the
+filtered peak moved closer to stock. The corrected run first placed a fluid
+centre more than one spacing beyond the upstream face at 0.58733 s. Neither
+earlier run crossed that threshold at the recorded output times.
+[Before](../results/lobovsky-reference/spacing-ablation/comparison.csv) ·
+[After](../results/lobovsky-reference/viscosity-length/comparison.csv) ·
+[Corrected stage measurements](../results/lobovsky-reference/viscosity-length/rates.csv)
+
 ## Reproduction
 
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
@@ -164,4 +231,16 @@ out=results/lobovsky-reference/equations
 export PYTHONPATH="scripts/experiments:scripts${PYTHONPATH:+:$PYTHONPATH}"
 warpSPHCore_PRECISION=float64 python scripts/experiments/replay_lobovsky_equations.py \
   "$out" results/lobovsky-reference/spacing-ablation/fp64/caseSpec.json
+```
+
+For the corrected comparison use warpSPH revision `9e286c2c`. In a fresh
+output directory link the same stock `dual.log` and `run/` and execute the
+replay above with that directory as its first argument. Run and score the
+corresponding independent trajectory in the same environment.
+
+```sh
+out=results/lobovsky-reference/viscosity-length
+export warpSPHCore_PRECISION=float64
+python scripts/experiments/run_lobovsky_impact.py "$out/fp64" sampled --dualsphysics --record --progress
+python scripts/experiments/compare_lobovsky_reference.py "$out" results/dual-case-survey/dambreak/dp5mm --precisions fp64
 ```

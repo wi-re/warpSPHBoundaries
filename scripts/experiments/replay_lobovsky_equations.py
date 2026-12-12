@@ -14,6 +14,7 @@ from warpSPH.runner.runner import deviceScalar
 from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 from warpSPH.modules.deltaSPH.densityDiffusion import computeScalarFieldDiffusion
 from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusion
+from warpSPH.modules.mdbc.viscosityVelocity import computeViscosityBoundaryVelocities
 from warpSPH.modules.pressure.surfaceAware import computePressureForceSurfaceAware, computePressureSurfaceAwareWarp
 from warpSPH.modules.momentum import computeMomentum
 from warpSPHCore import (GradientScheme, OperationDirection, OperationProperties, SupportScheme,
@@ -99,8 +100,10 @@ def replay(root, spec_file):
                 observed = {}
                 def capture(frame,event,result):
                     if event=='return' and frame.f_code is _deltaSPH_rhs.__code__:
-                        for field in ('drhodt_diss','dvdt_pressure','dvdt_diss'):
+                        for field in ('drhodt_diss','dvdt_pressure','dvdt_diss','dvdt_gravity','dvdt_forcing'):
                             observed[field] = frame.f_locals[field][fi].detach().cpu().numpy()
+                    if event=='return' and frame.f_code is computeViscosityBoundaryVelocities.__code__:
+                        observed['viscosity_wall_velocity'] = result[wi].detach().cpu().numpy()
                 previous = sys.getprofile()
                 try:
                     sys.setprofile(capture)
@@ -126,8 +129,18 @@ def replay(root, spec_file):
                     'total_density_rate_kg_m3_s':(reference_r,update.drhodt[fi].detach().cpu().numpy()),
                     'pressure_m_s2':(ref[:,2:4],observed['dvdt_pressure']),
                     'viscosity_m_s2':(ref[:,4:6],observed['dvdt_diss']),
+                    'gravity_m_s2':(np.broadcast_to([0.,-9.81],reference_a.shape),observed['dvdt_gravity']),
+                    'external_forcing_m_s2':(np.zeros_like(reference_a),observed['dvdt_forcing']),
                     'total_acceleration_m_s2':(reference_a,update.dvdt[fi].detach().cpu().numpy())}
                 clearance = np.min(np.c_[f[:,5],1.61-f[:,5],f[:,6],.60-f[:,6]],axis=1)
+                if step == 6800 and stage_name == 'corrector':
+                    stock_pressure_accel, warp_pressure_accel = terms['pressure_m_s2']
+                    with (root/'impact-pressure-acceleration.csv').open('w', newline='') as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(('id', 'x_m', 'z_m', 'stock_ax_m_s2', 'stock_az_m_s2',
+                                         'warp_ax_m_s2', 'warp_az_m_s2'))
+                        writer.writerows(zip(f[:,2].astype(int), f[:,5], f[:,6],
+                                             *stock_pressure_accel.T, *warp_pressure_accel.T, strict=True))
                 for name,(native,warp) in terms.items():
                     for band,mask in [('all fluid',np.ones(len(f),bool)),('near wall',clearance<.02),
                                       ('interior',clearance>=.02)]:
@@ -154,6 +167,10 @@ def replay(root, spec_file):
                 wet = np.abs(w[common,6])>1.0
                 compare(step,stage_name,'wall_pressure_Pa',w[common,6][wet],
                         st.pressures[wi].detach().cpu().numpy()[wet],'matched wall sites |stock p| > 1 Pa')
+                compare(step,stage_name,'wall_density_kg_m3',w[common,5][wet],
+                        st.densities[wi].detach().cpu().numpy()[wet],'matched wall sites |stock p| > 1 Pa')
+                compare(step,stage_name,'viscosity_wall_velocity_m_s',w[common,8:10][wet],
+                        observed['viscosity_wall_velocity'][wet],'matched wall sites |stock p| > 1 Pa')
                 # Replay the pair operators with the exact physical wall sites, active masses,
                 # density, pressure and tangential viscosity velocity recorded by the stock solver.
                 assert common.all() and len(wi)==4520
