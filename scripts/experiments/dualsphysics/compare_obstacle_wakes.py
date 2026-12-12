@@ -16,12 +16,13 @@ from run_obstacle_wakes import CASES
 REFERENCES = {
     'circle-re20': dict(drag=2.045, pressure_drag=1.233, viscous_drag=.812, wake_length_D=.94),
     'circle-re40': dict(drag=1.522, pressure_drag=.998, viscous_drag=.524, wake_length_D=2.345),
+    'circle-re100': dict(drag=1.315, pressure_drag=.979, viscous_drag=.336, strouhal=.165),
     'square-re100': dict(drag=1.460, pressure_drag=1.414, viscous_drag=.046, lift_std=.139,
                         strouhal=.146),
 }
 
 
-def extract(root, bindir, computeforces, width, height, centre, square):
+def extract(root, bindir, computeforces, width, height, centre, steady):
     probes = root / 'probes'
     probes.mkdir(exist_ok=True)
     data = root / 'run' / 'data'
@@ -36,12 +37,10 @@ def extract(root, bindir, computeforces, width, height, centre, square):
     run('volume', bindir / 'PartVTK_linux64', '-savestatscsv', probes / 'channel',
         f'-onlypos:0:-0.1:{-height/2}:{width}:0.1:{height/2}',
         '-onlytype:-all,+fluid', '-vars:-all,+rhop,+vol')
-    xmin, xmax, half_height = ((centre-.75, centre+.75, .75) if square
-                              else (centre-.75, centre+3.5, 1.5))
     run('clearance', bindir / 'PartVTK_linux64', '-savecsv', probes / 'fluid',
-        f'-onlypos:{xmin}:-0.1:{-half_height}:{xmax}:0.1:{half_height}',
+        f'-onlypos:{centre-.75}:-0.1:-1.5:{centre+3.5}:0.1:1.5',
         '-onlytype:-all,+fluid', '-vars:-all,+idp')
-    if not square:
+    if steady:
         run('centreline', bindir / 'MeasureTool_linux64',
             f'-pointsdef:ptels[x={centre+.62}:0.02:{centre+3},y=0:1:0,z=0:1:0]',
             '-onlytype:-all,+fluid', '-kclimit:0', '-vars:-all,+vel,+kcorr', '-savecsv', probes / 'centreline')
@@ -79,8 +78,9 @@ def compare(root, case, centre):
     rows = [row for row in table(run / 'RunPARTs.csv') if row['Part'].isdigit()]
     times = np.array([float(row['TimeStep [s]']) for row in rows])
     square = case.startswith('square')
+    steady = case in ('circle-re20', 'circle-re40')
     end = CASES[case][5]
-    start = {'circle-re20': 14., 'circle-re40': 105., 'square-re100': 120.}[case]
+    start = {'circle-re20': 14., 'circle-re40': 105., 'circle-re100': 90., 'square-re100': 120.}[case]
     reference = REFERENCES[case]
     if not times[-1] >= end-.00001:
         raise ValueError('Incomplete run')
@@ -108,7 +108,7 @@ def compare(root, case, centre):
             (abs(2*gauge_x[np.argmin(abs(gauge_t-times[i]))]-force['pressure'][i, 0])
              for i in aligned), default=None),
     }
-    if square:
+    if not steady:
         result['shedding_pressure_lift'] = shedding(gauge_t, 2*gauge_z, start)
     approach_t, approach_u = np.loadtxt(run/'GaugesVel_Approach.csv', delimiter=';',
                                         skiprows=1, usecols=(0, 1)).T
@@ -116,7 +116,9 @@ def compare(root, case, centre):
     stats = table(probes/'channel_stats.csv', skip=3)
     if len(stats) != len(rows):
         raise ValueError('Missing volume records')
+    radius = 2 * float(table(run/'Run.csv')[0]['H'])
     clearance = []
+    wake_probe_distances = []
     volume = []
     inside = []
     for i, row in enumerate(stats):
@@ -126,6 +128,7 @@ def compare(root, case, centre):
             raise ValueError(f'Missing near-body particles in frame {i}')
         distance = np.maximum(abs(x-centre), abs(z)) if square else np.hypot(x-centre, z)
         clearance.append(float(distance.min()-.5))
+        wake_probe_distances.append(float(np.hypot(x-centre-3, z).min()))
         inside.append(int(np.count_nonzero(distance < .5)))
         volume.append(int(row['Count'])*float(row['Vol_mean [m^3]']))
     result.update(min_clearance_m=min(clearance), max_centres_inside_body=max(inside),
@@ -138,14 +141,25 @@ def compare(root, case, centre):
     axes[0].set(ylabel='Drag coefficient', xlabel='Time (s)')
     axes[0].axvspan(start, end, color='grey', alpha=.12)
     axes[0].legend()
-    if square:
+    if not steady:
+        wake_t, wake_v = np.loadtxt(run/'GaugesVel_Wake.csv', delimiter=';',
+                                    skiprows=1, usecols=(0, 3)).T
+        late_indices = (times >= start) & (times <= end + 1.e-2)
+        occupied = np.array(wake_probe_distances)[late_indices] < radius
+        result['wake_probe'] = {
+            'occupied_late_frames': int(occupied.sum()),
+            'late_frames': len(occupied),
+            'final_min_distance_m': wake_probe_distances[-1],
+            'kernel_radius_m': radius,
+            'shedding_from_transverse_velocity': shedding(wake_t, wake_v, start)
+            if occupied.all() else None,
+        }
         axes[1].plot(gauge_t, 2*gauge_z, lw=.8)
         axes[1].set(xlabel='Time (s)', ylabel='Pressure lift coefficient')
     else:
         result['centreline'], xp, support = centreline(probes, start, end, centre)
         node_x = xp + centre + .5
         distances = np.hypot(node_x[:, None]-x, z).min(axis=1)
-        radius = 4 / CASES[case][-1]
         result['centreline'].update(
             final_nearest_particle_min_m=float(distances.min()),
             final_nodes_with_fluid_inside_support=int(np.count_nonzero(distances < radius)),
@@ -168,7 +182,7 @@ if __name__ == '__main__':
     parser.add_argument('--bindir', type=Path, default=Path('../DualSPHysics/bin/linux'))
     parser.add_argument('--computeforces', required=True, type=Path)
     args = parser.parse_args()
-    square = args.case.startswith('square')
+    steady = args.case in ('circle-re20', 'circle-re40')
     width, height, centre = CASES[args.case][:3]
-    extract(args.root, args.bindir, args.computeforces, width, height, centre, square)
+    extract(args.root, args.bindir, args.computeforces, width, height, centre, steady)
     compare(args.root, args.case, centre)

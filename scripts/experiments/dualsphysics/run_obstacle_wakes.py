@@ -1,4 +1,4 @@
-"""Build and run the archived Re=20 circle and Re=100 square wake controls."""
+"""Build and run the archived circular and square obstacle wake controls."""
 
 import argparse
 from math import hypot
@@ -12,6 +12,7 @@ from run_rotating_flows import element, point
 CASES = {
     'circle-re20': (16., 12., 6., .05, 10., 20., 12),
     'circle-re40': (30., 15., 10., .025, 10., 150., 10),
+    'circle-re100': (22., 11., 7.5, .01, 10., 120., 14),
     'square-re100': (34., 20., 11., .01, 10., 160., 24),
 }
 
