@@ -198,6 +198,12 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None, trajectory=None, 
                 # Replay the pair operators with the exact physical wall sites, active masses,
                 # density, pressure and tangential viscosity velocity recorded by the stock solver.
                 assert common.all() and len(wi)==4520
+                if step == 0 and index == 0:
+                    release_walls = np.column_stack((
+                        w[:,2:5], w[:,7], w[:,5].astype('f4'), st.densities[wi].detach().cpu().numpy(),
+                        w[:,6].astype('f4'), st.pressures[wi].detach().cpu().numpy()))
+                    np.savetxt(root/'release-walls.csv', release_walls, delimiter=',', comments='',
+                               header='id,x_m,z_m,dual_mode,dual_density_kg_m3,warp_density_kg_m3,dual_pressure_Pa,warp_pressure_Pa')
                 shared = replace(st, masses=st.masses.clone(), densities=st.densities.clone(),
                                  pressures=st.pressures.clone(), velocities=st.velocities.clone())
                 shared.masses[st.kinds==1] = 0

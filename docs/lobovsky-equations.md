@@ -561,10 +561,24 @@ The P1 comparison uses common accepted steps and the $K=0.10$ reporting rule.
 The worst raw discrepancy remains 0 versus 17.53 kPa at 0.450751 s.
 This substitution explains the wall velocity residual on matched states and
 has little leverage on the pressure peak. On the combined run there is also
-a release-stage near-bed density-diffusion discrepancy of 0.06586 kg/m³/s
-(reference RMS 1.3322). Supplying stock wall density and pressure reduces
-it to 0.01966 kg/m³/s. The Wendland kernel coefficients differ as documented
-above. Attribution of the later P1 discrepancy to either residual remains open.
+a small discrepancy in the mDBC density reconstructed at the first force
+evaluation. At the first bed row, 297.5 mm downstream of the upstream wall
+and 2.5 mm below the nominal bed, the values are 1004.92932 kg/m³ in
+DualSPHysics and 1004.92899 kg/m³ in warpSPH. Over the 945 native-active
+wall sites the paired RMS difference is 0.000211 kg/m³. The replay exports
+all 4,520 matched rows with their native activity flag and the native density
+restored to its stored precision.
+
+For the 480 fluid particles within 20 mm of the bed, the release-stage
+diffusion-rate error is 0.06586 kg/m³/s. The native fluid-neighbour and
+wall-neighbour contributions have RMS values of 28.25 and 29.29 kg/m³/s,
+and their sum has RMS 1.3322 kg/m³/s. This cancellation accounts for the
+small denominator in the 4.94% relative rate error. Supplying native wall
+density reduces the rate error to 0.01966 kg/m³/s. The original rate error
+corresponds to a predictor half-step density difference of 0.0000136 kg/m³.
+It provides no measured attribution for the later P1 discrepancy.
+[Wall densities at release](../results/lobovsky-reference/release-wall-density/release-walls.csv) ·
+[Release-stage rates](../results/lobovsky-reference/release-wall-density/rates.csv)
 [Same-state replay](../results/lobovsky-reference/wall-velocity-normalization/impact/rates.csv) ·
 [Particle trajectory](../results/lobovsky-reference/wall-velocity-normalization/matched-fluid-history.csv) ·
 [P1 trajectory](../results/lobovsky-reference/wall-velocity-normalization/p1/p1-errors.csv)
