@@ -78,6 +78,14 @@ of the voids. The paper also resolves the cylinder with substantially more
 particles across its diameter.
 [Shifted measurements](../results/dual-case-survey/cylinder-shifted/comparison.json) · [Unshifted volume map](../results/dual-case-survey/cylinder/fluid-coverage.png) · [Shifted volume map](../results/dual-case-survey/cylinder-shifted/fluid-coverage.png) · [Marrone et al., §2 and Tables 3–4](https://doi.org/10.1016/j.jcp.2013.03.011)
 
+The earlier five-percent-blockage warpSPH comparison used Yu, Shao and
+Fuhrman as its circular-cylinder reference. Their three grids gave mean
+drag 1.48 at Re = 100 in a 40D × 20D domain with free-slip sides and a
+zero-velocity-gradient outlet. Against that reference the unshifted and
+shifted DualSPHysics drag coefficients are 36.1% and 34.9% low. Qu et al.
+provide the separate pressure/viscous split in the wider domain above.
+[Yu et al., §3.3.1 and Table 3](https://backend.orbit.dtu.dk/ws/portalfiles/portal/267867658/Journal_of_OMAE.pdf#page=12)
+
 ## Reproduction
 
 Run in the checkout root with the official GPU solver, GenCase, PartVTK
