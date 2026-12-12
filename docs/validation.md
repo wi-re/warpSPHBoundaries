@@ -703,7 +703,7 @@ paired statistics for the wall and interior regions, and input checks.
 The XML selects density-diffusion **mode** 1 and coefficient $\delta=0.1$.
 The earlier warpSPH option added in commit `3b0d6202` was reverted in
 `8f9c9c13`. The subsequent half-support change only matched the length
-prefactor. The current channel still selects `fourtakas2019` in warpSPH.
+prefactor. The default warpSPH channel selects `fourtakas2019`.
 
 Let $F_i$ be the fluid neighbors, $B_i$ the participating fixed mDBC
 neighbors, $\mathbf r_{ij}=\mathbf x_i-\mathbf x_j$, $r=|\mathbf r_{ij}|$,
@@ -1289,6 +1289,82 @@ on the actual inputs to each step.
 root=results/poiseuille-pade/warp-checked
 python scripts/experiments/run_channel_pade.py "$root"
 python scripts/experiments/compare_channel_pade.py "$root" results/poiseuille-pressure-onset
+```
+
+### First operator in the warpSPH DualSPHysics scheme
+
+The named scheme in warpSPH commit `55d135e6` uses DualSPHysics 5.4.355's
+`DensityDT=1` equation for the density rate at fluid particle $i$,
+
+$$
+D_i=\delta H c_0\sum_{j\in F_i\cup B_i} m_j
+\left(\frac{\rho_i}{\rho_j}-1\right)
+\frac{\mathbf r_{ij}\cdot\nabla_i W_{ij}}{|\mathbf r_{ij}|^2+(0.05H)^2}.
+$$
+
+$H=2h$ is the compact support radius, $\mathbf r_{ij}=\mathbf x_i-\mathbf
+x_j$, $m_j$ is particle mass, and $B_i$ contains the physical sampled mDBC
+wall particles within support. Ghost interpolation sites carry no mass in
+this sum. The shared diffusion traversal supplies the actual neighbor
+masses, positions and uncorrected gradients. Its ordinary exterior scale is
+$\delta h c_0$, so the pair module supplies the factor of two. The ordinary
+channel control diffuses over fluid neighbors using the Fourtakas option
+with zero hydrostatic correction and a different denominator, as derived
+above. This first change leaves the pressure, viscosity and time integration
+on the existing warpSPH step.
+[DualSPHysics pair equation](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/JSphCpu.cpp#L925-L936)
+
+The replay evaluates the rate at each of the same 1,250 fluid IDs. In one
+evaluation warpSPH uses the densities that DualSPHysics assigned to the
+walls, in the other it reconstructs them from the same fluid state. All
+entries below are RMS density rates in kg/(m³·s). The last two columns
+are paired per-particle errors.
+
+| Predictor time | DualSPHysics rate | Shared wall densities | warpSPH wall densities |
+|---:|---:|---:|---:|
+| 5.00019 s | 9.57057e−5 | 3.91e−10 | 7.16e−7 |
+| 8.50020 s | 1.78629e−4 | 7.30e−10 | 6.76e−7 |
+
+At 8.5 s the wall-neighbor contribution alone had RMS $4.1205\times10^{-5}$
+on the 200 near-wall fluid particles. Its paired error with shared wall
+densities was $1.50\times10^{-10}$ there. The frozen-state inputs preserve
+fluid velocities and densities exactly in FP32, with up to 15 nm of position
+rounding at fluid sites and 34 nm at wall sites.
+[5 s rates](../results/dual-case-survey/scheme/5s/paired-rms.csv) ·
+[8.5 s rates](../results/dual-case-survey/scheme/8.5s/paired-rms.csv)
+
+Starting again from rest, 7,906 full steps give the following results.
+Near-wall means within one support radius. Pressure work is the sum of
+the wall-normal pressure acceleration times the mean pre/post-kick
+wall-normal velocity and the step duration, averaged over that fluid band.
+The streamwise error is relative to the exact startup profile at the
+actual particle positions.
+
+| Run | Near-wall pressure work 8–10 s (µJ/kg) | Near-wall RMS transverse speed at 10 s (mm/s) | Whole-channel RMS streamwise error (mm/s) |
+|---|---:|---:|---:|
+| DualSPHysics 5.4.355 | 0.38550 | 0.06600 | 8.9142 |
+| warpSPH control | 15.66603 | 0.40289 | 8.8998 |
+| warpSPH with mode 1 | 8.29948 | 0.24585 | 8.9116 |
+
+Changing only the diffusion operator removes 47% of the control's
+pressure work. The resulting pressure work is still 21.5 times the
+DualSPHysics value. These measurements qualify fixed-support Wendland C2
+diffusion on sampled channel walls. The symplectic integrator, wall
+reconstruction and remaining force operators require their own checks.
+[Warp ablation](../results/dual-case-survey/scheme/trajectory/comparison.csv) ·
+[DualSPHysics control](../results/poiseuille-pade/warp-checked/comparison.csv)
+
+Using this warpSPH branch and the DualSPHysics rate probes from the
+preceding sections, reproduce both evaluations with the channel driver.
+
+```bash
+root=results/dual-case-survey/scheme
+channel=(python scripts/experiments/run_channel_drag.py)
+opts=(sampled --poiseuille --no-shifting --contact off --scheme DualSPHysics --no-video)
+"${channel[@]}" "$root/5s" "${opts[@]}" --replay-rates results/poiseuille-same-state/dual.log results/poiseuille-same-state/dual
+"${channel[@]}" "$root/8.5s" "${opts[@]}" --replay-rates results/poiseuille-ddt/onset.log results/poiseuille-ddt/onset
+"${channel[@]}" "$root/trajectory" "${opts[@]}" --steps 7906 --until 10.001 --work-steps 6325 7906
+python scripts/experiments/compare_channel_ddt1.py "$root/trajectory" results/poiseuille-pressure-onset/warp
 ```
 
 ## Obstacle cases

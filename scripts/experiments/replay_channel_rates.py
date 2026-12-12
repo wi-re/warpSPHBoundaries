@@ -178,6 +178,22 @@ def replay_rates(output, system, ctx, setup, log, directory):
             w.writerow(cols)
             w.writerows(zip(*cols.values(), strict=True))
 
+    if ctx.scheme.name == 'DualSPHysics':
+        from warpSPH.modules.deltaSPH.densityDiffusion import computeScalarFieldDiffusion
+        from warpSPHCore import OperationDirection
+        term = ctx.schemeConfig.diffusionParams.densityDiffusionTerm
+        # Supply the measured mDBC densities to distinguish the diffusion operator
+        # from the wall reconstruction that normally supplies its inputs.
+        shared_density = stage.densities.clone()
+        shared_density[wall] = shared_density.new_tensor(walls[:, 5])
+        shared = replace(stage, densities=shared_density)
+        def contribution(direction):
+            raw = computeScalarFieldDiffusion(shared, ctx.config, adj, term, operationMode=direction)
+            return scaling * host(raw[fluid])
+        columns['warp_ddt1_fluid_shared'] = contribution(OperationDirection.FluidToFluid)
+        columns['warp_ddt1_wall_shared'] = contribution(OperationDirection.BoundaryToFluid)
+        columns['warp_ddt1_total_shared'] = contribution(OperationDirection.AllToFluid)
+
     wall_fields = dict(id=walls[:, 0].astype(int), z_m=walls[:, 2], dual_pressure=walls[:, 6],
                        warp_pressure=host(stage.pressures[wall]), dual_mode=walls[:, 7].astype(int))
     wall_controls = []
@@ -275,6 +291,10 @@ def replay_rates(output, system, ctx, setup, log, directory):
                       'dual_wall_pressure_control', 'all_dual_pressure_control'))]
     comparisons.extend(('dual_pressure_az', key) for key in wall_controls)
     comparisons.extend(viscosity_comparisons)
+    if 'warp_ddt1_total_shared' in columns:
+        comparisons.extend([('dual_diffusion_fluid', 'warp_ddt1_fluid_shared'),
+                            ('dual_diffusion_wall', 'warp_ddt1_wall_shared'),
+                            ('dual_diffusion', 'warp_ddt1_total_shared')])
     distance = np.minimum(f[:, 4], setup['gap'] - f[:, 4])
     with (output / 'paired-rms.csv').open('w') as stream:
         writer = csv.writer(stream)
