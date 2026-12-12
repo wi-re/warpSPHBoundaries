@@ -1,0 +1,20 @@
+--- a/src/warpSPH/initializers/weaklyCompressible.py
++++ b/src/warpSPH/initializers/weaklyCompressible.py
+@@ -269,3 +269,3 @@
+     particleState = addBoundaryGhostParticles(regions, particleState,
+-        persistent_ids=getattr(config, '_persistentParticleIDs', False), placement=ghostPlacement)
++        spacing=config.dx, persistent_ids=getattr(config, '_persistentParticleIDs', False), placement=ghostPlacement)
+     # particleState, emitted = processInlets(particleState, config, config['domain'])
+--- a/src/warpSPH/rigidBody/ghostParticles.py
++++ b/src/warpSPH/rigidBody/ghostParticles.py
+@@ -538,3 +538,3 @@
+
+-def addBoundaryGhostParticles(regions, particleState : Any, *, persistent_ids=False, placement=None):
++def addBoundaryGhostParticles(regions, particleState : Any, *, spacing, persistent_ids=False, placement=None):
+     device = particleState.positions.device
+@@ -569,4 +569,3 @@
+
+-            dim = float(particleState.positions.shape[-1])
+-            dx = particleState.masses.mean() ** (1.0 / dim)
++            dx = spacing
+             bpos = particleState.positions[relevantParticles]

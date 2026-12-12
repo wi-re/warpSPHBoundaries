@@ -116,6 +116,45 @@ done
 python scripts/experiments/compare_lobovsky_reference.py "$out" results/dual-case-survey/dambreak/dp5mm
 ```
 
+### Ablating the ghost-placement spacing
+
+At warpSPH revision `6039ae36`, `addBoundaryGhostParticles` passes
+$\bar m^{1/d}$ to the grid-snap placement routine as the lattice spacing.
+In 2D water, $m=\rho_0\Delta x^2=0.025$ kg/m, so this expression gives the
+numerical value 0.15811. The configured spacing is 0.005 m. The first bed
+particle is at $z=-2.5$ mm. At $x=0.6975$ m its ghost was at $z=79.06$ mm,
+well above the 20 mm kernel support of the advancing thin sheet. The native
+`CfgInit_NormalsGhost.vtk` records a 5 mm displacement, placing its ghost
+at $z=2.5$ mm. Passing `config.dx` to the existing warpSPH placement routine
+gives the same ghost position.
+
+Around 0.110 s, that ghost had 0 fluid neighbours in the original run, 26 in
+the corrected run and 25 in DualSPHysics. The corresponding wall-particle
+gauge pressures from the saved densities were 0, 352 and 333 Pa. For the
+fluid particle starting at $(0.5875,0.0075)$ m, the upward acceleration
+contributed by the wall pressures alone,
+$-\sum_b m_b p_b\,\partial_z W_{ib}/(\rho_i\rho_b)$, was 0, 31.5 and
+31.0 m/s² on the three respective trajectories. The particle heights were
+−1.71, +2.77 and +3.34 mm. [Bed samples](../results/lobovsky-reference/spacing-ablation/bed-sample.csv)
+
+| H300, 5 mm | Original FP64 | FP64 with configured spacing | Stock DualSPHysics |
+| --- | ---: | ---: | ---: |
+| Fluid centres more than 5 mm outside at 0.70 s | 463 | 0 | 0 |
+| Maximum incursion at 0.70 s (mm) | 795.65 | 3.29 | 3.28 |
+| P1 impulse (Pa·s) | 1,017.68 | 607.96 | 644.02 |
+| P1 arrival (s) | 0.43943 | 0.43665 | 0.44151 |
+| P1 filtered peak (kPa) | 13.81 | 8.95 | 10.80 |
+| Front RMSE against experiment (mm) | 24.43 | 27.45 | 24.47 |
+
+The single spacing correction reduced the absolute impulse gap to stock
+DualSPHysics from 374 to 36 Pa·s. The corrected impulse is 8 Pa·s below the
+laboratory central 95% range. The front RMSE increased by 3 mm. Both FP64
+runs used the same initial fluid state and took 8,056 steps to 0.700032 s.
+To reproduce the ablation, apply the benchmark patch to an isolated warpSPH
+checkout at the revision above. Repeat the FP64 command with that checkout
+and a fresh output root, then run the same comparison with `--precisions fp64`.
+[Experimental patch](../scripts/experiments/dualsphysics/warp_ghost_spacing.patch) · [Measurements](../results/lobovsky-reference/spacing-ablation/comparison.csv) · [Pressure and front curves](../results/lobovsky-reference/spacing-ablation/impact.png)
+
 ## Marrone and Buchner dry-bed wall impact
 
 The October notebook and stored warpSPH series used the distinct

@@ -86,7 +86,7 @@ def warp_history(path, native):
     return np.array(samples).T, init, {**containment(points, dx), **first}
 
 
-def compare(root, dual):
+def compare(root, dual, precisions=('fp32', 'fp64')):
     native = np.loadtxt(dual/'check-fluid_0000.csv', delimiter=';', skiprows=4, usecols=(0,2,7))
     p, k = [np.loadtxt(dual/f'pressure-wall_{name}.csv', delimiter=';', skiprows=4)
             for name in ('Press', 'Kcorr')]
@@ -120,7 +120,7 @@ def compare(root, dual):
         face = crossed_faces(np.loadtxt(frame, delimiter=';', skiprows=4, usecols=(0,2)), .005)
     end['DualSPHysics'].update(first_outside_one_spacing_s=first_time, first_crossed_face=face)
     inits = []
-    for label in ('fp32','fp64'):
+    for label in precisions:
         name = 'warpSPH ' + label.upper()
         (t, pressure, kc, front), init, end[name] = warp_history(root/label, native)
         histories[name] = (t, pressure, kc)
@@ -161,5 +161,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('dual', type=Path)
+    parser.add_argument('--precisions', nargs='+', choices=('fp32', 'fp64'), default=('fp32', 'fp64'),
+                        help='Recorded warpSPH runs to score in this directory')
     args = parser.parse_args()
-    compare(args.root, args.dual)
+    compare(args.root, args.dual, args.precisions)
