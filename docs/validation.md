@@ -1704,6 +1704,18 @@ reference value. Its positive kicks contributed +0.03347 µJ/kg and its
 negative kicks −0.01375 µJ/kg. The streamwise error against the analytic
 solution changed by less than 0.001 mm/s between warpSPH runs. [Measured totals](../results/channel-precision/comparison.csv) · [Transverse speed history](../results/channel-precision/transverse-speed.png)
 
+Against the analytic startup solution itself, the whole-channel streamwise
+RMS errors over 20 equally weighted snapshots from 0.5 to 10 s were
+8.2127 mm/s (warpSPH FP32), 8.2072 mm/s (warpSPH FP64) and 8.2104 mm/s
+(DualSPHysics). Each comparison uses the particle’s measured height and
+the solver’s recorded time. The exact transverse velocity is zero, so the
+corresponding transverse RMS errors are the measured speeds of 0.05121,
+0.03221 and 0.03322 mm/s respectively. The exact transverse pressure work
+also vanishes. FP64 has the lowest errors on these measures, with the
+largest separation in the late near-wall measurements above.
+[Analytic errors by snapshot](../results/channel-precision/analytic-by-frame.csv) ·
+[Pooled analytic errors](../results/channel-precision/analytic-rms.csv)
+
 Matching the 1,250 fluid particles by initial lattice site and following
 their IDs gives a second comparison. Across 20 equally weighted snapshots
 from 0.5 to 10 s, the RMS velocity difference from DualSPHysics fell from

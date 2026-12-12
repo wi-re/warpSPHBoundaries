@@ -14,10 +14,19 @@ from compare_dualsphysics_poiseuille import dual_profiles
 from plot_poiseuille import startup
 
 
+def analytic_errors(label, run, time, z, u, w):
+    """Particle RMS against the startup solution at the recorded heights and time."""
+    assert len(z) == len(u) == len(w) == run['fluid_count']
+    exact_u, _, _ = startup(run, time, z)
+    return dict(solver=label, time_s=time, streamwise_rms_mm_s=1000*rms(u-exact_u),
+                transverse_rms_mm_s=1000*rms(w))
+
+
 def compare(fp32, fp64, reference):
     directories = {'warpSPH FP32': fp32, 'warpSPH FP64': fp64}
     root = fp64.parent
     rowset = []
+    analytic = []
     histories = {}
     configs = []
     initial = []
@@ -49,6 +58,11 @@ def compare(fp32, fp64, reference):
         profile = trajectory_metrics(directory)
         rowset.append(dict(solver=label, time_s=profile['time_s'], **{k:profile[k] for k in fields}))
         trajectory = load_json(directory/'trajectory.json')
+        for step in steps[1:]:
+            with np.load(directory/f'fluid-{step:04d}.npz') as frame:
+                z = frame['positions'][:, 1] + run['gap']/2
+                u, w = frame['velocities'].T
+                analytic.append(analytic_errors(label, run, trajectory[step]['t'], z, u, w))
         histories[label] = [(trajectory[i]['t'], 1000*trajectory[i]['rms_crossflow_wall_band']) for i in steps]
     assert configs[0] == configs[1]
     np.testing.assert_array_equal(initial[0][0], initial[1][0])
@@ -64,12 +78,24 @@ def compare(fp32, fp64, reference):
         wall = np.minimum(z, run['gap']-z) <= run['support']
         assert len(z) == 1250 and wall.sum() == 200
         history.append((t, 1000*rms(w[wall])))
+        if t > 0:
+            analytic.append(analytic_errors('DualSPHysics', run, t, z, u, w))
     histories['DualSPHysics'] = history
     rowset.append(dict(solver='DualSPHysics', time_s=t,
                        wall_pressure_work_8_to_10_uJ_kg=1e6*float(window['pressure_J_kg']),
                        wall_rms_transverse_mm_s=history[-1][1], rms_transverse_mm_s=1000*rms(w),
                        rms_streamwise_error_mm_s=1000*rms(u-startup(run, t, z)[0])))
     write_csv(root/'comparison.csv', rowset)
+    write_csv(root/'analytic-by-frame.csv', analytic)
+    analytic_summary = []
+    for endpoint in rowset:
+        frames = [row for row in analytic if row['solver'] == endpoint['solver']]
+        assert len(frames) == len(steps)-1
+        np.testing.assert_allclose(frames[-1]['streamwise_rms_mm_s'], endpoint['rms_streamwise_error_mm_s'])
+        np.testing.assert_allclose(frames[-1]['transverse_rms_mm_s'], endpoint['rms_transverse_mm_s'], rtol=1e-6)
+        errors = {k: rms(np.array([row[k] for row in frames])) for k in ('streamwise_rms_mm_s', 'transverse_rms_mm_s')}
+        analytic_summary.append(dict(solver=endpoint['solver'], frames=len(frames), **errors))
+    write_csv(root/'analytic-rms.csv', analytic_summary)
     pooled = []
     for label, directory in directories.items():
         compare_frames(directory, reference)
