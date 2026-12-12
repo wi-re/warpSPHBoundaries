@@ -9,7 +9,6 @@ from scipy.spatial import cKDTree
 
 from compare_channel_work import write_csv
 from run_channel_drag import run_channel
-from warpSPHCore.math.periodic import periodic_positions
 
 
 def host(value):
@@ -39,18 +38,13 @@ def check_list(state, adjacency, lower, period):
 
 
 class DriftAudit:
-    def __init__(self, output, dual, wrap):
+    def __init__(self, output, dual):
         self.output = output
-        self.wrap = wrap
         with (dual/'RunPARTs.csv').open() as stream:
             self.frames = set(np.cumsum([int(r['Steps'].replace(',', ''))
                                          for r in csv.DictReader(stream, delimiter=';') if r['Part'].isdigit()]))
         self.drifts = []
         self.neighbors = []
-
-    def wrap_state(self, state):
-        if self.wrap:
-            state.positions = periodic_positions(state.positions, self.domain.periodic, self.domain.min, self.domain.max)
 
     def drift(self, actual, delta, stage):
         proposed = self.start + delta
@@ -59,7 +53,6 @@ class DriftAudit:
 
         crossed = image_index(proposed) != image_index(self.start)
         error = actual - proposed
-        error[:, 0] -= self.period * np.rint(error[:, 0] / self.period)
         self.drifts.append(dict(step=self.step, stage=stage, particles=len(actual),
                                 crossed=np.count_nonzero(crossed), outside=np.count_nonzero(image_index(actual)),
                                 max_x_error_m=np.max(np.abs(error[:, 0])),
@@ -79,7 +72,6 @@ class DriftAudit:
             original = ctx.stepFunction
 
             def rhs(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
-                self.wrap_state(system.state)
                 assert self.calls in (0, 1)
                 if self.calls == 0:
                     self.half_dt = float(dt)
@@ -96,7 +88,6 @@ class DriftAudit:
             ctx.bundle = replace(ctx.bundle, stepFunction=rhs)
         else:
             assert self.calls == 2 and step == self.step + 1
-            self.wrap_state(state)
             self.drift(host(state.positions)[self.fluid].astype(float),
                        self.half_dt * (self.velocity + host(state.velocities)[self.fluid]), 'accepted')
         self.step, self.calls = step, 0
@@ -115,12 +106,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('dual', type=Path)
-    parser.add_argument('--wrap', action='store_true', help='Use the primary image at each force stage and acceptance')
     args = parser.parse_args()
-    audit = DriftAudit(args.output, args.dual, args.wrap)
+    audit = DriftAudit(args.output, args.dual)
     run_channel(args.output, 'sampled', 50, 10.001, 7906, True, shifting=False, poiseuille=True,
                 contact='off', scheme='DualSPHysics', accepted_observer=audit, work_steps=(6325, 7906))
     assert len(audit.drifts) == 2 * 7906
     assert all(row['missing'] == row['duplicated'] == 0 for row in audit.neighbors)
-    if args.wrap:
-        assert all(row['outside'] == 0 for row in audit.drifts)
+    assert all(row['max_x_error_m'] < audit.period / 2 for row in audit.drifts)

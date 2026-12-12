@@ -1619,103 +1619,63 @@ python scripts/experiments/compare_channel_density_source.py "$root" "$prior" \
 python scripts/experiments/replay_channel_shear.py "$root/crossed" "$prior/dual"
 ```
 
-### Periodic position updates and the streamwise seam
+### Minimum-image displacement and the streamwise seam
 
-The channel spans $L=0.5$ m with spacing 0.02 m and support radius 0.08 m.
-Warp's streamwise interval is $[-0.25,0.25)$ m. DualSPHysics reports
-$[0,0.5)$ m to output precision. The physical comparison translates Warp
-coordinates by 0.25 m before assigning spatial bins. The transverse axis
-is nonperiodic. Two mappings serve different purposes. For a periodic
-axis with lower bound $a$,
+The unshifted, contact-off channel uses continuous particle coordinates.
+The predictor and corrector advance $x$ in the same coordinate system.
+For interactions on the periodic streamwise axis of length $L=0.5$ m,
+Core evaluates the signed pair displacement
 
 $$
-P(x)=a+((x-a)\bmod L),\qquad
 r_{ij}=(x_i-x_j)-L\left\lfloor (x_i-x_j)/L+1/2\right\rfloor .
 $$
 
-The first map selects the stored image. The second supplies the signed
-minimum-image separation for a particle pair. In DualSPHysics 5.4.355,
-both the predictor and corrector pass the displacement from the start of
-the step to JSphCpu::UpdatePos. Cell division creates translated copies
-for the pair loop. In warpSPH before `6f1093c9`, fluid coordinates grew
-with distance travelled. Search used periodic cells, and the continuity
-and pressure kernel gradients, DDT1, Morris viscosity and mDBC ghost fits
-already evaluated minimum-image pair distances. The mDBC extrapolation
-from a ghost to its own wall uses the body's stored ghost offset. EOS and
-the Padé update are particle-local. [DualSPHysics predictor and corrector](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/JSphCpu.cpp#L1690-L2005) · [Reference position mapping](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/JSphCpu.cpp#L1464-L1494)
+The transverse axis is nonperiodic. The pressure and continuity kernel
+gradients, DDT1 diffusion, Morris viscosity and mDBC ghost fits consume
+minimum-image pair separations. Extrapolation between a wall sample and
+its own ghost uses the stored body-relative offset.
 
-warpSPH `6f1093c9` applies Core's existing coordinate map to fluid at
-each reference-scheme force evaluation and after the final position
-corrections. It preserves rigid wall and ghost coordinates in their common
-body chart. In the unshifted, contact-off run the measured equations were
+The drift audit compares the stored coordinates directly with
+$x_m=x_n+\tfrac12\Delta t\,u_n$ and
+$x_{n+1}=x_n+\tfrac12\Delta t\,(u_n+u_{n+1})$.
+An erroneous jump of a whole period would appear in this residual.
+The independent neighbour check constructs three images of a copy of
+the particle positions and compares physical row IDs inside support
+with the live Verlet list. The read-only rerun reproduced all 21 saved fluid frames.
+Across 7,906 steps the maximum absolute streamwise drift residual was
+0.954 µm. On 46 sampled force calls the independent query found
+5,116,718 directed in-support pairs, including 344,404 across the seam.
+All appeared exactly once in the live lists.
+[Drifts by step](../results/channel-periodic/restored/drifts.csv) · [Neighbour checks by stage](../results/channel-periodic/restored/neighbors.csv)
 
-$$
-x_m=P(x_n+\tfrac12\Delta t\,u_n),\qquad
-x_{n+1}=P(x_n+\tfrac12\Delta t\,(u_n+u_{n+1})).
-$$
+Near-wall transverse pressure work from 8–10 s is 9.3472 µJ/kg in warpSPH
+and 0.3855 µJ/kg in DualSPHysics. The earlier 1.2169 µJ/kg result came
+from an experiment that rewrote stored fluid positions. That change was
+reverted. To locate the discrepancy on the continuous-coordinate trajectory,
+the analysis bins copies of the midpoint coordinates by distance to the seam.
 
-All 1,250 fluids were checked on all 7,906 steps, including 7,479 predictor
-crossings and 14,829 accepted crossings (these counts overlap). Every
-observed predictor and accepted fluid coordinate lay inside the cell.
-Maximum streamwise differences from the above drift equations evaluated in
-double precision were 0.045 and 0.059 µm, respectively. On 46 force calls,
-including both stages at the first crossing, an independent three-image
-radius query found all 5,115,862 directed in-support pairs in the live
-Verlet lists, including 344,272 across the physical seam. No in-support
-pair was missing or duplicated. Skin-only entries were excluded from
-the counts. [Every drift](../results/channel-periodic/production/drifts.csv) · [Neighbour checks](../results/channel-periodic/production/neighbors.csv)
+| Distance to seam | Sample share | warpSPH work (µJ/kg) | DualSPHysics work (µJ/kg) | Paired transverse velocity difference, RMS (mm/s) |
+|---|---:|---:|---:|---:|
+| 0–0.02 m | 8% | 5.956 | 0.216 | 0.1073 |
+| 0.02–0.08 m | 24% | 6.413 | 0.254 | 0.1118 |
+| 0.08–0.25 m | 68% | 10.782 | 0.452 | 0.1443 |
 
-| Unshifted Re = 10 channel | Before mapping | With mapping | DualSPHysics |
-|---|---:|---:|---:|
-| Near-wall transverse pressure work, 8–10 s (µJ/kg) | 9.3472 | 1.2169 | 0.3855 |
-| Near-wall RMS transverse speed, 10 s (mm/s) | 0.28693 | 0.06980 | 0.06600 |
-| Streamwise RMS error against the startup solution, 10 s (mm/s) | 8.9086 | 8.9174 | 8.9142 |
+Work is the interval duration times the mean of $v_z a_z^p$ in each
+solver's own spatial bin. Weighting those values by occupancy puts 78.4%
+of the excess work at least one support radius (0.08 m) from the seam.
+The velocity comparison follows matching particle IDs and bins by their
+DualSPHysics position. During the first 0.5 s the paired spacing error
+was larger within one particle spacing of the seam (0.085 µm versus
+0.045 µm in the interior). The late distribution leaves open where the
+perturbation started. [Work by distance](../results/channel-periodic/work-by-distance.csv) · [Paired errors](../results/channel-periodic/paired-by-distance.csv) · [Space-time map](../results/channel-periodic/transverse-error-by-position.png)
 
-The registered scheme reproduced the explicit image-mapping control on
-all 21 saved fluid frames (positions, velocities and densities, matched by
-ID). An independent run recording every late pressure kick reproduced its
-8–10 s work. The remaining excess is 0.8314 µJ/kg. With each midpoint binned
-by its instantaneous physical distance from the seam, the conditional work
-and matched-particle errors are:
-
-| Distance to seam | Share of samples | Corrected work (µJ/kg) | Dual work (µJ/kg) | RMS difference in transverse speed (mm/s) | RMS difference in within-row pressure (mPa) |
-|---|---:|---:|---:|---:|---:|
-| 0–0.02 m | 8% | 1.236 | 0.216 | 0.0576 | 0.802 |
-| 0.02–0.08 m | 24% | 1.365 | 0.254 | 0.0584 | 0.819 |
-| 0.08–0.25 m | 68% | 1.163 | 0.452 | 0.0504 | 0.795 |
-
-Each work entry is the interval duration times the mean of $v_z a_z^p$
-conditional on that solver's current particle positions. Multiplying by
-occupancy recovers the contribution to total work. For RMS differences,
-the two solvers' particle IDs are paired by initial lattice site and binned
-by the DualSPHysics position. The region within one support contains 32%
-of samples and 42% of excess work. The other 58% occurs in the interior.
-Before the fix, the near-wall RMS difference in along-row spacing in the
-first 0.5 s was 0.085 µm at the seam and 0.045 µm in the interior. By
-8–10 s those values were 141 and 185 µm. With the fix they are 67 and 53 µm
-in the late interval. Spatial averaging alone cannot identify where an
-advected perturbation started.
-[Corrected work by distance](../results/channel-periodic/pressure/work-by-distance.csv) · [Late paired differences](../results/channel-periodic/pressure/paired-by-distance.csv) · [Streamwise error map for transverse velocity](../results/channel-periodic/pressure/transverse-error-by-position.png) · [All-fluid frame comparison](../results/channel-periodic/production/fluid-by-distance.csv) · [Original space-time map](../results/channel-periodic/transverse-error-by-position.png)
-
-Run the original control and the explicit wrap experiment with warpSPH at
-`73a1370d`, then select `6f1093c9` for the production checks. Use the
-benchmark environment and fixed-step DualSPHysics data above.
+Using the restored reference scheme and the fixed-step benchmark environment:
 
 ```bash
 root=results/channel-periodic
 prior=results/poiseuille-pressure-onset
-audit=scripts/experiments/audit_channel_periodic.py
-compare=scripts/experiments/compare_channel_seams.py
-# warpSPH 73a1370d
-python "$audit" "$root/unwrapped" "$prior/dual"
-python "$audit" "$root/wrapped" "$prior/dual" --wrap
-python "$compare" "$root" results/channel-density-source/warp "$prior" --frames "$root/unwrapped"
-# warpSPH 6f1093c9
-python "$audit" "$root/production" "$prior/dual"
-python scripts/experiments/run_channel_drag.py "$root/pressure" sampled --poiseuille \
-    --no-shifting --contact off --scheme DualSPHysics --steps 7906 --until 10.001 \
-    --work-steps 6325 7906 --pressure-trace
-python "$compare" "$root/pressure" "$root/pressure" "$prior" --first-step 6325 --frames "$root/production"
+python scripts/experiments/audit_channel_periodic.py "$root/restored" "$prior/dual"
+python scripts/experiments/compare_channel_seams.py "$root" results/channel-density-source/warp "$prior" --frames "$root/restored"
 ```
 
 ## Obstacle cases
