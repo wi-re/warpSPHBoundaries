@@ -50,6 +50,8 @@ def check(root, dual):
                              position_vector_rms_mm=1000*np.sqrt(np.mean((position**2).sum(axis=1))),
                              velocity_vector_rms_m_s=np.sqrt(np.mean(speed_error_sq)),
                              density_rms_kg_m3=np.sqrt(np.mean(density**2)), near_bed_count=int(near_bed.sum()),
+                             near_bed_velocity_vector_rms_m_s=np.sqrt(np.mean(speed_error_sq[near_bed])),
+                             near_bed_position_vector_rms_mm=1000*np.sqrt(np.mean((position[near_bed]**2).sum(axis=1))),
                              near_bed_velocity_error_share=speed_error_sq[near_bed].sum()/speed_error_sq.sum()))
     write_csv(root/'matched-fluid-history.csv', rows)
 

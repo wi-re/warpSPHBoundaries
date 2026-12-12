@@ -33,11 +33,14 @@ def by_id(values, col):
     return ordered
 
 
-def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
+def replay(root, spec_file, wall_fit=False, stock_ghosts=None, trajectory=None, stock_release=False):
     if wall_fit:
         from lobovsky_wall_fit import capture_fit, compare_wall_fit, wall_controls
         native_fit = read_rows(root/'dual.log', 'GHOST')
     pairs = read_rows(root/'dual.log', 'PAIR')
+    observed_steps = np.unique(pairs[:,0]).astype(int)
+    assert len(observed_steps) == 2 and observed_steps[0] == 0
+    focus_step = int(observed_steps[1])
     boundaries = read_rows(root/'dual.log', 'WALL')
     steps = read_rows(root/'dual.log', 'STEP_STATE')
     steps = [by_id(steps[steps[:,1] == i], 0) for i in range(3)]
@@ -79,10 +82,13 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
             return torch.as_tensor(mapped,device=state.positions.device), found
         init = by_id(pairs[(pairs[:,0]==0)&(pairs[:,1]==0)&(pairs[:,3]==0)], 2)
         fi, _ = map_rows(0,init[:,5:7])
-        compare(0, 'initial', 'density_kg_m3', init[:,9], state.densities[fi].cpu().numpy())
+        if stock_release:
+            state.densities[fi] = state.densities.new_tensor(init[:,9].astype('float32'))
+        release_density = state.densities[fi].clone()
+        compare(0, 'initial', 'density_kg_m3', init[:,9], release_density.cpu().numpy())
         initial_pressure = weaklyCompressibleEOS(state, ctx.schemeConfig)[fi].detach().cpu().numpy()
         compare(0, 'initial', 'fluid_pressure_Pa', init[:,10], initial_pressure)
-        for step in [0,6800]:
+        for step in observed_steps:
             for index, stage_name in enumerate(['predictor','corrector']):
                 selected = pairs[(pairs[:,0]==step)&(pairs[:,1]==index)]
                 f,b = (by_id(selected[selected[:,3]==k],2) for k in (0,1))
@@ -117,12 +123,14 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
                             observed[field] = frame.f_locals[field][fi].detach().cpu().numpy()
                     if event=='return' and frame.f_code is computeViscosityBoundaryVelocities.__code__:
                         observed['viscosity_wall_velocity'] = result[wi].detach().cpu().numpy()
-                previous = sys.getprofile()
-                try:
-                    sys.setprofile(capture)
-                    update,adj,st,*_ = ctx.stepFunction(sample,ctx.config.dt/2,ctx.config,ctx.schemeConfig,stageIndex=index)
-                finally:
-                    sys.setprofile(previous)
+                def measure_stage(stage):
+                    previous = sys.getprofile()
+                    try:
+                        sys.setprofile(capture)
+                        return ctx.stepFunction(stage,ctx.config.dt/2,ctx.config,ctx.schemeConfig,stageIndex=index)
+                    finally:
+                        sys.setprofile(previous)
+                update,adj,st,*_ = measure_stage(sample)
                 np.testing.assert_allclose(st.positions[fi].detach().cpu().numpy()-origin, f[:,5:7], atol=2e-16, rtol=0)
                 np.testing.assert_array_equal(st.velocities[fi].detach().cpu().numpy(), f[:,7:9].astype('f4'))
                 np.testing.assert_array_equal(st.densities[fi].detach().cpu().numpy(), f[:,9].astype('f4'))
@@ -145,6 +153,7 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
                     'gravity_m_s2':(np.broadcast_to([0.,-9.81],reference_a.shape),observed['dvdt_gravity']),
                     'external_forcing_m_s2':(np.zeros_like(reference_a),observed['dvdt_forcing']),
                     'total_acceleration_m_s2':(reference_a,update.dvdt[fi].detach().cpu().numpy())}
+                bed = f[:,6] < .02
                 clearance = np.min(np.c_[f[:,5],1.61-f[:,5],f[:,6],.60-f[:,6]],axis=1)
                 if step == 6800 and stage_name == 'corrector':
                     stock_pressure_accel, warp_pressure_accel = terms['pressure_m_s2']
@@ -156,7 +165,7 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
                                              *stock_pressure_accel.T, *warp_pressure_accel.T, strict=True))
                 for name,(native,warp) in terms.items():
                     for band,mask in [('all fluid',np.ones(len(f),bool)),('near wall',clearance<.02),
-                                      ('interior',clearance>=.02)]:
+                                      ('near bed',bed),('interior',clearance>=.02)]:
                         compare(step,stage_name,name,native[mask],warp[mask],band)
                 direction = OperationDirection.FluidToFluid
                 props = OperationProperties(kernel=ctx.config.kernel, supportMode=SupportScheme.SuperSymmetric,
@@ -177,6 +186,8 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
                     only_fluid = raw[fi].detach().cpu().numpy()
                     compare(step,stage_name,name,f[:,col],only_fluid,'from fluid neighbours')
                     compare(step,stage_name,name,b[:,col],terms[name][1]-only_fluid,'from wall neighbours')
+                    compare(step,stage_name,name,f[bed,col],only_fluid[bed],'near bed, from fluid neighbours')
+                    compare(step,stage_name,name,b[bed,col],(terms[name][1]-only_fluid)[bed],'near bed, from wall neighbours')
                 wet = np.abs(w[common,6])>1.0
                 compare(step,stage_name,'wall_pressure_Pa',w[common,6][wet],
                         st.pressures[wi].detach().cpu().numpy()[wet],'matched wall sites |stock p| > 1 Pa')
@@ -207,6 +218,8 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
                     diff = diff * (dp.densityDelta*st.supports/2*ctx.schemeConfig.fluid.fixedSoundSpeed)
                     for name,value in [('pressure_m_s2',pressure),('density_diffusion_kg_m3_s',diff)]:
                         compare(step,stage_name,name,terms[name][0],value[fi].detach().cpu().numpy(),label)
+                        compare(step,stage_name,name,terms[name][0][bed],value[fi].detach().cpu().numpy()[bed],
+                                'near bed, ' + label)
                 if measure_wall:
                     compare_wall_fit(root,native_fit,w,observed,st,wi)
                     for label,control,neighbors in wall_controls(st,ctx.config,ctx.schemeConfig,adj,wi,
@@ -229,6 +242,40 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
                                    ('pressure_m_s2',pressure),('viscosity_m_s2',visc)]:
                     compare(step,stage_name,name,terms[name][0],value[fi].detach().cpu().numpy(),
                             'native physical pair inputs')
+                    compare(step,stage_name,name,terms[name][0][bed],value[fi].detach().cpu().numpy()[bed],
+                            'near bed, native physical pair inputs')
+                if index == 0 and (step == 0 or trajectory is not None):
+                    alternate = sample.initializeNewState()
+                    other = alternate.state
+                    if step == 0:
+                        other.densities[fi] = release_density
+                    else:
+                        import h5py
+                        with h5py.File(trajectory) as history:
+                            key = f'frame_{step-1:05d}'
+                            assert abs(float(history['times'][key][0]) - f[0,4]) < 1e-12
+                            np.testing.assert_allclose(history['combinedPositions'][:][fi.cpu().numpy()],
+                                                       init[:,5:7]+origin,rtol=0,atol=4e-8)
+                            for field in ('positions', 'velocities', 'densities'):
+                                getattr(other,field)[fi] = tensor(history[field][key][:][fi.cpu().numpy()])
+                    alternate.adjacency = None
+                    alt_update,_,alt_state,*_ = measure_stage(alternate)
+                    for name,observed_value in [
+                        ('pressure_m_s2',observed['dvdt_pressure']),('viscosity_m_s2',observed['dvdt_diss']),
+                        ('total_acceleration_m_s2',alt_update.dvdt[fi].detach().cpu().numpy()),
+                        ('total_density_rate_kg_m3_s',alt_update.drhodt[fi].detach().cpu().numpy()),
+                        ('fluid_pressure_Pa',alt_state.pressures[fi].detach().cpu().numpy())]:
+                        compare(step,stage_name,name,terms[name][0][bed],observed_value[bed],
+                                'near bed, independently evolved fluid')
+                    if step and trajectory is not None:
+                        accepted = ctx.integrator.function(state=alternate,dt=ctx.config.dt,f=ctx.stepFunction,
+                            config=ctx.config,schemeConfig=ctx.schemeConfig,verbose=False).state.state
+                        with h5py.File(trajectory) as history:
+                            next_frame = f'frame_{step:05d}'
+                            for field in ('positions','velocities','densities'):
+                                stored = history[field][next_frame][:][fi.cpu().numpy()]
+                                actual = getattr(accepted,field)[fi].detach().cpu().numpy()
+                                np.testing.assert_allclose(actual,stored,rtol=1e-11,atol=1e-11)
         own_stages = []
         def velocity_density_position(st):
             return np.column_stack((st.positions[fi].detach().cpu().numpy()-origin,
@@ -246,7 +293,7 @@ def replay(root, spec_file, wall_fit=False, stock_ghosts=None):
             for quantity,cols in [('position_m',slice(0,2)),('velocity_m_s',slice(2,4)),('density_kg_m3',4)]:
                 # Normalize by the reference increment, not the position or density offset.
                 baseline = steps[0][:,4:9][:,cols]
-                compare(6800,name,quantity,ref[:,4:9][:,cols]-baseline,actual[:,cols]-baseline,
+                compare(focus_step,name,quantity,ref[:,4:9][:,cols]-baseline,actual[:,cols]-baseline,
                         'full step from stock start')
         with (root/'rates.csv').open('w') as out:
             writer=csv.DictWriter(out,fieldnames=rows[0])
@@ -265,5 +312,7 @@ if __name__=='__main__':
     parser.add_argument('spec',type=Path)
     parser.add_argument('--wall-fit', action='store_true', help='Compare observed mDBC fits at impact')
     parser.add_argument('--stock-ghosts', type=Path, help='Use the same reference geometry as the trajectory experiment')
+    parser.add_argument('--trajectory', type=Path, help='Also evaluate the independently evolved fluid at the recorded predictor time')
+    parser.add_argument('--stock-release', action='store_true', help='Use the observed initial fluid density in the release comparison')
     args=parser.parse_args()
-    replay(args.root,args.spec,args.wall_fit,args.stock_ghosts)
+    replay(args.root,args.spec,args.wall_fit,args.stock_ghosts,args.trajectory,args.stock_release)

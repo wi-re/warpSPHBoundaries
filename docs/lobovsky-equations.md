@@ -369,9 +369,95 @@ fluid state, with matched walls, the viscosity acceleration still differs by
 for the pressure force. For a nonzero approaching pair with equal physical
 inputs, the warpSPH to DualSPHysics viscosity-force ratio is
 $(\rho_0/\rho_j)[r^2+0.0025H^2]/[r^2+10^{-14}H^2]$.
-These measurements do not apportion the trajectory discrepancy between
-initialization and viscosity.
+The following trajectories isolate the effects of initialization and viscosity.
 [Initial pressure and matched-state force measurements](../results/lobovsky-reference/timestep-replay/impact-check/rates.csv)
+
+## Isolating release density and artificial viscosity
+
+Six FP64 trajectories used the same static ghost coordinates, both previously
+tested mDBC reconstruction rules and all 11,143 accepted DualSPHysics timesteps.
+At release the density control assigns the measured DualSPHysics density to
+each of the 7,200 fluid lattice sites. The two viscosity controls independently
+replace the denominator of the approaching-pair velocity gradient and remove
+the multiplier in the neighbour mass. In terms of the cut-off radius
+$H=0.020$ m, the factors in the warpSPH pair acceleration relative to the
+DualSPHysics pair acceleration are
+
+$$
+\frac{a^{\nu}_{ij,\mathrm{warp}}}{a^{\nu}_{ij,\mathrm{Dual}}}
+=\underbrace{\frac{r_{ij}^2+0.0025 H^2}{r_{ij}^2+10^{-14}H^2}}_{\text{denominator}}
+ \underbrace{\frac{\rho_0}{\rho_j}}_{\text{density weight}} .
+$$
+
+This ratio applies componentwise to a nonzero approaching-pair force on
+identical inputs. Each viscosity control sets its corresponding ratio to one.
+The denominator has units of m². The weight is dimensionless. Every run uses
+the same $h=H/2$ viscosity length and $\alpha=0.01$.
+
+At 0.200028 s the reference places 724 fluid particles within 20 mm of the bed.
+Velocity error is the RMS of the Euclidean velocity difference for those
+particle IDs. The force comparison evaluates both implementations at the
+DualSPHysics positions, velocities and densities and reconstructs the walls in
+each solver. Acceleration error is RMS over both Cartesian components. The
+DualSPHysics pressure and viscosity accelerations have RMS 7.7182 and
+3.0601 m/s², respectively.
+
+| DualSPHysics inputs or terms used in warpSPH | Bed velocity error (m/s) | Viscosity acceleration error on identical particles (m/s²) | Pressure acceleration error on evolved particles (m/s²) | P1 impulse (Pa·s) |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 0.039315 | 0.0490039 | 2.5624 | 585.7 |
+| Stock release density | 0.036378 | 0.0490039 | 2.5135 | 574.7 |
+| Viscosity denominator | 0.007617 | 0.0062593 | 0.5569 | 646.4 |
+| Viscosity density weight | 0.042210 | 0.0540117 | 2.6193 | 636.6 |
+| Both viscosity terms | 0.008502 | 0.0000144 | 0.6572 | 642.0 |
+| All three | 0.000472 | 0.0000144 | 0.0338 | 657.8 |
+
+The native P1 impulse over 0.40–0.60 s is 644.0 Pa·s. Matching just the
+viscosity denominator accounts for the largest single reduction in the early
+velocity discrepancy (80.6%). With both viscosity terms matched, changing
+only the release density reduces the remaining velocity discrepancy by 94.4%.
+
+The release-density substitution alone reduces the initial near-bed pressure
+acceleration error from 0.59035 to 0.00444 m/s². On independently evolved
+particles at 0.20 s, the baseline pressure and viscosity acceleration errors
+are 2.5624 and 0.8478 m/s². With all three substitutions they are 0.03384 and
+0.00818 m/s². The near-bed position error decreases from 0.7530 to 0.00540 mm.
+The predictor replay was also advanced through a full step and checked against
+the recorded warpSPH positions, velocities and densities.
+[All six comparisons](../results/lobovsky-reference/bed-ablation/bed-comparison.csv) ·
+[Near-bed velocity histories](../results/lobovsky-reference/bed-ablation/bed-velocity-history.png)
+
+On the common fluid state at 0.20 s the continuity and density-diffusion rate
+errors are respectively 0.00317 and 0.02576 kg/m³/s. The net density-rate error
+is 0.02568 on a reference RMS of 70.30 kg/m³/s. Supplying the native wall
+density and pressure reduces the diffusion error to 0.00999 kg/m³/s and the
+pressure acceleration error from 0.00164 to 0.00103 m/s². Supplying the native
+pair inputs including the fluid pressure reduces the latter to 0.000043 m/s².
+[Force and density-rate controls at 0.20 s](../results/lobovsky-reference/bed-ablation/frozen/all-three/rates.csv)
+
+At 0.30 s the near-bed velocity error with all three substitutions is
+0.04666 m/s across 956 particles. On their independently evolved states the
+pressure and viscosity accelerations differ by 2.860 and 0.9569 m/s².
+On the native fluid inputs at that same instant the errors are 0.00146 and
+0.0000163 m/s². At 0.44445 s these two comparisons give 9.931 and
+3.058 m/s² on independently evolved states versus 0.00158 and 0.0000176 m/s²
+on common inputs. For both pre-impact observations all 7,200 native observer
+positions, velocities and densities reproduce the original stock particle
+export at its printed precision. These sampled force evaluations leave the
+source of the later trajectory divergence unresolved.
+[0.30 s force measurements](../results/lobovsky-reference/bed-ablation/frozen-030/all-three/rates.csv) ·
+[Impact force measurements](../results/lobovsky-reference/bed-ablation/frozen-impact/all-three/rates.csv)
+
+At the downstream P1 gauge, the combined substitutions reduce the filtered
+pressure-curve RMS difference from 1.095 to 0.278 kPa over 0.40–0.60 s.
+At common stock output times this RMS difference falls from 1.069 to 0.297 kPa.
+The 10 ms filtered peak at the original sampling cadence is 10.87 kPa in warpSPH and 10.80 kPa in DualSPHysics.
+Both exceed the laboratory median peak of 6.70 kPa and its central 95% interval
+of 6.19–7.27 kPa. The experimental front-position RMS errors are 24.47 mm for
+both simulations.
+[Gauge and front comparisons](../results/lobovsky-reference/bed-ablation/comparison.csv) ·
+[Pressure and front histories](../results/lobovsky-reference/bed-ablation/impact.png) ·
+[Common-time gauge comparison](../results/lobovsky-reference/bed-ablation/common-times/comparison.csv) ·
+[Experimental comparison](dualsphysics-dambreak.md)
 
 ## Reproduction
 
@@ -475,3 +561,42 @@ trace onto the stock output timestamps before integration and filtering.
 Run `python scripts/experiments/check_lobovsky_matched_steps.py "$out" results/dual-case-survey/dambreak/dp5mm`
 to reproduce the per-particle trajectory comparison. The script validates
 the saved warpSPH times against the times in the stock particle snapshots.
+
+### Reproducing the release-density and viscosity measurements
+
+Use the timestep-control setup above for every trajectory. In disposable copies
+of its warpSPH source, apply the [denominator patch](../scripts/experiments/dualsphysics/lobovsky_viscosity_denominator.patch)
+and the [density-weight patch](../scripts/experiments/dualsphysics/lobovsky_viscosity_density_weight.patch)
+individually and together. For the release-density and all-three runs also
+pass the recorded release file to the driver. Use the directory names
+`initial-density`, `denominator`, `density-weight`, `both-viscosity` and
+`all-three` for the five variants. The original timestep control supplies the
+baseline. For example, run the following with both viscosity patches applied.
+
+```sh
+root=results/lobovsky-reference
+out="$root/bed-ablation/all-three"
+mkdir -p "$out"
+ln -s "$(realpath "$root/timestep-replay/accepted-dt.csv")" "$out/accepted-dt.csv"
+python scripts/experiments/run_lobovsky_impact.py "$out/fp64" sampled --dualsphysics \
+  --record --stock-ghosts "$root/wall-reconstruction/wall-fit.csv" \
+  --stock-timesteps "$out/accepted-dt.csv" --stock-initial-densities "$root/equations/dual.log"
+python scripts/experiments/check_lobovsky_matched_steps.py "$out" results/dual-case-survey/dambreak/dp5mm
+```
+
+For the 0.20 s and 0.30 s force records, change the observation step in both
+source files in the read-only observer patch from 6800 to 2676 and 4270,
+respectively. Run the original native simulation through the corresponding
+step. For each variant link its observation directory's `dual.log` and `run/`
+into a fresh replay output directory and use the same warpSPH source as its
+trajectory. For example, after creating those links for the 0.20 s measurement,
+run the following. Omit `--stock-release` for the four variants with warpSPH's
+original release densities. Use the original impact observer for step 6800.
+
+```sh
+python scripts/experiments/replay_lobovsky_equations.py "$root/bed-ablation/frozen/all-three" \
+  "$root/timestep-replay/fp64/caseSpec.json" --stock-ghosts "$root/wall-reconstruction/wall-fit.csv" \
+  --trajectory "$out"/fp64/*/trajectory.h5 --stock-release
+python scripts/experiments/compare_lobovsky_bed_ablation.py "$root/bed-ablation" \
+  results/dual-case-survey/dambreak/dp5mm
+```

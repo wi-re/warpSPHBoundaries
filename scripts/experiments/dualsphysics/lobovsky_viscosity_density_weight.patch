@@ -1,0 +1,18 @@
+--- a/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py
++++ b/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py
+@@ -119,4 +119,6 @@
+ 
+         apparentVolume = mj / rhoj if not useVolume else referenceVolumes[j]
++        if halfSupport and not sun2017 and inviscid:
++            apparentVolume = mj
+ 
+         gradw_ij = computeKernelGradientCRK(
+--- a/src/warpSPH/modules/deltaSPH/velocityDissipation.py
++++ b/src/warpSPH/modules/deltaSPH/velocityDissipation.py
+@@ -62,5 +62,5 @@
+             inviscid = schemeConfig.diffusionParams.inviscid,
+             c_s = schemeConfig.fluid.fixedSoundSpeed,
+-            alpha = rho0 * dp.inviscidAlpha,
++            alpha = (dp.inviscidAlpha if isinstance(schemeConfig, DualSPHysicsConfig) and dp.inviscid else rho0 * dp.inviscidAlpha),
+             referenceDensity = 1.,
+             nu = nu,

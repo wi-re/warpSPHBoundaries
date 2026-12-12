@@ -47,6 +47,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
     parser.add_argument('--stock-ghosts', type=Path, help='Use the recorded static reference ghost positions at matched wall sites')
+    parser.add_argument('--stock-initial-densities', type=Path, help='Use recorded release densities at matched fluid sites')
     parser.add_argument('--stock-timesteps', type=Path, help='Advance on the recorded DualSPHysics accepted steps')
     parser.add_argument('--nx', type=int, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float)
@@ -88,6 +89,23 @@ def main():
         state = system.state
         fluid = state.kinds == 0
         interval = ctx.scratch['interiorDomain']
+        if args.stock_initial_densities:
+            import numpy as np
+            with args.stock_initial_densities.open() as stream:
+                release = np.loadtxt((line for line in stream if line.startswith('PAIR,0,0,')
+                                      and line.split(',', 5)[4] == '0'), delimiter=',', usecols=(6, 7, 10))
+            coords = (state.positions[fluid] - interval.min).cpu().numpy()
+            def cells(points):
+                return np.rint(points / ctx.config.dx - 0.5).astype(int)
+            lookup = {tuple(site): i for i, site in enumerate(cells(release[:, :2]))}
+            order = [lookup[tuple(site)] for site in cells(coords)]
+            assert len(order) == len(set(order)) == len(release)
+            np.testing.assert_allclose(coords, release[order, :2], atol=2e-7, rtol=0)
+            rho = state.densities.new_tensor(release[order, 2].astype('float32'))
+            state.densities[fluid] = rho
+            if state.pressures is not None:
+                water = ctx.schemeConfig.fluid
+                state.pressures[fluid] = water.fixedSoundSpeed**2 * (rho-water.restDensity)
         if args.stock_ghosts:
             from lobovsky_wall_fit import install_stock_ghosts
             setup['stock_ghosts'] = install_stock_ghosts(state, interval.min, ctx.config.dx, args.stock_ghosts)
