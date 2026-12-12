@@ -130,8 +130,66 @@ number limit of 50 to select between the linear fit and the Shepard estimate.
 Below a volume sum of 0.1 it clamps the estimate to at least the reference
 density. warpSPH uses a scaled condition check and a neighbour-count ramp
 for its Shepard fallback. The substitution measures their resulting wall
-fields together with differences in ghost locations. It does not identify
-which of these inputs or branches produces the largest wall-field error.
+fields together with differences in ghost locations. The impact-stage controls below isolate the fit-selection rules and the ghost positions.
+
+### Why the sampled walls give different densities
+
+At 0.444447 s, the observation was repeated with the native mDBC ghost
+position, volume sum, determinant and scaled condition number recorded.
+All 14,400 native fluid/wall force-contribution records and all 4,520 wall
+records at this midpoint reproduced the original run exactly when joined by ID.
+
+For a ghost at $x_g$, write $S=\sum_j V_jW_{gj}$ and
+$\rho_S=\sum_j V_jW_{gj}\rho_j/S$. This is the volume-weighted mean
+of the neighbouring fluid densities (the Shepard estimate).
+Both solvers also fit a local linear density field and take its value at $x_g$.
+Once they choose a ghost density, both extend it to a stationary wall by
+$\rho_b=\rho_g+\rho_0\,g\cdot(x_b-x_g)/c_0^2$ for these normal offsets,
+and evaluate Tait pressure at $\rho_b$.
+
+* On a submerged site with $S<0.1$, native DualSPHysics sets
+  $\rho_g=\max(\rho_0,\rho_S)$. At $S\ge0.1$ it uses the linear fit only if
+  $|\det A|\ge0.001$ and $\Delta x^2\|A\|_\infty\|A^{-1}\|_\infty\le50$.
+  Otherwise it uses $\rho_S$. A site with no positive submergence is disabled.
+* warpSPH accepts a finite invertible linear fit with at least one neighbour
+  and scaled condition number at most 50. It checks neither $S\ge0.1$ nor
+  the determinant floor. If it rejects the fit it uses $\rho_0$ for up to
+  four neighbours and its regularized Shepard estimate for five or more.
+* Of the 4,520 matched wall sites, 140 ghost positions differ by more than
+  1 µm. All 140 wall sites lie within 32 mm of a corner. The native input
+  prescribes a normal per wall plane. warpSPH places ghosts using the merged
+  solid geometry. At wall position $(1.6125,-0.0025)$ m the native ghost
+  is $(1.6125,0.0025)$ m and the warpSPH ghost is $(1.60823,0.00177)$ m.
+
+At a flat downstream-wall site 27.5 mm above the bed, the ghosts coincide
+within 1 nm. Both get $S=0.02975$, $\rho_S=958.48$ kg/m³, and a scaled
+condition number of about 31. Native clamps the estimate to 1,000 kg/m³.
+warpSPH accepts the six-neighbour linear fit and obtains 811.64 kg/m³.
+The wall gauge pressures are 0 and −64.57 kPa. This site was excluded from
+the earlier wall-pressure statistic that selected $|p_{\rm stock}|>1$ Pa.
+[All wall sites, including zero native pressure](../results/lobovsky-reference/wall-reconstruction/wall-fit.csv)
+
+The following replay keeps fluid positions, velocities and densities fixed.
+Every row recomputes forces using warpSPH. Moving ghosts also rebuilds the
+neighbour search and recomputes the wall fit. Rule substitutions operate on
+warpSPH's own matrix and volume sums. All errors are paired RMS differences
+over the 7,200 fluid particles against stock DualSPHysics.
+
+| Wall input or rule substituted | Pressure acceleration (m/s²) | Density diffusion (kg/m³/s) |
+| --- | ---: | ---: |
+| Baseline | 6.750 | 98.84 |
+| Native ghost positions only | 6.797 | 102.41 |
+| Native clamped Shepard estimate below $S=0.1$ only | 4.792 | 76.37 |
+| Native fit rejection and Shepard fallback at $S\ge0.1$ only | 2.702 | 29.78 |
+| Both native fallback rules on warpSPH ghosts | 0.627 | 5.74 |
+| Both native fallback rules on native ghosts | 0.00116 | 0.0134 |
+
+These controls isolate instantaneous density and pressure effects at impact.
+The same rules have not been substituted into an independently advancing
+trajectory. The velocity supplied to artificial viscosity differs by
+0.0798 m/s RMS on the earlier 1,918-site selection. Its contribution was
+not isolated by these density controls.
+[Impact-stage controls](../results/lobovsky-reference/wall-reconstruction/rates.csv)
 
 ### Accepted step and full run
 
@@ -244,3 +302,9 @@ export warpSPHCore_PRECISION=float64
 python scripts/experiments/run_lobovsky_impact.py "$out/fp64" sampled --dualsphysics --record --progress
 python scripts/experiments/compare_lobovsky_reference.py "$out" results/dual-case-survey/dambreak/dp5mm --precisions fp64
 ```
+
+For the wall controls, also apply the
+[wall-fit observer](../scripts/experiments/dualsphysics/observe_lobovsky_wall_fit.patch)
+to the same disposable native build and repeat the 5 mm stock run. Pass
+`--wall-fit` to the replay using the new output directory. The replay writes
+`wall-fit.csv` and the force and diffusion controls in `rates.csv`.

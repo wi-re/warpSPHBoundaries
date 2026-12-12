@@ -32,7 +32,10 @@ def by_id(values, col):
     return ordered
 
 
-def replay(root, spec_file):
+def replay(root, spec_file, wall_fit=False):
+    if wall_fit:
+        from lobovsky_wall_fit import capture_fit, compare_wall_fit, wall_controls
+        native_fit = read_rows(root/'dual.log', 'GHOST')
     pairs = read_rows(root/'dual.log', 'PAIR')
     boundaries = read_rows(root/'dual.log', 'WALL')
     steps = read_rows(root/'dual.log', 'STEP_STATE')
@@ -98,7 +101,10 @@ def replay(root, spec_file):
                 if step and index == 0:
                     initial = sample.initializeNewState()
                 observed = {}
+                measure_wall = wall_fit and step == 6800 and index == 1
                 def capture(frame,event,result):
+                    if measure_wall:
+                        capture_fit(frame,event,observed,origin,wi)
                     if event=='return' and frame.f_code is _deltaSPH_rhs.__code__:
                         for field in ('drhodt_diss','dvdt_pressure','dvdt_diss','dvdt_gravity','dvdt_forcing'):
                             observed[field] = frame.f_locals[field][fi].detach().cpu().numpy()
@@ -194,6 +200,16 @@ def replay(root, spec_file):
                     diff = diff * (dp.densityDelta*st.supports/2*ctx.schemeConfig.fluid.fixedSoundSpeed)
                     for name,value in [('pressure_m_s2',pressure),('density_diffusion_kg_m3_s',diff)]:
                         compare(step,stage_name,name,terms[name][0],value[fi].detach().cpu().numpy(),label)
+                if measure_wall:
+                    compare_wall_fit(root,native_fit,w,observed,st,wi)
+                    for label,control,neighbors in wall_controls(st,ctx.config,ctx.schemeConfig,adj,wi,
+                                                                     origin,native_fit,w,observed):
+                        pressure = computePressureForceSurfaceAware(control,ctx.config,ctx.schemeConfig,neighbors)
+                        diff = computeScalarFieldDiffusion(control,ctx.config,neighbors,dp.densityDiffusionTerm,
+                            operationMode=OperationDirection.AllToFluid)
+                        diff = diff * (dp.densityDelta*st.supports/2*ctx.schemeConfig.fluid.fixedSoundSpeed)
+                        for name,value in [('pressure_m_s2',pressure),('density_diffusion_kg_m3_s',diff)]:
+                            compare(step,stage_name,name,terms[name][0],value[fi].detach().cpu().numpy(),label)
                 shared.velocities[wi] = 0.
                 kin = computeMomentum(shared,ctx.config,ctx.schemeConfig,adj)
                 diff = computeScalarFieldDiffusion(shared,ctx.config,adj,dp.densityDiffusionTerm,
@@ -240,5 +256,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root',type=Path)
     parser.add_argument('spec',type=Path)
+    parser.add_argument('--wall-fit', action='store_true', help='Compare observed mDBC fits at impact')
     args=parser.parse_args()
-    replay(args.root,args.spec)
+    replay(args.root,args.spec,args.wall_fit)
