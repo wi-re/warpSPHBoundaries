@@ -32,6 +32,8 @@ def extract(root, partvtk, computeforces):
         run_tool(computeforces, ['-onlymk:10', viscosity, '-savecsv', probes/name], name)
     run_tool(partvtk, ['-savecsv', probes/'fluid', '-onlypos:-6.75:-0.1:-0.75:-2.5:0.1:0.75',
                        '-onlytype:-all,+fluid', '-vars:-all,+idp'], 'clearance')
+    run_tool(partvtk, ['-files:70', '-savecsv', probes/'field', '-onlypos:-17:-0.1:-10:17:0.1:10',
+                       '-onlytype:-all,+fluid', '-vars:-all,+idp,+rhop'], 'field')
     run_tool(partvtk, ['-savestatscsv', probes/'channel', '-onlypos:-17:-0.1:-10:17:0.1:10',
                        '-onlytype:-all,+fluid', '-vars:-all,+rhop,+vol'], 'interior')
 
@@ -94,6 +96,22 @@ def compare(root):
                   simulation_exclusions={key:sum(int(row[key].replace(',', '')) for row in outputs)
                                          for key in ('NpOutPos','NpOutRho','NpOutMov')},
                   steps=sum(int(row['Steps'].replace(',', '')) for row in outputs))
+    x, z, rho = np.loadtxt(probes/'field_0070.csv', delimiter=';', skiprows=4, usecols=(0, 2, 4)).T
+    result['nearest_final_particle_to_wake_gauge_m'] = float(np.min(np.hypot(x+3., z)))
+    xbins = np.linspace(-17, 17, 137)
+    zbins = np.linspace(-10, 10, 81)
+    # Sum reconstructed particle volume in quarter-diameter squares, per unit span.
+    area, _, _ = np.histogram2d(x, z, (xbins, zbins), weights=.0625**2/rho)
+    fig, ax = plt.subplots(figsize=(9.5, 5.5), layout='constrained')
+    field = ax.pcolormesh(xbins, zbins, area.T/.25**2, cmap='viridis', vmin=0, vmax=1.2)
+    ax.add_patch(plt.Circle((-6, 0), .5, facecolor='white', edgecolor='black'))
+    ax.plot(-3, 0, marker='+', color='red', label='Wake probe')
+    ax.legend()
+    ax.set(xlabel='Streamwise position (m)', ylabel='Transverse position (m)',
+           title='Reconstructed fluid volume per bin at 70 s', aspect='equal')
+    fig.colorbar(field, ax=ax, label='Fluid area / bin area')
+    fig.savefig(root/'fluid-coverage.png', dpi=150)
+    plt.close(fig)
     (root/'comparison.json').write_text(json.dumps(result, indent=2)+'\n')
     fig, axes = plt.subplots(3, 1, sharex=True, figsize=(8,6.5), layout='constrained')
     axes[0].plot(times, forces['total'][:, 0], label='Total')

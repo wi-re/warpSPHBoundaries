@@ -28,8 +28,9 @@ within 0.000066 in drag coefficient on the 70 matching unshifted frames.
 [DualSPHysics gauge equation](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/JDsGauge_ker.cu#L532-L547) · [Official postprocessing tools](https://dual.sphysics.org/sphcourse/DualSPHysics-bin/dualsphysics/bin/)
 
 Qu et al. report $C_D=1.315$, with 0.979 pressure and 0.336 viscous, and
-$St=0.165$ in their D2 calculation at Re = 100. Marrone et al. report
-$C_D=1.36$ and $St=0.164$ for δ-SPH. Chan et al. measure $St=0.163$.
+$St=0.165$ in their D2 calculation at Re = 100 (domain height $120D$). Marrone et al. report
+$C_D=1.36$ and $St=0.168$ for δ-SPH. Their Table 3 gives 0.164 for the
+experimental comparator, which the earlier local JSON labels as SPH. Chan et al. measure $St=0.163$.
 The local 45–70 s window spans roughly four shedding cycles. Peak intervals
 and the spectral estimate are reported independently. A downstream velocity
 probe at three diameters from the cylinder centre checks whether the
@@ -51,6 +52,32 @@ particle exchange at the open ends still occurred. Up to five centres were
 inside the cylinder in a saved frame, with a maximum incursion of 40.1 mm.
 [Force and frequency measurements](../results/dual-case-survey/cylinder/comparison.json) · [Wake time traces](../results/dual-case-survey/cylinder/wake.png) · [Volume and probe coverage](../results/dual-case-survey/cylinder/probes/containment.csv)
 
+## Stock shifting on the same input
+
+The archived warpSPH sampled wake used shifting. A second DualSPHysics
+run enables its built-in full shifting with coefficient −2, leaving the
+same particles, boundaries, forces, timestep selection and all other
+solver options. The shift reduces the deepest incursion from 40.1 mm
+to 6.43 mm and the maximum simultaneous number of centres inside the
+cylinder from five to one. Mean total drag rises from 0.945 to **0.963**,
+still 27% below Qu D2. Pressure contributes 0.835 and viscosity 0.128.
+The pressure-lift peak intervals give $St=0.168$, while the strongest
+spectral peak gives 0.281. The wake probe again lacks a single fluid
+neighbor in 16 of the final 26 particle frames. At 70 s its nearest
+particle is 0.265 m away, beyond the 0.1875 m kernel support.
+Reconstructed volume in the flume finishes at 618.86 m², 8.7% below
+the initial value. No fluid particles were excluded by density.
+These data do not establish a resolved physical shedding frequency.
+
+Both runs used zero background pressure at the reference density.
+Marrone et al. §2 and Fig. 1 explicitly demonstrate downstream voids
+in a cylinder flow with that choice and describe their positive pressure
+offset. The final volume maps locate the depletion behind the cylinder.
+The present experiment varied only shifting and cannot isolate the cause
+of the voids. The paper also resolves the cylinder with substantially more
+particles across its diameter.
+[Shifted measurements](../results/dual-case-survey/cylinder-shifted/comparison.json) · [Unshifted volume map](../results/dual-case-survey/cylinder/fluid-coverage.png) · [Shifted volume map](../results/dual-case-survey/cylinder-shifted/fluid-coverage.png) · [Marrone et al., §2 and Tables 3–4](https://doi.org/10.1016/j.jcp.2013.03.011)
+
 ## Reproduction
 
 Run in the checkout root with the official GPU solver, GenCase, PartVTK
@@ -65,4 +92,7 @@ mkdir -p "$root/lattice"
 "$solver" "$root/lattice/Cylinder" "$root/run" -gpu:0 -sv:info -svres:1
 python scripts/experiments/dualsphysics/compare_cylinder.py "$root" \
     --partvtk "$partvtk" --computeforces "$computeforces"
+shifted=results/dual-case-survey/cylinder-shifted
+"$solver" "$root/lattice/Cylinder" "$shifted/run" -gpu:0 -shifting:full -sv:info -svres:1
+python scripts/experiments/dualsphysics/compare_cylinder.py "$shifted" --partvtk "$partvtk" --computeforces "$computeforces"
 ```
