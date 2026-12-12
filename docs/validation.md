@@ -646,7 +646,7 @@ from pressure alone. The final column is $\sqrt{\sum_i (q_i^W-q_i^D)^2/N}$.
 | Total density rate, kg/(m³ s) | 2.63726e−4 | 2.61399e−4 | 3.15e−5 |
 | Pressure acceleration, mm/s² | 3.28452 | 3.28439 | 0.02317 |
 
-**Where the density-rate difference comes from.** The channel has zero gravity.
+**Where the original density-rate difference came from.** The channel has zero gravity.
 Writing $\mathbf r_{ij}=\mathbf x_i-\mathbf x_j$, both diffusion sums contain
 $2\delta c_0 h\,(m_j/\rho_j)(\rho_i-\rho_j)\,\mathbf r_{ij}\cdot\nabla_i W_{ij}$
 in real arithmetic. They evaluate it differently.
@@ -655,7 +655,7 @@ in real arithmetic. They evaluate it differently.
   by $r_{ij}^2+(0.1h)^2$, and includes fluid and active mDBC wall neighbors.
   Its implementation forms the density factor as $m_j(\rho_i/\rho_j-1)$.
   [Pair sum](../../DualSPHysics/src/source/JSphCpu.cpp) · [Constants](../../DualSPHysics/src/source/JSph.cpp)
-- warpSPH uses $h=H/\xi=0.028355$ m, with $\xi$ the 2D Wendland C2 packing
+- The original warpSPH run used $h=H/\xi=0.028355$ m, with $\xi$ the 2D Wendland C2 packing
   ratio times its kernel scale. Its configured Fourtakas sum uses fluid
   neighbors, forms the density difference before volume weighting, and
   divides by $(r_{ij}+10^{-14}H)^2$.
@@ -695,6 +695,55 @@ All 12 particle CSVs through 5.5 s matched the stock executable and the
 previous unshifted trajectory byte for byte. The replay writes per-ID values,
 paired statistics for the wall and interior regions, and input checks.
 [Particle rates](../results/poiseuille-same-state/warp/particles.csv) · [Paired statistics](../results/poiseuille-same-state/warp/paired-rms.csv) · [Wall pressures](../results/poiseuille-same-state/warp/walls.csv) · [Input checks](../results/poiseuille-same-state/warp/inputs.json)
+
+### Effect of the diffusion length on the unshifted trajectory
+
+The original warpSPH run used $D_i=\delta c_0 (H/\xi) S_i$. Commit
+`983cf23d` uses $D_i=\delta c_0 (H/2) S_i$, where $S_i$ is the existing
+density-diffusion pair sum and $H$ is the compact support radius. For this
+Wendland C2 channel the two lengths are 0.028355 m and 0.040000 m. Fourtakas
+et al. define the Wendland support as $2h$ in Eq. (5) and use $\delta h c_i$
+in Eq. (8). This run tests the shared density-diffusion coefficient in the
+sampled channel at 0.02 m spacing. [Paper](../../warpSPH/literature/fourtakas2019_lust-boundary-condition-ddt-correction.pdf)
+
+On the same 5 s predictor, the new diffusion rates matched the old rates times
+1.4106924 on every fluid ID to FP32 rounding. The paired RMS difference from
+DualSPHysics' complete diffusion sum fell from 3.153e−5 to 8.842e−6 kg/(m³ s).
+The measured continuity and pressure accelerations were identical across the two
+warpSPH replays. [Particle-level check](../results/poiseuille-diffusion-length/coefficient-check.json)
+
+All three trajectories start from rest with shifting and contact off. Each
+streamwise error uses the exact transient velocity at each particle's height
+and time. The exact transverse speed is zero. All entries are in mm/s.
+
+| RMS quantity | DualSPHysics | warpSPH original | warpSPH half support |
+|---|---:|---:|---:|
+| Streamwise error at 10 s | 8.9142 | 8.9061 | 8.8998 |
+| Transverse speed at 10 s | 0.0311 | 0.1708 | 0.1723 |
+| Streamwise error at 20 s | 8.8814 | 9.4749 | 9.2360 |
+| Transverse speed at 20 s | 3.8175 | 4.5108 | 3.7553 |
+
+At 20 s the absolute gap in streamwise error fell by 40% and the absolute
+gap in transverse speed by 91%. Over the 21 half-second outputs from 10 to
+20 s, the RMS difference between the solvers' transverse-speed histories
+fell from 1.302 to 1.170 mm/s (10%). The coefficient brings the endpoint
+closer and leaves the early transverse growth unexplained.
+[Trajectory metrics](../results/poiseuille-diffusion-length/comparison.csv) · [Transverse-speed history](../results/poiseuille-diffusion-length/crossflow.png)
+
+To reproduce, use the unshifted commands above with warpSPH revisions
+`e418b0d1` and `983cf23d`, separate output directories and the same
+DualSPHysics input. Apply the same-state replay to both revisions with
+the same DualSPHysics probe log. The two warpSPH runs here used the same
+pre-existing working-tree changes, starting particle hashes and resolved
+numerical settings. The original warpSPH profiles and all 41 DualSPHysics
+particle frames reproduced the previous unshifted comparison byte for byte.
+Each run retained all 1,250 fluid particles. [Source and input record](../results/poiseuille-diffusion-length/baseline-provenance.json)
+
+The warpSPH runs took 186.53 s and 186.61 s for 15,814 steps (11.80 ms/step
+for each). DualSPHysics CPU took 12.17 s for 15,812 steps (0.77 ms/step).
+Five of six focused CPU diffusion tests passed in both trees. The
+uncorrected-gradient cancellation test gave 0.221898 against a limit of 0.2
+in both. [Original test log](../results/poiseuille-diffusion-length/baseline-tests.log) · [Changed test log](../results/poiseuille-diffusion-length/diffusion-tests.log)
 
 ## Obstacle cases
 

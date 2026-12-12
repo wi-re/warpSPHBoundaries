@@ -51,7 +51,7 @@ def _read_probe(log, directory):
 
 
 def replay_rates(output, system, ctx, setup, log, directory):
-    from warpSPHCore import sphKernel_xi
+    from warpSPH.modules.deltaSPH.densityDiffusion import computeDensityDiffusion
     from warpSPH.modules.pressure import computePressureForceSurfaceAware
     from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
 
@@ -101,7 +101,11 @@ def replay_rates(output, system, ctx, setup, log, directory):
     observed = {}
 
     def capture(frame, event, result):
-        if event == 'return' and frame.f_code is _deltaSPH_rhs.__code__ and result is not None:
+        if event != 'return' or result is None:
+            return
+        if frame.f_code is computeDensityDiffusion.__code__:
+            observed['diffusion_scaling'] = frame.f_locals['drhodt_scaling']
+        elif frame.f_code is _deltaSPH_rhs.__code__:
             for key in ('drhodt_diss', 'dvdt_pressure'):
                 observed[key] = frame.f_locals[key]
 
@@ -140,7 +144,9 @@ def replay_rates(output, system, ctx, setup, log, directory):
     total = host(update.drhodt[fluid])
     dual_kin = f[:, 9] + b[:, 9]
     dual_diff = f[:, 10] + b[:, 10]
-    warp_length = setup['support'] / float(sphKernel_xi(ctx.config.kernel.value, ctx.config.dim))
+    scaling = host(observed['diffusion_scaling'][fluid])
+    np.testing.assert_array_equal(scaling, np.full_like(scaling, scaling[0]))
+    warp_length = float(scaling[0]) / (ctx.schemeConfig.diffusionParams.densityDelta * setup['c0'])
     dual_length = float(opts['KernelH'].split()[0])
     diffusion = host(observed['drhodt_diss'][fluid])
     # Diffusion is linear in its length prefactor. Hold the measured pair sum fixed.
