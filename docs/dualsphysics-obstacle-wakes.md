@@ -20,6 +20,25 @@ The published study solves the steady unconfined incompressible problem. It repo
 
 All 2,880 centreline kernel sums were zero over 24 saved late frames across the 120 probes from 0.12D to 2.50D behind the rear wall. A zero interpolated velocity in those frames carries no recirculation information. In the final export, the closest recorded fluid centre to any of the probes was 0.632 m away, compared with the 0.333 m kernel radius. The area represented by fluid particles within the 16D × 12D domain fell from 190.139 to 171.556 m², a decline of 9.77%. The recorded approach velocity, measured four diameters upstream of the centre, averaged 0.977 m/s. Six fluid centres were inside the ideal disc at the worst saved frame, with a minimum signed clearance of −0.0467 m over the run. The solver logged zero position, speed and density exclusions after initialisation. That counter excludes the normal stock inlet/outlet conversions and therefore does not measure conservation of the interior inventory. The stock pressure force and postprocessed pressure drag agree within $3.11\times 10^{-6}$ in coefficient over 80 aligned frames. Together, the particle distribution and force data show a failure to recover the published steady wake at this resolution and configuration.
 
+[Re 20 measurements](../results/dual-case-survey/cylinder-re20/comparison.json) · [Re 20 trajectory diagnostics](../results/dual-case-survey/cylinder-re20/wake.png)
+
+## Re 40 circular cylinder
+
+The stock CPU run completed 56,363 steps to 150.002 s. GenCase placed 44,912 fluid points and 80 fixed points. The last 30% of the run, 105–150 s, is the averaging window for the 10-cell archive and stock runs.
+
+| Quantity | DualSPHysics | Dennis and Chang (1970), table 2 |
+| --- | ---: | ---: |
+| Mean total drag coefficient | 1.124 | 1.522 |
+| Mean pressure drag coefficient | 0.853 | 0.998 |
+| Mean friction drag coefficient | 0.271 | 0.524 |
+| Recirculation from rear face, $L_w/D$ | Unresolved | 2.345 |
+
+The mean total drag is 26.1% below the unconfined value. Viscosity contributes 0.253 of the 0.398 coefficient deficit. The archived warpSPH 10-cell Morris series gives 1.737, and its two 20-cell series give 1.717 with alpha-form viscosity and 1.694 with Morris viscosity over their final 30%. The stock control reproduces the 10-cell domain and initial particle lattice, using the unpinned 15D transverse period. [Dennis and Chang (1970), table 2](https://doi.org/10.1017/S0022112070001428)
+
+The late total lift RMS was 0.0841, against zero for the symmetric steady solution. All 10,800 sampled late centreline kernel sums were zero in the interval from 0.12D to 2.50D behind the rear face. The final snapshot has no fluid in support at any of those probes, with nearest distance 0.672 m in the exported region versus 0.400 m support. The interior fluid area fell from 447.620 to 406.592 m², and the approach speed averaged 0.959 m/s. In saved frames as many as four fluid centres entered the cylinder simultaneously. The deepest recorded position was 0.475 m inside the 0.5 m radius. No particles were excluded by position, speed or density after initialisation. The pressure gauge and postprocessed pressure drag differ by at most $2.77\times 10^{-6}$ over 300 aligned frames. The measured particle distribution and unsteady forces fail the steady-wake check.
+
+[Re 40 measurements](../results/dual-case-survey/cylinder-re40/comparison.json) · [Re 40 trajectory diagnostics](../results/dual-case-survey/cylinder-re40/wake.png)
+
 ## Archive coverage
 
 The Re 20 inputs and both reference time series are in revision `bc85c32` at `notebooks/examples/09_flow_past_cylinder.ipynb` and `results/examples/flow_past_cylinder_quick_{delta,dfsph}.npz`. The same notebook's Re 100 circle used 22D × 11D, $D/\Delta p=14$ and the old driven frame. The current [circular Re 100 control](dualsphysics-cylinder.md) covers that shedding regime in the later, wider 34D × 20D domain at $D/\Delta p=16$. The Re 40 files are `wake_disk_Re40_r{10_morris_port,20,20_morris}.npz` in `../warpSPHDevelopment/curvatureBoundaries/archives/tmp-20261128/loose`. The historical 34D × 20D square results are under `../warpSPHDevelopment/curvatureBoundaries/results/cylinder-wake-fluxbridge-20261126/square-wake-t160`.
