@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Re=100. D=1 m, U=1 m/s, nu=0.01 m2/s; 34D x 20D, D/dp=16.
+     DualSPHysics inlet/outlet in x, periodic z. Positions are cell centres. -->
+<case>
+  <casedef>
+    <constantsdef>
+      <gravity x="0" y="0" z="0"/><rhop0 value="1"/><rhopgradient value="1"/>
+      <hswl value="1" auto="false"/><gamma value="7"/><speedsystem value="1" auto="false"/>
+      <coefsound value="26"/><speedsound value="26" auto="false"/><hdp value="1.5"/><cflnumber value="0.2"/>
+    </constantsdef>
+    <mkconfig boundcount="240" fluidcount="9"/>
+    <geometry>
+      <definition dp="0.0625"><pointref x="0.03125" y="0" z="0.03125"/>
+        <pointmin x="-18" y="0" z="-10.1"/><pointmax x="18" y="0" z="10.1"/>
+      </definition>
+      <commands><mainlist>
+        <setdrawmode mode="full"/><setmkfluid mk="0"/>
+        <drawbox><boxfill>solid</boxfill><point x="-16.96875" y="-0.1" z="-9.96875"/>
+          <size x="33.9375" y="0.2" z="19.9375"/></drawbox>
+        <setmkbound mk="0"/><!-- Rasterize cell centres with (x+6)^2 + z^2 < 0.5^2. -->
+        <drawline><point x="-6.15625" y="0" z="-0.46875"/><point x="-5.84375" y="0" z="-0.46875"/></drawline>
+        <drawline><point x="-6.28125" y="0" z="-0.40625"/><point x="-5.71875" y="0" z="-0.40625"/></drawline>
+        <drawline><point x="-6.34375" y="0" z="-0.34375"/><point x="-5.65625" y="0" z="-0.34375"/></drawline>
+        <drawline><point x="-6.40625" y="0" z="-0.28125"/><point x="-5.59375" y="0" z="-0.28125"/></drawline>
+        <drawline><point x="-6.40625" y="0" z="-0.21875"/><point x="-5.59375" y="0" z="-0.21875"/></drawline>
+        <drawline><point x="-6.46875" y="0" z="-0.15625"/><point x="-5.53125" y="0" z="-0.15625"/></drawline>
+        <drawline><point x="-6.46875" y="0" z="-0.09375"/><point x="-5.53125" y="0" z="-0.09375"/></drawline>
+        <drawline><point x="-6.46875" y="0" z="-0.03125"/><point x="-5.53125" y="0" z="-0.03125"/></drawline>
+        <drawline><point x="-6.46875" y="0" z="0.03125"/><point x="-5.53125" y="0" z="0.03125"/></drawline>
+        <drawline><point x="-6.46875" y="0" z="0.09375"/><point x="-5.53125" y="0" z="0.09375"/></drawline>
+        <drawline><point x="-6.46875" y="0" z="0.15625"/><point x="-5.53125" y="0" z="0.15625"/></drawline>
+        <drawline><point x="-6.40625" y="0" z="0.21875"/><point x="-5.59375" y="0" z="0.21875"/></drawline>
+        <drawline><point x="-6.40625" y="0" z="0.28125"/><point x="-5.59375" y="0" z="0.28125"/></drawline>
+        <drawline><point x="-6.34375" y="0" z="0.34375"/><point x="-5.65625" y="0" z="0.34375"/></drawline>
+        <drawline><point x="-6.28125" y="0" z="0.40625"/><point x="-5.71875" y="0" z="0.40625"/></drawline>
+        <drawline><point x="-6.15625" y="0" z="0.46875"/><point x="-5.84375" y="0" z="0.46875"/></drawline>
+      </mainlist></commands>
+    </geometry>
+    <normals><norcylinder mkbound="0"><center1 x="-6" y="-0.1" z="0"/><center2 x="-6" y="0.1" z="0"/>
+      <radius v="0.5"/><maxdisth v="8"/><inside v="true"/><limit1 v="false"/><limit2 v="false"/></norcylinder></normals>
+  </casedef>
+  <execution>
+    <special>
+      <initialize><fluidvelocity mkfluid="0"><direction x="1" y="0" z="0"/><velocity v="1"/></fluidvelocity></initialize>
+      <inout>
+        <inoutzone><refilling value="0"/><inputtreatment value="2"/><layers value="5"/>
+          <zone2d><line><point x="-17" z="-9.96875"/><point2 x="-17" z="9.96875"/><direction x="1" z="0"/></line></zone2d>
+          <imposevelocity mode="0"><velocity v="1"/></imposevelocity><imposerhop mode="2"/>
+        </inoutzone>
+        <inoutzone><refilling value="0"/><inputtreatment value="1"/><layers value="5"/>
+          <zone2d><line><point x="17" z="-9.96875"/><point2 x="17" z="9.96875"/><direction x="-1" z="0"/></line></zone2d>
+          <imposevelocity mode="2"/><imposerhop mode="0"/>
+        </inoutzone>
+      </inout>
+      <gauges><default><computedt value="0.05"/><output value="true"/><outputdt value="0.05"/></default>
+        <force name="Cylinder"><target mkbound="0"/></force>
+        <velocity name="Wake"><point x="-3" y="0" z="0"/></velocity>
+        <velocity name="Approach"><point x="-10" y="0" z="0"/></velocity>
+      </gauges>
+    </special>
+    <parameters>
+      <parameter key="ZPeriodicIncX" value="0"/><parameter key="Boundary" value="2"/>
+      <parameter key="SlipMode" value="2"/><parameter key="NoPenetration" value="0"/>
+      <parameter key="StepAlgorithm" value="2"/><parameter key="Kernel" value="2"/>
+      <parameter key="ViscoTreatment" value="3"/><parameter key="Visco" value="0.01"/>
+      <parameter key="DensityDT" value="1"/><parameter key="DensityDTvalue" value="0.1"/>
+      <parameter key="Shifting" value="0"/><parameter key="RhopOutMin" value="0.7"/><parameter key="RhopOutMax" value="1.3"/>
+      <parameter key="TimeMax" value="70"/><parameter key="TimeOut" value="1"/>
+      <simulationdomain><posmin x="-17.5" y="default" z="default"/><posmax x="17.5" y="default" z="default"/></simulationdomain>
+    </parameters>
+  </execution>
+</case>
