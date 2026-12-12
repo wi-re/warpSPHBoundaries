@@ -40,7 +40,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     from warpSPH.rigidBody.loads import BodyLoadChannel
     from warpSPH.runner import CaseSpec, run
     from warpSPHBoundaries import fluxbridge as fb
-    from warpSPHCore import OperationDirection
+    from warpSPHCore import OperationDirection, get_torch_precision
 
     audit = None
     if audit_transverse or work_steps:
@@ -65,7 +65,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
         caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
-        device='cuda:0', precision='float32', kernel=kernel or ('Wendland2' if poiseuille else 'Wendland4'), cudaGraph=False,
+        device='cuda:0', precision=str(get_torch_precision()).removeprefix('torch.'),
+        kernel=kernel or ('Wendland2' if poiseuille else 'Wendland4'), cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
         plotInterval=max(1, round((100 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
         progress=True, quiet=True, store=False,
@@ -130,6 +131,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     def initialize(ctx, system):
         openFlowCase.initialConditions(ctx, system)
         state = system.state
+        for field in (state.positions, state.velocities, state.densities, state.masses, state.supports):
+            assert field.dtype == get_torch_precision()
         fluid = state.kinds == 0
         if work_steps:
             ctx.scratch['workStep'] = 0
@@ -161,7 +164,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         assert all(body.kind.name == 'noSlip' for body in state.rigidBodies)
         expected_count = nx * round(period / ctx.config.dx)
         assert int(fluid.sum()) == expected_count, (int(fluid.sum()), expected_count, ctx.config.dx)
-        setup.update(model=model, period=period, gap=gap, dx=ctx.config.dx, support=support,
+        setup.update(model=model, precision=spec.precision, period=period, gap=gap, dx=ctx.config.dx, support=support,
                      contact=ctx.schemeConfig.mdbcNoPenShiftMode,
                      shifting=ctx.schemeConfig.shiftProperties.active,
                      shift_corrections=shift_corrections,

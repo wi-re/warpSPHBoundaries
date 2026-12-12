@@ -1678,6 +1678,59 @@ python scripts/experiments/audit_channel_periodic.py "$root/restored" "$prior/du
 python scripts/experiments/compare_channel_seams.py "$root" results/channel-density-source/warp "$prior" --frames "$root/restored"
 ```
 
+### FP64 channel with continuous coordinates
+
+The restored warpSPH reference scheme at `6039ae36` ran from rest in
+FP64 for the same 7,906 steps as the FP32 control. Both use native
+initialization in the selected precision, continuous coordinates, the
+same minimum-image pair operators, Wendland C2, DDT1, sampled mDBC
+walls, and the symplectic density update. Shifting and contact are off.
+The input specifications agree after accounting for precision and the
+output directory. The benchmark checked the runtime dtype of positions,
+velocities, densities, masses and supports. The DualSPHysics 5.4.355 CPU
+reference uses double positions and single-precision velocity and density.
+
+| Re = 10 startup channel | warpSPH FP32 | warpSPH FP64 | DualSPHysics |
+|---|---:|---:|---:|
+| Near-wall transverse pressure work, 8–10 s (µJ/kg) | 9.34717 | 0.01972 | 0.38550 |
+| Near-wall RMS transverse speed, 10 s (mm/s) | 0.28693 | 0.00905 | 0.06600 |
+| Whole-channel RMS transverse speed, 10 s (mm/s) | 0.12874 | 0.01489 | 0.03107 |
+| Streamwise RMS error against exact startup profile, 10 s (mm/s) | 8.90860 | 8.90801 | 8.91417 |
+
+Work is the signed total over the same 1,581 kicks on the eight near-wall
+rows. Increasing precision reduced the absolute difference from the
+reference from 8.962 to 0.366 µJ/kg. The FP64 work is 5.11% of the
+reference value. Its positive kicks contributed +0.03347 µJ/kg and its
+negative kicks −0.01375 µJ/kg. The streamwise error against the analytic
+solution changed by less than 0.001 mm/s between warpSPH runs. [Measured totals](../results/channel-precision/comparison.csv) · [Transverse speed history](../results/channel-precision/transverse-speed.png)
+
+Matching the 1,250 fluid particles by initial lattice site and following
+their IDs gives a second comparison. Across 20 equally weighted snapshots
+from 0.5 to 10 s, the RMS velocity difference from DualSPHysics fell from
+0.1050 to 0.0172 mm/s streamwise and from 0.0357 to 0.00766 mm/s
+transversely. The transverse difference was larger in FP64 at the first
+eight snapshots and smaller at the following twelve. The pooled RMS
+density difference increased from 6.48e−6 to 9.68e−6 kg/m³.
+[Paired RMS differences](../results/channel-precision/paired-velocities-and-density.csv) · [FP64 differences by frame and position](../results/channel-precision/fp64/fluid-by-distance.csv)
+
+Each run initialized the same nominal lattice. The largest difference
+in a starting fluid coordinate was 3.22e−8 m. The initial timestep was
+0.00126491076653 s in FP32 and 0.00126491079480 s in FP64. At the
+last accepted step the clocks read 10.000148 s (FP32), 10.000385 s
+(FP64) and 10.000385 s (DualSPHysics). This comparison measures the
+combined effect of precision in initialization and evolution. It leaves
+the source of the residual pressure-work difference open.
+
+Use the channel benchmark environment in a fresh process so Core selects
+FP64 before importing the solver:
+
+```bash
+root=results/channel-precision
+prior=results/poiseuille-pressure-onset
+warpSPHCore_PRECISION=float64 python scripts/experiments/audit_channel_periodic.py "$root/fp64" "$prior/dual"
+python scripts/experiments/compare_channel_precision.py results/channel-periodic/restored "$root/fp64" "$prior"
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
