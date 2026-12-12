@@ -6,7 +6,6 @@ from hashlib import sha256
 import json
 from math import ceil
 from pathlib import Path
-from statistics import median
 import sys
 
 import torch
@@ -22,26 +21,7 @@ from warpSPH.runner.media import encodeFrames
 from warpSPHBoundaries import fluxbridge as fb
 from warpSPHPlotting.export import export_particles_vtp
 
-LENGTH, HEIGHT, GATE = 15.0, 1.0, 9.275
-
-
-def read_experiment(path):
-    """Read the authors' Setup1/Exp2 workbook in its original station coordinates."""
-    from openpyxl import load_workbook
-
-    book = load_workbook(path, read_only=True, data_only=True)
-    try:
-        labels, columns, *rows = list(book.active.values)
-    finally:
-        book.close()
-    profiles = {}
-    for index in range(0, len(labels), 3):
-        if columns[index:index + 3] != ('x (m)', 'zs (m)', 'zb (m)'):
-            raise ValueError('Expected streamwise, surface and bed coordinates in metres')
-        time = float(labels[index].split()[2])
-        profiles[time] = sorted(row[index:index + 3] for row in rows
-                                if all(isinstance(x, (float, int)) for x in row[index:index + 3]))
-    return profiles
+from cantero_weir_reference import GATE, HEIGHT, LENGTH, prepare_reference
 
 
 def attach_analytic_walls(ctx, state, bed):
@@ -80,12 +60,8 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     analytic = args.walls == 'analytic'
-    profiles = read_experiment(args.reference)
-    surface = median(z for _, z, _ in profiles[0.0])
-    bed = [(x, zb) for x, _, zb in profiles[2.0]]
-    # Extend the first and last measured bed segments to the end walls.
-    for x, (a, b), index in ((0.0, bed[:2], 0), (LENGTH, bed[-2:], len(bed) + 1)):
-        bed.insert(index, (x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])))
+    reference = prepare_reference(args.reference)
+    profiles, bed, surface = (reference[key] for key in ('profiles', 'bed', 'surface_m'))
     bed_xy = [(x - LENGTH / 2, z - HEIGHT / 2) for x, z in bed]
     snapshots = []
     snapshot_times = iter(sorted(time for time in set(profiles).union(args.snapshot_at) if 0 <= time <= args.until))
@@ -154,7 +130,7 @@ def main():
         schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
     )
     spec.save(output / 'caseSpec.json')
-    (output / 'reference.json').write_text(json.dumps(dict(profiles=profiles, bed=bed, surface_m=surface)) + '\n')
+    (output / 'reference.json').write_text(json.dumps(reference) + '\n')
     result = run(case, spec)
     setup.update(end_s=result.trajectory[-1]['t'], steps=result.nSteps, diverged=result.diverged,
                  stop_reason=result.stopReason, snapshots=snapshots)
