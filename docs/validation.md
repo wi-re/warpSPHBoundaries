@@ -846,6 +846,64 @@ with experiment_solver(changes=["poiseuille-absolute-wall-fit.patch"],
                 poiseuille=True, contact="off", rate_replay=inputs)
 ```
 
+### Viscous acceleration on the unshifted 5 s state
+
+Use the centered wall fit and the half-support density-diffusion coefficient.
+At the 5.00019226 s predictor, measure the production laminar viscous
+acceleration in both spatial directions. Record the fluid and wall neighbor
+sums separately. For $\mathbf r_{ij}=\mathbf x_i-\mathbf x_j$, both solvers use
+
+$$
+\mathbf a_i^\nu =
+\sum_j C_{ij}\,
+\frac{\mathbf r_{ij}\cdot\nabla_i W_{ij}}{r_{ij}^2+\eta^2}
+(\mathbf v_i-\mathbf v_j^*),
+\qquad \nu=0.1\ \mathrm{m^2/s},\qquad \eta=0.004\ \mathrm m .
+$$
+
+Here $\mathbf v_j^*$ is the neighbor's fluid velocity or the velocity
+assigned to a wall neighbor for viscosity. For these stationary no-slip
+walls the tangential fluid velocity sampled at the ghost is reversed. The
+two coefficients for common masses and densities are
+
+$$
+C_{ij}^{D}=\frac{4\nu m_j}{\rho_i+\rho_j},\qquad
+C_{ij}^{W}=\nu m_j\frac{\rho_i+\rho_j}{\rho_i\rho_j},\qquad
+\frac{C_{ij}^{W}}{C_{ij}^{D}}-1=\frac{(\rho_i-\rho_j)^2}{4\rho_i\rho_j}.
+$$
+
+The observed density extrema bound this relative coefficient difference
+by $6.3\times10^{-11}$ on the shared state. This calculation isolates the
+density weighting; the measured acceleration also depends on the kernel
+gradients, reconstructed wall fields and accumulation precision.
+[DualSPHysics pair force](../../DualSPHysics/src/source/JSphCpu.cpp) · [warpSPH pair force](../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py)
+
+| Viscous acceleration (mm/s²) | DualSPHysics RMS | warpSPH RMS | Paired RMS difference |
+|---|---:|---:|---:|
+| Streamwise | 795.4116 | 795.4143 | 0.008814 |
+| Wall-normal | 0.853222 | 0.853225 | 0.000003545 |
+
+For the 200 fluid particles within 0.08 m of a wall the paired wall-normal
+gap was 0.000006795 mm/s². Exchanging only the wall reference velocities
+reduced the paired gap in the wall-neighbor contribution from
+$1.58\times10^{-10}$ to $9.42\times10^{-11}$ m/s² over all particles.
+The mass-specific rate of work on transverse motion,
+$N^{-1}\sum_i v_{z,i}a^\nu_{z,i}$ for these equal masses, was
+$-6.42980\times10^{-9}$ W/kg in DualSPHysics and
+$-6.42983\times10^{-9}$ W/kg in warpSPH. Both viscosity operators damp
+the measured transverse motion at essentially the same instantaneous rate.
+
+Rebuild the DualSPHysics CPU executable with the updated
+[rate observation patch](../scripts/experiments/dualsphysics/observe_channel_rates.patch)
+and use the same-state recipe with `root=results/poiseuille-viscosity-state`.
+The probe logs the two laminar force components accumulated inside the actual
+neighbor loop and the wall velocity used by viscosity. The replay reads the
+ordinary warpSPH predictor's viscous acceleration and repeats the force
+evaluation with fluid neighbors, wall neighbors and the measured DualSPHysics
+wall velocities. The probe reproduced all 12 stock particle frames through
+5.5 s byte for byte and retained the previous predictor observations.
+[Per-particle forces](../results/poiseuille-viscosity-state/warp/particles.csv) · [Wall inputs](../results/poiseuille-viscosity-state/warp/walls.csv) · [Regional RMS differences](../results/poiseuille-viscosity-state/warp/paired-rms.csv) · [Force and work comparison](../results/poiseuille-viscosity-state/comparison.json)
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

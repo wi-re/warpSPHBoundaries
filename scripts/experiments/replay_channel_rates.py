@@ -112,7 +112,7 @@ def replay_rates(output, system, ctx, setup, log, directory):
             rows, _, fitted = frame.f_locals['matrixFit']
             observed['fitted_ghosts'] = rows[fitted]
         elif frame.f_code is _deltaSPH_rhs.__code__:
-            for key in ('drhodt_diss', 'dvdt_pressure', 'densityPerturbation'):
+            for key in ('drhodt_diss', 'dvdt_diss', 'dvdt_pressure', 'densityPerturbation'):
                 observed[key] = frame.f_locals[key]
 
     previous = sys.getprofile()
@@ -214,6 +214,54 @@ def replay_rates(output, system, ctx, setup, log, directory):
             key = label + '_wall_pressure_control'
             columns[key] = pressure_acceleration(replace(stage, pressures=field))
             wall_controls.append(key)
+    viscosity_comparisons = []
+    if (f.shape[1], walls.shape[1]) != (12, 8):
+        if (f.shape[1], walls.shape[1]) != (14, 10):
+            raise ValueError('Incomplete DualSPHysics viscosity observation')
+        from warpSPHCore import OperationDirection
+        from warpSPH.configurations.region import BCType
+        from warpSPH.modules.deltaSPH.velocityDissipation import computeVelocityDiffusion
+        from warpSPH.modules.mdbc.viscosityVelocity import computeViscosityBoundaryVelocities
+
+        np.testing.assert_allclose(float(opts['Visco']), ctx.schemeConfig.diffusionParams.viscidNu)
+        np.testing.assert_equal(float(opts['ViscoBoundFactor']), 1.)
+        np.testing.assert_equal(setup['viscosity_term'], 'morris1997')
+        reference = computeViscosityBoundaryVelocities(stage, ctx.config, ctx.schemeConfig,
+            adjacency=adj, wallKinds=(BCType.noSlip,), time=system.t)
+        np.testing.assert_array_equal(host(reference[fluid]), velocity)
+        prepared = replace(stage, velocities=reference)
+
+        def viscous_acceleration(st, direction):
+            return host(computeVelocityDiffusion(st, ctx.config, ctx.schemeConfig, adj,
+                operationMode=direction, boundaryVelocitiesPrepared=True)[fluid])
+
+        total_visc = host(observed['dvdt_diss'][fluid])
+        np.testing.assert_array_equal(total_visc, viscous_acceleration(prepared, OperationDirection.AllToAll))
+        fluid_visc = viscous_acceleration(prepared, OperationDirection.FluidToFluid)
+        wall_visc = viscous_acceleration(prepared, OperationDirection.BoundaryToFluid)
+        # Substitute only the wall velocity supplied to viscosity; keep all pair weights fixed.
+        shared_velocity = reference.clone()
+        shared_velocity[wall] = reference.new_tensor(walls[:, 8:10])
+        control = viscous_acceleration(replace(stage, velocities=shared_velocity), OperationDirection.BoundaryToFluid)
+        columns['vz_m_s'] = velocity[:, 1]
+        wall_fields['warp_density_for_viscosity'] = host(stage.densities[wall])
+        wall_fields['dual_density_for_viscosity'] = walls[:, 5]
+        dual_fluid_visc = f[:, 12:14].astype('f4').astype(float)
+        dual_wall_visc = b[:, 12:14].astype('f4').astype(float)
+        for k, axis in enumerate(('x', 'z')):
+            wall_fields['dual_viscous_v' + axis] = walls[:, 8 + k]
+            wall_fields['warp_viscous_v' + axis] = host(reference[wall, k])
+            field = 'viscous_a' + axis
+            for suffix, dual, warp in [('', dual_fluid_visc[:, k] + dual_wall_visc[:, k], total_visc[:, k]),
+                                       ('_fluid', dual_fluid_visc[:, k], fluid_visc[:, k]),
+                                       ('_wall', dual_wall_visc[:, k], wall_visc[:, k])]:
+                name = field + suffix
+                columns['dual_' + name] = dual
+                columns['warp_' + name] = warp
+                viscosity_comparisons.append(('dual_' + name, 'warp_' + name))
+            columns[field + '_shared_wall_velocity'] = control[:, k]
+            viscosity_comparisons.append(('dual_' + field + '_wall', field + '_shared_wall_velocity'))
+
     write_csv('walls.csv', wall_fields)
     write_csv('particles.csv', columns)
     comparisons = [('dual_continuity', 'warp_continuity'), ('dual_diffusion', 'warp_diffusion'),
@@ -222,6 +270,7 @@ def replay_rates(output, system, ctx, setup, log, directory):
                    *(('dual_pressure_az', key) for key in ('warp_pressure_az', 'dual_fluid_pressure_control',
                       'dual_wall_pressure_control', 'all_dual_pressure_control'))]
     comparisons.extend(('dual_pressure_az', key) for key in wall_controls)
+    comparisons.extend(viscosity_comparisons)
     distance = np.minimum(f[:, 4], setup['gap'] - f[:, 4])
     with (output / 'paired-rms.csv').open('w') as stream:
         writer = csv.writer(stream)

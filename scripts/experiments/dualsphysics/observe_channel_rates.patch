@@ -2,22 +2,26 @@
 +++ b/JSphCpu.cpp
 @@ -763,2 +763,3 @@
      float visc=0,arp1=0,deltap1=0;
-+    float observed_pressure_z=0;
++    float observed_pressure_z=0,observed_visc_x=0,observed_visc_z=0;
      tfloat3 acep1=TFloat3(0);
 @@ -863,2 +864,3 @@
              acep1.x+=p_vpm*frx; acep1.y+=p_vpm*fry; acep1.z+=p_vpm*frz;
 +            observed_pressure_z+=p_vpm*frz;
            }
-@@ -1083,2 +1085,6 @@
+@@ -1011,2 +1013,3 @@
+               acep1.x+=vtemp*dvx; acep1.y+=vtemp*dvy; acep1.z+=vtemp*dvz;
++              observed_visc_x+=vtemp*dvx; observed_visc_z+=vtemp*dvz;
+             }
+@@ -1083,2 +1086,6 @@
      //-Sum results together. | Almacena resultados.
 +    if(Nstep==3953 && InterStep==INTERSTEP_SymPredictor && CODE_IsNormal(code[p1]))
-+      printf("STATE_PAIR,%u,%u,%.17g,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
++      printf("STATE_PAIR,%u,%u,%.17g,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
 +        idp[p1],unsigned(boundp2),TimeStep,pos[p1].x,pos[p1].z,velrho[p1].x,velrho[p1].z,
-+        velrho[p1].w,press[p1],arp1,deltap1,observed_pressure_z);
++        velrho[p1].w,press[p1],arp1,deltap1,observed_pressure_z,observed_visc_x,observed_visc_z);
      if(shift||arp1||acep1.x||acep1.y||acep1.z||visc){
-@@ -1351,1 +1357,5 @@
+@@ -1351,1 +1358,5 @@
 +    if(Nstep==3953 && InterStep==INTERSTEP_SymPredictor)
 +      for(unsigned p=0;p<t.npb;p++)if(CODE_IsNormal(t.code[p]))
-+        printf("STATE_WALL,%u,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%u\n",
-+          t.idp[p],t.pos[p].x,t.pos[p].z,t.velrho[p].x,t.velrho[p].z,t.velrho[p].w,t.press[p],unsigned(t.boundmode[p]));
++        printf("STATE_WALL,%u,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%u,%.9g,%.9g\n",
++          t.idp[p],t.pos[p].x,t.pos[p].z,t.velrho[p].x,t.velrho[p].z,t.velrho[p].w,t.press[p],unsigned(t.boundmode[p]),t.tangenvel[p].x,t.tangenvel[p].z);
      //-Interaction of DEM Floating-Bound & Floating-Floating. //(DEM)
