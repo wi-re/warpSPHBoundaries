@@ -41,6 +41,7 @@ def compare_step(output, initial, ctx, fluid, predictor, records, center, period
     rhs = []
     kin = []
     centered = []
+    uses_drift_rate = ctx.schemeConfig.timeCentredContinuity
 
     def observe_rhs(stage, stage_dt, **kwargs):
         np.testing.assert_allclose(float(stage_dt), dt/2, rtol=1e-7)
@@ -48,7 +49,8 @@ def compare_step(output, initial, ctx, fluid, predictor, records, center, period
         stages.append(snapshot(result[2]))
         update = result[0]
         rhs.append(np.column_stack((take(update.dvdt), take(update.drhodt))))
-        kin.append(take(update.drhodt_kin))
+        if uses_drift_rate:
+            kin.append(take(update.drhodt_kin))
         return result
 
     def trace(frame, event, result):
@@ -62,7 +64,7 @@ def compare_step(output, initial, ctx, fluid, predictor, records, center, period
                                        config=config, schemeConfig=ctx.schemeConfig, verbose=False)
     finally:
         sys.setprofile(previous)
-    assert len(stages) == 2 and len(centered) == 1
+    assert len(stages) == 2 and len(centered) == int(uses_drift_rate)
     stages.append(snapshot(step.state.state))
     np.testing.assert_array_equal(stages[0][:, 2:], dual[0][:, 6:9])
     np.testing.assert_array_equal((stages[0][:, :2]-center).astype('f4'),
@@ -121,14 +123,18 @@ def compare_step(output, initial, ctx, fluid, predictor, records, center, period
             accepted['single_round_height_difference_count'] = int(np.count_nonzero(one!=e[:, 1]))
             accepted['single_round_drift_rms_residual_m'] = float(rms((one-s[:, 1])-dz))
             tau = np.float32(dt)
-            provisional = s[:, 4].astype('f4') + tau*rhs[1][:, 2].astype('f4')
-            centered_density = provisional + tau*centered[0].astype('f4') - tau*kin[1].astype('f4')
-            np.testing.assert_array_equal(centered_density, e[:, 4])
+            if uses_drift_rate:
+                provisional = s[:, 4].astype('f4') + tau*rhs[1][:, 2].astype('f4')
+                centered_density = provisional + tau*centered[0].astype('f4') - tau*kin[1].astype('f4')
+                np.testing.assert_array_equal(centered_density, e[:, 4])
+            elif ctx.scheme.name == 'DualSPHysics':
+                np.testing.assert_allclose(e[:, 4], rational, rtol=2e-7, atol=0)
         else:
             np.testing.assert_array_equal(rational, e[:, 4])
         columns[solver+'_rational_density_kg_m3'] = rational
-    columns['warp_midpoint_continuity'] = kin[1]
-    columns['warp_drift_continuity'] = centered[0]
+    if uses_drift_rate:
+        columns['warp_midpoint_continuity'] = kin[1]
+        columns['warp_drift_continuity'] = centered[0]
     with (output / 'integrator-stages.csv').open('w') as stream:
         writer = csv.writer(stream)
         writer.writerow(columns)

@@ -1399,6 +1399,98 @@ sed 's/value="0.001264910766528468"/value="0.0013498297225513916"/' \
     --replay-rates "$root/cubic/matched.log" "$root/cubic/matched"
 ```
 
+### Symplectic predictor and density corrector in the reference scheme
+
+warpSPH commit `4ace15b0` reuses the existing symplectic position and velocity
+updates. DualSPHysics 5.4.355 evaluates the full density rate $R$ (continuity
+and diffusion) once at each force stage. For unshifted fluid with contact off,
+write $m$ for the predicted midpoint and $a$ for total acceleration:
+
+$$
+(x_m,v_m,\rho_m)=(x_n,v_n,\rho_n)+\tfrac12\Delta t\,(v_n,a_n,R_n),
+\qquad v_{n+1}=v_n+\Delta t\,a_m,
+\qquad x_{n+1}=x_n+\tfrac12\Delta t\,(v_n+v_{n+1}).
+$$
+
+The corrector uses the dimensionless fractional density change
+$q=\Delta t R_m/\rho_m$ and accepts
+$\rho_{n+1}=\rho_n(1+q/2)/(1-q/2)$.
+The earlier DDT1-only scheme integrated density with an extra continuity
+evaluation at $(v_n+v_{n+1})/2$. The intermediate control disables that
+evaluation and uses $\rho_n+\Delta t R_m$. The production corrector
+uses the same $R_m$ with the rational update.
+[Reference predictor and corrector](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/JSphCpu.cpp#L1687-L1931) · [DualSPHysics time integration, §3.7](https://github.com/DualSPHysics/DualSPHysics/wiki/3.-SPH-formulation#37-time-stepping)
+
+| Re = 10 unshifted channel | Near-wall transverse pressure work, 8–10 s (µJ/kg) | Near-wall RMS transverse speed, 10 s (mm/s) | RMS streamwise error, 10 s (mm/s) |
+|---|---:|---:|---:|
+| DDT1 with drift-velocity continuity | 8.29948 | 0.24585 | 8.91159 |
+| DDT1 with explicit midpoint density | 9.36666 | 0.28805 | 8.90841 |
+| DDT1 with symplectic density corrector | 9.34717 | 0.28693 | 8.90860 |
+| DualSPHysics 5.4.355 | 0.38550 | 0.06600 | 8.91417 |
+
+The three warpSPH runs started from the same fluid state and used the same
+DDT1, kernel, pressure force, viscosity, walls, forcing and fixed timestep.
+All completed 7,906 steps. All three forced the summed-pressure option in
+the benchmark. The rational update alone changed work by −0.01949 µJ/kg.
+Using the reference time update as a whole increased pressure work on this
+trajectory. [Ablation CSV](../results/dual-case-survey/symplectic/comparison.csv)
+
+Two stage checks identify what the trajectory comparison can establish:
+
+* At the recorded 5.00019 s channel state, warpSPH recalculated the forces
+  itself. Its midpoint densities matched those of all 1,250 DualSPHysics
+  fluid particles. RMS differences in transverse velocity were
+  $1.47\times10^{-8}$ m/s at the midpoint and $3.64\times10^{-8}$ m/s at
+  acceptance. [All stages by ID](../results/dual-case-survey/symplectic/step/integrator-stages.csv)
+* During the 5 mm Lobovský wall impact, the CPU reference recorded both
+  acceleration and density rate for all 7,200 fluids at step 6,800,
+  $t=0.4444473$ s. Their RMS density change was
+  0.10997 kg/m³. Feeding those measured rates to the registered warpSPH
+  integrator isolated the update from the force laws. The accepted RMS
+  errors were $2.44\times10^{-8}$ m per position component,
+  $1.20\times10^{-9}$ m/s per velocity component, and
+  $2.85\times10^{-6}$ kg/m³ in density against the logged values.
+  For particle 11666 the starting density was 942.22650 kg/m³.
+  DualSPHysics and the registered corrector both gave 939.31982 kg/m³,
+  while explicit midpoint gave 939.32002 kg/m³. Particle frame 334
+  immediately following this step matched the uninstrumented benchmark
+  binary byte for byte. [Impact replay and reference increments](../results/dual-case-survey/symplectic/impact/integration-cuda-0.json)
+
+To recreate the intermediate control with warpSPH at `8bd4c09b`, copy the
+channel driver and apply the existing single-line midpoint patch in that copy.
+Use the normal benchmark environment with the checkout selected on its
+Python path. Use warpSPH at `4ace15b0` for the production run and replay:
+
+```bash
+root=results/dual-case-survey/symplectic
+trial=$(mktemp -d)
+cp scripts/experiments/run_channel_drag.py "$trial/"
+patch --fuzz=0 -d "$trial" -p1 < scripts/experiments/poiseuille-midpoint-continuity.patch
+export PYTHONPATH="$PWD/scripts/experiments:$PWD/scripts:${PYTHONPATH:-}"
+opts=(sampled --poiseuille --no-shifting --contact off --scheme DualSPHysics)
+runopts=(--steps 7906 --until 10.001 --work-steps 6325 7906)
+# warpSPH 8bd4c09b
+python "$trial/run_channel_drag.py" "$root/midpoint" "${opts[@]}" "${runopts[@]}"
+# warpSPH 4ace15b0
+python scripts/experiments/run_channel_drag.py "$root/symplectic" "${opts[@]}" "${runopts[@]}"
+python scripts/experiments/run_channel_drag.py "$root/step" "${opts[@]}" --no-video \
+    --replay-rates results/poiseuille-integrator-step/dual.log results/poiseuille-integrator-step/dual
+python scripts/experiments/compare_channel_symplectic.py "$root" \
+    results/dual-case-survey/scheme/trajectory results/poiseuille-pade/warp-checked/comparison.csv
+```
+
+For the impact replay, apply the existing
+[stage observer](../scripts/experiments/dualsphysics/observe_channel_step.patch)
+in a separate DualSPHysics 5.4.355 CPU source build. Set the observer's
+`Nstep` to 6800. Use the [5 mm Lobovský input](dualsphysics-dambreak.md#lobovský-h300-impact).
+
+```bash
+mkdir -p "$root/impact"
+"$probe_exe" results/dual-case-survey/dambreak/dp5mm/Lobovsky "$root/impact/run" \
+    -cpu -ompthreads:4 -tmax:0.445 -sv:binx,info -svres:1 > "$root/impact/dual.log"
+python scripts/experiments/dualsphysics/replay_symplectic.py "$root/impact" --device cuda:0
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

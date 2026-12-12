@@ -8,6 +8,24 @@ from compare_channel_work import load_json, write_csv
 from plot_poiseuille import startup
 
 
+def trajectory_metrics(directory):
+    run = load_json(directory / 'summary.json')
+    history = load_json(directory / 'trajectory.json')
+    end = history[-1]
+    profile = load_json(directory / 'profiles.json')[-1]
+    assert profile['t'] == end['t'] and abs(end['t'] - 10) < .001
+    y, u, _ = np.asarray(profile['samples']).T
+    exact, _, _ = startup(run, end['t'], y + run['gap']/2)
+    window = [r for r in history if 6325 <= r['step'] < 7906]
+    np.testing.assert_array_equal([r['step'] for r in window], np.arange(6325, 7906))
+    return dict(time_s=end['t'], steps_in_window=len(window),
+                wall_pressure_work_8_to_10_uJ_kg=1e6*sum(r['work_wall_pressure_J_kg'] for r in window),
+                wall_viscous_work_8_to_10_uJ_kg=1e6*sum(r['work_wall_viscosity_J_kg'] for r in window),
+                rms_streamwise_error_mm_s=1000*np.sqrt(np.mean((u-exact)**2)),
+                rms_transverse_mm_s=1000*end['rms_crossflow'],
+                wall_rms_transverse_mm_s=1000*end['rms_crossflow_wall_band'])
+
+
 def compare(trial, control):
     run = load_json(trial / 'summary.json')
     baseline = load_json(control / 'summary.json')
@@ -27,20 +45,7 @@ def compare(trial, control):
     assert terms == ['fourtakas2019', 'dualsphysicsDDT1'] and configs[0] == configs[1]
     rows = []
     for directory, term in zip((control, trial), terms, strict=True):
-        history = load_json(directory / 'trajectory.json')
-        end = history[-1]
-        profile = load_json(directory / 'profiles.json')[-1]
-        assert profile['t'] == end['t'] and abs(end['t'] - 10) < .001
-        y, u, _ = np.asarray(profile['samples']).T
-        exact, _, _ = startup(run, end['t'], y + run['gap']/2)
-        window = [r for r in history if 6325 <= r['step'] < 7906]
-        np.testing.assert_array_equal([r['step'] for r in window], np.arange(6325, 7906))
-        rows.append(dict(term=term, time_s=end['t'], steps_in_window=len(window),
-                         wall_pressure_work_8_to_10_uJ_kg=1e6*sum(r['work_wall_pressure_J_kg'] for r in window),
-                         wall_viscous_work_8_to_10_uJ_kg=1e6*sum(r['work_wall_viscosity_J_kg'] for r in window),
-                         rms_streamwise_error_mm_s=1000*np.sqrt(np.mean((u-exact)**2)),
-                         rms_transverse_mm_s=1000*end['rms_crossflow'],
-                         wall_rms_transverse_mm_s=1000*end['rms_crossflow_wall_band']))
+        rows.append(dict(term=term, **trajectory_metrics(directory)))
     write_csv(trial / 'comparison.csv', rows)
 
 
