@@ -1133,6 +1133,99 @@ python scripts/experiments/run_channel_drag.py "$root/warp" sampled --poiseuille
 python scripts/experiments/compare_channel_work.py "$root"
 ```
 
+### Where the excess transverse pressure work develops
+
+Track the same 200 near-wall fluid IDs from rest for 7,906 kicks. Each of
+the eight initial heights has 25 particles spaced along the periodic
+channel. At every kick, write $v=(v_{z,n}+v_{z,n+1})/2$ and $a=a^p_{z,m}$.
+Subtract each initial row's instantaneous mean to obtain $v'$ and $a'$.
+The pressure work separates exactly into two measured contributions,
+
+$$
+W^p_z=\sum_n\Delta t_n
+\left(\langle\bar v_r\bar a_r\rangle_r+\langle v'a'\rangle_i\right).
+$$
+
+The first term measures motion shared by a row. The second measures how
+pressure accelerates particles differently along that row. By 6–6.5 s
+the shared contributions are close. The along-row contribution accounts
+for 98.5% of the inter-solver work difference in this interval.
+
+| 6–6.5 s, near-wall fluid | DualSPHysics | warpSPH |
+|---|---:|---:|
+| RMS fluid pressure departure from its row mean (mPa) | 0.0208 | 0.2484 |
+| Work on motion shared by each row (µJ/kg) | 0.00948 | 0.00990 |
+| Work on motion varying along each row (µJ/kg) | 0.00023 | 0.02817 |
+
+Over 8–10 s, $W^p_z=T\,v_{\rm rms}a_{\rm rms}C$, where $C=\langle
+va\rangle/(v_{\rm rms}a_{\rm rms})$ averages over particles and kicks
+of equal duration. Relative to DualSPHysics, warpSPH has 5.06 times the
+transverse speed, 6.18 times the transverse pressure acceleration and
+1.30 times the alignment. Their product gives the observed 40.64-fold
+work ratio. DualSPHysics itself already applies a transverse pressure
+acceleration on kick zero, earlier than warpSPH's first on kick 58.
+
+To identify which pressure values supply the work, reevaluate warpSPH's
+configured pressure force on each actual midpoint,
+
+$$
+a^p_{i,z}=-\frac{1}{\rho_i}\sum_j\frac{m_j}{\rho_j}
+(p_i+p_j)\,\partial_{z_i}W_{ij}.
+$$
+
+Replace pressure values by their current row mean, first on wall particles
+alone, then on both wall and fluid particles. Use the same particle IDs,
+positions, densities, neighbors and endpoint velocities for each evaluation.
+Only the original forces advance the trajectory.
+
+| Pressure supplied to warpSPH | Work at 6–6.5 s (µJ/kg) | Work at 8–10 s (µJ/kg) |
+|---|---:|---:|
+| Measured fluid and wall pressure | 0.03806 | 15.66603 |
+| Measured fluid pressure, row-mean wall pressure | 0.03464 | 13.05727 |
+| Row-mean fluid and wall pressure | 0.00992 | 0.03338 |
+
+At fixed geometry the operator is linear in pressure. Subtraction therefore
+attributes 13.02389 µJ/kg (83.1%) to along-row fluid pressure variation and
+2.60877 µJ/kg (16.7%) to along-row wall pressure variation at 8–10 s. Grouping
+forces by neighbor type assigns 7.71619 µJ/kg to wall neighbors because
+each wall pair also acts through the target fluid
+particle's own pressure $p_i$.
+
+One full rerun changed the velocity used for the continuity part of the
+density corrector. The default uses $C_m((v_n+v_{n+1})/2)$. The existing
+midpoint option uses $C_m(v_m)$, so $\rho_{n+1}=\rho_n+\Delta t\,R_m$.
+Here $C_m$ is the continuity term and $R_m$ is the full midpoint density
+rate including diffusion. This change increased 8–10 s pressure work to
+17.81333 µJ/kg and 10 s near-wall RMS transverse speed from 0.40289 to
+0.43463 mm/s, compared with 0.06600 mm/s in DualSPHysics. The default time-centering thus
+reduces the observed growth in this test. The upstream source of the
+along-row fluid pressure variation remains open.
+
+All 21 DualSPHysics particle CSVs matched the reference byte for byte. The
+observed warpSPH baseline reproduced its previous near-wall and whole-channel
+RMS transverse speeds at all 7,907 recorded states. For both solvers the new
+particle-level work sums reproduce the previous wall-band pressure work at
+every overlapping kick (3,162 kicks).
+[Pressure history](../results/poiseuille-pressure-onset/pressure-onset.png) · [Interval measurements](../results/poiseuille-pressure-onset/pressure-windows.csv) · [Work by initial row](../results/poiseuille-pressure-onset/pressure-layers.csv) · [First nonzero kick by field](../results/poiseuille-pressure-onset/first-kicks.csv)
+
+For reproduction apply the [pressure observer](../scripts/experiments/dualsphysics/observe_channel_pressure.patch)
+after the rate and work patches in the disposable DualSPHysics CPU tree,
+rebuild, and repeat the preceding DualSPHysics command with
+`root=results/poiseuille-pressure-onset`. Use the same case and executable
+settings. Run the following from the checkout root with the benchmark
+Python environment active.
+
+```bash
+root=results/poiseuille-pressure-onset
+args=(sampled --poiseuille --no-shifting --contact off --steps 7906 --until 10.001 --work-steps 0 7906 --pressure-trace --no-video)
+python scripts/experiments/run_channel_drag.py "$root/warp" "${args[@]}"
+driver=$(mktemp -d)
+cp scripts/experiments/run_channel_drag.py "$driver/"
+patch --fuzz=0 -d "$driver" -p1 < scripts/experiments/poiseuille-midpoint-continuity.patch
+PYTHONPATH="$PWD/scripts/experiments:${PYTHONPATH:-}" python "$driver/run_channel_drag.py" "$root/warp-midpoint" "${args[@]}"
+python scripts/experiments/compare_channel_pressure.py "$root" results/poiseuille-transverse-work
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

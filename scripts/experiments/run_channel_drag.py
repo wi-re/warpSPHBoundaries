@@ -24,7 +24,7 @@ from run_pcbi_tank import experiment_solver
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                rate_replay=None, work_steps=None):
+                rate_replay=None, work_steps=None, pressure_trace=False):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -136,6 +136,9 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
             ctx.scratch['workIds'] = state.UIDs[fluid].clone()
             ctx.scratch['workWall'] = gap/2 - state.positions[fluid, 1].abs() <= state.supports[fluid]
             assert torch.all(state.masses[fluid] == state.masses[fluid][0])
+            if pressure_trace:
+                from channel_pressure_trace import PressureTrace
+                ctx.scratch['pressureTrace'] = PressureTrace(output, state, gap, period, ctx.config.dx, work_steps)
         heights = state.positions[:, 1] / gap + .5
         profile = heights * (1 - heights)
         mass = state.masses[fluid].sum()
@@ -261,6 +264,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                         old, new = previous_transverse.double(), y_velocity.double()
                         dt = ctx.scratch['transverseKickDt']
                         mean = (old + new) / 2
+                        if pressure_trace:
+                            ctx.scratch['pressureTrace'].record(ctx.scratch['workStep']-1, stage, ctx, old, new, wall)
                         for region, mask in [('all', slice(None)), ('wall', wall)]:
                             for channel, value in [('start', old.square()/2), ('end', new.square()/2),
                                                    ('pressure', dt * mean * pressure_y),
@@ -386,6 +391,8 @@ def main():
     parser.add_argument('--work-steps', nargs=2, type=int, metavar=('FIRST', 'STOP'),
                         help='Record every accepted transverse kick in the half-open step interval')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
+    parser.add_argument('--pressure-trace', action='store_true',
+                        help='Save the near-wall midpoint pressure contributions and row-mean controls for --work-steps')
     parser.add_argument('--frozen-wall-probes', action='store_true',
                         help='Evaluate the sampled viscosity or analytic reference terms on the frozen Poiseuille lattice')
     parser.add_argument('--replay-rates', nargs=2, type=Path, metavar=('DUAL_LOG', 'DUAL_RUN'),
@@ -399,6 +406,8 @@ def main():
     if args.work_steps and not (args.poiseuille and args.model == 'sampled' and not shifting
                                 and args.contact == 'off' and 0 <= args.work_steps[0] < args.work_steps[1]):
         parser.error('--work-steps requires a nonempty interval and sampled --poiseuille --no-shifting --contact off')
+    if args.pressure_trace and not args.work_steps:
+        parser.error('--pressure-trace requires --work-steps')
     if args.replay_rates and (not args.poiseuille or args.model != 'sampled' or shifting
                               or args.contact != 'off' or args.frozen_wall_probes or args.shift_corrections):
         parser.error('--replay-rates requires sampled --poiseuille --no-shifting --contact off')
@@ -408,7 +417,8 @@ def main():
                            shifting=shifting,
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
                            frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections,
-                           contact=args.contact, rate_replay=args.replay_rates, work_steps=args.work_steps)
+                           contact=args.contact, rate_replay=args.replay_rates, work_steps=args.work_steps,
+                           pressure_trace=args.pressure_trace)
 
 
 if __name__ == '__main__':

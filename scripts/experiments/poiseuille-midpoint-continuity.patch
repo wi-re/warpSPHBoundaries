@@ -1,0 +1,6 @@
+--- a/run_channel_drag.py
++++ b/run_channel_drag.py
+@@ -92,2 +92,3 @@
+         openFlowCase.configureScheme(ctx)
++        ctx.schemeConfig.timeCentredContinuity = False
+         if shift_corrections:
