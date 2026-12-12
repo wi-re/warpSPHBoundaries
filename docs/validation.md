@@ -1226,6 +1226,71 @@ PYTHONPATH="$PWD/scripts/experiments:${PYTHONPATH:-}" python "$driver/run_channe
 python scripts/experiments/compare_channel_pressure.py "$root" results/poiseuille-transverse-work
 ```
 
+### Padé density corrector in the unshifted channel
+
+Use the same 1,250 fluid particles, timestep, midpoint predictor, forces
+and mDBC wall update as the pressure-onset run. At each full-step
+corrector, set the accepted fluid density from the starting density
+$\rho_n$, midpoint density $\rho_m$ and complete midpoint rate $R_m$
+(continuity and diffusion). For $d=\Delta t\,R_m$ the DualSPHysics
+Symplectic update and its increment form are algebraically identical,
+
+$$
+\rho_{n+1}=\rho_n\frac{1+d/(2\rho_m)}{1-d/(2\rho_m)}
+=\rho_n+\frac{d\,(\rho_n/\rho_m)}{1-d/(2\rho_m)} .
+$$
+
+DualSPHysics evaluates the ratio in double and stores the result in FP32.
+To evaluate the same equation in the FP32 solver, let $g$ be the rounded
+explicit midpoint result and $b=g-\rho_n$. Subtract $g$ from the Padé
+equation and solve for the remaining increment,
+
+$$
+\rho_{n+1}=g+
+\frac{(d-b)+(d/\rho_m)(\rho_n-\rho_m+b/2)}
+     {1-d/(2\rho_m)}.
+$$
+
+The GPU evaluates $d-b$ with one fused multiply-add. This retains the
+rounding information from $\Delta t R_m$ when $d$ and $b$ nearly agree.
+At the saved 5 s DualSPHysics step, the increment form reproduces all
+1,250 accepted fluid densities. On that same step, the explicit midpoint
+update $\rho_n+d$ also rounds to those same densities.
+[DualSPHysics fluid corrector](../../DualSPHysics/src/source/JSphCpu.cpp) · [Per-particle stages](../results/poiseuille-integrator-step/warp/integrator-stages.csv)
+
+Over 7,906 steps from rest, all 9,882,500 accepted fluid densities matched
+the rounded DualSPHysics formula evaluated on the same warpSPH inputs.
+On this trajectory, explicit midpoint would round to a different density
+on just two particle updates. After feedback through later steps, near-wall
+pressure acceleration first differs between the Padé and explicit midpoint
+runs on kick 2,200 (2.783 s).
+
+| Channel run | Near-wall transverse pressure work, 8–10 s (µJ/kg) | Near-wall RMS transverse speed at 10 s (mm/s) | Whole-channel RMS streamwise error at 10 s (mm/s) |
+|---|---:|---:|---:|
+| DualSPHysics | 0.38550 | 0.06600 | 8.9142 |
+| warpSPH default | 15.66603 | 0.40289 | 8.8998 |
+| warpSPH explicit midpoint | 17.81333 | 0.43463 | 8.8981 |
+| warpSPH Padé | 17.49032 | 0.43750 | 8.8989 |
+
+The Padé corrector increases the default run's excess pressure work on
+this case. A preliminary evaluation using the direct FP32 increment form
+gave 17.68134 µJ/kg and differed from the rounded reference by one FP32
+spacing on four updates. Evaluating the residual removed those four
+same-input mismatches as a source of uncertainty in the final comparison.
+[Pressure work and velocity errors](../results/poiseuille-pade/warp-checked/comparison.csv) · [Density verification](../results/poiseuille-pade/warp-checked/density-check.json) · [Half-second measurements](../results/poiseuille-pade/warp-checked/comparison-windows.csv)
+
+With the pressure-onset runs above available, run the following commands
+in the same benchmark environment. The temporary experiment replaces only
+the final fluid density before normal step finalization. The observer
+checks the density *after* finalization against the DualSPHysics arithmetic
+on the actual inputs to each step.
+
+```bash
+root=results/poiseuille-pade/warp-checked
+python scripts/experiments/run_channel_pade.py "$root"
+python scripts/experiments/compare_channel_pade.py "$root" results/poiseuille-pressure-onset
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
