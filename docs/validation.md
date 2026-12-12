@@ -1333,6 +1333,23 @@ rounding at fluid sites and 34 nm at wall sites.
 [5 s rates](../results/dual-case-survey/scheme/5s/paired-rms.csv) ·
 [8.5 s rates](../results/dual-case-survey/scheme/8.5s/paired-rms.csv)
 
+For 2D Wendland C2, Core computes the analytic gradient coefficient
+$-35/(4\pi h^4)$ and DualSPHysics stores $-2.7852/h^4$. The coefficient
+ratio is 0.999995870. Multiplying the already saved warpSPH rates by
+that known ratio gives paired errors of $4.96\times10^{-11}$ and
+$5.47\times10^{-11}$ on the shared 5 and 8.5 s states respectively.
+The integrated trajectory below uses the ordinary Core kernel.
+[DualSPHysics Wendland constants](https://github.com/DualSPHysics/DualSPHysics/blob/ef3721a8/src/source/FunSphKernel.h#L198-L229)
+
+The second supported kernel, cubic spline, was exercised with a separate
+DualSPHysics run on the same channel and lattice. Match the fixed timestep to
+warpSPH's cubic run (1.34982972 ms). At step 3,953 (5.33588 s) the reference
+rate was $1.30542\times10^{-3}$ kg/(m³·s) RMS. The per-particle difference
+was $2.95\times10^{-10}$ with matched wall densities and $4.90\times10^{-7}$
+with warpSPH's own wall densities. This compares the diffusion term only.
+[Matched cubic rates](../results/dual-case-survey/scheme/cubic/warp/paired-rms.csv) ·
+[Cubic inputs](../results/dual-case-survey/scheme/cubic/warp/inputs.json)
+
 Starting again from rest, 7,906 full steps give the following results.
 Near-wall means within one support radius. Pressure work is the sum of
 the wall-normal pressure acceleration times the mean pre/post-kick
@@ -1348,8 +1365,8 @@ actual particle positions.
 
 Changing only the diffusion operator removes 47% of the control's
 pressure work. The resulting pressure work is still 21.5 times the
-DualSPHysics value. These measurements qualify fixed-support Wendland C2
-diffusion on sampled channel walls. The symplectic integrator, wall
+DualSPHysics value. These measurements qualify fixed-support diffusion on sampled channel walls
+for both kernels and its trajectory effect with Wendland C2. The symplectic integrator, wall
 reconstruction and remaining force operators require their own checks.
 [Warp ablation](../results/dual-case-survey/scheme/trajectory/comparison.csv) ·
 [DualSPHysics control](../results/poiseuille-pade/warp-checked/comparison.csv)
@@ -1360,11 +1377,26 @@ preceding sections, reproduce both evaluations with the channel driver.
 ```bash
 root=results/dual-case-survey/scheme
 channel=(python scripts/experiments/run_channel_drag.py)
-opts=(sampled --poiseuille --no-shifting --contact off --scheme DualSPHysics --no-video)
-"${channel[@]}" "$root/5s" "${opts[@]}" --replay-rates results/poiseuille-same-state/dual.log results/poiseuille-same-state/dual
-"${channel[@]}" "$root/8.5s" "${opts[@]}" --replay-rates results/poiseuille-ddt/onset.log results/poiseuille-ddt/onset
+opts=(sampled --poiseuille --no-shifting --contact off --scheme DualSPHysics)
+"${channel[@]}" "$root/5s" "${opts[@]}" --no-video --replay-rates results/poiseuille-same-state/dual.log results/poiseuille-same-state/dual
+"${channel[@]}" "$root/8.5s" "${opts[@]}" --no-video --replay-rates results/poiseuille-ddt/onset.log results/poiseuille-ddt/onset
 "${channel[@]}" "$root/trajectory" "${opts[@]}" --steps 7906 --until 10.001 --work-steps 6325 7906
 python scripts/experiments/compare_channel_ddt1.py "$root/trajectory" results/poiseuille-pressure-onset/warp
+```
+
+For the cubic run, copy the fixed-step input pair from the preceding
+sections and set the timestep to the cubic channel value in the copy.
+The output interval saves the accepted state at the observed step.
+
+```bash
+mkdir -p "$root/cubic/case"
+cp results/poiseuille-re10/dualsphysics-dt/Poiseuille.bi4 "$root/cubic/case/"
+sed 's/value="0.001264910766528468"/value="0.0013498297225513916"/' \
+    results/poiseuille-re10/dualsphysics-dt/Poiseuille.xml > "$root/cubic/case/Poiseuille.xml"
+"$probe_exe" "$root/cubic/case/Poiseuille" "$root/cubic/matched" -cubic -shifting:none \
+    -ompthreads:4 -tmax:5.34 -tout:5.33574 -sv:binx,info,csv -svres:1 > "$root/cubic/matched.log"
+"${channel[@]}" "$root/cubic/warp" "${opts[@]}" --no-video --kernel CubicSpline \
+    --replay-rates "$root/cubic/matched.log" "$root/cubic/matched"
 ```
 
 ## Obstacle cases

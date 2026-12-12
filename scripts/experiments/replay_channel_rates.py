@@ -61,7 +61,8 @@ def replay_rates(output, system, ctx, setup, log, directory):
 
     f, b, walls, initial, fits, steps = _read_probe(log, directory)
     opts = dict(line.strip().split('=', 1) for line in (directory / 'Run.out').read_text().splitlines() if '=' in line)
-    for k, v in [('Kernel', '"Wendland"'), ('Shifting', '"None"'), ('No Penetration', 'False'),
+    expected_kernel = {'Wendland2': '"Wendland"', 'CubicSpline': '"CubicSpline"'}[ctx.config.kernel.name]
+    for k, v in [('Kernel', expected_kernel), ('Shifting', '"None"'), ('No Penetration', 'False'),
                  ('Boundary', '"mDBC"'), ('SlipMode', '"No-slip"'), ('Viscosity', '"Laminar"'),
                  ('StepAlgorithm', '"Symplectic"'), ('DensityDiffusion', '"Molteni and Colagrossi 2009"')]:
         np.testing.assert_equal(opts[k], v)

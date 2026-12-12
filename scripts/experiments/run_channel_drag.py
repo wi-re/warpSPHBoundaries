@@ -24,7 +24,7 @@ from run_pcbi_tank import experiment_solver
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                rate_replay=None, work_steps=None, pressure_trace=False, scheme=None):
+                rate_replay=None, work_steps=None, pressure_trace=False, scheme=None, kernel=None):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -65,7 +65,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
         caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
-        device='cuda:0', precision='float32', kernel='Wendland2' if poiseuille else 'Wendland4', cudaGraph=False,
+        device='cuda:0', precision='float32', kernel=kernel or ('Wendland2' if poiseuille else 'Wendland4'), cudaGraph=False,
         exportRoot=str(output), plot=video, video=video, plotBackend='vispy', show=False,
         plotInterval=max(1, round((100 if poiseuille else 180) * nx / (50 if poiseuille else reference_rows))),
         progress=True, quiet=True, store=False,
@@ -392,6 +392,7 @@ def main():
                         help='Record every accepted transverse kick in the half-open step interval')
     parser.add_argument('--poiseuille', action='store_true', help='Start the published Re=10 benchmark from rest')
     parser.add_argument('--scheme', choices=('deltaSPH', 'DualSPHysics'), help='Select the registered warpSPH scheme')
+    parser.add_argument('--kernel', choices=('Wendland2', 'Wendland4', 'CubicSpline'), help='Select the SPH kernel')
     parser.add_argument('--pressure-trace', action='store_true',
                         help='Save the near-wall midpoint pressure contributions and row-mean controls for --work-steps')
     parser.add_argument('--frozen-wall-probes', action='store_true',
@@ -419,7 +420,7 @@ def main():
                            audit_transverse=args.audit_transverse, poiseuille=args.poiseuille,
                            frozen_probe=args.frozen_wall_probes, shift_corrections=args.shift_corrections,
                            contact=args.contact, rate_replay=args.replay_rates, work_steps=args.work_steps,
-                           pressure_trace=args.pressure_trace, scheme=args.scheme)
+                           pressure_trace=args.pressure_trace, scheme=args.scheme, kernel=args.kernel)
 
 
 if __name__ == '__main__':
