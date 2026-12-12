@@ -8,6 +8,23 @@ import numpy as np
 from compare_channel_work import load_json, write_csv
 
 
+def read_particles(path):
+    raw = np.loadtxt(path, delimiter=';', skiprows=4, usecols=(0, 2, 3, 4, 6, 7))
+    return raw[raw[:, 2].argsort()]
+
+
+def match_release_sites(f, setup, released):
+    def cell(points):
+        return np.rint(points / setup['dx_m'] - 0.5).astype(int)
+
+    fluid = np.flatnonzero(f['combinedKinds'][:] == 0)
+    sites = cell(f['combinedPositions'][:][fluid] - setup['tank_min_m'])
+    by_site = dict(zip(map(tuple, sites), fluid, strict=True))
+    order = np.array([by_site[tuple(k)] for k in cell(released[:, :2])])
+    assert len(np.unique(order)) == len(fluid) == len(released) == 7200
+    return order
+
+
 def check(root, dual):
     directory = root / 'fp64'
     setup = load_json(directory / 'setup.json')
@@ -16,22 +33,10 @@ def check(root, dual):
     end_times = schedule['time_s'] + schedule['dt_s']
     history = np.genfromtxt(dual / 'physical-history.csv', delimiter=',', names=True)
 
-    def read_particles(part):
-        raw = np.loadtxt(dual / 'snapshots' / f'fluid_{part:04d}.csv', delimiter=';',
-                         skiprows=4, usecols=(0, 2, 3, 4, 6, 7))
-        return raw[raw[:, 2].argsort()]
-
-    released = read_particles(0)
-    def cell(points):
-        return np.rint(points / setup['dx_m'] - 0.5).astype(int)
-
+    released = read_particles(dual / 'snapshots/fluid_0000.csv')
     with h5py.File(next(directory.glob('*/trajectory.h5'))) as f:
-        fluid = np.flatnonzero(f['combinedKinds'][:] == 0)
-        sites = cell(f['combinedPositions'][:][fluid] - origin)
-        by_site = dict(zip(map(tuple, sites), fluid, strict=True))
-        order = np.array([by_site[tuple(k)] for k in cell(released[:, :2])])
+        order = match_release_sites(f, setup, released)
         support = f['combinedSupports'][:][order]
-        assert len(np.unique(order)) == len(fluid) == len(released) == 7200
         assert len(f['times']) == len(end_times)
         rows = []
         for sample in history[1:]:
@@ -39,7 +44,7 @@ def check(root, dual):
             step = int(np.argmin(np.abs(end_times - t)))
             key = f'frame_{step:05d}'
             assert abs(float(f['times'][key][0]) - t) < 1e-12
-            particles = read_particles(int(sample['part']))
+            particles = read_particles(dual / 'snapshots' / f"fluid_{int(sample['part']):04d}.csv")
             np.testing.assert_array_equal(particles[:, 2], released[:, 2])
             position = f['positions'][key][:][order] - origin - particles[:, :2]
             velocity = f['velocities'][key][:][order] - particles[:, 3:5]

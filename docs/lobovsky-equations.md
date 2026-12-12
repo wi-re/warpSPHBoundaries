@@ -495,6 +495,43 @@ states. It leaves the origin of their different local states open.
 [Accepted-step P1 samples](../results/lobovsky-reference/bed-ablation/p1/p1-samples.csv) ·
 [Laboratory distributions](../results/dual-case-survey/dambreak/dp5mm/experimental-p1.json)
 
+#### Position and density contributions at P1
+
+The gauge weights are $w_i=(m_i/\rho_i)W(x_i-x_{P1})$ and the pressure
+before the coverage cutoff is $\sum_i w_i p(\rho_i)/\sum_i w_i$.
+Match all 7,200 fluid IDs by their release sites and exchange either $x$ or
+$\rho$ in this expression on the saved steps. Both solvers' inputs pass through
+the same offline gauge. With native inputs it reproduces the MeasureTool
+pressures to within 1 Pa and kernel sums to within 0.0001.
+
+| Positions | Densities | $K$ at 0.450751 s | Pressure before cutoff (kPa) | $K$ at 0.469284 s | Pressure before cutoff (kPa) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DualSPHysics | DualSPHysics | 0.10636 | 17.53 | 0.07669 | 5.43 |
+| DualSPHysics | warpSPH | 0.10672 | 15.12 | 0.07651 | 6.97 |
+| warpSPH | DualSPHysics | 0.09850 | 17.52 | 0.10504 | 6.07 |
+| warpSPH | warpSPH | 0.09884 | 15.09 | 0.10477 | 7.74 |
+
+At both instants the positions determine which side of $K=0.10$ the gauge
+falls on. At the first instant each solver has eight fluid centres in support.
+Swapping density alone accounts for 2.41 kPa of the 2.44 kPa underlying gap
+when starting from native inputs. At the second instant warpSPH has eleven
+centres in support and DualSPHysics has ten. Either the position swap or the
+density swap changes the underlying pressure there.
+[Matched particle input substitutions](../results/lobovsky-reference/wall-velocity-normalization/p1-inputs.csv)
+
+To reproduce, export native parts 359 and 433 with the same fluid fields as
+the particle history comparison. Pass that directory as the third argument.
+
+```sh
+out=results/lobovsky-reference/wall-velocity-normalization
+dual=results/dual-case-survey/dambreak/dp5mm
+mkdir -p "$out/native-states"
+../DualSPHysics/bin/linux/PartVTK_linux64 -dirdata "$dual/run/data" -files:359,433 \
+  -savecsv "$out/native-states/fluid" -onlytype:-all,fluid -vars:-all,+idp,+rhop,+vel
+python scripts/experiments/compare_lobovsky_p1_inputs.py results/lobovsky-reference/bed-ablation/all-three/fp64 \
+  "$dual" "$out/native-states" "$out/p1-inputs.csv"
+```
+
 ## Reproduction
 
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
