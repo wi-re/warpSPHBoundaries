@@ -459,6 +459,42 @@ both simulations.
 [Common-time gauge comparison](../results/lobovsky-reference/bed-ablation/common-times/comparison.csv) ·
 [Experimental comparison](dualsphysics-dambreak.md)
 
+### Downstream P1 pressure through impact
+
+With the release density and both viscosity terms matched, pair each of the
+1,207 native gauge output times to its unique accepted warpSPH step (largest
+printed-time difference 0.50 µs). At the 3 mm wall gauge the pressure estimate
+is the kernel-weighted fluid pressure divided by $K=\sum_j (m_j/\rho_j)W_j$.
+The established reporting rule assigns zero gauge pressure for $K<0.10$.
+Use the same release clock and rule for both solvers.
+
+| P1 on common steps | warpSPH | DualSPHysics | Laboratory median across 99 trials [central 95%] |
+| --- | ---: | ---: | ---: |
+| 1 kPa arrival (s) | 0.44151 | 0.44151 | 0.42785 [0.42324, 0.43245] |
+| Sampled raw peak (kPa) | 59.96 | 60.20 | 9.11 [7.53, 12.60] |
+| 10 ms filtered peak (kPa) | 10.96 | 10.80 | 6.70 [6.19, 7.27] |
+| Signed impulse, 0.40–0.60 s (Pa·s) | 658.3 | 644.0 | 650.3 [616.2, 744.5] |
+
+At 0.450751 s the underlying estimates are 15.09 and 17.53 kPa. The kernel
+sums are respectively 0.09884 and 0.10635, so the recorded signals are 0 and
+17.53 kPa. Over 0.40–0.60 s, opposite sides of the cutoff account for 4.50 ms
+and 76.2% of the time-weighted squared raw pressure difference. The raw RMS
+difference on jointly reporting samples is 0.712 kPa. The 10 ms filter gives
+a 0.298 kPa RMS difference over the full interval, with a maximum difference
+of 1.54 kPa at 0.46930 s (5.49 versus 3.96 kPa). Rescoring the same trajectories
+at the previously used $K=0.05$ cutoff gives 1.76 kPa raw RMS and 0.253 kPa
+filtered RMS, versus 1.23 and 0.298 kPa at 0.10.
+
+The 10 ms filtered curves are within the pointwise laboratory 95% band for
+24.9% (warpSPH) and 22.2% (DualSPHysics) of 0.445–0.595 s. Both reproduce the
+laboratory impulse range and substantially overshoot the pressure peak.
+The threshold comparison isolates an effect of measuring the evolved fluid
+states. It leaves the origin of their different local states open.
+[Pressure, kernel coverage and laboratory band](../results/lobovsky-reference/bed-ablation/p1/p1.png) ·
+[Threshold comparison](../results/lobovsky-reference/bed-ablation/p1/p1-errors.csv) ·
+[Accepted-step P1 samples](../results/lobovsky-reference/bed-ablation/p1/p1-samples.csv) ·
+[Laboratory distributions](../results/dual-case-survey/dambreak/dp5mm/experimental-p1.json)
+
 ## Reproduction
 
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
@@ -599,4 +635,12 @@ python scripts/experiments/replay_lobovsky_equations.py "$root/bed-ablation/froz
   --trajectory "$out"/fp64/*/trajectory.h5 --stock-release
 python scripts/experiments/compare_lobovsky_bed_ablation.py "$root/bed-ablation" \
   results/dual-case-survey/dambreak/dp5mm
+```
+
+To reproduce the downstream P1 comparison, pass the combined FP64 trajectory,
+the stock output directory and a fresh report directory.
+
+```sh
+python scripts/experiments/compare_lobovsky_p1.py "$root/bed-ablation/all-three/fp64" \
+  results/dual-case-survey/dambreak/dp5mm "$root/bed-ablation/p1"
 ```
