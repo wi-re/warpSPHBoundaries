@@ -763,7 +763,12 @@ the original run byte for byte.
 The wall band is one compact support from either wall. Across the five
 half-second frames from 8 to 10 s, the RMS gap in **whole-channel** transverse
 speed between warpSPH and DualSPHysics was 0.07459 mm/s with mode 1 and
-0.07500 mm/s with mode 3. The mode matters later. At the 20 s Dual output
+0.07500 mm/s with mode 3, a change of about 0.5%. Including mDBC wall
+neighbors in density diffusion is therefore unlikely to be the main cause
+of the early transverse growth. Both Dual modes use the same denominator,
+so its effect on the trajectory remains unmeasured in isolation.
+
+At the 20 s Dual output
 the whole-channel RMS speed was 3.818 mm/s in mode 1 and 2.158 mm/s in
 mode 3. The corresponding streamwise RMS errors against the startup solution
 were 8.881 and 7.017 mm/s. To reproduce, run the fixed-step unshifted
