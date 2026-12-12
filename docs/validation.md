@@ -1514,6 +1514,111 @@ affects the public preset. The channel pressure-work comparison above
 already uses the pressure sum throughout.
 [Per-particle pressures and accelerations](../results/dual-case-survey/symplectic/step/particles.csv) · [Errors by region](../results/dual-case-survey/symplectic/step/paired-rms.csv)
 
+### Why the unshifted channel still has excess transverse pressure work
+
+With the reference density corrector and DDT1, the near-wall fluid receives
+9.347 µJ/kg of transverse pressure work in warpSPH and 0.3855 µJ/kg in
+DualSPHysics from 8 to 10 s. The eight material rows contain 200 particles.
+Work uses every accepted velocity increment and the midpoint pressure force.
+The work ratio is the product of the ratios of RMS transverse speed (3.96),
+RMS transverse pressure acceleration (4.75) and their alignment (1.29).
+The first half-second interval above a factor of ten is 7.5–8 s (20.1×).
+Pressure already varies along a material row at 3–3.5 s, with RMS 0.0119 mPa
+in warpSPH and 0.00363 mPa in DualSPHysics, while work differs by only 1.5%.
+[Half-second work and pressure](../results/channel-density-source/pressure-windows.csv) · [Pressure and work histories](../results/channel-density-source/pressure-onset.png)
+
+For this 2D channel write $u,w$ for streamwise and transverse velocity and
+$V_j=m_j/\rho_j$. The reference continuity equation and its streamwise
+contribution from the row-mean velocity profile are
+
+$$
+C_i=\rho_i\sum_j V_j\big[(u_i-u_j)\partial_{x_i}W_{ij}
+                       +(w_i-w_j)\partial_{z_i}W_{ij}\big],\qquad
+S_i=\rho_i\sum_j V_j(\bar u_{r(i)}-\bar u_{r(j)})\partial_{x_i}W_{ij}.
+$$
+
+Here $r(i)$ is the particle's initial row and bars are instantaneous row
+means. The physical walls have zero velocity in continuity. For an exactly
+uniform row, contributions to $S_i$ can be nonzero as neighbouring rows
+slide past it, but a translation by one particle spacing repeats the same
+sum at the next particle. Unequal spacing or heights can therefore turn
+the same mean shear into different density rates along the row.
+
+For each contribution $Q$ to the density rate, the signed covariance
+$\langle\rho' Q'\rangle$ measures its instantaneous contribution to
+$\tfrac12 d\langle(\rho')^2\rangle/dt$. A prime subtracts the current
+mean of the same material row. A positive value amplifies existing density
+variation. We sampled every eighth corrector, separately accumulating the
+existing terms in each solver. These are sampled rate contributions;
+time integration of the Padé update can also affect accepted density.
+
+| Contribution at 6–6.5 s | warpSPH | DualSPHysics |
+|---|---:|---:|
+| Streamwise continuity, entire $u$ field | 966.5 | 9.15 |
+| From mean shear $S$ | 935.2 | 7.31 |
+| From departures from row-mean $u$ | 31.2 | 1.83 |
+| Transverse continuity | −422.6 | −4.29 |
+| DDT1 density diffusion | −540.3 | −4.99 |
+
+Units are $10^{-12}$ (kg/m³)²/s. Mean shear supplies 97% of the streamwise
+contribution in warpSPH during this interval. Its share varies with time,
+reaching 66% for the pooled 8–10 s interval. During 8–10 s, reevaluating
+only the warpSPH pressure force with each wall row's mean pressure leaves
+7.820 of the original 9.347 µJ/kg. Using the row means for fluid pressures
+as well leaves 0.0168 µJ/kg. These evaluations hold velocities, volumes and
+neighbours fixed. [Covariances, RMS rates and split residuals](../results/channel-density-source/density-windows.csv)
+
+To separate velocity profile from particle arrangement, we evaluated $S_i$
+with the same warpSPH continuity operator on accepted particle states from
+each solver. DualSPHysics positions and densities in this replay come from its
+exported particle CSVs. The covariance measurements above use the native
+corrector directly. At 8.00056 s, switching between the two measured row-mean velocity
+profiles gives 2181.34 and 2181.37 on the warpSPH state and 340.14 on the
+DualSPHysics state with either profile. The table gives the RMS of
+$S_i-\bar S_{r(i)}$ in $10^{-6}$ kg/(m³ s), using each state's own profile.
+Each coordinate control acts on fluid positions and rebuilds the neighbours.
+Uniform spacing retains each row's streamwise translation, and uniform height
+retains its current mean height. The density control retains each row's
+mean density and the original particle masses.
+
+| Input to the same continuity sum at 8.00056 s | warpSPH state | DualSPHysics state |
+|---|---:|---:|
+| Observed positions and densities | 2181.34 | 340.14 |
+| Uniform streamwise spacing only | 791.69 | 196.88 |
+| Uniform height within each row only | 1775.19 | 228.30 |
+| Both position controls together | 8.86 | 1.06 |
+| Uniform density within each row only | 2188.71 | 341.13 |
+
+At 4.0009 s the original values are already 46.73 and 8.52. Uniform spacing
+alone reduces the warpSPH value to 10.16 then. The intervening calculation
+identifies how differences in particle arrangement feed pressure. It leaves
+open which earlier update first produces the excess relative displacement
+in warpSPH. Both solvers evolved freely. The observed DualSPHysics run
+reproduced all 21 uninstrumented particle CSVs byte for byte, and the warpSPH
+near-wall RMS speed matched its uninstrumented run at every accepted step.
+[Velocity profiles exchanged between states](../results/channel-density-source/crossed/crossed-states.csv) · [All position and density controls](../results/channel-density-source/crossed/shear-replay.csv)
+
+Use the same fixed-step input, CPU build and warpSPH environment as for the
+symplectic comparison above. In a separate stock DualSPHysics 5.4.355 CPU
+source tree, apply the [density observer](../scripts/experiments/dualsphysics/observe_channel_density.patch)
+from `src/source` with `patch -p1` and rebuild. In the commands below,
+`probe_exe` is the resulting executable. The earlier uninstrumented CPU
+frames and pressure trace supply the independent trajectory control.
+
+```bash
+root=results/channel-density-source
+prior=results/poiseuille-pressure-onset
+mkdir -p "$root"
+"$probe_exe" results/poiseuille-re10/dualsphysics-dt/Poiseuille "$root/dual" \
+    -shifting:none -ompthreads:4 -tmax:10.001 -sv:binx,info,csv -svres:1 > "$root/dual.log"
+python scripts/experiments/run_channel_drag.py "$root/warp" sampled --poiseuille \
+    --no-shifting --contact off --scheme DualSPHysics --steps 7906 --until 10.001 \
+    --work-steps 0 7906 --pressure-trace
+python scripts/experiments/compare_channel_density_source.py "$root" "$prior" \
+    results/dual-case-survey/symplectic/symplectic
+python scripts/experiments/replay_channel_shear.py "$root/crossed" "$prior/dual"
+```
+
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven

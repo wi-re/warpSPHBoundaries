@@ -24,7 +24,7 @@ from run_pcbi_tank import experiment_solver
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                rate_replay=None, work_steps=None, pressure_trace=False, scheme=None, kernel=None):
+                rate_replay=None, work_steps=None, pressure_trace=False, scheme=None, kernel=None, accepted_observer=None):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -174,6 +174,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                      drive_scale_nu=drive_scale, c0=c0, alpha=alpha, initial_dt=float(ctx.config.dt),
                      fluid_initial_sha256={name: sha256(getattr(state, name)[fluid].cpu().numpy().tobytes()).hexdigest()
                                            for name in ('positions', 'velocities', 'masses', 'supports', 'densities')})
+        if accepted_observer is not None:
+            accepted_observer(ctx, system, 0)
         if poiseuille and not video:
             from warpSPH.runner import resolvedConfiguration
             manifest = resolvedConfiguration(ctx)
@@ -307,6 +309,8 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         return values
 
     def accept(ctx, system, step):
+        if accepted_observer is not None:
+            accepted_observer(ctx, system, step)
         ctx.scratch['dragSampleDue'] = step % 32 == 0
         if work_steps:
             ctx.scratch['workStep'] = step
