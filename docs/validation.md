@@ -909,8 +909,13 @@ wall velocities. The probe reproduced all 12 stock particle frames through
 warpSPH's `velocityVerlet` kicks the velocity through half a timestep,
 drifts the position through a full timestep with that velocity, evaluates
 acceleration at the drifted position, then applies the second half kick.
-The channel selects `symplecticEuler` in warpSPH and `Symplectic` in
-DualSPHysics. Both evaluate acceleration at a predicted midpoint and
+The shifted and unshifted warpSPH channel runs both inherited
+`symplecticEuler` from the dam-break preset through `openFlowCase`.
+Their saved configurations record the same integrator with shifting enabled
+and disabled. [Shifted configuration](../results/poiseuille-native-shift/warp-on/resolvedConfiguration.json) · [Unshifted configuration](../results/poiseuille-native-shift/warp-off/resolvedConfiguration.json)
+
+warpSPH's `symplecticEuler` and the DualSPHysics reference case's
+`Symplectic` both evaluate acceleration at a predicted midpoint and
 advance the original velocity with that midpoint acceleration. With
 $h=\Delta t/2$, the position and velocity stages are
 
