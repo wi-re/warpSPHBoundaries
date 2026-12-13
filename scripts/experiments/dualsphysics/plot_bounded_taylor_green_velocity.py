@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
 import numpy as np
 import torch
+from scipy.interpolate import LinearNDInterpolator
 
 from compare_weir import frames
 from compare_rotating_flows import green_velocity
@@ -38,6 +39,22 @@ def render(root, target):
     for _, _, xy, velocity in panels:
         exact = np.column_stack(green_velocity(*xy.T))
         fields.append((np.linalg.norm(velocity, axis=1), np.linalg.norm(velocity-exact, axis=1)))
+    # The same particle may advect to a different part of the vortex. Compare
+    # the two velocity components at fixed spatial sites as well as by ID.
+    dx = spec['spacing_m']
+    centres = np.arange(round(1 / dx)) * dx - .5 + dx/2
+    query = np.stack(np.meshgrid(centres, centres), axis=-1).reshape(-1, 2)
+    velocities = np.stack([LinearNDInterpolator(xy, vel)(query) for _, _, xy, vel in panels])
+    valid = np.isfinite(velocities).all(axis=(0, 2))
+    exact = np.column_stack(green_velocity(*query[valid].T))
+    on_grid = {'spacing_m': dx, 'sites': len(query), 'common_sites_in_convex_hulls': int(valid.sum()),
+               'field': 'Piecewise linear interpolation of both velocity components at the release lattice.'}
+    for i, (title, time, _, _) in enumerate(panels):
+        v = velocities[i, valid]
+        on_grid[title] = {'time_s': time,
+            'velocity_vector_rms_vs_native_m_s': float(np.sqrt(np.mean(np.sum((v - velocities[0, valid])**2, axis=1)))),
+            'velocity_vector_rms_vs_exact_m_s': float(np.sqrt(np.mean(np.sum((v - exact)**2, axis=1))))}
+    (root / 'fixed-site-velocity.json').write_text(json.dumps(on_grid, indent=2)+'\n')
     law = {1: 'original mDBC', 3: 'free-slip mDBC'}[spec['slip_mode']]
     fig, axes = plt.subplots(2, 3, figsize=(12, 7.3), layout='constrained', sharex=True, sharey=True)
     fig.suptitle(f'Bounded Taylor–Green vortex at {target:g} s · {law}', fontsize=17, weight='bold')
