@@ -1,0 +1,47 @@
+--- a/src/warpSPH/systems/weaklyCompressible.py
++++ b/src/warpSPH/systems/weaklyCompressible.py
+@@ -121,7 +121,9 @@
+         state = get_reference_state(self)
+         if verbose:   # self.t may be a device tensor: format it only when printing
+             print(f'Initializing new state [t={self.t}]')
+-        return WeaklyCompressibleSystem(state=state.initializeNewState(), adjacency=self.adjacency, t=self.t, domain=self.domain, deltaStages=self.deltaStages, canonicalExport=self.canonicalExport, boundaryAdjacency=self.boundaryAdjacency)
++        next_system = WeaklyCompressibleSystem(state=state.initializeNewState(), adjacency=self.adjacency, t=self.t, domain=self.domain, deltaStages=self.deltaStages, canonicalExport=self.canonicalExport, boundaryAdjacency=self.boundaryAdjacency)
++        next_system.motionStart = state
++        return next_system
+ 
+     def apply_position_update(self, update, spec: PositionUpdateSpec, **kwargs):
+         update_position(self, update, spec, 'position', 'position_derivative', 'velocity', 'velocity_derivative')
+@@ -239,6 +241,15 @@
+         if getattr(self.state, 'bodyPoses', None) is not None:
+             self.state = setBodyAccelerations(self.state, schemeConfig.gravityConfig, self.t)
+         placed = placeBodyParticles(self.state)
++        # The native prescribed-body update moves each sample at the accepted
++        # time and carries its last displacement velocity and velocity difference.
++        for body in placed.rigidBodies:
++            wall = body.particleIndices
++            carried = (placed.positions[wall] - initialState.state.positions[wall]) / dt
++            acceleration = (carried - initialState.state.velocities[wall]) / dt
++            for rows in (wall, body.ghostParticleIndices):
++                placed.velocities[rows] = carried
++                placed.boundaryAccelerations[rows] = acceleration
+         if placed is not self.state:
+             self.state = placed
+             # Placement wrote the rigid wall velocity: apply prescribed
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -80,6 +80,15 @@
+     if getattr(currentSystem.state, 'bodyPoses', None) is not None:
+         currentSystem.state = setBodyAccelerations(currentSystem.state, schemeConfig.gravityConfig, currentSystem.t)
+     currentSystem.state = placeBodyParticles(currentSystem.state)
++    # Both force stages see the previously accepted moving-wall samples.
++    initial = currentSystem.motionStart
++    placed = currentSystem.state
++    for body in placed.rigidBodies:
++        for rows in (body.particleIndices, body.ghostParticleIndices):
++            placed.positions[rows] = initial.positions[rows]
++            placed.velocities[rows] = initial.velocities[rows]
++            placed.ghostOffsets[rows] = initial.ghostOffsets[rows]
++            placed.boundaryAccelerations[rows] = initial.boundaryAccelerations[rows]
+     currentState = currentSystem.state
+ 
+     with record_function("[warpSPH] - [deltaSPH - 01] adjacency"):
