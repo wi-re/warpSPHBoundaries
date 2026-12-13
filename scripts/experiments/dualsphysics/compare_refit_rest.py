@@ -99,7 +99,7 @@ def score_sloshing(results, prior, reference):
     clearance = np.loadtxt(source/'clearance.csv', delimiter=',', skiprows=1, usecols=(0, 1)).T
     data = {'DualSPHysics': native(source, clearance)}
     reference = TC10Reference(reference)
-    reference_run = prior/'motion-ablation/warp-measured-held'
+    reference_run = results/'sloshing/replica'
     alternative = results/'sloshing/refit-floor-full'
     if read(reference_run/'setup.json')['initial_sha256'] != read(alternative/'setup.json')['initial_sha256']:
         raise ValueError('The rolling tank runs have unequal releases')
