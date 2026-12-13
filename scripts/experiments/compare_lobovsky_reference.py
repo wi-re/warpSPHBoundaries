@@ -44,8 +44,11 @@ def warp_history(path, native):
     assert dx == .005 and not case['shifting'] and case['wall_impulse'] == 'off'
     config = load_json(next(path.glob('*/resolvedConfiguration.json')))
     solver = config['solverConfig']
-    assert config['simulationConfig']['dtype'] == 'torch.float' + path.name.removeprefix('fp')
-    assert solver['schemeName'] == 'DualSPHysics' and solver['pressureForceTerm'] == 'nonConservative'
+    spec = load_json(path/'caseSpec.json')
+    assert config['simulationConfig']['dtype'] == 'torch.' + spec['precision']
+    assert spec['scheme'] in ('DualSPHysics', 'deltaSPH')
+    assert solver['schemeName'] == {'DualSPHysics': 'DualSPHysics', 'deltaSPH': 'Compressible SPH'}[spec['scheme']]
+    assert solver['pressureForceTerm'] == 'nonConservative'
     assert solver['restDensity'] == 1000 and solver['eosType'] == 'stiffTait' and solver['polytropicExponent'] == 7
     assert solver['diffusionParams']['approachOnly'] and solver['diffusionParams']['inviscidAlpha'] == .01
     c0 = case['sound_speed_m_s']

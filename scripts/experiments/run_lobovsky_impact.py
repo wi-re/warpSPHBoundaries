@@ -28,9 +28,9 @@ GAUGE_HEIGHTS = (0.003, 0.015, 0.030, 0.080)
 GAUGE_RADIUS = 0.0021
 
 
-def configure(ctx):
+def configure(ctx, stock_physics=False):
     dambreakCase.configureScheme(ctx)
-    if ctx.spec.scheme == 'DualSPHysics':
+    if stock_physics or ctx.spec.scheme == 'DualSPHysics':
         # Physical water units and the EOS/viscosity branch of the stock H300 input.
         ctx.schemeConfig.fluid.restDensity = 1000.
         ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
@@ -54,10 +54,13 @@ def main():
     parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
     parser.add_argument('--progress', action='store_true')
     parser.add_argument('--record', action='store_true', help='Record velocity video and particle states')
-    parser.add_argument('--dualsphysics', action='store_true', help='Run the stock H300 settings with the warpSPH reference scheme')
+    solver = parser.add_mutually_exclusive_group()
+    solver.add_argument('--dualsphysics', action='store_true', help='Run the stock H300 input on the reference scheme')
+    solver.add_argument('--base-delta', action='store_true', help='Run the stock H300 input on base delta-SPH')
     args = parser.parse_args()
-    if args.dualsphysics and (args.walls != 'sampled' or args.case_spec):
-        parser.error('--dualsphysics uses the sampled-wall benchmark input')
+    stock_physics = args.dualsphysics or args.base_delta
+    if stock_physics and (args.walls != 'sampled' or args.case_spec):
+        parser.error('The stock H300 benchmark uses its sampled-wall input')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     analytic = args.walls == 'analytic'
@@ -131,7 +134,7 @@ def main():
         (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
 
     case = replace(
-        dambreakCase, configureScheme=configure, initialConditions=initialize,
+        dambreakCase, configureScheme=partial(configure, stock_physics=stock_physics), initialConditions=initialize,
         buildSystem=partial(tank_system, split_rectangles=True) if analytic else dambreakCase.buildSystem,
     )
     if args.stock_timesteps:
@@ -150,8 +153,9 @@ def main():
                     pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS),
         schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
     )
-    if args.dualsphysics:
-        spec = spec.merged(scheme='DualSPHysics', kernel='Wendland2', cflFactor=.2,
+    if stock_physics:
+        spec = spec.merged(scheme='DualSPHysics' if args.dualsphysics else 'deltaSPH',
+                           kernel='Wendland2', cflFactor=.2,
                            precision=str(get_torch_precision()).removeprefix('torch.'),
                            params=dict(shifting=False, alpha=.01, pressureProbeDiscRadius=0.),
                            schemeOverrides=dict(mdbcNoPenShiftMode='off', pressureForceTerm='nonConservative'))
@@ -194,7 +198,7 @@ def main():
         nx=nx, tLimit=end_time,
         plot=args.record, video=False, show=False, plotBackend='vispy',
         plotInterval=frame_stride, store=args.record and not analytic,
-        storeMode='trajectory', exportInterval=0.00025 if spec.scheme == 'DualSPHysics' else 0.001, progress=args.progress,
+        storeMode='trajectory', exportInterval=0.00025 if stock_physics or spec.scheme == 'DualSPHysics' else 0.001, progress=args.progress,
         exportRoot=str(output),
         params={'markerSize': 3} if args.record else {},
     )

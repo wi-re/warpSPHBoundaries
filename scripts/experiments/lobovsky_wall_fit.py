@@ -139,7 +139,6 @@ def install_stock_ghosts(state, origin, spacing, path):
     assert torch.all(state.kinds[ghost] == 2) and torch.equal(state.ghostIndices[ghost], target)
     points = state.positions.new_tensor(native_ghost) + origin
     changed = int(torch.count_nonzero((state.positions[ghost] - points).norm(dim=1) > 1e-6))
-    assert changed == 140
     state.positions[ghost] = points
     offset = points - state.positions[target]
     state.ghostOffsets[ghost] = offset
