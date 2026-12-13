@@ -27,6 +27,32 @@ The earlier native 2 mm rotating run is a separate literature cross-check.
 [SPHERIC Test Case 10](https://www.spheric-sph.org/tests/test-10) ·
 [English et al.](https://doi.org/10.1007/s40571-021-00403-3)
 
+### Physically rolling tank with a fixed 80 µs step in both solvers
+
+The DualSPHysics 5.4.355 CPU executable ran the same moving-wall input to 7.2 s with `DtIni=0.00008` and `DtFixed=0.00008`. Those were the only XML changes from the adaptive run. The particle release and measured angle file were byte-identical. The first output contained 25 steps at 0.002 s. The recorded minimum and maximum step in every output interval were both 80 µs. DualSPHysics CPU took 90,001 fixed steps, as did warpSPH FP64. warpSPH FP32 took 89,915 because its accumulated FP32 clock reached the stop time earlier in step count. Both warpSPH trajectories are the existing physically rolling runs at `c0ed9b48`.
+
+Clearance is the signed distance of a fluid particle centre to the nearest interior tank face in tank coordinates. Each trajectory was checked at every saved frame (approximately 2 ms). At this cadence the adaptive DualSPHysics maximum is 1.592 mm. The 1.525 mm below used every tenth frame. Both DualSPHysics runs retained all 5,175 fluid particles and recorded zero exclusions.
+
+| Solver | Step | Steps | First centre outside (s) | Deepest crossing (mm) | Maximum centres outside | Outside at end | Sensor 1 filtered peaks, first / second / third (kPa) |
+|---|---|---:|---:|---:|---:|---:|---|
+| DualSPHysics 5.4.355 CPU | Adaptive | 109,765 | 2.648 | 1.592 | 3 | 0 | 2.397 / 6.185 / 3.583 |
+| DualSPHysics 5.4.355 CPU | Fixed 80 µs | 90,001 | 2.854 | 1.469 | 3 | 0 | 2.432 / 4.547 / 7.106 |
+| warpSPH DualSPHysics scheme, FP32 | Fixed 80 µs | 89,915 | 2.966 | 2.606 | 5 | 0 | 2.601 / 4.693 / 4.030 |
+| warpSPH DualSPHysics scheme, FP64 | Fixed 80 µs | 90,001 | 2.682 | 2.318 | 4 | 1 | 2.461 / 4.372 / 3.955 |
+
+In the fixed-step DualSPHysics run particle 7979 crossed the roof by 1.469 mm at 5.07408 s. Its adaptive run reached 1.592 mm through the right wall at 4.91001 s. The fixed-step pressure peaks use the same 93 mm gauge height and 10 ms Gaussian smoothing as the adaptive comparison. The wall-motion inputs used by the two solvers still differ as described under “Wall trajectory and substage timing.”
+
+[All four runs](../results/dualsphysics-wall-alignment/fixed-clock-comparison.json) · [DualSPHysics fixed-step log](../results/dualsphysics-wall-alignment/dual-cpu-fixed80us/run/Run.out) · [Fixed-step clearance for every saved frame](../results/dualsphysics-wall-alignment/dual-cpu-fixed80us/analysis/clearance.csv) · [Adaptive clearance for every saved frame](../results/dualsphysics-wall-alignment/dual-cpu-adaptive-every-frame/clearance.csv)
+
+To reproduce from the completed adaptive input, copy `TC10.xml`, `TC10.bi4` and `TC10_Roll.dat` from `results/dual-case-survey/sloshing/physical-dp4` to a new working directory. Add the two timestep parameters above under `execution/parameters`. Run the same CPU executable and analyze all saved frames with the existing pressure and clearance driver:
+
+```bash
+"$dsp_cpu" "$working/TC10" "$working/run" -cpu -ompthreads:4 -tmax:7.2 -sv:binx,info -svres:1
+PYTHONPATH="scripts/experiments:${PYTHONPATH:-}" python scripts/experiments/dualsphysics/compare_spheric10.py \
+    "$working/analysis" "$working/run" ../DualSPHysics/bin/linux ../warpSPHCases/cases/free-surface/sloshing-tank \
+    results/spheric10-sloshing-current-nx200/reference/english-figure9.png "$working/TC10_Roll.dat" --clearance-stride 1
+```
+
 ### Moving-tank containment failed in FP32 and FP64
 
 Fluid particle centres crossed the physical tank wall in both runs. The deepest observed penetrations were 2.606 mm in FP32 and 2.318 mm in FP64. Native DualSPHysics also crossed the wall (1.525 mm).
@@ -142,7 +168,7 @@ $$
 
 The midpoint skips ghost reconstruction. At acceptance stock applies its rational density corrector to the wall with $R_b^m$ and floors the result at $\rho_0$. warpSPH masks the wall continuity update, reconstructs from the midpoint fluid at the midpoint wall pose, and carries the reconstructed density into the accepted wall state. Even if both predictor fits returned exactly the same density, the corrector could see different wall pressures. Source: stock `JSphCpu.cpp::InteractionForcesBound`, `ComputeSymplecticPre`, `ComputeSymplecticCorr`; warpSPH `schemes/weaklyCompressible/deltaSPH.py::_deltaSPH_rhs`, `modules/deltaSPH/updates.py::maskFluidUpdate`, `modules/dualsphysics/symplectic.py::_correctDensity`.
 
-**Wall trajectory and substage timing.** Stock interpolates the measured angle, holds the accepted wall coordinates and normals through both fluid evaluations, and applies the new rotation after the fluid corrector. Both fluid stages see the carried wall velocity $(x_b^n-x_b^{n-1})/\Delta t_{n-1}$ after the preceding motion update. In warpSPH the benchmark prescribes the measured angular acceleration and integrates $\dot\theta=\omega$, $\dot\omega=\alpha(t)$. Each fluid evaluation uses its own stage pose and $v_b=\omega Jr$, where $r$ is the vector from the pivot and $J$ rotates by 90 degrees. Thus the midpoint evaluates a different wall position, ghost position and wall velocity. Stock's `DBC vel=0` label still permits a moving wall to contribute its carried velocity to continuity and artificial viscosity. Source: stock `JMotionObj.cpp::DfGetNewAng`, `JSphCpuSingle.cpp::ComputeStep_Sym` and its outer `RunMotion` call; warpSPH `rigidBody/update.py::placeBodyParticles` and the benchmark's `roll_acceleration`.
+**Wall trajectory and substage timing.** The DualSPHysics 5.4.355 CPU executable interpolates the measured angle, holds the accepted wall coordinates and normals through both fluid evaluations, and applies the new rotation after the fluid corrector. Both fluid stages see the carried wall velocity $(x_b^n-x_b^{n-1})/\Delta t_{n-1}$ after the preceding motion update. In warpSPH the rolling-tank driver prescribes the measured angular acceleration and integrates $\dot\theta=\omega$, $\dot\omega=\alpha(t)$. Each fluid evaluation uses its own stage pose and $v_b=\omega Jr$, where $r$ is the vector from the pivot and $J$ rotates by 90 degrees. Thus the midpoint evaluates a different wall position, ghost position and wall velocity. Stock's `DBC vel=0` label still permits a moving wall to contribute its carried velocity to continuity and artificial viscosity. Source: stock `JMotionObj.cpp::DfGetNewAng`, `JSphCpuSingle.cpp::ComputeStep_Sym` and its outer `RunMotion` call; warpSPH `rigidBody/update.py::placeBodyParticles` and the benchmark's `roll_acceleration`.
 
 **Fluid equations.** Write $H=2h=16$ mm, $r=x_i-x_j$, $G=\nabla_i W_{ij}$, $u=v_i-v_j$ and $\bar\rho=(\rho_i+\rho_j)/2$. The following expressions compare the selected pair laws for the same particle fields. The actual wall inputs and the kernel coefficients are separate entries in this comparison.
 
