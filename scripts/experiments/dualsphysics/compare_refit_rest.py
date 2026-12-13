@@ -6,10 +6,11 @@ from pathlib import Path
 
 import numpy as np
 
+from analyze_spheric_sloshing import impacts
 from compare_static_cases import constants, eos, hydrostatic_pressure, read_frame
 from compare_tank_motion_controls import native, warp
 from compare_warp_rest import STATIC_CASES, hydrostatic_speed_windows
-from warpSPHCases.reference import TC10Reference
+from warpSPHCases.reference import TC10Reference, gaussianSmooth
 
 
 def read(path):
@@ -66,8 +67,18 @@ def score_rest(results, archive, cases):
             with np.load(path/'endpoint.npz') as values:
                 np.testing.assert_array_equal(np.sort(values['native_id']), release[:, 2])
                 speed2 = (values['velocity_m_s']**2).sum(axis=1)
-                rows.append(dict(**result(arm, info['end_time_s'], len(speed2), speed2,
-                                          values['pressure'], values['z']), failure=stop))
+                row = result(arm, info['end_time_s'], len(speed2), speed2, values['pressure'], values['z'])
+                row['failure'] = stop
+                if not stop:
+                    order = np.argsort(values['native_id'])
+                    selected = order[np.searchsorted(values['native_id'][order], uid)]
+                    np.testing.assert_array_equal(values['native_id'][selected], uid)
+                    du = values['velocity_m_s'][selected] - np.column_stack((vx, vz))
+                    dp = values['pressure'][selected] - p
+                    row['paired_particles'] = len(selected)
+                    row['rms_velocity_difference_to_native_m_s'] = float(np.sqrt(np.mean((du*du).sum(axis=1))))
+                    row['rms_pressure_difference_to_native_pa'] = float(np.sqrt(np.mean(dp*dp)))
+                rows.append(row)
             if case == 'periodic-hydrostatic' and not stop:
                 windows.extend(hydrostatic_speed_windows(arm, read(path/'trajectory.json')))
     return dict(endpoints=rows, periodic_floor_speed_windows=windows)
@@ -84,7 +95,15 @@ def score_sloshing(results, prior, reference):
         raise ValueError('The rolling tank runs have unequal releases')
     for key, path in (('replica', reference_run), ('refit-floor', alternative)):
         data[key] = warp(path, reference, clearance)
-    data['measured_peaks_kpa'] = [r['measured']['filtered_peak_pa']/1000 for r in read(source/'comparison.json')['impacts']]
+        history = read(path/'trajectory.json')
+        t = np.array([r['time_s'] for r in history])
+        pressure = np.array([r['gauge93_pa'] for r in history])
+        grid, smoothed = gaussianSmooth(t, pressure, reference.sigma)
+        windows = reference.impactTimes[reference.impactTimes + reference.window <= t[-1]]
+        data[key]['impacts'] = impacts(reference, windows, t, pressure, grid, smoothed)
+    native_impacts = read(source/'comparison.json')['impacts']
+    data['DualSPHysics']['impacts'] = [r['lab_93mm'] for r in native_impacts]
+    data['experiment'] = [r['measured'] for r in native_impacts]
     return data
 
 
