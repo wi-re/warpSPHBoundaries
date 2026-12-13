@@ -1,6 +1,7 @@
 """Generate the physically rolled SPHERIC Test 10 lateral-water tank for GenCase."""
 
 import argparse
+from math import cos, radians, sin
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -20,7 +21,7 @@ def box(commands, x0, x1, z0, z1):
     point(draw, 'size', x1-x0, z1-z0, y=.2)
 
 
-def generate(output, motion_file, dp, time_out):
+def generate(output, motion_file, dp, time_out, *, effective_gravity=False, record_timesteps=False):
     width, height, fill = .9, .508, .093
     left, right = -width/2, width/2
     layers = 4
@@ -30,12 +31,16 @@ def generate(output, motion_file, dp, time_out):
     fluid_rows = int(fill/dp)
     out = output.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    drive = []
     with motion_file.open() as measured, (out/'TC10_Roll.dat').open('w') as roll:
         next(measured)
         for line in measured:
             if line.strip():
                 time, _, angle, *_ = line.split()
                 roll.write(f'{time} {angle}\n')
+                if effective_gravity:
+                    theta = radians(float(angle))
+                    drive.append((time, -9.81*sin(theta), 9.81*(1-cos(theta))))
 
     case = ET.Element('case')
     setup = element(case, 'casedef')
@@ -63,14 +68,14 @@ def generate(output, motion_file, dp, time_out):
     element(commands, 'setmkfluid', mk=0)
     box(commands, left+half, right-half, half, (fluid_rows-.5)*dp)
 
-    motion = element(element(setup, 'motion'), 'objreal', ref=0)
-    element(motion, 'begin', mov=1, start=0)
-    rotate = element(motion, 'mvrotfile', id=1, duration=8.35, anglesunits='degrees')
-    element(rotate, 'file', name='TC10_Roll.dat')
-    # GenCase's tracked gauge then follows the lab's positive roll, with the
-    # right side rising and the left side descending in the x-z plane.
-    point(rotate, 'axisp1', 0, 0, y=-1)
-    point(rotate, 'axisp2', 0, 0, y=1)
+    if not effective_gravity:
+        motion = element(element(setup, 'motion'), 'objreal', ref=0)
+        element(motion, 'begin', mov=1, start=0)
+        rotate = element(motion, 'mvrotfile', id=1, duration=8.35, anglesunits='degrees')
+        element(rotate, 'file', name='TC10_Roll.dat')
+        # GenCase's tracked gauge then follows the lab's positive roll.
+        point(rotate, 'axisp1', 0, 0, y=-1)
+        point(rotate, 'axisp2', 0, 0, y=1)
 
     normals = element(setup, 'normals')
     for x, z, nx, nz, minimum, maximum in [
@@ -98,7 +103,20 @@ def generate(output, motion_file, dp, time_out):
                     point(domain, 'posmax', x+half, z+half, y=.1)
                     point(row, 'normal', 2*(xwall-x), 2*(zwall-z))
 
-    parameters = element(element(case, 'execution'), 'parameters')
+    execution = element(case, 'execution')
+    if effective_gravity or record_timesteps:
+        special = element(execution, 'special')
+    if effective_gravity:
+        acceleration = element(element(special, 'accinputs'), 'accinput', mkfluid=0)
+        point(acceleration, 'acccentre', 0, 0)
+        element(acceleration, 'globalgravity', value=1)
+        element(acceleration, 'acctimesfile', value='TC10_Acceleration.csv')
+        with (out/'TC10_Acceleration.csv').open('w') as stream:
+            for t, x, z in drive:
+                stream.write(f'{t};{x:.17g};0;{z:.17g};0;0;0\n')
+    if record_timesteps:
+        element(element(special, 'savedt'), 'alldt', value=1)
+    parameters = element(execution, 'parameters')
     for key, value in {'Boundary': 2, 'SlipMode': 1, 'StepAlgorithm': 2, 'Kernel': 2,
                        'ViscoTreatment': 1, 'Visco': .01, 'DensityDT': 1, 'DensityDTvalue': .1,
                        'Shifting': 0, 'TimeMax': 7.5, 'TimeOut': time_out,
@@ -117,5 +135,8 @@ if __name__ == '__main__':
     parser.add_argument('motion', type=Path, help='SPHERIC lateral-water time in column 1, smooth roll in column 3')
     parser.add_argument('--dp', type=float, choices=(.002, .004), default=.002)
     parser.add_argument('--output-step', type=float, default=.002)
+    parser.add_argument('--effective-gravity', action='store_true')
+    parser.add_argument('--record-timesteps', action='store_true')
     args = parser.parse_args()
-    generate(args.output, args.motion, args.dp, args.output_step)
+    generate(args.output, args.motion, args.dp, args.output_step,
+             effective_gravity=args.effective_gravity, record_timesteps=args.record_timesteps)

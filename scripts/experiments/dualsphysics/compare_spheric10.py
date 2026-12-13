@@ -23,10 +23,11 @@ def tool(executable, run, arguments, log):
                        stdout=stream, stderr=subprocess.STDOUT, check=True)
 
 
-def extract(output, run, tools, last):
+def extract(output, run, tools, last, stationary):
     limit = [f'-last:{last}'] if last is not None else []
     tool(tools/'MeasureTool_linux64', run,
-         [*limit, '-threads:4', '-filexml', 'AUTO', '-pointsdef:pt=-.45:0:.093,pt=-.45:0:.091', '-trackmk:10',
+         [*limit, '-threads:4', '-filexml', 'AUTO', '-pointsdef:pt=-.45:0:.093,pt=-.45:0:.091',
+          *([] if stationary else ['-trackmk:10']),
           '-onlytype:-all,+fluid', '-kclimit:0.01', '-vars:-all,+press,+kcorr',
           '-savecsv', str(output/'gauge')], output/'measure-tool.log')
     tool(tools/'PartVTK_linux64', run,
@@ -121,15 +122,20 @@ def physical_checks(output, run, tools, motion, times, samples, pos):
 def compare(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    times, samples = extract(output, args.run.resolve(), args.tools.resolve(), args.last)
+    times, samples = extract(output, args.run.resolve(), args.tools.resolve(), args.last, args.stationary)
     gauge = table(output/'gauge_Press.csv', (1, 2, 3))
     support = table(output/'gauge_Kcorr.csv', (1, 2, 3))
-    pos = table(output/'gauge_Pos.csv', (1, 2, 4), header=2)
+    if args.stationary:
+        pos = np.column_stack((gauge[:, 0], np.full(len(gauge), -.45), np.full(len(gauge), .093)))
+    else:
+        pos = table(output/'gauge_Pos.csv', (1, 2, 4), header=2)
     assert len(gauge) == len(support) == len(pos) == len(times)
     np.testing.assert_allclose(gauge[:, 0], times, rtol=1e-5, atol=1e-9)
     np.testing.assert_array_equal(gauge[:, 0], support[:, 0])
     np.testing.assert_array_equal(gauge[:, 0], pos[:, 0])
     motion = np.loadtxt(args.roll)
+    if args.stationary:
+        motion[:, 1] = 0.
     check = physical_checks(output, args.run.resolve(), args.tools.resolve(), motion, times, samples, pos)
     reference = TC10Reference(args.reference_case)
     exp_t, exp_p = reference.tSmooth, reference.pSmooth*100
@@ -182,4 +188,5 @@ if __name__ == '__main__':
     for key in ('output', 'run', 'tools', 'reference_case', 'published_figure', 'roll'):
         parser.add_argument(key, type=Path)
     parser.add_argument('--last', type=int, help='Last completed frame for a partial-run comparison')
+    parser.add_argument('--stationary', action='store_true', help='Observe the fixed gauges of the effective-gravity tank')
     compare(parser.parse_args())
