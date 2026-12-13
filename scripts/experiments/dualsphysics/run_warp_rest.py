@@ -160,6 +160,10 @@ def run_case(args):
     def initialize(ctx, system):
         ctx.config.dt = dt
         state = system.state
+        for field in ('positions', 'velocities', 'densities'):
+            if getattr(state, field).dtype != getattr(torch, args.precision):
+                raise ValueError(f'{field} does not use requested {args.precision}')
+        setup['precision'] = args.precision
         setup.update(fluid_count=len(fluid), wall_count=len(walls), dp_m=dp, dt_s=dt, support_m=support,
                      c0_m_s=c0, rest_density=rho0, drive=args.drive if sloshing else None,
                      density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
@@ -245,7 +249,7 @@ def run_case(args):
                    acceptedStep=checkpoint if args.checkpoint_steps else sloshingTankCase.acceptedStep,
                    postStep=excitation if sloshing and not physical else None, diagnostics=observe)
     spec = CaseSpec(caseName=case.name, scheme=args.scheme, params=dict(case.params)).merged(**case.defaults)
-    spec = spec.merged(scheme=args.scheme, device=args.device, precision='float32', kernel='Wendland2',
+    spec = spec.merged(scheme=args.scheme, device=args.device, precision=args.precision, kernel='Wendland2',
                        nx=round((upper[0]-lower[0])/dp), L=upper[0]-lower[0], n_h=4., tLimit=duration,
                        adaptiveDt=False, dt=dt, cudaGraph=args.graph, pipelineOutputs=False,
                        plot=False, video=False, store=False, progress=True, exportRoot=str(output),
@@ -298,6 +302,7 @@ if __name__ == '__main__':
     parser.add_argument('--motion', type=Path,
                         default=Path('../warpSPH/examples/sloshingTank/SPHERIC_TestCase10/data_files/lateral_water_1x.txt'))
     parser.add_argument('--device', default='cuda:0')
+    parser.add_argument('--precision', choices=('float32', 'float64'), default='float32')
     parser.add_argument('--drive', choices=('effective-gravity', 'physical'), default='effective-gravity')
     parser.add_argument('--until', type=float)
     parser.add_argument('--checkpoint-steps', nargs='+', type=int, default=(), help='Save accepted full states at these completed steps')
