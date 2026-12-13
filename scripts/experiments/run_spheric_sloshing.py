@@ -55,6 +55,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
+    parser.add_argument('--scheme', choices=('deltaSPH', 'DualSPHysics'), default=sloshingTankCase.scheme)
     parser.add_argument('--until', type=float, default=7.)
     parser.add_argument('--nx', type=int, default=200)
     parser.add_argument('--roll-data', type=Path)
@@ -89,7 +90,7 @@ def main():
     )
     spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(
-        device='cuda:0', precision='float32', nx=args.nx, tLimit=args.until,
+        scheme=args.scheme, device='cuda:0', precision='float32', nx=args.nx, tLimit=args.until,
         plot=not args.no_video, video=False, show=False, plotBackend='vispy',
         plotInterval=150, exportRoot=str(output), progress=True, store=False,
         params=dict(wallBC='noSlip', shifting=True, shiftScheme='deltaSPH',
