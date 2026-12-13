@@ -23,7 +23,7 @@ def tool(executable, run, arguments, log):
                        stdout=stream, stderr=subprocess.STDOUT, check=True)
 
 
-def extract(output, run, tools, last, stationary):
+def extract(output, run, tools, last, stationary, clearance_stride=10):
     limit = [f'-last:{last}'] if last is not None else []
     tool(tools/'MeasureTool_linux64', run,
          [*limit, '-threads:4', '-filexml', 'AUTO', '-pointsdef:pt=-.45:0:.093,pt=-.45:0:.091',
@@ -34,13 +34,13 @@ def extract(output, run, tools, last, stationary):
          [*limit, '-savestatscsv', str(output/'stats'), '-onlytype:-all,+fluid', '-vars:-all,+rhop,+vol'],
          output/'fluid-stats.log')
     times = table(output/'stats_stats.csv', (0, 1))[:, 1]
-    indices = np.arange(0, len(times), 10)
+    indices = np.arange(0, len(times), clearance_stride)
     samples = np.unique(np.r_[indices, len(times)-1])
-    snapshots = ','.join(str(i) for i in samples)
+    frame_selection = limit if clearance_stride == 1 else ['-files:' + ','.join(map(str, samples))]
     frames = output/'frames'
     frames.mkdir(exist_ok=True)
     tool(tools/'PartVTK_linux64', run,
-         [f'-files:{snapshots}', '-savecsv', str(frames/'fluid'), '-onlytype:-all,+fluid', '-vars:-all,+idp'],
+         [*frame_selection, '-savecsv', str(frames/'fluid'), '-onlytype:-all,+fluid', '-vars:-all,+idp'],
          output/'fluid-frames.log')
     return times, samples
 
@@ -122,7 +122,8 @@ def physical_checks(output, run, tools, motion, times, samples, pos):
 def compare(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    times, samples = extract(output, args.run.resolve(), args.tools.resolve(), args.last, args.stationary)
+    times, samples = extract(output, args.run.resolve(), args.tools.resolve(), args.last, args.stationary,
+                             args.clearance_stride)
     gauge = table(output/'gauge_Press.csv', (1, 2, 3))
     support = table(output/'gauge_Kcorr.csv', (1, 2, 3))
     if args.stationary:
@@ -189,4 +190,9 @@ if __name__ == '__main__':
         parser.add_argument(key, type=Path)
     parser.add_argument('--last', type=int, help='Last completed frame for a partial-run comparison')
     parser.add_argument('--stationary', action='store_true', help='Observe the fixed gauges of the effective-gravity tank')
-    compare(parser.parse_args())
+    parser.add_argument('--clearance-stride', type=int, default=10,
+                        help='Measure signed wall clearance every N saved frames, including the final frame')
+    args = parser.parse_args()
+    if args.clearance_stride < 1:
+        parser.error('--clearance-stride must be positive')
+    compare(args)
