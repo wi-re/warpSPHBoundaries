@@ -27,6 +27,42 @@ The earlier native 2 mm rotating run is a separate literature cross-check.
 [SPHERIC Test Case 10](https://www.spheric-sph.org/tests/test-10) ·
 [English et al.](https://doi.org/10.1007/s40571-021-00403-3)
 
+### Moving-tank containment after the equation repairs
+
+Both precisions ran the registered warpSPH DualSPHysics scheme at `c0ed9b48` from the stock 4 mm particle release, with original mDBC, the physical tank roll and constant downward gravity. Each warpSPH comparison used the same 80 µs step, sampled the fluid every 2 ms and continued through 7.2 s. The native 5.4.355 CPU run used its adaptive step with clearance saved about every 20 ms. For each precision the release hashes of positions, velocities, masses, densities, supports and ghost offsets matched the corresponding earlier run. Shifting and the optional no-penetration correction were off.
+
+| Moving-tank run | First sampled centre outside (s) | Deepest on its own samples (mm) | Deepest at native output times (mm) | Maximum centres outside | Outside at 7.2 s |
+|---|---:|---:|---:|---:|---:|
+| Native DualSPHysics CPU | 2.660 | 1.525 | 1.525 | 2 | 0 |
+| warpSPH FP32 before | 2.416 | 26,427.382 | 26,427.382 | 22 | 18 |
+| warpSPH FP32 after | 2.966 | 2.606 | 2.528 | 5 | 0 |
+| warpSPH FP64 before | 2.882 | 12.563 | 12.348 | 23 | 15 |
+| warpSPH FP64 after | 2.682 | 2.318 | 2.318 | 4 | 1 |
+
+In FP32, the repaired trajectory first sampled particle 2893 outside at 2.966044 s. The deepest crossing was by particle 7741 at 5.674036 s. Particle 7312, which escaped in the previous FP32 run, finished 63.8 mm inside. The maximum difference in prescribed tank angle against the earlier warpSPH trajectory at the same precision was 0 radians.
+
+In FP64, the repaired trajectory first sampled particle 8046 outside at 2.682000 s. The deepest crossing was by particle 7039 at 3.600000 s. Particle 7312, which escaped in the previous FP32 run, finished 57.8 mm inside. At the endpoint, particle 6311 lay 0.996 mm beyond the right wall. The maximum difference in prescribed tank angle against the earlier warpSPH trajectory at the same precision was 0 radians.
+
+The deepest crossing is the greatest distance of any fluid centre outside any of the four faces in instantaneous tank coordinates. The common-cadence column uses the nearest warpSPH observation to each of the 361 native outputs. All 5,175 initial fluid IDs were present at both repaired endpoints. Maxima among observations do not resolve shorter events between them.
+
+[Measured clearances and particle counts](../results/dualsphysics-wall-alignment/rolling-containment.json) · [FP32 trajectory](../results/dualsphysics-wall-alignment/rolling-fp32/trajectory.json) · [FP64 trajectory](../results/dualsphysics-wall-alignment/rolling-fp64/trajectory.json)
+
+To reproduce, use the warpSPH checkout at `c0ed9b48` and the stock SPHERIC Test Case 10 release already described below. The comparison driver is at `b007005` or later.
+
+```bash
+driver=scripts/experiments/dualsphysics
+root=results/dualsphysics-wall-alignment
+stock=results/dual-case-survey/sloshing/physical-dp4
+for bits in 32 64; do
+    warpSPHCore_PRECISION=float$bits python "$driver/run_warp_rest.py" "$root/rolling-fp$bits" \
+        "$stock/run" sloshing DualSPHysics --warp-source "$rolling_source" \
+        --drive physical --precision float$bits --track-native-id 7312 \
+        --checkpoint-steps 29000 45000 46075 60000 75000
+done
+python "$driver/compare_tank_containment.py" "$stock/analysis/clearance.csv" \
+    results/three-way-rest/sloshing "$root" > "$root/rolling-containment.json"
+```
+
 ### Moving walls
 
 The warpSPH DualSPHysics scheme fails to retain fluid on this benchmark.
