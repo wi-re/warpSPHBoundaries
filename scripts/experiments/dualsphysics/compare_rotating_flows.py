@@ -49,10 +49,14 @@ def couette_exact(radius, time, spectrum):
     return steady + (amplitude*np.exp(-NU*time*k*k)) @ phi
 
 
+def green_velocity(x, z):
+    theta, eta = np.pi*x, np.pi*z
+    return np.cos(theta)*np.sin(eta), -np.sin(theta)*np.cos(eta)
+
+
 def summarize_green(x, z, u, w, rho, dp, sound):
     theta, eta = np.pi*x, np.pi*z
-    u_exact = np.cos(theta)*np.sin(eta)
-    w_exact = -np.sin(theta)*np.cos(eta)
+    u_exact, w_exact = green_velocity(x, z)
     p_exact = -.25 * (np.cos(2*theta)+np.cos(2*eta))
     d = .5-np.maximum(np.abs(x), np.abs(z))
     boundary = d < 4*dp
