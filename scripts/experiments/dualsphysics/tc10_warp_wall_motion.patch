@@ -9,7 +9,7 @@
 @@ -241 +244,2 @@
 -        placed = placeBodyParticles(self.state)
 +        import rolling_experiment
-+        placed = rolling_experiment.final_placement(self.state, self.t, dt)
++        placed = rolling_experiment.final_placement(self.state, initialState.state, self.t, dt)
 --- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
 +++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
 @@ -82 +82,2 @@
@@ -35,7 +35,7 @@
 +        return {key: value for key, value in row.items() if not key.startswith("motion_stage_")}
 --- /dev/null
 +++ b/src/rolling_experiment.py
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,74 @@
 +"""Diagnostic for the prescribed SPHERIC roll. Used only by the isolated solver build."""
 +from dataclasses import replace
 +import os
@@ -44,7 +44,7 @@
 +from warpSPH.rigidBody.transformation import getTransformationMatrix
 +
 +mode = os.environ["ROLL_EXPERIMENT"]
-+assert mode in ("baseline", "held-position", "measured-held")
++assert mode in ("baseline", "held-position", "measured-held", "integrated-carried")
 +curve = None
 +probes = {}
 +
@@ -59,12 +59,23 @@
 +        for rows in (body.particleIndices, body.ghostParticleIndices):
 +            s.positions[rows] = initial.positions[rows]
 +            s.ghostOffsets[rows] = initial.ghostOffsets[rows]
-+            if mode == "measured-held":
++            if mode in ("measured-held","integrated-carried"):
 +                s.velocities[rows] = initial.velocities[rows]
 +    return s
 +
 +
-+def final_placement(s, time, dt):
++def final_placement(s, initial, time, dt):
++    if mode == "integrated-carried":
++        # Keep the angular-acceleration integration and accepted rigid pose.
++        # Only substitute the preceding accepted wall displacement for the
++        # instantaneous midpoint velocity in both particle force stages.
++        s = placeBodyParticles(s)
++        for body in s.rigidBodies:
++            rows = body.particleIndices
++            carried = (s.positions[rows] - initial.positions[rows]) / dt
++            s.velocities[rows] = carried
++            s.velocities[body.ghostParticleIndices] = carried
++        return s
 +    if mode != "measured-held":
 +        return placeBodyParticles(s)
 +    # The measured table is the same TC10 angle used by the CPU file rotation.

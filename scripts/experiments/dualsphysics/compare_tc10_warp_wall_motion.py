@@ -23,7 +23,7 @@ def max_norm(vectors):
     return float(np.linalg.norm(vectors, axis=-1).max())
 
 
-def check_stages(history, mode, dt, roll):
+def check_stages(history, mode, dt, roll, forcing=None):
     # Per-stage observation: time, integrated angle and angular rate, wall position,
     # ghost position, both velocities, wall-to-ghost offset, both local coordinates.
     accepted = np.array([row['time_s'] for row in history[1:]])
@@ -34,7 +34,14 @@ def check_stages(history, mode, dt, roll):
     errors = {'wall_position_m': 0., 'ghost_position_m': 0., 'ghost_offset_m': 0.,
               'wall_velocity_m_s': 0., 'ghost_velocity_m_s': 0.}
     for a in stages:
-        if mode == 'measured-held':
+        if mode == 'integrated-carried':
+            # Reverse the angular integration of one accepted step to recover
+            # the previous orientation without using the wall displacement.
+            angle, omega = stages[0][:, 1], stages[0][:, 2]
+            alpha = np.deg2rad(np.interp(start-dt/2, forcing[:, 0], forcing[:, 2]))
+            prior = np.where(start == 0., angle, angle - dt*(omega - 0.5*dt*alpha))
+            velocity = (rotate(a[:, 13:15], angle) - rotate(a[:, 13:15], prior))/dt
+        elif mode == 'measured-held':
             angle = np.deg2rad(np.interp(start, *roll.T))
             prior = np.deg2rad(np.interp(np.maximum(0., start-dt), *roll.T))
             velocity = (rotate(a[:, 13:15], angle) - rotate(a[:, 13:15], prior))/dt
@@ -82,13 +89,16 @@ def compare(folder, original, rollfile, reference_dir):
     out = dict(baseline=outcome(original_history, reference), stage_observations={})
     out['stage_observations']['baseline'] = check_stages(short, 'baseline', meta['dt_s'], roll)
     dt = meta['dt_s']
-    for mode in ('held-position', 'measured-held'):
+    spec = read(original/'caseSpec.json')
+    forcing = np.loadtxt(spec['params']['rollDataFile'], skiprows=1, usecols=(0, 2, 4))
+    np.testing.assert_array_equal(forcing[:, :2], roll)
+    for mode in ('held-position', 'integrated-carried', 'measured-held'):
         directory = folder/f'warp-{mode}'
         history = read(directory/'trajectory.json')
         meta = read(directory/'summary.json')
         assert not meta['diverged'] and meta['end_time_s'] >= 7.2 and meta['precision'] == 'float64'
         assert meta['steps'] == original_meta['steps'] and meta['initial_sha256'] == original_meta['initial_sha256']
-        out['stage_observations'][mode] = check_stages(history, mode, dt, roll)
+        out['stage_observations'][mode] = check_stages(history, mode, dt, roll, forcing)
         out[mode] = outcome(history, reference)
         t = np.array([h['time_s'] for h in history])
         angle = np.array([h['theta_rad'] for h in history])
@@ -102,6 +112,31 @@ def compare(folder, original, rollfile, reference_dir):
             gap = np.minimum.reduce((.45-np.abs(xpos),zpos,.508-zpos))
             assert int((gap<0).sum())==out[mode]['last_outside']
             assert gap.min()==out[mode]['end_signed_clearance_m']
+    held = read(folder/'warp-held-position'/'trajectory.json')
+    bridge = read(folder/'warp-integrated-carried'/'trajectory.json')
+    geometry = []
+    for i in (0, 1):
+        fields = f'motion_stage_{i}'
+        first, second = (np.array([r[fields] for r in h[1:]]) for h in (held, bridge))
+        geometry.append(max(max_norm(first[:, 3:5]-second[:, 3:5]),
+                            max_norm(first[:, 5:7]-second[:, 5:7]),
+                            max_norm(first[:, 11:13]-second[:, 11:13])))
+    pose_delta = np.array([r['theta_rad'] for r in held])-np.array([r['theta_rad'] for r in bridge])
+    assert max(geometry) == 0. and not pose_delta.any()
+    # This independent check uses the wall positions actually seen on consecutive
+    # steps. The first loaded state is from the original solver, so the first
+    # newly committed displacement is available on the second observed step.
+    probe = read(folder/'warp-bridge-stepwise'/'trajectory.json')[1:]
+    predictor, corrector = (np.array([r[f'motion_stage_{i}'] for r in probe]) for i in (0, 1))
+    np.testing.assert_allclose(np.diff(predictor[:, 0]), dt, atol=1e-15, rtol=0.)
+    measured_velocity = np.diff(predictor[:, 3:5], axis=0)/dt
+    err = max(max_norm(measured_velocity - values[1:, 7:9]) for values in (predictor, corrector))
+    assert err < 1e-12, err
+    out['velocity_control'] = dict(
+        max_accepted_pose_difference_rad=float(np.max(abs(pose_delta))),
+        max_stage_geometry_difference_m=geometry,
+        consecutive_steps_compared=len(measured_velocity),
+        max_velocity_error_from_observed_position_difference_m_s=err)
     replay = []
     for mode in ('baseline','held-position'):
         directory = folder/f'warp-replay-{mode}'
