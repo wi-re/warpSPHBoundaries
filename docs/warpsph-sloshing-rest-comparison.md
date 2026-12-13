@@ -20,7 +20,7 @@ water depth, 5,175 fluid particles, 2,880 sampled wall particles, and
 20 m/s sound speed. The three warpSPH fixed-tank runs and the primary
 native fixed-tank run use 80 µs steps from release. A separate native
 fixed-tank run retains the adaptive Symplectic steps, as does native
-moving-tank. The warpSPH solver accumulates time in FP32. The comparison
+moving-tank. The original warpSPH comparisons below accumulated time in FP32. The comparison
 uses each run's actual saved times and reports the clock drift and the
 forcing angle at each peak.
 The earlier native 2 mm rotating run is a separate literature cross-check.
@@ -79,6 +79,71 @@ most two centres sampled outside and a deepest crossing of 1.525 mm.
 The named scheme's volume per metre of span stayed within 0.277% of the
 initial value, even with the escaped centres.
 [Containment and roll measurements](../results/three-way-rest/sloshing/physical-comparison.json)
+
+#### Equations selected by the moving-tank runs
+
+The 4 mm SPHERIC Test Case 10 runs two different wall-density equations. Stock DualSPHysics 5.4.355 CPU selects original mDBC with `SlipMode=1` (logged as `DBC vel=0`) and `mDBC-Corrector=False`. In warpSPH at `1fbdb361`, the registered `DualSPHysics` scheme inherits the `english2025` wall-density operator. The moving-tank driver selects constant-velocity boundary treatment on the sampled rows and supplies their rigid-body velocity. Both runs disable shifting and the separate no-penetration correction. The four experimental substitutions used for the **fixed-wall** comparison below are absent from these moving-tank runs.
+[Stock configuration](../results/dual-case-survey/sloshing/physical-dp4/TC10.xml) · [Stock startup log](../results/dual-case-survey/sloshing/physical-dp4/run/Run.out) · [warpSPH benchmark driver](../scripts/experiments/dualsphysics/run_warp_rest.py)
+
+**Wall density and pressure.** Put $d=x_b-x_g$ for a wall particle and its ghost point. For a valid first-order fit, let the two occurrences of $\rho_g$ denote each solver’s fitted ghost density. The two wall densities are
+
+$$
+\rho_b^{\rm stock}=\rho_g+\nabla\rho_g\cdot d,\qquad
+\rho_b^{\rm warp}=\rho_g+\frac{\rho_0}{c_0^2}(g-a_b)\cdot d .
+$$
+
+Stock fits the gradient to neighbouring fluid densities. warpSPH fits the value at the ghost, then uses gravity and the local acceleration of the solid to extend it to the wall. The two extensions agree when the fitted fluid gradient along $d$ equals the assumed accelerating-frame hydrostatic gradient. A resolved impact pressure gradient need not satisfy that condition. Wall density enters the Tait equation, so this difference changes the pressure supplied to the fluid momentum equation even with identical particles, wall pose and timestep.
+
+The fit and fallback also differ. For a wall with a nonzero ghost offset, stock accepts the fit for $|\det A|\ge 10^{-3}$, otherwise uses the volume-weighted Shepard value if the weight sum is positive, and uses $\rho_0$ for an empty stencil. warpSPH takes the fitted value for an invertible matrix with $\Delta x^2\kappa_\infty(A)\le 50$, positive neighbour count and finite value. In its fallback it multiplies the regularized Shepard density perturbation by $\operatorname{clamp}(N-4,0,1)$ before adding the acceleration term. It returns $\rho_0$ for an empty stencil. The condition-number limit of 50 in the **stock dam-break** analysis belongs to another stock mDBC branch. Source at the revisions above: stock `JSphCpuSingle.cpp::MdbcBoundCorrection` and `JSphCpu_mdbc.cpp::InteractionMdbcCorrectionT2`; warpSPH `configurations/weaklyCompressible.py::DualSPHysicsConfig` and `modules/mdbc/english2025.py::_boundaryDensity`.
+
+**Wall density during the fluid step.** Let $R_b=\sum_{j\in F}m_j(\rho_b/\rho_j)(v_b-v_j)\cdot\nabla_b W_{bj}$ and let $\widehat\rho_b^n$ be the stock wall density after predictor reconstruction. Stock supplies the midpoint force with
+
+$$
+\rho_b^m=\max\left(\rho_0,\widehat\rho_b^n+\tfrac12\Delta t\,R_b^n\right).
+$$
+
+The midpoint skips ghost reconstruction. At acceptance stock applies its rational density corrector to the wall with $R_b^m$ and floors the result at $\rho_0$. warpSPH masks the wall continuity update, reconstructs from the midpoint fluid at the midpoint wall pose, and carries the reconstructed density into the accepted wall state. Even if both predictor fits returned exactly the same density, the corrector could see different wall pressures. Source: stock `JSphCpu.cpp::InteractionForcesBound`, `ComputeSymplecticPre`, `ComputeSymplecticCorr`; warpSPH `schemes/weaklyCompressible/deltaSPH.py::_deltaSPH_rhs`, `modules/deltaSPH/updates.py::maskFluidUpdate`, `modules/dualsphysics/symplectic.py::_correctDensity`.
+
+**Wall trajectory and substage timing.** Stock interpolates the measured angle, holds the accepted wall coordinates and normals through both fluid evaluations, and applies the new rotation after the fluid corrector. Both fluid stages see the carried wall velocity $(x_b^n-x_b^{n-1})/\Delta t_{n-1}$ after the preceding motion update. In warpSPH the benchmark prescribes the measured angular acceleration and integrates $\dot\theta=\omega$, $\dot\omega=\alpha(t)$. Each fluid evaluation uses its own stage pose and $v_b=\omega Jr$, where $r$ is the vector from the pivot and $J$ rotates by 90 degrees. Thus the midpoint evaluates a different wall position, ghost position and wall velocity. Stock's `DBC vel=0` label still permits a moving wall to contribute its carried velocity to continuity and artificial viscosity. Source: stock `JMotionObj.cpp::DfGetNewAng`, `JSphCpuSingle.cpp::ComputeStep_Sym` and its outer `RunMotion` call; warpSPH `rigidBody/update.py::placeBodyParticles` and the benchmark's `roll_acceleration`.
+
+**Fluid equations.** Write $H=2h=16$ mm, $r=x_i-x_j$, $G=\nabla_i W_{ij}$, $u=v_i-v_j$ and $\bar\rho=(\rho_i+\rho_j)/2$. The following expressions compare the selected pair laws for the same particle fields. The actual wall inputs and the kernel coefficients are separate entries in this comparison.
+
+| Term | Source comparison for this configuration |
+|---|---|
+| Fluid pressure and gravity | Both use $p=(\rho_0c_0^2/7)[(\rho/\rho_0)^7-1]$ and uniform vertical gravity $-9.81$ m/s². |
+| Pressure acceleration | Both use $-\sum_j m_j(p_i+p_j)G/(\rho_i\rho_j)$. The benchmark explicitly sets warpSPH's `pressureForceTerm=nonConservative` to obtain the sum. The named configuration inherits the Antuono pressure default, which can select a difference for a negative-pressure interior particle. |
+| Fluid continuity | Both use $\sum_j m_j(\rho_i/\rho_j)u\cdot G$ over fluid and wall neighbours. |
+| Mode-1 density diffusion | Both add $\delta Hc_0\sum_j m_j(\rho_i/\rho_j-1)(r\cdot G)/(r^2+0.0025H^2)$ over fluid and mDBC wall neighbours, with $\delta=0.1$. This term enters the total density rate alongside continuity. |
+| Artificial viscosity | Put $C=m_j\alpha c_0(H/2)\min(0,u\cdot r)G/\bar\rho$. Stock adds $C/(r^2+0.0025H^2)$. warpSPH adds $(\rho_0/\rho_j)C/(r^2+10^{-14}H^2)$. Both use $h=8$ mm. The mass/density weighting and the short-distance denominator still differ. |
+| Kernel | Both select the same 2D Wendland C2 polynomial on $H$. With $h=H/2$, stock hard-codes the value and gradient prefactors $0.557/h^2$ and $-2.7852/h^4$. warpSPHCore uses $7/(4\pi h^2)$ and $-35/(4\pi h^4)$. This is a coefficient difference even in exact arithmetic. |
+| Fluid integration | For a supplied $\Delta t$ and stage rates, both use an explicit half-step predictor, $v^{n+1}=v^n+\Delta t\,a_m$, $x^{n+1}=x^n+\tfrac12\Delta t(v^n+v^{n+1})$ and $\rho^{n+1}=\rho^n(1+q/2)/(1-q/2)$ with $q=\Delta t\,\dot\rho_m/\rho_m$. |
+| Timestep selection | The warpSPH benchmark fixes $\Delta t=80$ µs. Stock starts at 400 µs and takes the smaller next-step limit from the two stages. The stage limit is $\mathrm{CFL}\min(\sqrt{h/a_{\max}}, h/[\max(c_0,10v_{\max})+h\,D_{\max}])$ subject to the configured minimum, where $D_{\max}$ is the maximum pairwise $(u\cdot r)/(r^2+0.0025H^2)$ including the zero floor. |
+| Particle exclusion | Stock checks fluid density against 700–1300 kg/m³ and tracks particle exclusions. Its run records zero exclusions for all reasons. The warpSPH run retains the release fluid roster. |
+
+For the pair formulas see stock `JSphCpu.cpp::InteractionForcesFluid`, `JSphCpu.cpp::DtVariable`, and `FunSphKernel.h::GetKernelWendland_Ctes` at `ef3721a86`. The warpSPH implementations are `modules/dualsphysics/ddt1.py`, `modules/deltaSPH/{densityDiffusion,velocityDissipation,_warp_viscosityDelta}.py`, `modules/pressure/_warp_surfaceAware.py::pairPressure`, and `modules/dualsphysics/symplectic.py` at `1fbdb361`. The mechanical integrator is warpSPHIntegrators `103ecf7`. Kernel normalization is in warpSPHCore `74035f2`, in `kernels/kernelFunctions/wendland2.py`. These results concern the active Wendland moving-tank case. Neither shifting nor cubic-spline tensile correction enters its force balance.
+
+#### Full warpSPH scheme in FP64 from release
+
+Both warpSPH runs read byte-identical stock release CSVs, use the moving-wall benchmark above and request 80 µs steps. The FP64 run uses double precision for the particle fields, rigid pose and simulation clock, verified from its full-state checkpoint. The FP32 run took 89,915 steps through 7.200026 s and FP64 took 90,001 through 7.200080 s. The stock CPU run uses double positions, mixed-precision interaction arithmetic and adaptive steps. The precision change also changes the times at which warpSPH evaluates the forcing.
+
+| Measurement through 7.2 s | Stock DualSPHysics | warpSPH FP32 | warpSPH FP64 |
+|---|---:|---:|---:|
+| Deepest penetration on the stock's 361 saved clearance times | 1.525 mm | 26.427 m | 12.348 mm |
+| Outside at the last output | 0 | 18 | 15 |
+| Sensor 1 filtered pressure peaks, impacts 1 / 2 / 3 (kPa) | 2.397 / 6.185 / 3.583 | 2.321 / 5.178 / 3.506 | 2.606 / 3.599 / 3.791 |
+
+For the clearance comparison, each stock output uses the nearest warpSPH observation, at most 80 µs away. On its own finer 2 ms output grid, FP64's deepest penetration was 12.563 mm at 6.722 s (particle 8026). Particle 7312, which fell 26.427 m outside in FP32, finished **124.9 mm inside** in FP64. The catastrophic escape is precision-sensitive. FP64 still penetrates about eight times deeper than stock on the common cadence, and its second pressure peak is farther from stock. These results establish sensitivity of the trajectory. They do not attribute the residual to an individual equation.
+[FP64 trajectory](../results/three-way-rest/sloshing/DualSPHysics-physical-fp64/trajectory.json) · [Compared clearances and pressure peaks](../results/three-way-rest/sloshing/DualSPHysics-physical-fp64/precision-comparison.json)
+
+To reproduce from the checkout root, set `rolling_source` to the warpSPH checkout at `1fbdb361` and use the same Python environment as the FP32 benchmark.
+
+```bash
+warpSPHCore_PRECISION=float64 python scripts/experiments/dualsphysics/run_warp_rest.py \
+  results/three-way-rest/sloshing/DualSPHysics-physical-fp64 \
+  results/dual-case-survey/sloshing/physical-dp4/run sloshing DualSPHysics \
+  --warp-source "$rolling_source" --drive physical --precision float64 --track-native-id 7312 \
+  --checkpoint-steps 23000 43750 45000 46075
+```
 
 #### Where the escaping particle leaves the tank
 
