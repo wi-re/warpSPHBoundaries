@@ -110,6 +110,96 @@ Run the [plot driver](../scripts/experiments/dualsphysics/plot_sloshing_particle
 with the output figure, native frames directory, native roll table and
 the two warpSPH run directories.
 
+#### Restart immediately before the right-wall crossing
+
+At step 46,075 (3.688063 s), particle 7312 is 1.319 mm inside the
+right wall and moving outward at 0.778 m/s relative to it. Restarting
+the named scheme from its own full state gives the first outside
+position 22 steps later, at 3.689825 s. At step 46,100 its clearance
+matches the uninterrupted run at −0.212163 mm. Across all rows the
+maximum position difference at that step is 1.49 × 10⁻⁸ m, and the
+body pose and velocity match exactly. Starting base deltaSPH from that
+same state produces a crossing in 21 steps. Starting either scheme
+from the base run's state at step 46,075 keeps this particle at least
+38.9 mm inside through 3.692 s.
+[Full pre-crossing checkpoint](../results/three-way-rest/sloshing/replay/source-DualSPHysics/trajectory/step_46075.h5) ·
+[Every accepted step](../results/three-way-rest/sloshing/replay/DualSPHysics-as-DualSPHysics-46075/trajectory.json)
+
+Positive normal acceleration points out of the tank. At the first
+predictor stage both schemes give the same +533.65 m/s² wall-pressure
+contribution and −278.54 m/s² fluid-pressure contribution on the named
+state. The wall pair pressure uses $p_i+p_j$. The fluid particle's
+$p_i=-2.410$ kPa contributes +223.30 m/s² to the wall sum, and the
+wall particles' $p_j$ contribute +310.35 m/s². Through the named
+scheme's first crossing, summing the actual corrector accelerations
+times 80 µs along the instantaneous outward normal gives +0.185 m/s
+from wall pressure, −0.247 m/s from fluid pressure, −0.032 m/s from
+viscosity and −0.001 m/s from gravity. The particle retains outward
+momentum through the crossing.
+[Stage forces and density rates](../results/three-way-rest/sloshing/replay/DualSPHysics-as-DualSPHysics-46075/stages.json)
+
+An earlier named checkpoint at step 45,000 (3.601946 s) distinguishes
+the density-diffusion operators. All three replays start with 3.753 mm
+of clearance, take the same 80 µs steps and end at 3.800055 s.
+The two base runs differ only in their registered density-diffusion
+selection. They use the same density integrator and viscosity.
+
+| Scheme run from step 45,000 | First crossing (s) | Minimum signed clearance (mm) |
+|---|---:|---:|
+| Base deltaSPH, Fourtakas | Stayed inside | +2.386 |
+| Base deltaSPH, DualSPHysics mode 1 | 3.700720 | −12.360 |
+| Full warpSPH DualSPHysics preset | 3.689825 | −8.317 |
+
+For $\mathbf r=\mathbf x_i-\mathbf x_j$, compact support radius $H$,
+and noncoincident pairs, define
+$K_{ij}=-\delta H c_0(m_j/\rho_j)\,\mathbf r\cdot\nabla_i W_{ij}$.
+The two density-rate terms evaluated by warpSPH here are
+
+$$
+D_i^{\rm Fourtakas}=\sum_{j\in\mathrm{fluid}} K_{ij}
+\frac{\rho_j-\rho_i+\rho_0\,\mathbf g\cdot\mathbf r/c_0^2}
+{(|\mathbf r|+10^{-14}H)^2},\qquad
+D_i^{\rm mode\,1}=\sum_{j\in\mathrm{fluid,wall}} K_{ij}
+\frac{\rho_j-\rho_i}{|\mathbf r|^2+(0.05H)^2}.
+$$
+
+At the first predictor on the common state, continuity is +10.63 kg/(m³·s)
+in both base runs. The diffusion rate changes from +22.46 to −5.70 kg/(m³·s).
+For mode 1 the fluid contribution is −19.54 and the wall contribution
+is +13.83 in the same units. The initial pressure, velocity, pressure
+acceleration, viscosity and gravity agree across the two base runs.
+Switching the density operator is sufficient to reproduce a crossing
+in this replay window. The native run also uses mode 1 with $\delta=0.1$
+and retains this particle. A comparison of the native and warpSPH rates
+on a common state is still needed to attribute the inter-solver difference.
+The named self-replay from the earlier checkpoint reproduces the crossing,
+with at most 0.286 mm difference from its uninterrupted track at the 100
+overlapping sample times through 3.8 s.
+[Fourtakas replay](../results/three-way-rest/sloshing/replay/window-deltaSPH-fourtakas2019/trajectory.json) ·
+[Mode-1 replay](../results/three-way-rest/sloshing/replay/window-deltaSPH-dualsphysicsDDT1/trajectory.json) ·
+[Fluid and wall contributions](../results/three-way-rest/sloshing/replay/ddt1-split-45000/stages.json)
+
+To reproduce from the checkout root with the environment below, capture
+the two states once, then reuse the same HDF5 file for each comparison.
+The clock limit in a restart is absolute.
+
+```bash
+p=results/three-way-rest/sloshing/replay
+driver=scripts/experiments/dualsphysics/run_warp_rest.py
+release=results/dual-case-survey/sloshing/physical-dp4/run
+opts=(--warp-source "$rolling_source" --drive physical --track-native-id 7312)
+python "$driver" "$p/source-DualSPHysics" "$release" sloshing DualSPHysics "${opts[@]}" \
+    --until 3.692 --checkpoint-steps 45000 46075 46100
+for scheme in deltaSPH DualSPHysics; do
+    python "$driver" "$p/DualSPHysics-as-$scheme-46075" "$release" sloshing "$scheme" "${opts[@]}" \
+        --resume "$p/source-DualSPHysics/trajectory/step_46075.h5" --until 3.692 --every-step --trace-stages
+done
+for term in fourtakas2019 dualsphysicsDDT1; do
+    WARPSPH_DEFAULT_DDT="$term" python "$driver" "$p/window-deltaSPH-$term" "$release" sloshing deltaSPH \
+        "${opts[@]}" --resume "$p/source-DualSPHysics/trajectory/step_45000.h5" --until 3.8 --every-step
+done
+```
+
 ### Replay of the earlier sampled-wall benchmark
 
 The 11 December warpSPH run used base deltaSPH, 4.5 mm spacing,
