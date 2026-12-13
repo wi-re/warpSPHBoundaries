@@ -58,6 +58,12 @@ def run_case(args):
     output.mkdir(parents=True)
     native = args.native.resolve()
     fluid, walls, normals, props = native_state(native, args.tools.resolve(), output, args.case)
+    tracked = None
+    if args.track_native_id is not None:
+        matches = np.flatnonzero(fluid[:, 2] == args.track_native_id)
+        if len(matches) != 1:
+            raise ValueError(f'Expected one fluid particle with native ID {args.track_native_id}')
+        tracked = int(matches[0])
     dp, support, rho0, gamma = (props[k] for k in ('dp', 'h', 'rhop0', 'gamma'))
     support *= 2
     c0 = (gamma*props['b']/rho0)**.5
@@ -207,7 +213,19 @@ def run_case(args):
                 'min_clearance_m', 'outside_count']
         if sloshing:
             keys.extend(('gauge93_pa', 'gauge91_pa'))
+        if tracked is not None:
+            values.extend((x[tracked], z[tracked], gap[tracked], velocity[tracked, 0],
+                           velocity[tracked, 1], rho[tracked], pressure[tracked]))
+            keys.extend(('tracked_x_m', 'tracked_z_m', 'tracked_gap_m',
+                         'tracked_world_vx_m_s', 'tracked_world_vz_m_s', 'tracked_density_kg_m3',
+                         'tracked_pressure_pa'))
         row = dict(zip(keys, torch.stack(values).tolist(), strict=True))
+        if tracked is not None:
+            # Fluid is initialized in sorted native ID order and keeps its UID.
+            tracked_uid, worst_uid = torch.stack((state.UIDs[tracked], state.UIDs[gap.argmin()])).tolist()
+            assert tracked_uid == tracked
+            row['tracked_native_id'] = args.track_native_id
+            row['worst_native_id'] = int(fluid[worst_uid, 2])
         recorded.append(dict(time_s=time, **row))
         last_snapshot = dict(x=x.detach(), z=z.detach(), pressure=pressure.detach())
         return row
@@ -256,6 +274,7 @@ if __name__ == '__main__':
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--drive', choices=('effective-gravity', 'physical'), default='effective-gravity')
     parser.add_argument('--until', type=float)
+    parser.add_argument('--track-native-id', type=int, help='Record one fluid particle and the least wall clearance at each sample')
     parser.add_argument('--graph', action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
     sys.meta_path[:] = [finder for finder in sys.meta_path if type(finder).__module__ != '_warpSPH_editable']
