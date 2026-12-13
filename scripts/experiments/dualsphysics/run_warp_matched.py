@@ -206,16 +206,18 @@ def main():
         (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
 
     interval = spec['output_interval_s']
+    final_step = None
     if weir:
         targets = iter(sorted({*(i * interval for i in range(int(until / interval) + 1)), until}))
     else:
         with (native / 'run/RunPARTs.csv').open() as stream:
-            saved = [float(row['TimeStep [s]']) for row in csv.DictReader(stream, delimiter=';')
-                     if row['Part'].isdigit()]
+            records = [row for row in csv.DictReader(stream, delimiter=';') if row['Part'].isdigit()]
+        saved = [float(row['TimeStep [s]']) for row in records]
         if args.until is None and saved[-1] >= until:
             # Stop on the same accepted step even if the native solver overshot
             # the requested end time by one fixed step.
-            until = saved[-1] - dt/2
+            final_step = sum(int(row['Steps'].replace(',', '')) for row in records)
+            until = saved[-1]
         targets = iter(saved)
     target = next(targets)
     sampled_time = None
@@ -247,7 +249,7 @@ def main():
                 initialConditions=initialize, diagnostics=observe, timestep=defaultTimestep if weir else None)
     case_spec = CaseSpec(caseName=name, scheme=args.scheme, nx=round(spec.get('length_m', 1.) / dp),
                          L=spec.get('length_m', 1.), n_h=support / dp, periodic=periodic,
-                         integrationScheme='symplecticEuler', tLimit=until, dt=dt, adaptiveDt=weir,
+                         integrationScheme='symplecticEuler', nSteps=final_step, tLimit=until, dt=dt, adaptiveDt=weir,
                          cflFactor=.2, stallDtSteps=1000, stallProgress=1e-4, minDt=1e-8,
                          device=args.device, precision=str(get_torch_precision()).removeprefix('torch.'),
                          execution=args.execution,
