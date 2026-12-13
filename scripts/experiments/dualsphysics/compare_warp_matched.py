@@ -13,7 +13,7 @@ import numpy as np
 
 from compare_rotating_flows import A, B, couette_exact, modes, summarize_green, summarize_periodic
 from compare_weir import (DAL_CALIBRATION, DAL_GAUGES, DAL_PIXELS, G, LAB, crossing,
-                         save_csv, top_surface, triangular_profiles)
+                         frames, save_csv, top_surface, triangular_profiles)
 
 
 def read_json(path):
@@ -66,7 +66,12 @@ def rotating(root, spec):
     return rows
 
 
-def weir(root, spec, profiles):
+def stock_snapshots(root):
+    for time, particles, _ in frames(root):
+        yield time, particles[:, [0, 1, 3, 4, 5, 2]].T
+
+
+def weir(states, spec, profiles):
     dp = spec['spacing_m']
     bed_x, bed_z = np.asarray(spec['bed']).T
     stations = np.asarray(spec['gauges'])
@@ -74,7 +79,7 @@ def weir(root, spec, profiles):
     targets = iter(sorted(profiles))
     target = next(targets, None)
     rows, profile_rows = [], []
-    for time, (x, z, u, w, rho, ids) in snapshots(root):
+    for time, (x, z, u, w, rho, ids) in states:
         inside = (x >= 0.) & (x < spec['length'])
         clearance = z[inside] - np.interp(x[inside], bed_x, bed_z)
         elevation = np.fmax(top_surface(x, z, stations, dp, dp/2), gauge_bed)
@@ -169,14 +174,21 @@ def compare(output, native, variants, native_control, cantero_reference):
     output.mkdir(parents=True, exist_ok=True)
     history = {'Stock DualSPHysics': csv_rows(native / ('gauges.csv' if case == 'triangular' else
                                                       'flow-history.csv' if hydraulic else 'accuracy-history.csv'))}
-    if native_control:
-        history['Stock DualSPHysics control'] = csv_rows(native_control / (
-            'gauges.csv' if case == 'triangular' else 'accuracy-history.csv'))
     report = {}
+    if native_control:
+        if case == 'triangular':
+            rows, profile_rows = weir(stock_snapshots(native_control), spec, profiles)
+            report['Stock DualSPHysics control'] = dict(final=rows[-1], profiles=profile_rows,
+                deepest_bed_clearance_m=min(row['minimum_bed_clearance_m'] for row in rows),
+                gauges=gauge_statistics(rows, history['Stock DualSPHysics'], spec))
+            save_csv(output / 'native-control-history.csv', rows)
+        else:
+            rows = csv_rows(native_control / 'accuracy-history.csv')
+        history['Stock DualSPHysics control'] = rows
     for root in variants:
         identity = root.name
         if hydraulic:
-            rows, profile_rows = weir(root, spec, profiles)
+            rows, profile_rows = weir(snapshots(root), spec, profiles)
         else:
             rows = rotating(root, spec)
         if not rows:
