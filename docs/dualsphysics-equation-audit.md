@@ -47,3 +47,18 @@ Three separate reviews covered the fluid operators, walls and scenes. The integr
 | Other differences | Release data, gauge definition and time level, particle lifecycle, step schedule, restart payload, public scene admission and default kernel, open vs periodic topology, dimensionality and optional coupled physics need separate checks. The scene inventory identifies the exact callbacks, patches and saved specifications that can hide these differences. |
 
 Apply each correction at the shared reference-scheme entry point and verify it with a resolved stock signal. When a benchmark also compares another solver, retain its declared comparison setup until its reference arm can consume the corrected scheme without a hidden override. Do not silently remove physical deck data from the comparison.
+
+## First repair and independent check
+
+Commit `2ca55674` in warpSPH changes the named scheme's default from linear isothermal pressure to the existing stiff Tait implementation. It changes the constitutive relation for fluid and reconstructed wall densities where a scene leaves the EOS unspecified. Both structured entries that advertise the scheme, `randomFlow` and `tgv-wc`, now prepare with Tait under an explicit supported Wendland2 kernel. Their inherited pair-pressure choice is still Antuono. The sloshing comparisons that supplied Tait explicitly already used this constitutive law.
+
+The benchmark reference is the stock CPU log for the 5 mm Lobovský collapse, midpoint of step 6800. Take the 7,200 unique fluid IDs in the `PAIR,6800,1` fluid-neighbour sweep, use their stock float densities, and supply the logged material constants ($\rho_0=1000$ kg/m³, $c_0=24.26107946$ m/s, $\gamma=7$). Evaluate the public EOS with the registered scheme's own default selection at these densities. The stock pressure has 1,149.40 Pa RMS.
+
+| EOS check | Before (linear) | After (Tait) |
+|---|---:|---:|
+| FP32 pressure error RMS | 85.9660 Pa | 0.03536 Pa |
+| FP64 pressure error RMS | 85.9660 Pa | 0.03536 Pa |
+| Maximum absolute FP64 pressure error | 5,628.61 Pa | 0.06550 Pa |
+
+Stock fluid particle 11666 had density 940.71246 kg/m³ and pressure −29,268.03 Pa. warpSPH FP64 gave −34,896.64 Pa before and −29,268.05 Pa after the change. The physical regression in warpSPH's `tests/test_dualsphysics_eos.py` checks this particle and a compressed particle. The named EOS, DDT1 and Symplectic tests ran on CUDA and CPU in each of FP32 and FP64. This check isolates pressure as a function of density; the wall-density fit and forces on the moving tank remain open.
+[Stock predictor and corrector records](../results/lobovsky-reference/equations/dual.log) · [Before](../results/dualsphysics-equation-audit/before/eos.json) · [After](../results/dualsphysics-equation-audit/after/eos.json)
