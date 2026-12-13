@@ -1,6 +1,7 @@
 """Run warpSPH on the initial particles exported by the stock benchmark."""
 
 import argparse
+import csv
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -71,19 +72,20 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     spec = json.loads((native / 'spec.json').read_text())
     log = (native / 'run/Run.out').read_text()
-    boundary = None
-    if args.scheme == 'DualSPHysics':
-        case_name = re.search(r'^CaseName="([^"]+)"', log, re.MULTILINE)[1]
-        boundary = stock_options(ET.parse(native / f'{case_name}.xml').getroot())
+    case_name = re.search(r'^CaseName="([^"]+)"', log, re.MULTILINE)[1]
+    xml = ET.parse(native / f'{case_name}.xml').getroot()
+    boundary = stock_options(xml) if args.scheme == 'DualSPHysics' else None
+    constants = {key: float(xml.find(f'execution/constants/{key}').get('value'))
+                 for key in ('massfluid', 'massbound', 'h', 'b', 'gamma', 'rhop0')}
     name = spec['case']
     dp = spec['spacing_m']
     until = spec['duration_s'] if args.until is None else args.until
     periodic = name == 'periodic'
     weir = name in ('triangular', 'cantero')
-    rho0 = 1000. if weir else 1.
-    support = number(log, 'KernelSize')
+    rho0 = constants['rhop0']
+    support = 2 * constants['h']
     dt = number(log, 'DtIni')
-    c0 = spec.get('sound_speed_m_s', number(log, 'Cs0'))
+    c0 = (constants['b'] * constants['gamma'] / rho0)**.5
     nu = .0185 if name == 'couette' else spec.get('kinematic_viscosity_m2_s', 0.)
     shift = bool(spec.get('shifting', 0))
     initial = native / 'run/data/PartCsv_0000.csv'
@@ -91,7 +93,14 @@ def main():
     fluid = data[data[:, 6] == 3]
     fluid = fluid[np.argsort(fluid[:, 2])]
     if periodic:
-        low, high = (0., 0.), (spec['length_m'],) * 2
+        # GenCase computes the periodic width from the exported lattice. Use
+        # the actual translations that move periodic copies in the native run.
+        periods = []
+        for axis, component in (('X', 0), ('Z', 2)):
+            translation = re.search(rf'^Periodic{axis}inc=\(([^)]+)\)', log, re.MULTILINE)[1]
+            periods.append(abs(float(translation.split(',')[component])))
+        low = tuple((spec['length_m'] - width)/2 for width in periods)
+        high = tuple(origin + width for origin, width in zip(low, periods))
     else:
         bounds = re.search(r'^MapRealPos\(final\)=\(([^)]+)\)-\(([^)]+)\)', log, re.MULTILINE)
         low, high = (tuple(float(triple.split(',')[i]) for i in (0, 2)) for triple in bounds.groups())
@@ -121,7 +130,7 @@ def main():
             scheme.diffusionParams.viscousTerm = ViscosityTerm.morris1997
         else:
             boundary.configure(scheme)
-        scheme.fluid.polytropicExponent = 7.
+        scheme.fluid.polytropicExponent = constants['gamma']
         scheme.surfaceDetectionConfig.active = False
         scheme.shiftProperties.active = shift
         scheme.gravityConfig.active = weir
@@ -136,7 +145,7 @@ def main():
                                positions.new_full((len(rows),), mass / rho0), cast(rows[:, 5]))
 
         # Imported particles already carry their region classification.
-        regions = [ParticleRegion(None, RegionType.Fluid, particles(fluid, number(log, 'MassFluid')),
+        regions = [ParticleRegion(None, RegionType.Fluid, particles(fluid, constants['massfluid']),
                                  initialConditions={'velocities': cast(fluid[:, 3:5]),
                                                     'densities': cast(fluid[:, 5])})]
         if not periodic:
@@ -153,7 +162,7 @@ def main():
                 vertices = [(0., height), *bed, (length, -band), (-band, -band), (-band, height)] \
                     if spec['outlet'] else [*bed, (length, height + 2 * support), (0., height + 2 * support)]
                 definitions = [(shapeSdf('polygon', args=[vertices]), BCType.noSlip, walls)]
-            regions.extend(ParticleRegion(sdf, RegionType.Boundary, particles(rows, number(log, 'MassBound')),
+            regions.extend(ParticleRegion(sdf, RegionType.Boundary, particles(rows, constants['massbound']),
                                           kind=BCType[boundary.velocity] if boundary else kind)
                            for sdf, kind, rows in definitions)
         ctx.config.regions = ctx.schemeConfig.regions = regions
@@ -197,7 +206,17 @@ def main():
         (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
 
     interval = spec['output_interval_s']
-    targets = iter(sorted({*(i * interval for i in range(int(until / interval) + 1)), until}))
+    if weir:
+        targets = iter(sorted({*(i * interval for i in range(int(until / interval) + 1)), until}))
+    else:
+        with (native / 'run/RunPARTs.csv').open() as stream:
+            saved = [float(row['TimeStep [s]']) for row in csv.DictReader(stream, delimiter=';')
+                     if row['Part'].isdigit()]
+        if args.until is None and saved[-1] >= until:
+            # Stop on the same accepted step even if the native solver overshot
+            # the requested end time by one fixed step.
+            until = saved[-1] - dt/2
+        targets = iter(saved)
     target = next(targets)
     sampled_time = None
 
