@@ -29,6 +29,13 @@ The earlier native 2 mm rotating run is a separate literature cross-check.
 
 ### Moving walls
 
+The warpSPH DualSPHysics scheme fails to retain fluid on this benchmark.
+Changing only the scheme on the 4 mm moving tank increases the deepest
+sampled excursion from 12.715 mm with base deltaSPH to 26.43 m. The
+first excursion greater than one tank height (0.508 m) occurs at 5.182 s.
+The third pressure impact already includes escaped fluid.
+[Named-scheme trajectory](../results/three-way-rest/sloshing/DualSPHysics-physical/trajectory.json)
+
 The native solver follows the recorded angle directly. Both warpSPH schemes
 use the measured angular acceleration in the prescribed rigid-body roster
 to integrate wall and ghost poses about the floor midpoint. The runner's
@@ -72,6 +79,26 @@ most two centres sampled outside and a deepest crossing of 1.525 mm.
 The named scheme's volume per metre of span stayed within 0.277% of the
 initial value, even with the escaped centres.
 [Containment and roll measurements](../results/three-way-rest/sloshing/physical-comparison.json)
+
+### Replay of the earlier sampled-wall benchmark
+
+The 11 December warpSPH run used base deltaSPH, 4.5 mm spacing,
+4,200 fluid particles, Wendland C4, shifting, a stationary tank and
+rotating gravity. Its recorded warpSPH revision was `fdddd4b9` with
+uncommitted changes. Replaying the same case on `aebc369a` reproduced all
+five initial fluid-field hashes and all 69,978 steps. The only differences
+in the requested case specification were the plot setting and output path.
+The deepest crossing increased from 0.130 to 0.304 mm. Both runs kept every
+particle within the original half-spacing tolerance of 2.25 mm. The
+three filtered pressure peaks changed from 1.54, 2.81 and 2.65 kPa to
+1.52, 2.55 and 2.33 kPa.
+
+Selecting the DualSPHysics preset on this archived configuration stops
+at setup because the preset supports Wendland C2 and cubic spline.
+The matched moving-wall runs above establish the loss of containment
+when selecting the preset under the supported Wendland C2 configuration.
+[Earlier run and current replay](../results/spheric10-sloshing-current-nx200/current-scheme-branch-sampled/historical-comparison.json) ·
+[Archived configuration with the named preset](../results/spheric10-sloshing-current-nx200/current-scheme-branch-named.log)
 
 ### Fixed walls and rolling gravity
 

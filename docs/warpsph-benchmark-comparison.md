@@ -10,6 +10,15 @@ Peaks, impulses and equilibrium residuals measure different properties.
 
 ## Results on shared physical inputs
 
+**The warpSPH DualSPHysics scheme fails moving-tank containment.**
+On the same 4 mm SPHERIC release, switching from base deltaSPH to the
+DualSPHysics preset increased the deepest particle crossing from 12.715 mm
+to 26.43 m, about 2,080 times deeper. The recorded inputs differ only
+in scheme selection and output path. Both runs have identical initial
+particle hashes, sample times and tank angles. The comparison isolates a
+regression in the preset as a whole. The responsible equation remains open.
+[Moving-tank trajectories and containment](../results/three-way-rest/sloshing/physical-comparison.json)
+
 | Case and observable | Native DualSPHysics | warpSPH DualSPHysics | Base warpSPH | Physical reference |
 |---|---:|---:|---:|---|
 | Re = 10 startup channel, streamwise RMS error (mm/s), 0.5–10 s | 8.2104 | 8.2072 | 8.2072 | Exact startup profile |
