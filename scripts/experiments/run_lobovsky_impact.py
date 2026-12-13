@@ -48,6 +48,44 @@ def configure(ctx, stock_physics=False, boundary=None):
     ctx.config.domain.max += ctx.config.dx / 2
 
 
+def record_native_probes(case, output, frame_times):
+    """Measure P1 and the bed front at native output times without storing a full trajectory."""
+    from compare_lobovsky_reference import wall_probe, containment
+
+    with frame_times.open() as stream:
+        expected = [float(r['TimeStep [s]']) for r in csv.DictReader(stream, delimiter=';') if r['Part'].isdigit()]
+    rows = []
+
+    def observe(ctx, system):
+        time = ctx.readTime(system)
+        if len(rows) < len(expected) and time >= expected[len(rows)] - 1e-12:
+            if abs(time - expected[len(rows)]) > 1e-11:
+                raise ValueError(f'Particle output time {time} differs from native time {expected[len(rows)]}')
+            state = system.state
+            fluid = state.kinds == 0
+            xy = (state.positions[fluid] - ctx.scratch['interiorDomain'].min).detach().cpu().numpy()
+            rho = state.densities[fluid].detach().cpu().numpy()
+            dx = ctx.config.dx
+            mass = ctx.schemeConfig.fluid.restDensity * dx**2
+            support = dx * ctx.spec.n_h
+            pressure, coverage = wall_probe(xy, rho, mass, support, ctx.schemeConfig.fluid.fixedSoundSpeed)
+            front = xy[xy[:, 1] <= 2*dx, 0].max() + dx/2
+            crossed = containment(xy, dx)
+            rows.append((time, pressure, coverage, front, crossed['end_max_incursion_mm'],
+                         crossed['end_fluid_centres_outside_by_one_spacing']))
+        return case.diagnostics(ctx, system)
+
+    def save():
+        with (output / 'p1-front.csv').open('w') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(('time_s', 'pressure_Pa', 'coverage', 'bed_front_m', 'max_depth_mm', 'outside_one_spacing'))
+            writer.writerows(rows)
+        if len(rows) != len(expected):
+            raise ValueError(f'Collected {len(rows)} of {len(expected)} native output frames')
+
+    return replace(case, diagnostics=observe), save
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
@@ -57,6 +95,7 @@ def main():
     parser.add_argument('--stock-ghosts', type=Path, help='Use the recorded static reference ghost positions at matched wall sites')
     parser.add_argument('--stock-initial-densities', type=Path, help='Use recorded release densities at matched fluid sites')
     parser.add_argument('--stock-timesteps', type=Path, help='Advance on the recorded DualSPHysics accepted steps')
+    parser.add_argument('--probe-output-times', type=Path, help='Measure P1 at times in the native RunPARTs.csv')
     parser.add_argument('--nx', type=int, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float)
     parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
@@ -66,6 +105,8 @@ def main():
     solver.add_argument('--dualsphysics', action='store_true', help='Run the stock H300 input on the reference scheme')
     solver.add_argument('--base-delta', action='store_true', help='Run the stock H300 input on base delta-SPH')
     args = parser.parse_args()
+    if args.probe_output_times and not args.stock_timesteps:
+        parser.error('--probe-output-times requires the recorded native timesteps')
     stock_physics = args.dualsphysics or args.base_delta
     if stock_physics and (args.walls != 'sampled' or args.case_spec):
         parser.error('The stock H300 benchmark uses its sampled-wall input')
@@ -218,7 +259,11 @@ def main():
         params={'markerSize': 3} if args.record else {},
     )
     spec.save(output / 'caseSpec.json')
+    if args.probe_output_times:
+        case, save_probes = record_native_probes(case, output, args.probe_output_times)
     result = run(case, spec)
+    if args.probe_output_times:
+        save_probes()
     rows = result.trajectory
     (output / 'trajectory.json').write_text(json.dumps(rows) + '\n')
     samples = [row for row in rows if row['step'] >= 0]
