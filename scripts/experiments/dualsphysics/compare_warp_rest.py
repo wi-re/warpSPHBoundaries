@@ -10,7 +10,7 @@ import numpy as np
 from warpSPHCases.reference import TC10Reference, gaussianSmooth
 
 from analyze_spheric_sloshing import impacts
-from compare_static_cases import constants, hydrostatic_pressure
+from compare_static_cases import constants, eos, hydrostatic_pressure, published_wedge, read_frame
 
 
 STATIC_CASES = (
@@ -105,9 +105,20 @@ def static(warp, native, partial):
         pipe = case == 'ferrand-pipe'
         level = .5 if case.startswith('english') else 1.
         props = constants(checkpoint)
+        fig, ax = plt.subplots(figsize=(6.4, 4.8), layout='constrained')
+        head = props['rhop0']*9.81*level if case.startswith('english') else 1.
+        height = level if case.startswith('english') else 1.
+        if case == 'english-wedge':
+            page = native/case/'english-paper-06.png'
+            if page.is_file():
+                p, z = published_wedge(page, props['dp'])
+                ax.scatter(p, z, color='#171717', s=5, alpha=.15, label='English et al. Fig. 4')
         for scheme in ('Native DualSPHysics', 'deltaSPH', 'DualSPHysics'):
             if scheme == 'Native DualSPHysics':
                 final = stock['final']
+                frame = max(int(path.stem.split('_')[-1]) for path in (checkpoint/'data').glob('PartCsv_*.csv'))
+                _, y, _, _, _, rho = read_frame(checkpoint, frame).T
+                p = eos(rho, props['rhop0'], props['b'], props['gamma'])
                 data = dict(time_s=final['time_s'], speed_rms_mm_s=1000*final['rms_speed_m_s'],
                             pressure_rms_pa=final['rms_pressure_error_pa'],
                             energy_j_per_m=final['kinetic_energy'],
@@ -130,7 +141,18 @@ def static(warp, native, partial):
                             max_outside=max(int(row['outside_count']) for row in history),
                             fluid_particles=desc['fluid_count'])
             rows.append(dict(case=case, variant=tag, solver=scheme, **data))
+            ax.scatter(p/head, y/height, s=2, alpha=.4, label=scheme)
         assert inputs[0] == inputs[1], (case, tag)
+        grid = np.linspace(0, .21 if pipe else level, 201)
+        exact = np.full_like(grid, 25.) if pipe else hydrostatic_pressure(
+            grid, level, 9.81, props['rhop0'], props['b'], props['gamma'])
+        ax.plot(exact/head, grid/height, color='.16', ls='--', lw=1, label='Physical equilibrium')
+        ax.set(xlabel='Pressure / hydrostatic head' if case.startswith('english') else 'Pressure (Pa)',
+               ylabel='Height / water depth' if case.startswith('english') else 'Height (m)')
+        ax.grid(alpha=.2)
+        ax.legend(frameon=False, markerscale=2)
+        fig.savefig(warp/case/tag/'pressure-comparison.png', dpi=160)
+        plt.close(fig)
     if rows:
         filename = 'static-comparison-partial.csv' if partial else 'static-comparison.csv'
         write_table(warp/filename, rows)
