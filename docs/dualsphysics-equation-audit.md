@@ -8,6 +8,8 @@ The baseline is stock DualSPHysics 5.4.355 at `ef3721a86`, warpSPH's registered 
 - [Moving-tank equations and FP32/FP64 trajectories](warpsph-sloshing-rest-comparison.md#equations-selected-by-the-moving-tank-runs)
 - [Common-state dam-break comparisons and individual substitutions](lobovsky-equations.md)
 
+The three operator and scene audits above open with the implemented repairs and measured results, then retain the original source inventory. The next sampled-wall comparison is mDBC2, used by the periodic hydrostatic floor. The fixed-wall original-mDBC result does not qualify its wall physics or the moving-tank trajectory.
+
 ## Initialization, integration and particle handling
 
 Use $H$ for the compact support radius, $h=H/2$ for the stock smoothing length, $R=\dot\rho$, and $D=\Delta t$. The entries below supplement the two operator audits. “Same” concerns the stated expression at the same inputs. “Equation” includes a different condition, coefficient, projection or time level that survives exact arithmetic. “Other” includes data, representations, unavailable functionality, schedules and observables. An implementation can have differences in several categories.
@@ -42,8 +44,8 @@ Three separate reviews covered the fluid operators, walls and scenes. The integr
 
 | Category | Disposition |
 |---|---|
-| Equation differences | The first repairs corrected the inherited EOS and the standard pair-pressure selection. Next address viscosity regularization and density weighting individually. Address cubic tensile pressure, original mDBC reconstruction and wall time integration, followed by mDBC2 slip, activity and velocity, wall motion, timestep selection, DDT modes and masking, shifting and contact. Keep the optional physical viscosity, SPS, free-surface, advanced transport and cleaning paths visible until implemented or declared unavailable. |
-| Rounding differences | Retain separate records for storage precision, kernel arithmetic, pressure evaluation, density-increment algebra and accumulation order. Compare at common time and state. Do not use a rounding explanation for a different density closure, a coefficient literal, a nonzero floor, an absent pair contribution or an eligibility test. |
+| Equation differences | Implemented Tait EOS, the pressure sum and cubic correction, stock artificial and laminar viscosity with wall coefficient, and original mDBC/DBC wall density through acceptance. Density modes 0–3 now have the stock pair expressions and the conditional write for each interaction sweep in the CPU solver. mDBC2 fit, activity, velocity and accepted state, prescribed motion, timestep selection, exclusion and enabled shifting/contact remain open. Optional SPS, advanced transport and cleaning remain outside the implemented scope. |
+| Rounding differences | A Lobovský corrector replay measured 33 pairs where a displacement rounds onto the inclusive cutoff in stock FP32, changing a whole-row DBC diffusion cancellation. Retain separate records for storage precision, kernel arithmetic, pressure evaluation, density-increment algebra and accumulation order. Compare at common time and state. Do not use a rounding explanation for a different density closure, a coefficient literal, a nonzero floor, an absent pair contribution or an eligibility test. |
 | Other differences | Release data, gauge definition and time level, particle lifecycle, step schedule, restart payload, public scene admission and default kernel, open vs periodic topology, dimensionality and optional coupled physics need separate checks. The scene inventory identifies the exact callbacks, patches and saved specifications that can hide these differences. |
 
 For each repair, trace the normal implementation to the discrete equation, including its domain, coefficients, branches, and time level. Scene overrides and physical benchmark comparisons are documented separately.

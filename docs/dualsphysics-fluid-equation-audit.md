@@ -18,6 +18,21 @@ The artificial-viscosity acceleration is now $m_j\alpha c_0h\min(0,u\cdot r)G/(\
 
 For the Lobovský 5 mm release, at impact step 6,800 corrector, the stock fluid–fluid viscosity acceleration was 0.690766 m/s² RMS. Re-evaluating all 7,200 fluid particles from identical stock positions, velocities, densities, masses and support reduced the FP64 component RMS difference from 0.0521924 to $2.82514\times10^{-6}$ m/s². The maximum absolute component difference fell from 2.25821 to $9.60\times10^{-5}$ m/s². Both arms explicitly used approaching-pair viscosity in this comparison. Wall inputs and other forces do not enter this measurement. [Before](../results/dualsphysics-equation-audit/viscosity/before.log) · [After](../results/dualsphysics-equation-audit/viscosity/after.log)
 
+## Applied density diffusion
+
+Revision `929768f0` implements the fixed-support sums for modes 0–3. Revision `7ef02d39` applies the conditional write in stock CPU `JSphCpu::InteractionForcesFluid`. For each particle and each neighbour population $S$ (fluid or physical boundary), let $C_S$ be the continuity rate, $a_S$ the sum of pressure and viscous accelerations, and $M_S=\max(0,\max_{j\in S} u\cdot r/E)$. The stock CPU solver writes a sweep's diffusion result if shifting is enabled, $C_S\ne0$, any component of $a_S$ is nonzero, or $M_S>0$. Mode 1 (Molteni–Colagrossi) with DBC and mode 2 (Fourtakas) with a physical wall discard both populations' diffusion when the boundary sweep writes its cancellation. Original mDBC in mode 1 contributes wall flux. Mode 3 retains the fluid sum. Native GPU evaluates the write once after both sweeps.
+
+For the Lobovský release we recorded the stock CPU sums after both sweeps, using the same 7,200 fluid particles and their two stage states. The table reports the RMS difference in the applied diffusion rate in kg/m³/s. The isolated mDBC comparison supplies the recorded wall velocity used by stock viscosity.
+
+| FP32 comparison vs stock CPU | Predictor, pair sums only | Predictor, with stock writes | Corrector, pair sums only | Corrector, with stock writes |
+|---|---:|---:|---:|---:|
+| Mode 1 with DBC | 1.18966 | 0.000137525 | 0.00776145 | 0.000137296 |
+| Mode 2 with mDBC | 0.00329642 | 0.000001295 | 0.00291512 | 0.000001292 |
+
+FP32 agreed on every zero rate in both cases and stages. With the stock stored support $H=0.019999999552965164$ m, FP64 agreed on all mode-1 DBC predictor zero rates. At the corrector, 33 separating wall pairs lay $4.47\times10^{-10}$ m outside that support when evaluated in FP64. Their FP32 distances round onto the inclusive cutoff in stock. That changes a whole-row cancellation, producing a 0.641 kg/m³/s RMS difference. Separately, reconstructing only the mode-3 hydrostatic density increment in stock precision lowered its FP64 predictor RMS difference from 0.00836 to $9.30\times10^{-8}$ kg/m³/s, with neighbour weights and reductions held fixed. Both observations are specific to these recorded states.
+
+The [read-only stock observer](../scripts/experiments/dualsphysics/observe_release_density_diffusion.patch) records states with the native precision of each field. To reproduce the mode-1 comparison, apply the observer to a separate stock 5.4.355 CPU build, run the DBC release deck through the first step, then pass its generated XML and stdout log to [the replay](../scripts/experiments/dualsphysics/replay_release_diffusion.py) with `warpSPHCore_PRECISION=float32` or `float64`. The replay defaults to the stored support. The [native logs and common-state results](../results/lobovsky-reference/equations/diffusion-modes) include the XML-radius control, support-edge distances and isolated hydrostatic increment.
+
 ## Equation differences
 
 | Operation and when it matters | Stock CPU | warpSPH named scheme before repairs |
