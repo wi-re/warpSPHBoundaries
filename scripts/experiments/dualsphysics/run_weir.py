@@ -53,10 +53,9 @@ def create_case(path, spec, dp, until, interval):
     point(definition, 'pointmax', length+8*dp, height+8*dp)
     main = ET.SubElement(ET.SubElement(geo, 'commands'), 'mainlist')
     element(main, 'setdrawmode', mode='full')
-    element(main, 'setmkbound', mk=0)
-    solid = ET.SubElement(main, 'drawpoints')
     # All centres share a half-cell lattice. Include the material beneath the
     # crest as well as the support below the local floor and past each end wall.
+    walls = []
     for i in range(-4, cells if spec['outlet'] else cells+4):
         x = (i+.5)*dp
         bed = np.interp(x, x_bed, z_bed)
@@ -64,7 +63,33 @@ def create_case(path, spec, dp, until, interval):
         top = height if i < 0 or i >= cells else bed
         stop = ceil(top/dp-.5-1.e-9)
         for j in range(first, stop):
-            point(solid, 'point', x, (j+.5)*dp)
+            walls.append((x, (j+.5)*dp))
+    if spec.get('mdbc'):
+        # GenCase builds exactly the same wall sites. Assign each one to the
+        # nearest finite surface segment and let its norplane operation derive
+        # the normal and mirror distance from that segment's supporting plane.
+        vertices = np.array([(0., height), *spec['bed']])
+        directions = np.diff(vertices, axis=0)
+        lengths = np.linalg.norm(directions, axis=1)
+        tangent = directions / lengths[:, None]
+        start_to_wall = np.array(walls)[:, None, :] - vertices[:-1]
+        along = np.clip((start_to_wall * tangent).sum(axis=-1), 0., lengths)
+        closest = np.argmin(((start_to_wall - along[..., None] * tangent)**2).sum(axis=-1), axis=1)
+        normals = ET.SubElement(casedef, 'normals')
+        for mark, ((x, z), (tx, tz)) in enumerate(zip(vertices[:-1], tangent, strict=True)):
+            element(main, 'setmkbound', mk=mark)
+            group = ET.SubElement(main, 'drawpoints')
+            for row in np.flatnonzero(closest == mark):
+                point(group, 'point', *walls[row])
+            plane = element(normals, 'norplane', mkbound=mark)
+            point(plane, 'point', x, z)
+            point(plane, 'normal', -tz, tx)
+            element(plane, 'maxdisth', v=4.)
+    else:
+        element(main, 'setmkbound', mk=0)
+        solid = ET.SubElement(main, 'drawpoints')
+        for x, z in walls:
+            point(solid, 'point', x, z)
     element(main, 'setmkfluid', mk=0)
     fluid = ET.SubElement(main, 'drawpoints')
     for i in range(ceil(gate/dp-.5-1.e-9)):
@@ -75,9 +100,12 @@ def create_case(path, spec, dp, until, interval):
 
     execution = ET.SubElement(root, 'execution')
     parameters = ET.SubElement(execution, 'parameters')
-    for key, value in dict(Boundary=1, StepAlgorithm=2, Kernel=2, ViscoTreatment=1, Visco=.01,
+    for key, value in dict(Boundary=2 if spec.get('mdbc') else 1, StepAlgorithm=2, Kernel=2, ViscoTreatment=1, Visco=.01,
                            DensityDT=1, DensityDTvalue=.1, Shifting=0, TimeMax=until, TimeOut=interval).items():
         element(parameters, 'parameter', key=key, value=value)
+    if spec.get('mdbc'):
+        element(parameters, 'parameter', key='SlipMode', value=2)
+        element(parameters, 'parameter', key='NoPenetration', value=0)
     domain = ET.SubElement(parameters, 'simulationdomain')
     if spec['outlet']:
         point(domain, 'posmin', -10*dp, -2.)
@@ -94,7 +122,7 @@ def run(args):
     out.mkdir(parents=True, exist_ok=False)
     spec = geometry(args.case, args.reference)
     spec.update(case=args.case, spacing_m=args.dp, duration_s=args.until, output_interval_s=args.interval,
-                backend='GPU' if args.gpu else 'CPU')
+                backend='GPU' if args.gpu else 'CPU', mdbc=args.mdbc)
     (out/'spec.json').write_text(json.dumps(spec, indent=2)+'\n')
     case = out/'CaseWeir'
     definition = case.with_name('CaseWeir_Def')
@@ -121,4 +149,8 @@ if __name__ == '__main__':
     parser.add_argument('--interval', type=float, default=.02)
     parser.add_argument('--threads', type=int, default=8)
     parser.add_argument('--gpu', action='store_true')
-    run(parser.parse_args())
+    parser.add_argument('--mdbc', action='store_true', help='Use no-slip mDBC with triangular-flume normals')
+    arguments = parser.parse_args()
+    if arguments.mdbc and arguments.case != 'triangular':
+        parser.error('the mDBC deck has normals for the triangular flume')
+    run(arguments)

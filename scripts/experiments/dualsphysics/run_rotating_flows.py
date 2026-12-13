@@ -82,7 +82,7 @@ def annulus(casedef, cells, band, dp, until):
         element(cylindrical, 'maxdisth', v=2.5)
 
 
-def create_case(path, case, shift):
+def create_case(path, case, shift, density_diffusion=3):
     green = case == 'green'
     periodic = case == 'periodic'
     if periodic:
@@ -119,7 +119,7 @@ def create_case(path, case, shift):
     viscosity = .01 if periodic else 0. if green else .0185
     for key, value in dict(Boundary=1 if periodic else 2, SlipMode=3 if green else 2, NoPenetration=1,
                            StepAlgorithm=2, Kernel=2, ViscoTreatment=1 if green else 3, Visco=viscosity,
-                           DensityDT=3, DensityDTvalue=.1, Shifting=shift, ShiftTFS=0,
+                           DensityDT=density_diffusion, DensityDTvalue=.1, Shifting=shift, ShiftTFS=0,
                            TimeMax=until, TimeOut=interval, DtIni=dt, DtFixed=dt,
                            RhopOutMin=.7, RhopOutMax=1.3).items():
         element(parameters, 'parameter', key=key, value=value)
@@ -128,7 +128,8 @@ def create_case(path, case, shift):
     ET.indent(root)
     ET.ElementTree(root).write(path, encoding='UTF-8', xml_declaration=True)
     return dict(case=case, spacing_m=dp, duration_s=until, output_interval_s=interval, length_m=length,
-                dt_s=dt, sound_speed_m_s=sound, shifting=shift, kinematic_viscosity_m2_s=viscosity)
+                dt_s=dt, sound_speed_m_s=sound, shifting=shift, density_diffusion_mode=density_diffusion,
+                kinematic_viscosity_m2_s=viscosity)
 
 
 def run(args):
@@ -136,7 +137,7 @@ def run(args):
     output.mkdir(parents=True, exist_ok=False)
     case = output/'CaseRotating'
     definition = case.with_name(case.name+'_Def')
-    spec = create_case(definition.with_suffix('.xml'), args.case, args.shifting)
+    spec = create_case(definition.with_suffix('.xml'), args.case, args.shifting, args.density_diffusion)
     (output/'spec.json').write_text(json.dumps(spec, indent=2)+'\n')
     gencase = args.gencase.resolve()
     env = dict(os.environ, LD_LIBRARY_PATH=f'{gencase.parent}:{os.environ.get("LD_LIBRARY_PATH", "")}')
@@ -163,6 +164,7 @@ if __name__ == '__main__':
     parser.add_argument('--initializer', type=Path)
     parser.add_argument('--threads', type=int, default=5)
     parser.add_argument('--shifting', type=int, choices=(0, 3), default=3)
+    parser.add_argument('--density-diffusion', type=int, choices=(1, 3), default=3)
     args = parser.parse_args()
     if args.case in ('green', 'periodic') and args.initializer is None:
         parser.error('the Taylor–Green cases require the particle initializer')
