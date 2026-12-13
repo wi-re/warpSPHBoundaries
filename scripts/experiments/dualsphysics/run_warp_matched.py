@@ -1,0 +1,234 @@
+"""Run warpSPH on the initial particles exported by the stock benchmark."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sys
+from time import perf_counter
+
+import numpy as np
+import torch
+
+
+def number(log, name):
+    return float(re.search(rf'^{name}=([-+.eE\d]+)', log, re.MULTILINE)[1])
+
+
+def native_ghosts(path, wall_rows):
+    """Read the wall-to-ghost displacement recorded by JSph::ConfigBoundNormals."""
+    vtk = path.read_bytes()
+    points = re.search(rb'\nPOINTS (\d+) float\n', vtk)
+    ids = re.search(rb'\nSCALARS Idp int\nLOOKUP_TABLE default\n', vtk)
+    normals = re.search(rb'\nNormal 3 (\d+) float\n', vtk)
+    count = int(points[1])
+    assert int(normals[1]) == count == len(wall_rows)
+    site = np.frombuffer(vtk, dtype='>f4', count=3 * count, offset=points.end()).reshape(-1, 3)[:, [0, 2]]
+    idp = np.frombuffer(vtk, dtype='>i4', count=count, offset=ids.end())
+    offset = np.frombuffer(vtk, dtype='>f4', count=3 * count, offset=normals.end()).reshape(-1, 3)[:, [0, 2]]
+    order = np.argsort(idp)
+    original = np.searchsorted(idp[order], wall_rows[:, 2])
+    rows = order[original]
+    np.testing.assert_array_equal(idp[rows], wall_rows[:, 2])
+    np.testing.assert_array_equal(site[rows], wall_rows[:, :2].astype(np.float32))
+    return offset[rows].astype(np.float64)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('native', type=Path, help='Case directory from a stock DualSPHysics run')
+    parser.add_argument('output', type=Path)
+    parser.add_argument('scheme', choices=('deltaSPH', 'DualSPHysics'))
+    parser.add_argument('--source', type=Path, help='Use warpSPH from this src directory')
+    parser.add_argument('--device', default='cuda:0')
+    parser.add_argument('--until', type=float)
+    parser.add_argument('--execution', choices=('eager', 'graph', 'auto'), default='eager')
+    args = parser.parse_args()
+    if args.source:
+        sys.meta_path[:] = [finder for finder in sys.meta_path
+                            if type(finder).__module__ != '_warpSPH_editable']
+        sys.path.insert(0, str(args.source.resolve()))
+
+    import warpSPH
+    from warpSPH.cases.common.weaklyCompressible import shapeSdf
+    from warpSPH.configurations.region import BCType, ParticleRegion, RegionType
+    from warpSPH.enumTypes import EquationOfState, PressureForceScheme, ViscosityTerm
+    from warpSPH.geometry import ParticleSet
+    from warpSPH.initializers import initializeWeaklyCompressibleSimulation
+    from warpSPH.modules.timestep import defaultTimestep
+    from warpSPH.rigidBody import attachRigidBodies
+    from warpSPH.runner import Case, CaseSpec, run
+    from warpSPHCore import DomainDescription, ParticleType, get_torch_precision
+
+    if args.source and not Path(warpSPH.__file__).is_relative_to(args.source.resolve()):
+        raise RuntimeError(f'Unexpected warpSPH source {warpSPH.__file__}')
+    native = args.native.resolve(strict=True)
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    spec = json.loads((native / 'spec.json').read_text())
+    log = (native / 'run/Run.out').read_text()
+    name = spec['case']
+    dp = spec['spacing_m']
+    until = spec['duration_s'] if args.until is None else args.until
+    periodic = name == 'periodic'
+    weir = name in ('triangular', 'cantero')
+    rho0 = 1000. if weir else 1.
+    support = number(log, 'KernelSize')
+    dt = number(log, 'DtIni')
+    c0 = spec.get('sound_speed_m_s', number(log, 'Cs0'))
+    nu = .0185 if name == 'couette' else spec.get('kinematic_viscosity_m2_s', 0.)
+    shift = bool(spec.get('shifting', 0))
+    initial = native / 'run/data/PartCsv_0000.csv'
+    data = np.loadtxt(initial, delimiter=';', skiprows=1, usecols=(0, 2, 3, 4, 6, 7, 8))
+    fluid = data[data[:, 6] == 3]
+    fluid = fluid[np.argsort(fluid[:, 2])]
+    if periodic:
+        low, high = (0., 0.), (spec['length_m'],) * 2
+    else:
+        bounds = re.search(r'^MapRealPos\(final\)=\(([^)]+)\)-\(([^)]+)\)', log, re.MULTILINE)
+        low, high = (tuple(float(triple.split(',')[i]) for i in (0, 2)) for triple in bounds.groups())
+        if weir and spec['outlet']:
+            # Leave room for the discharged liquid, as in the standing Warp case.
+            low = (low[0], min(low[1], -.5 * 9.81 * until**2 - spec['height']))
+            high = (max(high[0], spec['length'] + 2 * (2 * 9.81 * spec['depth'])**.5 * until), high[1])
+
+    def configure(ctx):
+        def cast(values):
+            return torch.tensor(values, device=ctx.device, dtype=ctx.dtype)
+
+        ctx.config.domain = DomainDescription(cast(low), cast(high),
+            torch.tensor((periodic, periodic), dtype=torch.bool, device=ctx.device), 2)
+        ctx.config.dx = dp
+        scheme = ctx.schemeConfig
+        scheme.fluid.restDensity = rho0
+        scheme.fluid.fixedSoundSpeed = c0
+        scheme.fluid.eosType = EquationOfState.stiffTait
+        scheme.fluid.polytropicExponent = 7.
+        scheme.surfaceDetectionConfig.active = False
+        scheme.pressureForceTerm = PressureForceScheme.nonConservative
+        scheme.diffusionParams.inviscid = nu == 0.
+        scheme.diffusionParams.inviscidAlpha = .01 if weir else 0.
+        scheme.diffusionParams.approachOnly = True
+        scheme.diffusionParams.viscidNu = nu
+        scheme.diffusionParams.viscousTerm = ViscosityTerm.morris1997
+        scheme.shiftProperties.active = shift
+        scheme.gravityConfig.active = weir
+        scheme.mdbcNoPenShiftMode = 'off' if weir or periodic else 'finalize'
+
+    def build(ctx):
+        def cast(values):
+            return torch.tensor(values, device=ctx.device, dtype=ctx.dtype)
+
+        def particles(rows, mass):
+            positions = cast(rows[:, :2])
+            return ParticleSet(positions, positions.new_full((len(rows),), support),
+                               positions.new_full((len(rows),), mass / rho0), cast(rows[:, 5]))
+
+        # Imported particles already carry their region classification.
+        regions = [ParticleRegion(None, RegionType.Fluid, particles(fluid, number(log, 'MassFluid')),
+                                 initialConditions={'velocities': cast(fluid[:, 3:5]),
+                                                    'densities': cast(fluid[:, 5])})]
+        if not periodic:
+            walls = data[data[:, 6] != 3]
+            if name == 'couette':
+                definitions = [(shapeSdf('circle', .2), BCType.noSlip, walls[walls[:, 6] == 1]),
+                               (shapeSdf('circle', .5, invert=True), BCType.noSlip, walls[walls[:, 6] == 0])]
+            elif name == 'green':
+                definitions = [(shapeSdf('box', args=[[.5, .5]], invert=True), BCType.freeSlip, walls)]
+            else:
+                bed = [tuple(point) for point in spec['bed']]
+                length, height = spec['length'], spec['height']
+                band = 4 * dp
+                vertices = [(0., height), *bed, (length, -band), (-band, -band), (-band, height)] \
+                    if spec['outlet'] else [*bed, (length, height + 2 * support), (0., height + 2 * support)]
+                definitions = [(shapeSdf('polygon', args=[vertices]), BCType.noSlip, walls)]
+            regions.extend(ParticleRegion(sdf, RegionType.Boundary, particles(rows, number(log, 'MassBound')), kind=kind)
+                           for sdf, kind, rows in definitions)
+        ctx.config.regions = ctx.schemeConfig.regions = regions
+        system = initializeWeaklyCompressibleSimulation(regions, ctx.config, ctx.schemeConfig,
+            ctx.SimulationSystem, ctx.SimulationState, verbose=False)
+        if not periodic and (not weir or spec.get('mdbc')):
+            offsets = native_ghosts(native / 'run/CfgInit_NormalsGhost.vtk',
+                                    np.concatenate([rows for _, _, rows in definitions]))
+            state = system.state
+            walls = torch.nonzero(state.kinds == ParticleType.Boundary.value).flatten()
+            # The stock deck leaves some outer-layer Couette normals unset.
+            # Keep the measured sites and Warp's own geometric placement on those rows.
+            has_native_offset = (offsets != 0).any(axis=1)
+            ctx.scratch['native_ghost_matches'] = int(has_native_offset.sum())
+            walls = walls[torch.tensor(has_native_offset, device=ctx.device)]
+            offsets = cast(offsets[has_native_offset])
+            ghosts = state.ghostIndices[walls]
+            state.positions[ghosts] = state.positions[walls] + offsets
+            state.ghostOffsets[ghosts] = offsets
+            state.ghostOffsets[walls] = -offsets
+        return system
+
+    def initialize(ctx, system):
+        if name == 'couette':
+            system.state = attachRigidBodies(system.state, ctx.config.regions)
+            system.state.bodyVelocities[0, 2] = 1.
+        state = system.state
+        mask = state.kinds == ParticleType.Fluid.value
+        for field, values in [('positions', fluid[:, :2]), ('velocities', fluid[:, 3:5]), ('densities', fluid[:, 5])]:
+            np.testing.assert_array_equal(getattr(state, field)[mask].detach().cpu().numpy(),
+                                          values.astype(str(ctx.dtype).removeprefix('torch.')))
+        setup = dict(source=str(Path(warpSPH.__file__).resolve()), native=str(native),
+                     initial_csv_sha256=sha256(initial.read_bytes()).hexdigest(),
+                     scheme=ctx.spec.scheme, density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
+                     time_centred_continuity=ctx.schemeConfig.timeCentredContinuity, shifting=shift,
+                     sound_speed_m_s=c0, support_m=support, initial_dt_s=dt,
+                     stock_ghost_matches=ctx.scratch.get('native_ghost_matches', 0),
+                     fluid_count=len(fluid), kinds=torch.unique(state.kinds, return_counts=True)[1].tolist())
+        (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
+
+    interval = spec['output_interval_s']
+    targets = iter(sorted({*(i * interval for i in range(int(until / interval) + 1)), until}))
+    target = next(targets)
+    sampled_time = None
+
+    def sample(system, time):
+        nonlocal sampled_time
+        if sampled_time == time:
+            return
+        state = system.state
+        mask = state.kinds == ParticleType.Fluid.value
+        fields = torch.column_stack((state.positions[mask], state.velocities[mask],
+                                     state.densities[mask], state.UIDs[mask])).detach().cpu().numpy()
+        path = output / f'part-{time:015.9f}.npz'
+        pending = path.with_suffix('.pending.npz')
+        np.savez(pending, fields=fields, time=time)
+        pending.replace(path)
+        sampled_time = time
+
+    def observe(ctx, system):
+        nonlocal target
+        time = ctx.readTime(system)
+        if target is not None and time >= target - 1e-10:
+            sample(system, time)
+            while target is not None and target <= time + 1e-10:
+                target = next(targets, None)
+        return {}
+
+    case = Case(name=name, scheme=args.scheme, buildSystem=build, configureScheme=configure,
+                initialConditions=initialize, diagnostics=observe, timestep=defaultTimestep if weir else None)
+    case_spec = CaseSpec(caseName=name, scheme=args.scheme, nx=round(spec.get('length_m', 1.) / dp),
+                         L=spec.get('length_m', 1.), n_h=support / dp, periodic=periodic,
+                         integrationScheme='symplecticEuler', tLimit=until, dt=dt, adaptiveDt=weir,
+                         cflFactor=.2, stallDtSteps=1000, stallProgress=1e-4, minDt=1e-8,
+                         device=args.device, precision=str(get_torch_precision()).removeprefix('torch.'),
+                         execution=args.execution,
+                         exportRoot=str(output), progress=False, quiet=True)
+    case_spec.save(output / 'caseSpec.json')
+    start = perf_counter()
+    result = run(case, case_spec)
+    end = result.trajectory[-1]['t']
+    sample(result.state, end)
+    (output / 'summary.json').write_text(json.dumps(dict(end_s=end, steps=result.nSteps,
+        diverged=result.diverged, stop_reason=result.stopReason, wall_seconds=perf_counter() - start,
+        graph_allocated='stepGraph' in result.ctx.scratch), indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    main()
