@@ -34,7 +34,7 @@ Source anchors in stock `src/source/`: `JSph.cpp:1493,1534,1882,2208,3083` (cons
 
 ## Scope of the findings
 
-A source-level match here applies only to the options, branch and inputs stated. Binary equivalence of all stock CPU/GPU configurations, restart equivalence and complete physical benchmark equivalence remain open. Stock open boundaries, variable resolution, solids/DEM, flexible structures, wave machinery and optional advanced fluid extensions require their own equations and acceptance cases before being advertised by a reference scheme. Their presence in a stock deck affects whether a comparison is of the same physical problem.
+A source-level match here applies only to the options, branch and inputs stated. Binary equivalence of all stock CPU/GPU configurations, restart equivalence and complete physical benchmark equivalence remain open. Stock open boundaries, variable resolution, solids/DEM, flexible structures, wave machinery and optional advanced fluid extensions require a verified implementation of their equations before being advertised by a reference scheme. Their presence in a stock deck affects whether a comparison is of the same physical problem.
 
 ## Review and repair order
 
@@ -42,11 +42,11 @@ Three separate reviews covered the fluid operators, walls and scenes. The integr
 
 | Category | Disposition |
 |---|---|
-| Equation differences | Repair the inherited EOS first. Next verify default summed pressure with negative-pressure bulk fluid, then viscosity regularization and density weighting individually. Address cubic tensile pressure, original mDBC reconstruction and wall time integration, followed by mDBC2 slip, activity and velocity, wall motion, timestep selection, DDT modes and masking, shifting and contact. Keep the optional physical viscosity, SPS, free-surface, advanced transport and cleaning paths visible until implemented or declared unavailable. |
+| Equation differences | The first repairs corrected the inherited EOS and the standard pair-pressure selection. Next address viscosity regularization and density weighting individually. Address cubic tensile pressure, original mDBC reconstruction and wall time integration, followed by mDBC2 slip, activity and velocity, wall motion, timestep selection, DDT modes and masking, shifting and contact. Keep the optional physical viscosity, SPS, free-surface, advanced transport and cleaning paths visible until implemented or declared unavailable. |
 | Rounding differences | Retain separate records for storage precision, kernel arithmetic, pressure evaluation, density-increment algebra and accumulation order. Compare at common time and state. Do not use a rounding explanation for a different density closure, a coefficient literal, a nonzero floor, an absent pair contribution or an eligibility test. |
 | Other differences | Release data, gauge definition and time level, particle lifecycle, step schedule, restart payload, public scene admission and default kernel, open vs periodic topology, dimensionality and optional coupled physics need separate checks. The scene inventory identifies the exact callbacks, patches and saved specifications that can hide these differences. |
 
-Apply each correction at the shared reference-scheme entry point and verify it with a resolved stock signal. When a benchmark also compares another solver, retain its declared comparison setup until its reference arm can consume the corrected scheme without a hidden override. Do not silently remove physical deck data from the comparison.
+For each repair, trace the normal implementation to the discrete equation, including its domain, coefficients, branches, and time level. Scene overrides and physical benchmark comparisons are documented separately.
 
 ## First repair and independent check
 
@@ -62,3 +62,7 @@ The benchmark reference is the stock CPU log for the 5 mm Lobovský collapse, mi
 
 Stock fluid particle 11666 had density 940.71246 kg/m³ and pressure −29,268.03 Pa. warpSPH FP64 gave −34,896.64 Pa before and −29,268.05 Pa after the change. The physical regression in warpSPH's `tests/test_dualsphysics_eos.py` checks this particle and a compressed particle. The named EOS, DDT1 and Symplectic tests ran on CUDA and CPU in each of FP32 and FP64. This check isolates pressure as a function of density; the wall-density fit and forces on the moving tank remain open.
 [Stock predictor and corrector records](../results/lobovsky-reference/equations/dual.log) · [Before](../results/dualsphysics-equation-audit/before/eos.json) · [After](../results/dualsphysics-equation-audit/after/eos.json)
+
+## Standard pair pressure
+
+Commit `23e51790` selects the existing pressure sum in the named scheme. In the ordinary sampled-particle RHS, `computePressureForceSurfaceAware` forwards the selected form on each stage. For every sign of $p_i,p_j$ and either surface flag, `pairPressure` returns $p_i+p_j$. The neighbour loop multiplies by $m_j/\rho_j$ and $\nabla_i W_{ij}$. Both the scalar and tiled kernels divide by $-\rho_i$. Thus the pair acceleration is $-m_j(p_i+p_j)\nabla_i W_{ij}/(\rho_i\rho_j)$ throughout the domain of this standard pressure term. The sampled-wall reaction consumes the same pressure sum. The additional stock cubic tensile term, advanced-shift pressure formulation, and differences in the supplied gradients and wall densities remain separate audit entries.
