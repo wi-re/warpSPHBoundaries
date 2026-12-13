@@ -10,7 +10,7 @@ import numpy as np
 from compare_static_cases import read_frame
 
 
-def compare(warp, native):
+def compare(warp, native, figure=None):
     summary = json.loads((warp/'summary.json').read_text())
     with (native/'RunPARTs.csv').open() as stream:
         frames = [row for row in csv.DictReader(stream, delimiter=';') if row['Part'].isdigit()]
@@ -30,6 +30,17 @@ def compare(warp, native):
     surface = z.max() - z + half_dp < support
     upper_half = z > (z.min() + z.max())/2
     squared = difference**2
+    if figure is not None:
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(9, 3.1), layout='constrained')
+        scatter = ax.scatter(x, z, c=np.sqrt(squared.sum(axis=1)), s=4, marker='s',
+                             linewidths=0, cmap='magma', rasterized=True)
+        fig.colorbar(scatter, ax=ax, label='Velocity difference (mm/s)')
+        ax.set(aspect='equal', xlabel='Initial horizontal position (m)', ylabel='Initial height (m)',
+               title=f"Periodic hydrostatic floor at 2 s: warpSPH {summary['scheme']} vs native DualSPHysics")
+        fig.savefig(figure, dpi=180)
+        plt.close(fig)
     regions = {}
     for label, mask in [('all', np.ones(len(x), dtype=bool)), ('seam', seam), ('away_from_seam', ~seam),
                         ('bed', bed), ('surface', surface), ('interior_depths', ~(bed | surface)),
@@ -46,5 +57,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('warp_run', type=Path)
     parser.add_argument('native_run', type=Path)
+    parser.add_argument('--figure', type=Path, help='Plot the paired velocity difference at release coordinates')
     args = parser.parse_args()
-    print(json.dumps(compare(args.warp_run, args.native_run), indent=2))
+    print(json.dumps(compare(args.warp_run, args.native_run, args.figure), indent=2))
