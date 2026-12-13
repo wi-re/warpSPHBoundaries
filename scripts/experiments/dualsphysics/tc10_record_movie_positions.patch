@@ -1,0 +1,15 @@
+--- a/run_warp_rest.py
++++ b/run_warp_rest.py
+@@ -209,0 +210,4 @@
++
++    import h5py
++    movie = h5py.File(output/'fluid-centres.h5', 'w')
++    movie.create_dataset('native_ids', data=fluid[:, 2].astype('i8'))
+@@ -266,0 +271,5 @@
++        from warpSPH.io.export import _writeFrameData
++        frame = movie.create_group(str(len(recorded)))
++        uids = state.UIDs[:len(fluid)]
++        _writeFrameData(frame, dict(time_s=time, angle_rad=float(theta),
++                                     tank_position=pos, uid=uids))
+@@ -309,0 +319 @@
++    movie.close()
