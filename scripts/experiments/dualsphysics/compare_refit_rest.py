@@ -1,0 +1,102 @@
+"""Compare the two FP64 density updates on native rest releases and the fixed-step rolling tank."""
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+
+from compare_static_cases import constants, eos, hydrostatic_pressure, read_frame
+from compare_tank_motion_controls import native, warp
+from compare_warp_rest import STATIC_CASES, hydrostatic_speed_windows
+from warpSPHCases.reference import TC10Reference
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def score_rest(results, archive, cases):
+    rows = []
+    windows = []
+    for case, tag in cases:
+        run = archive/case/tag/'run'
+        release = read_frame(run, 0)
+        if case.startswith('english'):
+            run = results/'rest'/case/tag/'native-fixed/run'
+            np.testing.assert_array_equal(read_frame(run, 0), release)
+        if 'Finished execution (code=0)' not in (run/'Run.out').read_text():
+            raise ValueError(f'Incomplete native run: {run}')
+        with (run/'RunPARTs.csv').open() as stream:
+            parts = [r for r in csv.DictReader(stream, delimiter=';') if r['Part'].isdigit()]
+        last = parts[-1]
+        _, z, uid, vx, vz, rho = read_frame(run, int(last['Part'])).T
+        c = constants(run)
+        p = eos(rho, c['rhop0'], c['b'], c['gamma'])
+        def exact(heights):
+            if case == 'ferrand-pipe':
+                return np.full_like(heights, 25.)
+            return hydrostatic_pressure(heights, .5 if case.startswith('english') else 1.,
+                                        9.81, c['rhop0'], c['b'], c['gamma'])
+
+        def result(arm, time, n, square_speed, pressure, height):
+            return dict(case=case, deck=tag, arm=arm, end_s=time, fluid_count=n,
+                        rms_speed_m_s=float(np.sqrt(np.mean(square_speed))),
+                        rms_pressure_error_pa=float(np.sqrt(np.mean((pressure-exact(height))**2))))
+        rows.append(result('DualSPHysics', float(last['TimeStep [s]']), len(uid), vx*vx+vz*vz, p, z))
+        if case == 'periodic-hydrostatic':
+            with (archive/case/'comparison'/f'{tag}.csv').open() as stream:
+                windows.extend(hydrostatic_speed_windows('DualSPHysics', list(csv.DictReader(stream))))
+        previous = None
+        for arm in ('replica', 'refit-floor'):
+            path = results/'rest-trajectories'/case/tag/arm
+            info = read(path/'summary.json')
+            spec = read(path/'caseSpec.json')
+            if spec['params']['shifting'] or spec['params']['noPenShift'] != 'off':
+                raise ValueError(f'Unexpected contact or shifting: {path}')
+            if previous is not None and previous != info['initial_sha256']:
+                raise ValueError(f'Unequal initial states: {path}')
+            previous = info['initial_sha256']
+            step = info['dt_s']
+            stop = info['stop_reason'] or info['diverged']
+            if not stop and abs(info['end_time_s']-float(last['TimeStep [s]'])) > step*1.01:
+                raise ValueError(f'Endpoint mismatch: {path}')
+            np.testing.assert_allclose(float(last['DtMin [s]']), step, rtol=1e-7)
+            np.testing.assert_allclose(float(last['DtMax [s]']), step, rtol=1e-7)
+            with np.load(path/'endpoint.npz') as values:
+                np.testing.assert_array_equal(np.sort(values['native_id']), release[:, 2])
+                speed2 = (values['velocity_m_s']**2).sum(axis=1)
+                rows.append(dict(**result(arm, info['end_time_s'], len(speed2), speed2,
+                                          values['pressure'], values['z']), failure=stop))
+            if case == 'periodic-hydrostatic' and not stop:
+                windows.extend(hydrostatic_speed_windows(arm, read(path/'trajectory.json')))
+    return dict(endpoints=rows, periodic_floor_speed_windows=windows)
+
+
+def score_sloshing(results, prior, reference):
+    source = prior/'dual-cpu-fixed80us/analysis'
+    clearance = np.loadtxt(source/'clearance.csv', delimiter=',', skiprows=1, usecols=(0, 1)).T
+    data = {'DualSPHysics': native(source, clearance)}
+    reference = TC10Reference(reference)
+    reference_run = prior/'motion-ablation/warp-measured-held'
+    alternative = results/'sloshing/refit-floor-full'
+    if read(reference_run/'setup.json')['initial_sha256'] != read(alternative/'setup.json')['initial_sha256']:
+        raise ValueError('The rolling tank runs have unequal releases')
+    for key, path in (('replica', reference_run), ('refit-floor', alternative)):
+        data[key] = warp(path, reference, clearance)
+    data['measured_peaks_kpa'] = [r['measured']['filtered_peak_pa']/1000 for r in read(source/'comparison.json')['impacts']]
+    return data
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('study', choices=('rest', 'sloshing'))
+    parser.add_argument('results', type=Path)
+    parser.add_argument('--native', type=Path, default=Path('results/dual-case-survey'))
+    parser.add_argument('--prior-tank', type=Path, default=Path('results/dualsphysics-wall-alignment'))
+    parser.add_argument('--reference', type=Path, default=Path('../warpSPHCases/cases/free-surface/sloshing-tank'))
+    args = parser.parse_args()
+    cases = (*STATIC_CASES, ('english-wedge', 'dbc-dp10'))
+    data = (score_rest(args.results, args.native, cases) if args.study == 'rest'
+            else score_sloshing(args.results, args.prior_tank, args.reference))
+    (args.results/f'{args.study}-comparison.json').write_text(json.dumps(data, indent=2, allow_nan=False)+'\n')
