@@ -1,0 +1,66 @@
+--- a/JSphCpuSingle.cpp
++++ b/JSphCpuSingle.cpp
+@@ -899,2 +899,22 @@
+   if(CaseNmoving)CalcMotion(dt);          //-Calculate motion for moving bodies.
++  // Fixed-step 2D TC10 experimental control. Leave the accepted motion law and
++  // all three components of the prescribed velocity unmodified.
++  static const string treatment=getenv("TC10_STAGE")? getenv("TC10_STAGE"): "observe";
++  const bool geometry=(treatment=="midpoint");
++  const bool resort=(geometry || treatment=="held-resort");
++  static JLinearValue angle(1);
++  if(Nstep==0 && resort)angle.LoadFile(DirCase+"TC10_Roll.dat");
++  static vector<tfloat3> savedNormals(CaseNbound);
++  static vector<unsigned> savedCells(CaseNbound);
++  const bool trace=(Nstep<=2 || Nstep%1000==0);
++  auto recordWall=[&](const char* stage) {
++    if(trace){
++      const unsigned p=RidpMot[0];
++      const tdouble3 x=Pos_c->cptr()[p];
++      const tfloat3 g=BoundNor_c->cptr()[p];
++      const tfloat4 u=Velrho_c->cptr()[p];
++      printf("TC10WALL,%u,%.17g,%s,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g\n",
++        Nstep,TimeStep,stage,x.x,x.z,u.x,u.z,g.x,g.z);
++    }
++  };
+   //-Predictor
+@@ -906,2 +926,3 @@
+   PreLoopProcedure(InterStep);            //-Pre-calculation for advanced shifting and other formulations. //<vs_advshift>
++  recordWall("predictor");
+   Interaction_Forces(InterStep);          //-Interaction.
+@@ -916,2 +937,21 @@
+   DemDtForce=dt;                          //-For DEM interaction.
++  if(resort){
++    const double atStart=angle.GetValue(TimeStep);
++    const double atHalf=angle.GetValue(TimeStep+dt*.5);
++    const double rotation=(atHalf-atStart)*acos(-1.)/180.;
++    const double c=cos(rotation), s=sin(rotation);
++    for(unsigned p=0;p<Npb;p++){
++      const unsigned id=Idp_c->cptr()[p];
++      savedNormals[id]=BoundNor_c->cptr()[p];
++      savedCells[id]=Dcell_c->cptr()[p];
++      if(geometry){
++        const tdouble3 x=PosPre_c->cptr()[p];
++        const tfloat3 n=savedNormals[id];
++        UpdatePos(x,(c*x.x-s*x.z)-x.x,0.,(s*x.x+c*x.z)-x.z,false,p,
++          Pos_c->ptr(),Dcell_c->ptr(),Code_c->ptr());
++        BoundNor_c->ptr()[p]=TFloat3(float(c*n.x-s*n.z),n.y,float(s*n.x+c*n.z));
++      }
++    }
++    BoundChanged=true;
++  }
+   RunCellDivide(true);                    //-Rearrange particles in cells.
+@@ -921,2 +961,3 @@
+   PreLoopProcedure(InterStep);            //-Pre-calculation for advanced shifting and other formulations. //<vs_advshift>
++  recordWall("corrector");
+   Interaction_Forces(InterStep);          //-Interaction.
+@@ -924,2 +965,10 @@
+   if(Shifting)RunShifting(dt);            //-Standard shifting.
++  if(resort){
++    for(unsigned p=0;p<Npb;p++){
++      const unsigned id=Idp_c->cptr()[p];
++      Pos_c->ptr()[p]=PosPre_c->cptr()[p];
++      BoundNor_c->ptr()[p]=savedNormals[id];
++      Dcell_c->ptr()[p]=savedCells[id];
++    }
++  }
+   ComputeSymplecticCorr(dt);              //-Apply Symplectic-Corrector to particles (periodic particles become invalid).
