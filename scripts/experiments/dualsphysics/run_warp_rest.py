@@ -228,7 +228,14 @@ def run_case(args):
         next_record = float(result.state.t)
         observe(result.ctx, result.state)
     if last_snapshot:
-        np.savez_compressed(output/'endpoint.npz', **{k: v.cpu().numpy() for k, v in last_snapshot.items()})
+        endpoint = {k: v.cpu().numpy() for k, v in last_snapshot.items()}
+        final = result.state.state
+        # Fluid is the first region and is initialized in sorted native ID order.
+        fluid_uids = final.UIDs[:len(fluid)].detach().cpu().numpy()
+        np.testing.assert_array_equal(np.sort(fluid_uids), np.arange(len(fluid)))
+        endpoint['native_id'] = fluid[fluid_uids, 2].astype(np.int64)
+        endpoint['velocity_m_s'] = final.velocities[:len(fluid)].detach().cpu().numpy()
+        np.savez_compressed(output/'endpoint.npz', **endpoint)
     (output/'trajectory.json').write_text(json.dumps(recorded, indent=2, allow_nan=False)+'\n')
     summary = dict(**setup, scheme=args.scheme, frames=len(recorded), steps=result.nSteps, wall_seconds=result.wallTime,
                    end_time_s=float(result.state.t), stop_reason=result.stopReason, diverged=result.diverged)
