@@ -2,6 +2,36 @@
 
 This source comparison follows stock DualSPHysics 5.4.355 at `ef3721a86` (C++ CPU and CUDA), warpSPH at `1fbdb361` on `codex/dualsphysics-scheme`, and warpSPHCore at `74035f2`. Stock source references below start at `src/source/`. Warp source references start at `src/warpSPH/` unless marked Core. “Equation” includes a different eligibility predicate, coefficient, or stage at which a physical field is evaluated. “Other” identifies missing modes, data, or input semantics. “Rounding” is reserved for alternative evaluations of the same real expression.
 
+## Original mDBC and DBC after the audit
+
+warpSPH commits `2963e9e9` and `c450e0d1` implement stock original mDBC and ordinary DBC in the named symplectic scheme. The comparison beginning in the next section records the earlier revision `1fbdb361`. The measurements here use fixed walls. The moving-wall stage and mDBC2 findings below remain open.
+
+Let $b$ be a wall particle, $j$ a fluid neighbour and $G_{bj}=\nabla_b W(x_b-x_j)$. For DBC the predictor takes $\widehat\rho_b=\rho_b^n$. For original mDBC, a nonzero ghost offset selects the first-order density reconstruction in the next section, using the stock determinant threshold and Shepard/rest-density branches. Zero offset keeps the DBC predictor anchor. The physical wall velocity enters the continuity rate at each force evaluation. The stock and warpSPH updates are
+
+$$
+R_b=\rho_b\sum_{j\in F}\frac{m_j}{\rho_j}(v_b-v_j)\cdot G_{bj},
+\qquad \rho_b^{1/2}=\max(\rho_0,\widehat\rho_b+\tfrac12\Delta t R_b^n),
+$$
+
+$$
+q=\frac{\Delta t R_b^{1/2}}{\rho_b^{1/2}},\qquad
+\rho_b^{n+1}=\max\!\left(\rho_0,\widehat\rho_b\frac{1+q/2}{1-q/2}\right).
+$$
+
+The first-order fit uses warpSPH's existing Liu interpolation and ghost adjacency. The extra continuity summation uses Core's fluid-to-boundary direction. The corrector owns the accepted wall density, including the floor. Source locations are `modules/mdbc/original.py:14`, `schemes/weaklyCompressible/deltaSPH.py:262`, `systems/weaklyCompressible.py:145,255,281` and `modules/dualsphysics/symplectic.py:9`.
+
+The SPHERIC Test 10 comparison uses the 4 mm fixed-wall, effective-gravity control, 5,175 fluid particles and 2,880 wall particles, from the same exported release. The stock CPU run and warpSPH CUDA use 125 steps of 80 µs. Each RMS is against stock at 0.010 s, matching particles by initial ID. The previous closure selected `english2025` with all other case inputs held fixed. Velocity RMS pools both fluid components. Stock wall density departure from 1,000 kg/m³ is 1.47028 kg/m³ RMS.
+
+| warpSPH wall closure | Wall density RMS (kg/m³) | Fluid density RMS (kg/m³) | Fluid velocity RMS (m/s) |
+|---|---:|---:|---:|
+| Previous closure, FP64 | 0.00962205 | 0.00445591 | 0.0000886901 |
+| Original mDBC, FP64 | 0.000265655 | 0.000183702 | 0.00000109160 |
+| Original mDBC, FP32 | 0.000271520 | 0.000168427 | 0.00000150399 |
+
+The English wedge comparison uses the 10 mm DBC release, 11,400 fluid particles and 2,558 wall particles. Both solvers take fixed steps of 180.609456 µs. At step one the stock wall departure from rest is 0.0240453 kg/m³ RMS. Restoring the midpoint after the corrector erased the entire step-one wall response in warpSPH. Retaining the accepted Padé result reduced that error to 0.00002535 kg/m³. At step 25 the wall discrepancy fell from 1.46482 to 0.00008237 kg/m³ on a 4.49862 kg/m³ signal. The matched step-25 fluid density and velocity errors are 0.00009701 kg/m³ and 0.000001449 m/s. [First step](../results/dualsphysics-wall-alignment/final-wedge-first/comparison_1.json) · [Step 25](../results/dualsphysics-wall-alignment/final-wedge-25/comparison_25.json)
+
+The FP64 TC10 eager and CUDA graph runs gave identical accepted positions, velocities and densities at steps 25, 50 and 125. Both precisions executed 125 whole-step CUDA graph replays. Restarting the TC10 run from step 25 changed the final maximum density by $2.61\times 10^{-8}$ kg/m³. Restarting the wedge from step one changed its next maximum density difference by $1.14\times10^{-13}$ kg/m³. [Previous closure](../results/dualsphysics-wall-alignment/fp64-before-final/comparison.json) · [Original mDBC FP64](../results/dualsphysics-wall-alignment/final-tc10-fp64/comparison.json) · [FP32](../results/dualsphysics-wall-alignment/final-tc10-fp32/comparison.json) · [Replay differences](../results/dualsphysics-wall-alignment/final-replay.json)
+
 ## Selecting a wall and its neighbours
 
 | Selection | Stock | Registered warpSPH scheme | Classification |

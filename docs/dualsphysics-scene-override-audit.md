@@ -2,6 +2,12 @@
 
 **Baseline.** warpSPH `1fbdb361` on the named scheme worktree, stock DualSPHysics CPU `ef3721a86`, warpSPHCases `dc20d48` and curvatureBoundaries `b5e78d1` including the working-tree comparison drivers on 13 December 2026. This is an inventory for removal or replacement. It describes the code before fixes. Published physical inputs, initialization and optional experimental controls have different roles from scene-selected equations.
 
+## Implemented changes to the comparison drivers
+
+Commit `b007005` reads `Boundary`, `SlipMode`, `NoPenetration`, `ViscoTreatment`, `Visco`, `ViscoBoundFactor`, `DensityDT` and the diffusion coefficient from the DualSPHysics input. The named comparison now takes its equation of state and its standard pressure form from the solver. The Lobovský density importer also uses that equation of state for the stored release pressure. The sampled-wall comparisons retain the supplied zero ghost offsets. The Marrone and wake/control drivers received the same changes in their existing untracked working copies.
+
+Across 45 archived run logs the eight translated fields matched the effective native settings, including five decks using full Fourtakas diffusion. The public solver accepted a step with original mDBC, DBC, mDBC2 no-slip and mDBC2 free-slip. Those checks establish which branch runs. The two mDBC2 branches still use the older wall field equations. Five rotating-flow runs request full stock shifting and still use a different warpSPH displacement. The historical table below identifies the remaining clock, excitation, mass, open-boundary and observation differences. [Decks and effective settings](../results/dualsphysics-equation-audit/scene-controls/stock-deck-check.csv)
+
 ## Where settings actually take effect
 
 1. warpSPH `src/warpSPH/runner/configuration.py:378–434` merges case defaults, then variant, then user simulation, parameter and solver overrides. It checks registry support, parameter migration and active parameter choices. In contrast, comparison drivers can directly construct or replace a `Case` and submit a `CaseSpec` to `run`.

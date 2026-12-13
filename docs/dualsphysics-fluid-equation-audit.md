@@ -4,6 +4,20 @@ This pre-repair source audit covers the fixed-resolution single-phase Warp schem
 
 Let $r=x_i-x_j$, $u=v_i-v_j$, $G=\nabla_i W_{ij}$, $V_j=m_j/\rho_j$, $\bar\rho=(\rho_i+\rho_j)/2$, $H=2h$ the support radius and $e=(0.1h)^2$. The fluid equation is $\dot v_i=a_i^p+a_i^\nu+g+a_i^{\rm applied}$ plus the enabled transport, cleaning or contact terms, and $\dot\rho_i=C_i+D_i$ plus enabled transport. Force terms involving wall $j$ take the wall's reconstructed state as input. The separate wall audit covers that state and its timing.
 
+## Implemented fluid force corrections
+
+The tables below describe revision `1fbdb361`. The named solver now uses the standard summed pressure (`23e51790`), with the additional stock cubic tensile pressure in both the fluid and sampled-wall reaction (`b2bc6502`). Write $H=2h$, $r=x_i-x_j$, $G=\nabla_i W_{ij}$, $u=v_i-v_j$ and $E=r\cdot r+0.01h^2$. The extra cubic pressure coefficient before multiplication by $-m_jG$ is
+$$
+T_{ij}=\left[\frac{W(|r|)}{W(2h/3)}\right]^4
+\left(C_i\frac{p_i}{\rho_i^2}+C_j\frac{p_j}{\rho_j^2}\right),\qquad
+C_k=\begin{cases}0.01&p_k>0,\\-0.2&p_k\le0.\end{cases}
+$$
+It vanishes for Wendland C2. On the recorded cubic Poiseuille stage the stock transverse pressure acceleration was 0.0124344 m/s² RMS over 1,250 fluid particles. Adding this term reduced the FP64 RMS error from 0.00170053 to $1.11\times10^{-8}$ m/s². Across 250 wall loads, the maximum discrepancy against direct analytical force reversal was $5.08\times10^{-21}$ N on a $1.146\times10^{-5}$ N peak. The pressure pair uses the stock lower and upper distance bounds on both force paths (`0bf63f1a`). [Recorded pressure and reaction comparison](../results/dual-case-survey/scheme/cubic/tensile-repair/cuda-torch.float64.json)
+
+The artificial-viscosity acceleration is now $m_j\alpha c_0h\min(0,u\cdot r)G/(\bar\rho E)$ with $\bar\rho=(\rho_i+\rho_j)/2$ (`49e96e49`). This removes the factor $\rho_0/\rho_j$, restores the stock short-range denominator and suppresses separating motion even when the former inherited option allowed it. The physical laminar law is $4\nu m_j(r\cdot G)u/[(\rho_i+\rho_j)E]$ (`9a50faaa`). Both terms apply `ViscoBoundFactor` on wall interactions (`f5f49b1f`). The viscosity regression checks independent two-particle accelerations on approaching and separating oblique motion with unequal densities and a wall factor of 0.4, on CPU and CUDA in both precisions.
+
+For the Lobovský 5 mm release, at impact step 6,800 corrector, the stock fluid–fluid viscosity acceleration was 0.690766 m/s² RMS. Re-evaluating all 7,200 fluid particles from identical stock positions, velocities, densities, masses and support reduced the FP64 component RMS difference from 0.0521924 to $2.82514\times10^{-6}$ m/s². The maximum absolute component difference fell from 2.25821 to $9.60\times10^{-5}$ m/s². Both arms explicitly used approaching-pair viscosity in this comparison. Wall inputs and other forces do not enter this measurement. [Before](../results/dualsphysics-equation-audit/viscosity/before.log) · [After](../results/dualsphysics-equation-audit/viscosity/after.log)
+
 ## Equation differences
 
 | Operation and when it matters | Stock CPU | warpSPH named scheme before repairs |
