@@ -80,6 +80,36 @@ The named scheme's volume per metre of span stayed within 0.277% of the
 initial value, even with the escaped centres.
 [Containment and roll measurements](../results/three-way-rest/sloshing/physical-comparison.json)
 
+#### Where the escaping particle leaves the tank
+
+The fluid particle that finishes 26.43 m below the floor has native ID
+7312 and starts at $(x,z)=(0.320,0.066)$ m. Replays of both warpSPH
+schemes through 5.35 s reproduce every previously recorded common
+diagnostic at the overlapping saved times. The earlier shallow crossing
+at 2.416 s in the named scheme involves particle 3455.
+
+For particle 7312, the two warpSPH horizontal positions first differ by
+one particle spacing (4 mm) at 1.852 s. At 3.688 s the named scheme
+places the particle 1.319 mm inside the right wall. At the next sample,
+3.690 s, it is 0.212 mm outside, 114 mm above the floor. At that time
+base deltaSPH places it 39.6 mm inside the right wall and native
+DualSPHysics places it 66.7 mm inside (nearest sample, 3.69002 s).
+In the named scheme the particle remains outside at every subsequent
+sample through 5.35 s. It is the first particle with clearance worse
+than one kernel support (16 mm), at 4.342 s. Its density ranges from
+985.9 to 1007.0 kg/m³ through the first crossing. This spatial separation
+predates the crossing, so the three pressures at 3.690 s are evaluated
+on different particle configurations.
+[Particle paths and signed wall clearance](../results/three-way-rest/sloshing/particle-7312.png)
+
+To reproduce, append `--track-native-id 7312 --until 5.35` to the physical
+warpSPH commands below using separate output directories. Extract the
+native track using PartVTK on the physical 4 mm run with `-last:2675
+-savecsv <native-frames>/track -onlyid:7312 -vars:-all,+idp,+vel,+rhop,+press`.
+Run the [plot driver](../scripts/experiments/dualsphysics/plot_sloshing_particle.py)
+with the output figure, native frames directory, native roll table and
+the two warpSPH run directories.
+
 ### Replay of the earlier sampled-wall benchmark
 
 The 11 December warpSPH run used base deltaSPH, 4.5 mm spacing,
