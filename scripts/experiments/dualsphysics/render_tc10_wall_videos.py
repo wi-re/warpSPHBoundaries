@@ -104,14 +104,14 @@ def in_wall_frame(pos, event):
 
 
 class Panel:
-    def __init__(self, fig, rect, solver, detail):
+    def __init__(self, fig, rect, solver, detail, labels=LABELS):
         ax = self.ax = fig.add_axes(rect, aspect='equal')
         ax.set_facecolor('#f0f2f3')
         ax.tick_params(colors='#4b6372', labelsize=10, length=3)
         for spine in ax.spines.values():
             spine.set_color('#b7c2c9')
         ax.set_axisbelow(True)
-        ax.set_title(LABELS[solver], loc='left', fontsize=18, fontweight='bold', color=INK, pad=12)
+        ax.set_title(labels[solver], loc='left', fontsize=18, fontweight='bold', color=INK, pad=12)
         self.status = ax.text(1, 1.025, '', ha='right', va='bottom', transform=ax.transAxes,
                               color=INK, fontsize=11)
         self.tank = Polygon(CORNERS, closed=True, facecolor='white', edgecolor=INK, lw=1.5, zorder=1)
@@ -146,10 +146,12 @@ class Panel:
             self.blue[0].set_zorder(3)
         elif self.blue is not None:
             self.blue[0].set_offsets(np.empty((0, 2)))
-        outside = inside_view & (gap < 0)
-        self.red.set_offsets(points[outside])
+        outside = gap < 0
+        self.red.set_offsets(points[outside & inside_view])
         self.ring.set_offsets(points[(ids == event['particle']) & inside_view] if event is not None
                               and solver == event['solver'] else np.empty((0,2)))
+        if event:
+            outside &= inside_view
         n = np.count_nonzero(outside)
         label = f'{n} outside' + (' in view' if event else '')
         if n:
@@ -158,14 +160,16 @@ class Panel:
         self.status.set_color(RED if n else INK)
 
 
-def render(frames, output, detail):
+def render(frames, output, detail, labels=LABELS,
+           overview_caption='Laboratory view  ·  measured tank roll  ·  warpSPH uses the DualSPHysics scheme  ·  0.5× speed',
+           overview_end=7.2):
     plt.rcParams.update({'font.family':'DejaVu Sans', 'axes.labelcolor':INK, 'font.size':11})
     fig = plt.figure(figsize=(14,6.2), dpi=100, facecolor='white')
     title = 'Wall crossings in slow motion' if detail else 'SPHERIC rolling tank'
     fig.text(.056,.94 if detail else .955,title,fontsize=26,color=INK,weight='bold',va='top')
     clock = fig.text(.951,.927,'',ha='right',va='top',fontsize=18,color=INK, family='DejaVu Sans Mono')
     subtitle = fig.text(.057,.85 if detail else .865,'',fontsize=13,color=INK)
-    panels = [Panel(fig, [.062+.481*j,.18,.43,.61], j, detail) for j in range(2)]
+    panels = [Panel(fig, [.062+.481*j,.18,.43,.61], j, detail, labels) for j in range(2)]
     fig.text(.061,.063,'●',color=WATER,fontsize=14)
     fig.text(.076,.066,'Fluid centre',fontsize=11,color=INK)
     fig.text(.185,.063,'●',color=RED,fontsize=14)
@@ -177,14 +181,14 @@ def render(frames, output, detail):
     if detail:
         sequence = [(e, e['time'] + dt*.002) for e in frames.events() for dt in range(-65,66)]
     else:
-        sequence = [(None, t) for t in np.linspace(0,7.2,361)]
+        sequence = [(None, t) for t in np.arange(0, overview_end + 1e-10, .02)]
     with TemporaryDirectory(dir=output) as temp:
         for n,(event, time) in enumerate(sequence):
             clock.set_text(f't = {time:.3f} s')
             if event:
-                subtitle.set_text(f"{LABELS[event['solver']]} deepest crossing  ·  {FACES[event['side']]}  ·  particle {event['particle']}  ·  0.05× speed")
+                subtitle.set_text(f"{labels[event['solver']]} deepest crossing  ·  {FACES[event['side']]}  ·  particle {event['particle']}  ·  0.05× speed")
             else:
-                subtitle.set_text('Laboratory view  ·  measured tank roll  ·  warpSPH uses the DualSPHysics scheme  ·  0.5× speed')
+                subtitle.set_text(overview_caption)
             for j,panel in enumerate(panels):
                 i=nearest(frames.times[j], time)
                 panel.update(fig, frames.read(j,i),j,event)

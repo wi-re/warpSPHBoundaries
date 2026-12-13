@@ -27,6 +27,52 @@ The earlier native 2 mm rotating run is a separate literature cross-check.
 [SPHERIC Test Case 10](https://www.spheric-sph.org/tests/test-10) ·
 [English et al.](https://doi.org/10.1007/s40571-021-00403-3)
 
+### Measured wall position and reconstructed density at each substep
+
+The alternative uses the same 4 mm particle release, FP64 analytical Wendland C2 kernel, fixed 80 µs timestep, Tait pressure, artificial viscosity and mode-1 density diffusion as the warpSPH run with DualSPHysics wall motion. For acceleration $a$ and the full fluid density rate $R$, it keeps the half-step predictor
+
+$$
+(x_m,v_m,\rho_m)=(x_n,v_n,\rho_n)+\tfrac12\Delta t\,(v_n,a_n,R_n).
+$$
+
+The accepted velocity and position use $v_{n+1}=v_n+\Delta t\,a_m$ and $x_{n+1}=x_n+\tfrac12\Delta t(v_n+v_{n+1})$. The accepted fluid density uses $\rho_{n+1}=\rho_n+\Delta t\,R_m$. This is the existing additive midpoint update in warpSPHIntegrators.
+
+At each force evaluation the prescribed wall position is $R(\theta(t))X$, where $X$ is the body-local point and $R$ is a planar rotation. The angle is linearly interpolated between the measured samples. Its interval slope gives the angular velocity, taking the right derivative at a sample time. The wall velocity is $\dot\theta(-z,x)$ about the rotation centre. Each ghost is placed at its own rotated location and carries its paired wall's physical velocity for the mDBC condition. The original mDBC ghost fit is evaluated on the current fluid and wall configuration before pressure and forces at both $t_n$ and $t_n+\Delta t/2$. The accepted wall densities are reconstructed once more from the accepted geometry and fluid density. All 2,880 wall rows have nonzero ghost offsets. Shifting and the no-penetration correction are off.
+
+In the original computational box, fluid particle 7130 crossed the right wall at 3.484 s and was 16.022 mm past it at 3.728 s. The first particle left the neighbour-search box at 4.330 s. The last saved output at 5.118 s contained eight centres outside the tank, five by more than one kernel support. The most distant centre was 5.384 m below the tank floor in tank coordinates. The run ended with a CUDA illegal memory access. Increasing the search extent alone also produced a CUDA error, at approximately 1.362 s while the fluid was still inside. The run commands below include the wider search extent and disable CUDA graph replay. The tank dimensions, physical wall rows and prescribed motion are identical in these runs.
+
+The larger-box run with graph replay disabled completed all 90,001 steps. Its first centre crossed a face at 2.654 s. Particle 7335 crossed the right wall at 3.522 s and reached one support length outside at 4.186 s. At 7.20008 s, 17 of the original 5,175 centres were outside and four were more than 16 mm outside. Particle 7061 had fallen 29.455 m beyond the floor in tank coordinates. Over the common prefix of the two alternative runs, particle positions already differed before any particle left the original search box; individual escape times and later peaks are trajectory-specific.
+
+| Run | Peak-to-peak horizontal excursion of median particle position (mm) | Centres outside at end | Filtered gauge peaks, first / second / third (kPa) |
+|---|---:|---:|---|
+| DualSPHysics CPU | 478.7 | 0 | 2.432 / 4.547 / 7.106 |
+| Previous warpSPH FP64 | 462.6 | 0 | 2.449 / 5.808 / 4.775 |
+| Alternative warpSPH FP64 | 450.2 | 17 | 2.851 / 3.814 / 2.245 |
+| SPHERIC tank measurement | — | — | 1.804 / 2.346 / 1.168 |
+
+The excursion follows the median horizontal coordinate of the fluid centres in tank coordinates, sampled every 20 ms. This limits the influence of escaped outliers. Gauge peaks use the 93 mm sensor and the same 10 ms Gaussian filter for the experiment and all simulations. Over the 3,601 instrumented accepted steps, the maximum residual across fluid particles was zero for the midpoint position, velocity, density and the additive accepted density. At both stages the force input used the reconstructed wall densities exactly. The largest individual change from refitting the incoming midpoint wall density was 467.8 kg/m³ at 5.820 s. During the first impact it had already reached 138.3 kg/m³ at 2.388 s, before the first wall crossing. This comparison changes the stage geometry, velocity, wall density and fluid corrector together.
+
+[Complete measurements](../results/dualsphysics-wall-alignment/substep-alternative/comparison.json) · [Full-run comparison video](../results/dualsphysics-wall-alignment/substep-alternative/rolling-tank.mp4) · [Original-box comparison video](../results/dualsphysics-wall-alignment/substep-alternative/original-search-domain/rolling-tank.mp4) · [Containment history](../results/dualsphysics-wall-alignment/substep-alternative/wall-crossings.png)
+
+To reproduce from the same validation inputs and Python environment as the earlier video, run from the curvatureBoundaries checkout with a fresh output directory.
+
+```bash
+experiment=$(mktemp -d)
+driver=scripts/experiments/dualsphysics
+root=results/dualsphysics-wall-alignment
+git -C ../warpSPH archive c0ed9b48 src | tar -x -C "$experiment"
+cp "$driver/run_warp_rest.py" "$experiment/"
+for change in tc10_warp_wall_motion tc10_record_movie_positions tc10_substep_alternative tc10_escape_search_extent; do
+    patch -d "$experiment" -p1 < "$driver/$change.patch"
+done
+export PYTHONPATH="$driver:scripts/experiments:../warpSPHCases/src:${PYTHONPATH:-}"
+export warpSPHCore_PRECISION=float64
+python "$experiment/run_warp_rest.py" "$root/substep-alternative/run" \
+    results/dual-case-survey/sloshing/physical-dp4/run sloshing DualSPHysics \
+    --warp-source "$experiment" --drive physical --precision float64 --track-native-id 7312 --no-graph --checkpoint-steps 16000 35000 50000 70000
+python "$driver/compare_tc10_substeps.py" "$root" ../warpSPHCases/cases/free-surface/sloshing-tank --movie
+```
+
 ### Wall position during the force evaluations and Wendland coefficients
 
 Each experiment used the physically rolling 4 mm SPHERIC tank, original mDBC, 5,175 fluid particles, the same particle release and a fixed 80 µs step through 7.2 s. Shifting and the optional contact correction were off. We checked the particle centres at every saved frame, about 2 ms apart. All runs had centres cross the physical wall. All solver modifications were confined to experimental builds.

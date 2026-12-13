@@ -1,0 +1,6 @@
+--- a/run_warp_rest.py
++++ b/run_warp_rest.py
+@@ -106,0 +107,3 @@
++        # Extra vacuum for escaped fluid; interior remains the measured rigid tank.
++        domain.min = domain.min - domain.min.new_tensor((16.384, 81.92))
++        domain.max = domain.max + domain.max.new_tensor((16.384, 16.384))
