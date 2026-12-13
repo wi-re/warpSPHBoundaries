@@ -162,6 +162,9 @@ def run_case(args):
         state = system.state
         setup.update(fluid_count=len(fluid), wall_count=len(walls), dp_m=dp, dt_s=dt, support_m=support,
                      c0_m_s=c0, rest_density=rho0, drive=args.drive if sloshing else None,
+                     density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
+                     density_delta=ctx.schemeConfig.diffusionParams.densityDelta,
+                     viscosity_alpha=ctx.schemeConfig.diffusionParams.inviscidAlpha,
                      initial_sha256={k: sha256(getattr(state, k).detach().cpu().numpy().tobytes()).hexdigest()
                                      for k in ('positions', 'velocities', 'masses', 'densities', 'supports', 'ghostOffsets')})
         (output/'setup.json').write_text(json.dumps(setup, indent=2)+'\n')
@@ -173,10 +176,18 @@ def run_case(args):
         theta = lookup(time.reshape(1))[0]
         ctx.schemeConfig.gravityConfig.direction.copy_(-torch.stack((theta.sin(), theta.cos())))
 
+    def checkpoint(ctx, system, completed):
+        if sloshingTankCase.acceptedStep is not None:
+            sloshingTankCase.acceptedStep(ctx, system, completed)
+        if completed in args.checkpoint_steps:
+            from warpSPH.io.export import exportSimulationSystem
+            exportSimulationSystem(output, f'step_{completed}', ctx.scheme, system,
+                                   extraData={'completed_steps': completed}, acceptedTime=ctx.readTime(system))
+
     def observe(ctx, system):
         nonlocal next_record, last_snapshot
         time = ctx.readTime(system)
-        if time + 1e-10 < next_record:
+        if not args.every_step and time + 1e-10 < next_record:
             return {}
         next_record += intervals
         state = system.state
@@ -231,6 +242,7 @@ def run_case(args):
         return row
 
     case = replace(sloshingTankCase, configureScheme=configure, buildSystem=build, initialConditions=initialize,
+                   acceptedStep=checkpoint if args.checkpoint_steps else sloshingTankCase.acceptedStep,
                    postStep=excitation if sloshing and not physical else None, diagnostics=observe)
     spec = CaseSpec(caseName=case.name, scheme=args.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(scheme=args.scheme, device=args.device, precision='float32', kernel='Wendland2',
@@ -240,8 +252,22 @@ def run_case(args):
                        params=dict(rollDataFile=str(args.motion.resolve()), shifting=False, noPenShift='off',
                                    inviscid=True, alpha=.01),
                        schemeOverrides=dict(pressureForceTerm='nonConservative'))
+    if args.resume is not None:
+        import h5py
+        with h5py.File(args.resume, 'r') as saved:
+            completed = int(saved.attrs['completed_steps'])
+            next_record = float(saved.attrs['time'])
+        setup.update(resumed_from=str(args.resume.resolve()), start_time_s=next_record, start_step=completed)
+        spec = spec.merged(resumeFrom=str(args.resume.resolve()), resumeStepOffset=completed)
     spec.save(output/'caseSpec.json')
-    result = run(case, spec)
+    if args.trace_stages:
+        from trace_sloshing_stage import record_stages
+        if tracked is None or not physical:
+            raise ValueError('Stage tracing requires a tracked particle in the physically moving tank')
+        with record_stages(output/'stages.json', tracked):
+            result = run(case, spec)
+    else:
+        result = run(case, spec)
     if not recorded or recorded[-1]['time_s'] < float(result.state.t):
         next_record = float(result.state.t)
         observe(result.ctx, result.state)
@@ -274,6 +300,10 @@ if __name__ == '__main__':
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--drive', choices=('effective-gravity', 'physical'), default='effective-gravity')
     parser.add_argument('--until', type=float)
+    parser.add_argument('--checkpoint-steps', nargs='+', type=int, default=(), help='Save accepted full states at these completed steps')
+    parser.add_argument('--resume', type=Path, help='Start from a saved full state of this benchmark')
+    parser.add_argument('--every-step', action='store_true', help='Record each accepted step during short replays')
+    parser.add_argument('--trace-stages', action='store_true', help='Measure the tracked particle force and density-rate terms')
     parser.add_argument('--track-native-id', type=int, help='Record one fluid particle and the least wall clearance at each sample')
     parser.add_argument('--graph', action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
