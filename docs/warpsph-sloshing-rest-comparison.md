@@ -27,7 +27,9 @@ The earlier native 2 mm rotating run is a separate literature cross-check.
 [SPHERIC Test Case 10](https://www.spheric-sph.org/tests/test-10) ·
 [English et al.](https://doi.org/10.1007/s40571-021-00403-3)
 
-### Moving-tank containment after the equation repairs
+### Moving-tank containment failed in FP32 and FP64
+
+Fluid particle centres crossed the physical tank wall in both runs. The deepest observed penetrations were 2.606 mm in FP32 and 2.318 mm in FP64. Native DualSPHysics also crossed the wall (1.525 mm).
 
 Both precisions ran the registered warpSPH DualSPHysics scheme at `c0ed9b48` from the stock 4 mm particle release, with original mDBC, the physical tank roll and constant downward gravity. Each warpSPH comparison used the same 80 µs step, sampled the fluid every 2 ms and continued through 7.2 s. The native 5.4.355 CPU run used its adaptive step with clearance saved about every 20 ms. For each precision the release hashes of positions, velocities, masses, densities, supports and ghost offsets matched the corresponding earlier run. Shifting and the optional no-penetration correction were off.
 
@@ -39,11 +41,11 @@ Both precisions ran the registered warpSPH DualSPHysics scheme at `c0ed9b48` fro
 | warpSPH FP64 before | 2.882 | 12.563 | 12.348 | 23 | 15 |
 | warpSPH FP64 after | 2.682 | 2.318 | 2.318 | 4 | 1 |
 
-In FP32, the repaired trajectory first sampled particle 2893 outside at 2.966044 s. The deepest crossing was by particle 7741 at 5.674036 s. Particle 7312, which escaped in the previous FP32 run, finished 63.8 mm inside. The maximum difference in prescribed tank angle against the earlier warpSPH trajectory at the same precision was 0 radians.
+In FP32, the first particle observed outside was 2893 at 2.966044 s. The deepest crossing was by particle 7741 at 5.674036 s. Particle 7312, which escaped in the previous FP32 run, finished 63.8 mm inside. The maximum difference in prescribed tank angle against the earlier warpSPH trajectory at the same precision was 0 radians.
 
-In FP64, the repaired trajectory first sampled particle 8046 outside at 2.682000 s. The deepest crossing was by particle 7039 at 3.600000 s. Particle 7312, which escaped in the previous FP32 run, finished 57.8 mm inside. At the endpoint, particle 6311 lay 0.996 mm beyond the right wall. The maximum difference in prescribed tank angle against the earlier warpSPH trajectory at the same precision was 0 radians.
+In FP64, the first particle observed outside was 8046 at 2.682000 s. The deepest crossing was by particle 7039 at 3.600000 s. Particle 7312, which escaped in the previous FP32 run, finished 57.8 mm inside. At the endpoint, particle 6311 lay 0.996 mm beyond the right wall. The maximum difference in prescribed tank angle against the earlier warpSPH trajectory at the same precision was 0 radians.
 
-The deepest crossing is the greatest distance of any fluid centre outside any of the four faces in instantaneous tank coordinates. The common-cadence column uses the nearest warpSPH observation to each of the 361 native outputs. All 5,175 initial fluid IDs were present at both repaired endpoints. Maxima among observations do not resolve shorter events between them.
+The deepest crossing is the greatest distance of any fluid centre outside any of the four faces in instantaneous tank coordinates. The common-cadence column uses the nearest warpSPH observation to each of the 361 native outputs. All 5,175 initial fluid IDs were present at the end of both runs. Maxima among observations do not resolve shorter events between them.
 
 [Measured clearances and particle counts](../results/dualsphysics-wall-alignment/rolling-containment.json) · [FP32 trajectory](../results/dualsphysics-wall-alignment/rolling-fp32/trajectory.json) · [FP64 trajectory](../results/dualsphysics-wall-alignment/rolling-fp64/trajectory.json)
 
@@ -186,7 +188,7 @@ warpSPHCore_PRECISION=float64 python scripts/experiments/dualsphysics/run_warp_r
 The fluid particle that finishes 26.43 m below the floor has native ID
 7312 and starts at $(x,z)=(0.320,0.066)$ m. Replays of both warpSPH
 schemes through 5.35 s reproduce every previously recorded common
-diagnostic at the overlapping saved times. The earlier shallow crossing
+diagnostic at the overlapping saved times. The earlier wall crossing
 at 2.416 s in the named scheme involves particle 3455.
 
 For particle 7312, the two warpSPH horizontal positions first differ by
