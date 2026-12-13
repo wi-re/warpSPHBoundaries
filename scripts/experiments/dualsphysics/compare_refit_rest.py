@@ -10,6 +10,7 @@ from analyze_spheric_sloshing import impacts
 from compare_static_cases import constants, eos, hydrostatic_pressure, read_frame
 from compare_tank_motion_controls import native, warp
 from compare_warp_rest import STATIC_CASES, hydrostatic_speed_windows
+from run_refit_rest_controls import CONTROLS
 from warpSPHCases.reference import TC10Reference, gaussianSmooth
 
 
@@ -21,9 +22,10 @@ def score_rest(results, archive, cases):
     rows = []
     windows = []
     for case, tag in cases:
-        run = archive/case/tag/'run'
+        original = tag.endswith('-original')
+        run = archive/case/tag.removesuffix('-original')/'run'
         release = read_frame(run, 0)
-        if case.startswith('english'):
+        if original or case.startswith('english'):
             run = results/'rest'/case/tag/'native-fixed/run'
             np.testing.assert_array_equal(read_frame(run, 0), release)
         if 'Finished execution (code=0)' not in (run/'Run.out').read_text():
@@ -41,13 +43,21 @@ def score_rest(results, archive, cases):
                                         9.81, c['rhop0'], c['b'], c['gamma'])
 
         def result(arm, time, n, square_speed, pressure, height):
-            return dict(case=case, deck=tag, arm=arm, end_s=time, fluid_count=n,
+            return dict(case=case, setup=tag, arm=arm, end_s=time, fluid_count=n,
                         rms_speed_m_s=float(np.sqrt(np.mean(square_speed))),
                         rms_pressure_error_pa=float(np.sqrt(np.mean((pressure-exact(height))**2))))
         rows.append(result('DualSPHysics', float(last['TimeStep [s]']), len(uid), vx*vx+vz*vz, p, z))
         if case == 'periodic-hydrostatic':
-            with (archive/case/'comparison'/f'{tag}.csv').open() as stream:
-                windows.extend(hydrostatic_speed_windows('DualSPHysics', list(csv.DictReader(stream))))
+            if original:
+                history = []
+                for part in parts:
+                    frame = read_frame(run, int(part['Part']))
+                    speed = np.sqrt(np.mean((frame[:, 3:5]**2).sum(axis=1)))
+                    history.append(dict(time_s=float(part['TimeStep [s]']), rms_speed_m_s=float(speed)))
+            else:
+                with (archive/case/'comparison'/f'{tag}.csv').open() as stream:
+                    history = list(csv.DictReader(stream))
+            windows.extend(dict(wall_setup=tag, **r) for r in hydrostatic_speed_windows('DualSPHysics', history))
         previous = None
         for arm in ('replica', 'refit-floor'):
             path = results/'rest-trajectories'/case/tag/arm
@@ -80,7 +90,7 @@ def score_rest(results, archive, cases):
                     row['rms_pressure_difference_to_native_pa'] = float(np.sqrt(np.mean(dp*dp)))
                 rows.append(row)
             if case == 'periodic-hydrostatic' and not stop:
-                windows.extend(hydrostatic_speed_windows(arm, read(path/'trajectory.json')))
+                windows.extend(dict(wall_setup=tag, **r) for r in hydrostatic_speed_windows(arm, read(path/'trajectory.json')))
     return dict(endpoints=rows, periodic_floor_speed_windows=windows)
 
 
@@ -115,7 +125,8 @@ if __name__ == '__main__':
     parser.add_argument('--prior-tank', type=Path, default=Path('results/dualsphysics-wall-alignment'))
     parser.add_argument('--reference', type=Path, default=Path('../warpSPHCases/cases/free-surface/sloshing-tank'))
     args = parser.parse_args()
-    cases = (*STATIC_CASES, ('english-wedge', 'dbc-dp10'))
+    cases = (*STATIC_CASES, ('english-wedge', 'dbc-dp10'),
+             *((case, f'{tag}-original') for case, tag, _ in CONTROLS))
     data = (score_rest(args.results, args.native, cases) if args.study == 'rest'
             else score_sloshing(args.results, args.prior_tank, args.reference))
     (args.results/f'{args.study}-comparison.json').write_text(json.dumps(data, indent=2, allow_nan=False)+'\n')
