@@ -12,8 +12,10 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+from stock_options import stock_options
 
-def native_state(run, tools, output, case):
+
+def native_state(run, tools, output, case, boundary):
     if case == 'sloshing':
         subprocess.run([str(tools/'PartVTK_linux64'), '-dirdata', str(run/'data'), '-last:0',
                         '-savecsv', str(output/'release'), '-vars:-all,+idp,+type,+rhop,+vel'],
@@ -23,22 +25,22 @@ def native_state(run, tools, output, case):
         path, header = run/'data/PartCsv_0000.csv', 1
     state = np.loadtxt(path, delimiter=';', skiprows=header, usecols=(0, 2, 3, 4, 6, 7, 8))
     state = state[np.argsort(state[:, 2])]
-    raw = (run/'CfgInit_NormalsGhost.vtk').read_bytes()
-    coordinates = re.search(rb'POINTS (\d+) float\n', raw)
-    n = int(coordinates[1])
-    wp = np.frombuffer(raw, dtype='>f4', offset=coordinates.end(), count=3*n).reshape(n, 3)[:, (0, 2)]
-    ids = re.search(rb'SCALARS Idp int\nLOOKUP_TABLE default\n', raw)
-    wi = np.frombuffer(raw, dtype='>i4', offset=ids.end(), count=n)
-    normals = re.search(rb'Normal 3 \d+ float\n', raw)
-    wn = np.frombuffer(raw, dtype='>f4', offset=normals.end(), count=3*n).reshape(n, 3)[:, (0, 2)]
-    order = np.argsort(wi)
     walls = state[:, -1] != 3
-    np.testing.assert_array_equal(state[walls, 2], wi[order])
-    np.testing.assert_allclose(state[walls, :2], wp[order], atol=2e-7, rtol=0)
-    xml = ET.parse(run.parent/('TC10.xml' if case == 'sloshing' else 'Case.xml')).getroot()
-    constants = xml.find('execution/constants')
-    return (state[~walls], state[walls], wn[order].astype('f8'),
-            {k: float(constants.find(k).get('value')) for k in ('dp', 'h', 'rhop0', 'b', 'gamma', 'massfluid', 'massbound')})
+    normals = None
+    if boundary is None or boundary.density != 'dualsphysicsDBC':
+        raw = (run/'CfgInit_NormalsGhost.vtk').read_bytes()
+        coordinates = re.search(rb'POINTS (\d+) float\n', raw)
+        n = int(coordinates[1])
+        wp = np.frombuffer(raw, dtype='>f4', offset=coordinates.end(), count=3*n).reshape(n, 3)[:, (0, 2)]
+        ids = re.search(rb'SCALARS Idp int\nLOOKUP_TABLE default\n', raw)
+        wi = np.frombuffer(raw, dtype='>i4', offset=ids.end(), count=n)
+        normals = re.search(rb'Normal 3 \d+ float\n', raw)
+        wn = np.frombuffer(raw, dtype='>f4', offset=normals.end(), count=3*n).reshape(n, 3)[:, (0, 2)]
+        order = np.argsort(wi)
+        np.testing.assert_array_equal(state[walls, 2], wi[order])
+        np.testing.assert_allclose(state[walls, :2], wp[order], atol=2e-7, rtol=0)
+        normals = wn[order].astype('f8')
+    return state[~walls], state[walls], normals
 
 
 def run_case(args):
@@ -57,7 +59,11 @@ def run_case(args):
     output = args.output.resolve()
     output.mkdir(parents=True)
     native = args.native.resolve()
-    fluid, walls, normals, props = native_state(native, args.tools.resolve(), output, args.case)
+    xml = ET.parse(native.parent/('TC10.xml' if args.case == 'sloshing' else 'Case.xml')).getroot()
+    boundary = stock_options(xml) if args.scheme == 'DualSPHysics' else None
+    constants = xml.find('execution/constants')
+    props = {k: float(constants.find(k).get('value')) for k in ('dp', 'h', 'rhop0', 'b', 'gamma', 'massfluid', 'massbound')}
+    fluid, walls, normals = native_state(native, args.tools.resolve(), output, args.case, boundary)
     tracked = None
     if args.track_native_id is not None:
         matches = np.flatnonzero(fluid[:, 2] == args.track_native_id)
@@ -102,9 +108,12 @@ def run_case(args):
         sc = ctx.schemeConfig
         sc.fluid.restDensity = rho0
         sc.fluid.fixedSoundSpeed = c0
-        sc.fluid.eosType = EquationOfState.stiffTait
+        if boundary is None:
+            sc.fluid.eosType = EquationOfState.stiffTait
+            sc.diffusionParams.approachOnly = True
+        else:
+            boundary.configure(sc)
         sc.fluid.polytropicExponent = gamma
-        sc.diffusionParams.approachOnly = True
         sc.surfaceDetectionConfig.active = False
         sc.gravityConfig.magnitude = gravity
         sc.gravityConfig.direction = domain.min.new_tensor((0., -1.))
@@ -125,8 +134,11 @@ def run_case(args):
     def build(ctx):
         interior = ctx.scratch['interiorDomain']
         sdf = lambda x: sampleDomainSDF(x, interior, invert=False)
-        mode = BCType.constant if sloshing or args.case == 'english-wedge' else (
-            BCType.freeSlip if args.case.startswith('english-') else BCType.noSlip)
+        if boundary is not None:
+            mode = BCType[boundary.velocity]
+        else:
+            mode = BCType.constant if sloshing or args.case == 'english-wedge' else (
+                BCType.freeSlip if args.case.startswith('english-') else BCType.noSlip)
         regions = [
             sampled_region(ctx, fluid, RegionType.Fluid, props['massfluid'], sdf),
             sampled_region(ctx, walls, RegionType.Boundary, props['massbound'], sdf, mode),
@@ -135,11 +147,12 @@ def run_case(args):
         system = initializeWeaklyCompressibleSimulation(regions, ctx.config, ctx.schemeConfig, ctx.SimulationSystem,
                                                        ctx.SimulationState, verbose=False, ghostPlacement='simple')
         state = system.state
-        target = torch.where(state.kinds == 1)[0]
-        ghost = state.ghostIndices[target]
-        offset = state.positions.new_tensor(normals)
-        state.positions[ghost] = state.positions[target]+offset
-        state.ghostOffsets[target], state.ghostOffsets[ghost] = -offset, offset
+        if normals is not None:
+            target = torch.where(state.kinds == 1)[0]
+            ghost = state.ghostIndices[target]
+            offset = state.positions.new_tensor(normals)
+            state.positions[ghost] = state.positions[target]+offset
+            state.ghostOffsets[target], state.ghostOffsets[ghost] = -offset, offset
         if physical:
             state = attachRigidBodies(state, regions)
             acceleration_curve = ctx.scratch['motionInterpolant']
@@ -169,6 +182,9 @@ def run_case(args):
                      density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
                      density_delta=ctx.schemeConfig.diffusionParams.densityDelta,
                      viscosity_alpha=ctx.schemeConfig.diffusionParams.inviscidAlpha,
+                     wall_density=ctx.schemeConfig.mdbcDensityScheme,
+                     wall_velocity=ctx.config.regions[1].kind.name,
+                     eos=ctx.schemeConfig.fluid.eosType.name, pressure_force=ctx.schemeConfig.pressureForceTerm.name,
                      initial_sha256={k: sha256(getattr(state, k).detach().cpu().numpy().tobytes()).hexdigest()
                                      for k in ('positions', 'velocities', 'masses', 'densities', 'supports', 'ghostOffsets')})
         (output/'setup.json').write_text(json.dumps(setup, indent=2)+'\n')
@@ -253,9 +269,9 @@ def run_case(args):
                        nx=round((upper[0]-lower[0])/dp), L=upper[0]-lower[0], n_h=4., tLimit=duration,
                        adaptiveDt=False, dt=dt, cudaGraph=args.graph, pipelineOutputs=False,
                        plot=False, video=False, store=False, progress=True, exportRoot=str(output),
-                       params=dict(rollDataFile=str(args.motion.resolve()), shifting=False, noPenShift='off',
+                       params=dict(rollDataFile=str(args.motion.resolve()), shifting=False, noPenShift=boundary.contact if boundary else 'off',
                                    inviscid=True, alpha=.01),
-                       schemeOverrides=dict(pressureForceTerm='nonConservative'))
+                       schemeOverrides={'pressureForceTerm': 'nonConservative'} if args.scheme == 'deltaSPH' else {})
     if args.resume is not None:
         import h5py
         with h5py.File(args.resume, 'r') as saved:

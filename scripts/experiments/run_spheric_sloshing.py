@@ -88,6 +88,9 @@ def main():
         initialConditions=initialize, diagnostics=diagnostics,
         setupPlot=setup_plot, updatePlot=update_plot,
     )
+    overrides = dict(elementMirrorPressure=analytic)
+    if args.scheme == 'deltaSPH':
+        overrides['pressureForceTerm'] = 'nonConservative'
     spec = CaseSpec(caseName=case.name, scheme=case.scheme, params=dict(case.params)).merged(**case.defaults)
     spec = spec.merged(
         scheme=args.scheme, device='cuda:0', precision='float32', nx=args.nx, tLimit=args.until,
@@ -96,7 +99,7 @@ def main():
         params=dict(wallBC='noSlip', shifting=True, shiftScheme='deltaSPH',
                     shiftProjection='surfaceNormal', markerSize=4,
                     **({'rollDataFile': str(args.roll_data.resolve())} if args.roll_data else {})),
-        schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
+        schemeOverrides=overrides,
     )
     spec.save(output / 'caseSpec.json')
     result = run(case, spec)

@@ -24,7 +24,7 @@ from run_pcbi_tank import experiment_solver
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
-                rate_replay=None, work_steps=None, pressure_trace=False, scheme=None, kernel=None, accepted_observer=None):
+                rate_replay=None, work_steps=None, pressure_trace=False, scheme=None, kernel=None, accepted_observer=None, stock=None):
     import torch
     from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
@@ -57,11 +57,15 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
     # Keep that product at the 16-row value when changing resolution.
     alpha_at_reference_spacing = .01
     reference_rows = 16
-    overrides = dict(mdbcNoPenShiftMode=contact, elementMirrorPressure=True,
-                     pressureForceTerm='nonConservative')
-    if poiseuille:
+    scheme = scheme or openFlowCase.scheme
+    if stock is not None:
+        contact = stock.contact
+    overrides = dict(mdbcNoPenShiftMode=contact, elementMirrorPressure=True)
+    if scheme == 'deltaSPH':
+        overrides['pressureForceTerm'] = 'nonConservative'
+    if poiseuille and scheme == 'deltaSPH':
         overrides['diffusionParams'] = {'viscousTerm': 'morris1997'}
-    base = CaseSpec(caseName=openFlowCase.name, scheme=scheme or openFlowCase.scheme,
+    base = CaseSpec(caseName=openFlowCase.name, scheme=scheme,
                     params=dict(openFlowCase.params)).merged(**openFlowCase.defaults)
     spec = base.merged(
         caseName='poiseuille' if poiseuille else 'channel-drag', nx=nx, L=gap, tLimit=end_time, nSteps=steps,
@@ -75,7 +79,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
         params=dict(W=period, band=5, fillRatio=1., fluidWidth=1., semiPeriodic=True,
                     fullyPeriodic=False, hydrostaticInit=False, enableNoise=False,
                     enableFreestream=False, enableKolmogorovForcing=False, obstacleActive=False,
-                    disableGravity=True, alignBoundaryLattice=False, shifting=shifting, wallBC='noSlip',
+                    disableGravity=True, alignBoundaryLattice=False, shifting=shifting, wallBC=stock.velocity if stock else 'noSlip',
                     referenceVelocity=1., machTarget=.1,
                     inviscid=not poiseuille, nu=poiseuille_nu if poiseuille else 0.,
                     alpha=alpha_at_reference_spacing * nx / reference_rows),
@@ -91,12 +95,15 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
 
     def configure(ctx):
         openFlowCase.configureScheme(ctx)
+        if stock is not None:
+            stock.configure(ctx.schemeConfig)
         if shift_corrections:
             ctx.schemeConfig.shiftProperties.correctdrhodt = True
             ctx.schemeConfig.shiftProperties.correctdvdt = True
             ctx.schemeConfig.shiftProperties.projectQuantities = True
         if poiseuille:
-            ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
+            if scheme == 'deltaSPH':
+                ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
             ctx.schemeConfig.fluid.polytropicExponent = 7.
         ctx.config.domain.periodic[1] = False
         # The nonperiodic sampler includes endpoints. An extra half cell of
@@ -161,7 +168,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
 
         assert ctx.config.domain.periodic.tolist() == [True, False]
         assert not ctx.schemeConfig.surfaceDetectionConfig.active
-        assert all(body.kind.name == 'noSlip' for body in state.rigidBodies)
+        assert all(body.kind.name == ctx.param('wallBC') for body in state.rigidBodies)
         expected_count = nx * round(period / ctx.config.dx)
         assert int(fluid.sum()) == expected_count, (int(fluid.sum()), expected_count, ctx.config.dx)
         setup.update(model=model, precision=spec.precision, period=period, gap=gap, dx=ctx.config.dx, support=support,
@@ -169,6 +176,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                      shifting=ctx.schemeConfig.shiftProperties.active,
                      shift_corrections=shift_corrections,
                      viscosity_term=('artificial' if ctx.schemeConfig.diffusionParams.inviscid
+                                     else 'laminar' if scheme == 'DualSPHysics'
                                      else ctx.schemeConfig.diffusionParams.viscousTerm.name),
                      eos=ctx.schemeConfig.fluid.eosType.name,
                      rest_density=ctx.schemeConfig.fluid.restDensity,

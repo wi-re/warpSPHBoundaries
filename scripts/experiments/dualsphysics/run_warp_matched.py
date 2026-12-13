@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 import sys
 from time import perf_counter
+import xml.etree.ElementTree as ET
+
+from stock_options import stock_options
 
 import numpy as np
 import torch
@@ -68,6 +71,10 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     spec = json.loads((native / 'spec.json').read_text())
     log = (native / 'run/Run.out').read_text()
+    boundary = None
+    if args.scheme == 'DualSPHysics':
+        case_name = re.search(r'^CaseName="([^"]+)"', log, re.MULTILINE)[1]
+        boundary = stock_options(ET.parse(native / f'{case_name}.xml').getroot())
     name = spec['case']
     dp = spec['spacing_m']
     until = spec['duration_s'] if args.until is None else args.until
@@ -103,18 +110,21 @@ def main():
         scheme = ctx.schemeConfig
         scheme.fluid.restDensity = rho0
         scheme.fluid.fixedSoundSpeed = c0
-        scheme.fluid.eosType = EquationOfState.stiffTait
+        if boundary is None:
+            scheme.fluid.eosType = EquationOfState.stiffTait
+            scheme.pressureForceTerm = PressureForceScheme.nonConservative
+            scheme.mdbcNoPenShiftMode = 'off' if weir or periodic else 'finalize'
+            scheme.diffusionParams.inviscid = nu == 0.
+            scheme.diffusionParams.inviscidAlpha = .01 if weir else 0.
+            scheme.diffusionParams.approachOnly = True
+            scheme.diffusionParams.viscidNu = nu
+            scheme.diffusionParams.viscousTerm = ViscosityTerm.morris1997
+        else:
+            boundary.configure(scheme)
         scheme.fluid.polytropicExponent = 7.
         scheme.surfaceDetectionConfig.active = False
-        scheme.pressureForceTerm = PressureForceScheme.nonConservative
-        scheme.diffusionParams.inviscid = nu == 0.
-        scheme.diffusionParams.inviscidAlpha = .01 if weir else 0.
-        scheme.diffusionParams.approachOnly = True
-        scheme.diffusionParams.viscidNu = nu
-        scheme.diffusionParams.viscousTerm = ViscosityTerm.morris1997
         scheme.shiftProperties.active = shift
         scheme.gravityConfig.active = weir
-        scheme.mdbcNoPenShiftMode = 'off' if weir or periodic else 'finalize'
 
     def build(ctx):
         def cast(values):
@@ -143,22 +153,25 @@ def main():
                 vertices = [(0., height), *bed, (length, -band), (-band, -band), (-band, height)] \
                     if spec['outlet'] else [*bed, (length, height + 2 * support), (0., height + 2 * support)]
                 definitions = [(shapeSdf('polygon', args=[vertices]), BCType.noSlip, walls)]
-            regions.extend(ParticleRegion(sdf, RegionType.Boundary, particles(rows, number(log, 'MassBound')), kind=kind)
+            regions.extend(ParticleRegion(sdf, RegionType.Boundary, particles(rows, number(log, 'MassBound')),
+                                          kind=BCType[boundary.velocity] if boundary else kind)
                            for sdf, kind, rows in definitions)
         ctx.config.regions = ctx.schemeConfig.regions = regions
         system = initializeWeaklyCompressibleSimulation(regions, ctx.config, ctx.schemeConfig,
             ctx.SimulationSystem, ctx.SimulationState, verbose=False)
-        if not periodic and (not weir or spec.get('mdbc')):
+        read_normals = boundary.density != 'dualsphysicsDBC' if boundary else (not weir or spec.get('mdbc'))
+        if not periodic and read_normals:
             offsets = native_ghosts(native / 'run/CfgInit_NormalsGhost.vtk',
                                     np.concatenate([rows for _, _, rows in definitions]))
             state = system.state
             walls = torch.nonzero(state.kinds == ParticleType.Boundary.value).flatten()
-            # The stock deck leaves some outer-layer Couette normals unset.
-            # Keep the measured sites and Warp's own geometric placement on those rows.
-            has_native_offset = (offsets != 0).any(axis=1)
-            ctx.scratch['native_ghost_matches'] = int(has_native_offset.sum())
-            walls = walls[torch.tensor(has_native_offset, device=ctx.device)]
-            offsets = cast(offsets[has_native_offset])
+            if boundary is None:
+                has_native_offset = (offsets != 0).any(axis=1)
+                walls = walls[torch.tensor(has_native_offset, device=ctx.device)]
+                offsets = offsets[has_native_offset]
+            # Stock zero normals identify walls that skip ghost reconstruction.
+            ctx.scratch['native_ghost_matches'] = len(offsets)
+            offsets = cast(offsets)
             ghosts = state.ghostIndices[walls]
             state.positions[ghosts] = state.positions[walls] + offsets
             state.ghostOffsets[ghosts] = offsets

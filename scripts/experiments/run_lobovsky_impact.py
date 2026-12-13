@@ -9,13 +9,16 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_mirrored_hydrostatic_tank import tank_system
+from dualsphysics.stock_options import stock_options
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import dambreakCase
 from warpSPH.runner import CaseSpec, run
 from warpSPH.enumTypes import EquationOfState
+from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
 from warpSPHCore import get_torch_precision
 from warpSPH.runner.media import encodeFrames
 
@@ -28,14 +31,17 @@ GAUGE_HEIGHTS = (0.003, 0.015, 0.030, 0.080)
 GAUGE_RADIUS = 0.0021
 
 
-def configure(ctx, stock_physics=False):
+def configure(ctx, stock_physics=False, boundary=None):
     dambreakCase.configureScheme(ctx)
     if stock_physics or ctx.spec.scheme == 'DualSPHysics':
-        # Physical water units and the EOS/viscosity branch of the stock H300 input.
+        # Water properties from the Lobovský reference input.
         ctx.schemeConfig.fluid.restDensity = 1000.
-        ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
         ctx.schemeConfig.fluid.polytropicExponent = 7.
-        ctx.schemeConfig.diffusionParams.approachOnly = True
+        if ctx.spec.scheme == 'deltaSPH':
+            ctx.schemeConfig.fluid.eosType = EquationOfState.stiffTait
+            ctx.schemeConfig.diffusionParams.approachOnly = True
+    if boundary is not None:
+        boundary.configure(ctx.schemeConfig)
     # Phase the regular lattice so the nominal tank and reservoir faces lie
     # between rows. The published geometry and probe positions stay fixed.
     ctx.config.domain.min += ctx.config.dx / 2
@@ -46,6 +52,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('walls', choices=('analytic', 'sampled'))
+    parser.add_argument('--stock-deck', type=Path,
+                        help='Read physical solver options from a generated DualSPHysics XML for the named comparison')
     parser.add_argument('--stock-ghosts', type=Path, help='Use the recorded static reference ghost positions at matched wall sites')
     parser.add_argument('--stock-initial-densities', type=Path, help='Use recorded release densities at matched fluid sites')
     parser.add_argument('--stock-timesteps', type=Path, help='Advance on the recorded DualSPHysics accepted steps')
@@ -61,6 +69,9 @@ def main():
     stock_physics = args.dualsphysics or args.base_delta
     if stock_physics and (args.walls != 'sampled' or args.case_spec):
         parser.error('The stock H300 benchmark uses its sampled-wall input')
+    if args.stock_deck and not args.dualsphysics:
+        parser.error('--stock-deck applies to the --dualsphysics comparison')
+    boundary = stock_options(ET.parse(args.stock_deck).getroot()) if args.stock_deck else None
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     analytic = args.walls == 'analytic'
@@ -107,8 +118,7 @@ def main():
             rho = state.densities.new_tensor(release[order, 2].astype('float32'))
             state.densities[fluid] = rho
             if state.pressures is not None:
-                water = ctx.schemeConfig.fluid
-                state.pressures[fluid] = water.fixedSoundSpeed**2 * (rho-water.restDensity)
+                state.pressures[fluid] = weaklyCompressibleEOS(state, ctx.schemeConfig)[fluid]
         if args.stock_ghosts:
             from lobovsky_wall_fit import install_stock_ghosts
             setup['stock_ghosts'] = install_stock_ghosts(state, interval.min, ctx.config.dx, args.stock_ghosts)
@@ -134,7 +144,7 @@ def main():
         (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')
 
     case = replace(
-        dambreakCase, configureScheme=partial(configure, stock_physics=stock_physics), initialConditions=initialize,
+        dambreakCase, configureScheme=partial(configure, stock_physics=stock_physics, boundary=boundary), initialConditions=initialize,
         buildSystem=partial(tank_system, split_rectangles=True) if analytic else dambreakCase.buildSystem,
     )
     if args.stock_timesteps:
@@ -151,14 +161,19 @@ def main():
                     obstacleActive=False, hydrostaticInit=True, machTarget=0.1,
                     wallBC='noSlip', shifting=True,
                     pressureProbeHeights=list(GAUGE_HEIGHTS), pressureProbeDiscRadius=GAUGE_RADIUS),
-        schemeOverrides=dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative'),
+        schemeOverrides=({'elementMirrorPressure': analytic} if args.dualsphysics else
+                         dict(elementMirrorPressure=analytic, pressureForceTerm='nonConservative')),
     )
     if stock_physics:
+        overrides = dict(mdbcNoPenShiftMode=boundary.contact if boundary else 'off')
+        if args.base_delta:
+            overrides['pressureForceTerm'] = 'nonConservative'
         spec = spec.merged(scheme='DualSPHysics' if args.dualsphysics else 'deltaSPH',
                            kernel='Wendland2', cflFactor=.2,
                            precision=str(get_torch_precision()).removeprefix('torch.'),
-                           params=dict(shifting=False, alpha=.01, pressureProbeDiscRadius=0.),
-                           schemeOverrides=dict(mdbcNoPenShiftMode='off', pressureForceTerm='nonConservative'))
+                           params=dict(shifting=False, alpha=.01, pressureProbeDiscRadius=0.,
+                                       wallBC=boundary.velocity if boundary else 'noSlip'),
+                           schemeOverrides=overrides)
     if args.case_spec:
         spec = CaseSpec.load(args.case_spec)
     nx = spec.nx if args.nx is None else args.nx

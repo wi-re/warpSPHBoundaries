@@ -1,6 +1,7 @@
 """Run a registered channel scheme and save the same 21 outputs as the native solver."""
 import argparse
 import csv
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -9,10 +10,12 @@ from compare_channel_precision import analytic_errors
 from compare_channel_seams import compare_frames
 from compare_channel_work import load_json, write_csv
 from compare_dualsphysics_poiseuille import dual_profiles
+from dualsphysics.stock_options import stock_options
 from run_channel_drag import run_channel
 
 
-def compare(root, prior, scheme):
+def compare(root, prior, scheme, stock_deck):
+    boundary = stock_options(ET.parse(stock_deck).getroot()) if scheme == 'DualSPHysics' else None
     run_dir = root / scheme
     with (prior/'dual/RunPARTs.csv').open() as handle:
         records = [r for r in csv.DictReader(handle, delimiter=';') if r['Part'].isdigit()]
@@ -29,7 +32,7 @@ def compare(root, prior, scheme):
                      ids=state.UIDs[fluid].cpu().numpy())
 
     diverged = run_channel(run_dir, 'sampled', 50, 10.001, int(steps[-1]), False, shifting=False,
-                           poiseuille=True, contact='off', scheme=scheme, accepted_observer=record)
+                           poiseuille=True, contact='off', scheme=scheme, accepted_observer=record, stock=boundary)
     assert not diverged
     run = load_json(run_dir/'summary.json')
     trajectory = load_json(run_dir/'trajectory.json')
@@ -80,8 +83,11 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('native_reference', type=Path)
     parser.add_argument('scheme', choices=('DualSPHysics', 'deltaSPH', 'score'))
+    parser.add_argument('--stock-deck', type=Path,
+                        default=Path(__file__).with_name('dualsphysics') / 'Poiseuille_Def.xml',
+                        help='XML input for the native Poiseuille run (defaults to its versioned definition)')
     args = parser.parse_args()
     if args.scheme == 'score':
         score(args.output, args.native_reference)
     else:
-        compare(args.output, args.native_reference, args.scheme)
+        compare(args.output, args.native_reference, args.scheme, args.stock_deck)
