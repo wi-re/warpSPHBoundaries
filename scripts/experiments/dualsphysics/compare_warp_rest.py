@@ -34,19 +34,55 @@ def write_table(path, rows):
         writer.writerows(rows)
 
 
+def native_pressure(analysis, run, roll, moving):
+    gauge = np.loadtxt(analysis/'gauge_Press.csv', delimiter=';', skiprows=4, usecols=(1, 2))
+    support = np.loadtxt(analysis/'gauge_Kcorr.csv', delimiter=';', skiprows=4, usecols=(2,))
+    with (run/'RunPARTs.csv').open() as stream:
+        accepted = np.array([float(row['TimeStep [s]']) for row in csv.DictReader(stream, delimiter=';')
+                             if row['Part'].isdigit()])
+    np.testing.assert_allclose(gauge[:, 0], accepted, rtol=1e-5, atol=1e-9)
+    if moving:
+        x, z = np.loadtxt(analysis/'gauge_Pos.csv', delimiter=';', skiprows=2, usecols=(2, 4)).T
+        drive = np.rad2deg(np.arctan2(-.45*z-.093*x, -.45*x+.093*z))
+    else:
+        # The native acceleration file interpolates sine and cosine independently.
+        theta = np.deg2rad(roll[:, 1])
+        drive = np.rad2deg(np.arctan2(np.interp(accepted, roll[:, 0], np.sin(theta)),
+                                    np.interp(accepted, roll[:, 0], np.cos(theta))))
+    return accepted, np.where(support >= .01, gauge[:, 1], 0.), drive, np.zeros_like(accepted)
+
+
+def measure_peaks(reference, centres, trace, grid, smooth):
+    t, p, angle, drift = trace
+    rows = impacts(reference, centres, t, p, grid, smooth)
+    for row in rows:
+        peak = row['peak_time_s']
+        row['drive_angle_at_peak_deg'] = float(np.interp(peak, t, angle))
+        row['clock_error_at_peak_ms'] = float(np.interp(peak, t, drift))
+    return rows
+
+
 def sloshing(warp, native, reference_dir, roll_path):
     reference = TC10Reference(reference_dir)
     roll = np.loadtxt(roll_path, skiprows=1, usecols=(0, 2))
-    for drive, names, anchor in [
-            ('physical', ('deltaSPH-physical',), native/'sloshing/physical-dp4/analysis'),
-            ('effective-gravity', ('deltaSPH-effective-gravity', 'DualSPHysics-effective-gravity'),
-             warp/'sloshing/effective-native/analysis')]:
-        output = warp/'sloshing'
-        native_summary = load(anchor/'comparison.json')
-        gauge = np.loadtxt(anchor/'gauge_Press.csv', delimiter=';', skiprows=4, usecols=(1, 2))
-        support = np.loadtxt(anchor/'gauge_Kcorr.csv', delimiter=';', skiprows=4, usecols=(2,))
-        traces = {'Native DualSPHysics': (gauge[:, 0], np.where(support >= .01, gauge[:, 1], 0.))}
-        histories = {'native': native_summary}
+    output = warp/'sloshing'
+    physical = native/'sloshing/physical-dp4'
+    moving = {'Native DualSPHysics (adaptive)': physical}
+    stationary = {
+        'Native DualSPHysics (fixed)': output/'effective-native-fixed',
+        'Native DualSPHysics (adaptive)': output/'effective-native',
+    }
+    for drive, names, native_runs in [
+            ('physical', ('deltaSPH-physical',), moving),
+            ('effective-gravity', ('deltaSPH-effective-gravity', 'DualSPHysics-matched-effective-gravity',
+                                   'DualSPHysics-effective-gravity'), stationary)]:
+        traces = {}
+        histories = {}
+        for label, anchor in native_runs.items():
+            analysis = anchor/'analysis'
+            histories[label] = load(analysis/'comparison.json')
+            traces[label] = native_pressure(analysis, anchor/('run' if drive == 'physical' else 'cpu-run'),
+                                            roll, drive == 'physical')
         for name in names:
             run = output/name
             desc = load(run/'summary.json')
@@ -58,33 +94,46 @@ def sloshing(warp, native, reference_dir, roll_path):
             result = dict(**desc, max_volume_departure_percent=float(100*max(abs(volume/volume[0]-1))),
                           max_sampled_outside=max(int(row['outside_count']) for row in history),
                           deepest_clearance_mm=1000*min(row['min_clearance_m'] for row in history))
+            dt = desc['dt_s']
+            steps = np.arange(desc['steps']+1)
+            clock = np.r_[0., np.cumsum(np.full(desc['steps'], dt, dtype='f4'), dtype='f4')].astype('f8')
+            indices = np.searchsorted(clock, t-1e-8)
+            np.testing.assert_allclose(t, clock[indices], rtol=0., atol=1e-8)
+            clock_drift = 1000*(t-steps[indices]*dt)
             if drive == 'physical':
                 angle = np.rad2deg([row['theta_rad'] for row in history])
                 prescribed = np.interp(t, roll[:, 0], roll[:, 1])
                 result['max_angle_error_deg'] = float(max(abs(angle-prescribed)))
+            else:
+                previous = clock[np.maximum(0, indices-1)]
+                angle = np.interp(previous, roll[:, 0], roll[:, 1])
+            result['max_clock_error_ms'] = float(max(abs(clock_drift)))
             histories[name] = result
-            traces[name] = (t, p)
-        if len(names) == 2:
-            assert histories[names[0]]['initial_sha256'] == histories[names[1]]['initial_sha256']
+            traces[name] = (t, p, angle, clock_drift)
+        assert all(histories[names[0]]['initial_sha256'] == histories[name]['initial_sha256'] for name in names[1:])
 
-        stable_overlap = min(t[-1] for t, _ in traces.values())
+        stable_overlap = min(trace[0][-1] for trace in traces.values())
         times = reference.impactTimes[reference.impactTimes+reference.window <= stable_overlap]
         scored = []
         fig, ax = plt.subplots(figsize=(10, 4.3), layout='constrained')
-        for label, (t, p) in traces.items():
+        for label, trace in traces.items():
+            t, p = trace[:2]
             grid, smooth = gaussianSmooth(t, p, reference.sigma)
             ax.plot(grid, smooth/1000, label=label)
-            for i, result in enumerate(impacts(reference, times, t, p, grid, smooth), 1):
+            for i, result in enumerate(measure_peaks(reference, times, trace, grid, smooth), 1):
                 scored.append(dict(case=label, impact=i, **result))
         rp = reference.pMean*100
         ax.plot(reference.tSmooth, reference.pSmooth*.1, label='TC10 experiment', color='.15', ls='--')
         measured = impacts(reference, times, reference.t, rp, reference.tSmooth, reference.pSmooth*100,
                            raw_pressure=reference.pMax*100)
+        for row in measured:
+            row['drive_angle_at_peak_deg'] = float(np.interp(row['peak_time_s'], roll[:, 0], roll[:, 1]))
+            row['clock_error_at_peak_ms'] = 0.
         scored.extend(dict(case='TC10 experiment', impact=i, **row) for i, row in enumerate(measured, 1))
         if scored:
             write_table(output/f'{drive}-impacts.csv', scored)
         ax.set(xlabel='Time (s)', ylabel='Sensor 1 pressure (kPa), 10 ms Gaussian',
-               xlim=(0, max(t[-1] for t, _ in traces.values())))
+               xlim=(0, max(trace[0][-1] for trace in traces.values())))
         ax.legend(frameon=False)
         ax.grid(alpha=.2)
         fig.savefig(output/f'{drive}-pressure.png', dpi=160)

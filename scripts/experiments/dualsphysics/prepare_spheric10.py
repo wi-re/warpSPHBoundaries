@@ -21,7 +21,8 @@ def box(commands, x0, x1, z0, z1):
     point(draw, 'size', x1-x0, z1-z0, y=.2)
 
 
-def generate(output, motion_file, dp, time_out, *, effective_gravity=False, record_timesteps=False):
+def generate(output, motion_file, dp, time_out, *, effective_gravity=False, record_timesteps=False,
+             fixed_dt=None):
     width, height, fill = .9, .508, .093
     left, right = -width/2, width/2
     layers = 4
@@ -122,6 +123,9 @@ def generate(output, motion_file, dp, time_out, *, effective_gravity=False, reco
                        'Shifting': 0, 'TimeMax': 7.5, 'TimeOut': time_out,
                        'RhopOutMin': 700, 'RhopOutMax': 1300}.items():
         element(parameters, 'parameter', key=key, value=value)
+    if fixed_dt is not None:
+        element(parameters, 'parameter', key='DtIni', value=fixed_dt)
+        element(parameters, 'parameter', key='DtFixed', value=fixed_dt)
     limits = element(parameters, 'simulationdomain')
     point(limits, 'posmin', -.70, -.35, y=0)
     point(limits, 'posmax', .70, .78, y=0)
@@ -137,6 +141,10 @@ if __name__ == '__main__':
     parser.add_argument('--output-step', type=float, default=.002)
     parser.add_argument('--effective-gravity', action='store_true')
     parser.add_argument('--record-timesteps', action='store_true')
+    parser.add_argument('--fixed-dt', type=float, help='Fixed accepted timestep in seconds, including the first step')
     args = parser.parse_args()
+    if args.fixed_dt is not None and args.fixed_dt <= 0.:
+        parser.error('--fixed-dt must be positive')
     generate(args.output, args.motion, args.dp, args.output_step,
-             effective_gravity=args.effective_gravity, record_timesteps=args.record_timesteps)
+             effective_gravity=args.effective_gravity, record_timesteps=args.record_timesteps,
+             fixed_dt=args.fixed_dt)
