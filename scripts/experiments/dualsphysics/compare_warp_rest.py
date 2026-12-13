@@ -62,7 +62,7 @@ def measure_peaks(reference, centres, trace, grid, smooth):
     return rows
 
 
-def sloshing(warp, native, reference_dir, roll_path):
+def sloshing(warp, native, reference_dir, roll_path, selected_drive, partial):
     reference = TC10Reference(reference_dir)
     roll = np.loadtxt(roll_path, skiprows=1, usecols=(0, 2))
     output = warp/'sloshing'
@@ -73,18 +73,25 @@ def sloshing(warp, native, reference_dir, roll_path):
         'Native DualSPHysics (adaptive)': output/'effective-native',
     }
     for drive, names, native_runs in [
-            ('physical', ('deltaSPH-physical',), moving),
+            ('physical', ('deltaSPH-physical-complete', 'DualSPHysics-physical'), moving),
             ('effective-gravity', ('deltaSPH-effective-gravity', 'DualSPHysics-matched-effective-gravity',
                                    'DualSPHysics-effective-gravity'), stationary)]:
+        if selected_drive and drive != selected_drive:
+            continue
         traces = {}
         histories = {}
         for label, anchor in native_runs.items():
             analysis = anchor/'analysis'
+            if partial and not (analysis/'comparison.json').exists():
+                continue
             histories[label] = load(analysis/'comparison.json')
             traces[label] = native_pressure(analysis, anchor/('run' if drive == 'physical' else 'cpu-run'),
                                             roll, drive == 'physical')
+        completed = []
         for name in names:
             run = output/name
+            if partial and not (run/'summary.json').exists():
+                continue
             desc = load(run/'summary.json')
             history = load(run/'trajectory.json')
             t = np.array([row['time_s'] for row in history])
@@ -110,7 +117,11 @@ def sloshing(warp, native, reference_dir, roll_path):
             result['max_clock_error_ms'] = float(max(abs(clock_drift)))
             histories[name] = result
             traces[name] = (t, p, angle, clock_drift)
-        assert all(histories[names[0]]['initial_sha256'] == histories[name]['initial_sha256'] for name in names[1:])
+            completed.append(name)
+        if not traces:
+            continue
+        assert all(histories[completed[0]]['initial_sha256'] == histories[name]['initial_sha256']
+                   for name in completed[1:])
 
         stable_overlap = min(trace[0][-1] for trace in traces.values())
         times = reference.impactTimes[reference.impactTimes+reference.window <= stable_overlap]
@@ -130,19 +141,33 @@ def sloshing(warp, native, reference_dir, roll_path):
             row['drive_angle_at_peak_deg'] = float(np.interp(row['peak_time_s'], roll[:, 0], roll[:, 1]))
             row['clock_error_at_peak_ms'] = 0.
         scored.extend(dict(case='TC10 experiment', impact=i, **row) for i, row in enumerate(measured, 1))
+        stem = f'{drive}-partial' if partial else drive
         if scored:
-            write_table(output/f'{drive}-impacts.csv', scored)
+            write_table(output/f'{stem}-impacts.csv', scored)
         ax.set(xlabel='Time (s)', ylabel='Sensor 1 pressure (kPa), 10 ms Gaussian',
                xlim=(0, max(trace[0][-1] for trace in traces.values())))
         ax.legend(frameon=False)
         ax.grid(alpha=.2)
-        fig.savefig(output/f'{drive}-pressure.png', dpi=160)
+        fig.savefig(output/f'{stem}-pressure.png', dpi=160)
         plt.close(fig)
-        (output/f'{drive}-comparison.json').write_text(json.dumps(histories, indent=2)+'\n')
+        (output/f'{stem}-comparison.json').write_text(json.dumps(histories, indent=2)+'\n')
+
+
+def hydrostatic_speed_windows(label, history):
+    time = np.array([float(row['time_s']) for row in history])
+    speed = np.array([float(row['rms_speed_m_s']) for row in history])
+    for lower, upper in ((0., 1.), (1.5, 2.)):
+        grid = np.r_[lower, time[(time > lower) & (time < upper)], upper]
+        sampled = np.interp(grid, time, speed)
+        start, end = sampled[:-1], sampled[1:]
+        integral = np.dot(np.diff(grid), start*start + start*end + end*end) / 3.
+        rms = 1000*np.sqrt(integral/(upper-lower))
+        yield dict(solver=label, start_s=lower, end_s=upper, rms_speed_mm_s=rms)
 
 
 def static(warp, native, partial):
     rows = []
+    hydrostatic = []
     for case, tag in STATIC_CASES:
         if partial and not all((warp/case/tag/scheme/'summary.json').is_file()
                                for scheme in ('deltaSPH', 'DualSPHysics')):
@@ -168,6 +193,9 @@ def static(warp, native, partial):
                 frame = max(int(path.stem.split('_')[-1]) for path in (checkpoint/'data').glob('PartCsv_*.csv'))
                 _, y, _, _, _, rho = read_frame(checkpoint, frame).T
                 p = eos(rho, props['rhop0'], props['b'], props['gamma'])
+                if case == 'periodic-hydrostatic':
+                    with (native/case/'comparison'/f'{tag}.csv').open() as stream:
+                        hydrostatic.extend(hydrostatic_speed_windows(scheme, list(csv.DictReader(stream))))
                 data = dict(time_s=final['time_s'], speed_rms_mm_s=1000*final['rms_speed_m_s'],
                             pressure_rms_pa=final['rms_pressure_error_pa'],
                             energy_j_per_m=final['kinetic_energy'],
@@ -178,6 +206,8 @@ def static(warp, native, partial):
                 desc = load(run/'summary.json')
                 fields = np.load(run/'endpoint.npz')
                 history = load(run/'trajectory.json')
+                if case == 'periodic-hydrostatic':
+                    hydrostatic.extend(hydrostatic_speed_windows(scheme, history))
                 final = history[-1]
                 y, p = fields['z'], fields['pressure']
                 exact = np.full_like(y, 25.) if pipe else hydrostatic_pressure(
@@ -205,6 +235,8 @@ def static(warp, native, partial):
     if rows:
         filename = 'static-comparison-partial.csv' if partial else 'static-comparison.csv'
         write_table(warp/filename, rows)
+    if hydrostatic:
+        write_table(warp/'periodic-hydrostatic-speed.csv', hydrostatic)
 
 
 if __name__ == '__main__':
@@ -212,7 +244,8 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('native', type=Path)
     parser.add_argument('group', choices=('static', 'sloshing'))
-    parser.add_argument('--partial', action='store_true', help='Score finished static runs separately')
+    parser.add_argument('--partial', action='store_true', help='Score available outputs separately')
+    parser.add_argument('--drive', choices=('physical', 'effective-gravity'), help='Select one sloshing control')
     parser.add_argument('--reference', type=Path,
                         default=Path('../warpSPHCases/cases/free-surface/sloshing-tank'))
     parser.add_argument('--roll-data', type=Path,
@@ -221,4 +254,4 @@ if __name__ == '__main__':
     if args.group == 'static':
         static(args.output, args.native, args.partial)
     else:
-        sloshing(args.output, args.native, args.reference, args.roll_data)
+        sloshing(args.output, args.native, args.reference, args.roll_data, args.drive, args.partial)
