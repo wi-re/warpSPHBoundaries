@@ -2,6 +2,8 @@
 
 Each case compares the DualSPHysics executable, warpSPH's DualSPHysics scheme at `c3d84b0e`, and the FP64 alternative tested in the SPHERIC rolling tank. The two warpSPH runs use the same case inputs, kernel and density-diffusion operator. Ordinary particle shifting and no-penetration shifting are disabled. Native reference runs with identical settings can be reused. The [benchmark inventory](dualsphysics-benchmarks.md) lists the physical observables and independent references.
 
+The replica is the named DualSPHysics implementation in warpSPH. Two numerical distinctions apply even with the same physical input. For 2D Wendland C2 the native executable uses $0.557$ and $-2.7852$ for the value and gradient coefficients before the powers of $h$. warpSPHCore uses $7/(4\pi)$ and $-35/(4\pi)$. Native particle density and velocity use single precision, whereas the two warpSPH simulations use double precision. Differences in wall closure, particle removal, and inlet and outlet conditions are reported with each comparison. [Kernel expressions and wall-motion measurements](warpsph-sloshing-rest-comparison.md#wall-position-during-the-force-evaluations-and-wendland-coefficients)
+
 ## What changes in the alternative
 
 Write $R_m$ for the midpoint density rate, $\rho_m$ for the midpoint density and $q=\Delta t R_m/\rho_m$. For a fluid particle the replica accepts $\rho_{n+1}=\rho_n(1+q/2)/(1-q/2)$. The alternative accepts $\rho_{n+1}=\rho_n+\Delta t R_m$. This switch applies even in a periodic domain with no walls. Both use the same fluid predictor.
