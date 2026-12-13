@@ -39,6 +39,24 @@ def native_ghosts(path, wall_rows):
     return offset[rows].astype(np.float64)
 
 
+def recorded_timesteps(path, records):
+    with path.open() as stream:
+        steps = np.loadtxt((line[len('ACCEPTED_DT,'):] for line in stream if line.startswith('ACCEPTED_DT,')),
+                           delimiter=',', ndmin=2)
+    starts, increments = steps[:, 1:3].T
+    np.testing.assert_array_equal(steps[:, 0], np.arange(len(steps)))
+    np.testing.assert_array_equal(starts[1:], starts[:-1] + increments[:-1])
+    if starts[0] != 0 or not np.isfinite(steps).all() or not np.all(increments > 0):
+        raise ValueError(f'Invalid native timestep record in {path}')
+    times = np.r_[starts, starts[-1] + increments[-1]]
+    frames = np.cumsum([int(row['Steps'].replace(',', '')) for row in records])
+    if frames[-1] != len(increments):
+        raise ValueError(f'{path} has {len(increments)} accepted steps, expected {frames[-1]}')
+    np.testing.assert_allclose(times[frames], [float(r['TimeStep [s]']) for r in records], atol=1e-12, rtol=0)
+    # The runner also asks for the next step after accepting its final state.
+    return times, np.r_[increments, min(steps[-1, 3:5])]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('native', type=Path, help='Case directory from a stock DualSPHysics run')
@@ -47,6 +65,7 @@ def main():
     parser.add_argument('--source', type=Path, help='Use warpSPH from this src directory')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--until', type=float)
+    parser.add_argument('--native-step-log', type=Path, help='Use accepted steps recorded by observe_accepted_dt.patch')
     parser.add_argument('--execution', choices=('eager', 'graph', 'auto'), default='eager')
     args = parser.parse_args()
     if args.source:
@@ -207,7 +226,8 @@ def main():
 
     interval = spec['output_interval_s']
     final_step = None
-    if weir:
+    timestep = defaultTimestep if weir else None
+    if weir and args.native_step_log is None:
         targets = iter(sorted({*(i * interval for i in range(int(until / interval) + 1)), until}))
     else:
         with (native / 'run/RunPARTs.csv').open() as stream:
@@ -218,6 +238,18 @@ def main():
             # the requested end time by one fixed step.
             final_step = sum(int(row['Steps'].replace(',', '')) for row in records)
             until = saved[-1]
+        if args.native_step_log is not None:
+            if get_torch_precision() != torch.float64:
+                raise ValueError('Native adaptive step replay requires FP64')
+            times, increments = recorded_timesteps(args.native_step_log, records)
+            dt = float(increments[0])
+
+            def timestep(ctx, system):
+                time = ctx.readTime(system)
+                step = int(np.searchsorted(times, time - 1e-12))
+                if step >= len(times) or abs(times[step]-time) > 1e-12:
+                    raise ValueError(f'Accepted time {time} is absent from the native timestep record')
+                return float(increments[step])
         targets = iter(saved)
     target = next(targets)
     sampled_time = None
@@ -246,7 +278,7 @@ def main():
         return {}
 
     case = Case(name=name, scheme=args.scheme, buildSystem=build, configureScheme=configure,
-                initialConditions=initialize, diagnostics=observe, timestep=defaultTimestep if weir else None)
+                initialConditions=initialize, diagnostics=observe, timestep=timestep)
     case_spec = CaseSpec(caseName=name, scheme=args.scheme, nx=round(spec.get('length_m', 1.) / dp),
                          L=spec.get('length_m', 1.), n_h=support / dp, periodic=periodic,
                          integrationScheme='symplecticEuler', nSteps=final_step, tLimit=until, dt=dt, adaptiveDt=weir,
