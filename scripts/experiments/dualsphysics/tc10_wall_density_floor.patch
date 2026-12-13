@@ -1,0 +1,24 @@
+--- a/src/rolling_experiment.py
++++ b/src/rolling_experiment.py
+@@ -12 +12,2 @@
+-assert ablation in ('control', 'wall-position', 'wall-velocity', 'wall-density', 'fluid-density')
++assert ablation in ('control', 'wall-position', 'wall-velocity', 'wall-density', 'fluid-density',
++                    'refit-floor', 'predicted-unfloored')
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -143 +143 @@
+-                if stageIndex != 1 or rolling_experiment.ablation != "wall-density":
++                if stageIndex != 1 or rolling_experiment.ablation not in ("wall-density", "predicted-unfloored"):
+@@ -145,0 +146,3 @@
++                if stageIndex == 1 and rolling_experiment.ablation == "refit-floor":
++                    currentState.densities = torch.where(currentState.kinds == 1,
++                        currentState.densities.clamp_min(schemeConfig.fluid.restDensity), currentState.densities)
+--- a/src/warpSPH/systems/weaklyCompressible.py
++++ b/src/warpSPH/systems/weaklyCompressible.py
+@@ -153,2 +153,4 @@
+-            self.state.densities = self.state.densities.index_copy(
+-                0, walls, midpoint.clamp_min(kwargs['schemeConfig'].fluid.restDensity))
++            import rolling_experiment
++            if rolling_experiment.ablation != 'predicted-unfloored':
++                midpoint = midpoint.clamp_min(kwargs['schemeConfig'].fluid.restDensity)
++            self.state.densities = self.state.densities.index_copy(0, walls, midpoint)

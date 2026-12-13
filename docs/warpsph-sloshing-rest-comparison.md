@@ -73,6 +73,68 @@ python "$experiment/run_warp_rest.py" "$root/substep-alternative/run" \
 python "$driver/compare_tc10_substeps.py" "$root" ../warpSPHCases/cases/free-surface/sloshing-tank --movie
 ```
 
+### Right-wall ablations from 3.100 s
+
+Every warpSPH branch resumes the same accepted FP64 state at step 38,750, recovered from the alternative's 2.8 s checkpoint. All branches use the alternative's kernel, fluid predictor, fixed 80 µs timestep, larger search box and eager execution through 4.30008 s. The geometry arm holds only wall positions and ghost offsets at the second stage. The velocity arm supplies both stages with the wall displacement from the last completed step divided by its duration. The Padé arm changes only the accepted fluid density. The wall-density arm uses the predictor's original-mDBC wall density advanced by half a continuity step and bounded below by rest density. Each branch still refits the walls at the start and accepted end of the step.
+
+The additional midpoint density comparison crosses two choices: the fresh mDBC reconstruction versus the half-step continuity prediction, and whether to apply $\rho_b\leftarrow\max(\rho_b,\rho_0)$ after that estimate. The density floor applies only to wall rows in this diagnostic. The fluid pressure field and EOS are unchanged.
+
+At the 3.50–3.70 s roll, applying a rest-density floor to the midpoint reconstruction reduced the maximum right-wall crossing from 11.352 to 0.773 mm. With the half-step prediction, removing that floor took the maximum from zero to 13.215 mm. The right-wall count includes fluid centres beyond the right-hand face and between the floor and roof in tank coordinates. The final column includes all tank faces and follows escaped particles through 4.30008 s. Positions and velocities were recorded every 2 ms.
+
+| Midpoint wall or fluid change from the alternative | Distinct centres beyond right face, 3.50–3.70 s | Maximum beyond right face at once | Maximum distance past right face in window (mm) | Maximum distance outside any face in full replay (mm) |
+|---|---:|---:|---:|---:|
+| Unchanged alternative, refit without a floor | 19 | 11 | 11.352 | 14.152 |
+| Hold wall geometry for midpoint forces | 11 | 10 | 3.851 | 4.367 |
+| Carry previous step's wall velocity | 17 | 13 | 12.504 | 15.614 |
+| Restore Padé fluid density update | 12 | 11 | 681.542 | 4672.750 |
+| Predict wall density with rest-density floor | 0 | 0 | 0.000 | 0.493 |
+| Refit wall density with rest-density floor | 2 | 2 | 0.773 | 1.027 |
+| Predict wall density without a floor | 25 | 24 | 13.215 | 7680.357 |
+
+A separate one-step replay from 3.500 s held the incoming fluid state fixed. Predictor forces, midpoint particle coordinates, velocities and fluid densities agreed exactly across the four wall-density treatments. At the corrector, 112 of 476 right-wall samples away from the corners had negative pressure under the unbounded reconstruction. The minimum was −6.72 kPa. With the floor these pressures were at least zero. Of 265 interior fluid centres within 16 mm of that wall and away from its corners, three changed from outward to inward sampled-wall pressure acceleration. The largest change was on UID 4160, where that component decreased from +222.87 to +139.29 m/s². Positive points out through the right face.
+
+At 3.100 s the replay's fluid coordinates differed from the uninterrupted alternative by 1.13×10⁻¹² m RMS, growing to 0.030 mm at 3.500 s, 6.35 mm at 3.700 s and 44.6 mm at 4.300 s. The unchanged replay reproduced the multi-particle impact failure, but stopped short of a full 16 mm support-length crossing through 4.30 s. All seven branches used the same checkpoint and had byte-identical initial fluid coordinates, velocities and UIDs. These comparisons identify sensitivity to the wall-density treatment for this impact.
+
+[Fluid speed video, including DualSPHysics](../results/dualsphysics-wall-alignment/substep-alternative/ablation-3p1/fluid-speed.mp4) · [Wall-relative normal velocity and vectors](../results/dualsphysics-wall-alignment/substep-alternative/ablation-3p1/wall-normal-velocity.mp4) · [Particle counts, distances, stage checks and pressure forces](../results/dualsphysics-wall-alignment/substep-alternative/ablation-3p1/comparison.json)
+
+**Reproduction.** Use the isolated source copy, directory variables and Python environment from the preceding section. Apply both additional patches, then run:
+
+```bash
+patch -d "$experiment" -p1 < "$driver/tc10_right_wall_ablations.patch"
+patch -d "$experiment" -p1 < "$driver/tc10_wall_density_floor.patch"
+out="$root/substep-alternative/ablation-3p1"
+input=results/dual-case-survey/sloshing/physical-dp4/run
+run_arm() {
+    name=$1
+    arm=$2
+    stepfile=$3
+    stop=$4
+    shift 4
+    TC10_ABLATION="$arm" python "$experiment/run_warp_rest.py" "$out/$name" "$input" sloshing DualSPHysics \
+        --warp-source "$experiment" --drive physical --precision float64 --track-native-id 7312 \
+        --no-graph --resume "$stepfile" --until "$stop" "$@"
+}
+run_arm checkpoint control "$root/substep-alternative/run/trajectory/step_35000.h5" 3.100001 --checkpoint-steps 38750
+common="$out/checkpoint/trajectory/step_38750.h5"
+for arm in control wall-position wall-velocity wall-density fluid-density refit-floor predicted-unfloored; do
+    run_arm "$arm" "$arm" "$common" 4.300001
+done
+run_arm impact-checkpoint control "$common" 3.500001 --checkpoint-steps 43750
+sed 's/from trace_sloshing_stage import record_stages/from trace_tc10_wall_pressure import record_stages/' \
+    "$experiment/run_warp_rest.py" > "$experiment/run_wall_pressure_check.py"
+for arm in control refit-floor predicted-unfloored wall-density; do
+    TC10_ABLATION="$arm" python "$experiment/run_wall_pressure_check.py" "$out/impact-$arm" "$input" sloshing DualSPHysics \
+        --warp-source "$experiment" --drive physical --precision float64 --track-native-id 7312 --no-graph \
+        --resume "$out/impact-checkpoint/trajectory/step_43750.h5" --until 3.500040 --every-step --trace-stages
+done
+mkdir -p "$out/native-velocity"
+../DualSPHysics/bin/linux/PartVTK_linux64 -dirdata "$root/dual-cpu-fixed80us/run/data" -first:1550 -last:2150 \
+    -savecsv "$out/native-velocity/fluid" -onlytype:-all,+fluid -vars:-all,+idp,+vel
+python "$driver/compare_tc10_right_wall.py" "$root"
+python "$driver/render_tc10_velocities.py" "$root" speed
+python "$driver/render_tc10_velocities.py" "$root" normal
+```
+
 ### Wall position during the force evaluations and Wendland coefficients
 
 Each experiment used the physically rolling 4 mm SPHERIC tank, original mDBC, 5,175 fluid particles, the same particle release and a fixed 80 µs step through 7.2 s. Shifting and the optional contact correction were off. We checked the particle centres at every saved frame, about 2 ms apart. All runs had centres cross the physical wall. All solver modifications were confined to experimental builds.

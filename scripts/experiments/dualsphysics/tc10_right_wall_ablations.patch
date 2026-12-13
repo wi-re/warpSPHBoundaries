@@ -1,0 +1,62 @@
+--- a/run_warp_rest.py
++++ b/run_warp_rest.py
+@@ -284 +284 @@
+-                                     tank_position=pos, uid=uids))
++                                     tank_position=pos, world_velocity=velocity, uid=uids))
+--- a/src/rolling_experiment.py
++++ b/src/rolling_experiment.py
+@@ -2,0 +3 @@
++import os
+@@ -9,0 +11,3 @@
++ablation = os.environ.get('TC10_ABLATION', 'control')
++assert ablation in ('control', 'wall-position', 'wall-velocity', 'wall-density', 'fluid-density')
++
+@@ -21,0 +26,27 @@
++
++
++def stage_placement(state, initial, time, dt, stage):
++    placed = place_at_time(state, time)
++    if ablation == 'wall-position' and stage == 1:
++        # Keep instantaneous midpoint velocities. Only the geometry is held.
++        for body in placed.rigidBodies:
++            for rows in (body.particleIndices, body.ghostParticleIndices):
++                placed.positions[rows] = initial.positions[rows]
++                placed.ghostOffsets[rows] = initial.ghostOffsets[rows]
++    if ablation == 'wall-velocity':
++        # The previous scheme carries the last completed step's displacement
++        # into both RHS evaluations. For stage 1, time is the midpoint.
++        start = time - (dt / 2 if stage == 1 else 0.)
++        from warpSPH.rigidBody.transformation import getTransformationMatrix
++        now = torch.as_tensor(start, dtype=placed.positions.dtype, device=placed.positions.device).reshape(1)
++        pose = torch.zeros_like(placed.bodyPoses)
++        pose[0, 2] = curve(now)[0]
++        rotation = getTransformationMatrix(pose[0])[:2, :2]
++        pose[0, 2] = curve((now - dt).clamp_min(0.))[0]
++        prior_rotation = getTransformationMatrix(pose[0])[:2, :2]
++        for body in placed.rigidBodies:
++            wall = body.particlePositions
++            carried = (wall @ rotation.T - wall @ prior_rotation.T) / dt
++            placed.velocities[body.particleIndices] = carried
++            placed.velocities[body.ghostParticleIndices] = carried
++    return placed
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -83 +83,2 @@
+-    currentSystem.state = rolling_experiment.place_at_time(currentSystem.state, currentSystem.t)
++    currentSystem.state = rolling_experiment.stage_placement(
++        currentSystem.state, currentSystem.motionStart, currentSystem.t, config.dt, stageIndex)
+@@ -141,2 +142,4 @@
+-                currentState.densities = reconstructOriginalMdbc(
+-                    currentState, config, adjacency, schemeConfig.fluid.restDensity)
++                import rolling_experiment
++                if stageIndex != 1 or rolling_experiment.ablation != "wall-density":
++                    currentState.densities = reconstructOriginalMdbc(
++                        currentState, config, adjacency, schemeConfig.fluid.restDensity)
+--- a/src/warpSPH/systems/weaklyCompressible.py
++++ b/src/warpSPH/systems/weaklyCompressible.py
+@@ -263,0 +264,5 @@
++            if rolling_experiment.ablation == 'fluid-density':
++                from ..modules.dualsphysics.symplectic import correctDensity
++                pade = correctDensity(initialState.state.densities, lastState.densities,
++                                      updateValues[-1].drhodt, self.state.kinds, dt)
++                self.state.densities = torch.where(self.state.kinds == 0, pade, self.state.densities)
