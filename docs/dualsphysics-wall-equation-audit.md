@@ -4,7 +4,7 @@ This source comparison follows stock DualSPHysics 5.4.355 at `ef3721a86` (C++ CP
 
 ## Original mDBC and DBC after the audit
 
-warpSPH commits `2963e9e9` and `c450e0d1` implement stock original mDBC and ordinary DBC in the named symplectic scheme. The comparison beginning in the next section records the earlier revision `1fbdb361`. The measurements here use fixed walls. The moving-wall stage and mDBC2 findings below remain open.
+warpSPH commits `2963e9e9` and `c450e0d1` implement original mDBC and ordinary DBC in the named symplectic scheme. The measurements here use fixed walls. The tables below describe warpSPH at `1fbdb361`. The subsequent mDBC2 free-slip velocity repair is described in [Free-slip wall velocities](#free-slip-wall-velocities).
 
 Let $b$ be a wall particle, $j$ a fluid neighbour and $G_{bj}=\nabla_b W(x_b-x_j)$. For DBC the predictor takes $\widehat\rho_b=\rho_b^n$. For original mDBC, a nonzero ghost offset selects the first-order density reconstruction in the next section, using the stock determinant threshold and Shepard/rest-density branches. Zero offset keeps the DBC predictor anchor. The physical wall velocity enters the continuity rate at each force evaluation. The stock and warpSPH updates are
 
@@ -73,6 +73,22 @@ Let $v_B$ be the carried physical wall velocity, $v_G=\sum V_jW_{gj}v_j/S$, $n=s
 | Other Warp velocity choices | Stock first selects DBC/mDBC slip mode, then its velocity consumers. | `zeros` sets zero; `constant` preserves the current row; `extended` uses local extrapolation. Velocity settings alone do not select the stock wall-density mode. |
 
 For warpSPH the $v_G$ denominator is $S+10^{-7}$ and its sampled $n$ uses $|s|+10^{-7}$. These regularizers are equation differences. At low $S$ they attenuate the velocity itself. For bodies without paired ghost rows the separate Warp viscosity route performs normalized mirrored-point sampling with another policy. Stock also has a wall-only viscosity multiplier `ViscoBoundFactor`. The audited shared delta-SPH viscous particle kernel uses the scheme coefficient. A value of one masks that input difference. Stock's no-normal mDBC2 density mode falls back to DBC, but the tangential-velocity scratch is reserved, only written by the nonzero-normal branch, and read by the mDBC2 wall viscosity loop. A defined fallback viscous velocity for an interacting zero-normal row could not be established from these writes. Coverage requires an actual reachable row and an observed reference value before adopting a rule. See `JSphCpu_mdbc.cpp:233–240,399–432`, `JSphCpu.cpp:878–886,989–1004,1341–1345`, `JSphCpuSingle.cpp:764–770`, `JSphGpu_ker.cu:613–623,726–749`; Warp `modules/mdbc/velocity.py:75–199,253–321`, `modules/mdbc/viscosityVelocity.py:11–74`, and `schemes/weaklyCompressible/deltaSPH.py:146–173`.
+
+## Free-slip wall velocities
+
+At `b96b8408`, warpSPH's DualSPHysics scheme supplies the physical wall velocity $v_B$ to fluid continuity on both force evaluations. At a submerged ghost its viscous reference is
+
+$$
+v_b^{\mathrm{visc}}=v_G-(v_G\cdot n)n,\qquad
+v_G=\frac{\sum_j (m_j/\rho_j)W(x_g-x_j)v_j}{\sum_j(m_j/\rho_j)W(x_g-x_j)},\qquad
+n=\frac{x_g-x_b}{|x_g-x_b|}.
+$$
+
+Both artificial and laminar viscosity use $v_i-v_b^{\mathrm{visc}}$. The tangent projection also supplies the relative velocity used in the viscous timestep statistic. The expression for a dry ghost uses $v_B$ in place of $v_G$. Dry means $-\sum_j(m_j/\rho_j)(x_g-x_j)\cdot\nabla_g W_{gj}\leq0$. This change corrects the velocities read by the force equations. The density reconstruction, effective mass of dry walls and accepted wall density still differ.
+
+We measured the inputs at the actual fluid–wall pairs in the DualSPHysics CPU executable, then evaluated warpSPH on the same 4,096 fluid positions, velocities and densities. The bounded Taylor–Green walls were stationary. On the 1,056 wall particles used at release, the continuity velocity differed by 0.6950 m/s vector RMS before the fix and agreed exactly afterwards. The viscous velocity difference fell from 0.08070 m/s to $2.06\times10^{-8}$ m/s. At the midpoint, on 924 contributing walls, those errors fell from 0.6921 m/s to zero and from 0.07369 m/s to $1.90\times10^{-8}$ m/s. The release fluid density-rate error from wall pairs fell from 0.1923 to $1.17\times10^{-6}$ kg m⁻³ s⁻¹. [Release measurements](../results/free-slip-velocity/rotating/bounded-taylor-green/frozen-corrected-2-inputs-2.json) · [Midpoint measurements](../results/free-slip-velocity/rotating/bounded-taylor-green/frozen-corrected-3-inputs-3.json)
+
+For a zero wall-to-ghost offset warpSPH retains the physical wall velocity. The DualSPHysics CPU source skips the tangent write for that row. Of the five benchmark geometries with this wall law, only the English wedge has zero offsets. Its 36 such walls were at least 107.64 mm from fluid in all 101 saved DualSPHysics frames. The kernel support was 80 mm. [Wedge distances](../results/free-slip-velocity/english-wedge-zero-offset.json)
 
 ## No-penetration when switched on
 
