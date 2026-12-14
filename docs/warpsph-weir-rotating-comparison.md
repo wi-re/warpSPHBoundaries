@@ -1,5 +1,13 @@
 # Stock DualSPHysics and warpSPH on weir and rotating-flow benchmarks
 
+**Free-surface setup failure.** The historical `run_warp_matched.py` weir
+comparisons disabled the particle surface detector in both warpSPH schemes.
+Their gauge and profile measurements are historical diagnostics. The separate
+weir runs labelled `core-free-surface` recorded detection enabled. This
+finding concerns the warpSPH weir setup. The DualSPHysics executable and
+the enclosed and fully periodic rotating flows have separate configurations.
+[Run inventory and evidence](../results/free-surface-correction/case-setup-audit.csv)
+
 The comparisons run stock DualSPHysics 5.4, warpSPH `DualSPHysics`, and
 base warpSPH `deltaSPH`. Both Warp runs use the fluid coordinates, velocities,
 and densities exported at stock time zero, with equality checked before

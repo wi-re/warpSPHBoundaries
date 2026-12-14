@@ -1,5 +1,12 @@
 # DualSPHysics and the refit-plus-floor comparison
 
+**Free-surface setup caveat.** The documented rest driver disabled the
+surface detector for the open tanks, including the free surface above the
+periodic floor. The archived rolling-tank replica driver also disabled it.
+These runs cannot qualify free-surface behavior. Verify the source of each
+experimental driver copy before attributing the same setting to its run.
+[Run inventory and evidence](../results/free-surface-correction/case-setup-audit.csv)
+
 Each case compares the DualSPHysics executable, warpSPH's DualSPHysics scheme at `c3d84b0e`, and the FP64 alternative tested in the SPHERIC rolling tank. The two warpSPH runs use the same case inputs, kernel and density-diffusion operator. Ordinary particle shifting and no-penetration shifting are disabled. Native reference runs with identical settings can be reused. The [benchmark inventory](dualsphysics-benchmarks.md) lists the physical observables and independent references.
 
 The subsequent free-slip comparison covers bounded Taylor–Green, the flat and wedge hydrostatic tanks, and the Marrone and Martin–Moyce dam breaks. The correction in warpSPH commit `b96b8408` uses wall motion for continuity and the projected ghost velocity for viscosity. For the flat and wedge cases, `scripts/experiments/dualsphysics/score_free_slip_rest.py results/free-slip-velocity` checks the releases and measures the velocity and pressure changes on the native timestep sequence. [Equations and same-state measurements](dualsphysics-wall-equation-audit.md#free-slip-wall-velocities) · [Results before and after the free-slip correction](../results/free-slip-velocity/comparison.md)

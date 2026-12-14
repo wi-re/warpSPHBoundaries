@@ -1,5 +1,13 @@
 # warpSPH and native DualSPHysics sloshing and rest comparison
 
+**Free-surface setup failure.** The historical `run_warp_rest.py` overwrote
+the sloshing case's enabled detector. The same callback disabled detection
+for the open periodic hydrostatic floor and the English tank comparisons.
+Results from that setup cannot qualify these free-surface cases. The Ferrand
+pipe is filled between two walls. Historical runs made with other driver
+copies require their own provenance check.
+[Run inventory and evidence](../results/free-surface-correction/case-setup-audit.csv)
+
 The comparison uses registered warpSPH `deltaSPH` and `DualSPHysics` from
 `ba88a2b6` with the runner correction `e933b172` for the moving-wall
 runs, and stock DualSPHysics 5.4.355 from `ef3721a86`. Both warpSPH
