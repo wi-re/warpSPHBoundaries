@@ -114,7 +114,7 @@ def run_case(args):
         else:
             boundary.configure(sc)
         sc.fluid.polytropicExponent = gamma
-        sc.surfaceDetectionConfig.active = False
+        sc.surfaceDetectionConfig.active = not pipe
         sc.gravityConfig.magnitude = gravity
         sc.gravityConfig.direction = domain.min.new_tensor((0., -1.))
         if sloshing:
@@ -179,6 +179,7 @@ def run_case(args):
         setup['precision'] = args.precision
         setup.update(fluid_count=len(fluid), wall_count=len(walls), dp_m=dp, dt_s=dt, support_m=support,
                      c0_m_s=c0, rest_density=rho0, drive=args.drive if sloshing else None,
+                     surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
                      density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
                      density_delta=ctx.schemeConfig.diffusionParams.densityDelta,
                      viscosity_alpha=ctx.schemeConfig.diffusionParams.inviscidAlpha,
@@ -299,6 +300,8 @@ def run_case(args):
         np.testing.assert_array_equal(np.sort(fluid_uids), np.arange(len(fluid)))
         endpoint['native_id'] = fluid[fluid_uids, 2].astype(np.int64)
         endpoint['velocity_m_s'] = final.velocities[:len(fluid)].detach().cpu().numpy()
+        if final.surfaceIndicators is not None:
+            endpoint['surface'] = final.surfaceIndicators[:len(fluid)].bool().detach().cpu().numpy()
         np.savez_compressed(output/'endpoint.npz', **endpoint)
     (output/'trajectory.json').write_text(json.dumps(recorded, indent=2, allow_nan=False)+'\n')
     summary = dict(**setup, scheme=args.scheme, frames=len(recorded), steps=result.nSteps, wall_seconds=result.wallTime,

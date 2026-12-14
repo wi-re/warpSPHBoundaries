@@ -150,7 +150,7 @@ def main():
         else:
             boundary.configure(scheme)
         scheme.fluid.polytropicExponent = constants['gamma']
-        scheme.surfaceDetectionConfig.active = False
+        scheme.surfaceDetectionConfig.active = weir
         scheme.shiftProperties.active = shift
         scheme.gravityConfig.active = weir
 
@@ -222,7 +222,8 @@ def main():
             np.savez(output / 'initial-wall-geometry.npz', positions=positions, ghosts=ghosts)
         setup = dict(source=str(Path(warpSPH.__file__).resolve()), native=str(native),
                      initial_csv_sha256=sha256(initial.read_bytes()).hexdigest(),
-                     scheme=ctx.spec.scheme, density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
+                     scheme=ctx.spec.scheme, surface_detection=ctx.schemeConfig.surfaceDetectionConfig.active,
+                     density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
                      time_centred_continuity=ctx.schemeConfig.timeCentredContinuity, shifting=shift,
                      sound_speed_m_s=c0, support_m=support, initial_dt_s=dt, rest_density_kg_m3=rho0,
                      stock_ghost_matches=ctx.scratch.get('native_ghost_matches', 0),
@@ -269,7 +270,9 @@ def main():
                                      state.densities[mask], state.UIDs[mask])).detach().cpu().numpy()
         path = output / f'part-{time:015.9f}.npz'
         pending = path.with_suffix('.pending.npz')
-        np.savez(pending, fields=fields, time=time)
+        surface = state.surfaceIndicators
+        extra = {} if surface is None else {'surface': surface[mask].bool().detach().cpu().numpy()}
+        np.savez_compressed(pending, fields=fields, time=time, **extra)
         pending.replace(path)
         sampled_time = time
 
