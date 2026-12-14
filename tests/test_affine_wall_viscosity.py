@@ -25,7 +25,6 @@ def test_affine_viscosity_on_tank_floor(tensor, wall, projected, slip, maple, mo
     from warpSPH.rigidBody.loads import BodyLoadChannel, newStageLoads, reduceStageLoads
     from warpSPH.runner.runner import prepareContext
     from warpSPHCore import OperationDirection, SupportScheme, buildVerletList
-    from warpSPHCore.kernels.host_properties import sphKernel_xi
     from warpSPHBoundaries import fluxbridge as fb
 
     like = tensor(0)
@@ -113,7 +112,7 @@ quit:
                       if line.startswith("MOMENTS ")])
     assert moments.shape == (len(rows), 4 if projected else 2), result.stdout + result.stderr
     fluid, diffusion = ctx.schemeConfig.fluid, ctx.schemeConfig.diffusionParams
-    scale = fluid.restDensity * diffusion.inviscidAlpha * fluid.fixedSoundSpeed / sphKernel_xi(ctx.config.kernel.value, 2)
+    scale = fluid.restDensity * diffusion.inviscidAlpha * fluid.fixedSoundSpeed / 2
     if not projected:
         scale /= 8
     factor = scale * state.supports[rows] / state.densities[rows]

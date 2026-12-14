@@ -508,9 +508,9 @@ follows the case's fluid viscosity law:
 - *Artificial viscosity* (`obstaclePair`, `alpha = 0.01`; the earlier
   α/mirror wakes):
 
-      a_i = −2 (ρ_0 ν_α / ρ_i) L_0 (v_i − u_b(x_i)),   ν_α = α c h_i / (8 ξ),
+      a_i = −2 (ρ_0 ν_α / ρ_i) L_0 (v_i − u_b(x_i)),   ν_α = α c (h_i / 2) / 8,
 
-  with `ξ` Core's kernel constant (`sphKernel_xi`). It needs only `L_0`,
+  where `h_i` is the compact support radius. It needs only `L_0`,
   i.e. the scalar entries `(W_rr, 0)` and `(K_1, 0)`.
   For a fixed disc, the signed `L_0` can be negative even on the fluid
   side of the contour. In that band this closure adds kinetic energy
@@ -558,7 +558,7 @@ resulting solid-side velocity evaluated at `x_i` and `Dₛ` its Jacobian, the
 wall contribution is
 
 $$a_i = \frac{\rho_0\,\nu_\alpha}{\rho_i}\big[(q-v_i)L_0+D_s L_1\big],
-\qquad \nu_\alpha=\frac{\alpha c h_i}{8\xi}.$$
+\qquad \nu_\alpha=\frac{\alpha c (h_i/2)}{8}.$$
 
 `L_1` is centred at the query. The straight-edge evaluator forms both
 moment contractions from one recurrence over each clipped chord. The
@@ -573,7 +573,7 @@ velocity $b+By=u_s(s)-v_i$ gives the contracted wall quantity
 
 $$-\int_S \frac{W_r(r)}{r^3}\,y\,[y\cdot(b+By)]\,dA.$$
 
-The caller multiplies this by $\rho_0\alpha c h_i/(\xi\rho_i)$, with
+The caller multiplies this by $\rho_0\alpha c (h_i/2)/\rho_i$, with
 mirrored density $\rho_s=\rho_i$. This is the unregularized continuum
 form of the two-sided pair kernel. The fluid kernel retains its
 $10^{-14}h_i^2$ denominator shift. For the affine extension the caller

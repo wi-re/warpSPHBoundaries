@@ -7,8 +7,6 @@ import subprocess
 import pytest
 import torch
 
-from warpSPHCore.kernels.host_properties import sphKernel_xi
-
 from test_continuity_wall import _case_params, _probe_bodies
 from test_pressure_wall import _bitwise, _geometry, _near_rows, _run_rhs
 from test_registered_geometry import _maple_literal, _obstacle_body, maple, run_observed_delta  # noqa: F401
@@ -129,7 +127,7 @@ def test_obstacle_pair_mirror_viscosity_matches_maple(tensor, maple, kind):
                        reactions=reactions, owners=torch.tensor(owners), body_rows=body_rows,
                        bodies=loads.bodies[:, channel, :2].cpu().double(),
                        alpha=dp.inviscidAlpha, rho0=scheme.fluid.restDensity,
-                       sound=scheme.fluid.fixedSoundSpeed, xi=float(sphKernel_xi(config.kernel.value, 2)))
+                       sound=scheme.fluid.fixedSoundSpeed)
 
     probed_run = run_observed_delta(case, tensor, observe,
                                     probes=lambda ctx, state: _probe_bodies(ctx, state, case.name, kind),
@@ -145,7 +143,7 @@ def test_obstacle_pair_mirror_viscosity_matches_maple(tensor, maple, kind):
     h = torch.tensor(capture["supports"], dtype=torch.float64)
     # Mirror of the relative velocity at the query, on the Maple L_0 for
     # each individual element. The walls of this case are stationary.
-    nu = capture["alpha"] * capture["sound"] * h / (8 * capture["xi"])
+    nu = capture["alpha"] * capture["sound"] * (h / 2) / 8
     factor = -2 * capture["rho0"] * nu / capture["densities"]
     relative = capture["velocities"]
     term = laplacian[..., None] * (factor[:, None] * relative)[:, None, :]
