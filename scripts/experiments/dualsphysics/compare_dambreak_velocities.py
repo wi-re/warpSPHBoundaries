@@ -13,19 +13,24 @@ from compare_weir import save_csv
 from run_dambreak import GEOMETRIES
 
 
-def containment(position, ids, prefix, case):
+def wall_crossings(position, case):
     width, height = GEOMETRIES[case][:2]
     x, z = position.T
-    depth = np.maximum.reduce([-x, x-width, -z])
+    signed = [-x, x-width, -z]
     if case == 'martin-moyce':
-        depth = np.maximum(depth, z-height)
+        signed.append(z-height)
+    return np.maximum(np.maximum.reduce(signed), 0.), np.argmax(signed, axis=0)
+
+
+def containment(position, ids, prefix, case):
+    depth, _ = wall_crossings(position, case)
     index = np.argmax(depth)
     return {f'{prefix}_outside': int(np.count_nonzero(depth > 0)),
             f'{prefix}_deepest_crossing_m': max(0., depth[index]),
             f'{prefix}_deepest_native_id': int(ids[index]) if depth[index] > 0 else None}
 
 
-def compare(native, warp, output, case=None):
+def paired_frames(native, warp):
     with (native / 'physical-history.csv').open() as stream:
         native_times = {int(row['part']): float(row['time_s']) for row in csv.DictReader(stream)}
     if (warp / 'samples.csv').is_file():
@@ -34,7 +39,6 @@ def compare(native, warp, output, case=None):
     else:
         with (warp / 'samples.jsonl').open() as stream:
             warp_times = {part: json.loads(line)['time_s'] for part, line in enumerate(stream)}
-    rows = []
     release_ids = {}
     for path in sorted((warp / 'velocity-snapshots').glob('*.npz')):
         part = int(path.stem)
@@ -56,10 +60,16 @@ def compare(native, warp, output, case=None):
             np.testing.assert_allclose(distance, 0, rtol=0, atol=5e-7)
             release_ids = dict(zip(uid, native_ids[nearest], strict=True))
         mapped = np.array([release_ids[key] for key in uid])
-        velocity, native_velocity = paired_fluid_velocities(mapped, velocity, native_ids, reference[:, 3:5])
+        yield part, time, mapped, position, velocity, native_ids, reference[:, :2], reference[:, 3:5]
+
+
+def compare(native, warp, output, case=None):
+    rows = []
+    for part, time, mapped, position, velocity, native_ids, native_position, native_velocity in paired_frames(native, warp):
+        velocity, native_velocity = paired_fluid_velocities(mapped, velocity, native_ids, native_velocity)
         difference = velocity-native_velocity
         if not np.isfinite(difference).all():
-            raise ValueError(f'Nonfinite fluid velocity at {path}')
+            raise ValueError(f'Nonfinite fluid velocity at {warp}, part {part}')
         square = np.sum(difference**2, axis=1)
         rows.append(dict(part=part, time_s=time, paired_fluid=len(square), warp_fluid=len(mapped),
                          native_fluid=len(native_ids), velocity_vector_rms_m_s=np.sqrt(square.mean()),
@@ -68,7 +78,7 @@ def compare(native, warp, output, case=None):
                          p95_velocity_difference_m_s=np.sqrt(np.quantile(square, .95))))
         if case:
             rows[-1].update(containment(position, mapped, 'warp', case),
-                            **containment(reference[:, :2], native_ids, 'native', case))
+                            **containment(native_position, native_ids, 'native', case))
     if len(rows) < 2:
         raise ValueError(f'No post-release paired velocity snapshot in {warp}')
     save_csv(output, rows)
