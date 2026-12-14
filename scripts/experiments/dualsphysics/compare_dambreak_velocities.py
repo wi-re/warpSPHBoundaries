@@ -10,9 +10,22 @@ from scipy.spatial import cKDTree
 
 from compare_rotating_velocities import paired_fluid_velocities
 from compare_weir import save_csv
+from run_dambreak import GEOMETRIES
 
 
-def compare(native, warp, output):
+def containment(position, ids, prefix, case):
+    width, height = GEOMETRIES[case][:2]
+    x, z = position.T
+    depth = np.maximum.reduce([-x, x-width, -z])
+    if case == 'martin-moyce':
+        depth = np.maximum(depth, z-height)
+    index = np.argmax(depth)
+    return {f'{prefix}_outside': int(np.count_nonzero(depth > 0)),
+            f'{prefix}_deepest_crossing_m': max(0., depth[index]),
+            f'{prefix}_deepest_native_id': int(ids[index]) if depth[index] > 0 else None}
+
+
+def compare(native, warp, output, case=None):
     with (native / 'physical-history.csv').open() as stream:
         native_times = {int(row['part']): float(row['time_s']) for row in csv.DictReader(stream)}
     if (warp / 'samples.csv').is_file():
@@ -53,6 +66,9 @@ def compare(native, warp, output):
                          native_speed_rms_m_s=np.sqrt(np.sum(native_velocity**2, axis=1).mean()),
                          warp_speed_rms_m_s=np.sqrt(np.sum(velocity**2, axis=1).mean()),
                          p95_velocity_difference_m_s=np.sqrt(np.quantile(square, .95))))
+        if case:
+            rows[-1].update(containment(position, mapped, 'warp', case),
+                            **containment(reference[:, :2], native_ids, 'native', case))
     if len(rows) < 2:
         raise ValueError(f'No post-release paired velocity snapshot in {warp}')
     save_csv(output, rows)
@@ -62,5 +78,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('native', 'warp', 'output'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--case', choices=('marrone', 'martin-moyce'),
+                        help='Also identify the deepest centre crossing the physical tank walls')
     args = parser.parse_args()
-    compare(args.native, args.warp, args.output)
+    compare(args.native, args.warp, args.output, args.case)
