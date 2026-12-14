@@ -10,7 +10,7 @@ from PIL import Image
 from scipy.ndimage import find_objects, label
 
 from compare_dambreak import snapshots, write_rows
-from run_dambreak import GEOMETRIES, MARRONE_GAUGES, MARRONE_OFFSETS, MARRONE_RADIUS
+from run_dambreak import GEOMETRIES, MARRONE_GAUGES, MARRONE_OFFSETS, marrone_diaphragm_weights
 
 
 # Marrone et al. (2011), page 1529 at 170 dpi. Axis calibrations use
@@ -72,11 +72,7 @@ def compare(root, bindir, figure):
     pressure = np.where(support[:, 2:] >= .10, pressures[:, 2:]/(1000*g*h), 0.)
     # Integrate each sample's exact projected strip area on the circular
     # diaphragm, assuming the 2D pressure has no spanwise variation.
-    edges = np.r_[np.array(MARRONE_OFFSETS)-.005, MARRONE_RADIUS]
-    edges = np.clip(edges, -MARRONE_RADIUS, MARRONE_RADIUS)
-    weights = np.diff(edges*np.sqrt(np.maximum(0, MARRONE_RADIUS**2-edges**2)) +
-                      MARRONE_RADIUS**2*np.arcsin(edges/MARRONE_RADIUS))
-    weights /= weights.sum()
+    weights = marrone_diaphragm_weights()
     channels = pressure[:, 1:].reshape(len(pressure), len(MARRONE_GAUGES), len(MARRONE_OFFSETS))
     averaged = channels @ weights
     image = np.asarray(Image.open(figure).convert('RGB'))
