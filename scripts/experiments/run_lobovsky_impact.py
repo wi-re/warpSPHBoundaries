@@ -48,7 +48,7 @@ def configure(ctx, stock_physics=False, boundary=None):
     ctx.config.domain.max += ctx.config.dx / 2
 
 
-def record_native_probes(case, output, frame_times):
+def record_native_probes(case, output, frame_times, velocity_stride=None):
     """Measure P1 and the bed front at native output times without storing a full trajectory."""
     from compare_lobovsky_reference import wall_probe, containment
 
@@ -71,6 +71,11 @@ def record_native_probes(case, output, frame_times):
             pressure, coverage = wall_probe(xy, rho, mass, support, ctx.schemeConfig.fluid.fixedSoundSpeed)
             front = xy[xy[:, 1] <= 2*dx, 0].max() + dx/2
             crossed = containment(xy, dx)
+            part = len(rows)
+            if velocity_stride and (part % velocity_stride == 0 or part == len(expected) - 1):
+                import numpy as np
+                np.savez(output / f'velocity-{part:04d}.npz', time=time, positions=xy,
+                         velocities=state.velocities[fluid].detach().cpu().numpy())
             rows.append((time, pressure, coverage, front, crossed['end_max_incursion_mm'],
                          crossed['end_fluid_centres_outside_by_one_spacing']))
         return case.diagnostics(ctx, system)
@@ -96,6 +101,8 @@ def main():
     parser.add_argument('--stock-initial-densities', type=Path, help='Use recorded release densities at matched fluid sites')
     parser.add_argument('--stock-timesteps', type=Path, help='Advance on the recorded DualSPHysics accepted steps')
     parser.add_argument('--probe-output-times', type=Path, help='Measure P1 at times in the native RunPARTs.csv')
+    parser.add_argument('--velocity-stride', type=int,
+                        help='Save fluid positions and velocities every N probe outputs and at the endpoint')
     parser.add_argument('--nx', type=int, help='Particle spacings over the tank height')
     parser.add_argument('--until', type=float)
     parser.add_argument('--case-spec', type=Path, help='Use a saved warpSPH CaseSpec for a sensitivity run')
@@ -105,6 +112,8 @@ def main():
     solver.add_argument('--dualsphysics', action='store_true', help='Run the stock H300 input on the reference scheme')
     solver.add_argument('--base-delta', action='store_true', help='Run the stock H300 input on base delta-SPH')
     args = parser.parse_args()
+    if args.velocity_stride is not None and (args.velocity_stride < 1 or not args.probe_output_times):
+        parser.error('--velocity-stride requires a positive interval and --probe-output-times')
     if args.probe_output_times and not args.stock_timesteps:
         parser.error('--probe-output-times requires the recorded native timesteps')
     stock_physics = args.dualsphysics or args.base_delta
@@ -260,7 +269,7 @@ def main():
     )
     spec.save(output / 'caseSpec.json')
     if args.probe_output_times:
-        case, save_probes = record_native_probes(case, output, args.probe_output_times)
+        case, save_probes = record_native_probes(case, output, args.probe_output_times, args.velocity_stride)
     result = run(case, spec)
     if args.probe_output_times:
         save_probes()
