@@ -24,6 +24,9 @@ their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
+The current boundary and solver work is integrated on local main. Review
+the cleanup sequence below before resuming physical qualification.
+
 ## Decisions
 
 - All three 2D discretizations use the same placement, search, adjacency and
@@ -78,8 +81,72 @@ wall terms are open. Step 15 remains blocked.
   missing capabilities.
 - No host NumPy/Torch implementations, no compliance harness, no per-case,
   per-solver or per-fixture guard or code path.
-- Work stays on `codex/fluxbridge-frontend`; warpSPH is edited directly on
-  `codex/analytic-boundary-ad`.
+- Use the integrated main revisions as the cleanup baseline. Earlier
+  worktrees with unique changes stay on their own branches pending review.
+
+## Cleanup before further solver or boundary development
+
+Survey baseline on 14 December 2026: curvatureBoundaries `60fbb59`,
+warpSPH `5ec9f7c2`, warpSPHCore `74035f2`. The
+[tracked-file inventory](results/cleanup-survey-20261214/) records paths
+and Git blobs. The stages below each end in a separate review. They do not
+change the geometry order or the outstanding physical acceptance criteria.
+
+1. **Correct free-surface setup and the benchmark record.** Trace the
+   effective surface detector from the registered case through overrides,
+   initialization and force evaluation. Start with
+   `scripts/experiments/dualsphysics/run_warp_matched.py` (weirs) and
+   `run_warp_rest.py` (sloshing and open-surface rest cases). Both assign
+   `active = False` in shared callbacks. Audit other case and driver paths
+   for inherited defaults too. Record which prior runs disabled the detector
+   and mark them as setup failures. Retain their evidence. Remove the disabling
+   overrides and verify the detector actually classifies the exposed surface
+   in the normal run. Re-score affected comparisons using the same release,
+   timestep policy and observations. Keep enclosed and fully periodic controls
+   tied to their physical setup. If a scheme cannot execute that configuration,
+   record the missing support.
+2. **Reduce experiment scripts by physical benchmark.** Of 327 tracked files
+   under `scripts/`, 189 are under `experiments/`, including 41 patches.
+   Start with the submerged weir. Trace the files needed for the published
+   input, release, registered simulation, station profiles and laboratory
+   comparison. Check the command against the merged code from a clean
+   checkout. Keep the reproducible benchmark driver and measurement source.
+   Retire superseded wrappers, temporary driver copies and one-off source
+   patches after identifying their callers and recording the historical
+   revision. Distinguish external-executable observers from patches that
+   alter equations. Repeat for sloshing, impacts, rotating flows and wakes.
+   Put generated output in ignored results. Acceptance is running the
+   maintained comparison with its declared physical settings and observations.
+3. **Remove retired implementations from the checkout.** Survey
+   `parked/src`, `parked/warpSPH-consumer` and `parked/tests` first.
+   Only 168 of 309 parked files have a byte-identical file somewhere at
+   `pre-cleanup-20261128`; the integrated boundary revision preserves all
+   309. Check imports, packaging, command paths and documentation links
+   before each deletion. Keep unique, still-used derivations and contracts at
+   their maintained locations. Update historical references to a verified
+   revision. Check package installation, public imports and the surviving
+   physical benchmarks without the retired tree. Reconcile the status here
+   with the interface contract: its opening paragraph describes active
+   element-only wall assembly, while step 15 is recorded as blocked.
+   Trace element-only and mixed rosters separately before publishing a
+   corrected statement of implemented and physically qualified behavior.
+4. **Review the solver and Core scripts at their owners.** warpSPH has 423
+   tracked files under `scripts/`, including 86 named `probe*`. Core has
+   164 under `scripts/` and 73 under `higherOrderSPH/`. For each family
+   identify the consuming case, public command, independent reference or
+   build job. Retain required source. Move campaign evidence to the owner's
+   evidence directory, retire one-off analysis, and remove copied infrastructure
+   only after checking Core, warpSPH and warpSPHPlotting. Trace scene-owned
+   kernel, integration and diffusion selections through the runner before
+   changing them. Verify each surviving command works from a clean checkout.
+   Review older branch changes individually before any merge.
+5. **Retain cylinder support and identify its flow consumer.** The registered
+   planar cylinder wake uses a 2D disc. Preserve both the disc and the 3D
+   cylinder operators, their derivations and independent references. Trace
+   the intended 3D flow-past-obstacle case at its configured resolution and
+   record the inputs, missing wall terms and physical observable, including
+   obstacle drag. Qualify it in the existing geometry order. The planar
+   wake does not exercise a 3D cylinder evaluator.
 
 ## Order of work
 
