@@ -24,8 +24,10 @@ their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
-The current boundary and solver work is integrated on local main. Review
-the cleanup sequence below before resuming physical qualification.
+Cleanup step 1 is in progress. The weir and open-tank drivers now enable
+surface detection. The first corrected submerged-weir snapshot after release
+distinguishes the waterline from the interior. The historical setup audit
+and corrected comparisons are under [free-surface correction](results/free-surface-correction/).
 
 ## Decisions
 
@@ -96,8 +98,8 @@ change the geometry order or the outstanding physical acceptance criteria.
    effective surface detector from the registered case through overrides,
    initialization and force evaluation. Start with
    `scripts/experiments/dualsphysics/run_warp_matched.py` (weirs) and
-   `run_warp_rest.py` (sloshing and open-surface rest cases). Both assign
-   `active = False` in shared callbacks. Audit other case and driver paths
+   `run_warp_rest.py` (sloshing and open-surface rest cases). Both assigned
+   `active = False` in shared callbacks before `9434a76`. Audit other case and driver paths
    for inherited defaults too. Record which prior runs disabled the detector
    and mark them as setup failures. Retain their evidence. Remove the disabling
    overrides and verify the detector actually classifies the exposed surface
