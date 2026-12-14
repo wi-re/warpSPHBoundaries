@@ -16,6 +16,17 @@ import numpy as np
 from compare_weir import save_csv
 
 
+def paired_fluid_velocities(warp_ids, warp_velocity, native_ids, native_velocity):
+    """Pair water particles that both solvers retained, using their release IDs."""
+    for ids in (warp_ids, native_ids):
+        if len(np.unique(ids)) != len(ids):
+            raise ValueError('Repeated particle identity in a saved frame')
+    common, iw, ind = np.intersect1d(warp_ids, native_ids, assume_unique=True, return_indices=True)
+    if len(common) == 0:
+        raise ValueError('No retained fluid particle in common')
+    return warp_velocity[iw], native_velocity[ind]
+
+
 def compare(native, warp, output):
     dt = json.loads((native / 'spec.json').read_text())['dt_s']
     with (native / 'run/RunPARTs.csv').open() as stream:
@@ -47,11 +58,11 @@ def compare(native, warp, output):
             np.testing.assert_array_equal(warp_fields[:, :4], fluid[:, [0, 1, 3, 4]])
         assert initial_native_ids is not None
         mapped = initial_native_ids[warp_fields[:, 5].astype(np.int64)]
-        _, iw, ind = np.intersect1d(mapped, native_ids, assume_unique=True, return_indices=True)
-        difference = warp_fields[iw, 2:4] - fluid[ind, 3:5]
+        velocity, reference = paired_fluid_velocities(mapped, warp_fields[:, 2:4], native_ids, fluid[:, 3:5])
+        difference = velocity - reference
         rows.append(dict(warp_time_s=time, native_time_s=native_time[index], offset_s=offset,
-                         paired_fluid=len(iw), warp_fluid=len(warp_fields), native_fluid=len(fluid),
-                         velocity_vector_rms_m_s=float(np.sqrt(np.sum(difference**2)/len(iw)))))
+                         paired_fluid=len(difference), warp_fluid=len(warp_fields), native_fluid=len(fluid),
+                         velocity_vector_rms_m_s=float(np.sqrt(np.sum(difference**2)/len(difference)))))
     if not rows or rows[-1]['warp_time_s'] == 0:
         raise ValueError(f'No post-release matched frames at {warp}')
     save_csv(output, rows)
