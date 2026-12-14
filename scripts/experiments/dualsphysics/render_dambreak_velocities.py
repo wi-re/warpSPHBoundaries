@@ -24,6 +24,14 @@ from warpSPHPlotting.colorMaps import ColorMap
 from warpSPHPlotting.scatter import updateScatterVisualize
 
 
+def save_held_frame(fig, directory, index, repeats):
+    number = index*repeats
+    path = Path(directory)/f'frame_{number:05d}.png'
+    fig.savefig(path, dpi=100, pil_kwargs={'compress_level': 1})
+    for repeat in range(1, repeats):
+        os.link(path, Path(directory)/f'frame_{number+repeat:05d}.png')
+
+
 def render(case, native, trajectories, output):
     parts, times = paired_times(trajectories)
     np.testing.assert_allclose(np.diff(times), .05, rtol=0., atol=.0002)
@@ -116,11 +124,7 @@ def render(case, native, trajectories, output):
                             view['arrows'] = ax.quiver(*position[fast].T, *(velocity[fast]*.04).T,
                                 angles='xy', scale_units='xy', scale=1, width=.0027, color=ink,
                                 headwidth=4, headlength=4.5, zorder=3)
-            number = i*5
-            path = Path(temp)/f'frame_{number:05d}.png'
-            fig.savefig(path, dpi=100, pil_kwargs={'compress_level': 1})
-            for repeat in range(1, 5):
-                os.link(path, Path(temp)/f'frame_{number+repeat:05d}.png')
+            save_held_frame(fig, temp, i, 5)
         mp4 = encodeFrames(temp, framerate=25, fps=25, bitrate='6M', gif=False)
         if mp4 is None:
             raise RuntimeError('The video encoder produced no MP4')

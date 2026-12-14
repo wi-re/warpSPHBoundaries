@@ -45,11 +45,13 @@ DAL_PIXELS = {
 }
 
 
-def frames(root):
+def frames(root, included_parts=None):
     with (root/'run/RunPARTs.csv').open() as stream:
         records = [r for r in csv.DictReader(stream, delimiter=';') if r['Part'].isdigit()]
     for frame in records:
         index = int(frame['Part'])
+        if included_parts is not None and index not in included_parts:
+            continue
         path = root/'run/data'/f'PartCsv_{index:04d}.csv'
         particles = np.loadtxt(path, skiprows=1, delimiter=';', usecols=(0, 2, 3, 4, 6, 7, 8))
         yield float(frame['TimeStep [s]']), particles[particles[:, -1] == 3, :-1], frame
