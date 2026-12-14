@@ -18,7 +18,8 @@ def read(path):
     return json.loads(path.read_text())
 
 
-def score_rest(results, archive, cases):
+def score_rest(results, archive, cases, *, trajectories=None):
+    trajectories = results/'rest-trajectories' if trajectories is None else trajectories
     rows = []
     windows = []
     for case, tag in cases:
@@ -60,7 +61,7 @@ def score_rest(results, archive, cases):
             windows.extend(dict(wall_setup=tag, **r) for r in hydrostatic_speed_windows('DualSPHysics', history))
         previous = None
         for arm in ('replica', 'refit-floor'):
-            path = results/'rest-trajectories'/case/tag/arm
+            path = trajectories/case/tag/arm
             info = read(path/'summary.json')
             spec = read(path/'caseSpec.json')
             if spec['params']['shifting'] or spec['params']['noPenShift'] != 'off':
