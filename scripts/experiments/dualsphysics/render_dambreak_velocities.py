@@ -42,15 +42,12 @@ def render(case, native, trajectories, output):
     ink = '#162f40'
     ring_color = '#d34535'
     options = [PlottingOptions(markerSize=size, showColorBar=False, colorMap=ColorMap.viridis)
-               for size in (3.0, 4.0 if not closed else 1.5)]
-    names = ('DualSPHysics CPU', 'warpSPH · replica', 'warpSPH · additive corrector')
+               for size in (3.0, 5.0)]
+    names = ('DualSPHysics CPU', 'warpSPH · rational density step', 'warpSPH · midpoint density addition')
     upper = ((-.045*width, width*1.045), (-.08*height, 1.08*height))
     if closed:
-        xy = np.concatenate([xy for frame in frames for xy, _ in frame])
-        xmin, zmin = xy.min(axis=0)
-        xmax, zmax = xy.max(axis=0)
-        lower = ((min(xmin, 0.)-.15, max(xmax, width)+.15), (min(zmin, 0.)-.28, max(zmax, height)+.28))
-        second_view = 'Full particle extent'
+        lower = ((width-.80, width+.10), (-.06, .72))
+        second_view = 'Downstream wall at first impact'
     else:
         lower = ((width-1.05, width+.15), (-.05, height+.05))
         second_view = 'Impact wall detail'
@@ -62,11 +59,11 @@ def render(case, native, trajectories, output):
 
     fig = plt.figure(figsize=(16., 9.), dpi=100, facecolor='white')
     fig.text(.048, .943, f'{CASES[case]} dam break', fontsize=25, weight='bold', color=ink)
-    fig.text(.048, .901, 'Fixed walls  ·  Free-slip mDBC2  ·  Shifting and no-penetration correction off',
+    fig.text(.048, .901, 'Free-slip mDBC2 walls  ·  Shifting and no-penetration correction off' + ('  ·  Spacing 15.625 mm' if closed else ''),
              fontsize=13, color=ink)
     clock = fig.text(.96, .945, '', ha='right', fontsize=20, color=ink, family='DejaVu Sans Mono')
     fig.text(.96, .903, 'Snapshots every 0.05 s  ·  0.25× speed', ha='right', fontsize=13, color=ink)
-    fig.text(.048, .439, second_view, fontsize=14, weight='bold', color=ink)
+    detail_label = fig.text(.048, .439, second_view, fontsize=14, weight='bold', color=ink)
     fig.text(.399, .057, '○', color=ring_color, fontsize=18, va='center')
     fig.text(.418, .057, 'Centre outside a physical wall', color=ink, fontsize=12, va='center')
     fig.text(.96, .057, 'Arrows in tank view show velocity over 0.04 s', color=ink,
@@ -79,7 +76,7 @@ def render(case, native, trajectories, output):
     columns = []
     for i, name in enumerate(names):
         left = .046 + i*.321
-        fig.text(left, .852, name, fontsize=16, weight='bold', color=ink)
+        fig.text(left, .852, name, fontsize=15, weight='bold', color=ink)
         stats = fig.text(left, .820, '', fontsize=11, color=ink)
         views = []
         for j, ((xlim, zlim), bottom, panel_height) in enumerate(((upper, .510, .283), (lower, .141, .271))):
@@ -92,7 +89,7 @@ def render(case, native, trajectories, output):
                 ax.set_ylabel('z (m)', fontsize=10, color=ink, labelpad=2)
             for spine in ax.spines.values():
                 spine.set_color('#b4c2c8')
-            rings = ax.scatter([], [], s=18 if j == 0 or not closed else 12, facecolors='none',
+            rings = ax.scatter([], [], s=18 if j == 0 else 24, facecolors='none',
                                edgecolors=ring_color, linewidths=.8, zorder=4)
             views.append(dict(ax=ax, rings=rings, cloud=None, arrows=None))
         columns.append((stats, views))
@@ -101,10 +98,22 @@ def render(case, native, trajectories, output):
     with TemporaryDirectory() as temp:
         for i, (time, frame) in enumerate(zip(times, frames, strict=True)):
             clock.set_text(f't = {time:.3f} s')
+            if closed:
+                if time < 1.0:
+                    detail, limits = 'Downstream wall at first impact', lower
+                elif time < 1.70:
+                    detail, limits = 'Lid at the first crossings beyond one spacing', ((width-1.0, width+.08), (height-.50, height+.12))
+                else:
+                    detail, limits = 'Upstream wall and floor during the return flow', ((-.12, .95), (-.10, .55))
+                detail_label.set_text(detail)
             for (stats, views), (position, velocity) in zip(columns, frame, strict=True):
                 depth, _ = wall_crossings(position, case)
                 outside = depth > 0
-                stats.set_text(f'{len(position):,} retained   ·   {outside.sum()} outside   ·   deepest {depth.max():.3f} m')
+                if closed:
+                    views[1]['ax'].set(xlim=limits[0], ylim=limits[1])
+                    stats.set_text(f'{outside.sum()} outside   ·   {(depth > .015625).sum()} beyond 1 spacing   ·   {len(frames[0][0][0])-len(position)} removed')
+                else:
+                    stats.set_text(f'{len(position):,} retained   ·   {outside.sum()} outside')
                 speed = np.linalg.norm(velocity, axis=1)
                 state = SimpleNamespace(positions=torch.from_numpy(position), quantities=None)
                 for j, view in enumerate(views):
