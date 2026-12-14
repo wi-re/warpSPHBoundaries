@@ -1,11 +1,13 @@
 """Render native and corrected warpSPH dam-break velocities at the saved simulation times."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+import xml.etree.ElementTree as ET
 
 import matplotlib
 matplotlib.use('Agg')
@@ -33,6 +35,15 @@ def save_held_frame(fig, directory, index, repeats):
 
 
 def render(case, native, trajectories, output):
+    parameters = {p.attrib['key']: p.attrib['value'] for p in
+                  ET.parse(native/'DamBreak.xml').iter('parameter')}
+    if (parameters['Boundary'], parameters['SlipMode'], parameters['Shifting']) != ('2', '3', '0'):
+        raise ValueError('This comparison requires free-slip mDBC2 with ordinary shifting off')
+    contact = bool(int(parameters['NoPenetration']))
+    for arm in ('matched', 'refit-floor'):
+        options = json.loads((trajectories/arm/'caseSpec.json').read_text())['schemeOverrides']
+        if options['mdbcNoPenShiftMode'] != ('finalize' if contact else 'off'):
+            raise ValueError(f'{arm} and DualSPHysics use different no-penetration settings')
     parts, times = paired_times(trajectories)
     np.testing.assert_allclose(np.diff(times), .05, rtol=0., atol=.0002)
     frames = [read_velocities(native, trajectories, part) for part in parts]
@@ -59,7 +70,7 @@ def render(case, native, trajectories, output):
 
     fig = plt.figure(figsize=(16., 9.), dpi=100, facecolor='white')
     fig.text(.048, .943, f'{CASES[case]} dam break', fontsize=25, weight='bold', color=ink)
-    fig.text(.048, .901, 'Free-slip mDBC2 walls  ·  Shifting and no-penetration correction off' + ('  ·  Spacing 15.625 mm' if closed else ''),
+    fig.text(.048, .901, f'Free-slip mDBC2 walls  ·  Shifting off  ·  No-penetration {"on" if contact else "off"}' + ('  ·  Spacing 15.625 mm' if closed else ''),
              fontsize=13, color=ink)
     clock = fig.text(.96, .945, '', ha='right', fontsize=20, color=ink, family='DejaVu Sans Mono')
     fig.text(.96, .903, 'Snapshots every 0.05 s  ·  0.25× speed', ha='right', fontsize=13, color=ink)
@@ -102,7 +113,7 @@ def render(case, native, trajectories, output):
                 if time < 1.0:
                     detail, limits = 'Downstream wall at first impact', lower
                 elif time < 1.70:
-                    detail, limits = 'Lid at the first crossings beyond one spacing', ((width-1.0, width+.08), (height-.50, height+.12))
+                    detail, limits = 'Lid during the first run-up', ((width-1.0, width+.08), (height-.50, height+.12))
                 else:
                     detail, limits = 'Upstream wall and floor during the return flow', ((-.12, .95), (-.10, .55))
                 detail_label.set_text(detail)
