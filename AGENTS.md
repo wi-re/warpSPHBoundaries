@@ -142,6 +142,9 @@
   introduces or changes a physical model to improve a measured result.
   Benchmark discrepancies are evidence to investigate with the existing
   model and matched inputs.
+- Free-surface cases must run with surface detection enabled. Disabling it
+  is a case setup failure, including in comparison drivers. A run with that
+  setup cannot qualify a free-surface result.
 - Never pin fluid particles at the top or bottom of an obstacle wake case.
   Across a periodic transverse seam, integrate momentum and apply the
   configured shifting as for the interior. Do not add a case flag,
