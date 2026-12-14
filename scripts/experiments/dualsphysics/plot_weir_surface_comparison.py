@@ -24,8 +24,8 @@ def compare(native, comparison, cantero_reference):
     np.testing.assert_array_equal([p['target_s'] for p in native_profiles], sorted(laboratory))
     curves = {'DualSPHysics': native_profiles}
     for name, run in read_json(comparison / 'comparison.json').items():
-        if run.get('run_status') is not None:
-            if not run['run_status']['diverged']:
+        if 'run_status' in run:
+            if run['run_status'] is not None and not run['run_status']['diverged']:
                 np.testing.assert_array_equal([p['target_s'] for p in run['profiles']], sorted(laboratory))
             curves[name] = run['profiles']
 
