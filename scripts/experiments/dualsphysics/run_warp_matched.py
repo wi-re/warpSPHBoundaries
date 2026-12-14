@@ -215,11 +215,16 @@ def main():
         for field, values in [('positions', fluid[:, :2]), ('velocities', fluid[:, 3:5]), ('densities', fluid[:, 5])]:
             np.testing.assert_array_equal(getattr(state, field)[mask].detach().cpu().numpy(),
                                           values.astype(str(ctx.dtype).removeprefix('torch.')))
+        if not periodic:
+            walls = torch.nonzero(state.kinds == ParticleType.Boundary.value).flatten()
+            positions = state.positions[walls].detach().cpu().numpy()
+            ghosts = state.positions[state.ghostIndices[walls]].detach().cpu().numpy()
+            np.savez(output / 'initial-wall-geometry.npz', positions=positions, ghosts=ghosts)
         setup = dict(source=str(Path(warpSPH.__file__).resolve()), native=str(native),
                      initial_csv_sha256=sha256(initial.read_bytes()).hexdigest(),
                      scheme=ctx.spec.scheme, density_diffusion=ctx.schemeConfig.diffusionParams.densityDiffusionTerm.name,
                      time_centred_continuity=ctx.schemeConfig.timeCentredContinuity, shifting=shift,
-                     sound_speed_m_s=c0, support_m=support, initial_dt_s=dt,
+                     sound_speed_m_s=c0, support_m=support, initial_dt_s=dt, rest_density_kg_m3=rho0,
                      stock_ghost_matches=ctx.scratch.get('native_ghost_matches', 0),
                      fluid_count=len(fluid), kinds=torch.unique(state.kinds, return_counts=True)[1].tolist())
         (output / 'setup.json').write_text(json.dumps(setup, indent=2) + '\n')

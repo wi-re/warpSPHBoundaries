@@ -45,7 +45,8 @@ def create_case(path, spec, dp, until, interval):
     for key, value in dict(hswl=depth, speedsystem=sqrt(gravity*depth),
                            speedsound=10*sqrt(gravity*depth)).items():
         element(constants, key, value=value, auto='false')
-    element(casedef, 'mkconfig', boundcount=240, fluidcount=9)
+    element(casedef, 'mkconfig', boundcount=max(240, len(spec['bed']) + 1) if spec.get('mdbc') else 240,
+            fluidcount=9)
     geo = ET.SubElement(casedef, 'geometry')
     definition = element(geo, 'definition', dp=dp)
     point(definition, 'pointref', dp/2, dp/2)
@@ -68,7 +69,10 @@ def create_case(path, spec, dp, until, interval):
         # GenCase builds exactly the same wall sites. Assign each one to the
         # nearest finite surface segment and let its norplane operation derive
         # the normal and mirror distance from that segment's supporting plane.
-        vertices = np.array([(0., height), *spec['bed']])
+        hull = [(0., height), *spec['bed']]
+        if not spec['outlet']:
+            hull.append((length, height))
+        vertices = np.asarray(hull)
         directions = np.diff(vertices, axis=0)
         lengths = np.linalg.norm(directions, axis=1)
         tangent = directions / lengths[:, None]
@@ -149,8 +153,5 @@ if __name__ == '__main__':
     parser.add_argument('--interval', type=float, default=.02)
     parser.add_argument('--threads', type=int, default=8)
     parser.add_argument('--gpu', action='store_true')
-    parser.add_argument('--mdbc', action='store_true', help='Use no-slip mDBC with triangular-flume normals')
-    arguments = parser.parse_args()
-    if arguments.mdbc and arguments.case != 'triangular':
-        parser.error('the mDBC deck has normals for the triangular flume')
-    run(arguments)
+    parser.add_argument('--mdbc', action='store_true', help='Use no-slip mDBC with normals from the flume geometry')
+    run(parser.parse_args())

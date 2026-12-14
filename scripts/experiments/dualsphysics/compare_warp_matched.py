@@ -99,7 +99,8 @@ def weir(states, spec, profiles):
             error = simulated - lab_stage
             profile_rows.append(dict(target_s=target, frame_s=time,
                 mae_m=float(np.mean(np.abs(error))), rmse_m=float(np.sqrt(np.mean(error**2))),
-                common_window_mae_m=float(np.mean(np.abs(fixed_width - lab_stage)))))
+                common_window_mae_m=float(np.mean(np.abs(fixed_width - lab_stage))),
+                common_window_surface_m=fixed_width.tolist()))
             target = next(targets, None)
     return rows, profile_rows
 
@@ -175,12 +176,15 @@ def compare(output, native, variants, native_control, cantero_reference):
     history = {'Stock DualSPHysics': csv_rows(native / ('gauges.csv' if case == 'triangular' else
                                                       'flow-history.csv' if hydraulic else 'accuracy-history.csv'))}
     report = {}
+    control_profiles = {}
     if native_control:
-        if case == 'triangular':
+        if hydraulic:
             rows, profile_rows = weir(stock_snapshots(native_control), spec, profiles)
+            control_profiles = {row['target_s']: row for row in profile_rows}
             report['Stock DualSPHysics control'] = dict(final=rows[-1], profiles=profile_rows,
-                deepest_bed_clearance_m=min(row['minimum_bed_clearance_m'] for row in rows),
-                gauges=gauge_statistics(rows, history['Stock DualSPHysics'], spec))
+                deepest_bed_clearance_m=min(row['minimum_bed_clearance_m'] for row in rows))
+            if case == 'triangular':
+                report['Stock DualSPHysics control']['gauges'] = gauge_statistics(rows, history['Stock DualSPHysics'], spec)
             save_csv(output / 'native-control-history.csv', rows)
         else:
             rows = csv_rows(native_control / 'accuracy-history.csv')
@@ -198,6 +202,11 @@ def compare(output, native, variants, native_control, cantero_reference):
         summary = dict(final=rows[-1], requested_end_s=spec['duration_s'],
                        run_status=read_json(root / 'summary.json') if (root / 'summary.json').exists() else None)
         if hydraulic:
+            for row in profile_rows:
+                matched = control_profiles.get(row['target_s'])
+                if matched:
+                    difference = np.asarray(row['common_window_surface_m']) - matched['common_window_surface_m']
+                    row['native_mdbc_profile_mae_m'] = float(np.mean(np.abs(difference)))
             summary.update(profiles=profile_rows,
                            deepest_bed_clearance_m=min(row['minimum_bed_clearance_m'] for row in rows),
                            most_below_bed_one_spacing=max(row['bed_below_one_spacing'] for row in rows))
