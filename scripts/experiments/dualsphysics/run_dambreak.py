@@ -24,6 +24,15 @@ GEOMETRIES = {
 END_TIMES = {'lobovsky': .70, 'martin-moyce': 4., 'cruchaga': 1.20, 'marrone': 1.90}
 
 
+def marrone_diaphragm_weights():
+    """Projected areas of the measured strips across the circular transducer."""
+    import numpy as np
+    edges = np.clip(np.r_[np.array(MARRONE_OFFSETS)-.005, MARRONE_RADIUS], -MARRONE_RADIUS, MARRONE_RADIUS)
+    weights = np.diff(edges*np.sqrt(np.maximum(0, MARRONE_RADIUS**2-edges**2))
+                      + MARRONE_RADIUS**2*np.arcsin(edges/MARRONE_RADIUS))
+    return weights/weights.sum()
+
+
 def write_case(path, spacing, case_name):
     def tag(parent, name, **attributes):
         return ET.SubElement(parent, name, {k: f'{v:.10g}' if isinstance(v, float) else str(v)
