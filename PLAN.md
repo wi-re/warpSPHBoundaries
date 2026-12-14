@@ -105,18 +105,22 @@ change the geometry order or the outstanding physical acceptance criteria.
    timestep policy and observations. Keep enclosed and fully periodic controls
    tied to their physical setup. If a scheme cannot execute that configuration,
    record the missing support.
-2. **Reduce experiment scripts by physical benchmark.** Of 327 tracked files
-   under `scripts/`, 189 are under `experiments/`, including 41 patches.
-   Start with the submerged weir. Trace the files needed for the published
-   input, release, registered simulation, station profiles and laboratory
-   comparison. Check the command against the merged code from a clean
-   checkout. Keep the reproducible benchmark driver and measurement source.
-   Retire superseded wrappers, temporary driver copies and one-off source
-   patches after identifying their callers and recording the historical
-   revision. Distinguish external-executable observers from patches that
-   alter equations. Repeat for sloshing, impacts, rotating flows and wakes.
-   Put generated output in ignored results. Acceptance is running the
-   maintained comparison with its declared physical settings and observations.
+2. **Put published case drivers with their physical studies.** The 189 files
+   under `scripts/experiments/` mix case drivers, measurement code, debug
+   probes and 41 patches. Start with the submerged weir. Keep reusable
+   dynamics in warpSPH's registered case. Put the published setup, driver,
+   measurement provenance and comparison instructions together under the
+   paper in [warpSPHCases reproductions](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md).
+   Reuse the existing runner, measurement and plotting code. From the study
+   directory, a documented command must run the case and write the measured
+   and simulated water profiles at the same stations and times, a labelled
+   comparison plot and numerical errors in physical units to ignored results.
+   Verify the command from clean checkouts without importing a debug probe
+   or applying a solver patch. A study manifest alone does not run a case.
+   Retire one-off probes, temporary driver copies and equation-substitution
+   patches at their recorded revisions. Remove the old entry point after
+   checking its callers. Repeat by study for sloshing, impacts, rotating
+   flows and wakes. Keep library operator benchmarks with their owning library.
 3. **Remove retired implementations from the checkout.** Survey
    `parked/src`, `parked/warpSPH-consumer` and `parked/tests` first.
    Only 168 of 309 parked files have a byte-identical file somewhere at
