@@ -24,9 +24,10 @@ their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup step 2 is in progress. The [submerged weir study](../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/README.md)
-now runs in warpSPHCases. Historical tank substitutions are [archived](docs/warpsph-sloshing-rest-comparison.md#reproducing-historical-wall-experiments).
-Next, separate the rolling-tank study from the remaining probes.
+Cleanup step 2 is in progress. The [submerged weir](../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/README.md)
+and [SPHERIC rolling tank](../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10/README.md)
+run in warpSPHCases. [Historical tank experiments](docs/warpsph-sloshing-rest-comparison.md#reproducing-historical-wall-experiments)
+are archived. The Lobovský dam-break impact study is next.
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
