@@ -105,3 +105,18 @@ def check_particle_margin(
         remaining = built_supports[row] - support
         if wp.length(displacement) + wp.sqrt(motion_sq[0]) > remaining:
             wp.atomic_or(flag, 0, STALE)
+
+
+# The first step builds a list. Its first reuse can already be inside CUDA
+# capture. As in Core's mfm/wp_closure.py, register the signatures together
+# so Warp never unloads the module after recording check_domain.
+for _dim in (2, 3):
+    _point = wp.types.vector(length=_dim, dtype=scalar_t)
+    _pose = wp.types.matrix(shape=(_dim + 1, _dim + 1), dtype=scalar_t)
+    wp.overload(bound_element_motion, {
+        "rest": wp.array2d(dtype=_point), "world": wp.array2d(dtype=_point),
+        "poses": wp.array(dtype=_pose), "built_poses": wp.array(dtype=_pose),
+    })
+    wp.overload(check_particle_margin, {
+        "positions": wp.array(dtype=_point), "built_positions": wp.array(dtype=_point),
+    })

@@ -202,7 +202,7 @@ def test_captured_step_sees_new_pairs_and_pose_after_in_place_rebuild(tensor):
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
-        adjacency.stale_flag(positions, supports, domain)
+        # The first reuse of a freshly built list can occur inside capture.
         stream.synchronize()
         with torchWarpStream(group.device), torchWarpCapture(graph):
             groups.update(poses)
