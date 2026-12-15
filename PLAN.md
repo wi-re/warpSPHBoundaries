@@ -29,8 +29,10 @@ covers the weir, tanks, dam-break pressure, channel, rotating flows,
 periodic cylinder array and [obstacle wakes](../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/README.md).
 The [wake measurements](results/cleanup-studies/obstacle-wakes/README.md)
 separate the open inlet from the driven periodic case.
-Next, separate the remaining DualSPHysics inputs and comparisons from
-the mixed experiment scripts, starting with the two weir geometries.
+Group the [remaining experiments](results/cleanup-survey-20261215/README.md)
+by their shared callers. The weir and rotating-flow comparisons share
+one importer, the dam-break studies share pressure and arrival analysis,
+and the tank studies share the static-case reader.
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
