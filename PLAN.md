@@ -26,8 +26,9 @@ wall terms are open. Step 15 remains blocked.
 
 Cleanup step 2 is in progress. The [study index](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
 covers the weir, tanks, dam-break pressure, channel, rotating flows and
-periodic cylinder array. The array runs in DualSPHysics only. Next, separate
-the open and periodic wake drivers from the remaining cross-study controls.
+periodic cylinder array. Both warpSPH schemes ran the [array](../warpSPHCases/reproductions/sangani1982/specialized/stokes-array/README.md)
+with sampled and analytic walls. Only sampled walls had crossings in this case.
+Next, separate the open and periodic wake drivers from the remaining controls.
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
