@@ -8,6 +8,35 @@ finding concerns the warpSPH weir setup. The DualSPHysics executable and
 the enclosed and fully periodic rotating flows have separate configurations.
 [Run inventory and evidence](../results/free-surface-correction/case-setup-audit.csv)
 
+## Corrected free-surface runs
+
+Driver `9434a76` and warpSPH `eeeac6fc` replayed the DualSPHysics executable's
+accepted steps from the same exported releases. Each scheme marked 200 of
+200 sampled upstream waterline particles on the triangular weir and 100 of
+100 on the submerged weir. The interior counts were 0 of 2,000 and 0 of
+1,000. Matching by particle ID, all saved positions, velocities and densities
+equalled the corresponding detector-off results at all 526 triangular and
+301 submerged output times per scheme. Both configurations used the summed
+pressure force and disabled shifting. The Antuono pressure switch uses the
+surface mask and requires a separate comparison.
+
+| Laboratory comparison | warpSPH `DualSPHysics` | warpSPH `deltaSPH` with Tait pressure |
+|---|---:|---:|
+| Triangular weir, 10 mm spacing, mean absolute stage error at P1–P6 (mm) | 19.55 / 19.54 / 16.49 / 19.24 / 14.74 / 5.24 | 11.77 / 11.87 / 11.56 / 12.78 / 9.62 / 6.29 |
+| Submerged weir, 20 mm spacing, mean absolute profile error at 15 s (cm) | 2.47 | 2.45 |
+
+At 8 s the mean downstream depth between 7.4 and 9.0 m was 6.14 cm in
+the laboratory, 14.95 cm in the executable and 14.85 and 15.13 cm in
+the two warpSPH runs. The profile error persists with detection enabled.
+
+[Frame comparison](../results/free-surface-correction/snapshot-comparison.json) ·
+[Surface samples](../results/free-surface-correction/classification.csv) ·
+[Submerged profiles](../results/free-surface-correction/submerged-profiles.csv) ·
+[Triangular gauges for DualSPHysics in warpSPH](../results/free-surface-correction/triangular-DualSPHysics-gauges.json) ·
+[Triangular gauges for deltaSPH](../results/free-surface-correction/triangular-deltaSPH-gauges.json)
+
+## Historical configurations
+
 The comparisons run stock DualSPHysics 5.4, warpSPH `DualSPHysics`, and
 base warpSPH `deltaSPH`. Both Warp runs use the fluid coordinates, velocities,
 and densities exported at stock time zero, with equality checked before

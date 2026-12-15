@@ -1,11 +1,15 @@
 # DualSPHysics and the refit-plus-floor comparison
 
-**Free-surface setup caveat.** The documented rest driver disabled the
+**Free-surface setup failure.** The documented rest driver disabled the
 surface detector for the open tanks, including the free surface above the
 periodic floor. The archived rolling-tank replica driver also disabled it.
 These runs cannot qualify free-surface behavior. Verify the source of each
 experimental driver copy before attributing the same setting to its run.
 [Run inventory and evidence](../results/free-surface-correction/case-setup-audit.csv)
+
+The [corrected open-tank runs](warpsph-sloshing-rest-comparison.md#corrected-open-tank-runs)
+cover the two registered warpSPH schemes. The experimental wall-density
+refit and floor used a modified solver and still lack a corrected comparison.
 
 Each case compares the DualSPHysics executable, warpSPH's DualSPHysics scheme at `c3d84b0e`, and the FP64 alternative tested in the SPHERIC rolling tank. The two warpSPH runs use the same case inputs, kernel and density-diffusion operator. Ordinary particle shifting and no-penetration shifting are disabled. Native reference runs with identical settings can be reused. The [benchmark inventory](dualsphysics-benchmarks.md) lists the physical observables and independent references.
 

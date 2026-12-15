@@ -8,6 +8,38 @@ pipe is filled between two walls. Historical runs made with other driver
 copies require their own provenance check.
 [Run inventory and evidence](../results/free-surface-correction/case-setup-audit.csv)
 
+## Corrected open-tank runs
+
+Driver `9434a76` and warpSPH `eeeac6fc` ran both schemes in FP32 with
+surface detection enabled. The release hashes and fixed steps match the
+corresponding earlier runs. The solver revisions also changed, so these
+results cannot isolate the effect of enabling detection.
+
+| Measurement | DualSPHysics executable | warpSPH `DualSPHysics` | warpSPH `deltaSPH` |
+|---|---:|---:|---:|
+| Periodic floor at 2 s, RMS speed (mm/s) | 0.119 | 1.003 | 0.597 |
+| English wedge, 20 mm spacing at 4 s, pressure RMSE (Pa) | 65.17 | 64.69 | 30.69 |
+| Rolling tank, three filtered pressure peaks (kPa) | 2.397 / 6.185 / 3.583 | 2.601 / 4.693 / 4.030 | 1.887 / 1.881 / 4.316 |
+
+The measured peaks were 1.804, 2.346 and 1.168 kPa. The executable used
+adaptive steps. Both warpSPH runs integrated prescribed angular acceleration
+with an 80 µs step. The maximum sampled counts of particle centres outside
+the moving tank were 5 and 30 respectively. At 7.2 s the counts were 0
+and 18. Both wedge runs reached two centres outside the wall.
+
+At 2 s both periodic-floor runs flagged all 102 sampled waterline particles
+and none of 2,040 interior particles. Their expanded masks also flagged
+3 and 17 of the 256 particles in the submerged bottom row respectively.
+The saved masks include the detector's neighbour expansion. The raw
+classification at the floor is unresolved.
+
+[Static comparisons](../results/free-surface-correction/static-comparison-partial.csv) ·
+[Impact windows](../results/free-surface-correction/sloshing/physical-impacts.csv) ·
+[Pressure traces](../results/free-surface-correction/sloshing/physical-pressure.png) ·
+[Surface samples](../results/free-surface-correction/classification.csv)
+
+## Historical configurations
+
 The comparison uses registered warpSPH `deltaSPH` and `DualSPHysics` from
 `ba88a2b6` with the runner correction `e933b172` for the moving-wall
 runs, and stock DualSPHysics 5.4.355 from `ef3721a86`. Both warpSPH
