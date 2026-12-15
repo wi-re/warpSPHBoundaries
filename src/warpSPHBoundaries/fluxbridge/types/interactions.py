@@ -24,6 +24,7 @@ class InteractionRows:
 
 @wp.struct
 class ElementInteraction:
+    candidate: wp.int32
     element: index_t
     body: index_t
     query: vec2

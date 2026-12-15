@@ -204,5 +204,5 @@ def triangle_sector_area(query: vec2, support: scalar_t, points: wp.array2d(dtyp
     area = scalar_t(0)
     for i in range(3):
         d, lo, hi, tangent = directed_edge_chart(query, points[element, i], points[element, (i + 1) % 3], support)
-        area += sector_edge(d, lo, hi, tangent, axis, sine, cosine)
+        area += sector_edge(d, lo, hi, tangent, axis, sine, cosine, True)
     return area * (sign * support * support)

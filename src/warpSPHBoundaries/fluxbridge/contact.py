@@ -128,12 +128,27 @@ def body_surface_contact(rows: InteractionRows, particle: int, first: int) -> Su
         result.active = wp.abs(gap) < support and wp.dot(normal, normal) > scalar_t(0)
         return result
 
-    centre = hit.centre
+    contour, end = body_contour(rows, particle, hit)
+    result.end = end
+    if contour.found and contour.distance_sq < scalar_t(1):
+        gap, normal = contour_contact(contour, support)
+        result.gap = gap
+        result.normal = normal
+        result.lever = contour.nearest_query - hit.centre - gap * normal
+        result.active = wp.dot(normal, normal) > scalar_t(0)
+    return result
+
+
+@wp.func
+def body_contour(rows: InteractionRows, particle: int, hit: ElementInteraction):
+    """Local oriented boundary of one body's candidate run."""
+    body = hit.body
+    support = rows.supports[particle]
     contour = LocalContour()
     count = interaction_count(rows, particle)
-    candidate = first
+    candidate = hit.candidate
     while candidate < count:
-        if hit.body != result.body:
+        if hit.body != body:
             break
         if hit.active:
             element = int(hit.element)
@@ -146,11 +161,4 @@ def body_surface_contact(rows: InteractionRows, particle: int, first: int) -> Su
         candidate += 1
         if candidate < count:
             hit = element_interaction(rows, particle, candidate)
-    result.end = wp.int32(candidate)
-    if contour.found and contour.distance_sq < scalar_t(1):
-        gap, normal = contour_contact(contour, support)
-        result.gap = gap
-        result.normal = normal
-        result.lever = contour.nearest_query - centre - gap * normal
-        result.active = wp.dot(normal, normal) > scalar_t(0)
-    return result
+    return contour, wp.int32(candidate)

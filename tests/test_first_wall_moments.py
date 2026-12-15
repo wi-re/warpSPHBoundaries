@@ -114,11 +114,6 @@ def test_first_moments_on_registered_solids(tensor, maple, kind):
     supports = queries.new_full((len(queries),), h)
     adjacency = fb.build_adjacency(group, queries, supports, config.domain)
     terms = (fb.Term.kernel_first_moment, fb.Term.laplacian_first_moment)
-    bodies = [body for body in state.rigidBodies if body.discretization is not None
-              and body.discretization.kind == kind]
-    if kind == "polygons":
-        with pytest.raises(NotImplementedError, match="No λ integral for polygons"):
-            fb.require_terms(bodies, (fb.Term.kernel_occupancy,), KernelFunctions.Wendland2, config.domain)
     observed = []
     for name in _KERNELS:
         kernel = KernelFunctions[name]

@@ -40,19 +40,23 @@ def half_plane_span(d: scalar_t, lo: scalar_t, hi: scalar_t, offset: scalar_t,
 
 @wp.func
 def sector_edge(d: scalar_t, lo: scalar_t, hi: scalar_t, tangent: vec2,
-                axis: vec2, sine: scalar_t, cosine: scalar_t) -> scalar_t:
+                axis: vec2, sine: scalar_t, cosine: scalar_t, fan: bool) -> scalar_t:
     """Signed area of the origin-to-edge triangle inside a unit circular sector.
 
     Integrate the unit sector angle first, then replace its area by the
     straight triangle wherever the edge lies inside the circle. The radial
     clipping faces have zero area in this fan. A zero axis selects the disk.
+    Directed contours add the occupied angle once per body and need only
+    the compact correction (fan=False).
     """
     normal = vec2(tangent[1], -tangent[0])
     wide = cosine < scalar_t(0)
     if wide:
         axis = -axis
         cosine = -cosine
-    full = signed_chord_angle(d, lo, hi) / scalar_t(2) + area_share(d, lo, hi)
+    full = area_share(d, lo, hi)
+    if fan:
+        full += signed_chord_angle(d, lo, hi) / scalar_t(2)
     if wp.dot(axis, axis) == scalar_t(0):
         return full
     side = vec2(-axis[1], axis[0])
@@ -60,7 +64,9 @@ def sector_edge(d: scalar_t, lo: scalar_t, hi: scalar_t, tangent: vec2,
     right = sine * axis - cosine * side
     lo, hi = half_plane_span(d, lo, hi, scalar_t(0), wp.dot(left, tangent), wp.dot(left, normal))
     lo, hi = half_plane_span(d, lo, hi, scalar_t(0), wp.dot(right, tangent), wp.dot(right, normal))
-    clipped = signed_chord_angle(d, lo, hi) / scalar_t(2) + area_share(d, lo, hi)
+    clipped = area_share(d, lo, hi)
+    if fan:
+        clipped += signed_chord_angle(d, lo, hi) / scalar_t(2)
     if wide:
         return full - clipped
     return clipped

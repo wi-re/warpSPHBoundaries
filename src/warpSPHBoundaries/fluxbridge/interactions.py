@@ -29,6 +29,7 @@ def element_interaction(rows: InteractionRows, particle: int, neighbor: int) -> 
     from the application's point in that chart to form a reaction-load lever.
     """
     result = ElementInteraction()
+    result.candidate = neighbor
     offset = rows.csr.neighborOffsets[particle] + offset_t(neighbor)
     element = rows.csr.neighborList[offset]
     result.element = element

@@ -216,9 +216,9 @@ and discs expose `G` (`kernel_gradient`), `C − λI`
 (`kernel_affine_trace`), `L_0` (`kernel_laplacian`), `m_1`
 (`kernel_first_moment`) and `L_j` (`laplacian_first_moment`).
 Discs also expose the continuum Morris weight `I_0[K_1]` (`morris_weight`).
-Triangles and discs expose `λ`
-(`kernel_occupancy`) for Wendland C2. Triangles also expose C4 occupancy,
-the Barecasco cover vector and occupied sector area. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
+Triangles and directed edges expose `λ` (`kernel_occupancy`) for Wendland
+C2 and C4, the Barecasco cover vector and occupied sector area. Discs
+expose C2 occupancy. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
 contraction that has an evaluator behind the shared entry point. Each
@@ -340,14 +340,17 @@ zero. If the support is wholly inside the solid, its boundary row can be
 empty while `λ = 1` and `C = I`. At the contour the correction uses the
 solid angle with the requested angular weight.
 
-The first target uses the local wall convention. An empty contour row
+Directed edges use the local wall convention. An empty contour row
 gives zero for exterior fluid. Penetration deeper than the support is a
 containment failure, outside the local wall and impulse scope. The
-continuity-density update in `obstaclePair` uses `G` alone. A future
-summation-density caller using local polygon occupancy would sum the
-compact edge fluxes and apply the occupied-angle correction once per
-body at contacts in range. The shared `kernel_occupancy` request
-serves the filled triangle (C2, C4) and disc (C2) operators.
+continuity-density update in `obstaclePair` uses `G` alone.
+For each body with edges in range, the first active edge adds the occupied
+angle divided by `2π` to kernel occupancy. For sector area it adds
+`h²/2` times the angle shared by the solid directions and the requested
+sector. All active edges contribute the compact radial tail flux or the
+sector-clipped area correction. These signed shares must be summed over
+the body. The cover vector needs only the outward normal times the line
+integral of `h − r` over the portion of each edge in support.
 
 Full-domain bulk support for a boundary-only discretization needs solid
 classification even for queries with an empty boundary row. A consumer

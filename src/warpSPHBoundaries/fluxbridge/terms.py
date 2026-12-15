@@ -261,10 +261,12 @@ def projected_affine(rows: InteractionRows, particle: int, hit: ElementInteracti
 def kernel_occupancy(rows: InteractionRows, particle: int, hit: ElementInteraction,
                      kernel: wp.int32) -> scalar_t:
     """Integral of W over the solid inside the live support, dimensionless."""
-    if rows.points.shape[1] == 3:
-        if kernel == wp.static(KernelFunctions.Wendland2.value) or kernel == wp.static(KernelFunctions.Wendland4.value):
-            return triangle_kernel_occupancy(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    if kernel != wp.static(KernelFunctions.Wendland2.value) and kernel != wp.static(KernelFunctions.Wendland4.value):
         return scalar_t(wp.nan)
+    if rows.points.shape[1] == 3:
+        return triangle_kernel_occupancy(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    if rows.points.shape[1] == 2:
+        return edge_terms.edge_kernel_occupancy(rows, particle, hit, kernel)
     if kernel != wp.static(KernelFunctions.Wendland2.value):
         return scalar_t(wp.nan)
     if rows.points.shape[1] == 1:
@@ -279,6 +281,10 @@ def cover_vector(rows: InteractionRows, particle: int, hit: ElementInteraction) 
     """Integral of unit(query − source) over the occupied support, in area units."""
     if rows.points.shape[1] == 3:
         return triangle_terms.triangle_cover_vector(hit.query, rows.supports[particle], rows.points, int(hit.element))
+    if rows.points.shape[1] == 2:
+        element = int(hit.element)
+        return edge_terms.edge_cover_vector(hit.query, rows.supports[particle], rows.points[element, 0],
+                                            rows.points[element, 1])
     return vec2(scalar_t(wp.nan))
 
 
@@ -292,4 +298,6 @@ def sector_area(rows: InteractionRows, particle: int, hit: ElementInteraction, a
     if rows.points.shape[1] == 3:
         return triangle_terms.triangle_sector_area(hit.query, rows.supports[particle], rows.points,
                                                   int(hit.element), axis, sine, cosine)
+    if rows.points.shape[1] == 2:
+        return edge_terms.edge_sector_area(rows, particle, hit, axis, sine, cosine)
     return scalar_t(wp.nan)

@@ -58,6 +58,7 @@ quit:
 
 
 @pytest.mark.parametrize(("kind", "kernel"), [("discs", KernelFunctions.Wendland2),
+    ("polygons", KernelFunctions.Wendland2), ("polygons", KernelFunctions.Wendland4),
     ("triangles", KernelFunctions.Wendland2), ("triangles", KernelFunctions.Wendland4)])
 def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     from warpSPH.cases import importCase
@@ -70,7 +71,7 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     result, _ = _run(case, tensor, steps=1, params=params, probes=_obstacle_probes(kind))
     state, config = result.state.state, result.ctx.config
     group = result.state.boundaryAdjacency.groups[kind]
-    _, radius, centre = obstacleGeometry(result.ctx)[int(kind == "triangles")]
+    _, radius, centre = obstacleGeometry(result.ctx)[int(kind != "discs")]
     fluid = state.kinds == 0
     positions, support = state.positions[fluid], state.supports[fluid][0]
     origin = tensor(centre)
@@ -89,6 +90,12 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     supports = support.expand(len(queries)).clone()
     if kind == "discs":
         supports[-2:] = 2 * radius
+    elif kind == "polygons":
+        # A directed contour supplies an occupied angle within reach of
+        # its edges. Include exact contact and the two-edge corner stencil.
+        corner = wp.to_torch(group.world_points)[2, 0]
+        queries[-2:] = torch.stack((corner, corner - support * tensor([.25, .5])))
+        queries[-9:-7] = origin + (radius - support * tensor([[.75], [.625]])) * axis
     bodies = [body for body in state.rigidBodies if body.discretization is not None
               and body.discretization.kind == kind]
     request = (fb.Term.kernel_occupancy,)
@@ -106,6 +113,9 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     if kind == "discs":
         radii = wp.to_torch(group.radii).tolist()
         solids = [("disc", [point[0], r]) for point, r in zip(points, radii, strict=True)]
+    elif kind == "polygons":
+        solids = [("polygon", [[[edge[0] for edge in points]]])]
+        actual = actual.sum(1, keepdim=True)
     else:
         solids = [("triangle", [triangle]) for triangle in points]
     expected = _reference(maple, solids, queries.tolist(), supports.tolist(), kernel)
@@ -114,6 +124,8 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     assert (expected[:len(selected)] > 0.01).any()
     if kind == "discs":
         assert ((expected[-2:, 0] > 0.1) & (expected[-2:, 0] < 0.9)).all()
+    elif kind == "polygons":
+        assert expected[-2, 0] == .25 and expected[-1, 0] > .25
     else:
         torch.testing.assert_close(expected[-2:].sum(1), expected.new_tensor([1., 0.5]))
     assert (actual >= -tolerance).all() and (actual <= 1 + tolerance).all()
@@ -135,31 +147,34 @@ def _flat_face_support(rows: fb.InteractionRows, out: wp.array2d(dtype=scalar_t)
             out[i, 4] += fb.sector_area(rows, i, hit, from_axis, scalar_t(.6), scalar_t(-.8))
 
 
-def test_barecasco_coverage_at_box_face(tensor, maple):
+@pytest.mark.parametrize("kind", ["triangles", "polygons"])
+def test_barecasco_coverage_at_box_face(tensor, maple, kind):
     from warpSPH.cases import importCase
     from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
     from warpSPH.runner import RunConfiguration
 
     case = importCase("obstaclePair")
     params = RunConfiguration(case=case.name, variant="circleBox").resolve(case).params
-    result, _ = _run(case, tensor, steps=1, params=params, probes=_obstacle_probes("triangles"))
+    result, _ = _run(case, tensor, steps=1, params=params, probes=_obstacle_probes(kind))
     state, config = result.state.state, result.ctx.config
     _, radius, centre = obstacleGeometry(result.ctx)[1]
     h = state.supports[0]
     face = tensor(centre) + tensor([radius, 0])
     queries = face + h * tensor([[.125, 0], [.375, 0], [.75, 0], [.9375, 0]])
+    group = result.state.boundaryAdjacency.groups[kind]
+    corner = tensor(centre) + radius * tensor([1, 1])
+    queries = torch.cat((queries, face[None, :], corner[None, :]))
     supports = h.expand(len(queries)).clone()
-    group = result.state.boundaryAdjacency.groups["triangles"]
     adj = fb.build_adjacency(group, queries, supports, config.domain)
     actual = queries.new_zeros((len(queries), 5))
-    fb.evaluate({"triangles": adj}, queries, supports, config.domain,
-                operation={"triangles": _flat_face_support}, status=adj.status,
+    fb.evaluate({kind: adj}, queries, supports, config.domain,
+                operation={kind: _flat_face_support}, status=adj.status,
                 outputs=(wp.from_torch(actual),))
 
     # Polar area elements at the query. A ray at angle a to the inward normal
     # enters the face at d/cos(a) and terminates at the circular support h.
     # Integrate in the original coordinates, independently of the edge flux.
-    depths = (queries[:, 0] - face[0]).tolist()
+    depths = (queries[:-2, 0] - face[0]).tolist()
     source = rf"""
 Digits := 50:
 dvals := {_maple_literal(depths)}: h := {_maple_literal(float(h))}:
@@ -170,6 +185,11 @@ for d in dvals do
     wedge := 2*int(area(a,d), a=0..half):
     cover := 2*int(cos(a)*area(a,d), a=0..cap):
     printf("FACE %.25e %.25e %.25e %.25e %.25e\n",evalf(cover),0.,evalf(disk),evalf(wedge),evalf(disk-wedge)):
+end do:
+for span in [Pi/2, Pi/4] do
+    scale := h^2 * 2*span/Pi:
+    printf("FACE %.25e %.25e %.25e %.25e %.25e\n",evalf(scale),evalf(h^2-scale),
+        evalf(scale*Pi/2),evalf(scale*arctan(3/4)),evalf(scale*(Pi/2-arctan(3/4)))):
 end do:
 quit:
 """
