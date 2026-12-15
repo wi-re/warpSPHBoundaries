@@ -15,10 +15,12 @@ published SPH comparisons, measured data and exact physical solutions.
 The active tests cover world-space placement, particle-to-element adjacency
 and the shared element stage on registered warpSPH cases. Run in the
 warp environment with CUDA available to exercise the replay check
-alongside the CPU and CUDA overlap tests.
+alongside the CPU and CUDA overlap tests. Tank and flume studies share
+wall construction and surface measurements with warpSPHCases. Install
+the sibling checkout in the same environment.
 
 ```bash
-python -m pip install -e '.[test]'
+python -m pip install -e '.[test]' -e ../warpSPHCases
 warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider
 warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider
 maple -q maple/25_element_adjacency.mpl
@@ -1847,43 +1849,18 @@ and after shifting.
 
 ## Surge over a submerged weir
 
-Cantero-Chinchilla et al.'s [flume experiment, S1E2U](https://doi.org/10.1038/s41597-025-05783-2)
-uses closed end gates. Use `UnsteadyExperiments_Pan_Plots/Setup1/Exp2/data.xlsx`
-from the [authors’ archive](https://zenodo.org/records/16210418). Both runs
-use the bed coordinates in the 2 s profile and a reservoir level from the
-initial profile. The sampling box includes the full wall band below the
-lowest measured bed point. The benchmark starts with the release gate removed and
-uses no-slip walls in a 2D longitudinal section. The laboratory release
-has a finite gate travel time. The comparison samples the first accepted
-state at or after each experimental profile and estimates elevation from
-the highest nearby fluid centre plus half a particle spacing.
+The [Cantero-Chinchilla S1E2U study](../../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/README.md)
+owns the workbook reader, published geometry, warpSPH command and
+measurement protocol. It reports simulated and measured water elevations
+at each laboratory station and time, signed errors, the number of matched
+stations, and a comparison plot. The default is 20 mm with sampled walls.
+Use `--walls analytic` for the triangulated flume.
 
-```sh
-for walls in analytic sampled; do
-    python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2/$walls" "$walls" \
-        results/cantero-weir-s1e2/reference/data.xlsx
-done
-python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2
-python scripts/experiments/plot_cantero_weir.py results/cantero-weir-s1e2 --detail-at 8
-```
-
-For the 5 mm refinement, rerun both resolutions with the same bed padding
-and compare the wave train and returning bore through 10 s. The refinement plot
-evaluates both resolutions at the experimental stations with the same 20 mm
-search half-width.
-
-```sh
-for walls in sampled analytic; do
-    python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2-dx005/$walls" "$walls" \
-        results/cantero-weir-s1e2/reference/data.xlsx --nx 200 --until 10 --cuda-graph --snapshot-at 8.458
-done
-for walls in sampled analytic; do
-    python scripts/experiments/run_cantero_weir.py "results/cantero-weir-s1e2-padded-dx020/$walls" "$walls" \
-        results/cantero-weir-s1e2/reference/data.xlsx --nx 50 --until 10 --cuda-graph --snapshot-at 8.458
-done
-python scripts/experiments/compare_cantero_weir_resolution.py \
-    results/cantero-weir-s1e2-padded-dx020 results/cantero-weir-s1e2-dx005
-```
+The former VTP comparison, resolution sweep and 8.458 s screenshot
+analysis are preserved at curvatureBoundaries `bef64cf` in
+`scripts/experiments/`. Those comparisons used the first sample at or
+after each requested time. The current study interpolates the measured
+quantity between bracketing solver steps.
 
 ## Dry-bed dam break over a triangular hump
 

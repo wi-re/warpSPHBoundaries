@@ -10,35 +10,14 @@ import torch
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import prepareRegions
 from warpSPH.configurations.region import BCType, RegionType
-from warpSPH.configurations.rigidBody import RigidBody
 from warpSPHCore import ParticleType
 from warpSPH.initializers import initializeWeaklyCompressibleSimulation
 from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
-from warpSPH.rigidBody import withRoster
+from warpSPHCases.tank import filled_strip, fixed_tank_walls, rectangular_wall
 from warpSPH.runner import run
 from warpSPHBoundaries import fluxbridge as fb
 
 from check_periodic_hydrostatic_tank import dambreakCase, tank_case
-
-
-def filled_strip(start, end, outer_start, outer_end, segments, *, exposed_end=False):
-    """Tile a wall strip and tag its inner and outer surfaces for signed contact."""
-    t = torch.arange(segments + 1, device=start.device, dtype=start.dtype)[:, None] / segments
-    inner = start + t * (end - start)
-    outer = outer_start + t * (outer_end - outer_start)
-    faces = torch.cat((torch.stack((inner[:-1], inner[1:], outer[:-1]), dim=1),
-                       torch.stack((inner[1:], outer[1:], outer[:-1]), dim=1)))
-    exposed = torch.full((2 * segments,), 1, dtype=torch.uint8, device=start.device)
-    exposed[segments:] = 2  # inner AB on the first triangle, outer BC on the second
-    if exposed_end:
-        exposed[-1] |= 1  # inner-to-outer AB at the open rim
-    return faces, exposed
-
-
-def rectangular_wall(start, end, outward, segments):
-    faces, exposed = filled_strip(start, end, start + outward, end + outward, segments, exposed_end=True)
-    exposed[0] |= 4  # CA closes the other end of this independent rectangle.
-    return fb.Discretization('triangles', faces, exposed_edges=exposed)
 
 
 def tank_geometry(ctx, split_rectangles, *, width=None, height=None):
@@ -83,20 +62,6 @@ def tank_system(ctx, *, split_rectangles=False, walls=None):
     system.state = fixed_tank_walls(system.state, tank_geometry(ctx, split_rectangles) if walls is None else walls,
                                    wall_kind=wall_kind)
     return system
-
-
-def fixed_tank_walls(state, walls, *, wall_kind=BCType.noSlip):
-    bodies = [
-        RigidBody(mass=None, inertia=None, kind=wall_kind, sdf=None, discretization=wall,
-                  particlePositions=None, particleVelocities=None, particleMasses=None, particleUIDs=None,
-                  particleIndices=None, particleBoundaryDistances=None, particleBoundaryNormals=None,
-                  ghostParticlePositions=None, ghostParticleIndices=None, ghostParticleUIDs=None,
-                  ghostParticleBoundaryDistances=None, ghostParticleBoundaryNormals=None)
-        for wall in walls
-    ]
-    pose = state.positions.new_zeros((len(bodies), 3))
-    return withRoster(state, bodies, bodyPoses=pose,
-                      bodyVelocities=torch.zeros_like(pose), bodyAccelerations=torch.zeros_like(pose))
 
 
 def observe(ctx, system, *, ceiling=False):

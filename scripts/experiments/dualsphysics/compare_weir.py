@@ -13,11 +13,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from plot_cantero_weir import JET_REACH, LEE_REACH
+from warpSPHCases.flume import profile_fig, top_surface
 from triangular_bump_reference import LAB, PROFILES, crossing
 
 
 G = 9.81
+LEE_REACH = (7.4, 9.0)
+JET_REACH = (6.95, 7.25)
 DAL_GAUGES = (0, 2, 4)
 # Sparse visible points in Dal et al. (2018), Fig. 3, reading the 763×912 JPEG
 # used by plot_triangular_bump. Omit intervals where the curves are obscured
@@ -55,16 +57,6 @@ def frames(root, included_parts=None):
         path = root/'run/data'/f'PartCsv_{index:04d}.csv'
         particles = np.loadtxt(path, skiprows=1, delimiter=';', usecols=(0, 2, 3, 4, 6, 7, 8))
         yield float(frame['TimeStep [s]']), particles[particles[:, -1] == 3, :-1], frame
-
-
-def top_surface(x, z, stations, width, correction):
-    # Sort once so a large measured profile does not allocate a station × particle matrix.
-    sort = np.argsort(x)
-    x, z = x[sort], z[sort]
-    starts = np.searchsorted(x, stations-width)
-    stops = np.searchsorted(x, stations+width, side='right')
-    return np.array([z[a:b].max()+correction if b > a else np.nan
-                     for a, b in zip(starts, stops, strict=True)])
 
 
 def save_csv(path, rows):
@@ -128,23 +120,6 @@ def gauges_plot(root, spec, traces):
     fig.savefig(root/'gauges.png', dpi=155)
     plt.close(fig)
     (root/'gauge-metrics.json').write_text(json.dumps(stats, indent=2)+'\n')
-
-
-def profile_fig(root, spec, data):
-    fig, axes = plt.subplots(len(data), 1, figsize=(9, 1.55*len(data)+1.2),
-                             sharex=True, sharey=True, layout='constrained', squeeze=False)
-    bed_x, bed_z = np.array(spec['bed']).T
-    for (target, actual, x, lab, surface), ax in zip(data, axes.flat, strict=True):
-        ax.fill_between(bed_x, min(bed_z)-.02, bed_z, color='0.85')
-        ax.plot(x, lab, 'k.--', markersize=2, lw=1, label='Lab')
-        ax.plot(x, surface, color='#205c85', lw=1.2, label='DualSPHysics')
-        ax.set_title(f'{target:g} s reference · {actual:.4f} s simulation', loc='left', fontsize=10)
-        ax.grid(alpha=.2)
-    axes[0, 0].legend(frameon=False, loc='upper right', fontsize=8)
-    axes[-1, 0].set_xlabel('Distance along flume (m)')
-    fig.supylabel('Surface elevation (m)')
-    fig.savefig(root/'profiles.png', dpi=155)
-    plt.close(fig)
 
 
 def compare(root, reference, partvtkout):
@@ -240,7 +215,7 @@ def compare(root, reference, partvtkout):
     save_csv(root/'flow-history.csv', [{k: v for k, v in r.items() if k != 'stage_m'} for r in trace])
     save_csv(root/'profile-metrics.csv', profile_metrics)
     (root/'physics.json').write_text(json.dumps(summary, indent=2)+'\n')
-    profile_fig(root, spec, observed)
+    profile_fig(root, spec, observed, label='DualSPHysics')
 
 
 if __name__ == '__main__':

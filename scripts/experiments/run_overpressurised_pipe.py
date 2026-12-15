@@ -35,7 +35,7 @@ from warpSPHBoundaries import fluxbridge as fb
 from warpSPHCore import OperationDirection, OperationProperties, ParticleState, WarpOperation, warpOperation
 from warpSPHCore.radiusSearch import buildVerletList
 
-from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
+from warpSPHCases.tank import filled_strip, fixed_tank_walls
 from bench_continuity_wall import _occupancy
 from reference_wall_operators import ferrand_pressure
 from run_square_pressure_pair import pressure_assembly, product_pressure_pair

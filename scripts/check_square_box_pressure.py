@@ -14,7 +14,8 @@ from warpSPH.configurations.region import BCType, RegionType
 from warpSPH.runner import run
 from warpSPHCore import ParticleType
 
-from check_mirrored_hydrostatic_tank import fixed_tank_walls, rectangular_wall, tank_case, tank_geometry
+from warpSPHCases.tank import fixed_tank_walls, rectangular_wall
+from check_mirrored_hydrostatic_tank import tank_case, tank_geometry
 
 
 def build(ctx, *, analytic):

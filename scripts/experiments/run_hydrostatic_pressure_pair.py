@@ -20,7 +20,8 @@ from warpSPHPlotting.export import export_particles_vtp, write_time_series_pvd
 
 from run_square_pressure_pair import pressure_assembly, product_pressure_pair
 from bench_continuity_wall import _occupancy
-from check_mirrored_hydrostatic_tank import filled_strip, observe, rectangular_wall, tank_case, tank_system
+from warpSPHCases.tank import filled_strip, rectangular_wall
+from check_mirrored_hydrostatic_tank import observe, tank_case, tank_system
 from reference_wall_operators import ferrand_pressure, reconstruct_gpusph_vertices
 
 

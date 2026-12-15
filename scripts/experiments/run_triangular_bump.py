@@ -6,12 +6,10 @@ from hashlib import sha256
 import json
 from math import ceil, sqrt
 from pathlib import Path
-import sys
 
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls, rectangular_wall
+from warpSPHCases.tank import filled_strip, fixed_tank_walls, rectangular_wall
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.common.weaklyCompressible import boundaryRegion, buildRegionSystem, fluidRegion, shapeSdf
 from warpSPH.cases.freeSurface.dambreak import dambreakCase

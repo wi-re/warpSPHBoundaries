@@ -13,7 +13,8 @@ import numpy as np
 
 from compare_rotating_flows import A, B, couette_exact, modes, summarize_green, summarize_periodic
 from compare_weir import (DAL_CALIBRATION, DAL_GAUGES, DAL_PIXELS, G, LAB, crossing,
-                         frames, save_csv, top_surface, triangular_profiles)
+                         frames, save_csv, triangular_profiles)
+from warpSPHCases.flume import top_surface
 
 
 def read_json(path):

@@ -26,7 +26,7 @@ def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, aud
                 poiseuille=False, frozen_probe=False, shift_corrections=False, contact='impulse',
                 rate_replay=None, work_steps=None, pressure_trace=False, scheme=None, kernel=None, accepted_observer=None, stock=None):
     import torch
-    from check_mirrored_hydrostatic_tank import filled_strip, fixed_tank_walls
+    from warpSPHCases.tank import filled_strip, fixed_tank_walls
     from warpSPH.cases.boundaries.channelFlow import openFlowCase
     from warpSPH.cases.common.plotting import Field, particlePlot
     from warpSPH.cases.freeSurface.dambreak import dambreakTimestep, prepareRegions

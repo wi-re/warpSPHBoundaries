@@ -13,7 +13,8 @@ from test_registered_geometry import _maple_literal, maple
 def test_affine_viscosity_on_tank_floor(tensor, wall, projected, slip, maple, monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "scripts"))
-    from check_mirrored_hydrostatic_tank import fixed_tank_walls, tank_case, tank_system
+    from warpSPHCases.tank import fixed_tank_walls
+    from check_mirrored_hydrostatic_tank import tank_case, tank_system
     from warpSPH.configurations.compute import neighborSearchOptions
     from warpSPH.configurations.region import BCType
     from warpSPH.modules.deltaSPH.elementWall import (

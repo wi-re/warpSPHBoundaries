@@ -109,7 +109,7 @@ python scripts/experiments/dualsphysics/run_weir.py triangular "$root/gpu-dx0025
 python scripts/experiments/dualsphysics/compare_weir.py "$root/dx010"
 python scripts/experiments/dualsphysics/compare_weir.py "$root/gpu-dx005"
 python scripts/experiments/dualsphysics/compare_weir.py "$root/gpu-dx0025"
-python scripts/experiments/cantero_weir_reference.py "$workbook" "$root/cantero-reference.json"
+python ../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/reference.py "$workbook" "$root/cantero-reference.json"
 python scripts/experiments/dualsphysics/run_weir.py cantero "$root/cantero-dx020" --solver "$solver" \
     --dp .02 --until 15 --interval .05 --reference "$root/cantero-reference.json"
 python scripts/experiments/dualsphysics/compare_weir.py "$root/cantero-dx020" --reference "$root/cantero-reference.json"

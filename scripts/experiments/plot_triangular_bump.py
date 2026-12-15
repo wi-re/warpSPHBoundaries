@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 import matplotlib
 matplotlib.use('Agg')
@@ -10,7 +11,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
 
-from plot_cantero_weir import fluid_snapshot, surface_at
+from warpSPHCases.flume import top_surface
 from run_triangular_bump import BED, DEPTH, GATE, GRAVITY, HEIGHT, LENGTH
 
 
@@ -19,6 +20,17 @@ from triangular_bump_reference import LAB, PROFILES, crossing
 
 WALLS = ('analytic', 'sampled')
 COLORS = ('#007990', '#b55a22')
+
+
+def fluid_snapshot(path):
+    piece = ET.parse(path).find('./PolyData/Piece')
+    fields = {node.attrib['Name']: node.text for node in piece.findall('./PointData/DataArray')}
+    fluid = np.fromstring(fields['kind'], dtype=int, sep=' ') == 0
+    positions = np.fromstring(piece.find('./Points/DataArray').text, sep=' ').reshape(-1, 3)
+    positions = positions[fluid, :2] + (LENGTH / 2, HEIGHT / 2)
+    velocity = np.fromstring(fields['velocity'], sep=' ').reshape(-1, 2)[fluid]
+    return positions, velocity
+
 
 def gauge_trace(rows, index, bed_elevation):
     t = np.asarray([row['time_s'] for row in rows])
@@ -126,14 +138,13 @@ def bump_detail(root, runs):
             frame = min(records, key=lambda item: abs(item['target_s'] - time))
             if abs(frame['target_s'] - time) > .01:
                 raise ValueError(f'{wall} is missing the profile near t = {time:g} s')
-            xy, velocity, _ = fluid_snapshot(root / wall / frame['file'], kinematics=True,
-                                             origin=(LENGTH / 2, HEIGHT / 2))
+            xy, velocity = fluid_snapshot(root / wall / frame['file'])
             if time == detail_time:
                 detail[wall] = (xy, np.linalg.norm(velocity, axis=1))
             dx = runs[wall]['dx_m']
             stations = np.linspace(GATE, 8.15, 140)
-            profile_ax.plot(stations, 100 * surface_at(xy, stations, dx), color=color, label=wall.capitalize())
-            z_sim = surface_at(xy, x_lab, dx)
+            profile_ax.plot(stations, 100 * top_surface(*xy.T, stations, dx, dx/2), color=color, label=wall.capitalize())
+            z_sim = top_surface(*xy.T, x_lab, dx, dx/2)
             row[wall] = dict(mae_m=float(np.nanmean(abs(z_sim - z_lab))),
                              lee_elevation_range_m=float(np.ptp(z_sim[lee])))
         profile_ax.set(title=f'{time:.2f} s', xlim=(GATE, 8.15), ylim=(0, 24))

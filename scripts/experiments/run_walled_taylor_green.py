@@ -11,7 +11,8 @@ import sys
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_mirrored_hydrostatic_tank import fixed_tank_walls, tank_geometry
+from warpSPHCases.tank import fixed_tank_walls
+from check_mirrored_hydrostatic_tank import tank_geometry
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.common.weaklyCompressible import (
     boundaryRegion, buildRegionSystem, configureWeaklyCompressible, fluidRegion, shapeSdf,
