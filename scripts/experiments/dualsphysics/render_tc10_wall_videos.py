@@ -2,7 +2,7 @@
 
 Use the DualSPHysics directory containing analysis/clearance.csv and
 analysis/frames/, the measured-held warpSPH replay recorded with
-tc10_record_movie_positions.patch, and the original measured-held run.
+tc10_record_movie_positions.patch at 99885b3, and the original measured-held run.
 """
 import argparse
 import json

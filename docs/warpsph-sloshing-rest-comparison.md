@@ -372,24 +372,24 @@ The excursion follows the median horizontal coordinate of the fluid centres in t
 
 [Complete measurements](../results/dualsphysics-wall-alignment/substep-alternative/comparison.json) · [Full-run comparison video](../results/dualsphysics-wall-alignment/substep-alternative/rolling-tank.mp4) · [Original-box comparison video](../results/dualsphysics-wall-alignment/substep-alternative/original-search-domain/rolling-tank.mp4) · [Containment history](../results/dualsphysics-wall-alignment/substep-alternative/wall-crossings.png)
 
-To reproduce from the same validation inputs and Python environment as the earlier video, run from the curvatureBoundaries checkout with a fresh output directory.
+#### Reproducing historical wall experiments
+
+The moving-wall patches, single-particle plots and stage diagnostics are
+preserved together with the runner they modified at curvatureBoundaries
+`99885b3`. This runner disabled free-surface detection. Use it only to
+inspect the historical results below. The corrected comparisons above
+use a later runner.
 
 ```bash
-experiment=$(mktemp -d)
-driver=scripts/experiments/dualsphysics
-root=results/dualsphysics-wall-alignment
-git -C ../warpSPH archive c0ed9b48 src | tar -x -C "$experiment"
-cp "$driver/run_warp_rest.py" "$experiment/"
-for change in tc10_warp_wall_motion tc10_record_movie_positions tc10_substep_alternative tc10_escape_search_extent; do
-    patch -d "$experiment" -p1 < "$driver/$change.patch"
-done
-export PYTHONPATH="$driver:scripts/experiments:../warpSPHCases/src:${PYTHONPATH:-}"
-export warpSPHCore_PRECISION=float64
-python "$experiment/run_warp_rest.py" "$root/substep-alternative/run" \
-    results/dual-case-survey/sloshing/physical-dp4/run sloshing DualSPHysics \
-    --warp-source "$experiment" --drive physical --precision float64 --track-native-id 7312 --no-graph --checkpoint-steps 16000 35000 50000 70000
-python "$driver/compare_tc10_substeps.py" "$root" ../warpSPHCases/cases/free-surface/sloshing-tank --movie
+archive=$(mktemp -d)
+git archive 99885b3 scripts/experiments docs/warpsph-sloshing-rest-comparison.md | tar -x -C "$archive"
 ```
+
+Follow the corresponding section of the extracted document, using
+`driver="$archive/scripts/experiments/dualsphysics"` and the archived
+`scripts/experiments` on the Python path. The six warpSPH changes apply
+in the recorded order to `c0ed9b48` and the archived runner. The two
+DualSPHysics changes apply to `src/source` at `ef3721a86`.
 
 ### Right-wall ablations from 3.100 s
 
@@ -414,44 +414,6 @@ A separate one-step replay from 3.500 s held the incoming fluid state fixed. Pre
 At 3.100 s the replay's fluid coordinates differed from the uninterrupted alternative by 1.13×10⁻¹² m RMS, growing to 0.030 mm at 3.500 s, 6.35 mm at 3.700 s and 44.6 mm at 4.300 s. The unchanged replay reproduced the multi-particle impact failure, but stopped short of a full 16 mm support-length crossing through 4.30 s. All seven branches used the same checkpoint and had byte-identical initial fluid coordinates, velocities and UIDs. These comparisons identify sensitivity to the wall-density treatment for this impact.
 
 [Fluid speed video, including DualSPHysics](../results/dualsphysics-wall-alignment/substep-alternative/ablation-3p1/fluid-speed.mp4) · [Wall-relative normal velocity and vectors](../results/dualsphysics-wall-alignment/substep-alternative/ablation-3p1/wall-normal-velocity.mp4) · [Particle counts, distances, stage checks and pressure forces](../results/dualsphysics-wall-alignment/substep-alternative/ablation-3p1/comparison.json)
-
-**Reproduction.** Use the isolated source copy, directory variables and Python environment from the preceding section. Apply both additional patches, then run:
-
-```bash
-patch -d "$experiment" -p1 < "$driver/tc10_right_wall_ablations.patch"
-patch -d "$experiment" -p1 < "$driver/tc10_wall_density_floor.patch"
-out="$root/substep-alternative/ablation-3p1"
-input=results/dual-case-survey/sloshing/physical-dp4/run
-run_arm() {
-    name=$1
-    arm=$2
-    stepfile=$3
-    stop=$4
-    shift 4
-    TC10_ABLATION="$arm" python "$experiment/run_warp_rest.py" "$out/$name" "$input" sloshing DualSPHysics \
-        --warp-source "$experiment" --drive physical --precision float64 --track-native-id 7312 \
-        --no-graph --resume "$stepfile" --until "$stop" "$@"
-}
-run_arm checkpoint control "$root/substep-alternative/run/trajectory/step_35000.h5" 3.100001 --checkpoint-steps 38750
-common="$out/checkpoint/trajectory/step_38750.h5"
-for arm in control wall-position wall-velocity wall-density fluid-density refit-floor predicted-unfloored; do
-    run_arm "$arm" "$arm" "$common" 4.300001
-done
-run_arm impact-checkpoint control "$common" 3.500001 --checkpoint-steps 43750
-sed 's/from trace_sloshing_stage import record_stages/from trace_tc10_wall_pressure import record_stages/' \
-    "$experiment/run_warp_rest.py" > "$experiment/run_wall_pressure_check.py"
-for arm in control refit-floor predicted-unfloored wall-density; do
-    TC10_ABLATION="$arm" python "$experiment/run_wall_pressure_check.py" "$out/impact-$arm" "$input" sloshing DualSPHysics \
-        --warp-source "$experiment" --drive physical --precision float64 --track-native-id 7312 --no-graph \
-        --resume "$out/impact-checkpoint/trajectory/step_43750.h5" --until 3.500040 --every-step --trace-stages
-done
-mkdir -p "$out/native-velocity"
-../DualSPHysics/bin/linux/PartVTK_linux64 -dirdata "$root/dual-cpu-fixed80us/run/data" -first:1550 -last:2150 \
-    -savecsv "$out/native-velocity/fluid" -onlytype:-all,+fluid -vars:-all,+idp,+vel
-python "$driver/compare_tc10_right_wall.py" "$root"
-python "$driver/render_tc10_velocities.py" "$root" speed
-python "$driver/render_tc10_velocities.py" "$root" normal
-```
 
 ### Wall position during the force evaluations and Wendland coefficients
 
@@ -478,7 +440,11 @@ The last run and unmodified DualSPHysics differed by just 0.017 mm in maximum pe
 
 [All outcomes](../results/dualsphysics-wall-alignment/motion-ablation/all-controls.json) · [warpSPH stage measurements and one-step acceleration comparison](../results/dualsphysics-wall-alignment/motion-ablation/warp-comparison.json) · [DualSPHysics wall input check](../results/dualsphysics-wall-alignment/motion-ablation/native-wall-trace-check.json) · [Four DualSPHysics controls and repeatability checks](../results/dualsphysics-wall-alignment/motion-ablation/native-factorial-verification.json)
 
-For the DualSPHysics controls apply the [midpoint diagnostic](../scripts/experiments/dualsphysics/tc10_midpoint_geometry.patch) and/or the [analytical coefficients](../scripts/experiments/dualsphysics/wendland2_analytical_constants.patch) to fresh CPU builds of 5.4.355. Use the fixed-step XML and command in the next section. Set `TC10_STAGE=midpoint` to move the wall at the corrector, `TC10_STAGE=held-resort` for the neighbour-list control or `TC10_STAGE=observe` to observe the normal stages. Score each with the every-frame clearance driver. For warpSPH apply the [wall-motion experiment](../scripts/experiments/dualsphysics/tc10_warp_wall_motion.patch), the same release, and the FP64 physical-roll command below with `ROLL_EXPERIMENT=baseline`, `held-position`, `integrated-carried` or `measured-held` as appropriate. [Exact warpSPH run and replay commands](../results/dualsphysics-wall-alignment/motion-ablation/warp-source/reproduce.md). [DualSPHysics stage comparison](../scripts/experiments/dualsphysics/check_tank_stage_trace.py) · [warpSPH stage comparison and one-step replay](../scripts/experiments/dualsphysics/compare_tc10_warp_wall_motion.py) · [Combined outcome comparison](../scripts/experiments/dualsphysics/compare_tank_motion_controls.py)
+The [historical wall experiments](#reproducing-historical-wall-experiments)
+include the two native controls and their stage checks.
+[warpSPH run and replay commands](../results/dualsphysics-wall-alignment/motion-ablation/warp-source/reproduce.md) ·
+[Stage comparison](../scripts/experiments/dualsphysics/compare_tc10_warp_wall_motion.py) ·
+[Combined outcomes](../scripts/experiments/dualsphysics/compare_tank_motion_controls.py)
 
 ### Physically rolling tank with a fixed 80 µs step in both solvers
 
@@ -688,9 +654,8 @@ To reproduce, append `--track-native-id 7312 --until 5.35` to the physical
 warpSPH commands below using separate output directories. Extract the
 native track using PartVTK on the physical 4 mm run with `-last:2675
 -savecsv <native-frames>/track -onlyid:7312 -vars:-all,+idp,+vel,+rhop,+press`.
-Run the [plot driver](../scripts/experiments/dualsphysics/plot_sloshing_particle.py)
-with the output figure, native frames directory, native roll table and
-the two warpSPH run directories.
+The [historical wall experiments](#reproducing-historical-wall-experiments)
+include the individual particle plot and its inputs.
 
 #### Restart immediately before the right-wall crossing
 
