@@ -20,12 +20,14 @@ pytestmark = pytest.mark.registered_case
 
 
 @wp.kernel(enable_backward=False)
-def _occupancies(rows: fb.InteractionRows, kernel: int, result: wp.array2d(dtype=scalar_t)):
+def _occupancies(rows: fb.InteractionRows, kernel: int, result: wp.array3d(dtype=scalar_t)):
     row = wp.tid()
     for candidate in range(fb.interaction_count(rows, row)):
         hit = fb.element_interaction(rows, row, candidate)
         if hit.active:
-            result[row, int(hit.element)] = fb.kernel_occupancy(rows, row, hit, kernel)
+            result[0, row, int(hit.element)] = fb.kernel_occupancy(rows, row, hit, kernel)
+            mass, direction, area = fb.support_integrals(rows, row, hit, kernel)
+            result[1, row, int(hit.element)] = mass
 
 
 def _reference(maple, solids, queries, supports, kernel):
@@ -58,6 +60,7 @@ quit:
 
 
 @pytest.mark.parametrize(("kind", "kernel"), [("discs", KernelFunctions.Wendland2),
+    ("discs", KernelFunctions.Wendland4),
     ("polygons", KernelFunctions.Wendland2), ("polygons", KernelFunctions.Wendland4),
     ("triangles", KernelFunctions.Wendland2), ("triangles", KernelFunctions.Wendland4)])
 def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
@@ -101,12 +104,8 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     request = (fb.Term.kernel_occupancy,)
     fb.require_terms(bodies, request, kernel, config.domain)
     fb.require_term_domains(result.state.boundaryAdjacency.groups, request, supports)
-    if kind == "discs":
-        with pytest.raises(NotImplementedError, match="No λ integral for discs with Wendland4"):
-            fb.require_terms(bodies, request, KernelFunctions.Wendland4, config.domain)
-
     adjacency = fb.build_adjacency(group, queries, supports, config.domain)
-    actual = queries.new_zeros((len(queries), len(group)))
+    actual = queries.new_zeros((2, len(queries), len(group)))
     fb.evaluate({kind: adjacency}, queries, supports, config.domain, operation={kind: _occupancies},
                 status=adjacency.status, inputs=(kernel.value,), outputs=(wp.from_torch(actual),))
     points = wp.to_torch(group.world_points).tolist()
@@ -115,7 +114,7 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
         solids = [("disc", [point[0], r]) for point, r in zip(points, radii, strict=True)]
     elif kind == "polygons":
         solids = [("polygon", [[[edge[0] for edge in points]]])]
-        actual = actual.sum(1, keepdim=True)
+        actual = actual.sum(2, keepdim=True)
     else:
         solids = [("triangle", [triangle]) for triangle in points]
     expected = _reference(maple, solids, queries.tolist(), supports.tolist(), kernel)
@@ -123,28 +122,37 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
     tolerance = 3e-6 if queries.dtype == torch.float32 else 1e-12
     assert (expected[:len(selected)] > 0.01).any()
     if kind == "discs":
-        assert ((expected[-2:, 0] > 0.1) & (expected[-2:, 0] < 0.9)).all()
+        assert 0.1 < expected[-1, 0] < expected[-2, 0] < 0.95
     elif kind == "polygons":
         assert expected[-2, 0] == .25 and expected[-1, 0] > .25
     else:
         torch.testing.assert_close(expected[-2:].sum(1), expected.new_tensor([1., 0.5]))
     assert (actual >= -tolerance).all() and (actual <= 1 + tolerance).all()
-    torch.testing.assert_close(actual, expected, rtol=0, atol=tolerance)
+    for integral in actual:
+        torch.testing.assert_close(integral, expected, rtol=0, atol=tolerance)
 
 
 @wp.kernel(enable_backward=False)
-def _flat_face_support(rows: fb.InteractionRows, out: wp.array2d(dtype=scalar_t)):
+def _surface_support(rows: fb.InteractionRows, out: wp.array2d(dtype=scalar_t)):
     from_axis = vec2(scalar_t(1), scalar_t(0))
     i = wp.tid()
     for j in range(fb.interaction_count(rows, i)):
         hit = fb.element_interaction(rows, i, j)
-        if hit.active:
+        # The wider supports can also intersect the second obstacle. The
+        # Cartesian reference resolves the first body of this group.
+        if hit.active and hit.body == rows.body_rows[0]:
             cover = fb.cover_vector(rows, i, hit)
             out[i, 0] += cover[0]
             out[i, 1] += cover[1]
             out[i, 2] += fb.sector_area(rows, i, hit, vec2(scalar_t(0)), scalar_t(0), scalar_t(1))
             out[i, 3] += fb.sector_area(rows, i, hit, -from_axis, scalar_t(.6), scalar_t(.8))
             out[i, 4] += fb.sector_area(rows, i, hit, from_axis, scalar_t(.6), scalar_t(-.8))
+            diagonal = wp.sqrt(scalar_t(.5))
+            out[i, 5] += fb.sector_area(rows, i, hit, vec2(-diagonal, diagonal), diagonal, diagonal)
+            _, direction, occupied = fb.support_integrals(rows, i, hit, wp.static(KernelFunctions.Wendland4.value))
+            out[i, 6] += direction[0]
+            out[i, 7] += direction[1]
+            out[i, 8] += occupied
 
 
 @pytest.mark.parametrize("kind", ["triangles", "polygons"])
@@ -166,9 +174,9 @@ def test_barecasco_coverage_at_box_face(tensor, maple, kind):
     queries = torch.cat((queries, face[None, :], corner[None, :]))
     supports = h.expand(len(queries)).clone()
     adj = fb.build_adjacency(group, queries, supports, config.domain)
-    actual = queries.new_zeros((len(queries), 5))
+    actual = queries.new_zeros((len(queries), 9))
     fb.evaluate({kind: adj}, queries, supports, config.domain,
-                operation={kind: _flat_face_support}, status=adj.status,
+                operation={kind: _surface_support}, status=adj.status,
                 outputs=(wp.from_torch(actual),))
 
     # Polar area elements at the query. A ray at angle a to the inward normal
@@ -196,7 +204,86 @@ quit:
     proc = subprocess.run([maple, "-q"], input=source, text=True, capture_output=True, check=True, timeout=90)
     expected = tensor([[float(x) for x in line.split()[1:]] for line in proc.stdout.splitlines()
                        if line.startswith("FACE ")])
+    quadrant = expected[:, 2:3] / 2
+    quadrant[-1] = 0  # The top right corner only covers the opposite quadrant.
+    expected = torch.cat((expected, quadrant, expected[:, :3]), dim=1)
     assert expected.shape == actual.shape, proc.stdout + proc.stderr
     assert (expected[:, 0] > 0).all() and (expected[:, 3] > 0).all()
     tol = 3e-6 if actual.dtype == torch.float32 else 2e-13
     torch.testing.assert_close(actual / h.square(), expected / h.square(), atol=tol, rtol=tol)
+
+
+def test_barecasco_coverage_at_disc(tensor, maple):
+    from warpSPH.cases import importCase
+    from warpSPH.runner import RunConfiguration
+
+    case = importCase("obstaclePair")
+    params = RunConfiguration(case=case.name).resolve(case).params
+    result, _ = _run(case, tensor, steps=1, params=params, probes=_obstacle_probes("discs"))
+    config = result.ctx.config
+    group = result.state.boundaryAdjacency.groups["discs"]
+    centre = wp.to_torch(group.world_points)[0, 0]
+    radius = wp.to_torch(group.radii)[0]
+    h = result.state.state.supports[0]
+    offsets = radius + h * tensor([-.75, -.125, 0, .125, .375, .75, .9375])
+    queries = centre + offsets[:, None] * tensor([1, 0])
+    queries = torch.cat((queries, centre[None, :], (centre + radius * tensor([1, 0]))[None, :]))
+    supports = h.expand(len(queries)).clone()
+    supports[-2:] = 2 * radius
+    adj = fb.build_adjacency(group, queries, supports, config.domain)
+    actual = queries.new_zeros((len(queries), 9))
+    fb.evaluate({"discs": adj}, queries, supports, config.domain,
+                operation={"discs": _surface_support}, status=adj.status, outputs=(wp.from_torch(actual),))
+
+    # Cartesian slices perpendicular to the inward axis cut the wedge at
+    # y=3x/4. Split where it crosses each circle and at the common chord.
+    source = rf"""read "maple/moment_reference.mpl":
+Digits := 50:
+R := {_maple_literal(float(radius))}:
+c := {_maple_literal(centre.tolist())}:
+positions := {_maple_literal(queries.tolist())}:
+supports := {_maple_literal(supports.tolist())}:
+primitive := (a,x) -> (x*sqrt(a^2-x^2)+a^2*arcsin(x/a))/2:
+for j to nops(positions) do
+    q := positions[j]: d := q[1]-c[1]: h := supports[j]:
+    m := (profile,alpha) -> MomentReference:-Moment(["disc",c,R],q,h,"Wendland2",profile,alpha):
+    disk := m("unit",[0,0]):
+    cover := -Pi*h^3/3*m("coneK1",[1,0]):
+    lo := max(0,d-R): hi := min(h,d+R):
+    cuts := [lo,hi,4*h/5]:
+    if d>0 then cuts := [op(cuts),(d^2+h^2-R^2)/(2*d)] end if:
+    if 25*R^2>=9*d^2 then
+        cuts := [op(cuts),seq((16*d+s*4*sqrt(25*R^2-9*d^2))/25,s in [-1,1])] end if:
+    cuts := sort(cuts,(u,v)->is(u<v)):
+    wedge := 0: quadrant := 0:
+    for k to nops(cuts)-1 do
+        a := cuts[k]: b := cuts[k+1]:
+        if is(a<lo) or is(b>hi) or is(a=b) then next end if:
+        x := (a+b)/2:
+        if is(h^2-x^2 <= R^2-(x-d)^2) then
+            slice := primitive(h,b)-primitive(h,a):
+        else
+            slice := primitive(R,b-d)-primitive(R,a-d):
+        end if:
+        quadrant := quadrant + slice:
+        if is(9*x^2/16 <= min(h^2-x^2,R^2-(x-d)^2)) then
+            wedge := wedge + 3*(b^2-a^2)/4:
+        else
+            wedge := wedge + 2*slice:
+        end if:
+    end do:
+    printf("DISC %.25e %.25e %.25e %.25e %.25e %.25e\n",evalf(cover),0.,evalf(disk),evalf(wedge),
+        evalf(disk-wedge),evalf(quadrant)):
+end do:
+quit:
+"""
+    proc = subprocess.run([maple, "-q"], input=source, cwd=Path(__file__).resolve().parents[1],
+                          text=True, capture_output=True, check=True, timeout=90)
+    expected = tensor([[float(x) for x in line.split()[1:]] for line in proc.stdout.splitlines()
+                       if line.startswith("DISC ")])
+    expected = torch.cat((expected, expected[:, :3]), dim=1)
+    assert expected.shape == actual.shape, proc.stdout + proc.stderr
+    assert (expected[:-2, 0] > 0).all() and (expected[:, 3] > 0).all()
+    tol = 3e-6 if actual.dtype == torch.float32 else 2e-13
+    scale = supports[:, None].square()
+    torch.testing.assert_close(actual / scale, expected / scale, atol=tol, rtol=tol)

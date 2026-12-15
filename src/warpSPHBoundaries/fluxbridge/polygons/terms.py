@@ -11,10 +11,10 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from ..contact import body_contour
 from ..edges.affine_trace import segment_affine_trace
-from ..edges.coverage import cone_trace, sector_edge
+from ..edges.coverage import area_share, cone_trace, sector_edge
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
-from ..edges.occupancy import directed_edge_chart, occupied_angle, segment_occupancy_flux
+from ..edges.occupancy import directed_edge_chart, occupied_angle, occupancy_interval
 from ..edges.spatial_moments import segment_first_mass_flux
 from ..edges.tensile_trace import tensile_edge_flux
 from ..interactions import element_interaction
@@ -61,14 +61,27 @@ def _origin_angle(rows: InteractionRows, particle: int, hit: ElementInteraction,
 
 
 @wp.func
-def edge_kernel_occupancy(rows: InteractionRows, particle: int, hit: ElementInteraction,
-                          kernel: wp.int32) -> scalar_t:
+def edge_support(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                 kernel: wp.int32, complete: bool):
     zero = scalar_t(0)
     angle = _origin_angle(rows, particle, hit, vec2(zero), zero, scalar_t(1))
     edge = int(hit.element)
-    flux = segment_occupancy_flux(hit.query, rows.points[edge, 0], rows.points[edge, 1],
-                                  rows.supports[particle], kernel)
-    return angle / (scalar_t(2) * wp.atan2(zero, scalar_t(-1))) - flux
+    support = rows.supports[particle]
+    d, lo, hi, tangent = directed_edge_chart(hit.query, rows.points[edge, 0], rows.points[edge, 1], support)
+    mass = angle / (scalar_t(2) * wp.atan2(zero, scalar_t(-1))) - occupancy_interval(d, lo, hi, kernel)
+    cover = vec2(zero)
+    occupied = zero
+    if complete:
+        cover = vec2(tangent[1], -tangent[0]) * (support * support * cone_trace(d, lo, hi))
+        occupied = support * support * (angle / scalar_t(2) + area_share(d, lo, hi))
+    return mass, cover, occupied
+
+
+@wp.func
+def edge_kernel_occupancy(rows: InteractionRows, particle: int, hit: ElementInteraction,
+                          kernel: wp.int32) -> scalar_t:
+    mass, direction, area = edge_support(rows, particle, hit, kernel, False)
+    return mass
 
 
 @wp.func

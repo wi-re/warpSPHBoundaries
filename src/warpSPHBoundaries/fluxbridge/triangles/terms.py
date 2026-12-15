@@ -9,9 +9,9 @@ from ..edges.affine_trace import segment_affine_trace
 from ..edges.angular_moments import projected_affine_edge, projected_affine_origin
 from ..edges.kernel_trace import segment_kernel_flux
 from ..edges.laplacian import segment_first_laplacian_flux, segment_laplacian_flux
-from ..edges.coverage import cone_trace, sector_edge
+from ..edges.coverage import area_share, cone_trace, sector_edge
 from ..edges.occupancy import (LocalContour, directed_edge_chart, observe_contact_edge, occupied_angle,
-                               occupancy_edge_chart, occupancy_interval, signed_chord_angle)
+                               occupancy_interval, signed_chord_angle)
 from ..edges.spatial_moments import segment_first_mass_flux
 from ..edges.tensile_trace import tensile_edge_flux
 from ..types.geometry import mat22, vec2
@@ -161,18 +161,18 @@ def triangle_laplacian_first_moment(query: vec2, support: scalar_t, points: wp.a
 
 
 @wp.func
-def triangle_kernel_occupancy(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
-                              element: int, kernel: wp.int32) -> scalar_t:
+def triangle_support(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                     element: int, kernel: wp.int32, complete: bool):
     """Occupied angle fraction minus compact radial tail flux."""
     a, b, c = points[element, 0], points[element, 1], points[element, 2]
     area = cross(b - a, c - a)
     zero = scalar_t(0)
     if area == zero:
-        return zero
+        return zero, vec2(zero), zero
     orientation = wp.sign(area)
-    da, a0, a1 = occupancy_edge_chart(query, a, b, support)
-    db, b0, b1 = occupancy_edge_chart(query, b, c, support)
-    dc, c0, c1 = occupancy_edge_chart(query, c, a, support)
+    da, a0, a1, ta = directed_edge_chart(query, a, b, support)
+    db, b0, b1, tb = directed_edge_chart(query, b, c, support)
+    dc, c0, c1, tc = directed_edge_chart(query, c, a, support)
     inside = wp.min(orientation * da, wp.min(orientation * db, orientation * dc))
     base = zero
     if inside > zero:
@@ -183,7 +183,21 @@ def triangle_kernel_occupancy(query: vec2, support: scalar_t, points: wp.array2d
         base = orientation * angle / (scalar_t(2) * wp.atan2(zero, scalar_t(-1)))
     flux = (occupancy_interval(da, a0, a1, kernel) + occupancy_interval(db, b0, b1, kernel)
             + occupancy_interval(dc, c0, c1, kernel))
-    return base - orientation * flux
+    cover = vec2(zero)
+    occupied = zero
+    if complete:
+        tangent = ta * cone_trace(da, a0, a1) + tb * cone_trace(db, b0, b1) + tc * cone_trace(dc, c0, c1)
+        cover = vec2(tangent[1], -tangent[0]) * (orientation * support * support)
+        correction = area_share(da, a0, a1) + area_share(db, b0, b1) + area_share(dc, c0, c1)
+        occupied = (base * wp.atan2(zero, scalar_t(-1)) + orientation * correction) * support * support
+    return base - orientation * flux, cover, occupied
+
+
+@wp.func
+def triangle_kernel_occupancy(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+                              element: int, kernel: wp.int32) -> scalar_t:
+    mass, direction, area = triangle_support(query, support, points, element, kernel, False)
+    return mass
 
 
 @wp.func

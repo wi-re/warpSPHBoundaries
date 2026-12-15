@@ -7,6 +7,7 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
+from .discs.coverage import disc_sector_area
 from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
                          disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment, disc_tensile_gradient)
 from .edges.laplacian import segment_affine_laplacian_flux
@@ -267,12 +268,10 @@ def kernel_occupancy(rows: InteractionRows, particle: int, hit: ElementInteracti
         return triangle_kernel_occupancy(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
     if rows.points.shape[1] == 2:
         return edge_terms.edge_kernel_occupancy(rows, particle, hit, kernel)
-    if kernel != wp.static(KernelFunctions.Wendland2.value):
-        return scalar_t(wp.nan)
     if rows.points.shape[1] == 1:
         element = int(hit.element)
         return disc_kernel_occupancy(hit.query, rows.supports[particle], rows.points[element, 0],
-                                     rows.radii[element])
+                                     rows.radii[element], kernel)
     return scalar_t(wp.nan)
 
 
@@ -285,6 +284,10 @@ def cover_vector(rows: InteractionRows, particle: int, hit: ElementInteraction) 
         element = int(hit.element)
         return edge_terms.edge_cover_vector(hit.query, rows.supports[particle], rows.points[element, 0],
                                             rows.points[element, 1])
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_terms.disc_cover_vector(hit.query, rows.supports[particle], rows.points[element, 0],
+                                            rows.radii[element])
     return vec2(scalar_t(wp.nan))
 
 
@@ -300,4 +303,28 @@ def sector_area(rows: InteractionRows, particle: int, hit: ElementInteraction, a
                                                   int(hit.element), axis, sine, cosine)
     if rows.points.shape[1] == 2:
         return edge_terms.edge_sector_area(rows, particle, hit, axis, sine, cosine)
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_sector_area(hit.query, rows.supports[particle], rows.points[element, 0],
+                                rows.radii[element], axis, sine, cosine)
     return scalar_t(wp.nan)
+
+
+@wp.func
+def support_integrals(rows: InteractionRows, particle: int, hit: ElementInteraction, kernel: wp.int32):
+    """Kernel occupancy, unit-vector integral and area over the full support."""
+    if kernel != wp.static(KernelFunctions.Wendland2.value) and kernel != wp.static(KernelFunctions.Wendland4.value):
+        return scalar_t(wp.nan), vec2(scalar_t(wp.nan)), scalar_t(wp.nan)
+    element = int(hit.element)
+    support = rows.supports[particle]
+    if rows.points.shape[1] == 3:
+        return triangle_terms.triangle_support(hit.query, support, rows.points, element, kernel, True)
+    if rows.points.shape[1] == 2:
+        return edge_terms.edge_support(rows, particle, hit, kernel, True)
+    if rows.points.shape[1] == 1:
+        mass, cover = disc_terms.disc_mass_and_cover(hit.query, support, rows.points[element, 0],
+                                                     rows.radii[element], kernel)
+        area = disc_sector_area(hit.query, support, rows.points[element, 0], rows.radii[element],
+                                vec2(scalar_t(0)), scalar_t(0), scalar_t(1))
+        return mass, cover, area
+    return scalar_t(wp.nan), vec2(scalar_t(wp.nan)), scalar_t(wp.nan)

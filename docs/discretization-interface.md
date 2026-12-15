@@ -216,9 +216,8 @@ and discs expose `G` (`kernel_gradient`), `C − λI`
 (`kernel_affine_trace`), `L_0` (`kernel_laplacian`), `m_1`
 (`kernel_first_moment`) and `L_j` (`laplacian_first_moment`).
 Discs also expose the continuum Morris weight `I_0[K_1]` (`morris_weight`).
-Triangles and directed edges expose `λ` (`kernel_occupancy`) for Wendland
-C2 and C4, the Barecasco cover vector and occupied sector area. Discs
-expose C2 occupancy. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
+Triangles, directed edges and discs expose `λ` (`kernel_occupancy`) for
+Wendland C2 and C4, the Barecasco cover vector and occupied sector area. [Step 14 checks](validation.md#planar-first-moments-and-c2-occupancy)
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
 contraction that has an evaluator behind the shared entry point. Each
@@ -240,7 +239,7 @@ and δ⁺-SPH keeps supports constant (`WeaklyCompressibleState.supports` is a
 constant field), so the decision made on the state that takes the first
 step holds for the run. The only support domain today is the disc
 gradient and affine trace's `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
-Disc C2 occupancy also covers radii smaller than the query support.
+Disc occupancy, cover and sector area also cover radii smaller than the query support.
 
 The runner's per-step read covers maximum speed and boundary-search
 status. A non-finite continuity rate reaches the velocity check through
@@ -439,7 +438,7 @@ PLAN steps 13 and 15 work through the rows.
 | --- | --- | --- | --- | --- |
 | 01 search | wall rows in Core's adjacency | boundary search | triangle lists per cell | `BoundaryAdjacency` (live) |
 | 02–06 density, mDBC, Dirichlet, EOS | density, velocity and pressure of the wall rows | none: no wall rows; `λ` only where a summation density is used | `λ` added to the summation density | none for continuity density. Wall pressure becomes the contact pressure (region 14) |
-| 08 free surface and `L_i` | wall rows fill the support in the Barecasco cone count, neighbour count and covariance | cone-weighted gradient, clipped support area and sector area; `C` added to the fluid covariance before the pseudo-inverse | openMaelstrom: boundary value and gradient in surface detection | cone coverage and clipped areas ([derivation](derivations/boundary-coupling-integrals.md#cone-coverage-and-directional-count)) and `C`. Active for filled triangles with C2 or C4 and LambdaGrad normals |
+| 08 free surface and `L_i` | wall rows fill the support in the Barecasco cone count, neighbour count and covariance | cone-weighted gradient, clipped support area and sector area; `C` added to the fluid covariance before the pseudo-inverse | openMaelstrom: boundary value and gradient in surface detection | cone coverage and clipped areas ([derivation](derivations/boundary-coupling-integrals.md#cone-coverage-and-directional-count)) and `C`. Active for filled triangles, directed polygons and discs with C2 or C4 and LambdaGrad normals |
 | 09–11 ∇ρ, density diffusion | the default Fourtakas variant sums fluid pairs and uses no fitted gradients. The renormalized δ-SPH variant sums fluid pairs with gradients computed using the sampled wall rows | uses the wall-completed `L_i`; no wall term in density diffusion | — | `L_i` row above for a configuration using renormalized δ-SPH diffusion |
 | 12 velocity diffusion | wall rows with mDBC velocities | `L_0` (Hessian trace) with a mirror closure along the nearest normal (free slip) or the full relative velocity (no slip); Morris and projected variants with moments | omniSPH: per-body tangential friction from `λ` and the normalized `ΣG` | the parked mirror closure (decided, below): `L_0` for artificial viscosity, the Morris integral for Morris viscosity |
 | 13 continuity (and `drift_rates`) | wall rows in the pair sum | `2ρ_i v_i · G` (free-slip mirror) on fixed walls; rigid moments on moving bodies | omniSPH projection: `ΣG` in `α_i`, `−Δt v_i·G` in the source | `G` with the rigid `u_b` (live, agreed). The parked mirror used twice the normal relative velocity |
@@ -744,7 +743,7 @@ fluid force. Relative wall work cancels against compression work per
 particle. Hydrostatic rest also requires the discrete fluid force, the
 wall force and gravity to sum to zero.
 
-**Surface support.** The triangle cover vector integrates the unit vector
+**Surface support.** The cover vector integrates the unit vector
 from source to query over the occupied disk. The sector axis points from
 the query towards the prospective free surface. The supplied sine and
 cosine are for the sector half-angle in $[0,\pi]$. A zero axis requests
@@ -753,6 +752,25 @@ the nominal particle area $\Delta x^2$ to complete the particle cover and
 counts. It adds $C=(C-\lambda I)+\lambda I$ to the fluid covariance
 before computing the LambdaGrad normals. Barecasco classification and mask
 dilation use the combined support.
+
+The first pass calls `support_integrals` for occupancy, cover vector and
+total area. Straight sides share the local edge coordinates and occupied
+angle. On a disc the cover integral and occupancy use the same centred
+Carlson moments. Only the first four coefficients are needed for the
+unit-vector integral. The second pass uses `sector_area` with the axis
+from the combined particle and wall cover. For a circular cavity, subtract
+the disc area from the requested sector and reverse the cover vector.
+
+In support units put the query at the origin and the disc centre at
+$(d,0)$ with radius $R$. The area integral has boundary flux
+$(y\cdot n)/2$. The support rim contributes half its retained angle,
+and radial cuts contribute zero. On the upper half of the solid rim
+$y=(d-R\cos p,R\sin p)$ the primitive is
+$R(Rp-d\sin p)/2$. For an inward-axis sector from zero to $a$ in
+$[0,\pi]$, retain the part satisfying $R\sin(a+p)\le d\sin a$.
+This removes at most one interval from the rim in the upper half-plane.
+Reflection and subtraction of the two endpoint integrals handle arbitrary
+axes and sectors wider than a half-plane. Multiply by $h^2$ for area.
 
 **Trace of `G`.** The sampled operator in
 `modules/pressure/_warp_surfaceAware.py` gives

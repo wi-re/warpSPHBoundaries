@@ -11,6 +11,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.types.geometry import vec2
 from test_registered_geometry import _maple_literal, maple
 
 
@@ -35,6 +36,12 @@ def _evaluate_cavity(rows: fb.InteractionRows, kernel: int, out: wp.array2d(dtyp
                 out[i, 8] = contact.gap/h
                 out[i, 9] = contact.normal[0]
             out[i, 10] = fb.body_contact(rows, i, j).offset[0]/h
+            mass, cover, area = fb.support_integrals(rows, i, hit, kernel)
+            out[i, 11] = mass
+            out[i, 12] = cover[0]/(h*h)
+            out[i, 13] = area/(h*h)
+            up = vec2(scalar_t(0), scalar_t(1))
+            out[i, 14] = fb.sector_area(rows, i, hit, up, scalar_t(1), scalar_t(0))/(h*h)
 
 
 def test_couette_cavity_terms(tensor, maple):
@@ -51,11 +58,11 @@ def test_couette_cavity_terms(tensor, maple):
     kernel = KernelFunctions.Wendland2
     terms = (fb.Term.kernel_occupancy, fb.Term.morris_weight, fb.Term.kernel_gradient,
              fb.Term.kernel_laplacian, fb.Term.kernel_first_moment, fb.Term.laplacian_first_moment,
-             fb.Term.affine_gradient_trace)
+             fb.Term.affine_gradient_trace, fb.Term.cover_vector, fb.Term.sector_area)
     fb.require_terms(bodies, terms, kernel, domain)
     fb.require_term_domains(groups, terms, supports)
     adjacency = fb.build_adjacency(groups['discs'], positions, supports, domain)
-    actual = x.new_zeros((len(x), 11))
+    actual = x.new_zeros((len(x), 15))
     fb.evaluate({'discs': adjacency}, positions, supports, domain, operation={'discs': _evaluate_cavity},
                 status=adjacency.status, inputs=(kernel.value,), outputs=(wp.from_torch(actual),))
     assert wp.to_torch(adjacency.status).item() == 0
@@ -71,12 +78,13 @@ for x in {_maple_literal(x.tolist())} do
     m := (profile, alpha) -> MomentReference:-Moment(disc,q,h,K,profile,alpha):
     lap := alpha -> MomentReference:-Laplacian(disc,q,h,K,alpha):
     mass := m("W",[0,0]):
+    outside := Pi-m("unit",[0,0])/h^2:
     gap := 1/2-abs(x):
     contact := [`if`(abs(gap)<h,gap/h,0), `if`(abs(gap)<h,-signum(x),0),
                 `if`(gap<h,signum(x)*max(0,gap)/h,0)]:
     row := [1-mass, 14-h^2*m("K1",[0,0]), -h*m("K1",[1,0]), -h^2*lap([0,0]),
             -m("W",[1,0])/h, -h*lap([1,0]), mass-m("K1",[2,0]), mass-m("K1",[0,2]),
-            op(contact)]:
+            op(contact), 1-mass, Pi*h/3*m("coneK1",[1,0]), outside, outside/2]:
     printf("ROW %s\n", StringTools:-Join(map(v -> sprintf("%.22e",evalf(v)), row)," ")):
 end do:
 quit:
@@ -90,7 +98,7 @@ quit:
     actual = actual.cpu().double()
     # The inherited tube approximation applies only to G and C - λI.
     tube = [2, 6, 7]
-    exact = [0, 1, 3, 4, 5, 8, 9, 10]
+    exact = [0, 1, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14]
     tolerance = 2e-5 if x.dtype == torch.float32 else 2e-11
     torch.testing.assert_close(actual[:, exact], expected[:, exact], rtol=tolerance, atol=tolerance)
     torch.testing.assert_close(actual[:, tube], expected[:, tube], rtol=2e-4, atol=tolerance)

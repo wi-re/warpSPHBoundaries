@@ -154,10 +154,45 @@ def angular_quotient(profile: poly, degree: int, near: scalar_t, far: scalar_t,
 
 
 @wp.func
+def _arc_cover(rho: scalar_t, near: scalar_t, far: scalar_t, width: scalar_t,
+               diameter: scalar_t, lower: scalar_t, measure: scalar_t, moments: poly):
+    """Axial unit-vector integral from the sin²-weighted physical arc."""
+    profile = type(moments)()
+    profile[0] = scalar_t(1)
+    half = width / scalar_t(2)
+    axial = angular_quotient(profile,0,near,far,near+half,half,diameter,lower)
+    return scalar_t(4)*rho*width*measure*wp.dot(axial,moments)
+
+
+_cover_moments = wp.types.vector(length=4, dtype=scalar_t)
+
+
+@wp.func
+def disc_cover(rho: scalar_t, d: scalar_t) -> scalar_t:
+    """Only the four angular moments needed for a standalone cover request."""
+    zero = scalar_t(0)
+    one = scalar_t(1)
+    centre = wp.max(rho,d)
+    half_span = wp.min(rho,d)
+    near = centre-half_span
+    diameter = scalar_t(2)*half_span
+    width = wp.min(diameter,(wp.max(one,half_span)-centre)+wp.min(one,half_span))
+    if diameter <= zero or width <= zero:
+        return zero
+    lower = wp.max(zero,(centre-one)+half_span)/diameter
+    far = rho+d
+    total = scalar_t(2)*near+width
+    sine = wp.sqrt((width/diameter)*(total/(far+near)))
+    _, moments = radial_measure(scalar_t(2)*near/total,lower,one+width/(far+near),_cover_moments())
+    return _arc_cover(rho,near,far,width,diameter,lower,scalar_t(2)*sine/total,moments)
+
+
+@wp.func
 def _disc_volume_moment(signed_rho: scalar_t, d: scalar_t, kernel: int, term: int, moments: poly,
-                        radial_weight: scalar_t, tangent_weight: scalar_t):
+                        radial_weight: scalar_t, tangent_weight: scalar_t, with_cover: bool):
     """Evaluate the unit-support disc moment in the outward radial frame."""
     result = scalar_t(0)
+    cover = scalar_t(0)
     zero = scalar_t(0)
     one = scalar_t(1)
     exterior = signed_rho < zero
@@ -165,17 +200,17 @@ def _disc_volume_moment(signed_rho: scalar_t, d: scalar_t, kernel: int, term: in
     gap = rho - d
     if exterior:
         if gap >= one:
-            return zero
+            return zero, cover
         if gap <= -one:
             if term == OCCUPANCY:
-                return one
-            return scalar_t(2)*scalar_t(wp.pi)*eval_C_d(2,kernel)*eval_k(zero,2,kernel)
+                return one, cover
+            return scalar_t(2)*scalar_t(wp.pi)*eval_C_d(2,kernel)*eval_k(zero,2,kernel), cover
     if rho <= zero or gap <= -one:
-        return result
+        return result, cover
     norm = eval_C_d(2, kernel)
     layers = kernel_layers(kernel)
     if layers.count < 0:
-        return scalar_t(wp.nan)
+        return scalar_t(wp.nan), cover
     half_circle = wp.atan2(zero, -one)
     if d == zero or gap >= one:
         if exterior:
@@ -190,23 +225,23 @@ def _disc_volume_moment(signed_rho: scalar_t, d: scalar_t, kernel: int, term: in
                                       + tail/scalar_t((n+1)*(n+2)))
                         elif n > 0:
                             result += c * integer_power(tail,n)
-            return norm*scalar_t(2)*half_circle*result
+            return norm*scalar_t(2)*half_circle*result, cover
         if term == FIRST_MASS or term == FIRST_LAPLACIAN:
-            return zero
+            return zero, cover
         rim_term = term
         if rho >= one:
             if term == OCCUPANCY or term == GRADIENT_XX or term == GRADIENT_YY:
-                return one
+                return one, cover
             if term == _WEIGHTED_QUADRATIC_LAPLACIAN:
                 # Integration by parts on the whole support gives 2∫W per axis.
-                return scalar_t(2)*(radial_weight+tangent_weight)
+                return scalar_t(2)*(radial_weight+tangent_weight), cover
             # Integral of W_rr equals the Morris scalar on the full support.
             rim_term = MORRIS
         for layer in range(layers.count):
             rim = wp.min(rho, layers.radii[layer])
             result += rim_contribution(layers,layer,rim,half_circle,zero,rim_term,
                                        radial_weight,tangent_weight)
-        return norm*result
+        return norm*result, cover
 
     centre = wp.max(rho,d)
     half_span = wp.min(rho,d)
@@ -261,6 +296,9 @@ def _disc_volume_moment(signed_rho: scalar_t, d: scalar_t, kernel: int, term: in
             rf,moments = radial_measure(scalar_t(2)*near/(near+q),lower,one+width/(far+near),moments)
             have_whole_arc = excess <= zero
         measure = scalar_t(2)*sine/(q+near)
+        if with_cover:
+            # Wendland C2 and C4 each have one layer, at unit radius.
+            cover = _arc_cover(rho,near,far,width,diameter,lower,measure,moments)
         remainder = wp.max(zero,-excess)+half_width
         degree = layers.degree
 
@@ -313,15 +351,22 @@ def _disc_volume_moment(signed_rho: scalar_t, d: scalar_t, kernel: int, term: in
         # Both exposed scalar weights are nonnegative. At grazing contact
         # the rim and arc can coincide to working precision.
         result = wp.max(zero,result)
-    return norm*result
+    return norm*result, cover
+
+
+@wp.func
+def disc_occupancy_cover(rho: scalar_t, d: scalar_t, kernel: int, moments: poly):
+    """Joint Wendland request sharing the Carlson endpoint of the unit layer."""
+    return _disc_volume_moment(rho,d,kernel,OCCUPANCY,moments,scalar_t(0),scalar_t(0),True)
 
 
 @wp.func
 def disc_weighted_quadratic_laplacian(rho: scalar_t, d: scalar_t, kernel: int, moments: poly,
                                       radial_weight: scalar_t, tangent_weight: scalar_t):
     """Contract the two diagonal disc-frame moments with the supplied weights."""
-    return _disc_volume_moment(rho,d,kernel,_WEIGHTED_QUADRATIC_LAPLACIAN,moments,
-                               radial_weight,tangent_weight)
+    result, _ = _disc_volume_moment(rho,d,kernel,_WEIGHTED_QUADRATIC_LAPLACIAN,moments,
+                                radial_weight,tangent_weight,False)
+    return result
 
 
 @wp.func
@@ -337,4 +382,5 @@ def disc_volume_moment(rho: scalar_t, d: scalar_t, kernel: int, term: int, momen
         radial_weight = one if term != LAPLACIAN_YY else zero
         tangent_weight = one if term != LAPLACIAN_XX else zero
         return disc_weighted_quadratic_laplacian(rho,d,kernel,moments,radial_weight,tangent_weight)
-    return _disc_volume_moment(rho,d,kernel,term,moments,scalar_t(0),scalar_t(0))
+    result, _ = _disc_volume_moment(rho,d,kernel,term,moments,scalar_t(0),scalar_t(0),False)
+    return result

@@ -64,8 +64,9 @@ from ..edges.tensile_trace import beta_weights, chord_weights
 from ..math.kernel_layers import kernel_layers, moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
-from .factored import disc_flux, poly
-from .volume import FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_volume_moment
+from .factored import WIDTH, disc_flux, poly
+from .volume import (FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_cover,
+                     disc_occupancy_cover, disc_volume_moment)
 
 TUBE_ORDER = 5
 RHO_MIN = 2.0
@@ -73,11 +74,11 @@ RHO_MIN = 2.0
 # Requests this discretization evaluates, each within its support domain.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_tensile_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment,
-                   Term.morris_weight})
+                   Term.morris_weight, Term.cover_vector, Term.sector_area})
 TERM_KERNELS = {Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland4}),
-                Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2})}
+                Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})}
 
-_c2_occupancy_moments = wp.types.vector(length=8, dtype=scalar_t)
+_occupancy_moments = wp.types.vector(length=WIDTH["Wendland4"], dtype=scalar_t)
 # Maximum layer degree is eleven. The first-moment reductions need four
 # additional degrees for W and two for its Laplacian.
 _first_mass_coefficients = wp.types.vector(length=16, dtype=scalar_t)
@@ -96,11 +97,27 @@ def disc_morris_weight(query: vec2, support: scalar_t, centre: vec2, radius: sca
 
 
 @wp.func
-def disc_kernel_occupancy(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t) -> scalar_t:
-    """Integral of Wendland C2 over the occupied part of the query support."""
+def disc_kernel_occupancy(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                          kernel: wp.int32) -> scalar_t:
+    """Integral of Wendland C2 or C4 over the occupied part of the query support."""
     return disc_volume_moment(radius / support, wp.length(query - centre) / support,
-                              wp.static(KernelFunctions.Wendland2.value), wp.static(OCCUPANCY),
-                              _c2_occupancy_moments())
+                              kernel, wp.static(OCCUPANCY), _occupancy_moments())
+
+
+@wp.func
+def disc_cover_vector(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t) -> vec2:
+    outward = query - centre
+    axial = disc_cover(wp.abs(radius) / support, wp.length(outward) / support)
+    return wp.normalize(outward) * (wp.sign(radius) * support * support * axial)
+
+
+@wp.func
+def disc_mass_and_cover(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                        kernel: wp.int32):
+    outward = query - centre
+    mass, axial = disc_occupancy_cover(radius / support, wp.length(outward) / support,
+                                       kernel, _occupancy_moments())
+    return mass, wp.normalize(outward) * (wp.sign(radius) * support * support * axial)
 
 
 @wp.func

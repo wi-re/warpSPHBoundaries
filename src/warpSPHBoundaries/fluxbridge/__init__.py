@@ -7,7 +7,7 @@ from .contact import (BodyContact, SurfaceContact, body_contact, body_surface_co
                       element_contact_offset, require_surface_contact)
 from .terms import (affine_laplacian, cover_vector, sector_area, kernel_affine_trace, kernel_first_moment, kernel_gradient, kernel_laplacian, kernel_occupancy,
                     kernel_tensile_gradient, laplacian_first_moment, morris_weight, projected_affine,
-                    require_term_domains, require_terms)
+                    require_term_domains, require_terms, support_integrals)
 from .types.terms import Term
 
 __all__ = [
@@ -18,5 +18,5 @@ __all__ = [
     "SurfaceContact", "body_surface_contact", "require_surface_contact",
     "Term", "cover_vector", "sector_area", "kernel_affine_trace", "kernel_first_moment", "kernel_gradient", "kernel_laplacian",
     "affine_laplacian", "kernel_occupancy", "kernel_tensile_gradient", "laplacian_first_moment", "morris_weight",
-    "projected_affine", "require_term_domains", "require_terms",
+    "projected_affine", "require_term_domains", "require_terms", "support_integrals",
 ]
