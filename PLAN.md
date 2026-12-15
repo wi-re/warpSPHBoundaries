@@ -24,10 +24,10 @@ their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup step 2 is in progress. The [submerged weir](../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/README.md)
-and [SPHERIC rolling tank](../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10/README.md)
-run in warpSPHCases. [Historical tank experiments](docs/warpsph-sloshing-rest-comparison.md#reproducing-historical-wall-experiments)
-are archived. The Lobovský dam-break impact study is next.
+Cleanup step 2 is in progress. The [study index](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
+covers the weir, tanks, dam-break pressure, channel, rotating flows and
+periodic cylinder array. The array runs in DualSPHysics only. Next, separate
+the open and periodic wake drivers from the remaining cross-study controls.
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
@@ -127,8 +127,9 @@ change the geometry order or the outstanding physical acceptance criteria.
    Retire one-off probes, temporary driver copies and equation-substitution
    patches at their recorded revisions. Remove the old entry point after
    checking its callers. Repeat by study for sloshing, impacts, rotating
-   flows and wakes. The wake experiment still references
-   `pcbi-tank-floor-only.patch`, which fails to apply to warpSPH `eeeac6fc`.
+   flows and wakes. Keep open-inlet and driven periodic wake comparisons
+   distinct. The [archived wake experiments](docs/validation.md#freestream-cylinder-wake)
+   include the floor patch that failed against the clean solver.
    Keep library operator benchmarks with their owning library.
 3. **Remove retired implementations from the checkout.** Survey
    `parked/src`, `parked/warpSPH-consumer` and `parked/tests` first.
