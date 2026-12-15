@@ -124,3 +124,22 @@ python scripts/experiments/dualsphysics/run_rotating_flows.py periodic "$root/pe
     --solver "$solver" --initializer "$root/initialize-taylor-green" --shifting 0
 python scripts/experiments/dualsphysics/compare_rotating_flows.py "$root/periodic-no-shift"
 ```
+
+## Archived force-stage investigations
+
+The one-off bounded-vortex release probes used the initial particles or
+saved force-stage states. The comparison scripts, native mDBC2 logging
+patch and Warp observers are in curvatureBoundaries revision
+`92ee7b872832958fc1ebee94af3f30265dd1fba0` under
+`scripts/experiments/dualsphysics/`:
+
+- `measure_bounded_tgv_wall_continuity.py` and
+  `measure_bounded_tgv_wall_diffusion.py` isolated the density-rate
+  contributions at release.
+- `observe_mdbc2_free_slip.patch`, `observe_warp_mdbc2_velocities.py` and
+  `compare_mdbc2_force_inputs.py` supplied the frozen-state wall
+  comparison. [Equation audit and measured values](dualsphysics-wall-equation-audit.md#free-slip-wall-velocities)
+- `plot_bounded_taylor_green_velocity.py` interpolated onto the common
+  release lattice for the saved-trajectory comparison. [Fixed-site values](../results/free-slip-velocity/rotating/bounded-taylor-green/fixed-site-velocity.json) · [Velocity plots](../results/free-slip-velocity/rotating/bounded-taylor-green/velocity-fields.png)
+- `couette_prescribed_wall_timing.patch` tested carrying wall
+  displacements and accelerations between force stages. [Prescribed-motion replay](../results/dual-refit-survey/rotating/couette/held-stages.json)
