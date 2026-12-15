@@ -27,7 +27,6 @@ def pressure_assembly(transform):
 
 @contextmanager
 def product_pressure_pair(matched=True):
-    # Observe the existing RHS and density-drift entry points, as in run_paired_tank.
     midpoint = None
     paired_rate = None
     drift_calls = 0

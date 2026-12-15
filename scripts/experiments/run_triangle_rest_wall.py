@@ -11,7 +11,7 @@ from unittest.mock import patch
 import torch
 import warp as wp
 
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 
 def power_sample(result, config, scheme_config, solver):

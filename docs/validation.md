@@ -173,8 +173,8 @@ to the initial hydrostatic head, and the dilated surface flags at wetted
 walls and contact lines. The pressure profile is a diagnostic. The solver
 uses the evolving EOS pressure. `tests/test_mirrored_tank.py` checks the
 first floor row against an independently integrated Maple kernel chord.
-The older periodic floor driver retains its fluid-only detector for the
-historical reconstruction experiments.
+The periodic polygon floor has a different set of supported operations.
+See the setup check below.
 
 ## Periodic hydrostatic tank
 
@@ -273,66 +273,36 @@ finite fluid lattice sum. For positive constant pressure the acceleration
 is $-2p(G_{fluid}+G_{wall})/\rho_i$. Check each term, the absolute residual,
 and the sampled control, including the periodic seam.
 
-The element-only trajectory is a separate diagnostic. Its setup wrapper
-permits free-surface detection and directional gravity in this open tank.
-Both remain active during evolution. The surface-cutoff experiment explicitly
-alters the flags and should be identified on comparisons that use it.
+The periodic tank uses 16,384 fluid particles, a sampled floor and an open
+water surface. Run the first step with both force evaluations saved, or
+measure settling over the full interval.
 
 ```sh
-python scripts/check_periodic_hydrostatic_tank.py results/tank/sampled --sampled-until 2 --local-only
-python scripts/check_periodic_hydrostatic_tank.py results/tank/element-kick \
-    --element-diagnostic-until 2 --kick-audit --normalized-pressure-audit --local-only
-```
-
-The normalized-stage snapshots contain the raw and diagnostic accelerations
-at both stages of the ordinary element-only kick. The integrator advances
-with the original force.
-
-On the same element-only kick, `--pcbi-pressure-audit` writes
-`pcbi-floor.json` for the frozen initial state. It evaluates Boregowda and
-Liu’s Eqs. 40–42 using the fluid covariance and the analytic floor integral.
-For a flat floor, the tangential first moment vanishes about the closest
-point. The wall part of their matrix is therefore the outer product of the
-offset to that point and the integral of the fluid outward normal times
-the kernel. The oblique linear-field check excludes supports crossing the
-periodic cut. All other fields include the seam. The report evaluates the
-hydrostatic gradient with both the prescribed floor pressure and the stage’s
-contact extrapolation. It also recomputes the ordinary pressure-sum force
-with the latter gradient and checks the decomposition
-$p_i+p_j=2p_i+(p_j-p_i)$ against the measured unit-pressure response.
-[Boregowda and Liu, §3.3](https://doi.org/10.1016/j.matcom.2023.03.018)
-
-To evolve the same contact-pressure reconstruction on the fixed polygon
-floor, run the diagnostic below. It evaluates the difference gradient,
-particle covariance, analytic wall trace and contact pressure at each stage.
-Fluid supports that miss the floor retain the case's pressure-sum force.
-The experiment loads a temporary copy of the installed δ-SPH step and writes
-the normal tank trajectory, final particle fields and a speed-and-density
-video. The `video` entry in `summary.json` gives the MP4 path.
-Use `--no-video` for measurements alone.
-Pressure reaction on the fixed body is unmeasured.
-
-```sh
-warpSPHCore_PRECISION=float32 python scripts/experiments/run_pcbi_tank.py \
-    results/pcbi-evolution/floor --until 10
-python scripts/plot_periodic_hydrostatic_tank.py results/tank-settling/element \
-    --element results/pcbi-evolution/floor --settling
-```
-
-For a settling trajectory, start both floors from hydrostatic rest and
-measure every accepted step. Compare speed averaged over complete 0.5 s
-windows, minimum signed floor clearance and error against hydrostatic
-pressure. The speed average is the square root of the time mean of the
-particle mean squared speed.
-
-```sh
+python scripts/check_periodic_hydrostatic_tank.py results/tank/sampled-kick \
+    --sampled-until 2 --kick-audit --local-only --no-video
 python scripts/check_periodic_hydrostatic_tank.py results/tank-settling/sampled \
     --sampled-until 10 --local-only --no-video
-python scripts/check_periodic_hydrostatic_tank.py results/tank-settling/element \
-    --element-diagnostic-until 10 --local-only --no-video
-python scripts/plot_periodic_hydrostatic_tank.py results/tank-settling/sampled \
-    --element results/tank-settling/element --settling
 ```
+
+`first-kick.pt` includes the solver's expanded surface mask at each force
+evaluation. The trajectory's `surface_mean`, `surface_min` and `surface_max`
+track the particles that started in the top row. The two measurements answer
+different questions as the fluid moves.
+
+Running the driver with only an output directory records the open and roofed
+samples and the solver's decision on the polygon floor in `sampling.json`.
+The polygon lacks the direction integral, solid sector area and λ integral
+needed for free-surface detection. The runner rejects that setup before the
+first step. The [mirrored tank](#open-hydrostatic-tank-with-mirrored-pressure)
+uses filled triangles and a separate pressure law.
+
+**Historical setup failure.** Revision `33c86a4` contains the old polygon
+trajectories' driver and the pressure experiments that depended on it.
+It hid gravity and free-surface detection during validation, omitted the
+polygon from detection during evolution and optionally cleared flags below
+a specified height. This invalidates those trajectories for open-tank
+qualification. The frozen pressure comparison above evaluates a read-only
+polygon alongside the sampled wall.
 
 ### Ferrand pressure in the overpressurised pipe and hydrostatic tank
 
@@ -927,7 +897,7 @@ with `scripts/experiments` on `PYTHONPATH`. Use `mode = "replay"` for the
 ```python
 from pathlib import Path
 from run_channel_drag import run_channel
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 root = Path("results/poiseuille-wall-fit-order")
 dual = Path("results/poiseuille-wall-pressure")

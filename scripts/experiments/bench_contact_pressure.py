@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 
 def benchmark(geometry, levels, repeats):

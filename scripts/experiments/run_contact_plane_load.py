@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import json
 
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

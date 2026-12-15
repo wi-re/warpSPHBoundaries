@@ -5,7 +5,7 @@ from pathlib import Path
 import argparse
 import json
 
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 
 def run_case(output, base_spec, projected):

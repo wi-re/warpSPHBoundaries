@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 from unittest.mock import patch
 
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 LOCAL = ('pcbi-tank-floor-only.patch',)
 CONTACT = LOCAL + ('wake-contact.patch',)

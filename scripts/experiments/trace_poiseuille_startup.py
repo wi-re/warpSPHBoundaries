@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 from run_channel_drag import run_channel
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 
 def trace_startup(output, steps):

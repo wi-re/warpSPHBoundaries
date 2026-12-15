@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 import sys
 
-from run_pcbi_tank import experiment_solver
+from experiment_solver import experiment_solver
 
 
 def run_channel(output, model, nx, end_time, steps, video, *, shifting=True, audit_transverse=False,
