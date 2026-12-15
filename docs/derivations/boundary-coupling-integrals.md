@@ -725,9 +725,8 @@ Thus only two ratios are needed, with $X$ set by each endpoint. A knot or
 field gate can shorten the interval while leaving the same $m$. Exact
 concentric and on-contour cases use elementary limits. The double-zero
 corner $X=Y=0$ is the singular bare first-kind endpoint as $a\to0$.
-Combine the physical terms before taking that limit. The current disc
-gradient still uses the withdrawn tube model on $R\ge2$ in these units,
-which this reduction replaces.
+Combine the physical terms before taking that limit. The disc gradient
+evaluates this reduction for every radius.
 [Disc endpoint reduction](disc-moments.md#3-two-non-elementary-endpoint-values) · [Carlson forms](https://dlmf.nist.gov/19.25#i)
 
 ### Dilogarithm inputs for planar faces

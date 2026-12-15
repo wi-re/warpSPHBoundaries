@@ -222,25 +222,14 @@ Wendland C2 and C4, the Barecasco cover vector and occupied sector area. [Step 1
 
 **Setup check (PLAN step 12).** `fluxbridge.Term` names each requested
 contraction that has an evaluator behind the shared entry point. Each
-discretization declares its `TERMS`, any narrower kernel coverage in
-`TERM_KERNELS`, and any Warp check of its support domain. The default
-kernel set comes from `LAYERED_KERNELS`.
+discretization declares its `TERMS` and any narrower kernel coverage in
+`TERM_KERNELS`. The default kernel set comes from `LAYERED_KERNELS`.
 `require_terms(bodies, terms, kernel, domain)` decides on the host, from
 the roster's discretizations, and rejects with `NotImplementedError` a term
 a populated discretization does not evaluate, another kernel, or an element
-dimension other than the Core domain's. `require_term_domains(groups,
-terms, supports)` then takes the roster's placed `ElementGroups` and every
-query row's support, before any boundary search, and rejects a
-discretization with an element outside a term's support domain. Each
-discretization compares every element with every query's support in one
-Warp launch over (query, element) pairs, the same comparison its evaluator
-makes, and sets its flag; there is no support reduction. The flags are read
-once, at setup; no step adds a read. Bodies are rigid and disc radii fixed,
-and δ⁺-SPH keeps supports constant (`WeaklyCompressibleState.supports` is a
-constant field), so the decision made on the state that takes the first
-step holds for the run. The only support domain today is the disc
-gradient and affine trace's `ρ ≥ 2` supports ([Disc terms](#disc-terms)).
-Disc occupancy, cover and sector area also cover radii smaller than the query support.
+dimension other than the Core domain's. Every evaluated term covers every
+element size and query support, so no support-domain check exists. Disc
+terms cover radii smaller than the query support.
 
 The runner's per-step read covers maximum speed and boundary-search
 status. A non-finite continuity rate reaches the velocity check through
@@ -486,14 +475,12 @@ scaling belong to the solver. The periodic triangle and open tank experiments ap
 sum before scaling the displacement.
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
-**Disc tensile gradient.** Wendland C4 discs return the same normalized vector
-in inverse metres. The current circular trace still uses the ordinary disc
-gradient's withdrawn fifth-order tube map and its radius domain $R\ge 2H$.
-It is not an approved model. The exact trace reduces the degree-40 fifth
-power through the shared Carlson moments
+**Disc tensile gradient.** Discs have no Warp tensile gradient yet, and
+`require_terms` rejects the request. The exact trace reduces the degree-40
+C4 fifth power through the shared Carlson moments
 ([cleanup stage 6.4](../PLAN.md#cleanup-before-further-solver-or-boundary-development)).
-Until then the term has no acceptance reference.
-[Disc reduction and curvature error](derivations/circle-boundary.md#fifth-power-wall-shift-for-the-two-dimensional-cylinder-wake)
+[Exact disc reduction](derivations/circle-boundary.md#fifth-power-wall-shift-for-the-two-dimensional-cylinder-wake) ·
+[Maple reference](../maple/73_disc_tensile_shift.mpl)
 
 Comparing element and sampled walls in `obstaclePair` exercises assembly
 and containment under the same compact periodic forcing. The registered
@@ -688,9 +675,9 @@ for stale lists.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved at setup by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, domain)` and `fluxbridge.require_term_domains(groups, (Term.kernel_gradient,), supports)` |
-| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)` and `requireContinuityDomains(boundary, state)`, which request `CONTINUITY_TERMS = (Term.kernel_gradient,)`, and `continuityWallRate(boundary, state, domain, kernel)` |
-| warpSPH | `runner._requireElementBodies` rejects other schemes after the initial conditions and checks the roster again after checkpoint restore and its case hook. `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies`, calls `requireContinuityDomains` on them and keeps them for the first search |
+| this library | `fluxbridge.kernel_gradient(rows, particle, hit, kernel)` (Warp), resolved at setup by `fluxbridge.require_terms(bodies, (Term.kernel_gradient,), kernel, domain)` |
+| warpSPH | `modules/momentum/elementWall.py`: `requireContinuityWall(state, config)`, which requests `CONTINUITY_TERMS = (Term.kernel_gradient,)`, and `continuityWallRate(boundary, state, domain, kernel)` |
+| warpSPH | `runner._requireElementBodies` rejects other schemes after the initial conditions and checks the roster again after checkpoint restore and its case hook. `runner._requireElementTerms` calls `requireContinuityWall`, places the groups with `placeElementBodies` and keeps them for the first search |
 | warpSPH | Region 13 evaluates a separate element rate for the stage. `drift_rates` checks the boundary adjacency at its configuration and passes it to `computeMomentum` for an element-only roster |
 | warpSPH | `_deltaSPH_rhs` returns `(update, adjacency, state, boundaryAdjacency, continuityWallRate, pressureWallAcceleration, viscosityWallAcceleration, stageLoads)` when elements are present |
 
@@ -806,7 +793,7 @@ distributed reaction and its additional torque requirements are given below.
 
 | Owner | Entry point |
 | --- | --- |
-| this library | `fluxbridge.kernel_gradient` and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` and `require_term_domains` |
+| this library | `fluxbridge.kernel_gradient` and `fluxbridge.body_contact` ([contact geometry](#evaluating-interactions)), resolved at setup by `require_terms` |
 | warpSPH | `modules/pressure/elementWall.py`: `requirePressureWall(state, config, schemeConfig)` and `pressureWallAcceleration(boundary, state, config, schemeConfig, pressureGradients, stageLoads, renormalizationState)`. The pressure caller shares the sampled Warp pair-pressure function |
 | warpSPH | `runner._requireElementTerms` checks pressure and continuity before boundary search. The two callers share the setup domain check for their common `G` request |
 | warpSPH | Region 14 of `_deltaSPH_rhs` computes `∇P_i = computeGradRhoL(..., renormalizationState_, field=pressures)` and calls `pressureWallAcceleration` after `computePressureForceSurfaceAware`. The returned stage contributions are listed under [continuity](#δ-continuity) |
@@ -932,31 +919,22 @@ Every disc term is one function in `discs/` behind the shared entry point.
 Discs are wired through placement, search, dispatch, the warpSPH operations,
 the registered-case probes and the benchmark. Replacing a disc term changes
 only these:
-- the function body, with its stated domain and unsupported-radius handling;
+- the function body, exact for every radius;
 - its Maple acceptance reference;
 - its derivation note.
 
-The gradient `disc_kernel_gradient` (`discs/terms.py`) still evaluates the
-order-five tube-map model ([derivation](derivations/circle-boundary.md)),
-which replaces the circle's Jacobian by a truncated polynomial. The model
-was withdrawn on 15 December 2026 and is removed in
-[cleanup stage 6](../PLAN.md#cleanup-before-further-solver-or-boundary-development).
-It is not an approved exception, and its radius limit of two supports is
-not a supported domain. Its replacement is the exact reduction with shared
-Carlson endpoint values ([disc moments](derivations/disc-moments.md)), for
-every radius including `openFlow`'s one-support obstacle.
+The gradient `disc_kernel_gradient` (`discs/terms.py`) evaluates the
+factored Carlson arc reduction (`discs/factored.py`) for every radius and
+query position, including `openFlow`'s one-support obstacle. Its Maple
+reference is the exact elliptic arc result of `MomentReference`
+([`maple/27_continuity_wall.mpl`](../maple/27_continuity_wall.mpl);
+[disc moments](derivations/disc-moments.md)).
 
-`disc_affine_trace` gives `C − λI` in the same withdrawn tube-map model and
-radius range as a standalone request. The pressure caller uses only `G`.
-With `â` from the disc centre to the query and `b̂ ⊥ â`,
-`C − λI = −C ρ [(ρ J_d − (A − ρ) I_c) â âᵀ + ρ I_ss b̂ b̂ᵀ]`. Here `I_c` is the
-gradient's arc integral of `k cos φ`, `J_d` that of `k (cos²φ − cos φ)` and
-`I_ss` that of `k sin²φ`. Each uses the gradient's moments with its own tube
-weight, truncated after `z⁵`.
-[`tests/test_affine_trace.py`](../tests/test_affine_trace.py) compares it
-with the same expansion in [`maple/62_affine_trace.mpl`](../maple/62_affine_trace.mpl).
-A comparison with the same truncated model is not an acceptance reference.
-The exact term uses the shared elliptic reduction, as for the gradient.
+Discs have no Warp `C − λI` yet, and `require_terms` rejects the request.
+The pressure caller uses only `G`. Element-wall surface detection requests
+`C − λI` and therefore rejects disc bodies at setup. The exact term uses
+the shared radial and angular moments of the gradient
+([cleanup stage 6.2](../PLAN.md#cleanup-before-further-solver-or-boundary-development)).
 
 ## Body loads
 
