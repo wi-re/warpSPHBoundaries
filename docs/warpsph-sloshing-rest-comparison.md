@@ -27,6 +27,24 @@ with an 80 µs step. The maximum sampled counts of particle centres outside
 the moving tank were 5 and 30 respectively. At 7.2 s the counts were 0
 and 18. Both wedge runs reached two centres outside the wall.
 
+The [rolling-tank video](../results/free-surface-correction/sloshing/video/rolling-tank.mp4)
+shows laboratory-frame speed at half speed. Red rings mark particle centres
+outside the moving walls. The two replays reproduced all 3,601 recorded
+observations and the saved final arrays exactly. Both used 5,175 fluid and
+2,880 sampled wall particles, 4 mm spacing, 16 mm Wendland C2 support,
+Tait pressure with exponent 7, sound speed 20 m/s and the summed pressure
+force. The wall velocity followed the prescribed motion (`constant` in the
+effective setup). The case's `freeSlip` default did not reach either wall
+region. Shifting and the no-penetration correction were both off.
+
+| Setting | [warpSPH DualSPHysics](../results/free-surface-correction/sloshing/physical-dp4/DualSPHysics/summary.json) | [Core δ-SPH](../results/free-surface-correction/sloshing/physical-dp4/deltaSPH/summary.json) |
+|---|---|---|
+| Wall density | Original mDBC | English et al. (2025) |
+| Density diffusion (δ = 0.1) | Molteni–Colagrossi | Fourtakas et al. (2019) |
+| Density update | Padé | Additive |
+| First recorded crossing | 2.966 s | 1.768 s |
+| Maximum distance outside | 2.61 mm | 15.99 mm |
+
 At 2 s both periodic-floor runs flagged all 102 sampled waterline particles
 and none of 2,040 interior particles. Their expanded masks also flagged
 3 and 17 of the 256 particles in the submerged bottom row respectively.
