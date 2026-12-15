@@ -4,8 +4,9 @@ from warpSPHCore.kernels.eval_kernel import eval_k
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
-from disc_moments.coverage import half_arc, lens_areas
 from disc_moments.cutoff import cutoff_trace, store_cutoff
+from warpSPHBoundaries.fluxbridge.discs.coverage import disc_sector_area, half_arc
+from warpSPHBoundaries.fluxbridge.discs.volume import disc_cover
 from warpSPHBoundaries.fluxbridge.discs.factored import integrate, radial_measure, times_linear
 from warpSPHBoundaries.fluxbridge.math.kernel_layers import KernelLayers, kernel_layers
 from warpSPHBoundaries.fluxbridge.types.geometry import vec2
@@ -227,23 +228,13 @@ def surface_prefix(rho: scalar_t, d: scalar_t, phi_limit: scalar_t, kernel: int,
 
 
 @wp.func
-def complete_cone(rho: scalar_t, d: scalar_t) -> scalar_t:
-    """Axial cone gradient of the full lens, without a surface trace request."""
+def lens_areas(rho: scalar_t, d: scalar_t, normal: vec2):
     zero = scalar_t(0)
     one = scalar_t(1)
-    if rho <= zero or d <= zero:
-        return zero
-    centre = wp.max(rho,d)
-    half_span = wp.min(rho,d)
-    near = centre-half_span
-    far = rho+d
-    diameter = scalar_t(2)*half_span
-    width = wp.min(diameter,(wp.max(one,half_span)-centre)+wp.min(one,half_span))
-    if width <= zero:
-        return zero
-    remainder = wp.max(zero,(centre-one)+half_span)
-    value = make_endpoint(near,far,diameter,width,remainder)
-    return cone_gradient(rho,near,far,diameter,value)
+    centre = vec2(-d, zero)
+    full = disc_sector_area(vec2(zero), one, centre, rho, vec2(zero), zero, one)
+    half = disc_sector_area(vec2(zero), one, centre, rho, normal, one, zero)
+    return full, half
 
 
 @wp.func
@@ -308,7 +299,7 @@ def surface_arc(rho: scalar_t, d: scalar_t, phi_lo: scalar_t, phi_hi: scalar_t,
     result = SurfaceValues()
     if extent <= zero or rho <= zero:
         if include_cone:
-            result.cone_gx = complete_cone(rho,d)
+            result.cone_gx = -scalar_t(3) / pi * disc_cover(rho,d)
         return result
 
     # One upper prefix needs a single exposed endpoint and can share it
