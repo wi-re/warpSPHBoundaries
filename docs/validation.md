@@ -113,19 +113,38 @@ inputs and the dimensionless outputs $m_1/h$ and $h L_j$.
 [FP32 first moments](../results/step14/audit/first-wall-moments-current-float32.log)
 · [FP64 first moments](../results/step14/audit/first-wall-moments-current-float64.log)
 
-`tests/test_wall_occupancy.py` evaluates C2 occupancy on the geometry,
-particle positions and supports from registered `obstaclePair` runs.
-These checks cover the public C2 request on filled triangles and discs.
-The running case
-uses its configured Wendland4 kernel and continuity density. Controls
-cover support tangency, exact wall contact, interior points, the triangle
-partition and a disc smaller than the support. The same CUDA test runs
-also exercise the existing read-only impulse and moving-wall replay.
-[FP32](../results/step14/planar-float32.log) · [FP64](../results/step14/planar-float64.log)
+`tests/test_wall_occupancy.py` checks the individual and combined support
+integrals against Maple on the registered `obstaclePair` geometry. The
+occupancy checks cover Wendland C2 and C4 for triangles, directed polygon
+edges and discs. Other checks integrate the unit direction and the area
+inside a full circle or a sector. They include exact face and corner
+contact, a triangle partition and a disc smaller than the support.
+`tests/test_circular_cavity.py` checks the complementary solid outside
+the Taylor–Couette outer circle.
+[FP32](../results/surface-integrals/support-float32.log) ·
+[FP64](../results/surface-integrals/support-float64.log)
+
+With surface detection enabled for a diagnostic, the registered
+`obstaclePair` variant `elementCircleBox` ran two steps at its configured
+resolution. Both the polygon and disc supplied wall area. All four
+detector calls classified zero of the 14,548 particles as free surface,
+as expected for a filled periodic domain. This checks the two detector
+passes together. It does not establish open-tank containment.
+[FP32 stages](../results/surface-integrals/mixed-float32.json) ·
+[FP64 stages](../results/surface-integrals/mixed-float64.json)
 
 Use `--term first-mass` and `--term first-laplacian` for each planar
-geometry. C2 occupancy uses `--term occupancy --kernel Wendland2` on
-triangles and discs.
+geometry. Use `--term occupancy`, `cover-vector`, `sector-area` or
+`affine-trace` for individual integrals and `surface-support` for the
+first Barecasco wall pass on prepared adjacency. For example,
+
+```sh
+warpSPHCore_PRECISION=float64 python scripts/bench_continuity_wall.py \
+    --device cuda:0 --geometry discs --term surface-support --kernel Wendland4 \
+    --levels 6 8 9 10 --repeats 50 --allocation
+```
+
+[CUDA measurements and resource reports](../results/surface-integrals/final/README.md)
 
 ## Open hydrostatic tank with mirrored pressure
 
@@ -291,10 +310,12 @@ different questions as the fluid moves.
 
 Running the driver with only an output directory records the open and roofed
 samples and the solver's decision on the polygon floor in `sampling.json`.
-The polygon lacks the direction integral, solid sector area and λ integral
-needed for free-surface detection. The runner rejects that setup before the
-first step. The [mirrored tank](#open-hydrostatic-tank-with-mirrored-pressure)
-uses filled triangles and a separate pressure law.
+The polygon now satisfies the free-surface detector's term requests.
+The [setup check](../results/surface-integrals/floor/sampling.json) still
+stops before the first step because gravity is active and the configuration
+has no hydrostatic pressure law for element walls. The
+[mirrored tank](#open-hydrostatic-tank-with-mirrored-pressure) uses filled
+triangles and a separate pressure law.
 
 **Historical setup failure.** Revision `33c86a4` contains the old polygon
 trajectories' driver and the pressure experiments that depended on it.

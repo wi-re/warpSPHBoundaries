@@ -28,6 +28,8 @@ correction, with the same placement and validity checks.
 acceleration and reaction with a prepared velocity Jacobian.
 `first-mass`, `first-laplacian`, `occupancy`, `affine-trace` and `tensile` time the shared evaluator and
 its row reduction over the prepared adjacency.
+`surface-support` times the first Barecasco wall pass, including the
+direction, area and covariance contributions to the particle rows.
 Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
@@ -262,6 +264,10 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         terms = (fb.Term.morris_weight,)
     if term in _MOMENT_OPERATORS:
         terms = (_MOMENT_OPERATORS[term][0],)
+    if term == "surface-support":
+        from warpSPH.modules.surfaceDetection.elementWall import _completeSupport
+        terms = (fb.Term.cover_vector, fb.Term.sector_area, fb.Term.kernel_occupancy,
+                 fb.Term.affine_gradient_trace)
     if term == "impulse":
         fb.require_surface_contact(bodies)
     fb.require_terms(bodies, terms, kernel, domain)
@@ -290,7 +296,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
               wp.from_torch(body_velocities), int(kernel.value), 1.0)
 
     acceleration = torch.zeros_like(positions)
-    if term == "affine-trace":
+    if term in ("affine-trace", "surface-support"):
         trace = positions.new_zeros((len(positions), 2, 2))
     kinds = torch.zeros(len(positions), dtype=torch.int32, device=device)
     masses = torch.full((len(positions),), dx * dx, dtype=dtype, device=device)
@@ -321,6 +327,12 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         renorm = SimpleNamespace(renormalizationMatrices=matrices)
 
     def launch():
+        if term == "surface-support":
+            boundary.evaluate({geometry: _completeSupport}, positions, supports, domain,
+                              inputs=(kernel.value, 1 / dx**2),
+                              outputs=(wp.from_torch(acceleration, dtype=vec2),
+                                       wp.from_torch(trace, dtype=mat22), wp.from_torch(rate)))
+            return
         if term in _MOMENT_OPERATORS:
             if term in ("occupancy", "sector-area"):
                 result = wp.from_torch(rate)
@@ -395,14 +407,14 @@ def main():
     parser.add_argument("--term", default="continuity",
                         choices=["continuity", "laplacian", "viscosity", "affine-viscosity", "projected-viscosity",
                                  "morris", "pressure", "shift", "impulse",
-                                 *_MOMENT_OPERATORS])
+                                 "surface-support", *_MOMENT_OPERATORS])
     parser.add_argument("--renormalized", action="store_true",
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     parser.add_argument("--allocation", action="store_true",
                         help="Record compiled CUDA resources for viscosity, impulse or a moment operator")
     arguments = parser.parse_args()
     if arguments.allocation and (arguments.term not in ("viscosity", "affine-viscosity", "projected-viscosity",
-                                                        "morris", "impulse", *_MOMENT_OPERATORS)
+                                                        "morris", "impulse", "surface-support", *_MOMENT_OPERATORS)
                                  or not wp.get_device(arguments.device).is_cuda):
         parser.error("--allocation needs CUDA and a viscosity, impulse or moment operator")
     kernel = KernelFunctions[arguments.kernel]
@@ -420,7 +432,7 @@ def main():
     out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity", "affine-viscosity": "affine-wall-viscosity",
                               "projected-viscosity": "projected-wall-viscosity",
                               "pressure": "pressure-wall", "morris": "cylinder-morris/throughput",
-                              "shift": "normal-wall-shift", "impulse": "wall-impulse",
+                              "shift": "normal-wall-shift", "impulse": "wall-impulse", "surface-support": "wall-surface-support",
                               **{term: f"wall-{term}" for term in _MOMENT_OPERATORS}}.get(
         arguments.term, "continuity-wall")
     out.mkdir(parents=True, exist_ok=True)
@@ -434,6 +446,8 @@ def main():
 
         if arguments.term in _MOMENT_OPERATORS:
             operation = _MOMENT_OPERATORS[arguments.term][1]
+        elif arguments.term == "surface-support":
+            from warpSPH.modules.surfaceDetection.elementWall import _completeSupport as operation
         elif arguments.term == "impulse":
             from warpSPH.modules.mdbc.elementWall import _elementWallImpulse as operation
         elif arguments.term in ("affine-viscosity", "projected-viscosity"):
