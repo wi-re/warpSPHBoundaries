@@ -24,10 +24,12 @@ their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup step 1 is in progress. The weir and open-tank drivers now enable
-surface detection. The first corrected submerged-weir snapshot after release
-distinguishes the waterline from the interior. The historical setup audit
-and corrected comparisons are under [free-surface correction](results/free-surface-correction/).
+Cleanup step 1 is ready for review. Both schemes completed five corrected
+cases. The polygon floor lacks surface integrals and its setup bypass is
+retired. Floor labels and rolling-tank containment remain open.
+[Setup audit](results/free-surface-correction/README.md) ·
+[Weirs](docs/warpsph-weir-rotating-comparison.md#corrected-free-surface-runs) ·
+[Tanks](docs/warpsph-sloshing-rest-comparison.md#corrected-open-tank-runs)
 
 ## Decisions
 
@@ -107,7 +109,7 @@ change the geometry order or the outstanding physical acceptance criteria.
    timestep policy and observations. Keep enclosed and fully periodic controls
    tied to their physical setup. If a scheme cannot execute that configuration,
    record the missing support.
-2. **Put published case drivers with their physical studies.** The 189 files
+2. **Put published case drivers with their physical studies.** The original 189 files
    under `scripts/experiments/` mix case drivers, measurement code, debug
    probes and 41 patches. Start with the submerged weir. Keep reusable
    dynamics in warpSPH's registered case. Put the published setup, driver,
@@ -122,7 +124,9 @@ change the geometry order or the outstanding physical acceptance criteria.
    Retire one-off probes, temporary driver copies and equation-substitution
    patches at their recorded revisions. Remove the old entry point after
    checking its callers. Repeat by study for sloshing, impacts, rotating
-   flows and wakes. Keep library operator benchmarks with their owning library.
+   flows and wakes. The wake experiment still references
+   `pcbi-tank-floor-only.patch`, which fails to apply to warpSPH `eeeac6fc`.
+   Keep library operator benchmarks with their owning library.
 3. **Remove retired implementations from the checkout.** Survey
    `parked/src`, `parked/warpSPH-consumer` and `parked/tests` first.
    Only 168 of 309 parked files have a byte-identical file somewhere at
@@ -142,7 +146,10 @@ change the geometry order or the outstanding physical acceptance criteria.
    identify the consuming case, public command, independent reference or
    build job. Retain required source. Move campaign evidence to the owner's
    evidence directory, retire one-off analysis, and remove copied infrastructure
-   only after checking Core, warpSPH and warpSPHPlotting. Trace scene-owned
+   only after checking Core, warpSPH and warpSPHPlotting. Retire the
+   `surfaceActive` and `surfaceActiveDeltaU` modes in warpSPH's
+   `probe_squarePatchAreaConservation.py`. Both disable detection on a
+   free surface and fail the case setup. Trace scene-owned
    kernel, integration and diffusion selections through the runner before
    changing them. Verify each surviving command works from a clean checkout.
    Review older branch changes individually before any merge.
