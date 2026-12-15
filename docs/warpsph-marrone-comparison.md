@@ -36,7 +36,7 @@ fluid centre plus half the initial spacing in all solvers.
 
 Use separate warpSPH source directories at `9e286c2c`, or environments
 installed from them. Apply the following four patches from
-`scripts/experiments/dualsphysics/` only to the DualSPHysics arm, in the
+the [archived](validation.md#historical-experiment-sources) `$experiments/dualsphysics/` directory only to the DualSPHysics arm, in the
 order shown. Select Warp and set `warpSPHCore_PRECISION=float64` before
 starting Python. Ensure the intended source takes precedence over any
 editable installation.

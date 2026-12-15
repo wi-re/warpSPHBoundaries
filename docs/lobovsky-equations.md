@@ -660,7 +660,7 @@ revisions for the individual experiments.
 git worktree add --detach ../lobovsky-equation-archive 92ee7b872832958fc1ebee94af3f30265dd1fba0
 ```
 
-Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
+Apply the [read-only observer](validation.md#historical-experiment-sources) (`observe_dambreak_equations.patch`)
 to the source directory of a disposable stock CPU build at revision
 `ef3721a`. Run the original 5 mm Lobovský input with four OpenMP threads
 through at least 0.44450 s, directing stdout to `dual.log` and the solver
@@ -701,8 +701,8 @@ to the same disposable native build and repeat the 5 mm stock run. Pass
 Use the 5 mm sampled-wall driver, warpSPH revision `9e286c2c`, FP64,
 the same reference pressure files and a fresh output directory per trajectory.
 In disposable copies of that warpSPH revision, apply the
-[low-volume patch](../scripts/experiments/dualsphysics/lobovsky_low_volume.patch)
-or the [fit-rejection patch](../scripts/experiments/dualsphysics/lobovsky_fit_rejection.patch)
+[low-volume patch](validation.md#historical-experiment-sources) (`lobovsky_low_volume.patch`)
+or the [fit-rejection patch](validation.md#historical-experiment-sources) (`lobovsky_fit_rejection.patch`)
 individually, or apply both. Each patch changes the ghost density selected
 inside the existing wall reconstruction at every force evaluation.
 For a geometry-only run, use the original source. Run each command with its
@@ -764,8 +764,8 @@ the saved warpSPH times against the times in the stock particle snapshots.
 ### Reproducing the release-density and viscosity measurements
 
 Use the timestep-control setup above for every trajectory. In disposable copies
-of its warpSPH source, apply the [denominator patch](../scripts/experiments/dualsphysics/lobovsky_viscosity_denominator.patch)
-and the [density-weight patch](../scripts/experiments/dualsphysics/lobovsky_viscosity_density_weight.patch)
+of its warpSPH source, apply the [denominator patch](validation.md#historical-experiment-sources) (`lobovsky_viscosity_denominator.patch`)
+and the [density-weight patch](validation.md#historical-experiment-sources) (`lobovsky_viscosity_density_weight.patch`)
 individually and together. For the release-density and all-three runs also
 pass the recorded release file to the driver. Use the directory names
 `initial-density`, `denominator`, `density-weight`, `both-viscosity` and

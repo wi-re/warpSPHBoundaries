@@ -141,7 +141,7 @@ different fluid configurations.
 [First 5 ms at the right wall](../results/free-surface-correction/sloshing/midpoint-floor/right-wall.png) ·
 [Speed video](../results/free-surface-correction/sloshing/midpoint-floor/rolling-tank.mp4)
 
-To repeat, apply the [experiment patch](../scripts/experiments/english2025-midpoint-density.patch)
+To repeat, apply the [experiment patch](validation.md#historical-experiment-sources) (`english2025-midpoint-density.patch`)
 to a separate copy of warpSPH at the revision above. Run
 [`run_warp_rest.py`](../scripts/experiments/dualsphysics/run_warp_rest.py)
 twice with separate outputs, the same native TC10 release, and
@@ -150,7 +150,7 @@ twice with separate outputs, the same native TC10 release, and
 
 ### Wall density floor at both force evaluations
 
-The [experiment patch](../scripts/experiments/mdbc-density-floor.patch)
+The [experiment patch](validation.md#historical-experiment-sources) (`mdbc-density-floor.patch`)
 applies $\rho_b=\max(\widehat{\rho}_b,\rho_0)$ in the **wall reconstruction**.
 For English et al. (2025) this bounds the pressure after the wall acceleration
 term and before conversion back to density, including the density perturbation

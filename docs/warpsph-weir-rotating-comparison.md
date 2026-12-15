@@ -177,7 +177,7 @@ triangular deck with `--dp .005 --until 1.65`.
 Export the source revisions above into separate directories. Apply
 `lobovsky_low_volume.patch`, `lobovsky_fit_rejection.patch`,
 `lobovsky_viscosity_denominator.patch` and `lobovsky_viscosity_density_weight.patch`
-from [the experiment directory](../scripts/experiments/dualsphysics) to
+from [the archived experiment directory](validation.md#historical-experiment-sources) to
 the reference source. The measured denominator patch expresses its
 conditional coefficient inline. The versioned patch expresses the same
 coefficient with a local variable.

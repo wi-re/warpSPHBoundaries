@@ -1,9 +1,0 @@
---- a/src/warpSPH/modules/mdbc/english2025.py
-+++ b/src/warpSPH/modules/mdbc/english2025.py
-@@ -134,3 +134,6 @@
-         rows, value, valid = matrixFit
-         delta = delta.index_copy(0, rows, torch.where(valid, value, delta[rows]))
-+    # DualSPHysics uses a clamped Shepard estimate for sparse ghost support.
-+    sparse = (Mb > 0) & (Mb < 0.1)
-+    delta = torch.where(sparse, (Sdelta / (Mb + _ALPHA_EPS)).clamp_min(0), delta)
-     alpha = rho0 + delta

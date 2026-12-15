@@ -103,6 +103,27 @@ For viscosity, `--allocation` records compiled CUDA function attributes
 and offline spill counts when `ptxas` is available. The sampled-wall and
 ghost-particle tests live in [warpSPH](../../warpSPH).
 
+## Historical experiment sources
+
+The last checkout containing the pressure and viscosity substitutions,
+isolated triangle and dam-break solver copies, refit and release replays,
+and the associated campaign renderers is `0ba759f`. Their commands describe
+the solver revisions used for those measurements. From the boundary checkout,
+extract the scripts with their original relative imports into the ignored
+results directory.
+
+```bash
+history="$PWD/results/experiment-source-0ba759f"
+mkdir -p "$history"
+git archive 0ba759f scripts | tar -x -C "$history"
+experiments="$history/scripts/experiments"
+```
+
+Use the [study index](../../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
+for current case commands. The [inventory](../results/cleanup-survey-20261215/experiments.tsv)
+records the retired files and their callers. Older studies that explicitly
+name another revision still require that revision.
+
 ## Planar first moments and C2 occupancy
 
 `tests/test_first_wall_moments.py` checks the first kernel moment $m_1$
@@ -450,7 +471,7 @@ shared with the baseline. Run the time-integrator and sound-speed changes
 separately to show their effects. This comparison still uses warpSPH's
 sampled wall model. The active analytic solver has no coverage for the
 published density-diffusion term or free-slip mirror viscosity.
-`scripts/experiments/compare_lobovsky_impact_controls.py` reads completed
+The [archived](#historical-experiment-sources) `compare_lobovsky_impact_controls.py` reads completed
 run directories and compares the first-impact peak at P1 for the wall probe,
 its Shepard estimate, and the probe one particle spacing inside the fluid.
 
@@ -531,14 +552,14 @@ rotated-gradient Perlin sampler on the sampled triangle geometry, including
 its wall-distance taper. The run summary records the seed and the hash of
 the unit-peak fluid velocity field.
 
-To test a stationary wall at rest density, run the isolated FP64 experiment
+The [archived FP64 experiment](#historical-experiment-sources) tested a stationary wall at rest density
 on the same uniform-flow case. The sampled wall keeps its initial density
 through the usual zero wall-density update. The analytic wall uses the
 isothermal EOS value at rest density (zero gauge pressure) as its contact
 pressure. Both retain the configured fluid pressure and continuity operators.
 
 ```sh
-warpSPHCore_PRECISION=float64 python scripts/experiments/run_triangle_rest_wall.py \
+warpSPHCore_PRECISION=float64 python "$experiments/run_triangle_rest_wall.py" \
     results/triangle-rest-wall/forward/analytic --wall analytic --velocity-x 1
 ```
 

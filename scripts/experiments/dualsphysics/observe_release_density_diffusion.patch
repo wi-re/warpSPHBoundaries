@@ -1,7 +1,0 @@
---- a/JSphCpu.cpp
-+++ b/JSphCpu.cpp
-@@ -1351,2 +1351,4 @@
-+    if(!Nstep)for(unsigned p=0;p<t.np;p++)if(CODE_IsNormal(t.code[p]))
-+      printf("DIFF,%u,%u,%u,%.17g,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", unsigned(InterStep==INTERSTEP_SymCorrector),unsigned(p<t.npb),t.idp[p],t.pos[p].x,t.pos[p].z,t.velrho[p].w,(p<t.npb || !t.delta || t.delta[p]==FLT_MAX)? 0.f: t.delta[p],t.press[p],t.velrho[p].x,t.velrho[p].z,(p<t.npb && t.tangenvel)?t.tangenvel[p].x:t.velrho[p].x,(p<t.npb && t.tangenvel)?t.tangenvel[p].z:t.velrho[p].z);
-     //-Interaction of DEM Floating-Bound & Floating-Floating. //(DEM)
-     if(UseDEM)InteractionForcesDEM(CaseNfloat,t.divdata,t.dcell
