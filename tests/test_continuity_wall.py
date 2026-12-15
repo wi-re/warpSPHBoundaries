@@ -2,9 +2,7 @@
 
 The element bodies are triangle area meshes, directed edges (solid on the
 left) or discs, added to the cases' rigid-body rosters beside their sampled
-walls. Discs use the approved tube-map model of order 5 for radii of at
-least two supports, and Maple derives the same expansion. A separate
-diagnostic measures the model's truncation against the exact arc.
+walls. Maple's disc gradient is its exact elliptic arc result.
 The delta-SPH step evaluates the element rate in region 13 of every
 Runge-Kutta stage and returns it read-only beside the update, without
 adding it to `drhodt`. The test only observes that call and the return. Maple
@@ -27,8 +25,6 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from test_registered_geometry import (_channel_bodies, _maple_literal, _obstacle_body,
                                       _query_rows, _run_probe, maple)  # noqa: F401
-
-from warpSPHBoundaries.fluxbridge.discs.terms import RHO_MIN, TUBE_ORDER
 
 pytestmark = pytest.mark.registered_case
 
@@ -167,29 +163,19 @@ def _maple_sweep(maple, record):
             for name, block in zip(record["sweep"], blocks)}
 
 
-def _tube_truncation(maple, record):
-    """Tube model and analytic Maple reference for each live disc overlap."""
-    arguments = _geometry_arguments(record, "queries", "supports", "elements", "radii",
-                                    "extent", "periodic")
-    block, = _run_maple(maple, [f'checkTubeModel("{record["kernel"]}",{arguments}):'])
-    pairs = [list(map(float, line.split(",")[3:])) for line in block.splitlines()
-             if line.startswith("model,")]
-    return torch.tensor(pairs, dtype=torch.float64).reshape(-1, 4)
-
-
 def _gradient_tolerance(kernel, record, eps):
     """Per (row, element): rounding of the truncated-power recurrences.
 
     Each of up to three edges sums the kernel's truncated powers, whose
     moments are bounded by 2 and accumulate rounding over the recurrence
-    degree. A disc's recurrence also runs over the tube order's even
-    weights. The periodic chart shift moves the query by a few ulps of the
-    domain.
+    degree. A disc's Carlson contraction runs over that degree raised by
+    the four linear factors of its angular weight. The periodic chart shift
+    moves the query by a few ulps of the domain.
     """
     normalization, degree, mass = _KERNELS[kernel]
     h = torch.tensor(record["supports"], dtype=torch.float64)[:, None]
     discs = torch.tensor([len(points) == 1 for points in record["elements"]])[None, :]
-    steps = degree + 2 * TUBE_ORDER * discs
+    steps = degree + 4 * discs
     return eps * normalization / h * (6 * steps * mass + 8 * max(record["extent"]) / h)
 
 
@@ -212,12 +198,10 @@ def _probe_bodies(ctx, state, case_name, kind):
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
 
     if case_name == "openFlow":
-        # The channel's disc obstacle has radius one support, below the
-        # approved tube-model domain (RHO_MIN supports); it fails at setup
-        # (test_term_requests.py).
+        # The channel walls and the disc obstacle of radius one support.
         channel = _channel_bodies(ctx, kind)
         assert channel[-1][0].discretization.kind == "discs"
-        return channel[:-1]
+        return channel
     if case_name == "obstaclePair":
         from warpSPH.cases.wallBounded.obstaclePair import obstacleGeometry
 
@@ -341,20 +325,6 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
     for name, expected in _maple_sweep(maple, first).items():
         assert expected[..., :2].abs().max() > 0
         _check_terms(first["sweep"][name], expected, first, name, eps)
-
-    # Diagnostic of the approved disc model: its truncation against the exact
-    # arc stays within the coefficient bound |f_6| z^6 / (1 - z), with
-    # z <= 1/(4 rho (rho - 1)), relative to the largest disc term.
-    if any(len(points) == 1 for points in first["elements"]):
-        model = _tube_truncation(maple, first)
-        assert len(model)
-        rho = min(radius / max(first["supports"]) for points, radius
-                  in zip(first["elements"], first["radii"]) if len(points) == 1)
-        assert rho >= RHO_MIN
-        z = 1 / (4 * rho * (rho - 1))
-        bound = 273 / 1024 * z ** 6 / (1 - z)
-        truncation = (model[:, :2] - model[:, 2:]).abs().max()
-        assert truncation <= bound * model[:, 2:].abs().max()
 
     # Non-vacuous: resolved terms and rates, including the seams and rotation.
     assert hits > 0 and (0, 0) in images

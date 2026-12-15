@@ -1,15 +1,14 @@
 """Shared entry points for analytic terms over live element interactions."""
 
 import warp as wp
-from warpSPHCore.autograd.stream import torchWarpStream
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
 from .discs.coverage import disc_sector_area
-from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
-                         disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment, disc_tensile_gradient)
+from .discs.terms import (disc_kernel_first_moment, disc_kernel_gradient, disc_kernel_laplacian,
+                         disc_kernel_occupancy, disc_laplacian_first_moment)
 from .edges.laplacian import segment_affine_laplacian_flux
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
@@ -25,13 +24,10 @@ from .types.elements import _ELEMENT_LAYOUTS
 from .types.geometry import mat22, vec2
 from .types.interactions import ElementInteraction, InteractionRows
 from .types.terms import Term
-from .types.views import array_view
 
-# Each discretization's evaluated requests, and the Warp launch of its
-# support-domain check where a term has one.
+# Each discretization's evaluated requests.
 _TERMS = {"triangles": triangle_terms.TERMS, "polygons": edge_terms.TERMS,
           "discs": disc_terms.TERMS}
-_DOMAINS = {"discs": disc_terms.check_domain}
 _TERM_KERNELS = {"triangles": triangle_terms.TERM_KERNELS, "polygons": edge_terms.TERM_KERNELS, "discs": disc_terms.TERM_KERNELS}
 
 
@@ -48,8 +44,7 @@ def require_terms(bodies, terms, kernel, domain):
     Call before the first boundary search. `bodies` is the rigid-body
     roster, `terms` the operation's `Term` requests, `kernel` the case's
     Core `KernelFunctions` and `domain` the Core domain the terms are
-    evaluated in. Decided on the host from the roster's discretizations;
-    support domains follow with `require_term_domains`.
+    evaluated in. Decided on the host from the roster's discretizations.
     """
     terms = _requested(terms)
     kinds = {body.discretization.kind for body in bodies
@@ -71,41 +66,13 @@ def require_terms(bodies, terms, kernel, domain):
                 raise NotImplementedError(f"No {term.value} integral for {kind} with {kernel.name}.")
 
 
-def require_term_domains(groups, terms, supports):
-    """Reject a discretization with an element outside a requested term's support domain.
-
-    Call once before the first step and before any boundary search, with
-    the roster's placed `ElementGroups` and the support of every query row.
-    Bodies are rigid and disc radii fixed; the caller keeps supports
-    constant, so the decision holds for the run. Each discretization
-    compares all its elements with every query's support in one Warp
-    launch, and the flags are read once here.
-    """
-    terms = _requested(terms)
-    checked = [kind for kind in groups if kind in _DOMAINS]
-    if not terms or not checked or supports.shape[0] == 0:
-        return
-    device = groups[checked[0]].device
-    supports = array_view(supports, scalar_t, (supports.shape[0],), "Query supports", device)
-    with torchWarpStream(device):
-        flags = wp.zeros(len(checked), dtype=wp.int32, device=device)
-        for slot, kind in enumerate(checked):
-            _DOMAINS[kind](terms, groups[kind], supports, slot, flags)
-        outside = [kind for kind, flag in zip(checked, wp.to_torch(flags).tolist()) if flag]
-    if outside:
-        requested = ", ".join(sorted(term.value for term in terms))
-        raise NotImplementedError(f"The {requested} request is outside the evaluated domain of "
-                                  f"{', '.join(outside)} for a query support.")
-
-
 @wp.func
 def kernel_gradient(rows: InteractionRows, particle: int, hit: ElementInteraction,
                     kernel: wp.int32) -> vec2:
     """Integral of grad_x W(x - y, h_i) over the element's solid within the support.
 
     `kernel` is Core's KernelFunctions value. Units are 1/length. Callers
-    resolve support with require_terms. Discs use the approved
-    tube-map expansion and return NaN below radius 2 h (discs/terms.py).
+    resolve support with require_terms.
     """
     if rows.points.shape[1] == 3:
         return triangle_kernel_gradient(hit.query, rows.supports[particle], rows.points,
@@ -129,10 +96,6 @@ def kernel_tensile_gradient(rows: InteractionRows, particle: int, hit: ElementIn
         return triangle_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
     if rows.points.shape[1] == 2:
         return edge_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
-    if rows.points.shape[1] == 1:
-        element = int(hit.element)
-        return disc_tensile_gradient(hit.query, rows.supports[particle], rows.points[element, 0],
-                                     rows.radii[element], kernel)
     return vec2(scalar_t(wp.nan))
 
 
@@ -175,9 +138,8 @@ def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementIntera
 
     C_jk = integral of y_j y_k K_1 and λ = integral of W over the solid, with
     y = s - x and K_1 = -W_r/r; dimensionless. For a filled element the result
-    is symmetric; a directed edge gives its share. Discs use the tube-map
-    expansion on the gradient's radius range and return NaN below
-    (discs/terms.py). Callers resolve support with require_terms.
+    is symmetric; a directed edge gives its share. Callers resolve support
+    with require_terms.
     """
     if rows.points.shape[1] == 3:
         return triangle_affine_trace(hit.query, rows.supports[particle], rows.points,
@@ -185,9 +147,7 @@ def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementIntera
     if rows.points.shape[1] == 2:
         return edge_affine_trace(hit.query, rows.supports[particle], rows.points,
                                  int(hit.element), kernel)
-    element = int(hit.element)
-    return disc_affine_trace(hit.query, rows.supports[particle], rows.points[element, 0],
-                             rows.radii[element], kernel)
+    return mat22(scalar_t(wp.nan))
 
 
 @wp.func

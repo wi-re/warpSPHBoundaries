@@ -103,7 +103,6 @@ def test_occupancy_on_registered_solids(tensor, maple, kind, kernel):
               and body.discretization.kind == kind]
     request = (fb.Term.kernel_occupancy,)
     fb.require_terms(bodies, request, kernel, config.domain)
-    fb.require_term_domains(result.state.boundaryAdjacency.groups, request, supports)
     adjacency = fb.build_adjacency(group, queries, supports, config.domain)
     actual = queries.new_zeros((2, len(queries), len(group)))
     fb.evaluate({kind: adjacency}, queries, supports, config.domain, operation={kind: _occupancies},

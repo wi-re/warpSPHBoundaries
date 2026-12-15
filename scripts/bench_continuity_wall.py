@@ -274,7 +274,6 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     poses = torch.eye(3, dtype=dtype, device=device).expand(len(bodies), 3, 3).contiguous()
     groups = fb.ElementGroups(bodies, device=device)
     groups.update(poses)
-    fb.require_term_domains(groups, terms, supports)
     adjacency = fb.build_adjacency(groups[geometry], positions, supports, domain, verlet_scale=verlet_scale)
     adjacencies = {geometry: adjacency}
     status = torch.zeros(1, dtype=torch.int32, device=device)

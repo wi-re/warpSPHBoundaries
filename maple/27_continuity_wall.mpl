@@ -19,7 +19,8 @@ Digits := 40:
 
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
 
-# Exact kernel pieces used in the tube-model derivation and its bound.
+# Exact kernel pieces between consecutive knots, used by
+# 30_triangle_polygon_moments.mpl.
 pieces := table():
 for kernelName in kernelNames do
     knots := [0, op(profiles[kernelName][2])];
@@ -28,71 +29,16 @@ for kernelName in kernelNames do
     end do;
 end do:
 
-# Discs: the approved tube-map model. With w = sqrt(b) sin(phi/2),
-# b = 4 A rho and a = (A - rho)^2 (lengths in supports), the boundary arc
-# integral is the straight-edge integral at distance sqrt(a), r^2 = a + w^2,
-# weighted by f(w^2/b), f(z) = (1 - 2z)(1 - z)^(-1/2). The model keeps
-# f to order z^5:
-#   g = -(C/h) sqrt(rho/A) sum_n f_n b^(-n) int k(sqrt(a + w^2)) w^(2n) dw.
-tubeOrder := 5:
-tubeWeights := [seq(coeff(series((1-2*z)/sqrt(1-z), z, tubeOrder+2), z, n), n=0..tubeOrder)]:
-
-weightedAntiderivative := proc(kernel,piece,n) option remember;
-    local lineIntegral;
-    lineIntegral := int(expand(subs(q = sqrt(d^2+s^2), pieces[kernel,piece])*s^(2*n)), s)
-                    assuming d > 0;
-    return unapply(lineIntegral, d, s);
-end proc:
-
-weightedOnLine := proc(kernel,piece,n) option remember;
-    return unapply(int(expand(subs(q = s, pieces[kernel,piece])*s^(2*n)), s), s);
-end proc:
-
-# 2 int_0^sqrt(1-a) k(sqrt(a + w^2)) w^(2n) dw, split where r crosses a knot.
-tubeIntegral := proc(a,kernel,n)
-    local knots,cuts,k,j,lo,hi,r,piece,total,dd,F;
-    knots := profiles[kernel][2];
-    dd := sqrt(a);
-    cuts := sort([0, op(map(k -> evalf(sqrt(k^2 - a)), select(k -> evalf(k^2 - a) > 0, knots)))]);
-    total := 0;
-    for j from 2 to nops(cuts) do
-        lo := cuts[j-1]; hi := cuts[j];
-        if hi <= lo then next end if;
-        r := evalf(sqrt(a + ((lo+hi)/2)^2));
-        piece := 1;
-        while piece < nops(knots) and r >= knots[piece] do piece := piece + 1 end do;
-        if evalf(a) = 0 then
-            F := weightedOnLine(kernel,piece,n);
-            total := total + F(hi) - F(lo);
-        else
-            F := weightedAntiderivative(kernel,piece,n);
-            total := total + F(dd,hi) - F(dd,lo);
-        end if;
-    end do;
-    return evalf(2*total);
-end proc:
-
-tubeGradient := proc(q,h,centre,radius,kernel)
-    local delta,D,A,rho,a,b,total,n;
-    delta := q -~ centre;
-    D := sqrt(dot2(delta,delta));
-    if D = 0 then return [0,0] end if;
-    A := D/h; rho := radius/h;
-    a := (A - rho)^2;
-    if evalf(a) >= 1 then return [0,0] end if;
-    b := 4*A*rho;
-    total := add(tubeWeights[n+1]*b^(-n)*tubeIntegral(a,kernel,n), n=0..tubeOrder);
-    return evalf((-profiles[kernel][1]/h*sqrt(rho/A)*total/D) *~ delta);
-end proc:
-
-# Independent exact disc, evaluated only after assembling the elliptic result.
+# Exact disc gradient from MomentReference's elliptic arc result. A negative
+# radius is the exterior of the circle; the gradient integral over the whole
+# support vanishes, so the exterior gives the opposite of the disc.
 exactDiscGradient := proc(q,h,centre,radius,kernel)
-    return evalf(MomentReference:-Gradient(["disc",centre,radius],q,h,kernel));
+    return evalf(signum(radius) *~ MomentReference:-Gradient(["disc",centre,abs(radius)],q,h,kernel));
 end proc:
 
 kernelGradient := proc(q,h,points,radius,kernel)
     local a,b,c,orientation;
-    if nops(points)=1 then return tubeGradient(q,h,points[1],radius,kernel) end if;
+    if nops(points)=1 then return exactDiscGradient(q,h,points[1],radius,kernel) end if;
     if nops(points)=2 then return evalf(MomentReference:-EdgeGradient(op(points),q,h,kernel)) end if;
     a,b,c := op(points);
     orientation := signum(cross2(b -~ a,c -~ a));
@@ -146,27 +92,6 @@ checkGradients := proc(kernel,queries,supports,elements,radii,periods,periodic)
                    and overlaps(q,h,elements[k],radii[k]) then
                     G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
-                end if;
-            end do end do;
-        end do;
-    end do;
-    printf("stage-complete\n");
-end proc:
-
-# Diagnostic: tube model against the exact arc for every live disc overlap.
-checkTubeModel := proc(kernel,queries,supports,elements,radii,periods,periodic)
-    local i,k,j,sx,sy,q,h,images,G,E;
-    images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
-    for k to nops(elements) do
-        if nops(elements[k]) <> 1 then next end if;
-        for i to nops(queries) do
-            h := supports[i];
-            for sx in images[1] do for sy in images[2] do
-                q := queries[i] +~ [sx*periods[1],sy*periods[2]];
-                if overlaps(q,h,elements[k],radii[k]) then
-                    G := tubeGradient(q,h,elements[k][1],radii[k],kernel);
-                    E := exactDiscGradient(q,h,elements[k][1],radii[k],kernel);
-                    printf("model,%d,%d,%.20e,%.20e,%.20e,%.20e\n",i-1,k-1,G[1],G[2],E[1],E[2]);
                 end if;
             end do end do;
         end do;

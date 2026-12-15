@@ -25,8 +25,8 @@
 # is not central; its torque about the body centre adds
 #   (m_i/rho_i) p sum_ab M_ab (e_a x L_i e_b),
 # with M = C, the area moments I_{e_a+e_b}[K_1], for a triangle; the directed
-# edge's share of C - lambda I for an edge; and the tube model of C - lambda I
-# for a disc (62_affine_trace.mpl). Read after 26_registered_geometry.mpl,
+# edge's share of C - lambda I for an edge; and the exact C - lambda I from the
+# area moments for a disc (62_affine_trace.mpl). Read after 26_registered_geometry.mpl,
 # 27_continuity_wall.mpl and 62_affine_trace.mpl. Inputs are binary-rational;
 # values print at 30 digits.
 
