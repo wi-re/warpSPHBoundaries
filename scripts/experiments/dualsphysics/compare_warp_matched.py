@@ -252,6 +252,6 @@ if __name__ == '__main__':
     parser.add_argument('variants', nargs='+', type=Path)
     parser.add_argument('--native-control', type=Path)
     parser.add_argument('--cantero-reference', type=Path,
-                        default=Path('results/cantero-weir-s1e2/sampled/reference.json'))
+                        default=Path('results/dual-case-survey/weir/cantero-reference.json'))
     args = parser.parse_args()
     compare(args.output, args.native, args.variants, args.native_control, args.cantero_reference)

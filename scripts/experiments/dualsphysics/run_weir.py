@@ -147,7 +147,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--solver', type=Path, required=True)
     parser.add_argument('--gencase', type=Path, default=Path('../DualSPHysics/bin/linux/GenCase_linux64'))
-    parser.add_argument('--reference', type=Path, default=Path('results/cantero-weir-s1e2/sampled/reference.json'))
+    parser.add_argument('--reference', type=Path, default=Path('results/dual-case-survey/weir/cantero-reference.json'))
     parser.add_argument('--dp', type=float, required=True)
     parser.add_argument('--until', type=float, default=10.5)
     parser.add_argument('--interval', type=float, default=.02)

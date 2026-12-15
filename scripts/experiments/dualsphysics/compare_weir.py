@@ -202,7 +202,7 @@ def compare(root, reference, partvtkout):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
-    parser.add_argument('--reference', type=Path, default=Path('results/cantero-weir-s1e2/sampled/reference.json'))
+    parser.add_argument('--reference', type=Path, default=Path('results/dual-case-survey/weir/cantero-reference.json'))
     parser.add_argument('--partvtkout', type=Path, default=Path('../DualSPHysics/bin/linux/PartVTKOut_linux64'))
     arguments = parser.parse_args()
     compare(arguments.run, arguments.reference, arguments.partvtkout)
