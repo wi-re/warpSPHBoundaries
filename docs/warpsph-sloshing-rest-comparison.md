@@ -56,6 +56,98 @@ classification at the floor is unresolved.
 [Pressure traces](../results/free-surface-correction/sloshing/physical-pressure.png) ·
 [Surface samples](../results/free-surface-correction/classification.csv)
 
+### Rolling tank with a lower bound on midpoint wall density
+
+This experiment used core `deltaSPH` at warpSPH `4da0a9c3` with the corrected
+4 mm setup above. Both runs refitted the English et al. wall density at
+both stages. In the second run only the midpoint wall values changed,
+before evaluating the Tait equation of state and the interaction terms.
+
+$$
+\rho_b^* = \max(\widehat{\rho}_b,\rho_0), \qquad
+p_b^* = \frac{\rho_0 c_0^2}{7}\left[\left(\frac{\rho_b^*}{\rho_0}\right)^7-1\right].
+$$
+
+The stored density perturbation used by the pressure calculation received
+the same bound, $\rho_b^*-\rho_0\ge 0$. The first stage and fluid values
+remained unrestricted. This differs from the warpSPH DualSPHysics scheme,
+which advances a first-stage wall fit with continuity before applying
+its midpoint bound. The experiment left the installed solver unchanged.
+
+**Right-wall crossing.** Both replays started at 6.585112 s. All fluid
+positions, velocities, densities and pressures matched at the first
+midpoint. One wall sample had 11 fluid neighbours at 965.94–1004.09 kg/m³.
+The ghost fit gave 927.98 kg/m³. The acceleration correction added only
+2.1 Pa to the linear pressure estimate before conversion back to density.
+The resulting Tait pressure was −23.28 kPa. Of the 23 wall neighbours
+of particle 5614, 17 had negative pressure.
+
+| First midpoint at 6.585152 s, outward positive | Unclamped | Midpoint bound |
+|---|---:|---:|
+| Acceleration from wall pressures alone (m/s²) | +672.35 | −69.33 |
+| Fluid particle's own pressure in wall pairs (m/s²) | −158.08 | −154.53 |
+| Total from pressure in wall pairs (m/s²) | +514.27 | −223.87 |
+| Pressure from fluid pairs (m/s²) | −150.14 | −150.14 |
+| Viscosity (m/s²) | −10.28 | −10.20 |
+
+Changing density also changes the wall volume $m_b/\rho_b$. The largest
+change came from the wall pressure contribution. Without the bound the
+centre crossed after 3.36 ms. With the bound its minimum clearance was 0.84 mm
+inside through 6.700 s. CUDA graph execution reproduced all 62 traced
+steps and saved endpoint arrays for both variants.
+
+**Other restarts.** The left-wall crossing of particle 2922 persisted.
+Maximum depth fell from 0.601 to 0.076 mm and time outside from 253 to
+31 ms. Both returned inside. In a separate restart at 6.646074 s,
+particle 5614 went 17.99 mm past the roof without the bound. With it,
+the particle crossed the right wall by 3.08 mm and stayed below the
+roof. The unclamped replay from 6.585112 s reached 19.66 mm beyond the
+right wall and missed the roof entirely. The later trajectory was
+sensitive to the restart point.
+
+**Full 7.2 s runs.** Both runs used the same initial arrays, settings,
+time samples and tank angles. Each completed 89,915 steps. The table
+uses 3,601 samples at 2 ms intervals. A crossing counts whenever the
+particle centre lies outside the moving rectangle.
+
+| Measurement | Unclamped | Midpoint bound |
+|---|---:|---:|
+| First recorded crossing (s) | 1.768 | 1.572 |
+| Distinct particles outside at least once | 218 | 117 |
+| Distinct particles more than one spacing (4 mm) outside | 10 | 3 |
+| Most outside simultaneously | 30 | 10 |
+| Outside at 7.2 s | 18 | 9 |
+| Time outside summed over particles (s) | 47.13 | 8.33 |
+| Maximum sampled distance outside (mm) | 15.99 | 4.95 |
+| Peak RMS speed (m/s) | 0.763 | 0.754 |
+
+At the end of the clamped run five centres were beyond the right wall
+and four beyond the roof. One had remained outside for roughly 2.15 s.
+The wall pressure bound reduced crossings overall and failed to contain
+the fluid.
+
+| TC10 sensor 1, impacts in time order | Measured | Unclamped | Midpoint bound |
+|---|---:|---:|---:|
+| Filtered peaks (kPa) | 1.804 / 2.346 / 1.168 | 1.887 / 1.881 / 4.316 | 1.931 / 3.124 / 2.528 |
+| Impulses (Pa·s) | 116 / 136 / 91 | 100 / 159 / 193 | 99 / 227 / 223 |
+
+Only the third peak moved closer to the measurement. Mean absolute
+peak error fell from 1.232 to 0.755 kPa, while mean absolute impulse
+error rose from 47.3 to 80.0 Pa·s. These are single runs. The matched
+first midpoint isolates the local force change. Later impacts involve
+different fluid configurations.
+
+[Measurements and restart windows](../results/free-surface-correction/sloshing/midpoint-floor/comparison.json) ·
+[First 5 ms at the right wall](../results/free-surface-correction/sloshing/midpoint-floor/right-wall.png) ·
+[Speed video](../results/free-surface-correction/sloshing/midpoint-floor/rolling-tank.mp4)
+
+To repeat, apply the [experiment patch](../scripts/experiments/english2025-midpoint-density.patch)
+to a separate copy of warpSPH at the revision above. Run
+[`run_warp_rest.py`](../scripts/experiments/dualsphysics/run_warp_rest.py)
+twice with separate outputs, the same native TC10 release, and
+`sloshing deltaSPH --precision float32 --drive physical`. Point
+`--warp-source` at the original and patched copies in turn.
+
 ## Historical configurations
 
 The comparison uses registered warpSPH `deltaSPH` and `DualSPHysics` from

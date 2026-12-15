@@ -1,0 +1,34 @@
+--- a/src/warpSPH/systems/weaklyCompressible.py
++++ b/src/warpSPH/systems/weaklyCompressible.py
+@@ -142,6 +142,8 @@
+         self.apply_position_update(update, position_spec, **kwargs)
+         self.apply_velocity_update(update, spec, **kwargs)
+         self.apply_quantity_update(update, spec, **kwargs)
++        if kwargs['schemeConfig'].mdbcDensityScheme == 'english2025':
++            self.predictedWallDensity = True
+         fitted = getattr(update, 'predictorWallDensity', None)
+         if fitted is not None:
+             from ..utils.syncFree import cachedKindIndex
+--- a/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
++++ b/src/warpSPH/schemes/weaklyCompressible/deltaSPH.py
+@@ -76,6 +76,8 @@
+     currentSystem = system
+     if getattr(schemeConfig, 'mdbcDensityScheme', None) in INTEGRATED_WALL_DENSITY and stageIndex is None:
+         stageIndex = int(currentSystem.predictedWallDensity)
++    if schemeConfig.mdbcDensityScheme == 'english2025' and stageIndex is None:
++        stageIndex = int(currentSystem.predictedWallDensity)
+     # Each body's acceleration at the stage time, then its wall and ghost rows at the stage's pose.
+     if getattr(currentSystem.state, 'bodyPoses', None) is not None:
+         currentSystem.state = setBodyAccelerations(currentSystem.state, schemeConfig.gravityConfig, currentSystem.t)
+@@ -152,5 +154,11 @@
+                     currentState, config, schemeConfig, adjacency, returnPerturbation=True)
+             else:
+                 currentState.densities = computeMdbcDensityEnglish2025(currentState, config, schemeConfig, adjacency)
++            if stageIndex == 1:
++                wall = currentState.kinds == 1
++                currentState.densities = torch.where(
++                    wall, currentState.densities.clamp_min(schemeConfig.fluid.restDensity), currentState.densities)
++                if densityPerturbation is not None:
++                    densityPerturbation = torch.where(wall, densityPerturbation.clamp_min(0.), densityPerturbation)
+         else:
+             currentState.densities = computeMdbcDensity(currentState, config, schemeConfig, adjacency)
