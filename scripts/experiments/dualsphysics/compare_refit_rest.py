@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from compare_static_cases import constants, eos, hydrostatic_pressure, read_frame
-from compare_tank_motion_controls import native, warp
+from compare_tank_containment import crossing_summary
 from compare_warp_rest import STATIC_CASES, hydrostatic_speed_windows
 from run_refit_rest_controls import CONTROLS
 from warpSPHCases.reference import TC10Reference, gaussianSmooth
@@ -94,26 +94,53 @@ def score_rest(results, archive, cases, *, trajectories=None):
     return dict(endpoints=rows, periodic_floor_speed_windows=windows)
 
 
+def tank_metrics(t, gaps, outside, baseline, final_count, impacts):
+    if t[0] != 0 or t[-1] < 7.2 or np.diff(t).max() > .0021:
+        raise ValueError('Expected all particle frames from release through 7.2 seconds')
+    times, reference_gaps = baseline
+    shared = (times >= t[0]) & (times <= t[-1])
+    residual = np.interp(times[shared], t, gaps) - reference_gaps[shared]
+    return dict(
+        **crossing_summary(t, gaps, outside, .016),
+        clearance_history_rms_vs_unmodified_dualsphysics_m=float(np.sqrt(np.mean(residual**2))),
+        outside_particle_seconds=float(np.trapezoid(outside, t)),
+        particle_count_at_end=final_count, impacts=impacts,
+        pressure_peaks_kpa=[r['filtered_peak_pa']/1000 for r in impacts],
+    )
+
+
 def score_sloshing(results, prior, reference):
     source = prior/'dual-cpu-fixed80us/analysis'
-    clearance = np.loadtxt(source/'clearance.csv', delimiter=',', skiprows=1, usecols=(0, 1)).T
-    data = {'DualSPHysics': native(source, clearance)}
+    report = read(source/'comparison.json')
+    if not report['complete'] or report['initial_fluid'] != 5175:
+        raise ValueError(f'Incomplete or unmatched DualSPHysics run at {source}')
+    times, gaps, outside = np.loadtxt(source/'clearance.csv', delimiter=',', skiprows=1).T
+    baseline = times, gaps
+    data = {
+        'DualSPHysics': tank_metrics(times, gaps, outside, baseline, report['final_fluid'],
+                                    [r['lab_93mm'] for r in report['impacts']]),
+        'experiment': [r['measured'] for r in report['impacts']],
+    }
     reference = TC10Reference(reference)
     reference_run = results/'sloshing/replica'
     alternative = results/'sloshing/refit-floor-full'
     if read(reference_run/'setup.json')['initial_sha256'] != read(alternative/'setup.json')['initial_sha256']:
         raise ValueError('The rolling tank runs have unequal releases')
     for key, path in (('replica', reference_run), ('refit-floor', alternative)):
-        data[key] = warp(path, reference, clearance)
-        history = read(path/'trajectory.json')
-        t = np.array([r['time_s'] for r in history])
-        pressure = np.array([r['gauge93_pa'] for r in history])
+        info = read(path/'summary.json')
+        if (info['drive'] != 'physical' or info['precision'] != 'float64' or info['scheme'] != 'DualSPHysics'
+                or info['stop_reason'] or info['diverged'] or info['fluid_count'] != 5175):
+            raise ValueError(f'Incomplete or unmatched warpSPH run at {path}')
+        series = read(path/'trajectory.json')
+        t, pressure, gaps, outside = np.array([[r[k] for r in series] for k in
+                                              ('time_s', 'gauge93_pa', 'min_clearance_m', 'outside_count')])
         grid, smoothed = gaussianSmooth(t, pressure, reference.sigma)
         windows = reference.impactTimes[reference.impactTimes + reference.window <= t[-1]]
-        data[key]['impacts'] = reference.impacts(windows, t, pressure, grid, smoothed)
-    native_impacts = read(source/'comparison.json')['impacts']
-    data['DualSPHysics']['impacts'] = [r['lab_93mm'] for r in native_impacts]
-    data['experiment'] = [r['measured'] for r in native_impacts]
+        impacts = reference.impacts(windows, t, pressure, grid, smoothed)
+        with np.load(path/'endpoint.npz') as endpoint:
+            count = len(np.unique(endpoint['native_id']))
+        data[key] = tank_metrics(t, gaps, outside, baseline, count, impacts)
+        data[key].update(end_time_s=float(t[-1]), end_signed_clearance_m=float(gaps[-1]))
     return data
 
 

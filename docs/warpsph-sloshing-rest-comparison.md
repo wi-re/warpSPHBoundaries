@@ -442,9 +442,9 @@ The last run and unmodified DualSPHysics differed by just 0.017 mm in maximum pe
 
 The [historical wall experiments](#reproducing-historical-wall-experiments)
 include the two native controls and their stage checks.
-[warpSPH run and replay commands](../results/dualsphysics-wall-alignment/motion-ablation/warp-source/reproduce.md) ·
-[Stage comparison](../scripts/experiments/dualsphysics/compare_tc10_warp_wall_motion.py) ·
-[Combined outcomes](../scripts/experiments/dualsphysics/compare_tank_motion_controls.py)
+The [warpSPH run and replay commands](../results/dualsphysics-wall-alignment/motion-ablation/warp-source/reproduce.md)
+use `compare_tc10_warp_wall_motion.py` and `compare_tank_motion_controls.py`
+from the archived driver directory at `99885b3`.
 
 ### Physically rolling tank with a fixed 80 µs step in both solvers
 
