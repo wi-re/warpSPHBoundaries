@@ -34,7 +34,7 @@ check("sphere pole primitive",
       diff(arctan(t/(sqrt(a)*sqrt(1-a-t^2)))/sqrt(a),t)
       -1/((a+t^2)*sqrt(1-a-t^2))):
 
-# The Warp cap contraction carries both positive roots in conic moments.
+# The conic moments carry both positive roots in conic moments.
 Conic:=(s-L)*(R-s):
 for n from 1 to 18 do
     check("centered conic moment",
@@ -69,31 +69,8 @@ for n from 0 to 12 do
     end do;
 end do:
 
-far:=proc(A,z,N)
-    local a,c,S2,T,P,Q,angle,base,n,j,C,E,moments;
-    a:=A^2; S2:=1-a; c:=min(abs(z),sqrt(S2));
-    if c=0 then return [0$N] end if;
-    T:=sqrt(S2-c^2);
-    C[0]:=evalf(arcsinh(T/sqrt(a+c^2)));
-    E[0]:=evalf(arctan(c,T));
-    angle:=evalf((1-A)*E[0]-A*arctan((1-A)*c*T,A*T^2+c^2));
-    base:=2*(c*C[0]+angle);
-    for j from 1 to N-1 do
-        C[j]:=(T^(2*j-1)-(2*j-1)*(a+c^2)*C[j-1])/(2*j);
-        E[j]:=(T^(2*j-1)*c+(2*j-1)*S2*E[j-1])/(2*j);
-    end do;
-    moments:=[];
-    for n from 0 to N-1 do
-        P:=add(binomial(n,j)*a^(n-j)*X^(j+1)/(2*j+1),j=0..n);
-        Q:=quo(P,X+a,X);
-        moments:=[op(moments),coeff(Q,X,0)*base
-                             +2*add(coeff(Q,X,j)*(c*C[j]+E[j]),j=1..n)];
-    end do;
-    return moments;
-end proc:
-
 emit:=proc(name,g,q,z)
-    local A,B,a,b,c,U,V,M,k,N,partial,bound,h;
+    local A,B,a,b,c,U,V,h;
     A:=abs(g); B:=(1-q)/q; a:=A^2; b:=B^2;
     c:=min(abs(z),1); U:=min(b,1); V:=max(a,min(U,1-c^2));
     if A>B or A>1 then error "nonphysical normalized input" end if;
@@ -110,15 +87,6 @@ emit:=proc(name,g,q,z)
         if U>V then
             printf("ATOM %s %a %a %a %a 1\n",name,1-U,1-V,1-b,1-a);
         end if;
-    end if;
-
-    if B>=4 and A<1 and c>0 then
-        M:=far(A,z,13);
-        for N in [1,6,13] do
-            partial:=add(binomial(2*k,k)*(1/(4*B^2))^k*M[k+1],k=0..N-1);
-            bound:=binomial(2*N,N)*(1/(4*B^2))^N/(1-1/B^2);
-            printf("FAR %s %d %.60e %.60e\n",name,N,evalf(signum(z)*partial),evalf(bound));
-        end do;
     end if;
 end proc:
 

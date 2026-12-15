@@ -1,4 +1,4 @@
-"""Export the original Wendland2-only physical controls. See check_capped_solid.py for measurements."""
+"""Export the original Wendland2-only physical controls."""
 import argparse
 import csv
 from fractions import Fraction

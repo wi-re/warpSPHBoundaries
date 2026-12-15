@@ -116,7 +116,7 @@ the existing Carlson functions. To recover the logarithmic primitive
 the whole-ring Appell log implementation would need a second
 independent endpoint. Moving its knot to $\sqrt{1-c^2}$ reaches the
 correct endpoint with the different derivative denominator
-$\sqrt{D(u)(1-c^2-u)}$. The existing whole-ring evaluator cannot supply
+$\sqrt{D(u)(1-c^2-u)}$. The whole-ring formula cannot supply
 the fixed-cap log this way.
 
 The constant direct Laplacian has the same dependency. Its side
@@ -161,7 +161,7 @@ $$
 | --- | --- |
 | $z=0$ or $A=1$ | Zero. |
 | $A=B>0$ | The conic interval collapses at fixed total measure $\pi$. The positive prefix is $\pi\operatorname{asinh}(\min(c,\sqrt{1-a})/A)$. |
-| $a+c^2\ge1$ | The cap lies outside the knot at every point of the arc. The [existing Appell log weight](cylinder-appell-evaluator.md) gives the saturated sphere prefix. |
+| $a+c^2\ge1$ | The cap lies outside the knot at every point of the arc. The [Appell log weight](infinite-cylinder-endpoints.md) gives the saturated sphere prefix. |
 | $b+c^2\le1$ | The fixed cap supplies every endpoint of the whole ring. |
 | $a+c^2<1<b+c^2$ | The cap supplies the endpoint through $V$ and the sphere supplies the rest. |
 
@@ -199,101 +199,6 @@ with limit $\log(2\tan(\theta_U/2)/\theta_U)$. The subtracted piece
 integrates to $\operatorname{asinh}(B\theta_U/c)$. The prefix itself
 is continuous at zero height even though its derivative diverges.
 
-### Standalone Warp evaluator for the cap and mixed arc
-
-`capped_cylinder_log(g, q, z)` returns one signed bare period at Core
-precision. It handles the zero, coincident-root and saturated limits
-as well as bounded fixed-cap and mixed charts. A NaN marks an
-unresolved input. The current physical operators use the weighted K₇ seed for each signed cap prefix. See the [physical contractions](#assembled-wendland2-operators) below.
-
-For the general cap chart, set $t=\sqrt{u+c^2}$, with conic roots
-$t_a=\sqrt{a+c^2}$ and $t_b=\sqrt{b+c^2}$. The upper cap endpoint is
-$t_e=\sqrt{V+c^2}$. Split $[t_a,t_e]$ at its midpoint. On each half
-let $m$ be its centre, $k=m+c$, and $s=(t-m)/k$. Then
-
-$$
-\ell_c(u)=\log\frac{k}{\sqrt u}+\log(1+s),
-\qquad
-\frac{du}{\sqrt{(u-a)(b-u)}}=
-\frac{2(m+ks)}{\sqrt{(m+t_a)(m+t_b)}}
-\frac{G(s)\,ds}{\sqrt{(s-L)(R-s)}} ,
-$$
-
-where $L=(t_a-m)/k$, $R=(t_b-m)/k$ and
-$G(s)=(1+\alpha s)^{-1/2}(1+\beta s)^{-1/2}$ with
-$\alpha=k/(m+t_a)$ and $\beta=k/(m+t_b)$. The first logarithm
-uses the [existing conic dilogarithm primitive](infinite-cylinder-endpoints.md#5-a-bounded-real-approximation-of-the-three-cylinder-weights)
-over the whole cap, plus constant corrections for the two values
-of $k$.
-
-Put $P=(1+\alpha s)(1+\beta s)$ and $F=G\log(1+s)$.
-The power coefficients follow from $PG'=-P'G/2$ and
-$(1+s)PF'=-(1+s)P'F/2+PG$. Only the last three pairs are needed.
-Write $I_n$ for the conic moment of $s^n$ on one half. With $I_0$
-given by its angle span, the remaining moments follow from
-
-$$
-n I_n=(n-\tfrac12)(L+R)I_{n-1}-(n-1)LR I_{n-2}
-       -[s^{n-1}\sqrt{(s-L)(R-s)}].
-$$
-
-The root guard $\max(-L,R)\le3/4$ bounds the sum of the magnitudes
-of the homogeneous recurrence coefficients by $3/4$. On either
-half $|s|\le\sigma\le1/8$ and $0\le\alpha,\beta\le1$. Thus the
-coefficients of $G$ have magnitude at most one and those of $F$
-at most the harmonic numbers $H_n$. Truncating after degree $N$
-gives a tail bounded by $H_{N+1}\sigma^{N+1}/(1-\sigma)^2$.
-Conversion back to the original conic measure multiplies this by
-at most $1+\sigma$. The evaluator uses degrees 8 and 17 at FP32
-and FP64. Each half's pointwise error bound must fit within eight unit
-roundoffs times $c$, which is a lower bound for $\ell_c$ on the cap.
-The direct cap sum also screens cancellation between its dilogarithm,
-constant and smooth contributions.
-
-On short squared-radius spans, expand the cap value directly about
-$m=(a+V)/2$, with $s=(u-m)/m$, to retain shallow cap signals.
-The derivative in this coordinate is
-
-$$
-\frac{d\ell_c}{ds}
-=-\frac{c}{2\sqrt{m+c^2}}
-  (1+s)^{-1}(1+\lambda s)^{-1/2},
-\qquad \lambda=\frac{m}{m+c^2}.
-$$
-
-Its integrated coefficients, after the constant factor, have magnitude
-at most one. The direct chart uses $|s|\le9/64$ and the same conic
-root bound. Its constant term is $\operatorname{asinh}(c/\sqrt m)$
-and the centered terms use the same finite moment recurrence.
-
-For $c^2\le1/2$ with an active spherical portion, the sphere runs
-over $1-u\le c^2$. It uses the existing upper Appell contraction,
-including the Carlson seeds at the shortened endpoint. When $c^2>1/2$
-the cap replaces only part of the lower sphere arc. Add the cap
-correction to the saturated Appell log using the existing polynomial
-for $\log((1+\sqrt{1-u})/2)$ and cancel the common $\log u$ term.
-
-The [standalone checker](../../scripts/check_capped_cylinder_log.py)
-compares CPU and CUDA against independent Euler panels from Maple at
-the exact binary inputs. Three slices cover clipped rings, tangency
-and whole rings. Extra controls exercise reflection, on-side
-geometry, both adjacent representations at far tangency, a fixed
-cap, and shallow caps near side tangency. The CUDA workload is the
-finite cohort from randomized mixed inputs.
-
-```sh
-for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_log.py \
-        --device cpu --maple ~/maple2026/bin/maple
-    warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_log.py \
-        --device cuda:0
-done
-python scripts/special_function_report.py --input results/capped-cylinder-log-warp \
-    --output results/capped-cylinder-log-warp/index.html
-```
-
-[Coverage, accuracy and CUDA scaling](../../results/capped-cylinder-log-warp/index.html)
-
 ### Assembled Wendland2 operators
 
 Use the query-centred unit coordinate $y$, $r=|y|$, $C=21/(2\pi)$ and $w=W/C$ in support units. Let $S$ be the part of the solid in the unit ball. For a compact radial profile $P$, let $F(P)$ be the outward flux of $yP(r)$ on its physical side and caps. The upper cap contributes $c_+\int P\,dA$ and the lower cap contributes $-c_-\int P\,dA$. All three vector fields below vanish on the support sphere. The normal points out of the solid.
@@ -304,78 +209,7 @@ Use the query-centred unit coordinate $y$, $r=|y|$, $C=21/(2\pi)$ and $w=W/C$ in
 | Transverse query gradient, positive towards the axis | $hG_x=-C\int_{\rm side}w n_x\,dA$. The two end-cap normals have zero $x$ component. |
 | Integrated direct Laplacian | $h^2L_0=C F(w'/r)$. Its radial cap tail is $-w(r)$ since $w(1)=0$. |
 
-The [current Warp implementation](../../scripts/cylinder_moments/capped_solid.py) uses the normalized weighted logarithmic moments and the full K₇ seed for every simulation kernel. Equal and opposite caps share one side prefix. The on-axis and full-footprint limits reuse the coaxial operators. [Cap and sphere algebra](capped-cylinder-side-period.md#physical-operators-from-the-seed) · [Measured fields and signed controls](../../results/capped-cylinder/capped-cylinder-capabilities.html)
-
 The earlier bare-period reduction amplified a one-ULP perturbation of the logarithmic period into an absolute occupancy change of 21.03 at $R=8$ in FP32 and 9.20 at $R=128$ in FP64, at fixed $d-R=1/4$ and cap heights $\pm1$. Both absolute changes exceed the full occupancy range. This motivated the change to moments on the actual intersecting arc. [Maple sensitivity check](../../results/capped-wendland2/divergence.log)
-
-### A short far-rim expansion
-
-For $q\le1/5$, $B\ge4$ and $U=1$. Use $\beta=q/(1-q)=1/B$ and
-the scaled positive period $\widehat{\mathcal L}=B\mathcal L_+$.
-The conic denominator contributes $(1-\beta^2u)^{-1/2}$. With
-$C_n=\binom{2n}{n}/4^n$ and
-$M_n=\int_a^1 u^n\ell_c(u)\,du/\sqrt{u-a}$,
-
-$$
-\widehat{\mathcal L}=\sum_{n\ge0} C_n\beta^{2n}M_n,
-\qquad
-0\le\frac{\widehat{\mathcal L}-\sum_{n=0}^{N-1}C_n\beta^{2n}M_n}
-{\widehat{\mathcal L}}
-\le\frac{C_N\tau^N}{1-\tau},
-\qquad \tau=\beta^2\le1/16.
-$$
-
-The bound follows pointwise from the decrease of $C_n$, then from
-integrating against the nonnegative weight. It applies when the
-period is nonzero. It takes six terms to bound relative truncation
-at $1.44\times10^{-8}$ and thirteen to bound it at
-$3.68\times10^{-17}$. At $q=0$, the scaled limit is exactly $M_0$.
-These are truncation bounds. A Warp implementation still needs a
-roundoff check for the elementary contractions.
-
-The individual $M_n$ are elementary. Let $t=\sqrt{u-a}$, set
-$S=\sqrt{1-a}$, $c\leftarrow\min(c,S)$ and $T=\sqrt{S^2-c^2}$.
-Integration by parts uses the odd antiderivative
-$P_n(t)=t\sum_{j=0}^n\binom nj a^{n-j}t^{2j}/(2j+1)$.
-The internal boundary term cancels at $T$. Write
-$X P_n(\sqrt X)/\sqrt X=(X+a)Q_n(X)-aQ_n(0)$.
-The pole piece can then be absorbed into $M_0$, giving
-
-$$
-\begin{aligned}
-M_0&=2\left[c\operatorname{asinh}\frac{T}{\sqrt{a+c^2}}
-    +\operatorname{atan2}(c,T)-A\operatorname{atan2}(c,AT)\right],\\
-M_n&=Q_n(0)M_0+2\sum_{j=1}^n [X^j]Q_n(X)\,(cK_j+E_j),\\
-K_j&=\int_0^T \frac{t^{2j}}{\sqrt{a+c^2+t^2}}\,dt,
-\qquad
-E_j=\int_T^S \frac{t^{2j}}{\sqrt{S^2-t^2}}\,dt .
-\end{aligned}
-$$
-
-For $c=0$ all moments are zero. The angle difference in $M_0$ can
-be evaluated as $(1-A)\operatorname{atan2}(c,T)
--A\operatorname{atan2}((1-A)cT,AT^2+c^2)$. The cases $A=0$ and
-$T=0$ are resolved by the same expression for $c>0$.
-
-The $K_j,E_j$ recurrences follow by differentiating
-$t^{2j-1}\sqrt{a+c^2+t^2}$ and $t^{2j-1}\sqrt{S^2-t^2}$.
-Multiplying the moments by $\beta^{2j}$ before recurrence bounds the
-homogeneous propagation factors by $\tau$. The normalized coefficients
-of $Q_n$ are positive through the required degree 12. Maple checks
-the pole extraction and both moment recurrences, then compares the
-elementary contraction with the independently exported quartic Euler
-panels. The mixed reference in the original witness has $q=4/9$ and
-needs another chart.
-
-```sh
-mkdir -p results/capped-log-period
-bash maple/verify_scripts.sh capped_log_period > results/capped-log-period/maple.log
-python scripts/check_capped_log_period.py
-```
-
-[Maple identities and controls](../../maple/capped_log_period.mpl) ·
-[Bare period values](../../results/capped-log-period/values.csv) ·
-[Far-rim truncation checks](../../results/capped-log-period/far-rim.csv)
 
 ## Even powers before kernel assembly
 

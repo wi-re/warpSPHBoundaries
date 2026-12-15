@@ -1053,54 +1053,20 @@ python scripts/check_cylinder_geometry.py reference --volume
 python scripts/cylinder_inventory_report.py
 ```
 
-### Reproducing the off-axis cylinder gradient
+### Off-axis cylinder references
 
-The viewer compares all 4,000 whole-ring cells with the real elliptic
-endpoint reference. Three independent positive volume integrals check that
-reference, including the point at which Maple's direct complex continuation
-differs most ($3.25\times10^{-12}$ at $R/h=1/4$, $d/h=7/256$).
-The viewer retains the direct Maple values as a separate comparison.
-On clipped arcs, 247 overlapping Maple values agree after rounding to
-binary64. All 123,392 clipped reference cells also satisfy the elementary
-enclosure. The report gives end-to-end timings for the whole-ring gradient.
-
-```bash
-set -o pipefail
-mkdir -p results/cylinder-gradient results/cylinder-gradient-appell
-bash maple/verify_scripts.sh cylinder_gradient_appell > results/cylinder-gradient-appell/maple.log
-bash maple/verify_scripts.sh cylinder_gradient_bounds
-bash maple/verify_scripts.sh cylinder_gradient_field > results/cylinder-gradient/direct-maple.log
-python scripts/cylinder_whole_reference.py
-python scripts/cylinder_gradient_reference.py
-python scripts/cylinder_gradient_reference.py --verify
-for precision in float32 float64; do
-  export warpSPHCore_PRECISION="$precision"
-  for device in cpu cuda:0; do
-    python scripts/check_cylinder_gradient_clipped.py --device "$device"
-    python scripts/check_cylinder_gradient_whole.py --device "$device" --maple
-  done
-done
-python scripts/cylinder_gradient_report.py
-python scripts/cylinder_inventory_report.py
-```
-
-### Solid capped-cylinder capability report
-
-For the three K₇-based solid operators, run the all-kernel physical controls and the existing Wendland2 radius sweep first. From the checkout root, in the Warp environment with Maple on the path, use
+The [infinite-cylinder identities](derivations/infinite-cylinder-endpoints.md)
+and [finite-cylinder reduction](derivations/capped-cylinder-side-period.md)
+are mathematical groundwork. The experimental fitted evaluator and its
+measurements belong to revision `3004508`. There is no 3D cylinder
+discretization in the solver. The 2D wake uses the disc operator.
 
 ```sh
-mkdir -p results/capped-solid results/capped-wendland2 results/capped-weighted-side
-maple -q maple/capped_wendland2_reference.mpl > results/capped-wendland2/maple.log
-python scripts/check_capped_wendland2.py reference
-maple -q maple/capped_weighted_side.mpl > results/capped-weighted-side/maple.log
-python scripts/check_capped_weighted_side.py reference
-maple -q maple/capped_solid_controls.mpl > results/capped-solid/maple.log
-python scripts/check_capped_solid.py reference
-for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python scripts/check_capped_solid.py measure --device cpu
-    warpSPHCore_PRECISION="$precision" python scripts/check_capped_solid.py measure --device cuda:0
-done
-python scripts/capped_cylinder_capability_report.py
+bash maple/verify_scripts.sh cylinder_gradient_appell cylinder_gradient_bounds cylinder_gradient_field
+bash maple/verify_scripts.sh capped_solid_controls capped_weighted_side 52_cylinder_appell_moments
+mkdir -p results/capped-log-period
+maple -q maple/capped_log_period.mpl > results/capped-log-period/maple.log
+python scripts/check_capped_log_period.py
 ```
 
 ### Solid capped cylinder on its axis

@@ -87,7 +87,6 @@ tr.selected{background:var(--accent-light)}
         <option value="warp">Warp output</option>
         <option value="maple">Maple reference</option>
         <option value="ops">Estimated FP operations</option>
-        <option value="shared_ops">Estimated FP operations · all three weights</option>
         <option value="coverage">Evaluator coverage</option>
         <option value="rounds">Duplication rounds</option>
         <option value="logs">Logarithm calls</option>
@@ -138,7 +137,6 @@ tr.selected{background:var(--accent-light)}
     <div class="section-head"><h2>Batch scaling</h2><span id="scaling-note" class="muted"></span></div>
     <div class="controls">
       <label>Timing basis<select id="timing"><option value="wall">Synchronized wall time</option><option value="event">CUDA event time</option></select></label>
-      <label id="benchmark-mode-label" hidden>Outputs per evaluation<select id="benchmark-mode"><option value="single">Selected weight only</option><option value="shared">All three weights</option></select></label>
       <label id="benchmark-cohort-label" hidden>Input group<select id="benchmark-cohort"><option value="common">Supported by both versions</option><option value="new-only">Newly supported inputs</option></select></label>
     </div>
     <div id="legend" class="legend"></div>
@@ -435,7 +433,7 @@ function drawDomain() {
   const grid=[...new Set(mesh.vertices.flat().concat(mesh.zeroX).filter(i=>i!==null))];
   const scale=colorScale(grid.map(i=>rows[i]),metric);
   const value=i=>i===null||i===undefined ? null : scale.transformed(rows[i]);
-  gridWork=Object.fromEntries(["ops","shared_ops"].map(key=>{
+  gridWork=Object.fromEntries(["ops"].map(key=>{
     const counts=grid.map(i=>rows[i][col[key]]).filter(value=>value!==null);
     return [key,counts.length?counts.reduce((sum,value)=>sum+value,0)/counts.length:null];
   }));
@@ -542,10 +540,8 @@ function inspect() {
     ["Maple reference",r[col.reference].endsWith("Infinity")?fmt(r[col.reference]):r[col.reference]],
     ["Signed error",error??"—"],["Absolute error",error?.replace(/^-/,"")??"—"],
     ["Relative error",fmt(r[col.relative],8)],["Error in ULP",fmt(r[col.ulp],8)]);
-  const shared=r[col.shared_ops]!==null;
   for(const [key,label] of [["rounds","Duplication rounds"],
-      ["ops",shared?"Estimated FP ops · selected weight":"Estimated FP ops"],
-      ["shared_ops","Estimated FP ops · all three weights"],["divisions","Divisions"],
+      ["ops","Estimated FP ops"],["divisions","Divisions"],
       ["square_roots","Square roots"],["logs","Logarithm calls"],["atan2","atan2 calls"]]){
     if(r[col[key]]!==null)data.push([label,r[col[key]]]);
   }
@@ -560,10 +556,7 @@ function inspect() {
   let note="";
   if(gridWork.ops!==null){
     note="Grid mean: "+fmt(gridWork.ops,5)+" estimated FP ops";
-    if(gridWork.shared_ops!==null){
-      note+=" for this weight and "+fmt(gridWork.shared_ops,5)+" for all three.";
-      note+=" Source estimates count each arithmetic operation, square root, logarithm, and atan2 once.";
-    }else if((mean.ops??mean.estimated_ops)!==undefined){
+    if((mean.ops??mean.estimated_ops)!==undefined){
       note+=", "+fmt(mean.ops??mean.estimated_ops,5)+" over "+integer(work.sample_count)+" random inputs.";
     }else note+=".";
   }
@@ -656,7 +649,7 @@ function scalingRuns() {
   const matched=hasCoverageBenchmark(), expanded=newOnly();
   return functionRuns().filter(r=>deviceType(r)==="cuda" && (!matched || r.coverage_benchmark) && (!expanded || r.new_only));
 }
-const scaledSeries = r => newOnly()?r.new_only:$("benchmark-mode").value==="shared"?r.shared:r.functions[state.fn];
+const scaledSeries = r => newOnly()?r.new_only:r.functions[state.fn];
 function timed(row) { return $("timing").value==="event"?row[3]:row[1]; }
 function rate(row) { const t=timed(row);return t>0?row[0]/(t*1000):null; }
 function timingRange(row) {
@@ -712,9 +705,6 @@ function scaling() {
   const data=scalingRuns(), legend=$("legend");
   const matched=hasCoverageBenchmark();
   $("benchmark-cohort-label").hidden=!matched;
-  const hasShared=data.length>0 && data.every(r=>r.shared);
-  $("benchmark-mode-label").hidden=!hasShared;
-  if(!hasShared)$("benchmark-mode").value="single";
   legend.replaceChildren();
   for(const r of data){
     const line=document.createElement("span"),swatch=document.createElement("span");
@@ -739,10 +729,9 @@ function scaling() {
   const work=functionRuns().flatMap(r=>{
     const {sample_count,mean}=r.functions[state.fn].work;
     if(!sample_count)return [];
-    return [{r,sample_count,mean:{...mean,shared_ops:r.shared?.work?.mean.ops}}];
+    return [{r,sample_count,mean}];
   });
-  const sharedWork=work.some(({mean})=>mean.shared_ops!==undefined);
-  const workLabels={ops:sharedWork?"Selected weight FP ops":"FP ops",shared_ops:"All three weights FP ops",
+  const workLabels={ops:"FP ops",
     "accepted percent":"Returned values (%)",divisions:"Divisions",rounds:"Duplication rounds",
     "square roots":"Square roots",logs:"Logarithms",atan2:"atan2 calls"};
   const workKeys=Object.keys(workLabels).filter(key=>work.some(({mean})=>(key==="ops"?mean.ops??mean.estimated_ops:mean[key])!==undefined));
@@ -752,9 +741,8 @@ function scaling() {
     key:i,values:[runLabel(r),integer(sample_count),...workKeys.map(key=>fmt(key==="ops"?mean.ops??mean.estimated_ops:mean[key],5))],
   })));
   const gpu=data.filter(r=>scaledSeries(r).resources);
-  const outputs=$("benchmark-mode").value==="shared"?"Three-output kernel.":"One-output kernel.";
   $("resource-note").textContent=gpu.length
-    ? gpu[0].meta.device_name+". "+outputs+" The driver reports allocated memory and theoretical occupancy."
+    ? gpu[0].meta.device_name+". The driver reports allocated memory and theoretical occupancy."
     : "CUDA resource measurements are unavailable.";
   table("resources",["Attribute",...gpu.map(variantLabel)],[
     ["Registers / thread","registers_per_thread"],["Local bytes / thread","local_bytes_per_thread"],
@@ -800,8 +788,6 @@ function changeRun() {
   Object.entries(charts).forEach(([key,chart])=>select("view",chart.label,key));
   if(charts[previous])view.value=previous;
   const rows=samples(), metric=$("metric");
-  metric.querySelector('option[value="ops"]').textContent=rows.some(row=>row[col.shared_ops]!==null)
-    ?"Estimated FP operations · selected weight":"Estimated FP operations";
   for(const option of metric.options){
     option.hidden=!rows.some(row=>metricValue(row,option.value)!==null);
   }
@@ -852,7 +838,6 @@ $("domain").onkeydown=event=>{
     pick(positions[Math.max(0,Math.min(positions.length-1,index+shift))].i);}
 };
 $("timing").onchange=scaling;
-$("benchmark-mode").onchange=scaling;
 $("benchmark-cohort").onchange=scaling;
 for(const id of ["rate","time"]){
   $(id).onclick=event=>{const p=closest(event,scalingPoints[id],id);if(p){state.batch=p.n;scaling();}};

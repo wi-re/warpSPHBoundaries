@@ -1,6 +1,6 @@
 # Finite-cylinder support, cones and pressure planes
 
-All lengths below are divided by the support radius. The solid has radius $R$, transverse offset $d$ and signed axial limits $c_-,c_+$. The [interactive inventory](../../results/capped-cylinder/capped-cylinder-capabilities.html) gives signed samples, FP32 and FP64 errors and scalar-throughput measurements on CPU and CUDA.
+All lengths below are divided by the support radius. The solid has radius $R$, transverse offset $d$ and signed axial limits $c_-,c_+$. These reductions describe individual terms for the 3D geometry.
 
 | Request | Off-axis reduction | Numerical status |
 | --- | --- | --- |

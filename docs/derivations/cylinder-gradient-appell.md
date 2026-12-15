@@ -160,16 +160,3 @@ and a $10^{-19}$ absolute tail budget for $F$. At $x=\delta=1$ the
 direct sum needs 35 terms for relative error below $2^{-24}$ and
 2,024 for $2^{-53}$, as checked against the Catalan value. This cost
 rules out porting this summation to Warp. [Reference implementation](../../scripts/cylinder_gradient_reference.py)
-
-On the 123,392 clipped chart cells, Warp computes $x$, $\delta$ and
-the physical scale in Core precision. The experiment evaluates the
-shifted $F_3$ offline at those *rounded* arguments, rounds its result
-once to the same precision, and multiplies on the device. The maximum
-absolute FP32 error was $0.0000283\%$ of the unit-support planar peak
-of $1.5$, on both CPU and CUDA. FP64 reached $5.93\times10^{-14}\%$
-against the binary64-stored reference. At $R/h=16$ and signed gap
-$+0.75h$, FP32 CUDA gave $0.01324232947$ against $0.01324232779$.
-The clipped chart covers $R/h\le8$; extra probes extend to 2,048.
-The experiment isolates geometric rounding and final scaling. Complete
-clipped throughput and the accuracy of a device implementation of
-this shifted $F_3$ remain open. [Per-query fields](../../results/cylinder-gradient/cylinder-gradient.html) · [Radius sweep](../../results/cylinder-gradient/clipped-gradient.png) · [Independent elementary enclosure](cylinder-gradient-bounds.md)

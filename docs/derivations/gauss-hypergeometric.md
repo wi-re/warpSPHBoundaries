@@ -182,12 +182,6 @@ in the seed, the finite prefix, and the paired sum.
 [Logarithmic limit](https://dlmf.nist.gov/15.8.E10) ·
 [Michel and Stoitsov on paired continuation](https://arxiv.org/abs/0708.0116)
 
-The half-angle Gauss seeds in the [cylinder evaluator](cylinder-appell-evaluator.md)
-are a fixed negative-parameter family with a wider certified interval
-from their paired coefficient polynomials. Near-one inputs outside the
-bounded charts, nonterminating real boundary values on the cut, and
-complex arguments remain open.
-
 ## Reproducing the checks
 
 The checker uses direct Maple values at the same representable inputs.
