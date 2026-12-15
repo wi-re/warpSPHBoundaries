@@ -7,8 +7,8 @@ and runnable drivers. The original local experiment reports are indexed in
 The reports and their original relative paths are also recoverable from
 commit `ffd65ec`.
 
-See the [solver benchmark references](benchmark-references.md) for the
-published SPH comparisons, measured data and exact physical solutions.
+[Published studies](../../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
+own solver comparisons, measurement data and experimental protocols.
 
 ## Current checks
 
@@ -106,25 +106,11 @@ ghost-particle tests live in [warpSPH](../../warpSPH).
 
 ## Historical experiment sources
 
-The last checkout containing the pressure and viscosity substitutions,
-isolated triangle and dam-break solver copies, refit and release replays,
-and the associated campaign renderers is `0ba759f`. Their commands describe
-the solver revisions used for those measurements. From the boundary checkout,
-extract the scripts with their original relative imports into the ignored
-results directory.
-
-```bash
-history="$PWD/results/experiment-source-0ba759f"
-mkdir -p "$history"
-git archive 0ba759f scripts | tar -x -C "$history"
-experiments="$history/scripts/experiments"
-export PYTHONPATH="$experiments:$history/scripts${PYTHONPATH:+:$PYTHONPATH}"
-```
-
-Use the [study index](../../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
-for current case commands. The [inventory](../results/cleanup-survey-20261215/experiments.tsv)
-records the retired files and their callers. Older studies that explicitly
-name another revision still require that revision.
+The solver reports, equation audits and old case commands are available at
+`5092c76:docs`. The original driver sources and substitutions are at
+`0ba759f:scripts/experiments`. To inspect a report, use e.g.
+`git show 5092c76:docs/dualsphysics-wall-equation-audit.md`.
+Use the published studies for current commands.
 
 ## Planar first moments and C2 occupancy
 
@@ -350,179 +336,6 @@ a specified height. This invalidates those trajectories for open-tank
 qualification. The frozen pressure comparison above evaluates a read-only
 polygon alongside the sampled wall.
 
-### Ferrand pressure in the overpressurised pipe and hydrostatic tank
-
-The [DualSPHysics pipe study](../../warpSPHCases/reproductions/ferrand2013/specialized/overpressurised-pipe/README.md) measures uniform pressure and residual motion.
-The commands below use [historical scripts](#historical-experiment-sources)
-that substituted pressure equations in the warpSPH solver.
-
-The pipe uses the lattice shown in Fig. 3. Its support, initial pressure,
-sound speed and duration are explicit comparison inputs. The frozen
-control records the geometric support fraction and the three Eq. (23)
-pressure contributions. Eqs. (17) and (23) then run with the same masses,
-time step and closed-pipe density evolution from Eq. (42). The geometric
-support fraction comes from the analytic occupancy at each position.
-[Ferrand et al., Fig. 3 and §§3.1–3.5](https://doi.org/10.1002/fld.3666)
-
-```sh
-out=results/ferrand-published-pressure
-mkdir -p "$out"
-python "$experiments/run_overpressurised_pipe.py" "$out/frozen" \
-  mirror --rest-density 1 --until 0.0002 --no-video
-FERRAND_PIPE_INPUTS="$PWD/$out/frozen/mirror/pipe-inputs.mpl" \
-  bash maple/verify_scripts.sh 76_ferrand_pipe_pressure > "$out/maple.log"
-for equation in eq17 eq23; do
-  python "$experiments/run_overpressurised_pipe.py" "$out/trajectory" \
-    "$equation" --rest-density 1 --until 0.25 --no-video
-done
-python "$experiments/plot_overpressurised_pipe.py" "$out/trajectory" \
-  --frozen "$out/frozen/mirror/summary.json" --maple "$out/maple.log"
-```
-
-The hydrostatic pressure experiment uses Ferrand's Eqs. (23) and (32)
-with the existing tank's δ-SPH continuity, diffusion, shifting and
-contact settings. Wall vertices lie one particle spacing apart on
-the physical inner faces. A split-tank corner shares a quarter-volume
-vertex between its faces.
-
-The pressure reconstruction at each vertex follows GPUSPH. It clips
-each donor's hydrostatically extrapolated gauge pressure at zero
-and divides the weighted sum by the larger of the Shepard weight and
-`0.1 * gamma` at the vertex. The tank's isothermal EOS determines the
-vertex density. An empty stencil gives zero gauge pressure and reference
-density. Ferrand's endpoint average supplies the segment state.
-[GPUSPH vertex reconstruction](https://github.com/GPUSPH/gpusph/blob/master/src/cuda/boundary_conditions_kernel.cu#L2215-L2243)
-
-```sh
-python "$experiments/run_hydrostatic_pressure_pair.py" \
-  path/to/tank/caseSpec.json "$out/hydrostatic" ferrand
-```
-
-### Lobovský dam-break impact pressure
-
-The [Lobovský dam-break impact study](../../warpSPHCases/reproductions/lobovsky2014/specialized/dam-break-impact/README.md)
-runs the registered sampled-wall case and compares P1 pressure and impulse
-with the 99 published laboratory trials. The matched analytic and sampled
-wall experiments below use the [historical scripts](#historical-experiment-sources)
-to compare the two walls and the ISPH reference.
-
-The 300 mm fill uses the 1.61 m by 0.60 m tank and 0.60 m reservoir in
-[Lobovský et al.](https://arxiv.org/html/1308.0115#S2). The matched 2D runs
-use instantaneous gate removal, a closed rectangular tank, 5 mm particle
-spacing and the existing no-slip δ-SPH wall settings. Shifting and wall
-impulse are enabled. The 2D comparison uses the four centreline gauges at
-3, 15, 30 and 80 mm above the bed. The off-centre gauge requires spanwise
-resolution.
-
-The existing dam-break diagnostic evaluates the fluid pressure at each
-gauge every accepted timestep using the 4.2 mm transducer diameter. It
-also records a Shepard estimate and an in-fluid companion probe. These
-reconstructed gauge traces measure fluid pressure. The force applied by
-the wall operator is a separate observable. The default spacing exceeds
-the transducer diameter, so the lowest gauge and sharpest pressure peaks
-need a spatial refinement check. Compare the raw peak with the experimental
-peak range in [Table 2](https://arxiv.org/html/1308.0115#S5.SS1). For the
-filtered comparisons, use 5, 10 and 20 ms Gaussian full widths at half
-maximum on a common time grid. Set dry gauge samples to ambient pressure.
-The plot uses 10 ms and shows both spatial resolutions. The fixed-window
-impulse from 0.40 to 0.60 s compares the two simulation traces before and
-after filtering. The published peak range includes unfiltered measurements.
-
-```sh
-out=results/lobovsky-impact-h300
-python "$experiments/run_lobovsky_impact.py" "$out/analytic" analytic
-python "$experiments/run_lobovsky_impact.py" "$out/sampled" sampled
-fine=results/lobovsky-impact-h300-nx240
-python "$experiments/run_lobovsky_impact.py" "$fine/analytic" analytic --nx 240
-python "$experiments/run_lobovsky_impact.py" "$fine/sampled" sampled --nx 240
-python "$experiments/plot_lobovsky_impact.py" "$fine" --coarse "$out"
-```
-
-Add `--record` on both runs and choose a fresh output directory to save the
-velocity movies and particle states. The analytic run uses warpSPHPlotting's
-VTK export because the standard HDF5 trajectory writer requires mass and
-inertia on static analytic bodies. The sampled run uses the runner's HDF5
-trajectory. Both movies use the same viewport and frame cadence, with a
-speed scale that updates on each frame.
-
-Compute volume per unit span as the sum of `mass / density` over fluid
-particles and measure its signed change from the recorded initial state.
-Compare pressure against the black ISPH curves in [Simone, Cannata and
-Fourtakas (2026), Figure 13](https://www.mdpi.com/2077-1312/14/9/863).
-Use the [full-size Figure 13 image](https://mdpi-res.com/jmse/jmse-14-00863/article_deploy/html/images/jmse-14-00863-g013.png)
-to digitize the visible trace. The red experimental line obscures parts of
-the ISPH curve near impact. The comparison displays the published curve as
-drawn and the local runs at 10 ms FWHM, on a common dimensional time and
-pressure scale.
-
-```sh
-recording=results/lobovsky-impact-h300-nx240-recorded
-python "$experiments/run_lobovsky_impact.py" "$recording/analytic" analytic --nx 240 --record
-python "$experiments/run_lobovsky_impact.py" "$recording/sampled" sampled --nx 240 --record
-python "$experiments/analyze_lobovsky_recording.py" "$recording" --published-figure "$recording/reference/simone-figure13.png"
-```
-
-For a longer volume measurement, use `--until 2` for both recorded runs and
-omit `--published-figure` in the analysis command. The volume report gives
-the final change, extrema over the recorded frames, and the time-weighted
-mean over the last 0.25 s.
-
-Use `--case-spec` with a saved `caseSpec.json` to vary existing solver
-parameters on this geometry. For a comparison with [Antuono et al., §8.3
-and Fig. 8.7](https://doi.org/10.1201/9781351119542-5), use `Wendland2`,
-`params.wallBC=freeSlip`, `params.shifting=false`,
-`schemeOverrides.diffusionParams.densityDiffusionTerm=deltaSPH`, and
-`schemeOverrides.mdbcNoPenShiftMode=off` on the sampled-wall case. The
-pressure sum and the kernel support radius of four particle spacings are
-shared with the baseline. Run the time-integrator and sound-speed changes
-separately to show their effects. This comparison still uses warpSPH's
-sampled wall model. The active analytic solver has no coverage for the
-published density-diffusion term or free-slip mirror viscosity.
-The [archived](#historical-experiment-sources) `compare_lobovsky_impact_controls.py` reads completed
-run directories and compares the first-impact peak at P1 for the wall probe,
-its Shepard estimate, and the probe one particle spacing inside the fluid.
-
-### SPHERIC lateral water sloshing
-
-Run the [SPHERIC Test 10 study](../../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10/README.md) from
-its directory in warpSPHCases.
-
-```sh
-warpSPHCore_PRECISION=float32 python run.py
-```
-
-This compares sampled and analytic tank walls under rotating gravity.
-The study writes the measured and simulated Sensor 1 pressures on the
-same time grid, peak and impulse errors, volume histories and speed videos.
-The [DualSPHysics comparison](dualsphysics-sloshing-and-rest.md#reproduce-the-sloshing-runs)
-moves the tank physically and uses a different particle spacing and probe.
-
-## Startup Poiseuille flow against DualSPHysics
-
-The [startup channel study](../../warpSPHCases/reproductions/chiron2019/specialized/poiseuille/README.md)
-runs the two registered warpSPH schemes and accepts the DualSPHysics 5.4
-CPU output from the included XML. It compares each solver with the
-transient no-slip solution at its own output times and particle heights.
-The [Maple derivation](../../warpSPHCases/reproductions/chiron2019/specialized/poiseuille/startup.mpl)
-checks the Fourier coefficients, mean speed and shear.
-
-The [earlier measurements](warpsph-poiseuille-comparison.md) used experimental
-solver changes. Their channel drag, shifting, density-rate, kick, pressure-work,
-seam and precision analyses are archived with the exact versions of their
-drivers, patches, derivations and measurement commands in curvatureBoundaries.
-The associated [steady and transient measurements](../results/poiseuille-re10/)
-and [pressure-work histories](../results/poiseuille-transverse-work/) remain
-separate from the current study.
-
-```sh
-archive=$(mktemp -d)
-git archive 92ee7b8 docs/validation.md docs/warpsph-poiseuille-comparison.md scripts maple/75_poiseuille_startup.mpl | tar -x -C "$archive"
-```
-
-Use the archived validation guide's startup Poiseuille section to inspect
-each experiment's inputs and solver revision. The frozen-state probes and
-equation substitutions belong to those historical revisions.
-
 ## Obstacle cases
 
 Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
@@ -530,57 +343,6 @@ periodic box. Compare `default` with `elementDiscs` and `circleBox` with
 `elementCircleBox` on the same initial fluid lattice. Use `--impulse off`
 for the containment check and a separate output directory per run.
 `--continuity-uids` records the midpoint rates on the entering rows.
-
-## Unforced periodic triangle decay
-
-This [historical experiment](#historical-experiment-sources) wrapped the solver’s
-shifting operation to record the clearance before and after shifting.
-
-Start the fluid at 1 m/s in the streamwise direction in a doubly periodic
-2 m square. A fixed, centered triangle has a 0.5 m chord and 0.25 m span.
-The sampled and single filled-element runs share the fluid lattice, shifting
-and pressure scheme. Each accepted step records kinetic energy, mean velocity,
-peak speed and signed distance to the exact triangle outline in the periodic
-box. The first crossing records that distance before and after shifting. For a
-sampled wall, a fluid centre can cross the outline in a gap between occupied
-lattice sites. Assess entry into the sampled obstacle against its wall rows.
-
-```sh
-for wall in analytic sampled; do
-    python "$experiments/run_triangle_decay.py" "results/triangle-periodic-decay/$wall" --wall "$wall" --until 6
-done
-python "$experiments/plot_triangle_decay.py" results/triangle-periodic-decay
-```
-
-Add `--pressure-only` to both triangle runs to disable shifting, fluid and
-wall viscosity, and density diffusion. Use `--frame-stride 5` for a closer
-look at the onset of an instability. Set `--velocity-x -1` for flow toward
-the flat face or `--velocity-x 0` for a quiescent start. For the perturbation
-test use `--random-speed 1e-3` or `--random-speed 1e-2` (initial peak fluid
-speed in m/s). Both walls use the same initial velocities from warpSPH’s
-rotated-gradient Perlin sampler on the sampled triangle geometry, including
-its wall-distance taper. The run summary records the seed and the hash of
-the unit-peak fluid velocity field.
-
-The [archived FP64 experiment](#historical-experiment-sources) tested a stationary wall at rest density
-on the same uniform-flow case. The sampled wall keeps its initial density
-through the usual zero wall-density update. The analytic wall uses the
-isothermal EOS value at rest density (zero gauge pressure) as its contact
-pressure. Both retain the configured fluid pressure and continuity operators.
-
-```sh
-warpSPHCore_PRECISION=float64 python "$experiments/run_triangle_rest_wall.py" \
-    results/triangle-rest-wall/forward/analytic --wall analytic --velocity-x 1
-```
-
-Repeat with `--wall sampled` and `--velocity-x -1` in separate directories.
-Use `--pressure-form conservative` to advance both fluid and wall pairs with
-$p_j-p_i$ throughout, or `--pressure-form nonConservative` for $p_i+p_j$.
-The default is Antuono. The triangle trajectory records fluid kinetic energy and
-isothermal compression energy relative to rest density. For the analytic wall,
-`--power-audit` evaluates the pressure sum on the same states as the selected
-force. The sampled midpoint powers include kinetic work and barotropic
-compression, summed over fluid particles.
 
 ## Freestream cylinder wake
 
@@ -591,63 +353,8 @@ measures midpoint reactions and counts centre crossings at each accepted
 step. Pressure is available for both walls. Viscous and total drag are
 available only when the wall measures the viscous reaction.
 
-The earlier energy audit and freely decaying wake experiments are at
-curvatureBoundaries `9da5373` under `scripts/`. The energy audit used
-`check_cylinder_element_wake.py` with `cylinder_wake_energy.py` and
-`plot_cylinder_wake_energy.py`. It traced calls inside the integrator
-and replayed a frozen pressure stencil. The [decay experiments](../results/step13-decaying-wake/)
-used `check_wall_impulse_band.py`, `compare_wake_operators.py` and
-`wake_ablations.py` to replace individual operators or remove the drive.
-Their plots and close-up scripts are at the same revision.
-
-The historical PCBI wake experiments substituted pressure or shifting
-equations in the periodic disc wake. Their source is preserved at
-curvatureBoundaries `92ee7b872832958fc1ebee94af3f30265dd1fba0` under
-`scripts/experiments/run_pcbi_wake.py` and its companion patches in the same
-directory. The [PCBI experiment records](../results/pcbi-evolution/) include
-containment and fluid-motion diagnostics for the C4 contact and C2 volume
-trials. Their solver receipt records a modified warpSPH worktree based on
-`5f27c9f2d88de50a039479e1962aa70341da3e69`. The floor patch fails against
-the clean solver at that revision and at `eeeac6fc`. Use the linked study for
-current sampled and analytic runs.
-
-## Surge over a submerged weir
-
-The [Cantero-Chinchilla S1E2U study](../../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/README.md)
-owns the workbook reader, published geometry, warpSPH command and
-measurement protocol. It reports simulated and measured water elevations
-at each laboratory station and time, signed errors, the number of matched
-stations, and a comparison plot. The default is 20 mm with sampled walls.
-Use `--walls analytic` for the triangulated flume.
-
-The former VTP comparison, resolution sweep and 8.458 s screenshot
-analysis are preserved at curvatureBoundaries `bef64cf` in
-`scripts/experiments/`. Those comparisons used the first sample at or
-after each requested time. The current study interpolates the measured
-quantity between bracketing solver steps.
-
-## Dry-bed dam break over a triangular hump
-
-[Özmen-Çağatay et al. (2014)](https://doi.org/10.1016/j.jher.2014.01.005)
-released a 0.25 m deep reservoir into an 8.90 m flume through a gate at
-x = 4.65 m. The symmetric hump starts at x = 6.15 m, rises 0.075 m over
-0.50 m, and ends at x = 7.15 m. The benchmark uses a longitudinal section,
-starts with the gate removed, and retains the free-falling discharge in an
-empty region beyond and below the outlet. Both runs use the same fluid
-lattice, Wendland C4, shifting, and the no-penetration impulse. The dynamic
-video color scale describes speeds within the flume view. The runner records
-the highest fluid centre within one particle spacing of each gauge in
-Figs. 8–9 and adds half a spacing to estimate stage. The plot uses approximate
-measurements digitized from the lab traces reproduced in Fig. 5 of
-[Yılmaz et al. (2017)](https://doi.org/10.22161/ijaers.4.12.30). The profiles at
-3.68 and 5.72 s use experimental markers from the original Fig. 7(d, f).
-[Dal et al. (2018), Fig. 3](https://www.academia.edu/figures/50552415/figure-3-comparison-of-the-experimental-results-and-the-nu)
-compares three stations with DualSPHysics. Their P1, P2 and P3 are the
-original experiment's P1, P3 and P5, at x = 4.50, 5.40 and 6.40 m.
-
-The [triangular-hump study](../../warpSPHCases/reproductions/ozmencagatay2014/specialized/triangular-hump/README.md) contains the two warpSPH runs, the DualSPHysics
-inputs and the gauge and profile comparisons. The original image overlay
-used the archived `plot_triangular_bump.py --dual-figure` command.
+The archived wake experiments at `5092c76:docs/validation.md` include
+the floor patch that failed against the clean solver.
 
 ## Local signed contact and impulse
 

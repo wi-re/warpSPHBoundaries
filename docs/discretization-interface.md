@@ -458,7 +458,7 @@ or a circle and a square with `circleBox`). It is fully periodic, driven by
 mean-flow forcing, and runs with `freeSurface=False` and no gravity. That
 turns off free-surface detection and the hydrostatic `C` pressure correction.
 The selected Antuono pressure form still switches on negative query
-pressure. [Equation survey](step13-delta-sph-survey.md)
+pressure.
 
 The target uses `G` for continuity and per-body contact
 pressure, `L_0` for artificial mirror viscosity, ordered contact-normal
