@@ -6,7 +6,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from warpSPHCases.reference import gaussianSmooth
+from warpSPHCases.reference import gaussianSmooth, pressureWindow
 
 
 # Lobovský et al. (2014), Table 2. Values are median, 2.5th and 97.5th
@@ -48,9 +48,8 @@ def impulse(times, pressures):
     start, stop = IMPULSE_WINDOW_S
     if times[0] > start or times[-1] < stop:
         return None
-    interior = (times > start) & (times < stop)
-    grid = np.r_[start, times[interior], stop]
-    return float(np.trapezoid(np.interp(grid, times, pressures), grid))
+    grid, values = pressureWindow(times, pressures, start, stop)
+    return float(np.trapezoid(values, grid))
 
 
 def smooth_trace(times, pressures, width_ms):
