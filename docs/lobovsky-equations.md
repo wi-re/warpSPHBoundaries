@@ -583,7 +583,7 @@ It provides no measured attribution for the later P1 discrepancy.
 [Particle trajectory](../results/lobovsky-reference/wall-velocity-normalization/matched-fluid-history.csv) ·
 [P1 trajectory](../results/lobovsky-reference/wall-velocity-normalization/p1/p1-errors.csv)
 
-To reproduce, apply the [wall velocity normalization patch](../scripts/experiments/dualsphysics/lobovsky_wall_velocity_normalization.patch)
+To reproduce, apply the `scripts/experiments/dualsphysics/lobovsky_wall_velocity_normalization.patch` from the archived source
 on top of the combined three-substitution source, repeat its full trajectory
 and common-state impact replay, then run the downstream P1 comparison on the
 new trajectory. The [diaphragm comparison](dualsphysics-dambreak.md#p1-sensing-area)
@@ -651,6 +651,15 @@ shared overprediction of the laboratory peak also remains open.
 
 ## Reproduction
 
+Use the curvatureBoundaries archive at `92ee7b872832958fc1ebee94af3f30265dd1fba0`
+for the commands and observer patches below. Keep the result directories
+from this checkout available to that worktree, and use the stated solver
+revisions for the individual experiments.
+
+```sh
+git worktree add --detach ../lobovsky-equation-archive 92ee7b872832958fc1ebee94af3f30265dd1fba0
+```
+
 Apply the [read-only observer](../scripts/experiments/dualsphysics/observe_dambreak_equations.patch)
 to the source directory of a disposable stock CPU build at revision
 `ef3721a`. Run the original 5 mm Lobovský input with four OpenMP threads
@@ -682,7 +691,7 @@ python scripts/experiments/compare_lobovsky_reference.py "$out" results/dual-cas
 ```
 
 For the wall controls, also apply the
-[wall-fit observer](../scripts/experiments/dualsphysics/observe_lobovsky_wall_fit.patch)
+archived wall-fit observer (`scripts/experiments/dualsphysics/observe_lobovsky_wall_fit.patch`)
 to the same disposable native build and repeat the 5 mm stock run. Pass
 `--wall-fit` to the replay using the new output directory. The replay writes
 `wall-fit.csv` and the force and diffusion controls in `rates.csv`.
