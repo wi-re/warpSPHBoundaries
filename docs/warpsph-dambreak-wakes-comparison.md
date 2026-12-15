@@ -4,6 +4,21 @@ The controls compare the stock DualSPHysics 5.4.355 executable, warpSPH’s Dual
 
 The native dam and obstacle inputs are documented in the [dam-break reference](dualsphysics-dambreak.md), [obstacle wakes](dualsphysics-obstacle-wakes.md) and [Stokes array](dualsphysics-stokes-array.md). Use the [published benchmark survey](dualsphysics-benchmarks.md) for the native resolution and reference sources.
 
+The combined warpSPH control driver and analysis for Martin–Moyce,
+Cruchaga and the driven wakes are historical. They replaced the case
+initialization and timestep callbacks. To inspect the exact scripts and
+their local imports, run the following from the boundary checkout.
+
+```sh
+mkdir -p results/historical-controls
+git archive 9da5373 scripts/experiments | tar -x -C results/historical-controls
+```
+
+The files are `dualsphysics/run_warpsph_controls.py` and
+`dualsphysics/compare_warpsph_controls.py` under the extracted
+`scripts/experiments`. The separate DualSPHysics dam-break driver and
+laboratory comparisons remain in the checkout.
+
 ## Inputs held in common
 
 For Lobovský, use the 5 mm sampled-wall input and the native accepted timestep sequence. The two warpSPH FP64 runs have identical hashes over all 7,200 release positions, velocities, densities, masses and support radii. Both use the same water units, Tait parameters, sound speed, shifting and contact settings. The 4,520 matched wall sites use identical imported native ghost coordinates. Each warpSPH tank also contains its extra wall sites outside this matching set. The control uses the signed P1 impulse over 0.40–0.60 s, the first 1 kPa crossing and the peak after the same 10 ms Gaussian filter. Use a fluid-only, volume-weighted Wendland C2 reconstruction on the saved particle positions and densities. Evaluate on the native output schedule.
