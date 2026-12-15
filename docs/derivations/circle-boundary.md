@@ -13,17 +13,19 @@ an alternative for every disc radius, with a bound relative to each
 individual query. It is a proposed model. Section 8 sets out its precision,
 cost and the options for a decision.
 
-**Live placeholder.** On 29 November 2026 the user approved the tube-map
-expansion of order `N = 5` (section 5) as the live disc gradient, for discs of
-radius at least two supports, because no exact, well-conditioned form was
-feasible then. Its acceptance reference is Maple's derivation of the same
-expansion (the disc branch of `tubeGradient` in
-[`maple/27_continuity_wall.mpl`](../../maple/27_continuity_wall.mpl)). FP32 is
-qualified best effort against it, because the FP32 thresholds for exact terms
-do not all apply to a model term. Smaller discs return NaN. The model is a
-placeholder behind the
-[disc swap point](../discretization-interface.md#disc-terms); the exact
-reduction in [disc-moments.md](disc-moments.md) is the working direction.
+**Withdrawn model.** The tube-map expansion of order `N = 5` (section 5)
+replaces the circle's Jacobian by a truncated polynomial. It was installed
+on 29 November 2026 as a placeholder for discs of radius at least two
+supports. The user withdrew it on 15 December 2026. It is removed with its
+radius restriction in
+[cleanup stage 6](../../PLAN.md#cleanup-before-further-solver-or-boundary-development)
+and is not an approved exception. Maple's derivation of the same expansion
+(`tubeGradient` in
+[`maple/27_continuity_wall.mpl`](../../maple/27_continuity_wall.mpl)) checks
+the implementation of the model, not the disc term, and is not an acceptance
+reference. The exact reduction in [disc-moments.md](disc-moments.md)
+replaces it behind the [disc swap point](../discretization-interface.md#disc-terms).
+Sections 5–8 remain as the record of the model and its error analysis.
 The sampled measurements come from the diagnostics archived in
 [circle-derivation-20261129](../../../warpSPHDevelopment/curvatureBoundaries/results/circle-derivation-20261129/README.md).
 Their mpmath references use numerical integration, so they are diagnostics,
@@ -145,7 +147,7 @@ Two separate losses show up here:
 
 ## 5. The tube-map expansion
 
-The approved model keeps `f` through order `N`:
+The withdrawn model keeps `f` through order `N`:
 
     f(z) = Σ_{n≥0} f_n zⁿ,   f₀ = 1,   f_n = −c_{n−1} (2n + 1)/(2n)   (n ≥ 1),
     c_n = C(2n, n)/4ⁿ  (the coefficients of (1 − z)^(−1/2)),
@@ -493,10 +495,13 @@ CPU.
 
 ### Options
 
-1. **Keep the approved tube model at ρ ≥ 2.** This is the current state. It
-   is stable and cheap, and `openFlow`'s obstacle stays unsupported.
-2. **Lower the tube model to ρ ≥ 1.** The truncation bound already holds
-   (section 5). The `aV(n, 0)` recurrence needs a stable reformulation for
+These options predate the withdrawal of the tube model on 15 December
+2026. Options 1 and 2 are closed, and options 3 and 4 are superseded by
+the exact Carlson reduction of [disc-moments.md](disc-moments.md).
+
+1. **Keep the tube model at ρ ≥ 2.** Closed: the model is withdrawn.
+2. **Lower the tube model to ρ ≥ 1.** Closed: the model is withdrawn. The
+   truncation bound already holds (section 5). The `aV(n, 0)` recurrence needs a stable reformulation for
    penetrating queries near the centre, or the domain is limited to queries
    whose support does not reach past the centre region. Discs below one
    support stay unsupported, because the expansion cannot cover a full
@@ -519,7 +524,8 @@ CPU.
 
 ### Proposed measurement before deciding
 
-Build a Warp prototype of the rational radial model for Wendland2 and B7
+Superseded with options 3 and 4. The record of the original proposal
+follows. Build a Warp prototype of the rational radial model for Wendland2 and B7
 (the cheapest and most expensive cases), at `j = 9, 11, 23`, in FP32 and
 FP64 on CPU and CUDA, on the existing disc benchmark. Compare against
 mpmath for contained, penetrating, near-centre and exterior queries. This
@@ -619,9 +625,11 @@ are common to both terms. The [Maple reference](../../maple/73_disc_tensile_shif
 prints the ordinary and tensile radial components and their weighted ratio for
 the registered $R=1/4$ m, $H=1/16$ m and $\Delta x=1/64$ m.
 
-### C4 evaluation in the existing disc gradient model
+### C4 evaluation in the withdrawn disc gradient model
 
-For $R\ge 2H$ the Warp term uses the same fifth-order curvature polynomial
+This records the current Warp term until
+[cleanup stage 6.4](../../PLAN.md#cleanup-before-further-solver-or-boundary-development)
+replaces it with the exact reduction. For $R\ge 2H$ it uses the same fifth-order curvature polynomial
 $f_5$ as the ordinary gradient in section 5. In the half-chord integral set
 $d=|D-\rho|$, $v=(q-d)/(1-d)$ and $z=(q^2-d^2)/(4D\rho)$.
 The degree of $q w(q)^5 f_5(z)$ in $v$ is 51. Its measure is

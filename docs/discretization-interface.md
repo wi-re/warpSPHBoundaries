@@ -487,10 +487,12 @@ sum before scaling the displacement.
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
 **Disc tensile gradient.** Wendland C4 discs return the same normalized vector
-in inverse metres. The circular trace uses the ordinary disc gradient's
-fifth-order tube map and radius domain $R\ge 2H$. The radial polynomial
-$w^5$ is integrated analytically on the transformed chord. The wake experiment
-can consume the term before transport scaling.
+in inverse metres. The current circular trace still uses the ordinary disc
+gradient's withdrawn fifth-order tube map and its radius domain $R\ge 2H$.
+It is not an approved model. The exact trace reduces the degree-40 fifth
+power through the shared Carlson moments
+([cleanup stage 6.4](../PLAN.md#cleanup-before-further-solver-or-boundary-development)).
+Until then the term has no acceptance reference.
 [Disc reduction and curvature error](derivations/circle-boundary.md#fifth-power-wall-shift-for-the-two-dimensional-cylinder-wake)
 
 Comparing element and sampled walls in `obstaclePair` exercises assembly
@@ -934,29 +936,27 @@ only these:
 - its Maple acceptance reference;
 - its derivation note.
 
-The live gradient `disc_kernel_gradient` (`discs/terms.py`) is a
-placeholder, the approved order-five tube-map model
-([derivation and approval](derivations/circle-boundary.md)). It is defined
-for disc radii of at least two supports and returns NaN below;
-`require_terms` rejects a smaller disc at setup. `openFlow`'s obstacle (one
-support) is outside that domain, so `openFlow` with that disc fails before
-the first step ([`tests/test_term_requests.py`](../tests/test_term_requests.py)). The
-working direction is the exact reduction with shared Carlson endpoint values
-([disc moments](derivations/disc-moments.md)).
+The gradient `disc_kernel_gradient` (`discs/terms.py`) still evaluates the
+order-five tube-map model ([derivation](derivations/circle-boundary.md)),
+which replaces the circle's Jacobian by a truncated polynomial. The model
+was withdrawn on 15 December 2026 and is removed in
+[cleanup stage 6](../PLAN.md#cleanup-before-further-solver-or-boundary-development).
+It is not an approved exception, and its radius limit of two supports is
+not a supported domain. Its replacement is the exact reduction with shared
+Carlson endpoint values ([disc moments](derivations/disc-moments.md)), for
+every radius including `openFlow`'s one-support obstacle.
 
-`disc_affine_trace` gives `C − λI` in the same tube-map model and radius
-range as a standalone request. The pressure caller uses only `G`.
+`disc_affine_trace` gives `C − λI` in the same withdrawn tube-map model and
+radius range as a standalone request. The pressure caller uses only `G`.
 With `â` from the disc centre to the query and `b̂ ⊥ â`,
 `C − λI = −C ρ [(ρ J_d − (A − ρ) I_c) â âᵀ + ρ I_ss b̂ b̂ᵀ]`. Here `I_c` is the
 gradient's arc integral of `k cos φ`, `J_d` that of `k (cos²φ − cos φ)` and
 `I_ss` that of `k sin²φ`. Each uses the gradient's moments with its own tube
 weight, truncated after `z⁵`.
 [`tests/test_affine_trace.py`](../tests/test_affine_trace.py) compares it
-with the same expansion in [`maple/62_affine_trace.mpl`](../maple/62_affine_trace.mpl)
-and bounds the truncation against the exact area moments
-`I_{e_j+e_k}[K_1]` and `I_0[W]`. What is missing for an exact disc term is,
-as for the gradient, the elliptic reduction; and outside `ρ ≥ 2` there is
-no disc term.
+with the same expansion in [`maple/62_affine_trace.mpl`](../maple/62_affine_trace.mpl).
+A comparison with the same truncated model is not an acceptance reference.
+The exact term uses the shared elliptic reduction, as for the gradient.
 
 ## Body loads
 
