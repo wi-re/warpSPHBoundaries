@@ -148,6 +148,89 @@ twice with separate outputs, the same native TC10 release, and
 `sloshing deltaSPH --precision float32 --drive physical`. Point
 `--warp-source` at the original and patched copies in turn.
 
+### Wall density floor at both force evaluations
+
+The [experiment patch](../scripts/experiments/mdbc-density-floor.patch)
+applies $\rho_b=\max(\widehat{\rho}_b,\rho_0)$ in the **wall reconstruction**.
+For English et al. (2025) this bounds the pressure after the wall acceleration
+term and before conversion back to density, including the density perturbation
+passed to the equation of state. The older reconstruction bounds the blended
+result. The DualSPHysics scheme in warpSPH already bounds the midpoint
+continuity update, so only the first reconstruction changes there. The
+floor never applies to fluid particles. The integrator, solver defaults
+and native DualSPHysics executable were unchanged.
+
+The 7.2 s pairs used warpSPH `4da0a9c3` and the corrected moving tank above.
+All used physical wall motion, surface detection, 4 mm spacing, FP32,
+a fixed 80 µs step and viscosity coefficient 0.01. The no-penetration
+correction was off. The angle and sample times match exactly. The Tait and
+DualSPHysics controls reuse the saved runs above. Other controls were
+run again. Each pair changes only the floor.
+
+- **Core** uses the English 2025 fit, linear equation of state, Antuono
+  pressure force and Fourtakas diffusion. Shifting is off.
+- **Michel shifting** enables the tank's Michel 2022 shifting and projection
+  on that same core configuration.
+- **Older fit** selects `ramped` on core. Its control already bounds the
+  Shepard fallback. This checks the reconstruction previously associated
+  with lockup using the current solver and the common tank inputs.
+- **Tait** uses the earlier core comparison with the summed pressure force
+  and viscosity restricted to approaching pairs.
+- **DualSPHysics** is the warpSPH implementation with original mDBC,
+  Molteni–Colagrossi diffusion and the Padé update.
+
+Each entry shows control → clamped. The 3,601 samples per run are 2 ms
+apart. Distinct counts use particle IDs. Outside time sums the time
+outside over all particles. Energy is the mean laboratory-frame kinetic
+energy per metre of tank width over 5.2–7.2 s. The links show speed videos.
+
+| Configuration | Distinct outside | Peak count | Final count | Outside time (s) | Late energy (J/m) |
+|---|---:|---:|---:|---:|---:|
+| [Core](../results/free-surface-correction/sloshing/both-stages/core.mp4) | 198 → 72 | 27 → 7 | 13 → 1 | 50.52 → 11.16 | 11.18 → 11.16 |
+| [Michel shifting](../results/free-surface-correction/sloshing/both-stages/shift.mp4) | 106 → 66 | 13 → 8 | 4 → 2 | 21.98 → 8.63 | 14.19 → 14.62 |
+| [Older fit](../results/free-surface-correction/sloshing/both-stages/ramped.mp4) | 315 → 48 | 37 → 8 | 11 → 8 | 30.46 → 10.56 | 12.10 → 11.38 |
+| [Tait](../results/free-surface-correction/sloshing/both-stages/tait.mp4) | 218 → 94 | 30 → 15 | 18 → 3 | 47.13 → 13.62 | 12.50 → 13.08 |
+| [DualSPHysics](../results/free-surface-correction/sloshing/both-stages/dual.mp4) | 29 → 17 | 5 → 2 | 0 → 0 | 2.21 → 0.46 | 13.01 → 12.85 |
+
+**Stability.** All pairs completed 89,915 steps. The older fit with the
+floor maintained a median fluid density of 1000.28–1002.05 kg/m³ and a
+late horizontal centre-of-mass excursion of 275 mm, down from 289 mm.
+There was no lockup. With Michel shifting, however, oscillations in bulk
+density $M/\sum_i(m_i/\rho_i)$ grew. The clamped run's standard deviation
+rose from 0.45 to 1.05 kg/m³ between 4.2–5.2 s and 6.2–7.2 s. Its control
+rose from 1.99 to 4.64 kg/m³. Longer-term stability remains open.
+
+**First-stage effect.** Replaying the Tait crossing from 6.585112 s
+changed the first wall pressure acceleration from +524 to −212 m/s²
+(outward positive). Neither stage had negative wall pressure in 62 steps.
+Particle 5614 stayed at least 0.837 mm inside with either midpoint-only
+or both-stage clamping. The full Tait run still sent particle 8046 through
+the roof by 12.53 mm. It ended 4.99 mm outside. The midpoint-only run
+had fewer simultaneous crossings and less total time outside.
+
+**Accuracy.** Mean absolute errors over the three experimental impacts
+give mixed evidence. In particular, clamping reduced peak error in the
+Tait run while increasing impulse error. These are single runs at one
+resolution and timestep.
+
+| Configuration | Filtered peak error (kPa) | Impulse error (Pa·s) |
+|---|---:|---:|
+| Core | 1.208 → 1.074 | 70.5 → 51.7 |
+| Michel shifting | 1.161 → 0.921 | 108.5 → 112.8 |
+| Older fit | 1.086 → 1.204 | 64.9 → 42.8 |
+| Tait | 1.232 → 0.573 | 47.3 → 72.5 |
+| DualSPHysics | 2.002 → 1.966 | 101.6 → 151.3 |
+
+[Traces](../results/free-surface-correction/sloshing/both-stages/comparison.png) ·
+[Per-impact measurements and timings](../results/free-surface-correction/sloshing/both-stages/comparison.json) ·
+[Experiment driver](../results/free-surface-correction/sloshing/both-stages/run_warp_rest.py)
+
+To reproduce, apply the patch to a copy of warpSPH at the revision above.
+Use the moving tank invocation above with the experiment driver's
+`--variant core`, `shift`, `ramped`, `tait` or `dual`, passing the
+`DualSPHysics` scheme only for `dual`. The older fit ran eagerly after CUDA
+graph capture failed. Runs shared a GPU, so wall times include contention.
+
 ## Historical configurations
 
 The comparison uses registered warpSPH `deltaSPH` and `DualSPHysics` from

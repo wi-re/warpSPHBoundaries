@@ -1,0 +1,38 @@
+diff --git a/src/warpSPH/modules/mdbc/english2025.py b/src/warpSPH/modules/mdbc/english2025.py
+index 39e758a..eeaa654 100644
+--- a/src/warpSPH/modules/mdbc/english2025.py
++++ b/src/warpSPH/modules/mdbc/english2025.py
+@@ -147,2 +147,3 @@ def _boundaryDensity(M, Sdelta, nNbFluid, g_b, a_b, relPos, rho0: float, c0: flo
+     P_b = P_g + hydro
++    P_b = P_b.clamp_min(0.0)
+     rho_b = rho0 + P_b / c0 ** 2
+diff --git a/src/warpSPH/modules/mdbc/original.py b/src/warpSPH/modules/mdbc/original.py
+index be53a28..0d3daef 100644
+--- a/src/warpSPH/modules/mdbc/original.py
++++ b/src/warpSPH/modules/mdbc/original.py
+@@ -34,2 +34,2 @@ def reconstructOriginalMdbc(state, config, adjacency, rho0):
+                               state.densities.index_select(0, walls))
+-    return state.densities.index_copy(0, walls, wallDensity)
++    return state.densities.index_copy(0, walls, wallDensity.clamp_min(rho0))
+diff --git a/src/warpSPH/modules/mdbc/density2025.py b/src/warpSPH/modules/mdbc/density2025.py
+index e143d11..0e59b4e 100644
+--- a/src/warpSPH/modules/mdbc/density2025.py
++++ b/src/warpSPH/modules/mdbc/density2025.py
+@@ -130,10 +130,3 @@ def computeMdbcDensity(currentState: Any, config: SimulationConfig, schemeConfig
+         w = wDet * wN
+-
+-        # No clamp on the blended `rho_b` itself -- see the module docstring.
+-        # The old blanket `clamp(rho_b, min=rho0)` (80eabb9) pinned even a
+-        # well-conditioned MLS reading under a receding wall to p_b >= 0, which
+-        # ratcheted sloshingTank's bulk density until the motion locked
+-        # (DELTASPH_VALIDATION_PLAN 5.2.3 bisect) and erased the negative-
+-        # pressure transients that case exists to validate. The guard now lives
+-        # on `shepardDensity` above, so it only bites the fallback share.
++
+         rho_b = w * rho_proj + (1.0 - w) * shepardDensity
+@@ -142,3 +135,3 @@ def computeMdbcDensity(currentState: Any, config: SimulationConfig, schemeConfig
+         mergedDensitities = currentState.densities.clone()
+-        mergedDensitities[bIndices] = rho_b
++        mergedDensitities[bIndices] = rho_b.clamp_min(rho0)
+         return mergedDensitities
+\ No newline at end of file
