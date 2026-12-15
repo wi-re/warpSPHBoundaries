@@ -29,10 +29,9 @@ own the case commands and comparisons. The former experiments directory
 has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
 [Historical sources](docs/validation.md#historical-experiment-sources).
 Step 3 starts with the parked implementations after review.
-Cleanup stage 6.1 (the disc acceptance record) is ready for review.
-Disc `G`, `C − λI` and the C4 tensile gradient keep the withdrawn tube
-model until 6.2 and 6.4 replace it.
-[Gauss and disc audit](results/gauss-audit-20261215/)
+Cleanup stage 6.1 is ready for review: disc `G` is exact for every radius.
+Disc `C − λI` and the C4 tensile gradient are rejected at setup until 6.2
+and 6.4. [Gauss and disc audit](results/gauss-audit-20261215/)
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
@@ -44,9 +43,7 @@ law in this setup. Floor labels and general containment remain open.
 - All three 2D discretizations use the same placement, search, adjacency and
   operation interface. Keep each disc term in one function in `discs/` behind
   the shared entry point. Disc terms are exact reductions of the circular
-  geometry. The order-five tube model was withdrawn on 15 December 2026.
-  It is removed with its $R\ge 2H$ restriction (cleanup stage 6) and is
-  not an approved exception. Use typed directed edges for polygons and defer polygon
+  geometry for every radius. Use typed directed edges for polygons and defer polygon
   field derivatives at P4 and higher until a simulation uses P3. Report
   unsupported requests at setup.
 - Use the ambient dimension from Core's domain in the shared operation
@@ -171,69 +168,52 @@ change the geometry order or the outstanding physical acceptance criteria.
    record the inputs, missing wall terms and physical observable, including
    obstacle drag. Qualify it in the existing geometry order. The planar
    wake does not exercise a 3D cylinder evaluator.
-6. **Remove the disc approximation and reduce the tensile and special-function
-   machinery.** The order-five tube model replaces the circle's Jacobian by
-   a truncated polynomial in the disc `G`, `C − λI` and C4 tensile gradient,
-   15 kernel combinations in all. The straight-edge tensile gradient splits
-   each edge interval into up to three pieces to keep the Gauss argument
-   convergent, with two `₂F₁` evaluations per piece. The user withdrew the
-   tube model on 15 December 2026. Exact polynomial kernels, finite
-   Bernstein and polynomial contractions, and the Carlson reductions stay.
+6. **Exact disc terms and reduced tensile and special-function
+   machinery.** Exact polynomial kernels, finite Bernstein and polynomial
+   contractions and the Carlson reductions stay. The straight-edge tensile
+   gradient splits each edge interval into up to three pieces to keep the
+   Gauss argument convergent, with two `₂F₁` evaluations per piece.
    [Survey measurements](results/gauss-audit-20261215/). Each sub-step ends
    in a review.
-   1. **Correct the record.** Remove the tube model's approval claims from
-      this plan, the [interaction contract](docs/discretization-interface.md)
-      and the derivations. Remove acceptance criteria that require
-      $R\ge 2H$. These references reproduce the tube model and lose their
-      acceptance role in 6.2 and 6.4: `tests/test_continuity_wall.py`
-      (`_tube_truncation` and the `openFlow` setup rejection),
-      `tests/test_term_requests.py` (the radius-domain tests),
-      `tests/test_affine_trace.py` (disc cases), `tests/test_circular_cavity.py`
-      (`G` and `C − λI` columns), `tests/test_disc_tensile_shift.py`,
-      `scripts/bench_disc_tensile_shift.py`, the tube procedures in
-      `maple/27_continuity_wall.mpl`, `61_pressure_wall.mpl` and
-      `62_affine_trace.mpl`, and `maple/28_disc_truncation.mpl`. warpSPH's
-      `runner/runner.py` comment on the tube radius restriction is updated
-      with 6.2.
-   2. **Exact disc gradient and affine trace.** Evaluate `disc_kernel_gradient`
-      with the factored Carlson arc reduction in `discs/factored.py`.
-      Derive `C − λI` from the same shared exact radial and angular moments.
-      Cover concentric, contained, intersecting and exterior-solid
-      configurations. Delete the tube weights, `TUBE_ORDER`, `RHO_MIN`, the
-      radius-domain check and their tests. **Acceptance:** exact Maple
-      references on the same representable inputs on registered disc
-      geometries, including `openFlow`'s one-support obstacle, the
-      caller checks of step 13 and FP32/FP64 CUDA throughput.
+   1. **Exact disc gradient.** `disc_kernel_gradient` evaluates the factored
+      Carlson arc reduction of `discs/factored.py` for every radius. Disc
+      `C − λI` and the C4 tensile gradient have no exact evaluator yet and
+      are rejected at setup. No support-domain check remains, so
+      `require_term_domains` and warpSPH's `requireContinuityDomains` go.
+      **Acceptance:** exact Maple references on the same representable
+      inputs on registered disc geometries, including `openFlow`'s
+      one-support obstacle, and FP32/FP64 CUDA throughput.
+   2. **Exact disc affine trace.** Derive `C − λI` from the same shared
+      exact radial and angular moments. Cover concentric, contained,
+      intersecting and exterior-solid configurations. **Acceptance:** exact
+      Maple references and the step 13 caller checks.
    3. **Straight-edge tensile gradient, triangles then polygons.** Keep the
       fifth-power kernel identity and the exact Bernstein algebra. Remove
       the artificial interval subdivision and repeated special-function
       evaluation in `edges/tensile_trace.py`. Use stable elementary moment
       recurrences with the existing line-moment machinery. Keep at most a
-      bounded pair of shared seeds per interaction where the elementary
-      reduction cannot meet the conditioning requirement near the support
-      rim, and only with an evaluator qualified under 6.5. Avoid monomial conversion, which cancels there. **Acceptance:**
-      [`maple/72_triangle_tensile_shift.mpl`](maple/72_triangle_tensile_shift.mpl)
+      bounded pair of shared `₂F₁` seeds per interaction where the
+      elementary reduction cannot meet the conditioning requirement near the
+      support rim. Avoid monomial conversion, which cancels there.
+      **Acceptance:** [`maple/72_triangle_tensile_shift.mpl`](maple/72_triangle_tensile_shift.mpl)
       on the same inputs and a repeated FP32/FP64 CUDA scaling sweep. The
       surveyed FP64 rates are 0.10–0.29 M/s.
    4. **Exact disc tensile gradient.** Reduce the degree-40 C4 fifth power
-      through the shared Carlson moments and a stable finite contraction,
-      without the tube model's degree-ten factor. Until then the disc
-      tensile request is reported missing at setup.
-   5. **Special-function library.** Keep the Carlson forms, the complete
-      and incomplete elliptic integrals and the real Gauss `₂F₁` as library
-      functions. Qualify them independently of the wall tests. Wall terms
-      use them only where an exact reduction needs a non-elementary value.
-      For `₂F₁`, declare the supported parameters, branches, poles and
-      terminating cases. An unresolved finite value inside that domain is a
-      failure. The current driver reports such inputs as unsupported and
-      exits successfully. Replace the four-approximant agreement test with
-      justified error criteria. Qualify parameter regions, transitions,
-      near-integer gaps and consumer parameters against Maple, with CPU and
-      CUDA agreement and per-region cost. Audit the reciprocal gamma.
-      Bounded iterative evaluation in `₂F₁` needs the user's approval as a
-      special-function exception, because the 2 December exception list
-      does not include it. Appell $F_3$, Lauricella and dilogarithm
-      evaluators wait for their 3D milestones.
+      through the shared Carlson moments and a stable finite contraction.
+   5. **Special-function library.** The Carlson forms, the complete and
+      incomplete elliptic integrals and the real Gauss `₂F₁` are approved
+      special functions. Qualify them as library functions independently
+      of the wall tests. Wall terms use them only where an exact reduction
+      needs a non-elementary value, once per interaction and shared across
+      terms. For `₂F₁`, declare the supported parameters, branches, poles
+      and terminating cases. An unresolved finite value inside that domain
+      is a failure. The current driver reports such inputs as unsupported
+      and exits successfully. Replace the four-approximant agreement test
+      with justified error criteria. Qualify parameter regions,
+      transitions, near-integer gaps and consumer parameters against Maple,
+      with CPU and CUDA agreement and per-region cost. Audit the reciprocal
+      gamma. Appell $F_3$, Lauricella and dilogarithm evaluators wait for
+      their 3D milestones.
 
 ## Order of work
 
@@ -301,15 +281,9 @@ status.
 Extend the existing setup chain from the runner through
 `requireContinuityWall` to `fluxbridge.require_terms`, rejecting other
 schemes before their setup uses the bodies and checking the roster again
-after checkpoint restore. The placed element groups,
-reused by the first boundary search, supply `fluxbridge.require_term_domains`
-before any search work.
+after checkpoint restore.
 **Acceptance:** an unsupported request fails at setup, before any search
-work. Before this check, the recorded probe accepted one step despite a NaN
-read-only rate on 156 fluid rows. The original check used `openFlow`'s disc
-below the withdrawn tube model's radius limit. That criterion goes with
-the model (cleanup stage 6).
-[Disc evidence](../warpSPHDevelopment/curvatureBoundaries/results/step6-review-20261130/disc.log)
+work.
 
 ### 13–14. Read-only boundary evaluation
 
@@ -521,7 +495,7 @@ host-read and CUDA graph rules.
 | --- | --- |
 | 1. 2D triangles | All specified integrals for the surveyed polynomial kernels and fields have elementary edge primitives. Start with the live continuity gradient for contact pressure and its reaction. Use the term inventory to distinguish parked formulas from operators already exercised through the frontend. [Straight-sided inventory](docs/derivations/triangle-polygon-moments.md#straight-sided-moment-inventory) |
 | 2. Directed 2D polygons | Reuse the oriented edge primitives with the polygon’s solid-side convention, including inner loops. Check the same physical outputs and units through the shared assembly. [2D Maple reference](docs/validation.md#maple-reference-for-2d-wall-integrals) |
-| 3. 2D discs | Include public analytic Wendland C2 occupancy through the shared frontend. The exact reduction needs at most two incomplete elliptic values, $F,E$, from Carlson $R_F,R_D$, shared across requested moments at each arc endpoint. Start with $G$ on registered geometries including `openFlow`. Check endpoint values and the final arc sum against Maple on the same representable inputs. These exact reductions replace the withdrawn tube model of $G$, $C-\lambda I$ and the C4 tensile gradient for every radius. Report a request without an exact evaluator as missing at setup. [Exact disc reduction](docs/derivations/disc-moments.md) |
+| 3. 2D discs | Include public analytic Wendland C2 occupancy through the shared frontend. The exact reduction needs at most two incomplete elliptic values, $F,E$, from Carlson $R_F,R_D$, shared across requested moments at each arc endpoint. Start with $G$ on registered geometries including `openFlow`. Check endpoint values and the final arc sum against Maple on the same representable inputs. Every disc term is exact for every radius. Report a request without an exact evaluator as missing at setup. [Exact disc reduction](docs/derivations/disc-moments.md) |
 | 4. 3D tetrahedra | Reduce the volume to oriented planar faces, then faces to edges. Ordinary bulk moments, direct viscosity and the assembled Hessian are elementary. A separately requested projected tensor can require a dilogarithm. The same derivation covers planar-faced hexahedra and other closed polyhedra. [Polyhedral derivation](docs/derivations/polyhedral-moments.md) |
 | 5. Oriented triangle meshes | Reuse the tetrahedral face evaluator. Closed, outward-oriented shells define a solid by winding. Local surface laws use the candidate face’s orientation and physical area for sidedness, traction and membrane flux. [Mesh orientation and local sidedness](docs/derivations/polyhedral-moments.md#local-sidedness-and-solid-winding) |
 | 6. Infinite cylinders | For an ungated off-axis interaction, complete elliptic values $K,E,\Pi$ as needed and one real Appell $F_3$ value per kernel knot suffice for ordinary moments. Separate angular tensors can require two further $F_3$ values in this reduction. Stable bounded-cost evaluation at Core precision remains open. Fixed caps and oblique cuts change the endpoints and have their own derivation. [Infinite-cylinder endpoints](docs/derivations/infinite-cylinder-endpoints.md) · [Caps and one-sided cuts](docs/derivations/capped-cylinder-and-one-sided-moments.md) |
