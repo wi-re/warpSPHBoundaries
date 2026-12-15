@@ -231,6 +231,91 @@ Use the moving tank invocation above with the experiment driver's
 `DualSPHysics` scheme only for `dual`. The older fit ran eagerly after CUDA
 graph capture failed. Runs shared a GPU, so wall times include contention.
 
+### Michel shifting and NoPenShift in the rolling tank
+
+All four runs used the **core** configuration and both-stage wall floor
+above. Only Michel shifting and the existing NoPenShift impulse varied.
+The impulse acts once per step on the integrated velocity, after any
+position shift. It does not project the particle back inside the tank.
+The two runs without the impulse are the corresponding controls from the
+preceding comparison. Initial particle arrays, wall motion, step count
+and output times matched. These runs use warpSPH throughout.
+
+| Shifting | NoPenShift | Distinct outside | Outside at end | Late kinetic energy (J/m) | Filtered peaks (kPa) | Mean absolute impulse error (Pa·s) |
+|---|---|---:|---:|---:|---|---:|
+| Off | Off | 72 | 1 | 11.16 | 1.575 / 2.910 / 3.598 | 51.7 |
+| Off | On | 0 | 0 | 11.58 | 1.581 / 2.145 / 3.201 | 58.6 |
+| Michel | Off | 66 | 2 | 14.62 | 1.995 / 3.264 / 2.822 | 112.8 |
+| Michel | On | 0 | 0 | 15.93 | 1.998 / 3.419 / 3.815 | 106.0 |
+
+TC10 measured 1.804 / 2.346 / 1.168 kPa. Only three impact windows fit
+within 7.2 s. The shifted runs show another pressure rise before the end.
+The fourth experimental window is centred at 7.303 s and was excluded.
+Late kinetic energy is the mean over 5.2–7.2 s. With NoPenShift on,
+Michel shifting increased this mean by 38%. The kinetic energy of the
+centre of mass, $M|\bar{v}|^2/2$, increased from 6.38 to 9.29 J/m,
+accounting for two thirds of the increase. Over the first 1.5 s, total
+mean kinetic energy differed by only 0.14%. The standard deviation of
+bulk density over the last second rose from 0.26 to 0.92 kg/m³.
+The third filtered pressure peak arrived 23 ms early without shifting
+and 53 ms early with shifting, relative to the measured peak at 5.696 s.
+
+**Containment.** The table uses 2 ms samples. Separate replays checked
+all 89,915 accepted steps in each NoPenShift run. Every recorded
+observation at the 3,601 shared times and every final particle array
+matched the corresponding original run exactly. No particle centre
+crossed a wall at an accepted step. Minimum clearances were 0.222 mm
+without shifting and 0.103 mm with shifting. The impulse acted on
+42,937 and 39,296 steps respectively. This does not test intermediate
+predictor positions.
+
+**Wave timing.** In tank coordinates, sum the volume per unit width
+$m_i/\rho_i$ of fluid inside the tank into 1 mm horizontal bins. Divide
+by bin length and smooth along the tank with a Gaussian of 12 mm standard
+deviation. Track the advancing edge where this equivalent depth rises
+through the 93 mm fill depth. Interpolate linearly between adjacent bins
+for position and between samples for crossing time. This measures the main
+wave independently of the fastest droplet.
+
+With NoPenShift on, the wave reached the tank centre 3 ms earlier with
+shifting on the first rightward sweep at 1.174 s, then 2 ms later on
+the first leftward sweep. Both differences are close to the sampling
+interval. On the next six sweeps it arrived 7, 16, 23, 44, 63 and 143 ms
+earlier. At 7.000 s the left-moving front was at +6.6 mm without
+shifting and −182.7 mm with it.
+Varying the smoothing width from 8 to 16 mm or the depth threshold from
+80 to 105 mm gave a lead of 183–194 mm. With NoPenShift off the final
+centre crossing was 136 ms earlier with shifting.
+
+On the last sweep, mean horizontal velocity in the tank frame changed
+direction 94 ms earlier with shifting. The front took 169 ms to travel
+from the centre to $x=-0.24$ m, compared with 177 ms without shifting.
+Most of the lead had accumulated before this interval. At 7.000 s the
+mean leftward velocity was 0.631 versus 0.409 m/s. At each run's own
+centre crossing the values were much closer, 0.420 versus 0.416 m/s.
+
+As a cross-check, integrate the mass-mean laboratory velocity with the
+trapezoidal rule using the actual number of 80 µs steps between outputs.
+At 7.000 s the difference between runs in horizontal centre-of-mass
+displacement was 48.33 mm. Integrated velocities accounted for 48.81 mm.
+This checks bulk transport only. It cannot isolate the local displacement
+from shifting or the change in subsequent forces.
+
+[Velocity video](../results/free-surface-correction/sloshing/shifting-contact/rolling-tank.mp4) ·
+[Clearance, density and pressure](../results/free-surface-correction/sloshing/shifting-contact/comparison.png) ·
+[Wave timing](../results/free-surface-correction/sloshing/shifting-contact/front.png) ·
+[Measurements](../results/free-surface-correction/sloshing/shifting-contact/comparison.json)
+
+To repeat with the [comparison driver](../results/free-surface-correction/sloshing/shifting-contact/run_warp_rest.py),
+use the moving-tank command above with the patched solver and cross
+`--variant core` or `--variant shift` with `--contact off` or
+`--contact impulse`. For the checked-in runner these settings correspond to
+leaving the core EOS, pressure force and viscosity defaults in place
+(omit the Tait, summed-pressure and approaching-pair overrides), and
+passing `shifting=False/True` and `noPenShift='off'/'impulse'` in the case
+parameters. Use the [replay driver](../results/free-surface-correction/sloshing/shifting-contact/audit.py)
+with `--every-step` to verify the minimum clearance.
+
 ## Historical configurations
 
 The comparison uses registered warpSPH `deltaSPH` and `DualSPHysics` from
