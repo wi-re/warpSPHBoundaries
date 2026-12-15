@@ -24,15 +24,11 @@ their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup step 2 is in progress. The [study index](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
-covers the weir, tanks, dam-break pressure, channel, rotating flows,
-periodic cylinder array and [obstacle wakes](../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/README.md).
-The [wake measurements](results/cleanup-studies/obstacle-wakes/README.md)
-separate the open inlet from the driven periodic case.
-Group the [remaining experiments](results/cleanup-survey-20261215/README.md)
-by their shared callers. The weir and rotating-flow comparisons share
-one importer, the dam-break studies share pressure and arrival analysis,
-and the tank studies share the static-case reader.
+Cleanup step 2 is ready for review. The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
+own the case commands and comparisons. The former experiments directory
+has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
+[Historical sources](docs/validation.md#historical-experiment-sources).
+Step 3 starts with the parked implementations after review.
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
