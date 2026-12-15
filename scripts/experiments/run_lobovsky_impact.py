@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_mirrored_hydrostatic_tank import tank_system
-from dualsphysics.stock_options import stock_options
+from warpSPHCases.dualsphysics import stock_options
 from warpSPH.cases.common.plotting import Field, particlePlot
 from warpSPH.cases.freeSurface.dambreak import dambreakCase
 from warpSPH.runner import CaseSpec, run

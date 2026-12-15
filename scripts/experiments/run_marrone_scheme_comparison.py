@@ -6,13 +6,11 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from dualsphysics.stock_options import stock_options
-
 import numpy as np
 import pyvista as pv
 import torch
 
-from compare_channel_work import write_csv
+from warpSPHCases.dualsphysics import save_csv, stock_options
 from dualsphysics.run_dambreak import GEOMETRIES, MARRONE_GAUGES, MARRONE_OFFSETS, marrone_diaphragm_weights
 from warpSPH.cases.freeSurface.dambreak import dambreakCase, prepareRegions
 from warpSPH.configurations.region import RegionType
@@ -150,7 +148,7 @@ def simulate(native, log, out, scheme, max_steps, base_default_viscosity=False):
                                 min_clearance_m=np.min([x[:, 0], LENGTH-x[:, 0], x[:, 1]]),
                                 P0=probes[0], P1=probes[1], P2=probes[2], P3=probes[3]))
             if len(samples)%100 == 0:
-                write_csv(out/'samples.csv', samples)
+                save_csv(out/'samples.csv', samples)
         return {}
 
     case = replace(dambreakCase, configureScheme=configure, buildSystem=build, initialConditions=initialize,
@@ -169,7 +167,7 @@ def simulate(native, log, out, scheme, max_steps, base_default_viscosity=False):
                        schemeOverrides=overrides)
     spec.save(out/'caseSpec.json')
     result = run(case, spec)
-    write_csv(out/'samples.csv', samples)
+    save_csv(out/'samples.csv', samples)
     (out/'end.json').write_text(json.dumps(dict(steps=result.nSteps, time=result.trajectory[-1]['t'],
                                                  reason=result.stopReason, diverged=result.diverged))+'\n')
     assert not result.diverged and result.nSteps == stop

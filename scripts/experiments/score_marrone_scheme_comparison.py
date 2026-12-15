@@ -1,11 +1,12 @@
 """Compare both registered schemes at the native accepted observation times."""
 import argparse
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from compare_channel_work import load_json, write_csv
+from warpSPHCases.dualsphysics import save_csv
 from run_marrone_scheme_comparison import (DX, FILL, GRAVITY, MARRONE_GAUGES, MARRONE_OFFSETS,
                                            marrone_diaphragm_weights, gauge_readings)
 
@@ -21,7 +22,7 @@ def check_probes(native, root):
         f = np.loadtxt(native/f'snapshots/fluid_{part:04d}.csv', delimiter=';', skiprows=4, usecols=(0, 2, 7))
         p = gauge_readings(f[:, :2], f[:, 2], z, weights)
         checks.append(dict(part=part, **{f'P{j}_difference': p[j]-reference[f'P{j}'][part] for j in range(4)}))
-    write_csv(root/'native-probe-check.csv', checks)
+    save_csv(root/'native-probe-check.csv', checks)
     return reference, native_physical
 
 
@@ -41,8 +42,8 @@ def score(native, root):
             front = native_physical['overall_front_m']
         else:
             data = np.genfromtxt(root/directory/'samples.csv', delimiter=',', names=True)
-            status = load_json(root/directory/'end.json')
-            config = load_json(root/directory/'configuration.json')['solverConfig']
+            status = json.loads((root/directory/'end.json').read_text())
+            config = json.loads((root/directory/'configuration.json').read_text())['solverConfig']
             assert config['diffusionParams']['approachOnly'] == (directory != 'deltaSPH')
             assert not status['diverged'] and status['steps'] == 32788
             np.testing.assert_array_equal(data['part'], np.arange(len(reference)))
@@ -74,7 +75,7 @@ def score(native, root):
     axes[0].legend(fontsize=7)
     fig.savefig(root/'pressure.png', dpi=160)
     plt.close(fig)
-    write_csv(root/'comparison.csv', rows)
+    save_csv(root/'comparison.csv', rows)
 
 
 if __name__ == '__main__':

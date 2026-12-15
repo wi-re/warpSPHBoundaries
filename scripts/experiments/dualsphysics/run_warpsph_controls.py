@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 from run_dambreak import GEOMETRIES
-from stock_options import stock_options
+from warpSPHCases.dualsphysics import stock_options
 from run_obstacle_wakes import CASES
 from warpSPH.cases.common.weaklyCompressible import shapeSdf
 from warpSPH.cases.freeSurface.dambreak import dambreakCase

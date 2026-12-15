@@ -6,7 +6,7 @@ import subprocess
 import numpy as np
 
 from warpSPH.cases.freeSurface.dambreak import _GAUSS7_NODES, _DISC_CHORD_WEIGHTS
-from compare_channel_work import write_csv
+from warpSPHCases.dualsphysics import save_csv
 from plot_lobovsky_impact import impulse, smooth_trace
 
 
@@ -47,7 +47,7 @@ def compare(dual, measuretool, out):
         rows.append(dict(gauge=label, arrival_1kPa_s=times[np.flatnonzero(event & (signal >= 1.))[0]],
                          peak_kPa=signal[event].max(), filtered_peak_kPa=filtered[(t>=.4)&(t<=.6)].max(),
                          impulse_Pa_s=1000*impulse(times, signal)))
-    write_csv(out/'sensor-comparison.csv', rows)
+    save_csv(out/'sensor-comparison.csv', rows)
 
 
 if __name__ == '__main__':

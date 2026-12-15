@@ -1,12 +1,13 @@
 """Compare Lobovský wall-pressure and surge histories at 5 mm spacing."""
 import argparse
+import json
 from pathlib import Path
 
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 
-from compare_channel_work import load_json, write_csv
+from warpSPHCases.dualsphysics import save_csv
 from plot_lobovsky_impact import impulse, smooth_trace
 from warpSPHCore.kernels.host_wendland import wendland2_C_d, wendland2_k
 
@@ -38,13 +39,13 @@ def crossed_faces(points, dx):
 
 
 def warp_history(path, native):
-    case = load_json(path/'summary.json')
+    case = json.loads((path/'summary.json').read_text())
     dx = case['dx_m']
     assert not case['diverged'] and case['end_time_s'] >= .7
     assert dx == .005 and not case['shifting'] and case['wall_impulse'] == 'off'
-    config = load_json(next(path.glob('*/resolvedConfiguration.json')))
+    config = json.loads(next(path.glob('*/resolvedConfiguration.json')).read_text())
     solver = config['solverConfig']
-    spec = load_json(path/'caseSpec.json')
+    spec = json.loads((path/'caseSpec.json').read_text())
     assert config['simulationConfig']['dtype'] == 'torch.' + spec['precision']
     assert spec['scheme'] in ('DualSPHysics', 'deltaSPH')
     assert solver['schemeName'] == {'DualSPHysics': 'DualSPHysics', 'deltaSPH': 'Compressible SPH'}[spec['scheme']]
@@ -108,7 +109,7 @@ def compare(root, dual, precisions=('fp32', 'fp64'), runs=None, stock_output_tim
     assert len(check) > 0
     assert max(abs(row['pressure_error_Pa']) for row in check) < 1.
     assert max(abs(row['kernel_sum_error']) for row in check) < .0001
-    write_csv(root/'probe-crosscheck.csv', check)
+    save_csv(root/'probe-crosscheck.csv', check)
     labfront = np.genfromtxt(dual/'experimental-front.csv', delimiter=',', names=True)
     labband = np.genfromtxt(dual/'experimental-p1-band.csv', delimiter=',', names=True)
     histories = {'DualSPHysics': (p[:,1], p[:,2]*.001, k[:,2])}
@@ -133,7 +134,7 @@ def compare(root, dual, precisions=('fp32', 'fp64'), runs=None, stock_output_tim
         histories[name] = (t, pressure, kc)
         fronts[name] = (t, front)
         inits.append(dict(solver=name, **init))
-    write_csv(root/'initial-state.csv', inits)
+    save_csv(root/'initial-state.csv', inits)
 
     fig, (ax, fx) = plt.subplots(1, 2, figsize=(10, 3.8), layout='constrained')
     ax.fill_between(labband['time_s'], labband['p025_kPa'], labband['p975_kPa'],
@@ -166,7 +167,7 @@ def compare(root, dual, precisions=('fp32', 'fp64'), runs=None, stock_output_tim
                            filtered_pressure_rmse_vs_lab_median_kPa=np.sqrt(np.mean(lab_residual**2)), **end[name]))
         ax.plot(grid, filtered, label=name)
         fx.plot(ft, front, label=name)
-    write_csv(root/'comparison.csv', output)
+    save_csv(root/'comparison.csv', output)
     ax.set(xlim=(.39,.61), xlabel='Time after release (s)', ylabel='P1 pressure, 10 ms FWHM (kPa)')
     fx.set(xlim=(0,.455), ylim=(.57,1.67), xlabel='Time after release (s)', ylabel='Bed-front position (m)')
     if len(runs) > 2:

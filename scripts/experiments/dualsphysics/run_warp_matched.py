@@ -10,7 +10,7 @@ import sys
 from time import perf_counter
 import xml.etree.ElementTree as ET
 
-from stock_options import stock_options
+from warpSPHCases.dualsphysics import stock_options
 
 import numpy as np
 import torch

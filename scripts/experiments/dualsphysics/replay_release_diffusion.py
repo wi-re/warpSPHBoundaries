@@ -19,7 +19,7 @@ from warpSPH.modules.dualsphysics.interactions import cpuInteractionRates
 from warpSPH.schemes.builder import buildScheme
 from warpSPH.utils.domain import buildDomainDescription
 
-from stock_options import stock_options
+from warpSPHCases.dualsphysics import stock_options
 
 
 def replay(xml, log, device, support_source):

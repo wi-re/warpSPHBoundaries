@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from stock_options import stock_options
+from warpSPHCases.dualsphysics import stock_options
 
 
 def native_state(run, tools, output, case, boundary):
