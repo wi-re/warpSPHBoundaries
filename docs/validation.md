@@ -373,6 +373,11 @@ python scripts/experiments/run_hydrostatic_pressure_pair.py \
 
 ### Lobovský dam-break impact pressure
 
+The [Lobovský dam-break impact study](../../warpSPHCases/reproductions/lobovsky2014/specialized/dam-break-impact/README.md)
+runs the registered sampled-wall case and compares P1 pressure and impulse
+with the 99 published laboratory trials. The matched analytic and sampled
+wall experiments below record the wall comparison and the ISPH reference.
+
 The 300 mm fill uses the 1.61 m by 0.60 m tank and 0.60 m reservoir in
 [Lobovský et al.](https://arxiv.org/html/1308.0115#S2). The matched 2D runs
 use instantaneous gate removal, a closed rectangular tank, 5 mm particle
