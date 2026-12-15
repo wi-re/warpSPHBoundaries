@@ -1,6 +1,6 @@
 # Exact integrals for particle–boundary coupling
 
-A constant contact pressure, a linear wall field and a porous material weight the same particle support in different ways. Sections 1–5 reduce each coupling law to its scalar moments. The final [integral inventory](#summary-of-the-core-moment-integrals) collects the targets for a geometry-specific derivation. In WCSPH, region 13 currently returns the element continuity rate as a read-only comparison. Other equations below describe their stated closures, including research targets. [Continuity implementation](../../../warpSPH/src/warpSPH/modules/momentum/elementWall.py) · [Triangle and polygon moment derivations](triangle-polygon-moments.md) · [Maple-checked straight-sided inventory](triangle-polygon-moments.md#straight-sided-moment-inventory) · [Exact disc moment inventory](disc-moments.md) · [3D tetrahedra and oriented planar meshes](polyhedral-moments.md) · [Infinite cylinders without caps](cylinder-moments.md) · [Finite cylinders and approach-only moments](capped-cylinder-and-one-sided-moments.md) · [Disc continuity derivation](circle-boundary.md) · [Historical inventory of consumer terms and units](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests)
+A constant contact pressure, a linear wall field and a porous material weight the same particle support in different ways. Sections 1–5 reduce each coupling law to its scalar moments. The final [integral inventory](#summary-of-the-core-moment-integrals) collects the targets for a geometry-specific derivation. In WCSPH, region 13 currently returns the element continuity rate as a read-only comparison. Other equations below describe their stated closures, including research targets. [Continuity implementation](../../../warpSPH/src/warpSPH/modules/momentum/elementWall.py) · [Triangle and polygon moment derivations](triangle-polygon-moments.md) · [Maple-checked straight-sided inventory](triangle-polygon-moments.md#straight-sided-moment-inventory) · [Exact disc moment inventory](disc-moments.md) · [3D tetrahedra and oriented planar meshes](polyhedral-moments.md) · [Infinite cylinders without caps](cylinder-moments.md) · [Finite cylinders and approach-only moments](capped-cylinder-and-one-sided-moments.md) · [Disc continuity derivation](circle-boundary.md) · Historical inventory of consumer terms and units (`5092c76:parked/docs/fluxbridge-primal-matrix.md`)
 
 ## Domain, measure and moment convention
 
@@ -158,7 +158,7 @@ $$
 
 Here $\textcolor{#8565B0}{C_{12}}=0$ by reflection, and the first value moment has only the axial component $\textcolor{#18816E}{2\int_0^{h_i}t^2W(t)\sin\phi(t)\,dt}$. At the disc centre any local axis can be used.
 
-For higher degrees with $b=2m$, expand $\sin^{2m}\theta=(1-\cos^2\theta)^m$. Each term uses $J_n=\int_0^\phi\cos^n\theta\,d\theta$ with $J_0=\phi$, $J_1=\sin\phi$ and $nJ_n=\sin\phi\cos^{n-1}\phi+(n-1)J_{n-2}$ for $n\ge2$. Rotate the resulting vector or tensor back to the physical axes. A wedge or pressure cutoff changes the angular endpoints and can break reflection symmetry. These one-dimensional identities specify the exact integrals independently of the evaluator. [Disc occupancy and moment geometry](../../parked/docs/derivations/fluxbridge-disc-scalar.md)
+For higher degrees with $b=2m$, expand $\sin^{2m}\theta=(1-\cos^2\theta)^m$. Each term uses $J_n=\int_0^\phi\cos^n\theta\,d\theta$ with $J_0=\phi$, $J_1=\sin\phi$ and $nJ_n=\sin\phi\cos^{n-1}\phi+(n-1)J_{n-2}$ for $n\ge2$. Rotate the resulting vector or tensor back to the physical axes. A wedge or pressure cutoff changes the angular endpoints and can break reflection symmetry. These one-dimensional identities specify the exact integrals independently of the evaluator. Disc occupancy and moment geometry (`5092c76:parked/docs/derivations/fluxbridge-disc-scalar.md`)
 
 ## 1. WCSPH with contact pressure held constant on each element set
 
@@ -379,7 +379,7 @@ I_{\alpha+e_j+e_k}[K_P]
 \qquad K_P(r)=\frac{W_r}{r^3}.
 $$
 
-The two coordinate factors belong inside the integral. With bounded $K_1$, the weighted integrand stays bounded as $r\to0$, although the projector generally has a direction-dependent limit. The single point $r=0$ has zero bulk measure. The componentwise Hessian split in section 4 uses these same angular moments on the same domain. Their trace reuses the Morris moment because $\sum_j\hat y_j^2=1$. An approach-only closure restricts the domain to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic velocity extension needs spatial degrees through two for Morris and through four against $K_P$ for the projected law. [Projected moments](../../parked/docs/derivations/fluxbridge-alpha-viscosity.md) · [Mirror Laplacian](../../parked/docs/derivations/laplacian-wall.md)
+The two coordinate factors belong inside the integral. With bounded $K_1$, the weighted integrand stays bounded as $r\to0$, although the projector generally has a direction-dependent limit. The single point $r=0$ has zero bulk measure. The componentwise Hessian split in section 4 uses these same angular moments on the same domain. Their trace reuses the Morris moment because $\sum_j\hat y_j^2=1$. An approach-only closure restricts the domain to $v_{ib}\cdot x_{ib}<0$. A fixed-normal quadratic velocity extension needs spatial degrees through two for Morris and through four against $K_P$ for the projected law. Projected moments (`5092c76:parked/docs/derivations/fluxbridge-alpha-viscosity.md`) · Mirror Laplacian (`5092c76:parked/docs/derivations/laplacian-wall.md`)
 
 **Example of projected viscosity in 2D.** Take constant relative velocity with components $v_X,v_Y$. The projection onto the line from the particle to $s$ has horizontal component $(X^2 v_X+XY v_Y)/r^2$. The horizontal viscous contribution therefore uses two scalar moments:
 
@@ -469,7 +469,7 @@ $$
 
 A constant wall velocity drops the last sum. For rigid rotation in 2D it becomes $\omega_b(\textcolor{#B45471}{L_{11}}+\textcolor{#B45471}{L_{22}})$, so just the trace $\textcolor{#B45471}{\int_S r^2K_\Delta\,dV}$ suffices for that part.
 
-For a rigid body the received power is $v_b\cdot F_b+\omega_b\cdot\tau_b$ (scalar angular product in 2D). A projection delivers the reaction to the accepted pressure increment, with the same timestep or stage weight as its fluid impulse. If the body responds **inside** the projection, its pressure-induced translation and rotation must enter $D$ through the relative wall motion. A prescribed body needs only the load reporting part. [Body-load and reaction convention](../discretization-interface.md#reactions) · [Pressure contraction and physical levers](../../parked/docs/derivations/fluxbridge-pressure-contraction.md)
+For a rigid body the received power is $v_b\cdot F_b+\omega_b\cdot\tau_b$ (scalar angular product in 2D). A projection delivers the reaction to the accepted pressure increment, with the same timestep or stage weight as its fluid impulse. If the body responds **inside** the projection, its pressure-induced translation and rotation must enter $D$ through the relative wall motion. A prescribed body needs only the load reporting part. [Body-load and reaction convention](../discretization-interface.md#reactions) · Pressure contraction and physical levers (`5092c76:parked/docs/derivations/fluxbridge-pressure-contraction.md`)
 
 A continuum surface traction specified independently of particle-pair forces is a different physical input. For a wetted surface $\Gamma_b$ with outward body normal $n_b$ and fluid stress $\sigma_f$, write $t_k=(\sigma_f n_b)_k$ for traction component $k$. Its force contribution is $\int_{\Gamma_b}t_k\,dS$. Torque about body centre $c_b$ uses the surviving lever moments $\int_{\Gamma_b}(s-c_b)_j t_k\,dS$ in the cross product. Select one physical load definition when balancing fluid and solid.
 
@@ -522,7 +522,7 @@ n_A n_B\textcolor{#3979B8}{\lambda}+(n_A b_B+n_B b_A)\cdot \textcolor{#18816E}{m
 \sum_{j,k} b_{A,j}b_{B,k} \textcolor{#3979B8}{I_{e_j+e_k}[W]}.
 $$
 
-In a nodal basis $a(s)=\sum_A N_A(s)a_A$, a physical test load contracts the same basis, e.g. $F_A=-\sum_i\int_S N_A f_{iE}\,dV$. For P1, a linear trial field times a linear test can require **degree two**. For affine bases reproducing position, $\sum_A N_A=1$ and $\sum_A s_A N_A=s$, so consistent nodal forces reproduce both total force and its moment since the nodal loads use the same spatial measure as the force. If only a trace on an edge is supplied, an area model needs a specified continuation into the solid. A surface model instead integrates the trace against $dS$. [Field weights and units](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests) · [Affine disc fields](../../parked/docs/derivations/fluxbridge-disc-scalar.md#linear-c2-disc-fields)
+In a nodal basis $a(s)=\sum_A N_A(s)a_A$, a physical test load contracts the same basis, e.g. $F_A=-\sum_i\int_S N_A f_{iE}\,dV$. For P1, a linear trial field times a linear test can require **degree two**. For affine bases reproducing position, $\sum_A N_A=1$ and $\sum_A s_A N_A=s$, so consistent nodal forces reproduce both total force and its moment since the nodal loads use the same spatial measure as the force. If only a trace on an edge is supplied, an area model needs a specified continuation into the solid. A surface model instead integrates the trace against $dS$. Field weights and units (`5092c76:parked/docs/fluxbridge-primal-matrix.md`) · Affine disc fields (`5092c76:parked/docs/derivations/fluxbridge-disc-scalar.md`)
 
 ## 5. Permeable bulk material
 
@@ -555,11 +555,11 @@ $$
 
 For constant resistance and relative velocity, force and dissipated power both use only $\textcolor{#3979B8}{\lambda}$. For constant resistance and affine $w=w_0+B y$, force uses $-m_iD_b(w_0\textcolor{#3979B8}{\lambda}+B \textcolor{#18816E}{m_1})$. A polynomial solid fraction contracts its coefficients with $\textcolor{#3979B8}{I_\alpha[W]}$ for value and $\textcolor{#AD651E}{I_{\alpha+e_j}[K_1]}$ for gradient.
 
-The gradient load matters for rotational work and the transpose of the reconstruction. A point-only noncentral drag balances net force but can have a residual couple. In a constant-density Darcy example $D_b=\nu K^{-1}$, with permeability $K$ in $L^2$. A polynomial $K$ generally has a nonpolynomial inverse. The polynomial degree count applies to the **supplied resistance**. [Material work, nodal reactions and affine coupling](../../parked/docs/fluxbridge-operators.md#work-reaction-and-mobility) · [Porous model scope](../../parked/plan-porous-coupling.md#operator-and-material-contract)
+The gradient load matters for rotational work and the transpose of the reconstruction. A point-only noncentral drag balances net force but can have a residual couple. In a constant-density Darcy example $D_b=\nu K^{-1}$, with permeability $K$ in $L^2$. A polynomial $K$ generally has a nonpolynomial inverse. The polynomial degree count applies to the **supplied resistance**. Material work, nodal reactions and affine coupling (`5092c76:parked/docs/fluxbridge-operators.md`) · Porous model scope (`5092c76:parked/plan-porous-coupling.md`)
 
 With resistance degree $q$, relative-velocity degree $p$ and test degree $t$, the respective maximum spatial degrees are $q+p$ for net force, $q+p+t$ for nodal force, $q+p+1$ for gradient load, and $q+2p$ for dissipation. Constant resistance and skeleton need only occupancy for point drag. All-linear material, relative velocity and tests need up to cubic moments for force distribution and work. Three cubic factors can reach degree nine.
 
-Bulk drag specifies momentum exchange. A volume-averaged porosity model additionally needs the chosen solid-fraction field and its weighting, e.g. $\int_S\phi_s W\,dV$ and $\int_S\phi_s\nabla_i W\,dV$ for smoothed fraction and gradient. If linear drag is stepped implicitly with frozen $A_i$, the point velocity response to forcing is multiplied by $B_i=(I+\Delta t A_i)^{-1}$. A projection using that update has the corresponding action $D(BP(q))$ and its matching diagonal. Porosity-dependent pressure and continuity laws also depend on the definition of fluid velocity and porosity. A thin permeable membrane instead needs a surface law for normal flux, with $j_n$ the prescribed normal flux and $N_A$ the nodal test weight in $\int_\Gamma N_A j_n\,dS$. Bulk permeability alone specifies neither that flux law nor its units of surface conductance. [Bulk and membrane distinction](../../parked/plan-porous-coupling.md#operator-and-material-contract)
+Bulk drag specifies momentum exchange. A volume-averaged porosity model additionally needs the chosen solid-fraction field and its weighting, e.g. $\int_S\phi_s W\,dV$ and $\int_S\phi_s\nabla_i W\,dV$ for smoothed fraction and gradient. If linear drag is stepped implicitly with frozen $A_i$, the point velocity response to forcing is multiplied by $B_i=(I+\Delta t A_i)^{-1}$. A projection using that update has the corresponding action $D(BP(q))$ and its matching diagonal. Porosity-dependent pressure and continuity laws also depend on the definition of fluid velocity and porosity. A thin permeable membrane instead needs a surface law for normal flux, with $j_n$ the prescribed normal flux and $N_A$ the nodal test weight in $\int_\Gamma N_A j_n\,dS$. Bulk permeability alone specifies neither that flux law nor its units of surface conductance. Bulk and membrane distinction (`5092c76:parked/plan-porous-coupling.md`)
 
 ## Additional complexity at fixed field degree
 
@@ -580,7 +580,7 @@ $$
 =\frac{1}{\lVert a\rVert}\int_{S\cap\{p_b=0\}}\nabla_i W\,dS .
 $$
 
-For clipped affine pressure the force uses $p_0\textcolor{#AD651E}{G}+\textcolor{#8565B0}{C}a$ evaluated on the positive-pressure subdomain. Its moving interface introduces the surface measure in the second identity. [Pressure-active domain](../../parked/docs/derivations/fluxbridge-ac-pressure-coupling.md) · [Characteristic-speed definition](../../parked/docs/fluxbridge-primal-matrix.md#mathematical-requests)
+For clipped affine pressure the force uses $p_0\textcolor{#AD651E}{G}+\textcolor{#8565B0}{C}a$ evaluated on the positive-pressure subdomain. Its moving interface introduces the surface measure in the second identity. Pressure-active domain (`5092c76:parked/docs/derivations/fluxbridge-ac-pressure-coupling.md`) · Characteristic-speed definition (`5092c76:parked/docs/fluxbridge-primal-matrix.md`)
 
 ### Cone coverage and directional count
 
@@ -596,7 +596,7 @@ $$
 
 The peak is $3/(\pi h_i^2)$ and the value decreases linearly to zero at the support radius. The prefactor gives unit area integral, $2\pi\int_0^{h_i}rW_c(r)\,dr=1$. Inside the support $W_{c,r}=-3/(\pi h_i^3)$, and outside it $W_{c,r}=0$. With $y=s-x_i$, the query gradient inside is $\nabla_iW_c=3y/(\pi h_i^3r)$ for $r>0$. The centre and the support circle have zero area, so the gradient moment needs no pointwise convention there.
 
-The coverage vector integrates this gradient on $S$. The counts use the unweighted areas of $S$ and $S\cap\mathcal W$, where $\mathcal W$ is the selected angular wedge. [Cone and sector derivation](../../parked/docs/derivations/fluxbridge-disc-scalar.md#barecasco-cone-gradient-and-sector-area)
+The coverage vector integrates this gradient on $S$. The counts use the unweighted areas of $S$ and $S\cap\mathcal W$, where $\mathcal W$ is the selected angular wedge. Cone and sector derivation (`5092c76:parked/docs/derivations/fluxbridge-disc-scalar.md`)
 
 ### Particle shifting at a wall
 
@@ -623,7 +623,7 @@ $$
 T=\int_S W^4\nabla_i W\,dV=\frac15\int_S\nabla_i(W^5)\,dV .
 $$
 
-If a radial kernel piece has polynomial degree $p$, its fifth power has degree $5p$ and its radial derivative has degree $5p-1$. In 2D the cubic spline pieces go from degree 3 to 15, and Wendland C2, C4 and C6 go from 5 to 25, 8 to 40 and 11 to 55. These are **radial degrees**. The spatial field weight for $T$ is the constant $1$. Each vector component comes from a single kernel gradient. [Powered kernel shapes](../../parked/docs/derivations/fluxbridge-power5-terms.md#physical-profile-and-units)
+If a radial kernel piece has polynomial degree $p$, its fifth power has degree $5p$ and its radial derivative has degree $5p-1$. In 2D the cubic spline pieces go from degree 3 to 15, and Wendland C2, C4 and C6 go from 5 to 25, 8 to 40 and 11 to 55. These are **radial degrees**. The spatial field weight for $T$ is the constant $1$. Each vector component comes from a single kernel gradient. Powered kernel shapes (`5092c76:parked/docs/derivations/fluxbridge-power5-terms.md`)
 
 For a filled element, $W(h_i)=0$ and the divergence theorem give the same boundary reduction as for $\textcolor{#AD651E}{G}$, with the outward solid normal $n_E$:
 

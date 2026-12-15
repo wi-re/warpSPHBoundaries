@@ -133,7 +133,7 @@ Two separate losses show up here:
    `O(1/b)` remainder, and each step amplifies rounding by `O(b)`. Even FP64 fails by
    ρ = 16. The parked implementation recorded the same diagnosis: scaled FP32
    error 5.8e-4 at `R = 2, D = 2.2`
-   ([fluxbridge-disc-scalar.md](../../parked/docs/derivations/fluxbridge-disc-scalar.md)).
+   (fluxbridge-disc-scalar.md (`5092c76:parked/docs/derivations/fluxbridge-disc-scalar.md`)).
    It then used geometry-dependent series charts, which AGENTS.md now
    excludes.
 2. **The binomial contraction of truncated powers.** Expanding `(R − r)^n`
@@ -350,7 +350,7 @@ the distance formula gives `2Aρ sin φ = √((r²−d²)(e²−r²))`. Hence
 An empty interval contributes zero, as does the centred query by symmetry.
 Every profile is decreasing, so the nonzero radial contributions have a
 single sign. The two tangencies are zeros of the integrand. The same
-factored chord occurs in the earlier [fifth-power tensile gradient](../../parked/docs/derivations/fluxbridge-disc-scalar.md#c2-fifth-power-tensile-gradient).
+factored chord occurs in the earlier fifth-power tensile gradient (`5092c76:parked/docs/derivations/fluxbridge-disc-scalar.md`).
 The Maple script above also integrates the full Wendland2 arc at
 `A = ρ = 1/4` exactly in both variables and checks the sign and equality.
 
@@ -551,7 +551,7 @@ $$
 The minus sign follows from $\nabla_xW=-\nabla_yW$. The support circle has zero flux.
 This converts the archived raw gradient $\int\nabla_x(W^5)\,dA$ to the current
 term by dividing by $5W(0,H)^4$.
-[Archived C2 and C4 disc reductions](../../parked/docs/derivations/fluxbridge-disc-scalar.md#resolved-c4-c6-and-cubic-fifth-power-gradients)
+Archived C2 and C4 disc reductions (`5092c76:parked/docs/derivations/fluxbridge-disc-scalar.md`)
 
 Measure the polar angle $\phi$ at the disc centre from the outward query axis $e$.
 Put $a=|D-\rho|$, $b=D+\rho$, and $u=\min(1,b)$. The answer is zero at the centre

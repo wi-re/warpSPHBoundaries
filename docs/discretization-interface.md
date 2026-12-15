@@ -10,8 +10,9 @@ they apply: [coupling integrals](derivations/boundary-coupling-integrals.md),
 [polyhedral moments](derivations/polyhedral-moments.md),
 [validation](validation.md) and the [plan](../PLAN.md).
 
-**Live state.** Warp δ⁺-SPH assembles wall terms for admitted element-only
-rosters. Physical qualification of those configurations is open. A mixed roster keeps the
+**Live state.** The Warp δ⁺-SPH and DualSPHysics schemes in warpSPH
+assemble wall terms for admitted element-only rosters. Physical qualification
+of those configurations is open. A mixed roster keeps the
 sampled walls authoritative and exposes its element rows as probes.
 The same element callers supply continuity, pressure, mirror viscosity,
 exterior shift projection and the local contact-normal impulse. The
@@ -425,7 +426,7 @@ rows take part has an element counterpart. The table lists those places and what
 earlier working implementations used for them:
 
 - the parked analytic δ⁺ consumer (warpSPH tag `pre-park-20261129`,
-  [`parked/warpSPH-consumer`](../parked/warpSPH-consumer/README.md)). It ran
+  `5092c76:parked/warpSPH-consumer/README.md`). It ran
   the periodic channel, the fixed disc and square wakes, the rolling tank,
   polygon-walled dam breaks and compact moving bodies, with C2 kernels;
 - omniSPH (triangle walls, `simulation/fluidMechanics.cpp`);

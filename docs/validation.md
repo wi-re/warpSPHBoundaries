@@ -42,8 +42,9 @@ wait
 Maple-referenced tests skip without Maple, as in CI.
 
 The Maple script evaluates the exact rational overlap expectations in
-`tests/test_adjacency.py`. The integral and wall-law suites remain under
-[parked/](../parked/).
+`tests/test_adjacency.py`. The earlier implementation, its tests and its derivations
+are preserved at `5092c76:parked`. Use `git show 5092c76:parked/README.md`
+to inspect the historical layout.
 
 The registered-case checks also require the sibling warpSPH checkout on
 the Python path and Maple on `PATH` or at `MAPLE_BIN`. They run at the cases'
