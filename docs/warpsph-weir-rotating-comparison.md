@@ -167,12 +167,12 @@ these early windows.
 
 ## Reproduction
 
-The native drivers and the references used in the measurements are linked
-from the stock benchmark pages above. For the additional native controls,
-run the triangular deck with `run_weir.py --mdbc --dp .005` and the Green
-deck with `run_rotating_flows.py --density-diffusion 1`. Use their existing
-solver and initializer arguments. The CPU DBC comparison uses the
-triangular deck with `--dp .005 --until 1.65`.
+Use the [triangular-hump study](../../warpSPHCases/reproductions/ozmencagatay2014/specialized/triangular-hump/README.md) with `--mdbc --dp .005` and
+the [walled Taylor–Green study](../../warpSPHCases/reproductions/taylor1923-vortex/specialized/rotating-flows/README.md) with `--density-diffusion 1`.
+The CPU DBC comparison uses the triangular hump with `--dp .005 --until 1.65`.
+
+[Extract the historical scripts](validation.md#historical-experiment-sources)
+to set `$experiments` for the commands below.
 
 Export the source revisions above into separate directories. Apply
 `lobovsky_low_volume.patch`, `lobovsky_fit_rejection.patch`,
@@ -187,7 +187,7 @@ Torch installed. For example, with `reference_src` and `base_src`
 pointing at the two `src` directories, run the periodic test as follows.
 
 ```sh
-driver=scripts/experiments/dualsphysics
+driver="$experiments/dualsphysics"
 native=results/dual-case-survey/rotating/periodic-no-shift
 out=results/warp-matched-survey
 python "$driver/run_warp_matched.py" "$native" "$out/periodic-reference" DualSPHysics --source "$reference_src"

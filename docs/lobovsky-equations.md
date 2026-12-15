@@ -728,7 +728,7 @@ argument plots named trajectories together.
 
 ### Reproducing the timestep control
 
-Apply the [accepted-step observer](../scripts/experiments/dualsphysics/observe_accepted_dt.patch)
+Apply the accepted-step observer (`dualsphysics/observe_accepted_dt.patch` at `92ee7b8`)
 in a disposable native CPU build and run the original tank through 0.70 s.
 The observer records the step actually taken and both candidate steps computed
 for the next advance. Extract its records from stdout.

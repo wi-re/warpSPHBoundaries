@@ -1,8 +1,0 @@
---- a/JSphCpuSingle.cpp
-+++ b/JSphCpuSingle.cpp
-@@ -928,4 +928,5 @@
-   if(Damping)RunDamping(dt);              //-Applies Damping.
-   if(RelaxZones)RunRelaxZone(dt);         //-Generate waves using RZ.
-+  printf("ACCEPTED_DT,%u,%.17g,%.17g,%.17g,%.17g\n",Nstep,TimeStep,dt,dt_p,dt_c);
-   SymplecticDtPre=min(dt_p,dt_c);         //-Calculate dt for next ComputeStep.
-   return(dt);

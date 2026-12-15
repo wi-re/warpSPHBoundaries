@@ -28,7 +28,7 @@ also used in the warpSPH comparison. Dal's curves are compared at
 selected visible points in Fig. 3 at each matching spacing. Fig. 3 is
 a raster, and the curves often overlap the plotted lab markers. The
 digitized values characterize agreement at the selected points.
-[Laboratory digitization](../scripts/experiments/triangular_bump_reference.py) · [Dal et al. full text and Fig. 3](https://www.academia.edu/43481383/Validation_of_the_dam_break_flow_over_triangular_bottom_obstacle_using_SPH)
+[Laboratory digitization](../../warpSPHCases/src/warpSPHCases/triangular_hump.py) · [Dal et al. full text and Fig. 3](https://www.academia.edu/43481383/Validation_of_the_dam_break_flow_over_triangular_bottom_obstacle_using_SPH)
 
 The 10 mm CPU and 5 and 2.5 mm GPU runs overtop the crest at 0.90,
 0.84 and 0.78 s, using crest elevation plus 5 mm as the detection
@@ -93,31 +93,9 @@ from 3.908 to 3.914 m², respectively.
 
 ## Reproduction
 
-Set `solver` to the DualSPHysics 5.4.355 CPU executable and `gpu_solver`
-to the 5.4.355 executable from the developers' distribution. The driver
-uses the repository's GenCase by default. The analysis uses NumPy,
-Matplotlib, h5py and OpenPyXL, and calls PartVTKOut if particles were
-excluded. [Official executable index](https://dual.sphysics.org/sphcourse/DualSPHysics-bin/dualsphysics/bin/)
-
-```bash
-root=results/dual-case-survey/weir
-mkdir -p "$root"
-python scripts/experiments/dualsphysics/run_weir.py triangular "$root/dx010" --solver "$solver" --dp .01
-python scripts/experiments/dualsphysics/run_weir.py triangular "$root/gpu-dx005" --solver "$gpu_solver" --dp .005 --gpu
-python scripts/experiments/dualsphysics/run_weir.py triangular "$root/gpu-dx0025" --solver "$gpu_solver" \
-    --dp .0025 --interval .025 --gpu
-python scripts/experiments/dualsphysics/compare_weir.py "$root/dx010"
-python scripts/experiments/dualsphysics/compare_weir.py "$root/gpu-dx005"
-python scripts/experiments/dualsphysics/compare_weir.py "$root/gpu-dx0025"
-python ../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/reference.py "$workbook" "$root/cantero-reference.json"
-python scripts/experiments/dualsphysics/run_weir.py cantero "$root/cantero-dx020" --solver "$solver" \
-    --dp .02 --until 15 --interval .05 --reference "$root/cantero-reference.json"
-python scripts/experiments/dualsphysics/compare_weir.py "$root/cantero-dx020" --reference "$root/cantero-reference.json"
-python scripts/experiments/dualsphysics/run_weir.py cantero "$root/cantero-gpu-dx005" --solver "$gpu_solver" \
-    --dp .005 --until 10 --interval .10 --reference "$root/cantero-reference.json" --gpu
-python scripts/experiments/dualsphysics/compare_weir.py "$root/cantero-gpu-dx005" --reference "$root/cantero-reference.json"
-```
-
-Use `UnsteadyExperiments_Pan_Plots/Setup1/Exp2/data.xlsx` from the authors'
-archive for `workbook`. The reference extractor reproduces the earlier
-warpSPH comparison's reference JSON byte for byte.
+Run each comparison from its study directory. The [triangular-hump study](../../warpSPHCases/reproductions/ozmencagatay2014/specialized/triangular-hump/README.md)
+includes the digitized gauges and cross sections. The [submerged-weir study](../../warpSPHCases/reproductions/cantero2025/specialized/s1e2u/README.md)
+reads `UnsteadyExperiments_Pan_Plots/Setup1/Exp2/data.xlsx` from the authors’
+archive. Both document the GenCase and DualSPHysics commands, the station
+matching procedure and how to inspect excluded particles.
+[DualSPHysics executables](https://dual.sphysics.org/sphcourse/DualSPHysics-bin/dualsphysics/bin/)

@@ -62,7 +62,7 @@ warpSPH steps and gives 1.2515 mm/s.
 [Spatial velocity difference](../results/three-way-rest/periodic-hydrostatic/mdbc/DualSPHysics-velocity/paired-velocity.png) ·
 [Registered DualSPHysics velocity comparison](../results/three-way-rest/periodic-hydrostatic/mdbc/DualSPHysics-velocity/paired-velocity.json) ·
 [Base velocity comparison](../results/three-way-rest/periodic-hydrostatic/mdbc/deltaSPH-velocity/paired-velocity.json) ·
-[Particle matching and spatial reduction](../scripts/experiments/dualsphysics/compare_floor_velocity.py)
+[Particle matching and spatial reduction](validation.md#historical-experiment-sources) (`dualsphysics/compare_floor_velocity.py`)
 
 The rest measurements use the registered scheme directly. The dam-break
 comparisons include four experimental wall-fit and viscosity substitutions.

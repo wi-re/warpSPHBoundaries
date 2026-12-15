@@ -143,7 +143,7 @@ different fluid configurations.
 
 To repeat, apply the [experiment patch](validation.md#historical-experiment-sources) (`english2025-midpoint-density.patch`)
 to a separate copy of warpSPH at the revision above. Run
-[`run_warp_rest.py`](../scripts/experiments/dualsphysics/run_warp_rest.py)
+[`run_warp_rest.py`](validation.md#historical-experiment-sources)
 twice with separate outputs, the same native TC10 release, and
 `sloshing deltaSPH --precision float32 --drive physical`. Point
 `--warp-source` at the original and patched copies in turn.
@@ -506,10 +506,13 @@ The deepest crossing is the greatest distance of any fluid centre outside any of
 
 [Measured clearances and particle counts](../results/dualsphysics-wall-alignment/rolling-containment.json) · [FP32 trajectory](../results/dualsphysics-wall-alignment/rolling-fp32/trajectory.json) · [FP64 trajectory](../results/dualsphysics-wall-alignment/rolling-fp64/trajectory.json)
 
-To reproduce, use the warpSPH checkout at `c0ed9b48` and the stock SPHERIC Test Case 10 release already described below. The comparison driver is at `b007005` or later.
+To reproduce, use the warpSPH checkout at `c0ed9b48` and the stock SPHERIC Test Case 10 release already described below.
+
+[Extract the historical scripts](validation.md#historical-experiment-sources)
+to set `$experiments` for the commands below.
 
 ```bash
-driver=scripts/experiments/dualsphysics
+driver="$experiments/dualsphysics"
 root=results/dualsphysics-wall-alignment
 stock=results/dual-case-survey/sloshing/physical-dp4
 for bits in 32 64; do
@@ -578,7 +581,7 @@ initial value, even with the escaped centres.
 #### Equations selected by the moving-tank runs
 
 The 4 mm SPHERIC Test Case 10 runs two different wall-density equations. Stock DualSPHysics 5.4.355 CPU selects original mDBC with `SlipMode=1` (logged as `DBC vel=0`) and `mDBC-Corrector=False`. In warpSPH at `1fbdb361`, the registered `DualSPHysics` scheme inherits the `english2025` wall-density operator. The moving-tank driver selects constant-velocity boundary treatment on the sampled rows and supplies their rigid-body velocity. Both runs disable shifting and the separate no-penetration correction. The four experimental substitutions used for the **fixed-wall** comparison below are absent from these moving-tank runs.
-[Stock configuration](../results/dual-case-survey/sloshing/physical-dp4/TC10.xml) · [Stock startup log](../results/dual-case-survey/sloshing/physical-dp4/run/Run.out) · [warpSPH benchmark driver](../scripts/experiments/dualsphysics/run_warp_rest.py)
+[Stock configuration](../results/dual-case-survey/sloshing/physical-dp4/TC10.xml) · [Stock startup log](../results/dual-case-survey/sloshing/physical-dp4/run/Run.out) · [warpSPH benchmark driver](validation.md#historical-experiment-sources) (`dualsphysics/run_warp_rest.py`)
 
 **Wall density and pressure.** Put $d=x_b-x_g$ for a wall particle and its ghost point. For a valid first-order fit, let the two occurrences of $\rho_g$ denote each solver’s fitted ghost density. The two wall densities are
 
@@ -633,7 +636,7 @@ For the clearance comparison, each stock output uses the nearest warpSPH observa
 To reproduce from the checkout root, set `rolling_source` to the warpSPH checkout at `1fbdb361` and use the same Python environment as the FP32 benchmark.
 
 ```bash
-warpSPHCore_PRECISION=float64 python scripts/experiments/dualsphysics/run_warp_rest.py \
+warpSPHCore_PRECISION=float64 python "$experiments/dualsphysics/run_warp_rest.py" \
   results/three-way-rest/sloshing/DualSPHysics-physical-fp64 \
   results/dual-case-survey/sloshing/physical-dp4/run sloshing DualSPHysics \
   --warp-source "$rolling_source" --drive physical --precision float64 --track-native-id 7312 \
@@ -918,6 +921,9 @@ for the 20 mm paper-geometry wedge, periodic floor and Ferrand pipe.
 
 ## Reproduce
 
+[Extract the historical scripts](validation.md#historical-experiment-sources)
+to set `$experiments` for the commands below.
+
 Run from the checkout root with the benchmark dependencies, and set
 `warp_source` to the checkout at `ba88a2b6`, `rolling_source` to the
 checkout containing `e933b172` and `dsp_cpu` to the native executable.
@@ -928,14 +934,14 @@ patch selects epsilon inline. The checked-in patch expresses the same
 condition and values with a local variable.
 
 ```bash
-export PYTHONPATH="scripts/experiments:scripts:src:${PYTHONPATH:-}"
+export PYTHONPATH="src:${PYTHONPATH:-}"
 root=results/three-way-rest
 native=results/dual-case-survey
 tools=../DualSPHysics/bin/linux
 motion=../warpSPH/examples/sloshingTank/SPHERIC_TestCase10/data_files/lateral_water_1x.txt
 study=../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10
 figure=results/spheric10-sloshing-current-nx200/reference/english-figure9.png
-driver=scripts/experiments/dualsphysics
+driver="$experiments/dualsphysics"
 run_native_stationary() {
     local d=$1
     shift

@@ -16,8 +16,8 @@ git archive 9da5373 scripts/experiments | tar -x -C results/historical-controls
 
 The files are `dualsphysics/run_warpsph_controls.py` and
 `dualsphysics/compare_warpsph_controls.py` under the extracted
-`scripts/experiments`. The separate DualSPHysics dam-break driver and
-laboratory comparisons remain in the checkout.
+`scripts/experiments`. The [dam-break studies](dualsphysics-dambreak.md#reproduce)
+contain the current DualSPHysics commands and laboratory comparisons.
 
 ## Inputs held in common
 
@@ -44,15 +44,18 @@ The replay impulse exceeded stock by 2.22%. Base deltaSPH was 13.87% below stock
 
 [Common-time curves](../results/warpsph-three-way/lobovsky/impact.png) · [Measured quantities](../results/warpsph-three-way/lobovsky/comparison.csv) · [Initial-state check](../results/warpsph-three-way/lobovsky/initial-state.csv)
 
+[Extract the historical scripts](validation.md#historical-experiment-sources)
+to set `$experiments` for the commands below.
+
 From the checkout root, use base warpSPH and FP64 to reproduce the extra control.
 
 ```sh
-warpSPHCore_PRECISION=float64 python scripts/experiments/run_lobovsky_impact.py \
+warpSPHCore_PRECISION=float64 python "$experiments/run_lobovsky_impact.py" \
     results/warpsph-three-way/lobovsky/base-fp64-matched sampled --base-delta --record \
     --stock-ghosts results/lobovsky-reference/wall-reconstruction/wall-fit.csv \
     --stock-timesteps results/lobovsky-reference/timestep-replay/accepted-dt.csv \
     --stock-initial-densities results/lobovsky-reference/equations/dual.log
-python scripts/experiments/compare_lobovsky_reference.py \
+python "$experiments/compare_lobovsky_reference.py" \
     results/warpsph-three-way/lobovsky results/dual-case-survey/dambreak/dp5mm \
     --stock-output-times \
     --run 'warpSPH replay FP64' results/lobovsky-reference/bed-ablation/all-three/fp64 \

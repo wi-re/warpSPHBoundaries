@@ -110,7 +110,7 @@ done
 ```
 
 On CUDA 13, the benchmark used `-arch=sm_120` and the
-[device-information patch](../scripts/experiments/dualsphysics/cuda13-device-info.patch)
+[device-information patch](validation.md#historical-experiment-sources) (`dualsphysics/cuda13-device-info.patch`)
 in a disposable DualSPHysics copy. It queries fields removed from
 `cudaDeviceProp` through the CUDA runtime attribute API. The GPU source
 build also uses `g++ -include cstdint` for the host toolchain, with
@@ -225,37 +225,9 @@ crossing. The flat-floor run kept every particle within the physical tank.
 
 ### Reproduce the static runs
 
-`dsp_cpu` is the stock solver built for CPU. Run from the checkout root.
-The image inputs for the wedge analyzer come from the primary article's
-PDF using pages 6 and 7, counting from one.
-
-```bash
-out=results/dual-case-survey
-tools=../DualSPHysics/bin/linux
-run_static() {
-    local kind=$1 tag=$2
-    shift 2
-    local run="$out/$kind/$tag"
-    python scripts/experiments/dualsphysics/prepare_static_cases.py "$run" "$kind" "$@"
-    "$tools/GenCase_linux64" "$run/Case_Def" "$run/Case"
-    "$dsp_cpu" "$run/Case" "$run/run" -cpu -ompthreads:2 -sv:binx,info,csv -svres:1
-}
-run_static ferrand-pipe mdbc-first-step
-run_static periodic-hydrostatic mdbc
-run_static english-wedge mdbc-dp20 --dp=.02
-run_static english-wedge mdbc-dp10 --dp=.01
-run_static english-wedge dbc-dp10 --dp=.01 --dbc
-run_static english-wedge-archive mdbc-dp20 --dp=.02
-run_static english-flat-archive mdbc-dp20 --dp=.02
-
-pdftoppm -f 6 -l 7 -scale-to 1400 -png \
-    ../warpSPH/literature/english2022_mdbc-general-purpose-sph.pdf "$out/english-paper"
-python scripts/experiments/dualsphysics/compare_static_cases.py ferrand-pipe "$out/ferrand-pipe/comparison" \
-    "$out/ferrand-pipe/mdbc-first-step/run"
-for kind in periodic-hydrostatic english-wedge-archive english-flat-archive; do
-    python scripts/experiments/dualsphysics/compare_static_cases.py "$kind" "$out/$kind/comparison" \
-        "$out/$kind"/*/run
-done
-python scripts/experiments/dualsphysics/compare_static_cases.py english-wedge "$out/english-wedge/comparison" \
-    "$out/english-wedge"/*/run --english-page "$out/english-paper-06.png" --english-energy "$out/english-paper-07.png"
-```
+Follow the [Ferrand pipe](../../warpSPHCases/reproductions/ferrand2013/specialized/overpressurised-pipe/README.md) and [English wedge and periodic floor](../../warpSPHCases/reproductions/english2022/specialized/still-water-wedge/README.md)
+instructions for GenCase, the CPU runs, the pressure and energy comparisons
+and the two figures extracted from the paper. The two earlier tank geometries
+used `english-wedge-archive` and `english-flat-archive` in the
+[historical scripts](validation.md#historical-experiment-sources)
+`dualsphysics/prepare_static_cases.py` and `dualsphysics/compare_static_cases.py`.

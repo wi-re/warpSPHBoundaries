@@ -117,6 +117,7 @@ history="$PWD/results/experiment-source-0ba759f"
 mkdir -p "$history"
 git archive 0ba759f scripts | tar -x -C "$history"
 experiments="$history/scripts/experiments"
+export PYTHONPATH="$experiments:$history/scripts${PYTHONPATH:+:$PYTHONPATH}"
 ```
 
 Use the [study index](../../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
@@ -201,7 +202,7 @@ The views stay fixed and share a speed scale in m/s. Each frame sets the
 upper limit to the 99th percentile of the visible particle speeds.
 
 ```sh
-python scripts/experiments/render_tank_velocity.py results/split-rectangle-tank/full/particles/tank.pvd results/split-rectangle-tank/velocity-detail
+python scripts/render_tank_velocity.py results/split-rectangle-tank/full/particles/tank.pvd results/split-rectangle-tank/velocity-detail
 ```
 
 Use `--periodic-x` for a single floor spanning one horizontal period.
@@ -350,6 +351,10 @@ polygon alongside the sampled wall.
 
 ### Ferrand pressure in the overpressurised pipe and hydrostatic tank
 
+The [DualSPHysics pipe study](../../warpSPHCases/reproductions/ferrand2013/specialized/overpressurised-pipe/README.md) measures uniform pressure and residual motion.
+The commands below use [historical scripts](#historical-experiment-sources)
+that substituted pressure equations in the warpSPH solver.
+
 The pipe uses the lattice shown in Fig. 3. Its support, initial pressure,
 sound speed and duration are explicit comparison inputs. The frozen
 control records the geometric support fraction and the three Eq. (23)
@@ -361,15 +366,15 @@ support fraction comes from the analytic occupancy at each position.
 ```sh
 out=results/ferrand-published-pressure
 mkdir -p "$out"
-python scripts/experiments/run_overpressurised_pipe.py "$out/frozen" \
+python "$experiments/run_overpressurised_pipe.py" "$out/frozen" \
   mirror --rest-density 1 --until 0.0002 --no-video
 FERRAND_PIPE_INPUTS="$PWD/$out/frozen/mirror/pipe-inputs.mpl" \
   bash maple/verify_scripts.sh 76_ferrand_pipe_pressure > "$out/maple.log"
 for equation in eq17 eq23; do
-  python scripts/experiments/run_overpressurised_pipe.py "$out/trajectory" \
+  python "$experiments/run_overpressurised_pipe.py" "$out/trajectory" \
     "$equation" --rest-density 1 --until 0.25 --no-video
 done
-python scripts/experiments/plot_overpressurised_pipe.py "$out/trajectory" \
+python "$experiments/plot_overpressurised_pipe.py" "$out/trajectory" \
   --frozen "$out/frozen/mirror/summary.json" --maple "$out/maple.log"
 ```
 
@@ -388,7 +393,7 @@ density. Ferrand's endpoint average supplies the segment state.
 [GPUSPH vertex reconstruction](https://github.com/GPUSPH/gpusph/blob/master/src/cuda/boundary_conditions_kernel.cu#L2215-L2243)
 
 ```sh
-python scripts/experiments/run_hydrostatic_pressure_pair.py \
+python "$experiments/run_hydrostatic_pressure_pair.py" \
   path/to/tank/caseSpec.json "$out/hydrostatic" ferrand
 ```
 
@@ -397,7 +402,8 @@ python scripts/experiments/run_hydrostatic_pressure_pair.py \
 The [Lobovský dam-break impact study](../../warpSPHCases/reproductions/lobovsky2014/specialized/dam-break-impact/README.md)
 runs the registered sampled-wall case and compares P1 pressure and impulse
 with the 99 published laboratory trials. The matched analytic and sampled
-wall experiments below record the wall comparison and the ISPH reference.
+wall experiments below use the [historical scripts](#historical-experiment-sources)
+to compare the two walls and the ISPH reference.
 
 The 300 mm fill uses the 1.61 m by 0.60 m tank and 0.60 m reservoir in
 [Lobovský et al.](https://arxiv.org/html/1308.0115#S2). The matched 2D runs
@@ -423,12 +429,12 @@ after filtering. The published peak range includes unfiltered measurements.
 
 ```sh
 out=results/lobovsky-impact-h300
-python scripts/experiments/run_lobovsky_impact.py "$out/analytic" analytic
-python scripts/experiments/run_lobovsky_impact.py "$out/sampled" sampled
+python "$experiments/run_lobovsky_impact.py" "$out/analytic" analytic
+python "$experiments/run_lobovsky_impact.py" "$out/sampled" sampled
 fine=results/lobovsky-impact-h300-nx240
-python scripts/experiments/run_lobovsky_impact.py "$fine/analytic" analytic --nx 240
-python scripts/experiments/run_lobovsky_impact.py "$fine/sampled" sampled --nx 240
-python scripts/experiments/plot_lobovsky_impact.py "$fine" --coarse "$out"
+python "$experiments/run_lobovsky_impact.py" "$fine/analytic" analytic --nx 240
+python "$experiments/run_lobovsky_impact.py" "$fine/sampled" sampled --nx 240
+python "$experiments/plot_lobovsky_impact.py" "$fine" --coarse "$out"
 ```
 
 Add `--record` on both runs and choose a fresh output directory to save the
@@ -450,9 +456,9 @@ pressure scale.
 
 ```sh
 recording=results/lobovsky-impact-h300-nx240-recorded
-python scripts/experiments/run_lobovsky_impact.py "$recording/analytic" analytic --nx 240 --record
-python scripts/experiments/run_lobovsky_impact.py "$recording/sampled" sampled --nx 240 --record
-python scripts/experiments/analyze_lobovsky_recording.py "$recording" --published-figure "$recording/reference/simone-figure13.png"
+python "$experiments/run_lobovsky_impact.py" "$recording/analytic" analytic --nx 240 --record
+python "$experiments/run_lobovsky_impact.py" "$recording/sampled" sampled --nx 240 --record
+python "$experiments/analyze_lobovsky_recording.py" "$recording" --published-figure "$recording/reference/simone-figure13.png"
 ```
 
 For a longer volume measurement, use `--until 2` for both recorded runs and
@@ -526,6 +532,9 @@ for the containment check and a separate output directory per run.
 
 ## Unforced periodic triangle decay
 
+This [historical experiment](#historical-experiment-sources) wrapped the solver’s
+shifting operation to record the clearance before and after shifting.
+
 Start the fluid at 1 m/s in the streamwise direction in a doubly periodic
 2 m square. A fixed, centered triangle has a 0.5 m chord and 0.25 m span.
 The sampled and single filled-element runs share the fluid lattice, shifting
@@ -537,9 +546,9 @@ lattice sites. Assess entry into the sampled obstacle against its wall rows.
 
 ```sh
 for wall in analytic sampled; do
-    python scripts/experiments/run_triangle_decay.py "results/triangle-periodic-decay/$wall" --wall "$wall" --until 6
+    python "$experiments/run_triangle_decay.py" "results/triangle-periodic-decay/$wall" --wall "$wall" --until 6
 done
-python scripts/experiments/plot_triangle_decay.py results/triangle-periodic-decay
+python "$experiments/plot_triangle_decay.py" results/triangle-periodic-decay
 ```
 
 Add `--pressure-only` to both triangle runs to disable shifting, fluid and
@@ -635,16 +644,9 @@ measurements digitized from the lab traces reproduced in Fig. 5 of
 compares three stations with DualSPHysics. Their P1, P2 and P3 are the
 original experiment's P1, P3 and P5, at x = 4.50, 5.40 and 6.40 m.
 
-```sh
-for walls in sampled analytic; do
-    python scripts/experiments/run_triangular_bump.py "results/triangular-bump/dx005/$walls" "$walls"
-done
-python scripts/experiments/plot_triangular_bump.py results/triangular-bump/dx005
-```
-
-Pass `--dual-figure` with the original 763 × 912 JPEG from the Fig. 3 page
-to overlay the warpSPH traces on the published plots after converting the
-axes to seconds and centimetres.
+The [triangular-hump study](../../warpSPHCases/reproductions/ozmencagatay2014/specialized/triangular-hump/README.md) contains the two warpSPH runs, the DualSPHysics
+inputs and the gauge and profile comparisons. The original image overlay
+used the archived `plot_triangular_bump.py --dual-figure` command.
 
 ## Local signed contact and impulse
 

@@ -105,25 +105,10 @@ registered input has $UL/\nu\simeq 628$ with 256² particles.
 
 ## Reproduction
 
-Compile the input fixture against the copy of the DualSPHysics source used
-for the solver. This utility edits only the initial GenCase file.
-
-```bash
-root=results/dual-case-survey/rotating
-mkdir -p "$root"
-g++ -std=c++11 -include cstdint -O2 -I "$dual_source" \
-    scripts/experiments/dualsphysics/initialize_taylor_green.cpp \
-    "$dual_source"/{JBinaryData,Functions,JObject,JException}.cpp -fopenmp \
-    -o "$root/initialize-taylor-green"
-for case in green couette periodic; do
-    python scripts/experiments/dualsphysics/run_rotating_flows.py "$case" "$root/$case" \
-        --solver "$solver" --initializer "$root/initialize-taylor-green"
-    python scripts/experiments/dualsphysics/compare_rotating_flows.py "$root/$case"
-done
-python scripts/experiments/dualsphysics/run_rotating_flows.py periodic "$root/periodic-no-shift" \
-    --solver "$solver" --initializer "$root/initialize-taylor-green" --shifting 0
-python scripts/experiments/dualsphysics/compare_rotating_flows.py "$root/periodic-no-shift"
-```
+The [rotating-flow study](../../warpSPHCases/reproductions/taylor1923-vortex/specialized/rotating-flows/README.md) gives the initial velocity and density setup,
+build instructions, commands for all three runs and the transient references.
+Use `--shifting 0` for the periodic control without shifting and
+`--density-diffusion 1` for the walled Taylor–Green diffusion control.
 
 ## Archived force-stage investigations
 

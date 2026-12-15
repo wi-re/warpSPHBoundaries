@@ -34,6 +34,9 @@ fluid centre plus half the initial spacing in all solvers.
 
 ## Reproduction
 
+[Extract the historical scripts](validation.md#historical-experiment-sources)
+to set `$experiments` for the commands below.
+
 Use separate warpSPH source directories at `9e286c2c`, or environments
 installed from them. Apply the following four patches from
 the [archived](validation.md#historical-experiment-sources) `$experiments/dualsphysics/` directory only to the DualSPHysics arm, in the
@@ -49,7 +52,7 @@ lobovsky_viscosity_density_weight.patch
 ```
 
 First prepare the native Marrone release and accepted-time record, using
-the existing [timestep observer](../scripts/experiments/dualsphysics/observe_accepted_dt.patch)
+the existing [timestep observer](validation.md#historical-experiment-sources) (`dualsphysics/observe_accepted_dt.patch`)
 in a disposable native CPU binary. The observer only prints the steps.
 The original native simulation and comparison supply the other inputs.
 Run from the checkout root.
@@ -66,18 +69,17 @@ mkdir -p "$out"
 Select the indicated warpSPH source for each registered dam-break run.
 
 ```sh
-export PYTHONPATH="$PWD/scripts/experiments:$PWD/scripts${PYTHONPATH:+:$PYTHONPATH}"
 # Use the patched scheme source for the first run and stock for both base arms.
-python scripts/experiments/run_marrone_scheme_comparison.py \
+python "$experiments/run_marrone_scheme_comparison.py" \
   "$native" "$out/timing.log" "$out/DualSPHysics" DualSPHysics
-python scripts/experiments/run_marrone_scheme_comparison.py \
+python "$experiments/run_marrone_scheme_comparison.py" \
   "$native" "$out/timing.log" "$out/deltaSPH-matched" deltaSPH
-python scripts/experiments/run_marrone_scheme_comparison.py \
+python "$experiments/run_marrone_scheme_comparison.py" \
   "$native" "$out/timing.log" "$out/deltaSPH" deltaSPH --base-default-viscosity
 ```
 
 After the runs, score them with the same observables.
 
 ```sh
-python scripts/experiments/score_marrone_scheme_comparison.py "$native" "$out"
+python "$experiments/score_marrone_scheme_comparison.py" "$native" "$out"
 ```
