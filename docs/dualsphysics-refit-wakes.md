@@ -73,7 +73,8 @@ for shape in circle-re20 circle-re40 circle-re100 circle-wide-re100 square-re100
   python "$scripts/measure_refit_wake.py" "$shape" "$study/original-mdbc/$shape" \
     --compute-forces "$COMPUTE_FORCES"
 done
-python "$scripts/compare_stokes_array.py" "$study/original-mdbc/stokes-array"
+python ../warpSPHCases/reproductions/sangani1982/specialized/stokes-array/compare_stokes_array.py \
+  "$study/original-mdbc/stokes-array"
 python "$scripts/score_refit_wakes.py" "$study" "$archive"
 ```
 
