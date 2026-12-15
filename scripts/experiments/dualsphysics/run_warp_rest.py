@@ -281,14 +281,7 @@ def run_case(args):
         setup.update(resumed_from=str(args.resume.resolve()), start_time_s=next_record, start_step=completed)
         spec = spec.merged(resumeFrom=str(args.resume.resolve()), resumeStepOffset=completed)
     spec.save(output/'caseSpec.json')
-    if args.trace_stages:
-        from trace_sloshing_stage import record_stages
-        if tracked is None or not physical:
-            raise ValueError('Stage tracing requires a tracked particle in the physically moving tank')
-        with record_stages(output/'stages.json', tracked):
-            result = run(case, spec)
-    else:
-        result = run(case, spec)
+    result = run(case, spec)
     if not recorded or recorded[-1]['time_s'] < float(result.state.t):
         next_record = float(result.state.t)
         observe(result.ctx, result.state)
@@ -327,7 +320,6 @@ if __name__ == '__main__':
     parser.add_argument('--checkpoint-steps', nargs='+', type=int, default=(), help='Save accepted full states at these completed steps')
     parser.add_argument('--resume', type=Path, help='Start from a saved full state of this benchmark')
     parser.add_argument('--every-step', action='store_true', help='Record each accepted step during short replays')
-    parser.add_argument('--trace-stages', action='store_true', help='Measure the tracked particle force and density-rate terms')
     parser.add_argument('--track-native-id', type=int, help='Record one fluid particle and the least wall clearance at each sample')
     parser.add_argument('--graph', action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()

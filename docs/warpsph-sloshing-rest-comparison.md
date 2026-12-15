@@ -738,13 +738,16 @@ overlapping sample times through 3.8 s.
 [Mode-1 replay](../results/three-way-rest/sloshing/replay/window-deltaSPH-dualsphysicsDDT1/trajectory.json) ·
 [Fluid and wall contributions](../results/three-way-rest/sloshing/replay/ddt1-split-45000/stages.json)
 
-To reproduce from the checkout root with the environment below, capture
-the two states once, then reuse the same HDF5 file for each comparison.
-The clock limit in a restart is absolute.
+The historical replay instrumented the solver during a single particle's
+force evaluation. Use the archived driver and tracer together with the
+solver revision used for this experiment. Capture the two states once
+and reuse the same HDF5 file for each comparison. Restart times are absolute.
 
 ```bash
+replay=$(mktemp -d)
+git archive 1a86d48 scripts/experiments/dualsphysics | tar -x -C "$replay"
 p=results/three-way-rest/sloshing/replay
-driver=scripts/experiments/dualsphysics/run_warp_rest.py
+driver="$replay/scripts/experiments/dualsphysics/run_warp_rest.py"
 release=results/dual-case-survey/sloshing/physical-dp4/run
 opts=(--warp-source "$rolling_source" --drive physical --track-native-id 7312)
 python "$driver" "$p/source-DualSPHysics" "$release" sloshing DualSPHysics "${opts[@]}" \
