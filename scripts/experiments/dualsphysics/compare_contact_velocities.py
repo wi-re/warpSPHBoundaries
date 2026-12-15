@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 from compare_dambreak_velocities import wall_crossings
-from compare_weir import save_csv
+from warpSPHCases.dualsphysics import save_csv
 from plot_dambreak_velocities import draw_tank, paired_times, read_velocities
 from render_dambreak_velocities import save_held_frame
 from run_dambreak import GEOMETRIES

@@ -6,7 +6,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from compare_warp_matched import read_json, stock_snapshots, weir
-from compare_weir import save_csv, triangular_profiles
+from compare_weir import triangular_profiles
+from warpSPHCases.dualsphysics import save_csv
 
 
 def compare(native, comparison, cantero_reference):

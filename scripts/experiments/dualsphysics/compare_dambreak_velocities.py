@@ -9,7 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from compare_rotating_velocities import paired_fluid_velocities
-from compare_weir import save_csv
+from warpSPHCases.dualsphysics import save_csv
 from run_dambreak import GEOMETRIES
 
 

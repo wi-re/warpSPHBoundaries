@@ -1,7 +1,6 @@
 """Measure DualSPHysics particle outputs against the original weir experiments."""
 
 import argparse
-import csv
 import json
 from pathlib import Path
 import subprocess
@@ -13,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from warpSPHCases.dualsphysics import frames, save_csv
 from warpSPHCases.flume import profile_fig, top_surface
 from triangular_bump_reference import LAB, PROFILES, crossing
 
@@ -45,25 +45,6 @@ DAL_PIXELS = {
          (359, 733), (427, 703), (446, 700), (587, 729), (696, 748)],
     ),
 }
-
-
-def frames(root, included_parts=None):
-    with (root/'run/RunPARTs.csv').open() as stream:
-        records = [r for r in csv.DictReader(stream, delimiter=';') if r['Part'].isdigit()]
-    for frame in records:
-        index = int(frame['Part'])
-        if included_parts is not None and index not in included_parts:
-            continue
-        path = root/'run/data'/f'PartCsv_{index:04d}.csv'
-        particles = np.loadtxt(path, skiprows=1, delimiter=';', usecols=(0, 2, 3, 4, 6, 7, 8))
-        yield float(frame['TimeStep [s]']), particles[particles[:, -1] == 3, :-1], frame
-
-
-def save_csv(path, rows):
-    with path.open('w', newline='') as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0])
-        writer.writeheader()
-        writer.writerows(rows)
 
 
 def triangular_profiles(spec):

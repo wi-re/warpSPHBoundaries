@@ -11,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from compare_obstacle_wakes import centreline
-from compare_dambreak import part_rows
+from warpSPHCases.dualsphysics import part_rows
 from plot_wake_loads import shedding, window_stats
 
 

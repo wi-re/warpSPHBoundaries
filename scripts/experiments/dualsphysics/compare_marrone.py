@@ -9,7 +9,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import find_objects, label
 
-from compare_dambreak import snapshots, write_rows
+from compare_dambreak import snapshots
+from warpSPHCases.dualsphysics import save_csv
 from run_dambreak import GEOMETRIES, MARRONE_GAUGES, MARRONE_OFFSETS, marrone_diaphragm_weights
 
 
@@ -114,8 +115,8 @@ def compare(root, bindir, figure):
     stats['P0_DualSPHysics'] = dict(peak_p_over_rho_g_h=pressure[initial, 0].max(),
                                    peak_time_star=times[initial][np.argmax(pressure[initial, 0])])
     (root/'pressure-summary.json').write_text(json.dumps(stats, indent=2)+'\n')
-    write_rows(root/'pressure-references.csv', refs)
-    write_rows(root/'pressure-trajectory.csv', [
+    save_csv(root/'pressure-references.csv', refs)
+    save_csv(root/'pressure-trajectory.csv', [
         dict(t_star=t, P0=p[0], P1=a[0], P2=a[1], P3=a[2])
         for t, p, a in zip(times, pressure, averaged, strict=True)
     ])

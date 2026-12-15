@@ -16,7 +16,7 @@ from matplotlib.colors import Normalize
 import numpy as np
 import torch
 
-from compare_weir import frames
+from warpSPHCases.dualsphysics import frames
 from render_dambreak_velocities import save_held_frame
 from warpSPH.runner.media import encodeFrames
 from warpSPHPlotting import PlottingOptions

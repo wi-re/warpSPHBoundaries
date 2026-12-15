@@ -1,7 +1,6 @@
 """Reduce stock DualSPHysics dam-break outputs to physical and published comparisons."""
 
 import argparse
-import csv
 import json
 from pathlib import Path
 import subprocess
@@ -11,23 +10,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
+from warpSPHCases.dualsphysics import part_rows, save_csv
 from run_dambreak import END_TIMES, GAUGE_HEIGHTS, GEOMETRIES
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyze_lobovsky_recording import FIGURE_SHAPE, PANELS, digitize_panel
 from plot_lobovsky_impact import MEASURED_PEAKS, impulse, smooth_trace
-
-
-def write_rows(path, rows):
-    with path.open('w') as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0])
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def part_rows(root):
-    with (root/'run/RunPARTs.csv').open() as stream:
-        return [row for row in csv.DictReader(stream, delimiter=';') if row['Part'].isdigit()]
 
 
 def snapshots(root, bindir, spacing, case):
@@ -73,7 +61,7 @@ def snapshots(root, bindir, spacing, case):
             result['inside_sill'] = int(np.count_nonzero(depth > 0))
             result['deepest_sill_m'] = max(depth.max(), 0.)
         data.append(result)
-    write_rows(root/'physical-history.csv', data)
+    save_csv(root/'physical-history.csv', data)
     volume = np.array([r['sum_volume_m2'] for r in data])
     change = 100*(volume/volume[0] - 1)
     excluded = {
@@ -179,13 +167,13 @@ def compare_pressure(root, figure13, ascii_data):
         axis.set_xlabel('Time after release (s)')
     fig.savefig(root/'pressure-comparison.png', dpi=160)
     plt.close(fig)
-    write_rows(root/'pressure-comparison.csv', rows)
+    save_csv(root/'pressure-comparison.csv', rows)
     if ascii_data is None:
         return
     lab_t, (lab_low, lab_med, lab_high), distribution, trials = lobovsky_p1_reference(ascii_data)
     lab_arrival = distribution['lab_arrival_1kPa_s_p025_med_p975']
     tail = (lab_t >= .445) & (lab_t <= .595)
-    write_rows(root/'experimental-p1-band.csv', [
+    save_csv(root/'experimental-p1-band.csv', [
         dict(time_s=t, p025_kPa=p025, median_kPa=p50, p975_kPa=p975)
         for t, p025, p50, p975 in zip(lab_t, lab_low, lab_med, lab_high, strict=True)
     ])
@@ -223,7 +211,7 @@ def compare_lobovsky_front(root, data, summary, spacing, ascii_data):
     lab_t, lab_x = lab_t*np.sqrt(.30/9.81), lab_x*.30+.60
     simulated = np.interp(lab_t, t, front)
     summary['preimpact_front_rmse_mm'] = 1000*np.sqrt(np.mean((lab_x-simulated)**2))
-    write_rows(root/'experimental-front.csv',
+    save_csv(root/'experimental-front.csv',
                [dict(time_s=a, experiment_m=b, dual_m=c) for a, b, c in zip(lab_t, lab_x, simulated, strict=True)])
     fig, ax = plt.subplots(figsize=(7, 4.5), layout='constrained')
     ax.plot(lab_t, lab_x, label='Lobovský H300 bed front')
@@ -253,7 +241,7 @@ def compare_martin_moyce(root, data, summary):
     large -= large[0]
     rows = [dict(Z=z, DualSPHysics_T=t, lab_1p125inch_T=s, lab_2p25inch_T=l)
             for z, t, s, l in zip(distance, sim, small, large, strict=True)]
-    write_rows(root/'front-stations.csv', rows)
+    save_csv(root/'front-stations.csv', rows)
     summary.update(station_rmse_T_small=np.sqrt(np.mean((sim-small)**2)),
                    station_rmse_T_large=np.sqrt(np.nanmean((sim-large)**2)),
                    station_rmse_seconds_small=np.sqrt(np.mean((sim-small)**2))*np.sqrt(a/(2*9.81)),
@@ -314,7 +302,7 @@ def compare_sill(root, data, summary, paper_fig, lab_slide):
     panels[0].legend(frameon=False, fontsize=8)
     fig.savefig(root/'experimental-stage.png', dpi=155)
     plt.close(fig)
-    write_rows(root/'experimental-stage.csv', stage_rows)
+    save_csv(root/'experimental-stage.csv', stage_rows)
 
     # Vargas et al. Fig. 4, case 2(c), page 9 rendered at 180 dpi.
     published = np.asarray(Image.open(paper_fig).convert('RGB'), dtype=np.int16)
@@ -355,7 +343,7 @@ def compare_sill(root, data, summary, paper_fig, lab_slide):
     panels[0, 0].legend(frameon=False, fontsize=7, loc='upper left')
     fig.savefig(root/'published-frames.png', dpi=160)
     plt.close(fig)
-    write_rows(root/'published-frames.csv', rows)
+    save_csv(root/'published-frames.csv', rows)
 
 
 def main():

@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from scipy.interpolate import LinearNDInterpolator
 
-from compare_weir import frames
+from warpSPHCases.dualsphysics import frames
 from compare_rotating_flows import green_velocity
 from warpSPHPlotting import PlottingOptions
 from warpSPHPlotting.colorMaps import ColorMap

@@ -11,7 +11,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.special import j1, jvp, y1, yvp
 
-from compare_weir import frames, save_csv
+from warpSPHCases.dualsphysics import frames, save_csv
 
 
 A, B, NU = .20, .50, .0185

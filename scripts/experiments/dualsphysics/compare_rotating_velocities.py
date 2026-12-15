@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from compare_weir import save_csv
+from warpSPHCases.dualsphysics import save_csv
 
 
 def paired_fluid_velocities(warp_ids, warp_velocity, native_ids, native_velocity):

@@ -7,9 +7,8 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from compare_dambreak import part_rows
 from compare_dambreak_velocities import paired_frames, wall_crossings
-from compare_weir import save_csv
+from warpSPHCases.dualsphysics import part_rows, save_csv
 
 
 WALLS = ('left', 'right', 'floor', 'lid')

@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 import matplotlib.pyplot as plt
 import numpy as np
 
-from compare_dambreak import part_rows, write_rows
+from warpSPHCases.dualsphysics import part_rows, save_csv
 from run_stokes_array import FORCE, LENGTH, RADIUS, VISCOSITY
 
 
@@ -53,7 +53,7 @@ def compare(root):
                     drag=K, pressure_drag=Kp, min_clearance_m=clear, centres_in_disc=int(n))
                for ti, mass, ux, uz, rate, force, p, K, Kp, clear, n in zip(
                    t, m, u, v, ddt, reaction, pressure, drag, pressure_drag, gap, crossings, strict=True)]
-    write_rows(root/'history.csv', history)
+    save_csv(root/'history.csv', history)
     late = t >= 35
     prior = (t >= 30) & (t < 35)
     result = dict(
