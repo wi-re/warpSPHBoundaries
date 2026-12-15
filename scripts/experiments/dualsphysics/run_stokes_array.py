@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from xml.etree import ElementTree as ET
 
-from run_rotating_flows import cartesian_points, element, point
+from warpSPHCases.dualsphysics import cartesian_points, element, point
 
 LENGTH = 1.
 RADIUS = .2

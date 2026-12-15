@@ -8,13 +8,7 @@ import xml.etree.ElementTree as ET
 from math import hypot, pi
 from pathlib import Path
 
-
-def element(parent, name, **values):
-    return ET.SubElement(parent, name, {k: str(v) for k, v in values.items()})
-
-
-def point(parent, name, x, z):
-    return element(parent, name, x=f'{x:.12g}', y=0, z=f'{z:.12g}')
+from warpSPHCases.dualsphysics import cartesian_points, element, point
 
 
 def plate_normals(normals, mk, px, pz, nx, nz):
@@ -22,14 +16,6 @@ def plate_normals(normals, mk, px, pz, nx, nz):
     point(plane, 'point', px, pz)
     point(plane, 'normal', nx, nz)
     element(plane, 'maxdisth', v=2.5)
-
-
-def cartesian_points(main, points, dp):
-    for mk, group in sorted(points.items()):
-        element(main, 'setmkfluid' if mk == 99 else 'setmkbound', mk=0 if mk == 99 else mk)
-        selected = ET.SubElement(main, 'drawpoints')
-        for x, z in group:
-            point(selected, 'point', (x + .5)*dp, (z + .5)*dp)
 
 
 def square(casedef, cells, band, dp):

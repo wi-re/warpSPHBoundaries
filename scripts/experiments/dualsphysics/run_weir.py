@@ -10,6 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
+from warpSPHCases.dualsphysics import element, point
+
 
 def geometry(case, reference):
     if case == 'triangular':
@@ -32,12 +34,6 @@ def create_case(path, spec, dp, until, interval):
     root = ET.Element('case')
     casedef = ET.SubElement(root, 'casedef')
     constants = ET.SubElement(casedef, 'constantsdef')
-
-    def element(parent, name, **values):
-        return ET.SubElement(parent, name, {k: str(v) for k, v in values.items()})
-
-    def point(parent, name, x, z):
-        return element(parent, name, x=f'{x:.12g}', y=0, z=f'{z:.12g}')
 
     element(constants, 'gravity', x=0, y=0, z=-gravity)
     for key, value in dict(rhop0=1000, rhopgradient=2, gamma=7, hdp=sqrt(2), coefsound=10, cflnumber=.2).items():

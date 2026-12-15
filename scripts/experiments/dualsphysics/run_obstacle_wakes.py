@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from xml.etree import ElementTree as ET
 
-from run_rotating_flows import element, point
+from warpSPHCases.dualsphysics import element, point
 
 
 CASES = {

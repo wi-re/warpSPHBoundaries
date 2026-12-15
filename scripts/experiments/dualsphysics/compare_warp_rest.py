@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from warpSPHCases.reference import TC10Reference, gaussianSmooth
 
-from analyze_spheric_sloshing import impacts
 from compare_static_cases import constants, eos, hydrostatic_pressure, published_wedge, read_frame
 
 
@@ -54,7 +53,7 @@ def native_pressure(analysis, run, roll, moving):
 
 def measure_peaks(reference, centres, trace, grid, smooth):
     t, p, angle, drift = trace
-    rows = impacts(reference, centres, t, p, grid, smooth)
+    rows = reference.impacts(centres, t, p, grid, smooth)
     for row in rows:
         peak = row['peak_time_s']
         row['drive_angle_at_peak_deg'] = float(np.interp(peak, t, angle))
@@ -135,7 +134,7 @@ def sloshing(warp, native, reference_dir, roll_path, selected_drive, partial):
                 scored.append(dict(case=label, impact=i, **result))
         rp = reference.pMean*100
         ax.plot(reference.tSmooth, reference.pSmooth*.1, label='TC10 experiment', color='.15', ls='--')
-        measured = impacts(reference, times, reference.t, rp, reference.tSmooth, reference.pSmooth*100,
+        measured = reference.impacts(times, reference.t, rp, reference.tSmooth, reference.pSmooth*100,
                            raw_pressure=reference.pMax*100)
         for row in measured:
             row['drive_angle_at_peak_deg'] = float(np.interp(row['peak_time_s'], roll[:, 0], roll[:, 1]))

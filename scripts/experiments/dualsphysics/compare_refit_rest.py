@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 
-from analyze_spheric_sloshing import impacts
 from compare_static_cases import constants, eos, hydrostatic_pressure, read_frame
 from compare_tank_motion_controls import native, warp
 from compare_warp_rest import STATIC_CASES, hydrostatic_speed_windows
@@ -111,7 +110,7 @@ def score_sloshing(results, prior, reference):
         pressure = np.array([r['gauge93_pa'] for r in history])
         grid, smoothed = gaussianSmooth(t, pressure, reference.sigma)
         windows = reference.impactTimes[reference.impactTimes + reference.window <= t[-1]]
-        data[key]['impacts'] = impacts(reference, windows, t, pressure, grid, smoothed)
+        data[key]['impacts'] = reference.impacts(windows, t, pressure, grid, smoothed)
     native_impacts = read(source/'comparison.json')['impacts']
     data['DualSPHysics']['impacts'] = [r['lab_93mm'] for r in native_impacts]
     data['experiment'] = [r['measured'] for r in native_impacts]

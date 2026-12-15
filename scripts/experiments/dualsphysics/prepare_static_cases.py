@@ -5,7 +5,7 @@ from math import sqrt
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from prepare_spheric10 import box, element, point
+from warpSPHCases.dualsphysics import box, element, point
 
 
 def setup_case(dp, width, height, first_x, first_z, rho, c0, gravity, fill):
@@ -37,7 +37,7 @@ def boundary(commands, mk, x0, x1, z0, z1):
 def normal(normals, mk, x, z, nx, nz):
     plane = element(normals, 'norplane', mkbound=mk)
     point(plane, 'point', x, z)
-    point(plane, 'normal', nx, nz)
+    element(plane, 'normal', x=f'{nx:.8g}', y=0, z=f'{nz:.8g}')
     element(plane, 'maxdisth', v=2.5)
 
 

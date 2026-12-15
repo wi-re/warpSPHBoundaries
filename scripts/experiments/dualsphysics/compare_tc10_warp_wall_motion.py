@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-from analyze_spheric_sloshing import impacts
 from compare_tank_containment import crossing_summary
 from warpSPHCases.reference import TC10Reference, gaussianSmooth
 
@@ -69,7 +68,7 @@ def outcome(history, reference):
     t, p, g, n = np.array([[h[key] for h in history] for key in
                             ('time_s', 'gauge93_pa', 'min_clearance_m', 'outside_count')])
     grid, smooth = gaussianSmooth(t, p, reference.sigma)
-    rows = impacts(reference, reference.impactTimes[reference.impactTimes+reference.window <= t[-1]],
+    rows = reference.impacts(reference.impactTimes[reference.impactTimes+reference.window <= t[-1]],
                    t, p, grid, smooth)
     return dict(**crossing_summary(t, g, n, .016), filtered_peaks_kpa=[r['filtered_peak_pa']/1000 for r in rows],
                 end_time_s=float(t[-1]), end_signed_clearance_m=float(g[-1]))

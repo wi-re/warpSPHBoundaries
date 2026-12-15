@@ -13,44 +13,10 @@ from warpSPH.configurations.region import BCType, RegionType
 from warpSPHCore import ParticleType
 from warpSPH.initializers import initializeWeaklyCompressibleSimulation
 from warpSPH.modules.eos.weaklyCompressible import weaklyCompressibleEOS
-from warpSPHCases.tank import filled_strip, fixed_tank_walls, rectangular_wall
+from warpSPHCases.tank import fixed_tank_walls, tank_geometry
 from warpSPH.runner import run
-from warpSPHBoundaries import fluxbridge as fb
 
 from check_periodic_hydrostatic_tank import dambreakCase, tank_case
-
-
-def tank_geometry(ctx, split_rectangles, *, width=None, height=None):
-    interior = ctx.scratch['interiorDomain']
-    lo, hi = interior.min, interior.max
-    down = lo.new_tensor((0., -ctx.param('band') * ctx.config.dx))
-    nx = round((ctx.param('W') if width is None else width) / (2 * ctx.config.dx))
-    if ctx.param('semiPeriodic'):
-        # Tile exactly one period, from seam to seam, without end caps or overlap.
-        domain = ctx.config.domain
-        start = torch.stack((domain.min[0], lo[1]))
-        end = torch.stack((domain.max[0], lo[1]))
-        faces, exposed = filled_strip(start, end, start + down, end + down, nx)
-        return [fb.Discretization('triangles', faces, exposed_edges=exposed)]
-
-    left = down.flip(0)
-    bottom_right = torch.stack((hi[0], lo[1]))
-    top_left = torch.stack((lo[0], hi[1]))
-    ny = round((ctx.spec.L if height is None else height) / (2 * ctx.config.dx))
-    if split_rectangles:
-        return [rectangular_wall(lo + left, bottom_right - left, down, nx),
-                rectangular_wall(lo, top_left, left, ny),
-                rectangular_wall(bottom_right, hi, -left, ny),
-                rectangular_wall(top_left + left, hi - left, -down, nx)]
-
-    # The joined strips share their corner diagonals. Only the rims have exposed caps.
-    outer_left = lo + left + down
-    outer_right = bottom_right - left + down
-    strips = (filled_strip(lo, bottom_right, outer_left, outer_right, nx),
-              filled_strip(lo, top_left, outer_left, top_left + left, ny, exposed_end=True),
-              filled_strip(bottom_right, hi, outer_right, hi - left, ny, exposed_end=True))
-    faces, exposed = (torch.cat(parts) for parts in zip(*strips, strict=True))
-    return [fb.Discretization('triangles', faces, exposed_edges=exposed)]
 
 
 def tank_system(ctx, *, split_rectangles=False, walls=None):
