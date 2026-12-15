@@ -64,62 +64,6 @@ def cylinder_checkpoints(device, source=None):
     return sorted(results, key=lambda r: r['t'])
 
 
-def rejected_fit(status, state, config, time, stage, *, tank_waterline=False):
-    from warpSPH.modules.liu import determinantThresholdFor, interpolateLiuLiu
-    from warpSPHCore import OperationDirection, ParticleType
-
-    count, first = status
-    # Independently revisit the first rejected point using a freshly built grid.
-    _, _, neighbours, matrix, rhs, valid = interpolateLiuLiu(
-        first[:2].reshape(1, 2), state, state.pressures, config,
-        direction=OperationDirection.FluidToFluid, syncFree=True)
-    h = state.supports.max()
-    scale = torch.stack((torch.ones_like(h), h, h))
-    # Slopes are in support-radius units. Gradient equations are multiplied by h.
-    dimensionless = matrix[0].double() * scale[:, None] / scale[None, :]
-    record = dict(t=float(time), stage=int(stage) if stage is not None else None,
-                  rejected_contacts=int(count), first=first.tolist(),
-                  fresh_grid=dict(neighbours=int(neighbours[0]), det=float(torch.linalg.det(matrix)[0]),
-                                  valid=bool(valid[0])),
-                  scaled_condition_number=float(torch.linalg.cond(dimensionless)))
-    if torch.linalg.matrix_rank(dimensionless) == 3:
-        record['unrestricted_pressure'] = float(torch.linalg.solve(dimensionless, rhs[0].double()*scale)[0])
-    if tank_waterline:
-        # Save the actual fluid stencil after the stop, including adjacent particles for context.
-        domain = config.domain
-        delta = periodic_difference(state.positions, first[:2], domain.periodic, domain.max - domain.min)
-        radius = delta.norm(dim=1)
-        near = (state.kinds == ParticleType.Fluid.value) & (radius < 1.6 * h)
-        record['stencil'] = dict(offsets=delta[near].tolist(), speed=state.velocities[near].norm(dim=1).tolist(),
-                                 in_support=(radius[near] < state.supports[near]).tolist(),
-                                 dx=float(config.dx), radius=float(h))
-        if 'unrestricted_pressure' in record:
-            # At fixed positions the fitted intercept is linear in the sampled pressures.
-            # Probe its weights to distinguish sensitivity of pressure from sensitivity of the full plane.
-            samples = (near & (radius < state.supports)).nonzero().flatten()
-            unit = torch.zeros_like(state.pressures)
-            weights = []
-            for sample in samples:
-                unit[sample] = 1.
-                _, _, _, _, column, _ = interpolateLiuLiu(
-                    first[:2].reshape(1, 2), state, unit, config,
-                    direction=OperationDirection.FluidToFluid, syncFree=True)
-                weights.append(torch.linalg.solve(dimensionless, column[0].double() * scale)[0])
-                unit[sample] = 0.
-            weights = torch.stack(weights)
-            record['pressure_sensitivity'] = dict(weights=weights.tolist(), pressures=state.pressures[samples].tolist(),
-                                                  max_error_gain=float(weights.abs().sum()))
-        # Slide the query along the same vertical wall, keeping the stopped fluid state fixed.
-        offsets = first.new_tensor([-2., -1., -.5, 0., .5, 1.])
-        points = first[:2] + torch.stack((torch.zeros_like(offsets), offsets * config.dx), dim=1)
-        _, _, counts, matrices, _, accepted = interpolateLiuLiu(
-            points, state, state.pressures, config, direction=OperationDirection.FluidToFluid, syncFree=True)
-        record['wall_profile'] = dict(dy_dx=offsets.tolist(), neighbours=counts.tolist(),
-                                      determinant=torch.linalg.det(matrices).tolist(), accepted=accepted.tolist(),
-                                      threshold=determinantThresholdFor(config.kernel))
-    return record
-
-
 def audit_wall_local_pressure(ctx, result, *, side_walls):
     """Compare local pressure forces on the first tank RHS without changing its update."""
     from warpSPH.modules.density.gradRhoL import computeGradRhoL
@@ -194,7 +138,7 @@ def audit_wall_local_pressure(ctx, result, *, side_walls):
 
 def evolve(name, out, mode, duration, device, video, source=None, *, wake_startup=False,
            first_pressure_audit=False):
-    if mode not in ('mirror', 'contact', 'mls_contact'):
+    if mode not in ('mirror', 'contact'):
         raise ValueError(f'Unsupported pressure model: {mode}')
     if first_pressure_audit and (name not in ('tank', 'floor') or mode != 'mirror'):
         raise ValueError('The frozen pressure audit requires the mirrored tank or floor case')
@@ -238,9 +182,6 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
     accepted = -1
     weight = 0.
 
-    last_stage = None
-    affine_contact_check = {}
-
     def initialize(ctx, system):
         nonlocal weight
         case.initialConditions(ctx, system)
@@ -259,16 +200,11 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
         step = ctx.stepFunction
 
         def measured(system, dt, config, schemeConfig, verbose=False, stageIndex=None):
-            nonlocal latest, last_stage
+            nonlocal latest
             result = step(system, dt, config, schemeConfig, verbose, stageIndex)
             if first_pressure_audit and latest is None and not rows:
                 audit = audit_wall_local_pressure(ctx, result, side_walls=name == 'tank')
                 (out/'first-pressure.json').write_text(json.dumps(finite(audit), indent=2, allow_nan=False))
-            if mode == 'mls_contact':
-                last_stage = (result[5].fit_status, result[2], config, torch.as_tensor(system.t).clone(), stageIndex)
-                if not affine_contact_check:
-                    from mls_contact import check_affine_contact
-                    affine_contact_check.update(check_affine_contact(result, config, schemeConfig, name))
             if accepted % 20 == 0:
                 state, loads = result[2], result[-1]
                 balance = (loads.bodies[:, CHANNEL, :2].sum(dim=0, dtype=torch.float64)
@@ -385,26 +321,19 @@ def evolve(name, out, mode, duration, device, video, source=None, *, wake_startu
                                          vMin=0., vMax=1.5 if wake else .5)],
                                   figsize=(14, 8) if wake else (8, 8))
         driver = replace(driver, setupPlot=speed_plot[0], updatePlot=speed_plot[1])
-    try:
-        if wake:
-            # Match the archived Re=100 run's disc shift during the restart.
-            from unittest.mock import patch
-            from warpSPH.systems import weaklyCompressible
-            from integrated_shift import complete_particle_shift
-            with complete_particle_shift(weaklyCompressible, include_tensile_wall=True), patch(
-                'warpSPH.modules.shifting.elementWall.elementWallShift', lambda boundary,state,domain,shift: shift
-            ):
-                result = run(driver, spec)
-        else:
+    if wake:
+        # Match the archived Re=100 run's disc shift during the restart.
+        from unittest.mock import patch
+        from warpSPH.systems import weaklyCompressible
+        from integrated_shift import complete_particle_shift
+        with complete_particle_shift(weaklyCompressible, include_tensile_wall=True), patch(
+            'warpSPH.modules.shifting.elementWall.elementWallShift', lambda boundary,state,domain,shift: shift
+        ):
             result = run(driver, spec)
-    except (ValueError, RuntimeError):
-        if last_stage is None or not int(last_stage[0][0]):
-            raise
-        failure = rejected_fit(*last_stage, tank_waterline=name == 'tank')
-        return dict(rows=rows, mode=mode, steps=max(0, accepted), final_time=failure['t'],
-                    stop='Wall contact pressure fit rejected', failure=failure, affine_contact_check=affine_contact_check, diverged=None, video=None)
+    else:
+        result = run(driver, spec)
     return dict(rows=rows, mode=mode, steps=result.nSteps, final_time=result.trajectory[-1]['t'],
-                stop=result.stopReason, diverged=result.diverged, video=result.videoPath, affine_contact_check=affine_contact_check)
+                stop=result.stopReason, diverged=result.diverged, video=result.videoPath)
 
 
 # Unavailable fits are explicit JSON nulls, with the per-face failure count alongside.
