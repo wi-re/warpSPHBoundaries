@@ -451,30 +451,18 @@ its Shepard estimate, and the probe one particle spacing inside the fluid.
 
 ### SPHERIC lateral water sloshing
 
-The comparison uses the registered sloshing initialisation and measured roll
-history for [SPHERIC Test Case 10](https://www.spheric-sph.org/tests/test-10),
-with a 0.093 m fill in the 0.900 m by 0.508 m tank. Both runs use the
-registered `nx=200`, 20 m/s sound speed and 0.1 ms timestep, with no-slip
-walls, the delta-SPH shift and wall impulse. The analytic run uses split
-rectangles and mirrored pressure and continuity. Roll enters through the
-registered tank-frame rotating gravity model. The laboratory tank rolls
-physically.
-
-Compare Sensor 1 using the same fluid-side Shepard probe in both runs, with
-the registered 20 mm probe radius. A dry probe contributes ambient gauge
-pressure. Apply the warpSPHCases TC10 Gaussian standard deviation of 10 ms to
-both the measured trace and the simulations. Integrate raw pressure in the
-same 0.20 s windows centered on each observed impact. Compute volume per
-unit span from the sum of fluid `mass / density`. The optional numerical
-reference uses the visible mDBC trace from [English et al., Fig. 9](https://link.springer.com/article/10.1007/s40571-021-00403-3/figures/9),
-at their 2 mm spacing and original plot limits.
+Run the [SPHERIC Test 10 study](../../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10/README.md) from
+its directory in warpSPHCases.
 
 ```sh
-out=results/spheric10-sloshing-current-nx200
-python scripts/experiments/run_spheric_sloshing.py "$out/analytic" analytic
-python scripts/experiments/run_spheric_sloshing.py "$out/sampled" sampled
-python scripts/experiments/analyze_spheric_sloshing.py "$out" ../warpSPHCases/cases/free-surface/sloshing-tank
+warpSPHCore_PRECISION=float32 python run.py
 ```
+
+This compares sampled and analytic tank walls under rotating gravity.
+The study writes the measured and simulated Sensor 1 pressures on the
+same time grid, peak and impulse errors, volume histories and speed videos.
+The [DualSPHysics comparison](dualsphysics-sloshing-and-rest.md#reproduce-the-sloshing-runs)
+moves the tank physically and uses a different particle spacing and probe.
 
 ## Startup Poiseuille flow against DualSPHysics
 

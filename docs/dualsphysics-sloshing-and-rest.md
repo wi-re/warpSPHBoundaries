@@ -81,20 +81,21 @@ maximum crossing 1.525 mm and maximum volume change 0.256%.
 ### Reproduce the sloshing runs
 
 Run from the checkout root. Use a locally installed DualSPHysics
-GPU-capable solver as `dsp_gpu` and the existing analysis environment
+GPU-capable solver as `dsp_gpu`, a CPU solver as `dsp_cpu` and the analysis environment
 with warpSPHCases importable. The 4 mm CPU run ends at 7.2 s, which covers
 all three impacts in Fig. 9. The 2 mm GPU run extends to 7.5 s to include
-the fourth laboratory impact.
+the fourth laboratory impact. Omit `--published-figure "$figure"` to score
+only the laboratory record when the original Fig. 9 image is unavailable.
 
 ```bash
 root=results/dual-case-survey/sloshing
 raw=../warpSPH/examples/sloshingTank/SPHERIC_TestCase10/data_files/lateral_water_1x.txt
 tools=../DualSPHysics/bin/linux
-reference=../warpSPHCases/cases/free-surface/sloshing-tank
+study=../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10
 figure=results/spheric10-sloshing-current-nx200/reference/english-figure9.png
 for mm in 2 4; do
     run="$root/physical-dp$mm"
-    python scripts/experiments/dualsphysics/prepare_spheric10.py "$run" "$raw" --dp ".00$mm"
+    python "$study/prepare.py" "$run" "$raw" --dp ".00$mm"
     "$tools/GenCase_linux64" "$run/TC10_Def" "$run/TC10"
     if [ "$mm" = 2 ]; then
         solver_output="$run/gpu-native"
@@ -103,8 +104,8 @@ for mm in 2 4; do
         solver_output="$run/run"
         "$dsp_cpu" "$run/TC10" "$solver_output" -cpu -ompthreads:4 -tmax:7.2 -sv:binx,info -svres:1
     fi
-    PYTHONPATH="scripts/experiments:${PYTHONPATH:-}" python scripts/experiments/dualsphysics/compare_spheric10.py \
-        "$run/analysis" "$solver_output" "$tools" "$reference" "$figure" "$run/TC10_Roll.dat"
+    python "$study/measure.py" "$run/analysis" "$solver_output" "$tools" "$run/TC10_Roll.dat" \
+        --published-figure "$figure"
 done
 ```
 

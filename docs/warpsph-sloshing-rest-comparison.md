@@ -374,6 +374,17 @@ The excursion follows the median horizontal coordinate of the fluid centres in t
 
 #### Reproducing historical wall experiments
 
+The saved floor and shifting comparisons under `results/free-surface-correction/sloshing`
+used the old `analyze_spheric_sloshing.py` for pressure measurements. To
+re-score those files, extract the helper from this repository before
+running their original commands.
+
+```bash
+helpers=$(mktemp -d)
+git show 1a86d48:scripts/experiments/analyze_spheric_sloshing.py > "$helpers/analyze_spheric_sloshing.py"
+export PYTHONPATH="$helpers:${PYTHONPATH:-}"
+```
+
 The moving-wall patches, single-particle plots and stage diagnostics are
 preserved together with the runner they modified at curvatureBoundaries
 `99885b3`. This runner disabled free-surface detection. Use it only to
@@ -467,9 +478,10 @@ To reproduce from the completed adaptive input, copy `TC10.xml`, `TC10.bi4` and 
 
 ```bash
 "$dsp_cpu" "$working/TC10" "$working/run" -cpu -ompthreads:4 -tmax:7.2 -sv:binx,info -svres:1
-PYTHONPATH="scripts/experiments:${PYTHONPATH:-}" python scripts/experiments/dualsphysics/compare_spheric10.py \
-    "$working/analysis" "$working/run" ../DualSPHysics/bin/linux ../warpSPHCases/cases/free-surface/sloshing-tank \
-    results/spheric10-sloshing-current-nx200/reference/english-figure9.png "$working/TC10_Roll.dat" --clearance-stride 1
+study=../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10
+python "$study/measure.py" "$working/analysis" "$working/run" ../DualSPHysics/bin/linux \
+    "$working/TC10_Roll.dat" --clearance-stride 1 \
+    --published-figure results/spheric10-sloshing-current-nx200/reference/english-figure9.png
 ```
 
 ### Moving-tank containment failed in FP32 and FP64
@@ -918,17 +930,17 @@ root=results/three-way-rest
 native=results/dual-case-survey
 tools=../DualSPHysics/bin/linux
 motion=../warpSPH/examples/sloshingTank/SPHERIC_TestCase10/data_files/lateral_water_1x.txt
-reference=../warpSPHCases/cases/free-surface/sloshing-tank
+study=../warpSPHCases/reproductions/soutoiglesias2011/specialized/spheric10
 figure=results/spheric10-sloshing-current-nx200/reference/english-figure9.png
 driver=scripts/experiments/dualsphysics
 run_native_stationary() {
     local d=$1
     shift
-    python "$driver/prepare_spheric10.py" "$d" "$motion" --dp .004 --effective-gravity --record-timesteps "$@"
+    python "$study/prepare.py" "$d" "$motion" --dp .004 --effective-gravity --record-timesteps "$@"
     "$tools/GenCase_linux64" "$d/TC10_Def" "$d/TC10"
     "$dsp_cpu" "$d/TC10" "$d/cpu-run" -cpu -ompthreads:4 -tmax:7.2 -sv:binx,info -svres:1
-    python "$driver/compare_spheric10.py" "$d/analysis" "$d/cpu-run" "$tools" "$reference" "$figure" \
-        "$d/TC10_Roll.dat" --stationary
+    python "$study/measure.py" "$d/analysis" "$d/cpu-run" "$tools" "$d/TC10_Roll.dat" \
+        --stationary --published-figure "$figure"
 }
 run_native_stationary "$root/sloshing/effective-native"
 run_native_stationary "$root/sloshing/effective-native-fixed" --fixed-dt .00008
