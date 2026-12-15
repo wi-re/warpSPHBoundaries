@@ -1815,21 +1815,6 @@ for variant in default elementDisc; do
 done
 ```
 
-To evolve the tank pressure reconstructions on the fixed analytic disc,
-run each model into its own directory. The volume probes need Wendland C2
-for analytic disc occupancy. Compare each with its own kernel control.
-The trajectories measure containment and fluid motion. A reconstruction
-that replaces the pressure force does not supply a corresponding body load.
-
-```sh
-for model in control wall whole contact contact-difference contact-sum; do
-    python scripts/experiments/run_pcbi_wake.py "results/wake/c4-$model" --model "$model"
-done
-for model in control scale product affine-volume; do
-    python scripts/experiments/run_pcbi_wake.py "results/wake/c2-$model" --model "$model" --kernel Wendland2
-done
-```
-
 Each work channel uses the applied kick and the mean of its endpoint velocities.
 The unit-pressure replay freezes the midpoint stencil. Multiplying its response
 by the query pressure on the Antuono sum branch isolates the constant part
@@ -1839,6 +1824,17 @@ The sampled pair channel includes sampled wall rows. At the first accepted
 element entry the audit writes the midpoint pressure, continuity and normal
 acceleration on the entering particles, along with their clearances before
 and after shifting.
+
+The historical PCBI wake experiments substituted pressure or shifting
+equations in the periodic disc wake. Their source is preserved at
+curvatureBoundaries `92ee7b872832958fc1ebee94af3f30265dd1fba0` under
+`scripts/experiments/run_pcbi_wake.py` and its companion patches in the same
+directory. The [PCBI experiment records](../results/pcbi-evolution/) include
+containment and fluid-motion diagnostics for the C4 contact and C2 volume
+trials. Their solver receipt records a modified warpSPH worktree based on
+`5f27c9f2d88de50a039479e1962aa70341da3e69`. The floor patch fails against
+the clean solver at that revision and at `eeeac6fc`. Use the registered
+wake command above for current sampled and analytic runs.
 
 ## Surge over a submerged weir
 
