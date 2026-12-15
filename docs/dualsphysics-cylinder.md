@@ -4,9 +4,9 @@ The previously run cylinder has diameter 1 m, speed 1 m/s, kinematic viscosity
 0.01 m²/s, and density 1 kg/m³. Its 34 m × 20 m domain gives 5% blockage.
 With 16 spacings per diameter, a cell-centred lattice gives 173,872 fluid and
 208 fixed cylinder sites before open-boundary buffers. The wall geometry
-uses analytic normals to the circle. The GenCase deck rasterizes the same
+uses analytic normals to the circle. The GenCase input rasterizes the same
 set of cell centres used in the earlier comparison.
-[Earlier warpSPH inputs and force records](../results/cylinder-re100-current-pair-d16/comparison.json) · [GenCase input](../scripts/experiments/dualsphysics/CylinderRe100_Def.xml)
+[Earlier warpSPH inputs and force records](../results/cylinder-re100-current-pair-d16/comparison.json) · [GenCase input](../../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/CylinderRe100_Def.xml)
 
 DualSPHysics 5.4.355 uses Wendland C2, $h=1.5\Delta p$, $c_0=26$ m/s,
 laminar viscosity, no-slip sampled mDBC2, mode-1 density diffusion with
@@ -110,30 +110,10 @@ open ends fell from 240.34 to 214.23 m², with zero runtime exclusions.
 Up to six centres entered the cylinder and the greatest penetration was
 108 mm. [Force, support and containment](../results/dual-case-survey/cylinder-re100-archive/comparison.json) · [Drag and lift histories](../results/dual-case-survey/cylinder-re100-archive/wake.png)
 
-To reproduce the notebook-geometry control with the same OpenMP and binary
-environment as the other wakes, run:
-
-```bash
-out=results/dual-case-survey/cylinder-re100-archive
-python scripts/experiments/dualsphysics/run_obstacle_wakes.py circle-re100 "$out" --backend gpu --solver "$gpu_solver" --threads 4
-PYTHONPATH=scripts/experiments python scripts/experiments/dualsphysics/compare_obstacle_wakes.py circle-re100 "$out" --computeforces "$computeforces"
-```
-
 ## Reproduction
 
-Run in the checkout root with the official GPU solver, GenCase, PartVTK
-and ComputeForces. Set the variables below to the installed executables.
-The physical fields are stored every second. The output option also stores
-the per-output particle counts and exclusion reasons.
-
-```bash
-root=results/dual-case-survey/cylinder
-mkdir -p "$root/lattice"
-"$gencase" scripts/experiments/dualsphysics/CylinderRe100_Def "$root/lattice/Cylinder"
-"$solver" "$root/lattice/Cylinder" "$root/run" -gpu:0 -sv:info -svres:1
-python scripts/experiments/dualsphysics/compare_cylinder.py "$root" \
-    --partvtk "$partvtk" --computeforces "$computeforces"
-shifted=results/dual-case-survey/cylinder-shifted
-"$solver" "$root/lattice/Cylinder" "$shifted/run" -gpu:0 -shifting:full -sv:info -svres:1
-python scripts/experiments/dualsphysics/compare_cylinder.py "$shifted" --partvtk "$partvtk" --computeforces "$computeforces"
-```
+The [open-inlet study](../../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/README.md#open-inlet-and-outlet-in-dualsphysics)
+contains the GenCase input, commands and force analysis. Use
+`circle-re100` for the notebook geometry. For the 34D × 20D runs use
+`circle-wide-re100` and the original XML, with and without full shifting.
+The shared analysis uses the common gauge window for those two runs.

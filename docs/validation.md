@@ -553,43 +553,21 @@ compression, summed over fluid particles.
 
 ## Freestream cylinder wake
 
-The registered low-blockage case has a streamwise Dirichlet seam buffer and
-a periodic transverse seam. Compare the element disc with the sampled disc
-at matched resolution, forcing, timestep and pressure form. Check the first
-signed crossing, exterior speeds and energy as well as whole-domain extrema.
+The [obstacle wake study](../../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/README.md) owns the
+open-inlet DualSPHysics cases and the separate driven periodic warpSPH
+case. The periodic comparison uses registered `cylinderWake` dynamics,
+measures midpoint reactions and counts centre crossings at each accepted
+step. Pressure is available for both walls. Viscous and total drag are
+available only when the wall measures the viscous reaction.
 
-```sh
-for variant in default elementDisc; do
-    python scripts/check_cylinder_element_wake.py "$variant" "results/wake/$variant" \
-        --energy-audit --end-time 0.6 --local-only
-done
-python scripts/plot_cylinder_wake_energy.py results/wake
-```
-
-To rerun a saved cylinder configuration and compare loads, pass its
-`launch.json` with `--configuration` and enable `--measure-loads`. The CSV
-keeps unavailable load channels empty. The sampled δ-SPH wall records a
-pressure reaction and the analytic disc also records its viscous reaction.
-Use the same averaging window for both walls. The load report estimates the
-Strouhal number from lift peak intervals and a Hann-windowed lift spectrum.
-
-```sh
-for variant in default elementDisc; do
-    python scripts/check_cylinder_element_wake.py "$variant" "results/wake-load-rerun/$variant" \
-        --configuration "results/wake-loads/$variant/launch.json" --measure-loads --local-only --no-closeup
-    python scripts/experiments/plot_wake_loads.py "results/wake-load-rerun/$variant" --average-from 45
-done
-```
-
-Each work channel uses the applied kick and the mean of its endpoint velocities.
-The unit-pressure replay freezes the midpoint stencil. Multiplying its response
-by the query pressure on the Antuono sum branch isolates the constant part
-of the force. The element remainder measures the Taylor contact increment.
-Add the fluid and wall constant terms before attributing net work to them.
-The sampled pair channel includes sampled wall rows. At the first accepted
-element entry the audit writes the midpoint pressure, continuity and normal
-acceleration on the entering particles, along with their clearances before
-and after shifting.
+The earlier energy audit and freely decaying wake experiments are at
+curvatureBoundaries `9da5373` under `scripts/`. The energy audit used
+`check_cylinder_element_wake.py` with `cylinder_wake_energy.py` and
+`plot_cylinder_wake_energy.py`. It traced calls inside the integrator
+and replayed a frozen pressure stencil. The [decay experiments](../results/step13-decaying-wake/)
+used `check_wall_impulse_band.py`, `compare_wake_operators.py` and
+`wake_ablations.py` to replace individual operators or remove the drive.
+Their plots and close-up scripts are at the same revision.
 
 The historical PCBI wake experiments substituted pressure or shifting
 equations in the periodic disc wake. Their source is preserved at
@@ -599,8 +577,8 @@ directory. The [PCBI experiment records](../results/pcbi-evolution/) include
 containment and fluid-motion diagnostics for the C4 contact and C2 volume
 trials. Their solver receipt records a modified warpSPH worktree based on
 `5f27c9f2d88de50a039479e1962aa70341da3e69`. The floor patch fails against
-the clean solver at that revision and at `eeeac6fc`. Use the registered
-wake command above for current sampled and analytic runs.
+the clean solver at that revision and at `eeeac6fc`. Use the linked study for
+current sampled and analytic runs.
 
 ## Surge over a submerged weir
 

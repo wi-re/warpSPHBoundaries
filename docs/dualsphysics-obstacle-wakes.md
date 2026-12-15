@@ -2,8 +2,7 @@
 
 Run the controls with stock DualSPHysics 5.4.355. The historical circular cases use a 1 m diameter, a 1 m/s free stream and a reference density of 1 kg/m³. The Re 20 domain is 16D × 12D, with the centre 6D from the inlet and 12 cells across the diameter. The Re 40 domain is 30D × 15D, with the centre 10D from the inlet. The 10-cell case is the archived `morris_port` study. The historical study also ran 20 cells per diameter with both its alpha-form and Morris viscosity. Kinematic viscosity is 0.05 m²/s and 0.025 m²/s, respectively. Both archives started from a uniform flow and used an exact disc wall. Their prescribed-velocity frame covered both periodic seams. The stock control keeps the archived lattice and disc clearance, uses a rasterized mDBC disc with radial ghost normals, and uses a stock inlet and outlet in x with periodic z.
 
-Use the built-in no-slip mDBC corrector, Wendland C2 with support radius $2h=4\Delta p$, symplectic stepping, Tait sound speed $c_0=10$ m/s, laminar viscosity and DDT1 coefficient 0.1. Penetration correction and shifting are off. GenCase lays out fixed particles inside the solid. For the square, the nearest planar face defines each normal, with x winning an exact tie at a corner diagonal. Stock ComputeForces gives the finite-resolution force on those fixed particles per metre of span. The two calls use `-viscoauto` and `-viscolam:0:1` for total and pressure, respectively. Viscous force is the difference. Normalize force by (
-ho_0 U^2D/2) and time by $D/U$. The solver's own force gauge supplies an independent pressure-only cross-check.
+Use the built-in no-slip mDBC corrector, Wendland C2 with support radius $2h=4\Delta p$, symplectic stepping, Tait sound speed $c_0=10$ m/s, laminar viscosity and DDT1 coefficient 0.1. Penetration correction and shifting are off. GenCase lays out fixed particles inside the solid. For the square, the nearest planar face defines each normal, with x winning an exact tie at a corner diagonal. Stock ComputeForces gives the finite-resolution force on those fixed particles per metre of span. The two calls use `-viscoauto` and `-viscolam:0:1` for total and pressure, respectively. Viscous force is the difference. Normalize force by $\rho_0 U^2D/2$ and time by $D/U$. The solver's own force gauge supplies an independent pressure-only cross-check.
 
 ## Re 20 circular cylinder
 
@@ -63,23 +62,13 @@ The Re 20 inputs and both reference time series are in revision `bc85c32` at `no
 
 ## Reproduction
 
-From the repository root, use the stock CPU solver for the circular cases and the official stock GPU solver for the full-resolution square. The latter uses the same 1 m side, 1 m/s speed and 0.01 m²/s viscosity as the archived Re 100 square, with 24 cells per side, 34D × 20D and the centre 11D from the inlet. The archived square runs through 160 convective times. The stock driver uses both open streamwise boundaries and the periodic transverse seam, and starts with the same uniform stream. Sohankar et al. use symmetry boundaries at the top and bottom and a mass-balanced convective outlet for their 5% blockage result. [Sohankar, Norberg and Davidson (1998), §2 and table III](https://www.cfd-sweden.se/lada/postscript_files/Sohankar_num-fluids.pdf)
+The [open-inlet study](../../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/README.md#open-inlet-and-outlet-in-dualsphysics)
+includes the geometry generator, force and probe analysis, commands and
+reference tables. These results used the CPU solver for `circle-re20`
+and `circle-re40` and the GPU solver for `square-re100`. The square used
+24 cells per side, a 34D × 20D domain and a centre 11D from the inlet.
+Sohankar et al. used symmetry conditions at the top and bottom and a
+mass-balanced convective outlet at the same blockage.
 
-```sh
-python scripts/experiments/dualsphysics/run_obstacle_wakes.py \
-    circle-re20 results/dual-case-survey/cylinder-re20 --solver "$solver" --threads 6
-python scripts/experiments/dualsphysics/compare_obstacle_wakes.py \
-    circle-re20 results/dual-case-survey/cylinder-re20 --computeforces "$computeforces"
-```
-
-Use case `circle-re40` for the 10-cell Re 40 case. The CPU binary was built from DualSPHysics revision `ef3721a861fda961f0e2f9ec4cd317b19de99086`. The square and force postprocessor use binaries from the official 5.4.3 distribution. GenCase and the other postprocessors default to `../DualSPHysics/bin/linux`.
-
-```sh
-LD_LIBRARY_PATH="$PWD/../DualSPHysics/bin/linux" \
-    python scripts/experiments/dualsphysics/run_obstacle_wakes.py \
-    square-re100 results/dual-case-survey/square-re100 --solver "$gpu_solver" --backend gpu
-python scripts/experiments/dualsphysics/compare_obstacle_wakes.py \
-    square-re100 results/dual-case-survey/square-re100 --computeforces "$computeforces"
-```
-
-Each comparison writes `comparison.json` and `wake.png` under its results directory.
+The [periodic warpSPH run](../../warpSPHCases/reproductions/dennis1970/specialized/obstacle-wakes/README.md#driven-periodic-wake-in-warpsph)
+has a different streamwise boundary condition and a different release.
