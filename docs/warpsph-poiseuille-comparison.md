@@ -36,6 +36,18 @@ in native DualSPHysics and 8.908 mm/s in each warpSPH arm.
 
 ## Reproduction
 
+These commands apply to the historical comparison. Use curvatureBoundaries
+at `92ee7b8` for the scripts, patches and measurements described below.
+The [current channel study](../../warpSPHCases/reproductions/chiron2019/specialized/poiseuille/README.md)
+uses the unmodified registered schemes.
+
+```sh
+git worktree add --detach ../channel-archive 92ee7b8
+```
+
+Run the following from the archived checkout with the recorded
+DualSPHysics output available under its results directory.
+
 Use separate warpSPH source directories at `9e286c2c`, or environments
 installed from them. Apply the following four patches from
 `scripts/experiments/dualsphysics/` only to the DualSPHysics arm, in the
