@@ -25,8 +25,10 @@ wall terms are open. Step 15 remains blocked.
 [Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
 
 Cleanup step 1 is ready for review. Both schemes completed five corrected
-cases. The polygon floor lacks surface integrals and its setup bypass is
-retired. Floor labels and rolling-tank containment remain open.
+cases. [Surface detection](docs/validation.md#planar-first-moments-and-c2-occupancy)
+now covers triangles, polygons and discs. The periodic polygon floor still
+lacks an active hydrostatic pressure law in this setup. Floor labels and
+rolling-tank containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
 [Weirs](docs/warpsph-weir-rotating-comparison.md#corrected-free-surface-runs) ·
 [Tanks](docs/warpsph-sloshing-rest-comparison.md#corrected-open-tank-runs)
