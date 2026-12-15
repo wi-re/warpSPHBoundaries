@@ -111,41 +111,6 @@ def compare_dam(case, native, runs, result, fig):
             result[label]['max_centres_inside_sill'] = max(r['inside_sill'] for r in rows)
 
 
-def compare_array(native, runs, result, fig):
-    t0, t1 = 35., 40.
-    reference = 26.4897
-    stock = csv_data(native/'history.csv')
-    ax, bx = fig.subplots(2, 1, sharex=True)
-    ax.plot(stock['t_s'], stock['superficial_u_m_s'], label='DualSPHysics')
-    bx.plot(stock['t_s'], stock['drag'], label='DualSPHysics')
-    for label, rows in runs.items():
-        t, u, momentum = (array(rows, field) for field in ('time_s','mean_u','x_momentum'))
-        ax.plot(t, u, label=label)
-        mass = rows[0]['fluid']*(1/48)**2
-        derivative = np.gradient(momentum, t)
-        resistance = np.full_like(u, np.nan)
-        np.divide(.03*mass-derivative, .0185*u, out=resistance, where=u>0)
-        bx.plot(t, resistance, label=label)
-        row = result[label]
-        row.update(max_centres_inside=max(r['centres_inside'] for r in rows),
-                   min_clearance_m=min(r['min_clearance_m'] for r in rows))
-        if t[-1] >= t1-.001:
-            us = window_stats(t,u,t0,t1)['mean']
-            reaction = .03*mass-np.diff(np.interp([t0,t1], t, momentum))[0]/(t1-t0)
-            drag = window_stats(t,resistance,t0,t1)['mean']
-            row.update(superficial_u_m_s=us, momentum_reaction_N_m=reaction, drag=drag,
-                       relative_to_Sangani_Acrivos=drag/reference-1.)
-            channels = np.array([r.get('loads_N_m', [[np.nan]*2]*2) for r in rows])
-            loads_supported = [r['loads_measured'] for r in rows if r['time_s']>=t0 and 'loads_measured' in r]
-            if loads_supported and np.all(loads_supported):
-                row['direct_wall_reaction_N_m'] = window_stats(t,channels[:,:,0].sum(axis=1),t0,t1)['mean']
-    bx.axhline(reference, ls='--', color='black', label='Sangani–Acrivos')
-    ax.set(ylabel='Superficial speed (m/s)')
-    bx.set(xlabel='Time (s)', ylabel='Resistance coefficient', ylim=(0,70))
-    ax.legend()
-    bx.legend()
-
-
 def compare_wake(case, native, runs, result, fig):
     start, end = {'circle-re20': (14.,20.), 'circle-re40': (105.,150.),
                   'circle-re100': (60.,120.), 'square-re100': (120.,160.)}[case]
@@ -186,13 +151,12 @@ def compare_wake(case, native, runs, result, fig):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('case', choices=('martin-moyce','cruchaga','stokes-array',*REFERENCES))
+    parser.add_argument('case', choices=('martin-moyce','cruchaga',*REFERENCES))
     parser.add_argument('native', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--run', nargs=2, required=True, action='append', metavar=('LABEL','DIRECTORY'))
     args = parser.parse_args()
-    native_file = ('physical-summary.json' if args.case in GEOMETRIES else
-                   'summary.json' if args.case == 'stokes-array' else 'comparison.json')
+    native_file = 'physical-summary.json' if args.case in GEOMETRIES else 'comparison.json'
     runs = {}
     result = {'DualSPHysics': json.loads((args.native/native_file).read_text())}
     for name, path in args.run:
@@ -203,8 +167,6 @@ if __name__ == '__main__':
     fig = plt.figure(figsize=(10,4.5 if args.case in GEOMETRIES else 6), layout='constrained')
     if args.case in GEOMETRIES:
         compare_dam(args.case,args.native,runs,result,fig)
-    elif args.case == 'stokes-array':
-        compare_array(args.native,runs,result,fig)
     else:
         compare_wake(args.case,args.native,runs,result,fig)
     fig.savefig(args.output/'comparison.png', dpi=170)

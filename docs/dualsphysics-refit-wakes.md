@@ -2,16 +2,21 @@
 
 Use the FP64 warpSPH replica and alternative source trees documented in the [scheme comparison](dualsphysics-refit-survey.md). The wake driver imports the selected tree and checks its path. The inputs use an undriven transverse periodic seam. The circular and square wake inputs use open streamwise boundaries in DualSPHysics and a driven periodic streamwise seam in warpSPH. The Stokes array has matching doubly periodic boundaries and streamwise body acceleration.
 
-## warpSPH runner
+For the current [periodic cylinder array](../../warpSPHCases/reproductions/sangani1982/specialized/stokes-array/README.md),
+use the registered case and its sampled and analytic wall comparison.
+The commands below reproduce the historical refit study.
 
-The patch applies to the local control driver used in the earlier comparison. Its baseline SHA-256 is `49a5f2074fc9258d377de5bc49307cd1b5da7c4909ca54a54deff1bd856be823`. The baseline was present as an untracked file during this study. Copy it into the experiment directory to preserve the working tree.
+## Historical warpSPH runner
+
+The patch applies to the local control driver used in the earlier comparison. Its baseline SHA-256 is `49a5f2074fc9258d377de5bc49307cd1b5da7c4909ca54a54deff1bd856be823`. Retrieve the exact baseline and its original XML reader from Git.
 
 ```bash
 scripts="$PWD/scripts/experiments/dualsphysics"
 study="$PWD/results/dual-refit-survey/wakes"
 archive="$PWD/results/dual-case-survey"
 mkdir -p "$study/driver"
-cp "$scripts/run_warpsph_controls.py" "$study/driver/run_controls.py"
+git show 30df3b9:scripts/experiments/dualsphysics/run_warpsph_controls.py > "$study/driver/run_controls.py"
+git show 30df3b9:scripts/experiments/dualsphysics/stock_options.py > "$study/driver/stock_options.py"
 (
   cd "$study/driver"
   echo '49a5f2074fc9258d377de5bc49307cd1b5da7c4909ca54a54deff1bd856be823  run_controls.py' | sha256sum -c -

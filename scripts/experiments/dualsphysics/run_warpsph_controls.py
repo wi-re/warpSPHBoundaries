@@ -92,8 +92,6 @@ def geometry(case):
     if case in GEOMETRIES:
         width, height, _, _ = GEOMETRIES[case]
         return width, height, None
-    if case == 'stokes-array':
-        return 1., 1., (0., 0., .2)
     width, height, centre = CASES[case][:3]
     return width, height, (centre-width/2, 0., .5)
 
@@ -148,12 +146,9 @@ def measure(case, scheme, out, settings, release, ghosts, boundary, duration, de
         ghost_offsets = verified[:,2:]
         if boundary is None and np.linalg.norm(ghost_offsets, axis=1).min() == 0:
             raise ValueError('At least one native boundary site has no normal')
-    if not is_dam:
+    if is_wake:
         release[:, 0] -= width/2
-        if case == 'stokes-array':
-            release[:, 1] -= height/2
-        elif is_wake:
-            release[release[:, 5] == 3, 2] = 1.
+        release[release[:, 5] == 3, 2] = 1.
 
     def configure(ctx):
         domain = buildDomainDescription(width, 2, not is_dam, ctx.device, ctx.dtype)
@@ -180,10 +175,11 @@ def measure(case, scheme, out, settings, release, ghosts, boundary, duration, de
         model.fluid.polytropicExponent = 7.
         model.surfaceDetectionConfig.active = is_dam
         model.shiftProperties.active = False
-        model.gravityConfig.active = is_dam or case == 'stokes-array'
-        model.gravityConfig.type = GravityType.Directional
-        model.gravityConfig.direction = [0., -1.] if is_dam else [1., 0.]
-        model.gravityConfig.magnitude = 9.81 if is_dam else .03
+        model.gravityConfig.active = is_dam
+        if is_dam:
+            model.gravityConfig.type = GravityType.Directional
+            model.gravityConfig.direction = [0., -1.]
+            model.gravityConfig.magnitude = 9.81
         if is_wake:
             model.boundaryConditions = [_freestreamBoundary(width/2, support, 1.)]
 
@@ -230,8 +226,6 @@ def measure(case, scheme, out, settings, release, ghosts, boundary, duration, de
             expected = stock_wall[:,:2].copy()
             if not is_dam:
                 expected[:,0] -= width/2
-                if case == 'stokes-array':
-                    expected[:,1] -= height/2
             torch.testing.assert_close(state.positions[wall], state.positions.new_tensor(expected),
                                        atol=2.e-6, rtol=0)
             assert torch.all(state.kinds[ghost] == 2) and torch.equal(state.ghostIndices[ghost], wall)
@@ -352,7 +346,7 @@ def measure(case, scheme, out, settings, release, ghosts, boundary, duration, de
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('case', choices=('martin-moyce', 'cruchaga', *CASES, 'stokes-array'))
+    parser.add_argument('case', choices=('martin-moyce', 'cruchaga', *CASES))
     parser.add_argument('scheme', choices=('deltaSPH', 'DualSPHysics'))
     parser.add_argument('native', type=Path)
     parser.add_argument('output', type=Path)
