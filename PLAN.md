@@ -225,17 +225,22 @@ change the geometry order or the outstanding physical acceptance criteria.
       and terminating cases. An unresolved finite value inside that domain
       is a failure. The current driver reports such inputs as unsupported
       and exits successfully. Replace the four-approximant agreement test
-      with justified error criteria. User decisions of 2026-12-16: the
-      declared domain is real $|a|,|b|,|c|\le48$ on the whole real
-      axis, with $z>1$ real only for terminating polynomials. Inside it
-      the function returns its computed value with a stated error bound;
-      cancellation is not a reason to return NaN. Only genuine poles and
-      non-real inputs give NaN. Each chart inside `hyp2f1` may iterate up
-      to a fixed cap of 128 steps in FP32 and 256 in FP64, stopping early
-      on its error bound. The cap was raised from about 64 and 128 after
-      sampling showed that the large-parameter corners need up to about
-      124 and 193 terms. This cap applies to `hyp2f1` only, not to
-      wall-term code. Qualify parameter regions,
+      with justified error criteria. User decisions of 2026-12-16: `hyp2f1` is
+      certified. It carries a running first-order error bound and returns
+      NaN when that bound exceeds a fixed multiple of $u|F|$, so cancellation
+      in a chart never produces an unbounded value. Genuine poles and
+      non-real inputs ($z>1$ except terminating polynomials) also give NaN.
+      The declared domain is the largest parameter box
+      $|a|,|b|,|c|\le L$ on the whole real axis in which every input is
+      certified; $L$ is set by measurement. Inside it an uncertified finite
+      value is a failure. Outside it, coverage of certified values is
+      reported by region, and the consumer parameters must be certified.
+      Measured on a prototype, transforms and series lose accuracy far
+      beyond the conditioning of $F$ for parameters above about 8–16.
+      Parameter recurrences that would cover larger parameters are research
+      work and are not scheduled. Each chart may iterate up to a fixed cap
+      of 128 steps in FP32 and 256 in FP64, stopping early on its error
+      bound. This cap applies to `hyp2f1` only, not to wall-term code. Qualify parameter regions,
       transitions, near-integer gaps and consumer parameters against Maple,
       with CPU and CUDA agreement and per-region cost. Audit the reciprocal
       gamma. Appell $F_3$, Lauricella and dilogarithm evaluators wait for
