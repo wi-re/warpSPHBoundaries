@@ -31,9 +31,8 @@ has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
 Step 3 starts with the parked implementations after review.
 Cleanup stages 6.1 to 6.3 are ready for review. Disc `G` and `C − λI`
 are exact for every radius. The straight-edge tensile trace has no
-subdivision and evaluates at most one `₂F₁` pair per interaction. Its
-elementary line-moment recurrence fails at degree 40, so the
-Bernstein/Pearson charts stay. The disc C4 tensile gradient is rejected
+subdivision and evaluates at most one `₂F₁` pair per interaction. The
+disc C4 tensile gradient is rejected
 at setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/) ·
 [Tensile trace](results/tensile-trace-20261216/)
 The periodic polygon floor still lacks an active hydrostatic pressure
@@ -194,11 +193,13 @@ change the geometry order or the outstanding physical acceptance criteria.
    3. **Straight-edge tensile gradient, triangles then polygons.** Keep the
       fifth-power kernel identity and the exact Bernstein algebra. Remove
       the artificial interval subdivision and repeated special-function
-      evaluation in `edges/tensile_trace.py`. Use stable elementary moment
-      recurrences with the existing line-moment machinery. Keep at most a
-      bounded pair of shared `₂F₁` seeds per interaction where the
-      elementary reduction cannot meet the conditioning requirement near the
-      support rim. Avoid monomial conversion, which cancels there.
+      evaluation in `edges/tensile_trace.py`. The elementary line-moment
+      recurrence with a monomial contraction fails at degree 40, so keep
+      the positive Bernstein charts: the Euler chart on the interval itself
+      and prefixes from the foot of the perpendicular. Seed each
+      interaction's moments from at most one pair of `₂F₁` values. A prefix
+      starts from an elementary logarithm only where its upward recurrence
+      stays accurate. Avoid monomial conversion, which cancels.
       **Acceptance:** [`maple/72_triangle_tensile_shift.mpl`](maple/72_triangle_tensile_shift.mpl)
       on the same inputs and a repeated FP32/FP64 CUDA scaling sweep. The
       surveyed FP64 rates are 0.10–0.29 M/s.
