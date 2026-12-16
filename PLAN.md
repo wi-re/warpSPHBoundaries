@@ -29,9 +29,9 @@ own the case commands and comparisons. The former experiments directory
 has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
 [Historical sources](docs/validation.md#historical-experiment-sources).
 Step 3 starts with the parked implementations after review.
-Cleanup stage 6.1 is ready for review: disc `G` is exact for every radius.
-Disc `C − λI` and the C4 tensile gradient are rejected at setup until 6.2
-and 6.4. [Gauss and disc audit](results/gauss-audit-20261215/)
+Cleanup stages 6.1 and 6.2 are ready for review: disc `G` and `C − λI`
+are exact for every radius. The disc C4 tensile gradient is rejected at
+setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/)
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
