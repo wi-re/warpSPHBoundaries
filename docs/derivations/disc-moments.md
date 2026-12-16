@@ -302,7 +302,7 @@ kind, with the second-kind index switched. At $X=Y=0$, the bare $R_F$ and
 $R_D(X,Y,1)$ diverge and the physical endpoint has $E=1$.
 [Nonnegative Legendre form](https://dlmf.nist.gov/19.25.E10)
 
-Run the standalone [checker](../../experimental/check_carlson.py) in the Warp
+Run the standalone [checker](../../scripts/check_carlson.py) in the Warp
 environment with Core's precision set before startup. It compares both
 returned pairs with the [Maple Legendre reference](../../maple/carlson_reference.mpl)
 on the exact rational input values. The accuracy sweep includes complete
@@ -312,8 +312,8 @@ grid and reports endpoint pairs per second. Each pair is a single
 invocation of the shared duplication.
 
 ```bash
-warpSPHCore_PRECISION=float32 python experimental/check_carlson.py --device cpu --maple ~/maple2026/bin/maple
-warpSPHCore_PRECISION=float64 python experimental/check_carlson.py --device cuda:0 --maple ~/maple2026/bin/maple
+warpSPHCore_PRECISION=float32 python scripts/check_carlson.py --device cpu --maple ~/maple2026/bin/maple
+warpSPHCore_PRECISION=float64 python scripts/check_carlson.py --device cuda:0 --maple ~/maple2026/bin/maple
 ```
 
 Run each device at both precisions. CSVs, Maple output and CUDA resource
@@ -346,7 +346,7 @@ per block. CUDA reports theoretical occupancy.
 ```bash
 for precision in float32 float64; do
     for device in cpu cuda:0; do
-        warpSPHCore_PRECISION="$precision" python experimental/check_carlson.py \
+        warpSPHCore_PRECISION="$precision" python scripts/check_carlson.py \
             --isolated --device "$device" --repeats 11 --maple ~/maple2026/bin/maple
     done
 done

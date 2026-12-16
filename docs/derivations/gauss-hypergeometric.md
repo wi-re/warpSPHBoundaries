@@ -200,10 +200,10 @@ report also gives the fraction returning values on a randomized prefix.
 
 ```bash
 for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python experimental/check_hyp2f1.py \
+    warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
         --device cpu --maple ~/maple2026/bin/maple \
         --output "results/gauss-integer-gap-coverage/current/cpu-$precision"
-    warpSPHCore_PRECISION="$precision" python experimental/check_hyp2f1.py \
+    warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
         --device cuda:0 --reference "results/gauss-integer-gap-coverage/current/cpu-$precision/maple-values.csv"
 done
 ```

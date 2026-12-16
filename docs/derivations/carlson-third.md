@@ -86,7 +86,7 @@ work as $r$ tends to zero.
 
 ## Reproduction
 
-The [standalone checker](../../experimental/check_carlson_third.py) compares
+The [standalone checker](../../scripts/check_carlson_third.py) compares
 the exact binary arguments against [Maple Legendre references](../../maple/carlson_third_reference.mpl)
 evaluated in mpmath. Use `--oracle maple` to evaluate the same identities
 directly in Maple.
@@ -101,8 +101,8 @@ evaluator.
 bash maple/verify_scripts.sh 50_carlson_third
 for precision in float32 float64; do
     for function in cylinder cap rc; do
-        warpSPHCore_PRECISION="$precision" python experimental/check_carlson_third.py "$function" --device cpu
-        warpSPHCore_PRECISION="$precision" python experimental/check_carlson_third.py "$function" --device cuda:0 \
+        warpSPHCore_PRECISION="$precision" python scripts/check_carlson_third.py "$function" --device cpu
+        warpSPHCore_PRECISION="$precision" python scripts/check_carlson_third.py "$function" --device cuda:0 \
             --reference "results/carlson-third/$function-cpu-$precision/maple-values.csv"
     done
 done

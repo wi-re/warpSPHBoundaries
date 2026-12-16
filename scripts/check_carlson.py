@@ -23,8 +23,8 @@ from warpSPHBoundaries.fluxbridge.math.elliptic import (
     legendre_fe,
 )
 
-from support import time_evaluations
-from support import ROOT, adjacent, typed
+from driver_support import time_evaluations
+from driver_support import ROOT, adjacent, typed
 
 
 @wp.kernel(enable_backward=False)

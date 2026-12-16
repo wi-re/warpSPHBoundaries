@@ -12,8 +12,8 @@ to the ignored `results/` directory.
   3D milestones in [PLAN.md](../PLAN.md).
 - `check_disc_moments.py`, `disc_moments/` and `plot_polyhedral_face.py`:
   helpers that the cylinder and polyhedral drivers import.
-- `check_hyp2f1.py`, `check_carlson.py`, `check_carlson_third.py`: special
-  function drivers, until cleanup stage 6.5 replaces them with tests.
-- `support.py`: typed inputs, timing and error units shared by the drivers.
+- `support.py`: imports the shared typing, timing and error-unit helpers
+  from `scripts/driver_support.py`.
 
-Maintained benchmark drivers stay in [scripts/](../scripts/).
+Maintained drivers stay in [scripts/](../scripts/): the continuity-wall
+benchmark and the `₂F₁` and Carlson checks of the shipped special functions.
