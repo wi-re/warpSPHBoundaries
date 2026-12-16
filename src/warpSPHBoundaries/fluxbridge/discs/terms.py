@@ -19,6 +19,12 @@ over the half-angle u at the centre, with r the query distance in
 supports, L = r^2 - a^2, a = |d - rho| and b = d + rho
 (`factored.disc_trace_moments`). A concentric query sees the whole circle
 at r = rho: C - λI = -sign(R) pi C_2 rho^2 w(rho) I.
+
+The tensile gradient T = int (W/W(0,h))^4 grad_x W dy is the gradient
+with w' replaced by w^4 w'. It is radial like G, and
+`factored.disc_tensile_flux` contracts Chebyshev moments of the same
+Carlson arc measure with the degree-42 (C4) or degree-27 (C2) polynomial,
+which it forms in the Bernstein basis.
 """
 
 import warp as wp
@@ -30,15 +36,16 @@ from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import moments_t
 from ..types.geometry import mat22, vec2
 from ..types.terms import Term
-from .factored import WIDTH, disc_flux, disc_trace_moments, poly
+from .factored import WIDTH, disc_flux, disc_tensile_flux, disc_trace_moments, poly
 from .volume import (FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_cover,
                      disc_occupancy_cover, disc_volume_moment)
 
 # Requests this discretization evaluates.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment,
-                   Term.morris_weight, Term.cover_vector, Term.sector_area})
-TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})}
+                   Term.morris_weight, Term.cover_vector, Term.sector_area, Term.kernel_tensile_gradient})
+TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4}),
+                Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})}
 
 _occupancy_moments = wp.types.vector(length=WIDTH["Wendland4"], dtype=scalar_t)
 # Maximum layer degree is eleven. The first-moment reductions need four
@@ -160,3 +167,20 @@ def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scal
     axis = delta / distance
     normal = vec2(-axis[1], axis[0])
     return wp.outer(axis, axis) * (scale * axial) + wp.outer(normal, normal) * (scale * transverse)
+
+
+# The C4 tensile contraction reaches degree 42.
+_tensile_coefficients = wp.types.vector(length=43, dtype=scalar_t)
+
+
+@wp.func
+def disc_tensile_gradient(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                          kernel: wp.int32) -> vec2:
+    """Integral of (W/W(0,h))^4 grad_x W over the disc's solid, in inverse length."""
+    delta = query - centre
+    distance = wp.length(delta)
+    if distance == scalar_t(0):
+        return vec2(scalar_t(0), scalar_t(0))
+    h_inv = scalar_t(1) / support
+    radial = disc_tensile_flux(wp.abs(radius) * h_inv, distance * h_inv, kernel, _tensile_coefficients())
+    return delta * (wp.sign(radius) * radial * h_inv / distance)

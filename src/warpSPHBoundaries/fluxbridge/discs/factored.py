@@ -68,6 +68,17 @@ def linear_root(slope: scalar_t, a: poly):
 
 
 @wp.func
+def quadratic_root(slope: scalar_t, a: poly):
+    """Coefficients of sqrt(1+slope*t+t^2), |slope| <= 2, through the required degree."""
+    value = type(a)()
+    value[0] = scalar_t(1)
+    value[1] = scalar_t(.5)*slope
+    for n in range(1,wp.static(len(a))-1):
+        value[n+1] = (slope*(scalar_t(.5)-scalar_t(n))*value[n]+scalar_t(2-n)*value[n-1])/scalar_t(n+1)
+    return value
+
+
+@wp.func
 def carlson_s_reflection(accum: poly, determinant: poly, power: scalar_t):
     return accum + root(product(accum, accum) + power * determinant)
 
@@ -85,6 +96,35 @@ def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
     The pole is A(1-t)/(1+t). Each coefficient integrates v*(2v-1)^j.
     At A=0 only the finite weighted coefficients enter the flux.
     """
+    return arc_series(scale,lower,upper,a,False)
+
+
+@wp.func
+def chebyshev_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
+    """RF(AY, AZ, 1) and the Chebyshev moments <v T_k(2v-1)>.
+
+    sum_k T_k(z) t^k = (1-tz)/(1-2tz+t^2) = 1/2 + (1-t^2)/(2(1+t^2))/(1-t'z)
+    with t' = 2t/(1+t^2). The third-kind pole A(1-t')/(1+t') becomes
+    A((1-t)/(1+t))^2, so arc_series returns W = A RJ/(3(1+t)^2) and
+    <v T_k> = (W_k - W_(k-2))/2 for k >= 1.
+    """
+    rf,w = arc_series(scale,lower,upper,a,True)
+    moments = type(a)()
+    moments[0] = w[0]
+    moments[1] = scalar_t(.5)*w[1]
+    for k in range(2,wp.static(len(a))):
+        moments[k] = scalar_t(.5)*(w[k]-w[k-2])
+    return rf,moments
+
+
+@wp.func
+def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, chebyshev: bool):
+    """Shared Carlson-FitzSimons series for both pole families.
+
+    The pole is A*minus/plus with root_minus^2 = minus and root_plus^2 = plus:
+    sqrt(1-t), sqrt(1+t) for the power moments and 1-t, 1+t for Chebyshev.
+    Returns RF and the coefficients of A RJ/(3 plus).
+    """
     one = scalar_t(1)
     half = scalar_t(.5)
     scale_root = wp.sqrt(scale)
@@ -99,6 +139,11 @@ def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
     minus[1] = -one
     root_plus = linear_root(one,a)
     root_minus = linear_root(-one,a)
+    if chebyshev:
+        root_plus = plus
+        root_minus = minus
+        plus = product(root_plus,root_plus)
+        minus = product(root_minus,root_minus)
     # accum = (1+t)^(3/2) times the Carlson-FitzSimons S parameter divided by A.
     accum = half*product(product(root_minus+ry*root_plus,root_minus+rz*root_plus),
                          scale_root*root_minus+root_plus)
@@ -121,6 +166,8 @@ def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
                 # Form A*4^-m/d_m as three bounded ratios to avoid a tiny product.
                 sp = wp.sqrt(p)
                 rp_m = sp*linear_root(one-scalar_t(2)*quarter_power*scale/p,a)
+                if chebyshev:
+                    rp_m = sp*quadratic_root(scalar_t(2)-scalar_t(4)*quarter_power*scale/p,a)
                 f = (rp_m+sx*root_plus)/(sp+sx)
                 g = (rp_m+sy*root_plus)/(sp+sy)
                 h = (rp_m+sz*root_plus)/(sp+sz)
@@ -145,7 +192,11 @@ def radial_measure(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly):
         rf = one/wp.sqrt(mean)
         terminal = ((quarter_power*scale)/mean)*rf/scalar_t(3)
         for j in range(wp.static(len(a))):
-            weighted[j] += terminal
+            # Coefficients of 1/plus.
+            if chebyshev:
+                weighted[j] += terminal*scalar_t(j+1)
+            else:
+                weighted[j] += terminal
             terminal = -terminal
     return rf,weighted
 
@@ -337,3 +388,135 @@ def disc_trace_moments(rho: scalar_t, d: scalar_t, kernel: int, coefficients: po
                                    a,width,rf,moments,False)
         transverse += measure*integrate(sides,zero,a,width,rf,moments,False)
     return axial, transverse
+
+
+@wp.func
+def bernstein_times_linear(a: poly, n: int, near: scalar_t, far: scalar_t):
+    """Product of sum_i a_i v^i (1-v)^(n-i) with near (1-v) + far v.
+
+    Positive factors give positive coefficients, so the product cannot cancel.
+    """
+    b = type(a)()
+    b[0] = near*a[0]
+    for i in range(1,n+1):
+        b[i] = near*a[i]+far*a[i-1]
+    b[n+1] = far*a[n]
+    return b
+
+
+@wp.func
+def bernstein_times_quadratic(a: poly, n: int, near: scalar_t, middle: scalar_t, far: scalar_t):
+    """Product with near (1-v)^2 + middle v(1-v) + far v^2 in the scaled Bernstein basis."""
+    b = type(a)()
+    for i in range(n+3):
+        value = scalar_t(0)
+        if i <= n:
+            value += near*a[i]
+        if i >= 1 and i-1 <= n:
+            value += middle*a[i-1]
+        if i >= 2:
+            value += far*a[i-2]
+        b[i] = value
+    return b
+
+
+@wp.func
+def bernstein_contraction(p: poly, n: int, moments: poly):
+    """sum_i p_i <v v^i (1-v)^(n-i)> from Chebyshev moments <v T_k(2v-1)>.
+
+    With z = cos(theta) and x = exp(i theta), v^i (1-v)^(n-i) equals
+    (-1)^(n-i) 4^-n x^-n (1+x)^(2i) (1-x)^(2(n-i)). The coefficients e_l of
+    that palindromic product follow (l+1) e_(l+1) = 2(2i-n) e_l + (l-1-2n) e_(l-1),
+    and T_k takes 2 e_(n-k) (e_n for k = 0).
+    """
+    scale = scalar_t(1)
+    for l in range(n):
+        scale *= scalar_t(.25)
+    total = scalar_t(0)
+    sign = scalar_t(1)
+    if n % 2 == 1:
+        sign = -scalar_t(1)
+    for i in range(n+1):
+        slope = scalar_t(2*(2*i-n))
+        previous = scalar_t(0)
+        current = sign*scale
+        moment = scalar_t(2)*current*moments[n]
+        for l in range(n):
+            following = (slope*current+scalar_t(l-1-2*n)*previous)/scalar_t(l+1)
+            previous = current
+            current = following
+            if l+1 < n:
+                moment += scalar_t(2)*current*moments[n-l-1]
+            else:
+                moment += current*moments[0]
+        total += p[i]*moment
+        sign = -sign
+    return total
+
+
+@wp.func
+def disc_tensile_flux(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly):
+    """Radial tensile flux at unit support for Wendland C2 and C4.
+
+    The gradient flux of `disc_flux` with w'(r)/r replaced by w^4 w'(r)/r:
+    -(56/3)(1-r)^29 (1+5r) P(r)^4 with P = 1 + 6r + 35r^2/3 for C4 and
+    -20 (1-r)^19 (1+4r)^4 for C2. The arc integral is <v r Q(z)>, with Q
+    the angular polynomial without its factor v (`integrate` with P = vQ).
+    Q is a product of factors that are positive on the arc, formed in the
+    scaled Bernstein basis v^i (1-v)^(n-i) without cancellation. Its moments
+    come from the Chebyshev moments <v T_k(2v-1)> of the same Carlson
+    series. The tail factor (1-r)^29 concentrates the integrand at the near
+    end of the arc, where power moments of z cancel by up to 2e3 near
+    contact. The C4 polynomial reaches degree 42, the C2 polynomial 27.
+    """
+    zero = scalar_t(0)
+    one = scalar_t(1)
+    centre = wp.max(rho,d)
+    half_span = wp.min(rho,d)
+    a = centre-half_span
+    if rho == zero or d == zero or (wp.max(one,half_span)-centre)+wp.min(one,half_span)<=zero:
+        return zero
+    b = rho+d
+    diameter = scalar_t(2)*half_span
+    margin,excess,q,width,sine,lower = arc_layer(one,a,b,centre,half_span)
+    h = scalar_t(.5)*width
+    mid = a+h
+    rf,moments = chebyshev_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),coefficients)
+
+    # Scaled Bernstein coefficients in v with r = a + width v; every factor is positive.
+    far = a+width
+    profile = type(coefficients)()
+    profile[0] = one
+    degree = int(0)
+    power = 19
+    weight = -scalar_t(20)
+    if kernel == wp.static(KernelFunctions.Wendland4.value):
+        power = 29
+        weight = -scalar_t(56)/scalar_t(3)
+        profile = bernstein_times_linear(profile,degree,one+scalar_t(5)*a,one+scalar_t(5)*far)
+        degree = 1
+        # P = P(a) (1-v)^2 + (2P(a) + width P'(a)) v(1-v) + P(far) v^2.
+        near_value = one+a*(scalar_t(6)+scalar_t(35)/scalar_t(3)*a)
+        far_value = one+far*(scalar_t(6)+scalar_t(35)/scalar_t(3)*far)
+        middle = scalar_t(2)*near_value+width*(scalar_t(6)+scalar_t(70)/scalar_t(3)*a)
+        for j in range(4):
+            profile = bernstein_times_quadratic(profile,degree,near_value,middle,far_value)
+            degree += 2
+    else:
+        for j in range(4):
+            profile = bernstein_times_linear(profile,degree,one+scalar_t(4)*a,one+scalar_t(4)*far)
+            degree += 1
+    # 1 - r runs from 1 - a down to the uncovered part of the far arc point.
+    gap = wp.max(zero,-excess)
+    for j in range(power):
+        profile = bernstein_times_linear(profile,degree+j,gap+width,gap)
+    degree += power
+
+    half_lower = scalar_t(.5)*(one+lower)
+    profile = bernstein_times_linear(profile,degree,scalar_t(2)*a,a+far)
+    profile = bernstein_times_linear(profile,degree+1,half_lower+h/diameter,half_lower-h/diameter)
+    profile = bernstein_times_linear(profile,degree+2,one,one+width/(b+a))
+    profile = bernstein_times_linear(profile,degree+3,a,far)
+    g = bernstein_contraction(profile,degree+4,moments)
+    measure = scalar_t(2)*sine/(q+a)
+    return scalar_t(4)*eval_C_d(2,kernel)*rho*weight*width*measure*g

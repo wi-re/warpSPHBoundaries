@@ -96,6 +96,10 @@ def kernel_tensile_gradient(rows: InteractionRows, particle: int, hit: ElementIn
         return triangle_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
     if rows.points.shape[1] == 2:
         return edge_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    if rows.points.shape[1] == 1:
+        element = int(hit.element)
+        return disc_terms.disc_tensile_gradient(hit.query, rows.supports[particle], rows.points[element, 0],
+                                                rows.radii[element], kernel)
     return vec2(scalar_t(wp.nan))
 
 
