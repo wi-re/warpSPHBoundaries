@@ -1,9 +1,8 @@
 # Plan — boundary interactions from transforms, adjacency and the pipeline
 
-This is the only active plan. Everything under [parked/](parked/) is
-historical, including the previous plan
-([PLAN-2026-11-29.md](parked/PLAN-2026-11-29.md)) and all parked code: read it
-for derivations and reference, never as instructions. Survey evidence lives
+This is the only active plan. The previous plan and the parked code were
+removed in `0f15f2f` and remain at `5092c76`: read them for derivations and
+reference, never as instructions. Survey evidence lives
 in the external archive
 [repo-survey-20261128](../warpSPHDevelopment/curvatureBoundaries/results/repo-survey-20261128/README.md)
 and the [parallel-logic survey](../warpSPHDevelopment/curvatureBoundaries/results/parallel-logic-survey-20261129/README.md).
@@ -165,8 +164,9 @@ change the geometry order or the outstanding physical acceptance criteria.
    changing them. Verify each surviving command works from a clean checkout.
    Review older branch changes individually before any merge.
 5. **Retain cylinder support and identify its flow consumer.** The registered
-   planar cylinder wake uses a 2D disc. Preserve both the disc and the 3D
-   cylinder operators, their derivations and independent references. Trace
+   planar cylinder wake uses a 2D disc. Preserve the disc operators and the
+   3D cylinder prototypes in `experimental/`, their derivations and
+   independent references. Trace
    the intended 3D flow-past-obstacle case at its configured resolution and
    record the inputs, missing wall terms and physical observable, including
    obstacle drag. Qualify it in the existing geometry order. The planar
@@ -227,6 +227,21 @@ change the geometry order or the outstanding physical acceptance criteria.
    roughly $((1+d)/(1-d))^k$. W6 in FP32 has 15% error at $d=0.8$; the
    absolute error stays near rounding of the full chord. The tensile
    trace's positive Bernstein charts are a candidate route.
+
+7. **Separate experimental work from maintained scripts.** `scripts/` keeps
+   maintained drivers: `bench_continuity_wall.py` and its resource capture.
+   A root-level `experimental/` holds derivation work and experimental
+   scripts. It receives the 3D cylinder and polyhedral prototypes, their
+   check drivers and offline references, and the 2D helpers they import.
+   The `₂F₁` and Carlson drivers move there until 6.5 replaces them with
+   tests. The tank fixture that tests import moves into `tests/`. Delete
+   the 2D Warp prototypes and check drivers, the HTML and plot report
+   builders, the case drivers that belong with warpSPHCases (two use
+   quadrature), Maple files nothing references, and the notebooks. Check
+   imports, commands and documentation links before each move or
+   deletion. **Acceptance:** no source or test imports `scripts/` or
+   `experimental/`, the tank-fixture tests pass in FP32 and FP64 on CUDA,
+   and no documentation link points at a removed file.
 
 ## Order of work
 
