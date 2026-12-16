@@ -21,7 +21,7 @@ Steps 1–12 are complete. Steps 13–14 remain in read-only qualification.
 Rest balance, obstacle containment and several driven-flow outputs fail
 their checks. The source of the bulk flow errors and the contribution of
 wall terms are open. Step 15 remains blocked.
-[Benchmark references](docs/benchmark-references.md) · [Case audit](results/solver-case-audit/case-audit.md)
+Benchmark references at `30e6f1e^:docs/benchmark-references.md` · [Case audit](results/solver-case-audit/case-audit.md)
 
 Cleanup step 2 is ready for review. The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
 own the case commands and comparisons. The former experiments directory
@@ -34,11 +34,14 @@ subdivision and evaluates at most two `₂F₁` pairs per interaction. The
 disc C4 tensile gradient is rejected
 at setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/) ·
 [Tensile trace](results/tensile-trace-20261216/)
+Cleanup stage 7 is ready for review. `scripts/` keeps the maintained
+benchmark driver and `experimental/` holds the 3D prototypes and the
+special-function drivers. [Verification](results/cleanup-stage7/README.md)
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
-[Weirs](docs/warpsph-weir-rotating-comparison.md#corrected-free-surface-runs) ·
-[Tanks](docs/warpsph-sloshing-rest-comparison.md#corrected-open-tank-runs)
+Weir and tank runs at `30e6f1e^:docs/warpsph-weir-rotating-comparison.md`
+and `30e6f1e^:docs/warpsph-sloshing-rest-comparison.md`
 
 ## Decisions
 
@@ -236,8 +239,8 @@ change the geometry order or the outstanding physical acceptance criteria.
    The `₂F₁` and Carlson drivers move there until 6.5 replaces them with
    tests. The tank fixture that tests import moves into `tests/`. Delete
    the 2D Warp prototypes and check drivers, the HTML and plot report
-   builders, the case drivers that belong with warpSPHCases (two use
-   quadrature), Maple files nothing references, and the notebooks. Check
+   builders, the case drivers that belong with warpSPHCases, Maple files
+   nothing references, and the notebooks. Check
    imports, commands and documentation links before each move or
    deletion. **Acceptance:** no source or test imports `scripts/` or
    `experimental/`, the tank-fixture tests pass in FP32 and FP64 on CUDA,
