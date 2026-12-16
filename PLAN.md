@@ -231,8 +231,10 @@ change the geometry order or the outstanding physical acceptance criteria.
       the function returns its computed value with a stated error bound;
       cancellation is not a reason to return NaN. Only genuine poles and
       non-real inputs give NaN. Each chart inside `hyp2f1` may iterate up
-      to a fixed cap of about 64 steps in FP32 and 128 in FP64, stopping
-      early on its error bound. This cap applies to `hyp2f1` only, not to
+      to a fixed cap of 128 steps in FP32 and 256 in FP64, stopping early
+      on its error bound. The cap was raised from about 64 and 128 after
+      sampling showed that the large-parameter corners need up to about
+      124 and 193 terms. This cap applies to `hyp2f1` only, not to
       wall-term code. Qualify parameter regions,
       transitions, near-integer gaps and consumer parameters against Maple,
       with CPU and CUDA agreement and per-region cost. Audit the reciprocal
