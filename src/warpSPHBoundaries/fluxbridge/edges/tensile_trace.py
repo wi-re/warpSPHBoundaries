@@ -1,8 +1,23 @@
 """Wendland C2/C4 fifth-power line trace in support coordinates.
 
-Use the archived Bernstein/Pearson reduction for the unweighted gradient.
-Only two Gauss moments seed the degree-41 recurrence. All other moments
-follow by finite algebra at Core precision.
+The integrand w(r)^5 is a positive Bernstein polynomial in r and the
+deficit 1 - r, so every contraction sums positive terms. Two charts map an
+edge interval to [0, 1]:
+
+- The Euler chart x = r + s on the interval itself, when its Euler
+  coordinates differ by at most a factor of 256. Then r and 1 - r are
+  quadratics over D = 1 + e t, and the trace is a degree-82 Bernstein
+  polynomial against D^-42.
+- Otherwise the difference or sum of prefixes from the foot of the
+  perpendicular, each a degree-41 Bernstein polynomial against
+  1/sqrt(t (kappa + z t)), kappa = 2d/(r + d).
+
+The moments follow from one pair of Gauss seeds and outward Pearson
+recurrences with positive multipliers. A prefix with kappa < 1/4 starts
+from an elementary logarithm instead. Two prefixes with kappa >= 1/4 end
+within r <= 7d, so their Euler coordinates differ by at most 14^2 = 196
+and the Euler chart takes the interval. An interaction therefore
+evaluates at most one Gauss pair.
 """
 
 import math
@@ -49,9 +64,10 @@ def chord_weights(kappa: scalar_t, z: scalar_t, beta: _weight_vector, degree: in
         for i in range(1, degree+1):
             weights[i] = one / scalar_t(i)
         return weights
-    if kappa < one / scalar_t(16):
+    if kappa < one / scalar_t(4):
         # H_j = integral (1-t)^j / sqrt(t*(kappa+z*t)). Advance
-        # H_j and D_j=H_{j-1}-H_j from the elementary logarithm.
+        # H_j and D_j=H_{j-1}-H_j from the elementary logarithm. The
+        # upward Pearson recurrence from i=0 stays accurate below 1/4.
         root = wp.sqrt(z)
         h = scalar_t(2) * wp.log((one + root) / wp.sqrt(kappa)) / root
         delta = (one - half*kappa*h) / z
@@ -128,25 +144,29 @@ def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t, c2: bool) -> scalar_t:
     return (ratio*total)*outer
 
 
-_tail_weights = wp.types.vector(length=83, dtype=scalar_t)
+_euler_weights = wp.types.vector(length=83, dtype=scalar_t)
 _quartic = wp.types.vector(length=5, dtype=scalar_t)
 _v3 = wp.types.vector(length=3, dtype=scalar_t)
 
 
 @wp.func
-def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: scalar_t, c2: bool) -> scalar_t:
+def _euler_trace(width: scalar_t, x0: scalar_t, x1: scalar_t, r0: scalar_t, r1: scalar_t,
+                 gap0: scalar_t, gap1: scalar_t, c2: bool) -> scalar_t:
     # Euler coordinate x=r+s. With x=x0*(1+e*t), both r and (1-r)
     # are quadratics divided by D=1+e*t, ds=e*r/D dt. Integrate the
     # resulting Bernstein polynomial of degree 82 against D^-42.
     one, two = scalar_t(1), scalar_t(2)
-    r0, r1 = wp.sqrt(d*d+lo*lo), wp.sqrt(d*d+hi*hi)
-    x0 = r0+lo
-    e = (hi-lo)*(one+(hi+lo)/(r0+r1))/x0
+    # x1-x0 = (s1-s0)(x0+x1)/(r0+r1) has no cancellation on either side.
+    e = width*((x0+x1)/(r0+r1))/x0
     right = one+e
+    rho = wp.sqrt(right)
     bend = x0*e*e/scalar_t(4)
-    rad = _v3(r0, r0+x0*e/two, r1*right)
-    gap = _v3(gap0, (gap0+gap1*right)/two+bend, gap1*right)
-    den = _v3(one, one+e/two, right)
+    # Scale the i-th Bernstein coefficient by rho^-i and the i-th moment
+    # by rho^i. Each quadratic factor then ends at its values at x0 and x1,
+    # and no moment underflows for the large e of a long interval.
+    rad = _v3(r0, (r0+x0*e/two)/rho, r1)
+    gap = _v3(gap0, ((gap0+gap1*right)/two+bend)/rho, gap1)
+    den = _v3(one, (one+e/two)/rho, one)
     gscale = wp.max(gap[0], wp.max(gap[1], gap[2]))
     if gscale == scalar_t(0):
         return scalar_t(0)
@@ -160,21 +180,25 @@ def _tail_piece(d: scalar_t, lo: scalar_t, hi: scalar_t, gap0: scalar_t, gap1: s
             multiplicity = scalar_t((1+int(i==1))*(1+int(j==1)))
             q[i+j] += multiplicity*(den[i]*den[j]+linear*rad[i]*den[j]
                                      +quadratic*rad[i]*rad[j])
-    # Euler beta integral and Gauss's quadratic transformation at the
-    # middle pair. All outward Pearson updates have positive multipliers.
-    weights = _tail_weights()
-    z = e/(two+e)
+    # Middle pair i=40,41: C(82,i) B(i+1,83-i) 2F1(42,i+1;84;-e). Quadratic
+    # transformations give (2/(1+rho))^(2a) 2F1(a-41.5,a;42.5;zeta)/83 with
+    # a=i+1 and sqrt(zeta)=(rho-1)/(rho+1)=e/(1+rho)^2. Scaled by rho^i,
+    # the prefactor is (1-zeta)^a/(83 rho) with 1-zeta=4 rho/(1+rho)^2.
+    # All outward Pearson updates have positive multipliers.
+    weights = _euler_weights()
+    root = e/((one+rho)*(one+rho))
+    complement = scalar_t(4)*rho/((one+rho)*(one+rho))
     for j in range(2):
         a = scalar_t(41+j)
-        weights[40+j] = (wp.pow(one+e/two, -a)/scalar_t(83)
-                         * hyp2f1(a/two,(a+one)/two,scalar_t(42.5),z*z))
+        weights[40+j] = (wp.pow(complement, a)/(scalar_t(83)*rho)
+                         * hyp2f1(a-scalar_t(41.5), a, scalar_t(42.5), root*root))
+    # Pearson multiplier (i-40)(2+e), divided by rho for the scaled moments.
+    step = rho+one/rho
     for i in range(40,81):
-        m = e*scalar_t(i-40)+scalar_t(2*i-80)
-        weights[i+2] = (scalar_t(82-i)*weights[i]+m*weights[i+1])/(scalar_t(i+2)*right)
+        weights[i+2] = (scalar_t(82-i)*weights[i]+scalar_t(i-40)*step*weights[i+1])/scalar_t(i+2)
     for j in range(40):
         i = 39-j
-        m = e*scalar_t(i-40)+scalar_t(2*i-80)
-        weights[i] = (scalar_t(i+2)*right*weights[i+2]-m*weights[i+1])/scalar_t(82-i)
+        weights[i] = (scalar_t(i+2)*weights[i+2]+scalar_t(40-i)*step*weights[i+1])/scalar_t(82-i)
     # Contract the radial Jacobian, the deficit factors and the five quartics.
     # Rescale the deficit first to avoid losing small rim contributions.
     for k in range(31):
@@ -217,31 +241,23 @@ def tensile_edge_flux(query: vec2, a: vec2, b: vec2, support: scalar_t, c2: bool
     lo, hi = wp.max(-chord, lower), wp.min(chord, upper)
     if lo >= hi:
         return vec2(scalar_t(0))
-    u = (chord-wp.abs(lo))*(chord+wp.abs(lo))/(one+wp.sqrt(d*d+lo*lo))
-    v = (chord-wp.abs(hi))*(chord+wp.abs(hi))/(one+wp.sqrt(d*d+hi*hi))
     normal = vec2(tangent[1], -tangent[0])
-    if lo*hi > scalar_t(0):
-        a0, a1 = wp.min(wp.abs(lo),wp.abs(hi)), wp.max(wp.abs(lo),wp.abs(hi))
-        g0, g1 = wp.max(u,v), wp.min(u,v)
-        x0 = wp.sqrt(d*d+a0*a0)+a0
-        x1 = wp.sqrt(d*d+a1*a1)+a1
-        # In a short interval two centre-line primitives can agree to
-        # machine precision. Integrate the interval itself in that chart.
-        if x1 <= scalar_t(4)*x0:
-            # Keep each Gauss argument (e/(2+e))² below 0.06,
-            # within the shared finite Gauss evaluator's convergence bound.
-            if x1 > scalar_t(1.6)*x0:
-                stretch = wp.pow(x1/x0, one/scalar_t(3))
-                xa, xb = x0*stretch, x1/stretch
-                sa = (xa-d)*(xa+d)/(scalar_t(2)*xa)
-                sb = (xb-d)*(xb+d)/(scalar_t(2)*xb)
-                ga = (chord-sa)*(chord+sa)/(one+wp.sqrt(d*d+sa*sa))
-                gb = (chord-sb)*(chord+sb)/(one+wp.sqrt(d*d+sb*sb))
-                return normal*(_tail_piece(d,a0,sa,g0,ga,c2)+_tail_piece(d,sa,sb,ga,gb,c2)
-                               +_tail_piece(d,sb,a1,gb,g1,c2))
-            return normal*_tail_piece(d,a0,a1,g0,g1,c2)
+    # The trace is even in s. Reflect an interval on the negative side.
+    if hi <= scalar_t(0):
+        lo, hi = -hi, -lo
+    r0, r1 = wp.sqrt(d*d+lo*lo), wp.sqrt(d*d+hi*hi)
+    u = (chord-wp.abs(lo))*(chord+wp.abs(lo))/(one+r0)
+    v = (chord-hi)*(chord+hi)/(one+r1)
+    x0 = r0+lo
+    if lo < scalar_t(0):
+        x0 = d*(d/(r0-lo))
+    x1 = r1+hi
+    # Euler chart up to e=255. Its scaled moments then span about 30
+    # decades, inside the FP32 range.
+    if x1 <= scalar_t(256)*x0:
+        return normal*_euler_trace(hi-lo, x0, x1, r0, r1, u, v, c2)
     left = _prefix(d, wp.abs(lo), u, c2)
     right = left
-    if wp.abs(lo) != wp.abs(hi):
-        right = _prefix(d, wp.abs(hi), v, c2)
-    return normal * (wp.sign(hi)*right - wp.sign(lo)*left)
+    if wp.abs(lo) != hi:
+        right = _prefix(d, hi, v, c2)
+    return normal * (right - wp.sign(lo)*left)
