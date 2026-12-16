@@ -473,6 +473,18 @@ $[1+R(W/W_{\rm ref})^4]\nabla W$ with
 $G+R[W(0,H)/W_{\rm ref}]^4T$. Its density weight and displacement
 scaling belong to the solver. The periodic triangle and open tank experiments apply this
 sum before scaling the displacement.
+
+`edges/tensile_trace.py` writes $w^5$ in the Bernstein basis of $r$ and
+$1-r$, whose coefficients are all positive, and contracts it with exact
+moments in one of two charts. An interval whose Euler coordinates $x=r+s$
+differ by at most a factor of 256 uses the Euler chart on the interval
+itself. There $r$ and $1-r$ are quadratics over a linear denominator, and
+the moments scaled by $\sqrt{x_1/x_0}^{\,i}$ stay within the FP32 range.
+Longer intervals use the sum or difference of prefixes from the foot of
+the perpendicular. Each chart's moments follow from one pair of real
+$_2F_1$ seeds by outward Pearson recurrences with positive multipliers. A
+prefix with $\kappa=2d/(r+d)<1/4$ starts from an elementary logarithm
+instead, so an interaction evaluates at most one $_2F_1$ pair.
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
 **Disc tensile gradient.** Discs have no Warp tensile gradient yet, and
