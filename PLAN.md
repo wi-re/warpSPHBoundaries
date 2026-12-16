@@ -30,10 +30,13 @@ has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
 Step 3 starts with the parked implementations after review.
 Cleanup stages 6.1 to 6.3 are ready for review. Disc `G` and `C − λI`
 are exact for every radius. The straight-edge tensile trace has no
-subdivision and evaluates at most two `₂F₁` pairs per interaction. The
-disc C4 tensile gradient is rejected
-at setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/) ·
+subdivision and evaluates at most two `₂F₁` pairs per interaction.
+[Gauss and disc audit](results/gauss-audit-20261215/) ·
 [Tensile trace](results/tensile-trace-20261216/)
+Cleanup stage 6.4 is ready for review. The disc C2 and C4 tensile gradient
+is exact for every radius and matches Maple on the registered
+`obstaclePair` discs. FP64 on the sparse bench lattice stays below
+1 M/s. [Qualification and throughput](results/disc-tensile-20261216/README.md)
 Cleanup stage 7 is ready for review. `scripts/` keeps the maintained
 benchmark and special-function drivers; `experimental/` holds the 3D
 prototypes. [Verification](results/cleanup-stage7/README.md)
@@ -207,8 +210,12 @@ change the geometry order or the outstanding physical acceptance criteria.
       **Acceptance:** [`maple/72_triangle_tensile_shift.mpl`](maple/72_triangle_tensile_shift.mpl)
       on the same inputs and a repeated FP32/FP64 CUDA scaling sweep. The
       surveyed FP64 rates are 0.10–0.29 M/s.
-   4. **Exact disc tensile gradient.** Reduce the degree-40 C4 fifth power
-      through the shared Carlson moments and a stable finite contraction.
+   4. **Exact disc tensile gradient.** Reduce the degree-42 C4 and degree-27
+      C2 fifth powers through the shared Carlson moments and a stable finite
+      contraction.
+      **Acceptance:** [`maple/73_disc_tensile_shift.mpl`](maple/73_disc_tensile_shift.mpl)
+      on the same inputs on the registered `obstaclePair` discs, including
+      contact, both tangencies and $R<h$, and a FP32/FP64 CUDA scaling sweep.
    5. **Special-function library.** The Carlson forms, the complete and
       incomplete elliptic integrals and the real Gauss `₂F₁` are approved
       special functions. Qualify them as library functions independently
