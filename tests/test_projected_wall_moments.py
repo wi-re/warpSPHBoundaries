@@ -23,10 +23,9 @@ def _contract(rows: fb.InteractionRows, kernel: int, value: vec2, jacobian: mat2
             output[i] = fb.projected_affine(rows, i, hit, kernel, value, jacobian)
 
 
-def test_projected_affine_triangle_at_support_and_contact(tensor, maple, monkeypatch, tmp_path):
+def test_projected_affine_triangle_at_support_and_contact(tensor, maple, tmp_path):
     root = Path(__file__).resolve().parents[1]
-    monkeypatch.syspath_prepend(str(root / "scripts"))
-    from check_mirrored_hydrostatic_tank import tank_case, tank_system
+    from tank_fixture import tank_case, tank_system
     from warpSPH.runner.runner import prepareContext
 
     like = tensor(0)

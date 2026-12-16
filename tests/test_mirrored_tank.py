@@ -1,6 +1,5 @@
 """Resolved pressure and continuity on the open hydrostatic tank's first floor row."""
 from dataclasses import replace
-from pathlib import Path
 import subprocess
 
 import pytest
@@ -11,9 +10,8 @@ from test_registered_geometry import _maple_literal, maple
 pytestmark = pytest.mark.registered_case
 
 
-def test_mirrored_tank_floor_load_and_rate(tensor, maple, monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    from check_mirrored_hydrostatic_tank import tank_case, tank_system
+def test_mirrored_tank_floor_load_and_rate(tensor, maple, tmp_path):
+    from tank_fixture import tank_case, tank_system
     from warpSPH.runner import run
 
     case, spec = tank_case(tmp_path)

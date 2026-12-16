@@ -10,11 +10,10 @@ from test_registered_geometry import _maple_literal, maple
 
 @pytest.mark.parametrize("wall,projected", [("triangles", False), ("polygons", False), ("triangles", True)])
 @pytest.mark.parametrize("slip", ["noSlip", "freeSlip"])
-def test_affine_viscosity_on_tank_floor(tensor, wall, projected, slip, maple, monkeypatch, tmp_path):
+def test_affine_viscosity_on_tank_floor(tensor, wall, projected, slip, maple, tmp_path):
     root = Path(__file__).resolve().parents[1]
-    monkeypatch.syspath_prepend(str(root / "scripts"))
     from warpSPHCases.tank import fixed_tank_walls
-    from check_mirrored_hydrostatic_tank import tank_case, tank_system
+    from tank_fixture import tank_case, tank_system
     from warpSPH.configurations.compute import neighborSearchOptions
     from warpSPH.configurations.region import BCType
     from warpSPH.modules.deltaSPH.elementWall import (
