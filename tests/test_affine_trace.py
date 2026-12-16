@@ -9,8 +9,8 @@ element call for each stage's boundary adjacency and state, evaluates
 interaction on those inputs, and compares it with maple/62_affine_trace.mpl.
 For triangles Maple forms C - λI from the area moments I_{e_j+e_k}[K_1] and
 I_0[W], not from the boundary form the Warp evaluator uses; for a directed
-edge it integrates the edge's own share exactly. Discs have no C - λI
-evaluator yet and are rejected at setup.
+edge it integrates the edge's own share exactly. Discs use the same area
+moments, while Warp contracts the arc form in the factored Carlson measure.
 """
 
 from pathlib import Path
@@ -37,7 +37,7 @@ def record_traces(rows: fb.InteractionRows, query_slots: wp.array(dtype=wp.int32
                   offsets: wp.array(dtype=wp.int32), terms: wp.array3d(dtype=scalar_t)):
     particle = wp.tid()
     slot = query_slots[particle]
-    if slot < 0 or rows.points.shape[1] == 1:
+    if slot < 0:
         return
     for candidate in range(fb.interaction_count(rows, particle)):
         hit = fb.element_interaction(rows, particle, candidate)
@@ -118,13 +118,15 @@ def trace_tolerance(kernel, record, eps):
 
     Up to three edges each run the truncated-power recurrences of the zeroth
     and first tangential traces over the kernel's degree, with moments bounded
-    by 2, scaled by C (the trace is dimensionless). The periodic chart shift
-    moves the query by a few ulps of the domain.
+    by 2, scaled by C (the trace is dimensionless). A disc's Carlson
+    contraction runs over that degree raised by its four linear factors. The
+    periodic chart shift moves the query by a few ulps of the domain.
     """
     normalization, degree, mass = _KERNELS[kernel]
     h = torch.tensor(record["supports"], dtype=torch.float64)[:, None]
-    width = torch.ones(1, len(record["elements"]), dtype=torch.float64)
-    return eps * normalization * width * (12 * (degree + 1) * mass + 8 * max(record["extent"]) / h)
+    discs = torch.tensor([len(points) == 1 for points in record["elements"]])[None, :]
+    steps = (degree + 1) + 4 * discs
+    return eps * normalization * (12 * steps * mass + 8 * max(record["extent"]) / h)
 
 
 def check_traces(observed, expected, record, kernel, eps):
@@ -163,6 +165,7 @@ def observe_traces(case_name, steps, kind, tensor):
     ("openFlow", 1, "triangles"), ("openFlow", 1, "polygons"),
     ("movingObstacle", 2, "triangles"), ("movingObstacle", 2, "polygons"),
     ("obstaclePair", 2, "triangles"), ("obstaclePair", 2, "polygons"),
+    ("movingObstacle", 2, "discs"), ("drivenSquare", 2, "discs"), ("obstaclePair", 2, "discs"),
 ])
 def test_affine_trace_matches_maple_on_registered_bodies(tensor, maple, case_name, steps, kind):
     records = observe_traces(case_name, steps, kind, tensor)

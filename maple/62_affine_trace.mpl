@@ -11,20 +11,28 @@
 # follow 27_continuity_wall.mpl. The driver supplies binary-rational inputs;
 # values print at 30 digits.
 #
-# Discs have no Warp C - lambda I yet; their exact reference comes from the
-# area moments, as for a triangle. Read after 26_registered_geometry.mpl and
+# A disc uses the same area moments as a triangle, independently of the arc
+# form the Warp evaluator uses. A negative radius is the exterior of the
+# circle; C - lambda I over the whole support vanishes since W = 0 on its
+# boundary, so the exterior gives the opposite of the disc. A grazing lens
+# cancels many digits in the disc's area moments, so discs use 120 digits. Read after 26_registered_geometry.mpl and
 # 27_continuity_wall.mpl.
 Digits := 40:
 
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
 
 exactAffineTrace := proc(q,h,points,radius,kernel)
-    local j,k,e,lambda,geom;
+    local j,k,e,lambda,geom,orientation;
     e := [[1,0],[0,1]];
-    geom := `if`(nops(points)=3,["triangle",points],["disc",points[1],radius]);
+    if nops(points)=3 then
+        geom := ["triangle",points]; orientation := 1;
+    else
+        geom := ["disc",points[1],abs(radius)]; orientation := signum(radius);
+        Digits := 120;
+    end if;
     lambda := MomentReference:-Moment(geom,q,h,kernel,"W",[0,0]);
-    return [seq(seq(evalf(MomentReference:-Moment(geom,q,h,kernel,"K1",e[j] +~ e[k])
-                          - `if`(j=k,lambda,0)),k=1..2),j=1..2)];
+    return [seq(seq(evalf(orientation*(MomentReference:-Moment(geom,q,h,kernel,"K1",e[j] +~ e[k])
+                          - `if`(j=k,lambda,0))),k=1..2),j=1..2)];
 end proc:
 
 affineTrace := proc(q,h,points,radius,kernel)
@@ -41,7 +49,6 @@ checkAffineTrace := proc(kernel,queries,supports,elements,radii,periods,periodic
     local i,k,j,sx,sy,q,h,images,lower,upper,B,w;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     for k to nops(elements) do
-        if nops(elements[k]) = 1 then next end if;
         lower := [seq(min(seq(w[j],w in elements[k]))-radii[k],j=1..2)];
         upper := [seq(max(seq(w[j],w in elements[k]))+radii[k],j=1..2)];
         for i to nops(queries) do

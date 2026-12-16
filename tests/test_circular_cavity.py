@@ -39,6 +39,9 @@ def _evaluate_cavity(rows: fb.InteractionRows, kernel: int, out: wp.array2d(dtyp
             out[i, 11] = area/(h*h)
             up = vec2(scalar_t(0), scalar_t(1))
             out[i, 12] = fb.sector_area(rows, i, hit, up, scalar_t(1), scalar_t(0))/(h*h)
+            trace = fb.kernel_affine_trace(rows, i, hit, kernel)
+            out[i, 13] = trace[0, 0]
+            out[i, 14] = trace[1, 1]
 
 
 def test_couette_cavity_terms(tensor, maple):
@@ -55,10 +58,10 @@ def test_couette_cavity_terms(tensor, maple):
     kernel = KernelFunctions.Wendland2
     terms = (fb.Term.kernel_occupancy, fb.Term.morris_weight, fb.Term.kernel_gradient,
              fb.Term.kernel_laplacian, fb.Term.kernel_first_moment, fb.Term.laplacian_first_moment,
-             fb.Term.cover_vector, fb.Term.sector_area)
+             fb.Term.affine_gradient_trace, fb.Term.cover_vector, fb.Term.sector_area)
     fb.require_terms(bodies, terms, kernel, domain)
     adjacency = fb.build_adjacency(groups['discs'], positions, supports, domain)
-    actual = x.new_zeros((len(x), 13))
+    actual = x.new_zeros((len(x), 15))
     fb.evaluate({'discs': adjacency}, positions, supports, domain, operation={'discs': _evaluate_cavity},
                 status=adjacency.status, inputs=(kernel.value,), outputs=(wp.from_torch(actual),))
     assert wp.to_torch(adjacency.status).item() == 0
@@ -79,7 +82,8 @@ for x in {_maple_literal(x.tolist())} do
     contact := [`if`(abs(gap)<h,gap/h,0), `if`(abs(gap)<h,-signum(x),0),
                 `if`(gap<h,signum(x)*max(0,gap)/h,0)]:
     row := [1-mass, 14-h^2*m("K1",[0,0]), -h*m("K1",[1,0]), -h^2*lap([0,0]),
-            -m("W",[1,0])/h, -h*lap([1,0]), op(contact), 1-mass, Pi*h/3*m("coneK1",[1,0]), outside, outside/2]:
+            -m("W",[1,0])/h, -h*lap([1,0]), op(contact), 1-mass, Pi*h/3*m("coneK1",[1,0]), outside, outside/2,
+            mass-m("K1",[2,0]), mass-m("K1",[0,2])]:
     printf("ROW %s\n", StringTools:-Join(map(v -> sprintf("%.22e",evalf(v)), row)," ")):
 end do:
 quit:

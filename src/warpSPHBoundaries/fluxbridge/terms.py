@@ -7,8 +7,8 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from .discs import terms as disc_terms
 from .discs.coverage import disc_sector_area
-from .discs.terms import (disc_kernel_first_moment, disc_kernel_gradient, disc_kernel_laplacian,
-                         disc_kernel_occupancy, disc_laplacian_first_moment)
+from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
+                         disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment)
 from .edges.laplacian import segment_affine_laplacian_flux
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
@@ -147,7 +147,9 @@ def kernel_affine_trace(rows: InteractionRows, particle: int, hit: ElementIntera
     if rows.points.shape[1] == 2:
         return edge_affine_trace(hit.query, rows.supports[particle], rows.points,
                                  int(hit.element), kernel)
-    return mat22(scalar_t(wp.nan))
+    element = int(hit.element)
+    return disc_affine_trace(hit.query, rows.supports[particle], rows.points[element, 0],
+                             rows.radii[element], kernel)
 
 
 @wp.func

@@ -7,21 +7,35 @@ boundary arc inside the query support. G is radial,
 G = sign(R) g (x - c)/|x - c|, and g is the factored Carlson arc flux of
 `factored.disc_flux` at unit support, scaled by 1/h. It is exact for every
 radius and query position (docs/derivations/disc-moments.md).
+
+C - λI = -int_(arc) y W n^T ds. With A = (x - c)/|x - c|, B perpendicular
+to it, d = |x - c|/h and rho = |R|/h, reflection leaves
+
+    C - λI = -sign(R) (C_2 / d^2) [I_A A A^T + I_B B B^T],
+    I_A = int w (2d(rho - d) - L)(2d rho - L) du,
+    I_B = int w (r - a)(r + a)(b - r)(b + r) du,
+
+over the half-angle u at the centre, with r the query distance in
+supports, L = r^2 - a^2, a = |d - rho| and b = d + rho
+(`factored.disc_trace_moments`). A concentric query sees the whole circle
+at r = rho: C - λI = -sign(R) pi C_2 rho^2 w(rho) I.
 """
 
 import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
+from warpSPHCore.kernels.eval_kernel import eval_k
+from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.wp_type_config import scalar_t
 
 from ..math.kernel_layers import moments_t
-from ..types.geometry import vec2
+from ..types.geometry import mat22, vec2
 from ..types.terms import Term
-from .factored import WIDTH, disc_flux, poly
+from .factored import WIDTH, disc_flux, disc_trace_moments, poly
 from .volume import (FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_cover,
                      disc_occupancy_cover, disc_volume_moment)
 
 # Requests this discretization evaluates.
-TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian,
+TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment,
                    Term.morris_weight, Term.cover_vector, Term.sector_area})
 TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})}
@@ -108,6 +122,9 @@ def disc_kernel_laplacian(query: vec2, support: scalar_t, centre: vec2, radius: 
 # The gradient contraction raises the profile degree by four; Wendland6
 # needs the widest workspace.
 _gradient_coefficients = wp.types.vector(length=max(WIDTH.values()), dtype=scalar_t)
+# The affine trace contracts the layer polynomial (degree eleven at most)
+# with four further linear factors.
+_trace_coefficients = wp.types.vector(length=16, dtype=scalar_t)
 
 
 @wp.func
@@ -122,3 +139,24 @@ def disc_kernel_gradient(query: vec2, support: scalar_t, centre: vec2, radius: s
     gradient, unused = disc_flux(wp.abs(radius) * h_inv, distance * h_inv, kernel,
                                  _gradient_coefficients(), True)
     return delta * (wp.sign(radius) * gradient * h_inv / distance)
+
+
+@wp.func
+def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                      kernel: wp.int32) -> mat22:
+    """C - λI of the disc's solid within the support; dimensionless (module docstring)."""
+    delta = query - centre
+    distance = wp.length(delta)
+    rho = wp.abs(radius) / support
+    norm = eval_C_d(2, kernel)
+    if distance == scalar_t(0):
+        isotropic = scalar_t(0)
+        if rho < scalar_t(1):
+            isotropic = -wp.sign(radius) * scalar_t(wp.pi) * norm * rho * rho * eval_k(rho, 2, kernel)
+        return mat22(isotropic, scalar_t(0), scalar_t(0), isotropic)
+    d = distance / support
+    axial, transverse = disc_trace_moments(rho, d, kernel, _trace_coefficients())
+    scale = -wp.sign(radius) * norm / (d * d)
+    axis = delta / distance
+    normal = vec2(-axis[1], axis[0])
+    return wp.outer(axis, axis) * (scale * axial) + wp.outer(normal, normal) * (scale * transverse)

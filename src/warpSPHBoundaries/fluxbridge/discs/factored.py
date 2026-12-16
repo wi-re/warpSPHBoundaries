@@ -169,6 +169,27 @@ def integrate(profile: poly, endpoint: scalar_t, near: scalar_t, width: scalar_t
 
 
 @wp.func
+def arc_layer(knot: scalar_t, a: scalar_t, b: scalar_t, centre: scalar_t, half_span: scalar_t):
+    """Radial interval of one kernel layer on the disc arc, from r=a to r=a+width.
+
+    Returns its margin (empty unless positive), the excess of the far arc
+    point beyond the knot, the clipped far radius q, the width, the Carlson
+    sine of the clipped half-angle and the lower Carlson argument.
+    """
+    diameter = scalar_t(2)*half_span
+    margin = (wp.max(knot,half_span)-centre)+wp.min(knot,half_span)
+    excess = (centre-knot)+half_span
+    q = wp.min(b,knot)
+    width = wp.min(diameter,margin)
+    sine = scalar_t(1)
+    lower = scalar_t(0)
+    if excess>scalar_t(0):
+        sine = wp.sqrt((width/diameter)*((q+a)/(b+a)))
+        lower = excess/diameter
+    return margin,excess,q,width,sine,lower
+
+
+@wp.func
 def disc_flux(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly,
               evaluate_gradient: bool):
     zero = scalar_t(0)
@@ -196,20 +217,11 @@ def disc_flux(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly,
     rf = zero
     have_whole_arc = bool(False)
     for i in range(layers.count):
-        knot = layers.radii[i]
-        margin = (wp.max(knot,half_span)-centre)+wp.min(knot,half_span)
+        margin,excess,q,width,sine,lower = arc_layer(layers.radii[i],a,b,centre,half_span)
         if margin<=zero:
             continue
-        excess = (centre-knot)+half_span
-        q = wp.min(b,knot)
-        width = wp.min(diameter,margin)
         h = scalar_t(.5)*width
         mid = a+h
-        sine = one
-        lower = zero
-        if excess>zero:
-            sine = wp.sqrt((width/diameter)*((q+a)/(b+a)))
-            lower = excess/diameter
         # Distinct truncated powers can end at the same farthest point.
         if excess>zero or not have_whole_arc:
             rf,moments = radial_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),coefficients)
@@ -259,3 +271,69 @@ def disc_flux(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly,
         l = integrate(normal*profile+radial,normal*endpoint,a,width,rf,moments,spline)
         laplacian += weight*measure*l
     return scalar_t(4)*norm*rho*gradient, scalar_t(2)*norm*laplacian
+
+
+@wp.func
+def disc_trace_moments(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly):
+    """Arc integrals over du of w (2d(rho-d) - L)(2d rho - L) and w (r-a)(r+a)(b-r)(b+r).
+
+    Unit support, d > 0, L = r^2 - a^2 = (r-a)(r+a), a = |d - rho|,
+    b = d + rho and u the half-angle at the disc centre. Each kernel layer
+    w = sum_n c_n (knot - r)^n is contracted in the local variable t with
+    r = a + h(1 + t); the factors (r-a), (r+a), (b-r), (b+r) keep the
+    near-centre and large-radius limits free of cancellation.
+    """
+    zero = scalar_t(0)
+    one = scalar_t(1)
+    centre = wp.max(rho,d)
+    half_span = wp.min(rho,d)
+    a = centre-half_span
+    if rho == zero or (wp.max(one,half_span)-centre)+wp.min(one,half_span)<=zero:
+        return zero, zero
+    b = rho+d
+    two_d = scalar_t(2)*d
+    layers = kernel_layers(kernel)
+    moments = type(coefficients)()
+    rf = zero
+    have_whole_arc = bool(False)
+    axial = zero
+    transverse = zero
+    for i in range(layers.count):
+        margin,excess,q,width,sine,lower = arc_layer(layers.radii[i],a,b,centre,half_span)
+        if margin<=zero:
+            continue
+        h = scalar_t(.5)*width
+        mid = a+h
+        if excess>zero or not have_whole_arc:
+            rf,moments = radial_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),coefficients)
+            have_whole_arc = excess<=zero
+
+        # Horner in knot - r = remainder - h t; endpoint is w at r = a.
+        remainder = wp.max(zero,-excess)+h
+        profile = type(coefficients)()
+        endpoint = zero
+        for k in range(layers.degree+1):
+            n = layers.degree-k
+            profile = times_linear(profile,k-1,remainder,-h)
+            profile[0] += layers.coefficients[i,n]
+            endpoint = endpoint*margin+layers.coefficients[i,n]
+        degree = layers.degree
+
+        # L = (h + h t)((mid + a) + h t).
+        square = type(coefficients)()
+        square[0] = h*(mid+a)
+        square[1] = h*(mid+a)+h*h
+        square[2] = h*h
+        first = -square
+        first[0] += two_d*(rho-d)
+        second = -square
+        second[0] += two_d*rho
+        axial_profile = product(product(profile,first),second)
+        sides = times_linear(times_linear(profile,degree,h,h),degree+1,mid+a,h)
+        sides = times_linear(times_linear(sides,degree+2,b-mid,-h),degree+3,b+mid,h)
+
+        measure = scalar_t(2)*sine/(q+a)
+        axial += measure*integrate(axial_profile,endpoint*(two_d*(rho-d))*(two_d*rho),
+                                   a,width,rf,moments,False)
+        transverse += measure*integrate(sides,zero,a,width,rf,moments,False)
+    return axial, transverse

@@ -125,11 +125,11 @@ def test_require_terms_rejects_what_the_discretizations_do_not_evaluate(tensor):
 
     fb.require_terms(straight, (G, L_0), kernel, plane)
     disc = _roster(triangle, _disc(tensor, tensor(0.25)))
-    fb.require_terms(disc, (G, L_0), kernel, plane)
-    # Discs have no exact affine trace or tensile gradient yet.
-    for term in (fb.Term.affine_gradient_trace, fb.Term.kernel_tensile_gradient):
-        with pytest.raises(NotImplementedError, match=re.escape(f"No {term.value} integral for discs")):
-            fb.require_terms(disc, (term,), KernelFunctions.Wendland4, plane)
+    fb.require_terms(disc, (G, L_0, fb.Term.affine_gradient_trace), kernel, plane)
+    # Discs have no exact tensile gradient yet.
+    term = fb.Term.kernel_tensile_gradient
+    with pytest.raises(NotImplementedError, match=re.escape(f"No {term.value} integral for discs")):
+        fb.require_terms(disc, (term,), KernelFunctions.Wendland4, plane)
     with pytest.raises(NotImplementedError, match="2D elements; the domain is 3D"):
         fb.require_terms(straight, (G,), kernel, _domain(tensor, 3))
     with pytest.raises(NotImplementedError, match="Gaussian"):
