@@ -226,13 +226,17 @@ change the geometry order or the outstanding physical acceptance criteria.
       is a failure. The current driver reports such inputs as unsupported
       and exits successfully. Replace the four-approximant agreement test
       with justified error criteria. User decisions of 2026-12-16: `hyp2f1` is
-      certified. It carries a running first-order error bound and returns
-      NaN when that bound exceeds a fixed multiple of $u|F|$, so cancellation
-      in a chart never produces an unbounded value. Genuine poles and
-      non-real inputs ($z>1$ except terminating polynomials) also give NaN.
-      The declared domain is the largest parameter box
-      $|a|,|b|,|c|\le L$ on the whole real axis in which every input is
-      certified; $L$ is set by measurement. Inside it an uncertified finite
+      certified. Each series it sums carries its absolute term mass, and a
+      chart returns a value only when that mass is at most $64|F|$, so
+      cancellation in a chart never produces an unbounded value. Otherwise
+      it returns NaN. Genuine poles and non-real inputs ($z>1$ except
+      terminating polynomials) also give a non-finite result. A finite
+      result must satisfy $|\tilde F-F|\le64u|F|(1+\kappa)$, with $\kappa$
+      the relative condition number from Maple. The declared domain is the
+      largest parameter box $|a|,|b|,|c|\le L$ on the whole real axis in
+      which every input with $\kappa\le64$ is certified; $L$ is set by
+      measurement. Near the real zeros of $F$, $\kappa$ is unbounded and no
+      evaluator is certified. Inside the domain an uncertified finite
       value is a failure. Outside it, coverage of certified values is
       reported by region, and the consumer parameters must be certified.
       Measured on a prototype, transforms and series lose accuracy far
