@@ -35,8 +35,8 @@ disc C4 tensile gradient is rejected
 at setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/) ·
 [Tensile trace](results/tensile-trace-20261216/)
 Cleanup stage 7 is ready for review. `scripts/` keeps the maintained
-benchmark driver and `experimental/` holds the 3D prototypes and the
-special-function drivers. [Verification](results/cleanup-stage7/README.md)
+benchmark and special-function drivers; `experimental/` holds the 3D
+prototypes. [Verification](results/cleanup-stage7/README.md)
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
@@ -232,12 +232,13 @@ change the geometry order or the outstanding physical acceptance criteria.
    trace's positive Bernstein charts are a candidate route.
 
 7. **Separate experimental work from maintained scripts.** `scripts/` keeps
-   maintained drivers: `bench_continuity_wall.py` and its resource capture.
+   maintained drivers: `bench_continuity_wall.py`, its resource capture,
+   and the `₂F₁` and Carlson drivers that check the shipped special
+   functions until 6.5 replaces them with tests.
    A root-level `experimental/` holds derivation work and experimental
    scripts. It receives the 3D cylinder and polyhedral prototypes, their
    check drivers and offline references, and the 2D helpers they import.
-   The `₂F₁` and Carlson drivers move there until 6.5 replaces them with
-   tests. The tank fixture that tests import moves into `tests/`. Delete
+   The tank fixture that tests import moves into `tests/`. Delete
    the 2D Warp prototypes and check drivers, the HTML and plot report
    builders, the case drivers that belong with warpSPHCases, Maple files
    nothing references, and the notebooks. Check
