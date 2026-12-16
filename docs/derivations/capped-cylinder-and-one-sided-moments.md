@@ -86,7 +86,7 @@ $[\sqrt{\max(0,r^2-R^2)},\min(c,r)]$ when the endpoints are ordered.
 The shell measure is $2\pi r\,dr\,dz$. Integrating $W$ and $-zW'(r)/r$ over
 these bands checks the occupancy and the oriented gradient independently,
 including the sign when the nearer cap changes. The report includes seven
-kernel profiles and controls at additional lengths. [Measured fields](../../results/capped-cylinder/capped-cylinder.html) · [Warp terms](../../scripts/cylinder_moments/capped_axis.py) · [Maple reference](../../maple/capped_cylinder_axis.mpl)
+kernel profiles and controls at additional lengths. [Measured fields](../../results/capped-cylinder/capped-cylinder.html) · [Warp terms](../../experimental/cylinder_moments/capped_axis.py) · [Maple reference](../../maple/capped_cylinder_axis.mpl)
 
 ## 2. Both caps, the side and a moving pressure plane
 
@@ -143,7 +143,7 @@ in the pole correction vanishes; at $d=R$ the entire quotient drops out.
 The partial-rim case needs ordinary elliptic integrals for these two terms.
 The finite-cylinder occupancy also needs the curved-side contribution.
 
-[Measured cap and gradient fields](../../results/capped-cylinder-rim/capped-cylinder-rim.html) · [Warp implementation](../../scripts/cylinder_moments/cap_trace.py) · [Independent Maple periods](../../maple/cap_trace_reference.mpl)
+[Measured cap and gradient fields](../../results/capped-cylinder-rim/capped-cylinder-rim.html) · [Warp implementation](../../experimental/cylinder_moments/cap_trace.py) · [Independent Maple periods](../../maple/cap_trace_reference.mpl)
 
 ### A finite basis at an offset rim without field-dependent cuts
 

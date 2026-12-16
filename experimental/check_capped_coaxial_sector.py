@@ -8,9 +8,9 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
+from support import time_evaluations
 from check_cylinder_axis import KERNELS
-from check_straight_moments import ROOT
+from support import ROOT
 from cylinder_moments.coaxial_sector import coaxial_sector_moment, coaxial_transverse_approach
 
 OUT = ROOT / "results/capped-coaxial-sector"

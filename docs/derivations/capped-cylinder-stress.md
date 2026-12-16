@@ -77,7 +77,7 @@ the square-root moments reduce to $\sin^{2j+1}t/(2j+1)$.
 
 ## Verification and measurement
 
-The implementation shares the existing [capped surface endpoints](../../scripts/cylinder_moments/capped_surface.py).
+The implementation shares the existing [capped surface endpoints](../../experimental/cylinder_moments/capped_surface.py).
 Repository checks found no capped-cylinder lever-by-normal evaluator in
 warpSPHCore, warpSPH or warpSPHPlotting. The solver's force and torque
 assembly remains separate from these analytic moments.
@@ -97,8 +97,8 @@ $6.09\times10^{-12}$.
 mkdir -p results/capped-cylinder-stress
 bash maple/verify_scripts.sh capped_cylinder_stress > results/capped-cylinder-stress/maple.log
 for precision in float32 float64; do
-    warpSPHCore_PRECISION=$precision python scripts/check_capped_cylinder_stress.py --device cpu --bench
-    warpSPHCore_PRECISION=$precision python scripts/check_capped_cylinder_stress.py --device cuda:0 --bench
+    warpSPHCore_PRECISION=$precision python experimental/check_capped_cylinder_stress.py --device cpu --bench
+    warpSPHCore_PRECISION=$precision python experimental/check_capped_cylinder_stress.py --device cuda:0 --bench
 done
 ~~~
 

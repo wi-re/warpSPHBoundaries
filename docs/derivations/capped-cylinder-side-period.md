@@ -72,7 +72,7 @@ spherical part all terms use a third root at $u=1$. Measure from the
 near conic root on the fixed cap and from $U=\min(1,(R+d)^2)$ on the
 sphere. In either direction the normalized measure has the two affine
 factors $1-kt^2$ and $1+lt^2$, plus any simple rational pole. The
-[Carlson coefficient evaluation](../../scripts/disc_moments/power_coefficients.py)
+[Carlson coefficient evaluation](../../experimental/disc_moments/power_coefficients.py)
 provides the first five polynomial moments in one pass. An existing
 Carlson third-kind evaluator supplies the remaining pole. At
 $R+d=1$ the spherical and far conic roots coincide. Every numerator

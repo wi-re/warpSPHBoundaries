@@ -159,4 +159,4 @@ at most $(16/7)|w_n|x^n(n+5)/5$. The offline checker uses 40 digits
 and a $10^{-19}$ absolute tail budget for $F$. At $x=\delta=1$ the
 direct sum needs 35 terms for relative error below $2^{-24}$ and
 2,024 for $2^{-53}$, as checked against the Catalan value. This cost
-rules out porting this summation to Warp. [Reference implementation](../../scripts/cylinder_gradient_reference.py)
+rules out porting this summation to Warp. [Reference implementation](../../experimental/cylinder_gradient_reference.py)

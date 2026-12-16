@@ -15,9 +15,9 @@ import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 from warpSPHBoundaries.fluxbridge.math.hypergeometric import hyp2f1
 
-from benchmark_special_functions import time_evaluations
-from check_straight_moments import ROOT, adjacent, typed
-from special_function_metrics import binary_format, error_ratio, ulp_width
+from support import time_evaluations
+from support import ROOT, adjacent, typed
+from support import binary_format, error_ratio, ulp_width
 
 
 SEED = 104729

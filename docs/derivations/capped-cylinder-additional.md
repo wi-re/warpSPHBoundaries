@@ -90,7 +90,7 @@ requests. Achieved occupancy and runtime traffic remain unmeasured.
 All entries allocate zero global scratch. These normalized
 measurements leave solver qualification open.
 
-Run `python scripts/check_capped_cylinder_additional.py --reference`,
+Run `python experimental/check_capped_cylinder_additional.py --reference`,
 then use the same driver with `--device cpu` and `--device cuda:0` in
 each Core precision. Add `--cone` to select the linear cone profile.
 [Bulk measurements](../../results/capped-cylinder-additional/) ·

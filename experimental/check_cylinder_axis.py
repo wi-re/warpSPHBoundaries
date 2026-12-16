@@ -11,8 +11,8 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
-from check_straight_moments import ROOT, adjacent, typed
+from support import time_evaluations
+from support import ROOT, adjacent, typed
 from cylinder_moments.axis import cylinder_axis_laplacian, cylinder_axis_occupancy
 
 

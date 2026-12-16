@@ -303,7 +303,7 @@ kind, with the second-kind index switched. At $X=Y=0$, the bare $R_F$ and
 $R_D(X,Y,1)$ diverge and the physical endpoint has $E=1$.
 [Nonnegative Legendre form](https://dlmf.nist.gov/19.25.E10)
 
-Run the standalone [checker](../../scripts/check_carlson.py) in the Warp
+Run the standalone [checker](../../experimental/check_carlson.py) in the Warp
 environment with Core's precision set before startup. It compares both
 returned pairs with the [Maple Legendre reference](../../maple/carlson_reference.mpl)
 on the exact rational input values. The accuracy sweep includes complete
@@ -313,8 +313,8 @@ grid and reports endpoint pairs per second. Each pair is a single
 invocation of the shared duplication.
 
 ```bash
-warpSPHCore_PRECISION=float32 python scripts/check_carlson.py --device cpu --maple ~/maple2026/bin/maple
-warpSPHCore_PRECISION=float64 python scripts/check_carlson.py --device cuda:0 --maple ~/maple2026/bin/maple
+warpSPHCore_PRECISION=float32 python experimental/check_carlson.py --device cpu --maple ~/maple2026/bin/maple
+warpSPHCore_PRECISION=float64 python experimental/check_carlson.py --device cuda:0 --maple ~/maple2026/bin/maple
 ```
 
 Run each device at both precisions. CSVs, Maple output and CUDA resource
@@ -347,7 +347,7 @@ per block. CUDA reports theoretical occupancy.
 ```bash
 for precision in float32 float64; do
     for device in cpu cuda:0; do
-        warpSPHCore_PRECISION="$precision" python scripts/check_carlson.py \
+        warpSPHCore_PRECISION="$precision" python experimental/check_carlson.py \
             --isolated --device "$device" --repeats 11 --maple ~/maple2026/bin/maple
     done
 done
@@ -374,7 +374,7 @@ The recurrence proves which integrals suffice. It can amplify roundoff, especial
 
 ## Normalized gradient and direct Laplacian experiment
 
-[Disc field report](../../results/disc-moments/disc-fields.html) · [Warp diagnostic](../../scripts/disc_moments/arc.py) · [Normalized Maple checks](../../maple/55_disc_arc_flux.mpl)
+[Disc field report](../../results/disc-moments/disc-fields.html) · [Warp diagnostic](../../experimental/disc_moments/arc.py) · [Normalized Maple checks](../../maple/55_disc_arc_flux.mpl)
 
 **The original forward radial-power recurrence fails in ordinary precision.** At exact contact with $R/h=4$, the Wendland4 CUDA FP32 direct Laplacian is $-18.14$ against $-0.21248$ from the independent area moments. Both endpoint seeds on that line are elementary.
 
@@ -419,7 +419,7 @@ $$
 
 In the first identity the two repeated factors in Carlson's defining integral give $(T+1-t)^{-1}$. For the second, rescale the integration variable to $zT$; the single varying factor contributes $(1-tX)^{-1/2}$. The binomial identity for $(z+(1-z)X)^k$ then gives $M_{2k}$ and $M_{2k-1}$. For the largest requested power, $13$, only coefficients through $t^7$ can enter. No value of $t$ is chosen. Each coefficient of a product uses finite convolution through its own degree. [Carlson integral definition](https://dlmf.nist.gov/19.16.E1) · [Duplication identity](https://dlmf.nist.gov/19.26.iii)
 
-The [coefficient evaluator](../../scripts/disc_moments/power_coefficients.py) uses the shared scalar Carlson duplication step for the constant component. It carries the other coefficients through the same roots, shift and division by four. It runs the existing FP32/FP64 duplication limits (14/22 rounds) and uses the inverse square root of the common arithmetic mean at termination. This is a numerical evaluation of the generating functions. The fixed-order coefficient extraction gives the exact moment identity; a uniform floating-point error guarantee for the evaluator remains open. Each parity uses one shared duplication per distinct endpoint.
+The [coefficient evaluator](../../experimental/disc_moments/power_coefficients.py) uses the shared scalar Carlson duplication step for the constant component. It carries the other coefficients through the same roots, shift and division by four. It runs the existing FP32/FP64 duplication limits (14/22 rounds) and uses the inverse square root of the common arithmetic mean at termination. This is a numerical evaluation of the generating functions. The fixed-order coefficient extraction gives the exact moment identity; a uniform floating-point error guarantee for the evaluator remains open. Each parity uses one shared duplication per distinct endpoint.
 
 At exact contact $M_{-1}$ has a logarithmic singularity, while every requested angular product has a finite limit. For odd $p=2k+1$, set $v=(1-\cos u)/(1-c)$. Then $r^p\,du=b^{2k+1}(1-c)^{k+1}v^k[2-(1-c)v]^k\,dv$. Expanding the last factor as $[(1+c)+(1-c)(1-v)]^k$ gives a finite sum of nonnegative polynomial integrals. The even powers still use the first generating function.
 

@@ -103,16 +103,16 @@ done
 
 ## Complete numerical reference
 
-The [offline evaluator](../../scripts/capped_flux_euler_reference.py) computes the signed Euler integrals at 32 and 48 working digits. On this cylinder there are 66 independent bulk components per profile before Hessian assembly. The largest change of a reference value between precisions was below $7.5\times10^{-30}$. All 35 independent volume and cap checks passed. The direct Laplacian, the traces of both angular inputs, the two independently integrated weighted Hessians, and the independently constructed transverse gradient give another 168 checks. Their maximum absolute residual using the exported values was $8.0\times10^{-35}$. These precision comparisons apply at this geometry. [All 1,177 named values and their provenance](../../results/capped-flux-euler/bulk-values.csv) · [Check summary](../../results/capped-flux-euler/full-check.log)
+The [offline evaluator](../../experimental/capped_flux_euler_reference.py) computes the signed Euler integrals at 32 and 48 working digits. On this cylinder there are 66 independent bulk components per profile before Hessian assembly. The largest change of a reference value between precisions was below $7.5\times10^{-30}$. All 35 independent volume and cap checks passed. The direct Laplacian, the traces of both angular inputs, the two independently integrated weighted Hessians, and the independently constructed transverse gradient give another 168 checks. Their maximum absolute residual using the exported values was $8.0\times10^{-35}$. These precision comparisons apply at this geometry. [All 1,177 named values and their provenance](../../results/capped-flux-euler/bulk-values.csv) · [Check summary](../../results/capped-flux-euler/full-check.log)
 
 For example, Wendland2 gives occupancy $0.0588321696316522$, transverse gradient $0.3514209605670524$, axial gradient $0.1584625306358852$ and direct Laplacian $0.6476289557429764$ in support units. The construction covers a general off-axis cylinder symbolically. This numerical table exercises a mixed cap/side intersection. Its arbitrary-precision series runs outside Warp.
 
 Run these commands after the Maple exports above.
 
 ~~~sh
-python scripts/capped_flux_euler_reference.py
+python experimental/capped_flux_euler_reference.py
 for source in results/capped-flux-euler/extra-verified/*.log; do
-    python scripts/capped_flux_euler_reference.py "$source"
+    python experimental/capped_flux_euler_reference.py "$source"
 done
-python scripts/capped_flux_euler_reference.py --assemble results/capped-flux-euler/base-final.log results/capped-flux-euler/extra-verified/*.log
+python experimental/capped_flux_euler_reference.py --assemble results/capped-flux-euler/base-final.log results/capped-flux-euler/extra-verified/*.log
 ~~~

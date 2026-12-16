@@ -9,9 +9,9 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
+from support import time_evaluations
 from check_cylinder_axis import KERNELS
-from check_straight_moments import ROOT
+from support import ROOT
 from cylinder_moments.capped_axis import capped_axis_gradient_z, capped_axis_occupancy
 from cylinder_moments.coaxial import (coaxial_constant_laplacian, coaxial_diagonal_hessian,
                                       coaxial_hessian_moment, coaxial_moment)

@@ -105,8 +105,8 @@ of a clipped side interval.
 mkdir -p results/capped-oblique-cone
 bash maple/verify_scripts.sh check_capped_oblique_cone
 bash maple/verify_scripts.sh capped_oblique_cone_euler > results/capped-oblique-cone/euler.log
-python scripts/capped_flux_euler_reference.py results/capped-oblique-cone/euler.log
-python scripts/check_capped_oblique_cone_euler.py results/capped-oblique-cone/euler.csv
+python experimental/capped_flux_euler_reference.py results/capped-oblique-cone/euler.log
+python experimental/check_capped_oblique_cone_euler.py results/capped-oblique-cone/euler.csv
 ```
 
 The Euler export also exercises a tilted case with active cylindrical side and

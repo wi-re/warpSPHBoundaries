@@ -111,7 +111,7 @@ were 0.0788% and 0.0468% of the corresponding peak on CPU and CUDA FP32.
 FP64 peaks were $3.57\times10^{-10}\%$ and $3.10\times10^{-10}\%$.
 FP32 still has signed discrepancies in low-signal tails.
 [Comparison and timing receipts](../../results/capped-coaxial-moments/README.md) ·
-[Warp prototype](../../scripts/cylinder_moments/coaxial.py) ·
-[Driver](../../scripts/check_capped_coaxial_moments.py)
+[Warp prototype](../../experimental/cylinder_moments/coaxial.py) ·
+[Driver](../../experimental/check_capped_coaxial_moments.py)
 
 [Weighted test and timing receipts](../../results/capped-coaxial-moments/weighted/README.md)

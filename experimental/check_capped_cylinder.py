@@ -7,10 +7,10 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
+from support import time_evaluations
 from check_cylinder_axis import KERNELS
-from check_straight_moments import ROOT
-from straight_moments.edge_resources import capture
+from support import ROOT
+from support import capture
 from cylinder_moments.capped_axis import capped_axis_gradient_z, capped_axis_occupancy
 
 OUT = ROOT / "results/capped-cylinder"

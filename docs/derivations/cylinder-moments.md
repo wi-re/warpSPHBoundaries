@@ -236,4 +236,4 @@ in the normal and preserves its axis limit. For $q=1-m>0$,
 $J=qR_D(0,1,q)/3$. The existing centred Carlson moments with scale
 $q$ and roots $(0,q,1)$ supply $J$ and $J-2B$ as their first two
 coefficients. Only the normal requests both. The side-area entry uses
-the lower-cost scalar elliptic integral. [Warp evaluations](../../scripts/cylinder_moments/surface.py) · [Independent Maple beta integrals](../../maple/cylinder_side_reference.mpl)
+the lower-cost scalar elliptic integral. [Warp evaluations](../../experimental/cylinder_moments/surface.py) · [Independent Maple beta integrals](../../maple/cylinder_side_reference.mpl)

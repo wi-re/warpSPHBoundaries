@@ -8,12 +8,12 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
+from support import time_evaluations
 from check_capped_cylinder_rim import HALF_LENGTH, OFFSETS, POSITIONS, RADIUS
 from check_cylinder_axis import KERNELS
-from check_straight_moments import ROOT
+from support import ROOT
 from cylinder_moments.capped_surface import cap_normal_z, capped_cap, capped_side
-from straight_moments.edge_resources import capture
+from support import capture
 
 
 OUT = ROOT / "results/capped-cylinder-surface"

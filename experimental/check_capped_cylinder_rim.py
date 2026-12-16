@@ -6,10 +6,10 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
+from support import time_evaluations
 from check_capped_cylinder import HALF_LENGTH, KERNELS, ROOT
 from cylinder_moments.cap_trace import cap_trace, capped_gradient_z
-from straight_moments.edge_resources import capture
+from support import capture
 
 OUT = ROOT / "results/capped-cylinder-rim"
 OFFSETS = np.arange(49) / 32

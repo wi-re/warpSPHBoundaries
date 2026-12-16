@@ -74,7 +74,7 @@ with 128–188 B stores. Theoretical occupancy was 16.7%, with zero
 global scratch. Executed traffic and achieved occupancy are unmeasured.
 [Controls and scaling sweeps](../../results/capped-cylinder-bulk/)
 
-Run `python scripts/check_capped_cylinder_bulk.py --reference` with Maple,
+Run `python experimental/check_capped_cylinder_bulk.py --reference` with Maple,
 then run the same driver with `--device cpu` and `--device cuda:0` in
 each Core precision.
 

@@ -96,13 +96,13 @@ $$
 B_0=\frac{2w}{L}\left((c+a)H-\frac{\Delta_r}{2}+a(1-\gamma M)\right).
 $$
 
-The shared arctangent supplies the compact occupancy solid-angle term and the angular deficit. These are finite polynomial moment updates at Core precision. Maple checks the exact seed identities and the recurrences. [Edge calculation](../../scripts/polyhedral/edge.py) · [Independent identities](../../maple/51_polyhedral_face_traces.mpl)
+The shared arctangent supplies the compact occupancy solid-angle term and the angular deficit. These are finite polynomial moment updates at Core precision. Maple checks the exact seed identities and the recurrences. [Edge calculation](../../experimental/polyhedral/edge.py) · [Independent identities](../../maple/51_polyhedral_face_traces.mpl)
 
 At $z/h=0.875$, the matched $129^2$ CUDA FP32 Wendland6 partition has a maximum gap of 0.1250% of the ordinary-height FP64 field peak. The archived evaluator reached 0.4690% against the same field. The single-tet and exterior-mesh maxima are 0.1250% and 0.1223%, respectively. These values exceed the 0.1% comparison threshold. The new comparison includes the shared-face ordering change in the tetrahedral partition. The isolated face maximum moves from 0.0992% to 0.0504%. [Targeted matrices and Maple controls](../../results/polyhedral-accuracy/targeted/) · [Archived support-local matrices](../../results/polyhedral-face/)
 
 ### Ordinary moment matrix
 
-The [internal Warp driver](../../scripts/plot_polyhedral_face.py) assembles 27 scalar components at unit support. It records occupancy, $G$, $m_1$, the nine entries of $C$, $L_0$, the three entries of $L_j$, the six independent entries of the symmetric $L_{jk}$, and its trace. The auxiliary vector field in the viewer shows $\lVert m_1\rVert$. The matrix is a joint diagnostic. Each output's rate covers the measured shared launch for its geometry.
+The [internal Warp driver](../../experimental/plot_polyhedral_face.py) assembles 27 scalar components at unit support. It records occupancy, $G$, $m_1$, the nine entries of $C$, $L_0$, the three entries of $L_j$, the six independent entries of the symmetric $L_{jk}$, and its trace. The auxiliary vector field in the viewer shows $\lVert m_1\rVert$. The matrix is a joint diagnostic. Each output's rate covers the measured shared launch for its geometry.
 
 The face matrix supplies the compact volume-flux share. A face that misses support supplies zero. Closed assembly adds the occupied fraction once per tetrahedron or per local mesh row. This fraction also enters $C$ as $I\lambda$ and $L_{jk}$ as $2\delta_{jk}\lambda$. At exact contact the fraction is the area of the local material cone on the unit sphere divided by $4\pi$. A single face's matrix displays its signed compact share. Its two area traces are measured separately.
 
@@ -135,14 +135,14 @@ bash maple/verify_scripts.sh 51_polyhedral_face_traces
 for device in cpu cuda:0; do
     for precision in float32 float64; do
         for kind in --face-moments --tet --partition --mesh; do
-            warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py measure "$kind" --all-slices --device "$device"
+            warpSPHCore_PRECISION="$precision" python experimental/plot_polyhedral_face.py measure "$kind" --all-slices --device "$device"
         done
-        warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py matrix-timings --device "$device"
+        warpSPHCore_PRECISION="$precision" python experimental/plot_polyhedral_face.py matrix-timings --device "$device"
     done
     for kind in --face-moments --tet --partition --mesh; do
-        python scripts/plot_polyhedral_face.py plot "$kind" --all-slices --device "$device"
+        python experimental/plot_polyhedral_face.py plot "$kind" --all-slices --device "$device"
     done
-    python scripts/plot_polyhedral_face.py compare-matrix --device "$device"
+    python experimental/plot_polyhedral_face.py compare-matrix --device "$device"
 done
 python scripts/polyhedral_report.py --tet-only
 ```
@@ -155,15 +155,15 @@ At 1,048,576 queries, the joint single-tet sweep spans 59.6–213 million query�
 
 To regenerate the static CUDA resource receipts, run `measure --resources --size 129 --height .25 --device cuda:0` for `--face-moments`, `--tet`, and `--mesh` in each precision. The partition uses the same compiled entry as a single tetrahedron. The three compiled entries use 128, 166, and 165 registers per thread in FP32 and 254, 255, and 255 in FP64 respectively. FP64 static local storage is 480, 768, and 744 bytes per thread. The compiled tetrahedral and mesh entries spill in FP64. The receipts give theoretical occupancy and static spill bytes.
 
-The [support-only controls](../../scripts/check_polyhedral_local.py) supply only the four notch-wall triangles at and near a reentrant edge, and the ten incident top and notch triangles at the reentrant vertex. Indexed and separately indexed triangles use the same exact represented coordinates. Reflected spherical sectors give independent analytic references at the contact points. The off-surface interior probe uses Maple's regular full-surface reference. An enclosing filled tetrahedron with no support-intersecting faces and a surface row with interior tangency both give the exact full-ball moment matrix. Exterior tangency, a finite triangle that misses in the tangent plane, and the empty surface row all give the exact zero matrix.
+The [support-only controls](../../experimental/check_polyhedral_local.py) supply only the four notch-wall triangles at and near a reentrant edge, and the ten incident top and notch triangles at the reentrant vertex. Indexed and separately indexed triangles use the same exact represented coordinates. Reflected spherical sectors give independent analytic references at the contact points. The off-surface interior probe uses Maple's regular full-surface reference. An enclosing filled tetrahedron with no support-intersecting faces and a surface row with interior tangency both give the exact full-ball moment matrix. Exterior tangency, a finite triangle that misses in the tangent plane, and the empty surface row all give the exact zero matrix.
 
 ```bash
 mkdir -p results/closed-moment-controls
 maple -q maple/closed_moment_controls.mpl > results/closed-moment-controls/final-reference.csv
-python scripts/check_polyhedral_local.py --build-reference
+python experimental/check_polyhedral_local.py --build-reference
 for device in cpu cuda:0; do
     for precision in float32 float64; do
-        warpSPHCore_PRECISION="$precision" python scripts/check_polyhedral_local.py --device "$device"
+        warpSPHCore_PRECISION="$precision" python experimental/check_polyhedral_local.py --device "$device"
     done
 done
 ```

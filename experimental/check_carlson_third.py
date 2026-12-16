@@ -21,9 +21,9 @@ from warpSPHBoundaries.fluxbridge.math.elliptic import (
     carlson_rc_roots, carlson_rj_cap, carlson_rj_cylinder,
 )
 
-from benchmark_special_functions import time_evaluations
-from check_straight_moments import ROOT, adjacent, typed
-from special_function_metrics import binary_format, error_ratio, ulp_width
+from support import time_evaluations
+from support import ROOT, adjacent, typed
+from support import binary_format, error_ratio, ulp_width
 
 
 @wp.kernel(enable_backward=False)

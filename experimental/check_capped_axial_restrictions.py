@@ -13,7 +13,7 @@ import warp as wp
 from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.wp_type_config import scalar_t
 
-from benchmark_special_functions import time_evaluations
+from support import time_evaluations
 from check_capped_cylinder_rim import HALF_LENGTH, KERNELS, OFFSETS, POSITIONS, RADIUS, ROOT
 from cylinder_moments.axial_restrictions import (
     PRESSURE_X_SLOPE,
@@ -22,7 +22,7 @@ from cylinder_moments.axial_restrictions import (
     coaxial_projected_axial_approach,
     offset_positive_axial_pressure_part,
 )
-from straight_moments.edge_resources import capture
+from support import capture
 
 
 OUT = ROOT / "results/capped-axial-restrictions"

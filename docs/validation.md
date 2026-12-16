@@ -603,7 +603,7 @@ Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole
 
 Select **Edge** to start with $A=(0,0,0)$, $B=(1,0,0)$ in support units. Use `--edge` with the same measure and plot commands below. Changing the sign of $y/h$ reverses the signed face contributions and preserves the line moments. Each full-resolution grid compares the same representable queries in both precisions. At marked coordinates the viewer also reports absolute FP32 error against Maple, percent of the local Maple magnitude and percent of the same field’s peak at $z/h=0.25$. The last denominator is a fixed numerical comparison scale, without a solver tolerance attached. The default edge length is one support radius.
 
-The [Maple reference and independent checks](derivations/polyhedral-moments.md#existing-evidence-and-the-reference-still-needed) cover both scalar face traces and the assembled tetrahedral gradient and constant Laplacian. The Warp face grid measures the two **face** traces together at unit support. The tetrahedron also integrates $J$ and assembles the three outward face fluxes across its four faces. Each knot layer uses its finite polynomial degree. The normalizations come from Core in dimension three. [Warp face evaluator](../scripts/polyhedral/face_traces.py) · [Slice driver](../scripts/plot_polyhedral_face.py)
+The [Maple reference and independent checks](derivations/polyhedral-moments.md#existing-evidence-and-the-reference-still-needed) cover both scalar face traces and the assembled tetrahedral gradient and constant Laplacian. The Warp face grid measures the two **face** traces together at unit support. The tetrahedron also integrates $J$ and assembles the three outward face fluxes across its four faces. Each knot layer uses its finite polynomial degree. The normalizations come from Core in dimension three. [Warp face evaluator](../experimental/polyhedral/face_traces.py) · [Slice driver](../experimental/plot_polyhedral_face.py)
 
 For a layer $(R-r)^k$, put $a$ equal to the absolute face height, $A=R-a$ and $u=R-r$. The radial tails for $K_1$ and $W$ are $u^k$ and $R u^{k+1}/(k+1)-u^{k+2}/(k+2)$, respectively. On the interior edge interval each tail power uses
 
@@ -619,10 +619,10 @@ Run the complete table sweep in the Warp environment with Maple available for th
 ```bash
 for device in cuda:0 cpu; do
     for precision in float32 float64; do
-        env warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py measure --all-slices --resources --device "$device"
-        env warpSPHCore_PRECISION="$precision" python scripts/plot_polyhedral_face.py edge-timings --device "$device"
+        env warpSPHCore_PRECISION="$precision" python experimental/plot_polyhedral_face.py measure --all-slices --resources --device "$device"
+        env warpSPHCore_PRECISION="$precision" python experimental/plot_polyhedral_face.py edge-timings --device "$device"
     done
-    python scripts/plot_polyhedral_face.py plot --all-slices --device "$device"
+    python experimental/plot_polyhedral_face.py plot --all-slices --device "$device"
 done
 python scripts/polyhedral_report.py
 ```
@@ -639,21 +639,21 @@ bash maple/verify_scripts.sh 55_disc_arc_flux > results/disc-moments/maple-ident
 cp results/disc-moments/maple-identities.log results/disc-factored/
 for device in cpu cuda:0; do
     for precision in float32 float64; do
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_moments.py measure --device "$device"
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_moments.py primitives --device "$device"
+        env warpSPHCore_PRECISION="$precision" python experimental/check_disc_moments.py measure --device "$device"
+        env warpSPHCore_PRECISION="$precision" python experimental/check_disc_moments.py primitives --device "$device"
         env warpSPHCore_PRECISION="$precision" python scripts/check_disc_factored.py measure --device "$device"
         env warpSPHCore_PRECISION="$precision" python scripts/check_disc_factored.py primitives --device "$device"
     done
 done
-python scripts/check_disc_moments.py reference
+python experimental/check_disc_moments.py reference
 python scripts/check_disc_factored.py reference
 python scripts/check_disc_factored.py verify
 python scripts/disc_moment_report.py
 ```
 
-The before/after view uses the radial-power fields under `results/disc-moments/` and the factored fields under `results/disc-factored/<kernel>/`. Its percentages compare the two evaluators at the same represented Maple locations for each kernel. The overview also offers locations common to all seven kernels. When using the original Maple probe CSVs, run `python scripts/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
+The before/after view uses the radial-power fields under `results/disc-moments/` and the factored fields under `results/disc-factored/<kernel>/`. Its percentages compare the two evaluators at the same represented Maple locations for each kernel. The overview also offers locations common to all seven kernels. When using the original Maple probe CSVs, run `python experimental/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
 
-The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The factored verification checks all seven kernels in both precisions on CPU and CUDA, including a strictly negative Maple enclosure for the small-disc Laplacian and gradient. All checks passed. The earlier radial-power implementation has its own command, `python scripts/check_disc_moments.py verify`, which reports its outstanding violations. [Derivation and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored per-kernel checks](../results/disc-factored/) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
+The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The factored verification checks all seven kernels in both precisions on CPU and CUDA, including a strictly negative Maple enclosure for the small-disc Laplacian and gradient. All checks passed. The earlier radial-power implementation has its own command, `python experimental/check_disc_moments.py verify`, which reports its outstanding violations. [Derivation and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored per-kernel checks](../results/disc-factored/) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
 
 ## Disc equivalents of the straight-edge inventory
 
@@ -723,16 +723,16 @@ done
 
 A surface row supplies the oriented edges or triangles of one solid that meet the particle support. The evaluator sums their compact flux and adds the occupied-direction correction once. The correction on a planar corner includes the mixed tensor component. In 3D its scalar fraction $f$ contributes $f$ to occupancy, $fI$ to the affine moment, $2fI$ to the quadratic Laplacian and $6f$ to its trace. A filled triangle or tetrahedron can determine full containment from its own vertices. For an empty surface-only row, the contact calculation contributes zero under the local-interaction convention. The same empty list can describe a remote exterior or a deeply penetrated interior. A finite facet touching the support at exactly $h$ still identifies the side. Its compact flux is zero. A facet whose infinite plane touches the support but whose triangle misses it supplies no side information. Each intersecting triangle still uses its own three vertices to describe the finite face.
 
-The [local-row checker](../scripts/check_support_local_moments.py) physically withholds distant facets from Warp. Maple integrates the complete solid for each probe and its complement for each reversed row. The checks include straight walls from either side, two opposing walls, convex and reentrant corners, oblique features, and filled elements containing the support. The mesh inputs give each triangle independent indices, including copies of shared vertices at identical represented coordinates. With only three incident outward faces the orthogonal corner gives occupancy $1/8$, and reversing those faces gives $7/8$. With two faces at the edge it gives $1/4$ and $3/4$. [Signed values](../results/support-local-controls/)
+The [local-row checker](../experimental/check_support_local_moments.py) physically withholds distant facets from Warp. Maple integrates the complete solid for each probe and its complement for each reversed row. The checks include straight walls from either side, two opposing walls, convex and reentrant corners, oblique features, and filled elements containing the support. The mesh inputs give each triangle independent indices, including copies of shared vertices at identical represented coordinates. With only three incident outward faces the orthogonal corner gives occupancy $1/8$, and reversing those faces gives $7/8$. With two faces at the edge it gives $1/4$ and $3/4$. [Signed values](../results/support-local-controls/)
 
 From the checkout root in the Warp environment:
 
 ```sh
-python scripts/check_support_local_moments.py reference
+python experimental/check_support_local_moments.py reference
 for device in cpu cuda:0; do
     for precision in float32 float64; do
         for dim in 2 3; do
-            env warpSPHCore_PRECISION="$precision" python scripts/check_support_local_moments.py measure --dim "$dim" --device "$device"
+            env warpSPHCore_PRECISION="$precision" python experimental/check_support_local_moments.py measure --dim "$dim" --device "$device"
         done
     done
 done
@@ -748,16 +748,16 @@ are needed to select the combined reference extrema.
 ```bash
 for precision in float32 float64; do
   export warpSPHCore_PRECISION="$precision"
-  python scripts/check_cylinder_axis.py reference --output "results/cylinder-axis/reference-$precision"
+  python experimental/check_cylinder_axis.py reference --output "results/cylinder-axis/reference-$precision"
   for device in cpu cuda:0; do
-    python scripts/check_cylinder_geometry.py measure --device "$device"
-    python scripts/check_cylinder_axis.py measure --device "$device" \
+    python experimental/check_cylinder_geometry.py measure --device "$device"
+    python experimental/check_cylinder_axis.py measure --device "$device" \
       --reference "results/cylinder-axis/reference-$precision/reference.csv"
   done
-  python scripts/check_cylinder_axis.py bench --device cuda:0
+  python experimental/check_cylinder_axis.py bench --device cuda:0
 done
-python scripts/check_cylinder_geometry.py reference
-python scripts/check_cylinder_geometry.py reference --volume
+python experimental/check_cylinder_geometry.py reference
+python experimental/check_cylinder_geometry.py reference --volume
 python scripts/cylinder_inventory_report.py
 ```
 
@@ -774,7 +774,7 @@ bash maple/verify_scripts.sh cylinder_gradient_appell cylinder_gradient_bounds c
 bash maple/verify_scripts.sh capped_solid_controls capped_weighted_side 52_cylinder_appell_moments
 mkdir -p results/capped-log-period
 maple -q maple/capped_log_period.mpl > results/capped-log-period/maple.log
-python scripts/check_capped_log_period.py
+python experimental/check_capped_log_period.py
 ```
 
 ### Solid capped cylinder on its axis
@@ -787,8 +787,8 @@ mkdir -p results/capped-cylinder
 bash maple/verify_scripts.sh capped_cylinder_axis > results/capped-cylinder/maple.log
 for precision in float32 float64; do
   export warpSPHCore_PRECISION="$precision"
-  python scripts/check_capped_cylinder.py --device cpu
-  python scripts/check_capped_cylinder.py --device cuda:0
+  python experimental/check_capped_cylinder.py --device cpu
+  python experimental/check_capped_cylinder.py --device cuda:0
 done
 python scripts/capped_cylinder_report.py
 ```
@@ -801,8 +801,8 @@ bash maple/verify_scripts.sh capped_cylinder_rim > results/capped-cylinder-rim/m
 bash maple/verify_scripts.sh capped_cylinder_rim_controls > results/capped-cylinder-rim/trace-controls.log
 for precision in float32 float64; do
   export warpSPHCore_PRECISION="$precision"
-  python scripts/check_capped_cylinder_rim.py --device cpu --bench
-  python scripts/check_capped_cylinder_rim.py --device cuda:0 --bench
+  python experimental/check_capped_cylinder_rim.py --device cpu --bench
+  python experimental/check_capped_cylinder_rim.py --device cuda:0 --bench
 done
 python scripts/capped_cylinder_report.py --rim
 ```

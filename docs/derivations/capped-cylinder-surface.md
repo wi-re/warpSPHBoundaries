@@ -116,7 +116,7 @@ compares the zero-height weighted cap first moment against the 2D disc
 reference, adjusted for the known 3D normalization. The 16 exact dyadic
 configurations cover both caps, short bands, reflected cuts, a disjoint
 support, the near axis and a near-planar lateral patch at $R/h=512$.
-The [Warp driver](../../scripts/check_capped_cylinder_surface.py) launches
+The [Warp driver](../../experimental/check_capped_cylinder_surface.py) launches
 one scalar request at a time for 2,016 comparisons per device and
 precision across seven kernels. It checks the signed cap normals and
 the reflected first moments separately.
@@ -187,9 +187,9 @@ mkdir -p results/capped-cylinder-surface
 bash maple/verify_scripts.sh capped_cylinder_surface \
   | tee results/capped-cylinder-surface/maple.log
 for precision in float32 float64; do
-  warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_surface.py --device cpu --fields \
+  warpSPHCore_PRECISION="$precision" python experimental/check_capped_cylinder_surface.py --device cpu --fields \
     --bench Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7
-  warpSPHCore_PRECISION="$precision" python scripts/check_capped_cylinder_surface.py --device cuda:0 --fields \
+  warpSPHCore_PRECISION="$precision" python experimental/check_capped_cylinder_surface.py --device cuda:0 --fields \
     --bench Wendland2 Wendland4 Wendland6 CubicSpline QuarticSpline QuinticSpline B7
 done
 ```
@@ -209,5 +209,5 @@ The mixed reference uses $R=1/2$, $d=3/4$ and $[c_-,c_+]=[0,1/2]$. For each of s
 ~~~sh
 mkdir -p results/capped-surface-euler
 bash maple/verify_scripts.sh check_capped_surface_moments > results/capped-surface-euler/surface.log
-python scripts/capped_flux_euler_reference.py results/capped-surface-euler/surface.log --check-surface
+python experimental/capped_flux_euler_reference.py results/capped-surface-euler/surface.log --check-surface
 ~~~

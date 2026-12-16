@@ -60,11 +60,11 @@ The [Maple reference](../../maple/capped_coaxial_sector.mpl) checks the
 odd shell moments against direct cylindrical product integrals and
 half-ball beta values before assembling the profiles. Its even sector
 controls use the independent angular-band reference. The diagnostic
-[requests](../../scripts/check_capped_coaxial_sector.py) include
+[requests](../../experimental/check_capped_coaxial_sector.py) include
 arbitrary sectors, transverse approach along both coordinate axes and
 a rotated approach, sign reversal of axial moments across reflected
 caps, small sectors and narrow support. The prototype returns individual
 normalized moments and has no solver capability registration.
 
-[Warp evaluator](../../scripts/cylinder_moments/coaxial_sector.py) ·
+[Warp evaluator](../../experimental/cylinder_moments/coaxial_sector.py) ·
 [Signed results](../../results/capped-coaxial-sector/README.md)

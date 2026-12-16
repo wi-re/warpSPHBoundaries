@@ -441,7 +441,7 @@ def main():
     (out / name).write_text(json.dumps(dict(precision=precision, device=arguments.device,
                                             kernel=arguments.kernel, results=results), indent=1))
     if arguments.allocation:
-        from straight_moments.edge_resources import capture
+        from kernel_resources import capture
 
         if arguments.term in _MOMENT_OPERATORS:
             operation = _MOMENT_OPERATORS[arguments.term][1]

@@ -102,7 +102,7 @@ def measure(args):
             timings[size] = float(np.median(elapsed))*1000
         grid = out.numpy().reshape(args.size,args.size,-1)
         if args.resources and args.device.startswith("cuda"):
-            from straight_moments.edge_resources import capture
+            from support import capture
             resource_dir = OUT / f"resources-{PREFIX[args.geometry]}{precision}"
             resource_dir.mkdir(exist_ok=True)
             capture(entry,wp.get_device(args.device),256,resource_dir,shutil.which("ptxas"),

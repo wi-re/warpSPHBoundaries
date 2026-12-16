@@ -161,7 +161,7 @@ occupancy and executed traffic unmeasured.
 
 The full scaling sweeps include CPU timings pinned to one CPU.
 Generate the controls and resource records with
-`python scripts/check_capped_axial_restrictions.py
+`python experimental/check_capped_axial_restrictions.py
 --reference` followed by `--device cpu` and `--device cuda:0`
 in each Core precision. These standalone diagnostics leave
 solver qualification open.

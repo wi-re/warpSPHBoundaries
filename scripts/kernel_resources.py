@@ -1,14 +1,15 @@
-"""Capture the CUDA resources of the forward kernel shared by the edge field grid."""
+"""Capture the CUDA resources of one compiled Warp forward kernel."""
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def capture(kernel, device, block, folder, ptxas=None, measurement=None):
     from warp._src.codegen import cuda_kernel_forward_name
-    from check_straight_moments import ROOT
     sys.path.insert(0, str(ROOT.parent / "warpSPH/scripts/bench"))
     from chain_resources import resources
     sys.path.insert(0, str(ROOT.parent / "warpSPHCore/scripts/benchmarks"))

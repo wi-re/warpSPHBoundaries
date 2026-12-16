@@ -86,7 +86,7 @@ spills, and reported 48–584 B FP64 spill loads and 32–592 B spill
 stores per thread across the four entries. There is no global scratch.
 Achieved occupancy and executed local-memory traffic remain unmeasured.
 
-Run `python scripts/check_cylinder_horizontal_pressure.py --reference`
+Run `python experimental/check_cylinder_horizontal_pressure.py --reference`
 and use the same driver with `--device cpu` and `--device cuda:0`
 in each Core precision. Add `--hessian` to each command for the
 signed cap-difference outputs. These are standalone normalized

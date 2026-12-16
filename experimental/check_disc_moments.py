@@ -48,8 +48,8 @@ def measure_fields(device, destination, kernels, entry, label, batch_sizes, repe
     import warp as wp
     from warpSPHCore.enumTypes import KernelFunctions
     from warpSPHCore.wp_type_config import scalar_t
-    from benchmark_special_functions import time_evaluations
-    from straight_moments.edge_resources import capture
+    from support import time_evaluations
+    from support import capture
 
     precision = scalar_t.__name__
     dtype = np.dtype(precision).type
