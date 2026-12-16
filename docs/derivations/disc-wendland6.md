@@ -39,7 +39,25 @@ aP(-1)R_F(AY,AZ,1)+
 $$
 The quotient is a polynomial. The gradient needs coefficients through degree 13 and the Laplacian through degree 11. The auxiliary third-kind integral supplies them together; the underlying classification of individual disc moments in terms of $F,E$ still holds. [Carlson definitions](https://dlmf.nist.gov/19.16.i)
 
-The evaluator uses the shared scalar Carlson duplication step. For Wendland6 it carries the 14 coefficients through the Carlson–FitzSimons third-kind update (Appendix A.3). Homogenizing the pole with $1+t$ expresses its roots in terms of $\sqrt{1+t}$ and $\sqrt{1-t}$ and avoids separately expanding and then cancelling $1/(1+t)$. The truncated coefficient arithmetic is exact through the requested polynomial degree in real arithmetic. The special-function evaluation itself uses 14 FP32 or 22 FP64 duplication steps, a common-mean terminal value and the linear terminal correction for $R_C(1,1+e)$. A uniform floating-point bound remains open. At $a=0$ the scaled initial update has a finite limit, the later pole fractions vanish, and the term $aR_F$ tends to zero. [Carlson and FitzSimons](https://doi.org/10.1016/S0377-0427(00)00282-X) · [Shared duplication step](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
+The evaluator uses the shared scalar Carlson duplication step. For Wendland6 it carries the 14 coefficients through the Carlson–FitzSimons third-kind update (Appendix A.3). Homogenizing the pole with $1+t$ expresses its roots in terms of $\sqrt{1+t}$ and $\sqrt{1-t}$ and avoids separately expanding and then cancelling $1/(1+t)$. The truncated coefficient arithmetic is exact through the requested polynomial degree in real arithmetic. After $m$ duplications the third-kind integral splits into the accumulated $R_C$ sum and $4^{-m}R_J(x_m,y_m,z_m,p_m(t))$. Each step shifts all four arguments by the same $\lambda_m$, which depends on $x_m,y_m,z_m$ only, and divides them by four. The moving pole therefore stays $p_m(t)=p_m-4^{-m}A\kappa(t)$, with $\kappa=2t/(1+t)$ for power moments and $4t/(1+t)^2$ for Chebyshev moments.
+
+**The $R_C$ sum.** The update keeps $S_m=\sqrt{\varepsilon_m}\cot\theta_m$ with $\varepsilon_m=4^{-m}\delta$: the reflection halves $\theta$ and the update adds the step's $R_C$ angle. The sum is therefore $\theta_m/\sqrt{\varepsilon_m}=R_C(1,1+e)/S_m$ with $e=\varepsilon_m/S_m^2$, and $R_C(1,1+e)=\sum_n(-e)^n/(2n+1)$. The evaluator keeps $n\le5$, so the first omitted term $e^6/13$ is below the unit roundoff $u$ once $|e|\le(13u)^{1/6}$. On an occupied arc $A\le1$, so $\delta\ge0$ and $\theta_0\le\pi/2$. With $e=\tan^2\theta_m$ and $\theta_m\le\pi/2^{m+1}$ this needs three steps in FP32 and five in FP64. The constant coefficient of $e$ is not a usable test: at contact on a whole circle $S_0$ vanishes at $t=1$, and $e$ stays small at $t=0$ while it is still of order one near $t=1$. The $\ell_1$ norm of its coefficients is a valid bound, but it grows with the coefficient index and keeps the Chebyshev series at the step cap.
+
+**The remainder.** With $\mu=(x_m+y_m+z_m+2p_m)/5$ the Carlson mean is $\mu(1-\eta)$, where $\eta=\tfrac25 4^{-m}(A/\mu)\kappa$. Set $u=1/(1-\eta)$ and $w=u-1$. Every delta is then affine in $w$:
+
+$$
+X=\frac{\mu-x_m}{\mu}-\frac{x_m}{\mu}w,\qquad Y,\ Z\ \text{likewise},\qquad P=-\frac{X+Y+Z}{2}.
+$$
+
+Carlson's degree-five tail ([DLMF 19.36.2](https://dlmf.nist.gov/19.36.E2)), with $E_n$ the elementary symmetric functions of $(X,Y,Z,P,P)$, is a degree-five polynomial $T(w)$ with scalar coefficients. Its value is $R_J=\mu^{-3/2}u^{3/2}T(w)$. With $c=\tfrac25 4^{-m}A/\mu$ the factor $1-\eta$ is $q/(1+t)$ with $q=1+(1-2c)t$ for power moments and $q/(1+t)^2$ with $q=1+(2-4c)t+t^2$ for Chebyshev moments. So $u=\mathrm{plus}/q$, $w=\gamma t/q$ with $\gamma=2c$ or $4c$, and
+
+$$
+\frac{R_J}{\mathrm{plus}}=\mu^{-3/2}\sqrt{\mathrm{plus}}\sum_{j=0}^{5}T_j\gamma^j t^j q^{-(j+3/2)}.
+$$
+
+Each $q^{-\alpha}$ follows a two-term binomial recurrence, or for Chebyshev moments the three-term Gegenbauer recurrence at $x=\gamma/2-1\in[-1,0]$. Only the power-moment factor $\sqrt{1+t}$ needs a series product. $R_F$ uses the scalar degree-five tail.
+
+**Stopping rule.** The loop runs at least those three or five steps. It then stops once the spread of $x_m,y_m,z_m,p_m$ is at most the scalar evaluators' threshold ($2^{-5}$ in FP32, $2^{-10}$ in FP64). At $A=0$ there is no remainder and only the minimum applies. The previous counts, 14 FP32 and 22 FP64 steps, remain the cap. The angle bound and the spread threshold hold for real $t$. A bound over the unit disc, which would control every series coefficient, remains open; the Maple probes check the coefficients through the contraction. At $a=0$ the scaled initial update has a finite limit, the later pole fractions vanish, and the term $aR_F$ tends to zero. [Carlson and FitzSimons](https://doi.org/10.1016/S0377-0427(00)00282-X) · [Shared duplication step](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
 
 ### Wendland2, Wendland4 and spline knots
 

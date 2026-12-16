@@ -6,6 +6,7 @@ from warpSPHCore.wp_type_config import scalar_t
 
 _DUPLICATION_LIMIT = 14 if scalar_t == wp.float32 else 22
 _RELATIVE_SPREAD = 2.0**-5 if scalar_t == wp.float32 else 2.0**-10
+_UNIT_ROUNDOFF = 2.0**-24 if scalar_t == wp.float32 else 2.0**-53
 _RJ_LIMIT = 36 if scalar_t == wp.float32 else 48
 _RJ_SMALL_CYLINDER = 2.0**(-26 if scalar_t == wp.float32 else -55)
 
@@ -43,6 +44,20 @@ def _rd_rj_tail(e2: scalar_t, e3: scalar_t, e4: scalar_t, e5: scalar_t) -> scala
 
 
 @wp.func
+def carlson_rf_tail(x: scalar_t, y: scalar_t, z: scalar_t) -> scalar_t:
+    """RF(x,y,z) of duplicated arguments by the degree-five tail of Carlson (1995), (14)."""
+    mean_f = (x + y + z) / scalar_t(3)
+    dx = (mean_f - x) / mean_f
+    dy = (mean_f - y) / mean_f
+    dz = -dx - dy
+    e2 = dx * dy - dz * dz
+    e3 = dx * dy * dz
+    tail_f = (scalar_t(1) - e2 / scalar_t(10) + e3 / scalar_t(14)
+              + e2 * e2 / scalar_t(24) - scalar_t(3) * e2 * e3 / scalar_t(44))
+    return tail_f / wp.sqrt(mean_f)
+
+
+@wp.func
 def _rf_weighted_rd(x: scalar_t, y: scalar_t, z: scalar_t,
                     weight: scalar_t) -> tuple[scalar_t, scalar_t]:
     """Return RF(x,y,z) and weight*RD(x,y,z) with one duplication."""
@@ -59,15 +74,6 @@ def _rf_weighted_rd(x: scalar_t, y: scalar_t, z: scalar_t,
         scale *= scalar_t(0.25)
 
     # Degree-five tails of Carlson (1995), equations (14) and (41).
-    mean_f = (x + y + z) / scalar_t(3)
-    dx = (mean_f - x) / mean_f
-    dy = (mean_f - y) / mean_f
-    dz = -dx - dy
-    e2 = dx * dy - dz * dz
-    e3 = dx * dy * dz
-    tail_f = (scalar_t(1) - e2 / scalar_t(10) + e3 / scalar_t(14)
-              + e2 * e2 / scalar_t(24) - scalar_t(3) * e2 * e3 / scalar_t(44))
-
     mean_d = (x + y + scalar_t(3) * z) / scalar_t(5)
     dx = (mean_d - x) / mean_d
     dy = (mean_d - y) / mean_d
@@ -80,7 +86,7 @@ def _rf_weighted_rd(x: scalar_t, y: scalar_t, z: scalar_t,
     e5 = xy * zz * dz
     tail_d = _rd_rj_tail(e2, e3, e4, e5)
     rd = scalar_t(3) * correction + scale * (weight / mean_d) * tail_d / wp.sqrt(mean_d)
-    return tail_f / wp.sqrt(mean_f), rd
+    return carlson_rf_tail(x, y, z), rd
 
 
 @wp.func

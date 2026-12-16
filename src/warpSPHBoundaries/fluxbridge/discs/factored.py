@@ -1,4 +1,5 @@
 """Factored disc fluxes at unit support. Centred Carlson moments for Wendland and spline profiles."""
+import math
 from typing import Any
 
 import warp as wp
@@ -8,10 +9,21 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.kernels.eval_kernel import eval_dkdq
 from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import kernel_layers
-from ..math.elliptic import _DUPLICATION_LIMIT, _duplication_step
+from ..math.elliptic import (_DUPLICATION_LIMIT, _RELATIVE_SPREAD, _UNIT_ROUNDOFF, _duplication_step,
+                             carlson_rf_tail)
 
 # The polynomial width follows from the kernel degree and angular weight.
 poly = wp.types.vector(length=Any, dtype=scalar_t)
+# Terminal of the arc series. R_C(1,1+e) keeps e^0..e^_RC_TERMS; the first omitted
+# term e^(n+1)/(2n+3) is below rounding once |e| <= _RC_RESIDUAL. The degree-five
+# R_F and R_J tails share the scalar evaluators' spread threshold.
+_RC_TERMS = 5
+_RC_RESIDUAL = ((2*_RC_TERMS+3)*_UNIT_ROUNDOFF)**(1.0/(_RC_TERMS+1))
+# e = tan^2(theta_m) and each step halves theta from at most pi/2.
+_RC_STEPS = next(m for m in range(1, _DUPLICATION_LIMIT+1)
+                 if math.tan(math.pi/2**(m+1))**2 <= _RC_RESIDUAL)
+# Carlson's degree-five R_J tail as a polynomial in the series w = u - 1.
+_tail_poly = wp.types.vector(length=6, dtype=scalar_t)
 WIDTH = {"Wendland2": 8, "Wendland4": 11, "Wendland6": 14,
          "CubicSpline": 7, "QuarticSpline": 8, "QuinticSpline": 9, "B7": 10}
 
@@ -123,7 +135,9 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
 
     The pole is A*minus/plus with root_minus^2 = minus and root_plus^2 = plus:
     sqrt(1-t), sqrt(1+t) for the power moments and 1-t, 1+t for Chebyshev.
-    Returns RF and the coefficients of A RJ/(3 plus).
+    Returns RF and the coefficients of A RJ/(3 plus). The duplication stops
+    once the R_C series and Carlson's degree-five tails are below rounding
+    (docs/derivations/disc-wendland6.md).
     """
     one = scalar_t(1)
     half = scalar_t(.5)
@@ -154,51 +168,148 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
     z = one
     p = scale
     quarter_power = one
+    # Unrolled with a flag: a dynamic exit keeps the series in local memory.
+    active = bool(True)
     for step in range(wp.static(_DUPLICATION_LIMIT)):
-        sx = wp.sqrt(x)
-        sy = wp.sqrt(y)
-        sz = wp.sqrt(z)
-        if step>0:
-            # Carlson-FitzSimons A.3 with S scaled by the original pole.
-            reflected = carlson_s_reflection(accum, determinant, quarter_power)
-            fraction = type(a)()
-            if scale>scalar_t(0):
-                # Form A*4^-m/d_m as three bounded ratios to avoid a tiny product.
-                sp = wp.sqrt(p)
-                rp_m = sp*linear_root(one-scalar_t(2)*quarter_power*scale/p,a)
-                if chebyshev:
-                    rp_m = sp*quadratic_root(scalar_t(2)-scalar_t(4)*quarter_power*scale/p,a)
-                f = (rp_m+sx*root_plus)/(sp+sx)
-                g = (rp_m+sy*root_plus)/(sp+sy)
-                h = (rp_m+sz*root_plus)/(sp+sz)
-                denom = product(product(f,g),h)
-                weight = ((scale/(sp+sx))/(sp+sy))*(quarter_power/(sp+sz))
-                fraction = quotient(weight*constant,denom)
-            accum = carlson_s_update(reflected, determinant, fraction, quarter_power, constant)
-        nx,ny,nz,unused,pivot = _duplication_step(x,y,z)
-        p = scalar_t(.25)*(p+sx*(sy+sz)+sy*sz)
-        x = nx
-        y = ny
-        z = nz
-        quarter_power *= scalar_t(.25)
+        if active:
+            sx = wp.sqrt(x)
+            sy = wp.sqrt(y)
+            sz = wp.sqrt(z)
+            if step>0:
+                # Carlson-FitzSimons A.3 with S scaled by the original pole.
+                reflected = carlson_s_reflection(accum, determinant, quarter_power)
+                fraction = type(a)()
+                if scale>scalar_t(0):
+                    # Form A*4^-m/d_m as three bounded ratios to avoid a tiny product.
+                    sp = wp.sqrt(p)
+                    rp_m = sp*linear_root(one-scalar_t(2)*quarter_power*scale/p,a)
+                    if chebyshev:
+                        rp_m = sp*quadratic_root(scalar_t(2)-scalar_t(4)*quarter_power*scale/p,a)
+                    f = (rp_m+sx*root_plus)/(sp+sx)
+                    g = (rp_m+sy*root_plus)/(sp+sy)
+                    h = (rp_m+sz*root_plus)/(sp+sz)
+                    denom = product(product(f,g),h)
+                    weight = ((scale/(sp+sx))/(sp+sy))*(quarter_power/(sp+sz))
+                    fraction = quotient(weight*constant,denom)
+                accum = carlson_s_update(reflected, determinant, fraction, quarter_power, constant)
+            nx,ny,nz,unused,pivot = _duplication_step(x,y,z)
+            p = scalar_t(.25)*(p+sx*(sy+sz)+sy*sz)
+            x = nx
+            y = ny
+            z = nz
+            quarter_power *= scalar_t(.25)
+            if step+1>=wp.static(_RC_STEPS):
+                if scale==scalar_t(0):
+                    active = False
+                largest = wp.max(wp.max(x,y),wp.max(z,p))
+                smallest = wp.min(wp.min(x,y),wp.min(z,p))
+                if largest-smallest<=scalar_t(wp.static(_RELATIVE_SPREAD))*largest:
+                    active = False
 
-    # RC(1,1+e) = 1-e/3+O(e²) at the terminal Carlson mean.
+    # The update keeps S = sqrt(e) cot(theta) for the accumulated R_C angle theta,
+    # so the sum is theta/sqrt(e) = R_C(1,1+e)/S = sum_n (-e)^n/(2n+1)/S.
     inverse = quotient(constant,accum)
     residual = quarter_power*product(determinant,product(inverse,inverse))
-    weighted = product(root_plus,product(inverse,constant-residual/scalar_t(3)))
+    rc = constant/scalar_t(2*_RC_TERMS+1)
+    for n in range(wp.static(_RC_TERMS-1),-1,-1):
+        rc = constant/scalar_t(2*n+1)-product(residual,rc)
+    weighted = product(root_plus,product(inverse,rc))
     rf = scalar_t(0)
     if scale>scalar_t(0):
-        mean = (x+y+z)/scalar_t(3)
-        rf = one/wp.sqrt(mean)
-        terminal = ((quarter_power*scale)/mean)*rf/scalar_t(3)
-        for j in range(wp.static(len(a))):
-            # Coefficients of 1/plus.
-            if chebyshev:
-                weighted[j] += terminal*scalar_t(j+1)
-            else:
-                weighted[j] += terminal
-            terminal = -terminal
+        rf = carlson_rf_tail(x,y,z)
+        weighted += arc_remainder(x,y,z,p,quarter_power*scale,chebyshev,root_plus)
     return rf,weighted
+
+
+@wp.func
+def rj_tail(X: Any, Y: Any, Z: Any, P: Any):
+    """Carlson's degree-five R_J tail (DLMF 19.36.2) for deltas affine in one series."""
+    xy = product(X,Y)
+    pp = product(P,P)
+    e2 = xy+product(X,Z)+product(Y,Z)-scalar_t(3)*pp
+    xyz = product(xy,Z)
+    e2p = product(e2,P)
+    ppp = product(pp,P)
+    e3 = xyz+scalar_t(2)*e2p+scalar_t(4)*ppp
+    e4 = product(scalar_t(2)*xyz+e2p+scalar_t(3)*ppp,P)
+    e5 = product(xyz,pp)
+    tail = (scalar_t(9)/scalar_t(88))*product(e2,e2)-(scalar_t(9)/scalar_t(52))*product(e2,e3)
+    tail += e3/scalar_t(6)-(scalar_t(3)/scalar_t(14))*e2-(scalar_t(3)/scalar_t(22))*e4+(scalar_t(3)/scalar_t(26))*e5
+    tail[0] += scalar_t(1)
+    return tail
+
+
+@wp.func
+def inverse_power(gamma: scalar_t, alpha: scalar_t, chebyshev: bool, a: poly):
+    """Coefficients of q^-alpha, q = 1 + (1-gamma) t or 1 + (2-gamma) t + t^2 (Chebyshev).
+
+    The first is the binomial series. The second is the Gegenbauer generating
+    function in x = gamma/2 - 1, which lies in [-1, 0] for 0 <= gamma <= 2.
+    """
+    value = type(a)()
+    value[0] = scalar_t(1)
+    if chebyshev:
+        x = scalar_t(.5)*gamma-scalar_t(1)
+        value[1] = scalar_t(2)*alpha*x
+        for k in range(1,wp.static(len(a))-1):
+            value[k+1] = (scalar_t(2)*(scalar_t(k)+alpha)*x*value[k]
+                          -(scalar_t(k-1)+scalar_t(2)*alpha)*value[k-1])/scalar_t(k+1)
+    else:
+        slope = gamma-scalar_t(1)
+        for k in range(wp.static(len(a))-1):
+            value[k+1] = value[k]*slope*(alpha+scalar_t(k))/scalar_t(k+1)
+    return value
+
+
+@wp.func
+def arc_remainder(x: scalar_t, y: scalar_t, z: scalar_t, p: scalar_t, weight: scalar_t,
+                  chebyshev: bool, root_plus: poly):
+    """Coefficients of weight R_J(x, y, z, p - weight kappa(t))/(3 plus) after the duplications.
+
+    The pole moves by kappa = 2t/(1+t), plus = 1+t for power moments and by
+    kappa = 4t/(1+t)^2, plus = (1+t)^2 for Chebyshev moments. With
+    mean = (x+y+z+2p)/5 the Carlson mean is A(t) = mean (1-eta), eta =
+    (2/5)(weight/mean) kappa. For u = 1/(1-eta) and w = u-1 every delta is
+    affine in w: X = (mean-x)/mean - (x/mean) w, likewise Y and Z, and
+    P = -(X+Y+Z)/2. R_J = mean^(-3/2) u^(3/2) T(w) with T Carlson's
+    degree-five tail, a polynomial of degree five in w. In closed form
+    u = plus/q and w = gamma t/q with gamma = 2c or 4c, c = (2/5) weight/mean,
+    so R_J/plus = mean^(-3/2) root_plus sum_j T_j gamma^j t^j q^-(j+3/2).
+    """
+    mean = (x+y+z+scalar_t(2)*p)/scalar_t(5)
+    X = _tail_poly()
+    Y = _tail_poly()
+    Z = _tail_poly()
+    P = _tail_poly()
+    X[0] = (mean-x)/mean
+    X[1] = -x/mean
+    Y[0] = (mean-y)/mean
+    Y[1] = -y/mean
+    Z[0] = (mean-z)/mean
+    Z[1] = -z/mean
+    P[0] = (mean-p)/mean
+    P[1] = (x+y+z)/(scalar_t(2)*mean)
+    tail = rj_tail(X,Y,Z,P)
+
+    gamma = scalar_t(.8)*weight/mean
+    if chebyshev:
+        gamma = scalar_t(2)*gamma
+    value = type(root_plus)()
+    scale = weight/(scalar_t(3)*mean*wp.sqrt(mean))
+    shift = int(0)
+    for j in range(6):
+        series = inverse_power(gamma,scalar_t(shift)+scalar_t(1.5),chebyshev,root_plus)
+        for k in range(shift,wp.static(len(root_plus))):
+            value[k] += scale*tail[shift]*series[k-shift]
+        scale *= gamma
+        shift += 1
+    if chebyshev:
+        # root_plus = 1 + t.
+        for k in range(wp.static(len(root_plus))-1,0,-1):
+            value[k] += value[k-1]
+    else:
+        value = product(value,root_plus)
+    return value
 
 
 @wp.func
