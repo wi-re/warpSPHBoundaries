@@ -482,9 +482,11 @@ itself. There $r$ and $1-r$ are quadratics over a linear denominator, and
 the moments scaled by $\sqrt{x_1/x_0}^{\,i}$ stay within the FP32 range.
 Longer intervals use the sum or difference of prefixes from the foot of
 the perpendicular. Each chart's moments follow from one pair of real
-$_2F_1$ seeds by outward Pearson recurrences with positive multipliers. A
-prefix with $\kappa=2d/(r+d)<1/4$ starts from an elementary logarithm
-instead, so an interaction evaluates at most one $_2F_1$ pair.
+$_2F_1$ seeds by outward Pearson recurrences with positive multipliers, so
+an interaction evaluates at most two $_2F_1$ pairs. A prefix with
+$\kappa=2d/(r+d)<1/8$ starts from an elementary logarithm instead. That
+start loses accuracy as $\kappa$ grows, while the Gauss seed is unresolved
+as $\kappa\to0$.
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
 **Disc tensile gradient.** Discs have no Warp tensile gradient yet, and
