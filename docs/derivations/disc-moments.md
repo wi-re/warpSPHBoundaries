@@ -302,55 +302,13 @@ kind, with the second-kind index switched. At $X=Y=0$, the bare $R_F$ and
 $R_D(X,Y,1)$ diverge and the physical endpoint has $E=1$.
 [Nonnegative Legendre form](https://dlmf.nist.gov/19.25.E10)
 
-Run the standalone [checker](../../scripts/check_carlson.py) in the Warp
-environment with Core's precision set before startup. It compares both
-returned pairs with the [Maple Legendre reference](../../maple/carlson_reference.mpl)
-on the exact rational input values. The accuracy sweep includes complete
-and incomplete endpoints, subnormal complementary arguments and the
-singular complete limit. The timing sweep repeats the regular argument
-grid and reports endpoint pairs per second. Each pair is a single
-invocation of the shared duplication.
-
-```bash
-warpSPHCore_PRECISION=float32 python scripts/check_carlson.py --device cpu --maple ~/maple2026/bin/maple
-warpSPHCore_PRECISION=float64 python scripts/check_carlson.py --device cuda:0 --maple ~/maple2026/bin/maple
-```
-
-Run each device at both precisions. CSVs, Maple output and CUDA resource
-reports go to the ignored `results/carlson/` directory.
-
-The [interactive report](../../results/special-functions/index.html#rf) uses
-a separate one-output kernel for each function. It interpolates over
-independently checked vertices on both linear and logarithmic input axes.
-On the logarithmic plot the separate strip shows the measured $X=0$
-boundary. The inspector shows the selected measured value and its
-Maple reference. Infinite values have a separate marker and never set
-the color limits.
-
-The work estimate counts each scalar addition, subtraction,
-multiplication, division and square root as one operation. It omits the
-discarded output, unary signs, comparisons and integer operations.
-A separate diagnostic counts duplication rounds using the same step
-and stopping test as the evaluator. The report gives means over the
-visible vertices and the first 65,536 inputs of the random timing
-workload. Compiler fusion, reciprocal transformations and the cost of
-square roots make this a formula count.
-
-Each timed evaluation receives its own random point, uniform in the
-triangle $0\le X\le Y\le1$. Sorting two independent uniform draws
-produces that point. Each batch takes a prefix from a fixed seed, so
-the functions and devices see the same sequence at a given precision.
-The register and memory figures are per compiled entry at 256 threads
-per block. CUDA reports theoretical occupancy.
-
-```bash
-for precision in float32 float64; do
-    for device in cpu cuda:0; do
-        warpSPHCore_PRECISION="$precision" python scripts/check_carlson.py \
-            --isolated --device "$device" --repeats 11 --maple ~/maple2026/bin/maple
-    done
-done
-```
+[Library qualification](carlson-qualification.md) states the declared
+domains and rounding bounds of these functions. It compares CPU and CUDA
+values with the [Maple Legendre reference](../../maple/carlson_reference.mpl)
+on exact binary inputs, including subnormal complementary arguments and
+the singular complete limit.
+[`scripts/benchmark_special_functions.py`](../../scripts/benchmark_special_functions.py)
+measures CUDA throughput on uniform random points in $0\le X\le Y\le1$.
 
 **Why keep both?** Already at $P=1$, physical arc terms with $p=-1$ and $p=1$ give, up to constant factors, $J_1+\delta J_0$ and $J_2+\delta J_1$. Substituting the recurrence at $k=0$ gives coefficient rows $(\delta,1)$ and $(-ab/3,\,2(a+b)/3+\delta)$ in $(J_0,J_1)$ after extracting the elementary endpoint term. Their determinant is $8\delta R^2/3$, generically nonzero. A single fixed combination of the two would lose information across requests.
 

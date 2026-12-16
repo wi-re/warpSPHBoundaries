@@ -30,6 +30,20 @@ check(evalf(RootRC(0,1)-Pi/2)=0,"circular RC axis"):
 check(abs(evalf(RootRC(1/2,1)-2*Pi/(3*sqrt(3)))) < 10^(-65),"circular RC interior"):
 check(abs(evalf(CapRJ(1/4,1,0)-2*Pi)) < 10^(-65),"positive characteristic control"):
 check(abs(evalf(CylinderRJ(1,1/4)-2*Pi)) < 10^(-65),"negative characteristic control"):
+# Characteristic change used by CylinderRJ for n<-1, against the direct
+# Legendre form with the ordinary modulus.
+for nk in [[-2,1/3],[-5,3/5],[-1000,9/10],[-10^8,1/2]] do
+    n, k := op(nk);
+    check(abs(evalf(EllipticPi(n,k)+EllipticPi(k^2/n,k)-EllipticK(k)
+                    -Pi/2*sqrt(n/((1-n)*(n-k^2))))) < 10^(-65),
+          "complete characteristic change");
+end do:
+for qr in [[1/32,1/32],[1/2,1/4096],[31/32,1/3],[1/1024,7/8]] do
+    q, r := op(qr);
+    check(abs(evalf(CylinderRJ(q,r)
+                    -3*(EllipticK(sqrt(1-q))-EllipticPi(1-1/r,sqrt(1-q)))/((1-r)*sqrt(r))))
+          < 10^(-65)*abs(evalf(CylinderRJ(q,r))), "complementary cylinder form");
+end do:
 Digits:=420:
 for exponent in [24,149,1074] do
     complement := 2^(-exponent);

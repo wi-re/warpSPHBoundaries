@@ -84,26 +84,10 @@ in FP32 and FP64 keep this contribution below the rounding scale.
 This uses the existing complete first-kind evaluation and bounds the
 work as $r$ tends to zero.
 
-## Reproduction
+## Qualification
 
-The [standalone checker](../../scripts/check_carlson_third.py) compares
-the exact binary arguments against [Maple Legendre references](../../maple/carlson_third_reference.mpl)
-evaluated in mpmath. Use `--oracle maple` to evaluate the same identities
-directly in Maple.
-The cap fields show slices at $X/P=0,1/2,1$ and the numerical sweep checks
-additional interior ratios. The interactive evaluation gives each chart
-its own tab. Work estimates count source-level formula operations,
-with at most one circular correction per duplication and no count
-assigned to the small-cylinder relation, which uses the existing $R_F$
-evaluator.
-
-```bash
-bash maple/verify_scripts.sh 50_carlson_third
-for precision in float32 float64; do
-    for function in cylinder cap rc; do
-        warpSPHCore_PRECISION="$precision" python scripts/check_carlson_third.py "$function" --device cpu
-        warpSPHCore_PRECISION="$precision" python scripts/check_carlson_third.py "$function" --device cuda:0 \
-            --reference "results/carlson-third/$function-cpu-$precision/maple-values.csv"
-    done
-done
-```
+[Library qualification](carlson-qualification.md) states the declared
+domains and rounding bounds, and compares CPU and CUDA values with
+[Maple Legendre references](../../maple/carlson_third_reference.mpl).
+[`maple/50_carlson_third.mpl`](../../maple/50_carlson_third.mpl) checks
+the identities behind those references.
