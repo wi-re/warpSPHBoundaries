@@ -366,7 +366,7 @@ maple -q maple/closed_moment_controls.mpl > results/closed-moment-controls/final
 
 A surface row supplies the oriented edges or triangles of one solid that meet the particle support. The evaluator sums their compact flux and adds the occupied-direction correction once. The correction on a planar corner includes the mixed tensor component. In 3D its scalar fraction $f$ contributes $f$ to occupancy, $fI$ to the affine moment, $2fI$ to the quadratic Laplacian and $6f$ to its trace. A filled triangle or tetrahedron can determine full containment from its own vertices. For an empty surface-only row, the contact calculation contributes zero under the local-interaction convention. The same empty list can describe a remote exterior or a deeply penetrated interior. A finite facet touching the support at exactly $h$ still identifies the side. Its compact flux is zero. A facet whose infinite plane touches the support but whose triangle misses it supplies no side information. Each intersecting triangle still uses its own three vertices to describe the finite face.
 
-The [local-row checker](../experimental/check_support_local_moments.py) physically withholds distant facets from Warp. Maple integrates the complete solid for each probe and its complement for each reversed row. The checks include straight walls from either side, two opposing walls, convex and reentrant corners, oblique features, and filled elements containing the support. The mesh inputs give each triangle independent indices, including copies of shared vertices at identical represented coordinates. With only three incident outward faces the orthogonal corner gives occupancy $1/8$, and reversing those faces gives $7/8$. With two faces at the edge it gives $1/4$ and $3/4$. [Signed values](../results/support-local-controls/)
+The [local-row checker](../experimental/check_support_local_moments.py) physically withholds distant faces from Warp. Maple integrates the complete tetrahedron for each probe and its complement for each reversed row. The checks include a face from either side, an edge, a vertex, oblique features, and a filled tetrahedron containing the support. Its 2D rows used a notebook evaluator removed in stage 7; the registered tests cover the 2D edge evaluators. The mesh inputs give each triangle independent indices, including copies of shared vertices at identical represented coordinates. With only three incident outward faces the orthogonal corner gives occupancy $1/8$, and reversing those faces gives $7/8$. With two faces at the edge it gives $1/4$ and $3/4$. [Signed values](../results/support-local-controls/)
 
 From the checkout root in the Warp environment:
 
@@ -374,9 +374,7 @@ From the checkout root in the Warp environment:
 python experimental/check_support_local_moments.py reference
 for device in cpu cuda:0; do
     for precision in float32 float64; do
-        for dim in 2 3; do
-            env warpSPHCore_PRECISION="$precision" python experimental/check_support_local_moments.py measure --dim "$dim" --device "$device"
-        done
+        env warpSPHCore_PRECISION="$precision" python experimental/check_support_local_moments.py measure --device "$device"
     done
 done
 ```
