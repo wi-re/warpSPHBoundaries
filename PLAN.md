@@ -225,7 +225,15 @@ change the geometry order or the outstanding physical acceptance criteria.
       and terminating cases. An unresolved finite value inside that domain
       is a failure. The current driver reports such inputs as unsupported
       and exits successfully. Replace the four-approximant agreement test
-      with justified error criteria. Qualify parameter regions,
+      with justified error criteria. User decisions of 2026-12-16: the
+      declared domain is real $|a|,|b|,|c|\le48$ on the whole real
+      axis, with $z>1$ real only for terminating polynomials. Inside it
+      the function returns its computed value with a stated error bound;
+      cancellation is not a reason to return NaN. Only genuine poles and
+      non-real inputs give NaN. Each chart inside `hyp2f1` may iterate up
+      to a fixed cap of about 64 steps in FP32 and 128 in FP64, stopping
+      early on its error bound. This cap applies to `hyp2f1` only, not to
+      wall-term code. Qualify parameter regions,
       transitions, near-integer gaps and consumer parameters against Maple,
       with CPU and CUDA agreement and per-region cost. Audit the reciprocal
       gamma. Appell $F_3$, Lauricella and dilogarithm evaluators wait for
