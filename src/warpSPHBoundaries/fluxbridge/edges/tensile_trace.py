@@ -12,12 +12,13 @@ edge interval to [0, 1]:
   perpendicular, each a degree-41 Bernstein polynomial against
   1/sqrt(t (kappa + z t)), kappa = 2d/(r + d).
 
-The moments follow from one pair of Gauss seeds and outward Pearson
-recurrences with positive multipliers. A prefix with kappa < 1/4 starts
-from an elementary logarithm instead. Two prefixes with kappa >= 1/4 end
-within r <= 7d, so their Euler coordinates differ by at most 14^2 = 196
-and the Euler chart takes the interval. An interaction therefore
-evaluates at most one Gauss pair.
+Each chart's moments follow from one pair of Gauss seeds and outward
+Pearson recurrences with positive multipliers, so an interaction
+evaluates at most two Gauss pairs. A prefix with kappa < 1/8 starts from
+an elementary logarithm instead. The upward recurrence from that start
+loses accuracy as kappa grows (FP32 from about 1/4), and the Gauss seed
+is unresolved as kappa approaches 0 (below about 1/40 in FP64). 1/8 lies
+well inside both ranges.
 """
 
 import math
@@ -64,10 +65,10 @@ def chord_weights(kappa: scalar_t, z: scalar_t, beta: _weight_vector, degree: in
         for i in range(1, degree+1):
             weights[i] = one / scalar_t(i)
         return weights
-    if kappa < one / scalar_t(4):
+    if kappa < one / scalar_t(8):
         # H_j = integral (1-t)^j / sqrt(t*(kappa+z*t)). Advance
-        # H_j and D_j=H_{j-1}-H_j from the elementary logarithm. The
-        # upward Pearson recurrence from i=0 stays accurate below 1/4.
+        # H_j and D_j=H_{j-1}-H_j from the elementary logarithm. Below
+        # the peak index the upward Pearson recurrence subtracts.
         root = wp.sqrt(z)
         h = scalar_t(2) * wp.log((one + root) / wp.sqrt(kappa)) / root
         delta = (one - half*kappa*h) / z
