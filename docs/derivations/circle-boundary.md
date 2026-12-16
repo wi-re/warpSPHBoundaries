@@ -169,9 +169,21 @@ $$
 C4 reaches $B_{42}$ and C2 reaches $B_{27}$. The Legendre endpoint primitives and
 finite degree recurrence in section 3 apply directly. At $a=0$,
 $q=2\rho\sin(\phi/2)$, so ordinary sine-power primitives suffice.
-The monomial contraction is a high-precision reference. Its large cancelling
-coefficients and the recurrence conditioning discussed in section 3 require a
-separate accuracy study for an FP32/FP64 evaluator.
+The monomial contraction is a high-precision reference only. Its large
+cancelling coefficients and the recurrence conditioning discussed in section 3
+rule it out in FP32 and FP64.
+
+The Warp evaluator, `disc_tensile_flux`, uses the sign-definite form instead.
+On the occupied arc every factor of $-w^4w'$ is positive: $(1-q)^{29}$,
+$1+5q$ and $P(q)^4$ for C4, and $(1-q)^{19}$ and $(1+4q)^4$ for C2. Each
+factor is formed in the scaled Bernstein basis $v^i(1-v)^{n-i}$ of the
+interval's affine coordinate $v$, so no coefficient cancels. The Bernstein
+moments follow from the Chebyshev moments $\langle v\,T_k(2v-1)\rangle$ of the
+Carlson arc series that also serves the gradient, by a finite recurrence.
+Power moments of the angular variable would cancel by up to $2\times10^3$ near
+contact, where the tail factor concentrates the integrand at the near end of
+the arc. [Carlson series and tails](disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) ·
+[Evaluator](../../src/warpSPHBoundaries/fluxbridge/discs/factored.py)
 
 A separate volume check uses $D=\rho=1/2$. The chord becomes
 $q\sqrt{1-q^2}$. After expanding $q w^4w'$, each monomial integrates to
@@ -187,4 +199,7 @@ distance. For the wake's legacy C4 shift $q_{\rm ref}=\Delta x/(2.171239H)$
 and $R_{\rm tens}=1/4$. The density weight and the final displacement scale
 are common to both terms. The [Maple reference](../../maple/73_disc_tensile_shift.mpl)
 prints the ordinary and tensile radial components and their weighted ratio for
-the registered $R=1/4$ m, $H=1/16$ m and $\Delta x=1/64$ m.
+the registered $R=1/4$ m, $H=1/16$ m and $\Delta x=1/64$ m. It also checks the
+$p=1$ projection against MomentReference's exact disc gradient and supplies
+the vector reference for the
+[registered-disc test](../../tests/test_disc_tensile_gradient.py).

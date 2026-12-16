@@ -489,12 +489,17 @@ start loses accuracy as $\kappa$ grows, while the Gauss seed is unresolved
 as $\kappa\to0$.
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
-**Disc tensile gradient.** Discs have no Warp tensile gradient yet, and
-`require_terms` rejects the request. The exact trace reduces the degree-40
-C4 fifth power through the shared Carlson moments
-([cleanup stage 6.4](../PLAN.md#cleanup-before-further-solver-or-boundary-development)).
+**Disc tensile gradient.** For Wendland C2 and C4, a disc returns the same
+$T$ along the query's direction from the centre. A cavity (negative radius)
+returns its opposite, since $T$ over the whole support vanishes. Other
+kernels are rejected at setup. `disc_tensile_flux` contracts $w^4w'$, of
+degree 27 (C2) or 42 (C4), in a positive Bernstein basis against the
+Chebyshev moments of the shared Carlson arc series. Every disc radius and
+query support is covered.
 [Exact disc reduction](derivations/circle-boundary.md#fifth-power-wall-shift-for-the-two-dimensional-cylinder-wake) ·
-[Maple reference](../maple/73_disc_tensile_shift.mpl)
+[Carlson series](derivations/disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) ·
+[Maple reference](../maple/73_disc_tensile_shift.mpl) ·
+[Registered-disc test](../tests/test_disc_tensile_gradient.py)
 
 Comparing element and sampled walls in `obstaclePair` exercises assembly
 and containment under the same compact periodic forcing. The registered
