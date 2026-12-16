@@ -930,11 +930,23 @@ reference is the exact elliptic arc result of `MomentReference`
 ([`maple/27_continuity_wall.mpl`](../maple/27_continuity_wall.mpl);
 [disc moments](derivations/disc-moments.md)).
 
-Discs have no Warp `C − λI` yet, and `require_terms` rejects the request.
-The pressure caller uses only `G`. Element-wall surface detection requests
-`C − λI` and therefore rejects disc bodies at setup. The exact term uses
-the shared radial and angular moments of the gradient
-([cleanup stage 6.2](../PLAN.md#cleanup-before-further-solver-or-boundary-development)).
+`disc_affine_trace` gives `C − λI` as a standalone request. The pressure
+caller uses only `G`. With `â` from the disc centre to the query, `b̂ ⊥ â`,
+`d = |x − c|/h`, `ρ = |R|/h`, `a = |d − ρ|`, `b = d + ρ`, `r` the query
+distance in supports and `L = r² − a²`, reflection leaves
+
+`C − λI = −sign(R) (C₂/d²) [I_a â âᵀ + I_b b̂ b̂ᵀ]`,
+`I_a = ∫ w (2d(ρ − d) − L)(2dρ − L) du`,
+`I_b = ∫ w (r − a)(r + a)(b − r)(b + r) du`,
+
+over the half-angle `u` at the centre. `factored.disc_trace_moments`
+contracts each kernel layer with these linear factors in the gradient's
+Carlson measure, so near-centre and large-radius queries do not cancel.
+A concentric query gives `−sign(R) π C₂ ρ² w(ρ) I`.
+[`tests/test_affine_trace.py`](../tests/test_affine_trace.py) compares it
+on registered disc cases with the area moments `I_{e_j+e_k}[K_1]` and
+`I_0[W]` in [`maple/62_affine_trace.mpl`](../maple/62_affine_trace.mpl).
+The Couette cavity checks the exterior disc.
 
 ## Body loads
 
