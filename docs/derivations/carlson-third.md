@@ -106,5 +106,4 @@ for precision in float32 float64; do
             --reference "results/carlson-third/$function-cpu-$precision/maple-values.csv"
     done
 done
-python scripts/special_function_report.py
 ```

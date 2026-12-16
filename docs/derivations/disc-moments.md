@@ -31,11 +31,11 @@ For the plots the centre is $(-d,0)$ and the outward axis is $+x$. The full disc
 
 | Evaluation group | Construction |
 | --- | --- |
-| Volume | Apply the radial divergence formula below at each occupied knot. For a layer $(k-r)^n$, the radial primitive reduces to a finite polynomial by expanding $k-tr=(k-r)+r(1-t)$ on $0\le t\le1$. The coefficients $\int_0^1t^p(1-t)^j\,dt=p!j!/(p+j+1)!$ use integer products. The first mass and first Laplacian use integration by parts around the physical circle. [Implementation](../../scripts/disc_moments/volume.py) |
-| Tensor | With $e=y/r$, radial integration gives the primitives $W(r)-W(0)$ and $rW_r(r)-W(r)+W(0)$ multiplying $ee^T\,d\theta$. A retained query ray has zero radial flux. The circle endpoints split at knot and gate intersections. The evaluator shares radial moments among components. [Implementation](../../scripts/disc_moments/tensor.py) |
-| Surface and coverage | Integrate $1,x,y,W,xW,yW$ and the cone on the exposed physical arc inside support. Reflection changes the sign of the transverse first moments. Intersect the offset line with both discs for the chord traces. The cone gradient and the two areas use the whole lens or its specified sector. [Implementation](../../scripts/disc_moments/surface.py) |
+| Volume | Apply the radial divergence formula below at each occupied knot. For a layer $(k-r)^n$, the radial primitive reduces to a finite polynomial by expanding $k-tr=(k-r)+r(1-t)$ on $0\le t\le1$. The coefficients $\int_0^1t^p(1-t)^j\,dt=p!j!/(p+j+1)!$ use integer products. The first mass and first Laplacian use integration by parts around the physical circle. [Implementation](../../src/warpSPHBoundaries/fluxbridge/discs/volume.py) |
+| Tensor | With $e=y/r$, radial integration gives the primitives $W(r)-W(0)$ and $rW_r(r)-W(r)+W(0)$ multiplying $ee^T\,d\theta$. A retained query ray has zero radial flux. The circle endpoints split at knot and gate intersections. The evaluator shares radial moments among components. Prototype at `80e009d:scripts/disc_moments/tensor.py` |
+| Surface and coverage | Integrate $1,x,y,W,xW,yW$ and the cone on the exposed physical arc inside support. Reflection changes the sign of the transverse first moments. Intersect the offset line with both discs for the chord traces. The cone gradient and the two areas use the whole lens or its specified sector. Prototype at `80e009d:scripts/disc_moments/surface.py` |
 
-The disc volume evaluator has one scalar output per request. Occupancy, Morris and the radial second derivative each use the normal flux of their own radial primitive. The two axial first moments each use an angularly weighted boundary trace of the requested profile. The transverse gradient moment uses the angular integral alone. The axial gradient moment requires the trace minus that transverse integral. Both are local intermediates in the axial calculation, and only the axial result leaves the interaction. [Request-specific contractions](../../scripts/disc_moments/volume.py)
+The disc volume evaluator has one scalar output per request. Occupancy, Morris and the radial second derivative each use the normal flux of their own radial primitive. The two axial first moments each use an angularly weighted boundary trace of the requested profile. The transverse gradient moment uses the angular integral alone. The axial gradient moment requires the trace minus that transverse integral. Both are local intermediates in the axial calculation, and only the axial result leaves the interaction. [Request-specific contractions](../../src/warpSPHBoundaries/fluxbridge/discs/volume.py)
 
 ### Exterior of a circular cavity
 
@@ -97,9 +97,8 @@ the measured radial tensor $H^r$ and the projected tensor $P$ as
 $H=H^r+\mathrm{tr}(P)I-P$, rotates it into the world frame and scales it
 by $h^{-2}$. The [Maple checker](../../maple/60_disc_world_moments.mpl)
 integrates the Cartesian monomials with the independent Legendre reference
-in physical units. The [probe driver](../../scripts/check_disc_world_moments.py)
-is a field validation and the inventory viewer times the individual
-normalized radial-frame Laplacian requests.
+in physical units. The probe driver and inventory viewer that timed the individual
+normalized radial-frame Laplacian requests are at `80e009d:scripts`.
 
 On one clipped arc put $a=|d-\rho|$, $b=d+\rho$, $H=q-a$, $v=(r-a)/H$ and $z=2v-1$. The Carlson moments already contain one factor of $v$. The volume angular weight has precisely this factor,
 
@@ -351,7 +350,6 @@ for precision in float32 float64; do
             --isolated --device "$device" --repeats 11 --maple ~/maple2026/bin/maple
     done
 done
-python scripts/special_function_report.py
 ```
 
 **Why keep both?** Already at $P=1$, physical arc terms with $p=-1$ and $p=1$ give, up to constant factors, $J_1+\delta J_0$ and $J_2+\delta J_1$. Substituting the recurrence at $k=0$ gives coefficient rows $(\delta,1)$ and $(-ab/3,\,2(a+b)/3+\delta)$ in $(J_0,J_1)$ after extracting the elementary endpoint term. Their determinant is $8\delta R^2/3$, generically nonzero. A single fixed combination of the two would lose information across requests.

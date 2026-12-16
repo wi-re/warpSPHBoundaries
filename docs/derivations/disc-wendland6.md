@@ -1,6 +1,6 @@
 # Factored disc fluxes for the Wendland and spline kernels
 
-At disc radius $15/16$ and centre distance $3/64$, the direct Laplacian is $-0.0003473262493$ in Maple. The radial-power sum gave $+0.1456129$ on CUDA FP32. Integrating the seven factors of the kernel tail in a centred radial coordinate gives $-0.0003473264$. [Interactive fields and probes](../../results/disc-moments/disc-fields.html) · [Warp evaluator](../../scripts/disc_moments/factored.py)
+At disc radius $15/16$ and centre distance $3/64$, the direct Laplacian is $-0.0003473262493$ in Maple. The radial-power sum gave $+0.1456129$ on CUDA FP32. Integrating the seven factors of the kernel tail in a centred radial coordinate gives $-0.0003473264$. [Interactive fields and probes](../../results/disc-moments/disc-fields.html) · [Warp evaluator](../../src/warpSPHBoundaries/fluxbridge/discs/factored.py)
 
 ### Geometry and two fluxes
 

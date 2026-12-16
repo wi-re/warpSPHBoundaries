@@ -206,36 +206,10 @@ for precision in float32 float64; do
     warpSPHCore_PRECISION="$precision" python experimental/check_hyp2f1.py \
         --device cuda:0 --reference "results/gauss-integer-gap-coverage/current/cpu-$precision/maple-values.csv"
 done
-python scripts/special_function_report.py --input results/gauss-hypergeometric \
-    --output results/gauss-hypergeometric/index.html
 ```
 
 ## Comparing coverage revisions
 
-The matched CUDA benchmark evaluates both revisions on one seeded
-stream of representable inputs. The same ordered prefix of inputs
-returning finite values in both revisions feeds both scaling sweeps.
-The current revision also has a sweep over the prefix returning
-finite values only in that revision. Both groups use the same batch
-sizes and repetitions. Input classification and buffer preparation
-occur outside the timed launches. The accuracy grid still uses Maple.
-The pool receipt records all four possible finite-return outcomes,
-including inputs that only the baseline evaluated.
-
-The benchmark loads the baseline evaluator and its mathematical
-dependencies from Git. It compiles both using the same installed
-Core scalar type and standalone kernel interface. Run it after
-generating the CPU Maple values above.
-
-```bash
-for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python scripts/benchmark_hyp2f1_coverage.py \
-        --baseline edb3764 --reference "results/gauss-integer-gap-coverage/current/cpu-$precision/maple-values.csv" \
-        --pool-limit 48000000 --sizes $(awk 'BEGIN { for (i=0; i<=17; i++) printf "%d ", 2^i }') \
-        --output results/gauss-integer-gap-coverage
-done
-python scripts/special_function_report.py \
-    --compare Baseline results/gauss-integer-gap-coverage/baseline \
-    --compare Current results/gauss-integer-gap-coverage/current \
-    --output results/gauss-hypergeometric/index.html
-```
+The matched CUDA benchmark against the `edb3764` evaluator and its
+report builder are at `80e009d:scripts/benchmark_hyp2f1_coverage.py`.
+Stage 6.5 replaces this comparison with library qualification.

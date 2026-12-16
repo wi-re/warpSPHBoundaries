@@ -112,6 +112,13 @@ The solver reports, equation audits and old case commands are available at
 `git show 5092c76:docs/dualsphysics-wall-equation-audit.md`.
 Use the published studies for current commands.
 
+Cleanup stage 7 removed the 2D Warp prototypes and comparison drivers, the
+tank and obstacle case drivers, the HTML and plot report builders and the
+notebooks. Their sources and the procedures that ran them are at
+`80e009d:scripts`, `80e009d:notebooks` and `80e009d:docs/validation.md`.
+Derivation work without a production evaluator is in
+[experimental/](../experimental/README.md).
+
 ## Planar first moments and C2 occupancy
 
 `tests/test_first_wall_moments.py` checks the first kernel moment $m_1$
@@ -159,52 +166,13 @@ warpSPHCore_PRECISION=float64 python scripts/bench_continuity_wall.py \
 
 ## Open hydrostatic tank with mirrored pressure
 
-Use the registered dam-break fluid initialization with a full-width column,
-a floor and two side walls. The analytic run uses filled triangles and the
-solver's mirrored pressure and continuity pair. The sampled control uses
-the same fluid pressure sum. Both run with delta-SPH particle shifting,
-the normal contact impulse, Barecasco surface detection and the case's
-density and velocity dissipation. Analytic walls project the proposed
-shift at contact. The runner records the resolved settings and exports the
-standard particle video. Use `--isolate-pressure` to disable both shifting
-and the impulse for a separate force diagnostic.
-
-```sh
-python scripts/check_mirrored_hydrostatic_tank.py analytic results/mirrored-open-tank/analytic --until 2
-python scripts/check_mirrored_hydrostatic_tank.py sampled results/mirrored-open-tank/sampled --until 2
-python scripts/check_mirrored_hydrostatic_tank.py split-rectangles results/split-rectangle-tank/full --until 2
-```
-
-The `split-rectangles` case gives the floor, two side walls and dry ceiling
-one stationary body each. The floor and ceiling span the outer width, and
-the side walls fit between them. Each rectangle uses filled analytic
-triangles and a closed contact perimeter. The trajectory records the
-clearance between the ceiling and the nearest fluid support.
-
-For the split tank, add `--particle-stride 48` to save particle IDs,
-positions and velocities as a ParaView time series. Open `particles/tank.pvd`
-to inspect any region or run the following command from the checkout for
-four particle-resolved close-ups of the waterlines and bottom corners.
-The views stay fixed and share a speed scale in m/s. Each frame sets the
-upper limit to the 99th percentile of the visible particle speeds.
-
-```sh
-python scripts/render_tank_velocity.py results/split-rectangle-tank/full/particles/tank.pvd results/split-rectangle-tank/velocity-detail
-```
-
-Use `--periodic-x` for a single floor spanning one horizontal period.
-For a release from uniform rest density, add `--initial-pressure zero`.
-The driver checks the initial fluid EOS pressure before stepping. Gravity
-and pressure evolution are active for both initializations.
-
-Compare the initial fluid field hashes in `summary.json`. The trajectory
-records wall crossings by face, RMS speed, pressure RMS error relative
-to the initial hydrostatic head, and the dilated surface flags at wetted
-walls and contact lines. The pressure profile is a diagnostic. The solver
-uses the evolving EOS pressure. `tests/test_mirrored_tank.py` checks the
+`tests/test_mirrored_tank.py` runs the registered dam-break fluid as a
+full-width open tank with a floor and two side walls of filled triangles,
+using the solver's mirrored pressure and continuity pair. It checks the
 first floor row against an independently integrated Maple kernel chord.
-The periodic polygon floor has a different set of supported operations.
-See the setup check below.
+`tests/test_affine_wall_viscosity.py` and `tests/test_projected_wall_moments.py`
+use the same [fixture](../tests/tank_fixture.py) with one stationary body
+each for the floor, the side walls and a dry ceiling.
 
 ## Periodic hydrostatic tank
 
@@ -215,116 +183,14 @@ and support. In query-centred coordinates the fields are $1$, $x-x_i$ and
 $y-y_i$. The rows of the reported matrix are value, tangential derivative and
 normal derivative. The exact target is the identity matrix.
 
-To plot the separate wall integral and fluid particle sum for the unit field,
-sweep a query along a particle column from the fluid through the floor into
-the solid. Signed depth is positive in the solid and is scaled by the kernel
-support radius.
+Run `bash maple/verify_scripts.sh 67_hydrostatic_floor` for the half-plane
+integral and the finite fluid lattice sum. For positive constant pressure
+the acceleration is $-2p(G_{fluid}+G_{wall})/\rho_i$.
 
-```sh
-mkdir -p results/affine-field-reproduction
-profile=results/affine-field-reproduction/constant-field.csv
-CONSTANT_FIELD_PROFILE="$profile" bash maple/verify_scripts.sh 70_affine_field_reproduction
-python scripts/plot_constant_field_profile.py "$profile"
-```
-
-For the kernel and support-radius sweep, evaluate the analytic wall share in
-Maple, then run Core's uncorrected FP64 interpolation on CUDA. Its two field
-components select either the fluid rows or the whole lattice. The driver
-writes signed profiles, sampled peak errors and a comparison plot beside the
-Maple CSV. The odd part is half the difference in signed error at opposite depths.
-
-```sh
-mkdir -p results/affine-field-reproduction
-walls=results/affine-field-reproduction/wall-profiles.csv
-CONSTANT_FIELD_WALL_PROFILES="$walls" bash maple/verify_scripts.sh 70_affine_field_reproduction
-warpSPHCore_PRECISION=float64 python scripts/compare_constant_field_kernels.py "$walls"
-```
-
-The open-top configuration of the registered dam-break case has a flat
-stationary floor and a horizontal periodic seam. The full-width fill is at
-rest with gravity, the configured hydrostatic initialization, shifting off
-and the no-penetration impulse off.
-
-Run the frozen pressure check at each Core precision. It observes the first
-sampled right-hand side with the polygon floor attached as a read-only probe.
-The sampled and element evaluations use the same fluid rows. For the
-hydrostatic replay the probe uses the sampled stage’s pressure gradient.
-The two unit-pressure measurements set the contact gradient to zero. One
-keeps the stage's density weights, and one assigns each particle one lattice
-cell of volume. The report records both wall forces, the fluid force, their
-sums, and the extrema across every particle of each floor row.
-
-The same frozen probe measures a normalization of the fluid contribution.
-For sampled fluid weight $S_i=\sum_j V_j W_{ij}$ and analytic solid weight
-$\lambda_i$, let $\beta_i=(1-\lambda_i)/S_i$. Exterior points use the
-existing signed polygon occupancy flux. With $G_w=\nabla\lambda_i$ the
-product rule gives $\nabla\beta_i=(-G_w-\beta_i\nabla S_i)/S_i$.
-For positive Antuono pressure, hold $p_i+p_j$ fixed when differentiating
-the kernel. The fluid acceleration becomes
-
-$$
-\beta_i a_{i,\mathrm{fluid}}
--\frac{\nabla\beta_i}{\rho_i}
- \left(p_i S_i+\sum_j V_jp_jW_{ij}\right).
-$$
-
-The report compares scaling alone and the full product rule with the same
-wall force and gravity. Its domain is the exterior, wetted floor band with
-positive sampled weight. The free surface is outside these supports.
-
-```sh
-for precision in float32 float64; do
-    warpSPHCore_PRECISION=$precision python scripts/check_periodic_hydrostatic_tank.py \
-        results/tank/$precision --pressure-balance --precision $precision
-done
-bash maple/verify_scripts.sh 67_hydrostatic_floor
-```
-
-The same `--pressure-balance` run exports the first-stage fluid column.
-Evaluate the Mayrhofer and Chiron pressure operators on that column with
-
-```sh
-TANK_BALANCE=results/tank/float64 bash maple/verify_scripts.sh 68_hydrostatic_wall_laws
-```
-
-The comparison holds the fluid positions, masses, EOS and floor fixed.
-For Mayrhofer it resolves the fluid, half-mass vertex and segment terms
-with a first-order hydrostatic Neumann reconstruction. For Chiron it
-evaluates the characteristic pressure coefficient with the exact flat-face
-integral, compares pressure-sum and first-order acoustic fluid fluxes,
-and bounds the effect of minmod reconstruction at rest. The summed force
-from explicit wall terms and the integrated face pressure are separate
-observables. [Mayrhofer et al., Eqs. 11, 37, 66–74](https://arxiv.org/pdf/1304.3692) ·
-[Ferrand et al., §3.1.2](https://doi.org/10.1002/fld.3666) ·
-[Chiron et al., Eqs. 18–23, 35–37, 107](https://doi.org/10.1016/j.cpc.2018.08.001)
-
-The independent Maple calculation evaluates the half-plane integral and the
-finite fluid lattice sum. For positive constant pressure the acceleration
-is $-2p(G_{fluid}+G_{wall})/\rho_i$. Check each term, the absolute residual,
-and the sampled control, including the periodic seam.
-
-The periodic tank uses 16,384 fluid particles, a sampled floor and an open
-water surface. Run the first step with both force evaluations saved, or
-measure settling over the full interval.
-
-```sh
-python scripts/check_periodic_hydrostatic_tank.py results/tank/sampled-kick \
-    --sampled-until 2 --kick-audit --local-only --no-video
-python scripts/check_periodic_hydrostatic_tank.py results/tank-settling/sampled \
-    --sampled-until 10 --local-only --no-video
-```
-
-`first-kick.pt` includes the solver's expanded surface mask at each force
-evaluation. The trajectory's `surface_mean`, `surface_min` and `surface_max`
-track the particles that started in the top row. The two measurements answer
-different questions as the fluid moves.
-
-Running the driver with only an output directory records the open and roofed
-samples and the solver's decision on the polygon floor in `sampling.json`.
-The polygon now satisfies the free-surface detector's term requests.
-The [setup check](../results/surface-integrals/floor/sampling.json) still
-stops before the first step because gravity is active and the configuration
-has no hydrostatic pressure law for element walls. The
+The polygon floor satisfies the free-surface detector's term requests. The
+[setup check](../results/surface-integrals/floor/sampling.json) still stops
+before the first step because gravity is active and the configuration has
+no hydrostatic pressure law for element walls. The
 [mirrored tank](#open-hydrostatic-tank-with-mirrored-pressure) uses filled
 triangles and a separate pressure law.
 
@@ -333,16 +199,14 @@ trajectories' driver and the pressure experiments that depended on it.
 It hid gravity and free-surface detection during validation, omitted the
 polygon from detection during evolution and optionally cleared flags below
 a specified height. This invalidates those trajectories for open-tank
-qualification. The frozen pressure comparison above evaluates a read-only
-polygon alongside the sampled wall.
+qualification.
 
 ## Obstacle cases
 
-Use `scripts/check_active_obstacle_pair.py` for the compact mean-driven
-periodic box. Compare `default` with `elementDiscs` and `circleBox` with
-`elementCircleBox` on the same initial fluid lattice. Use `--impulse off`
-for the containment check and a separate output directory per run.
-`--continuity-uids` records the midpoint rates on the entering rows.
+The compact mean-driven periodic box compares `default` with `elementDiscs`
+and `circleBox` with `elementCircleBox` on the same initial fluid lattice,
+with the impulse off for the containment check. The comparison belongs
+with the [published studies](../../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies).
 
 ## Freestream cylinder wake
 
@@ -401,193 +265,25 @@ The seven simulation kernels share one set of [exact radial profiles](../maple/k
 
 Run `bash maple/verify_scripts.sh 32_moment_reference` to check assembled values against independent analytic calculations. The registered continuity tests call the same directed-edge reference and the exact analytic disc gradient on observed geometry. The current reference covers the ungated bulk families and directed-edge gradient. Field-dependent clipping, wedge-restricted counts and separately prescribed surface loads remain to be added.
 
-## Sweeping straight-sided moment candidates
+## Straight-edge identities in Maple
 
-The [comparison driver](../scripts/check_straight_moments.py) evaluates occupancy $\lambda$, the signed affine boundary matrix $B$, its assembly $C=B+\lambda I$, and the constant direct Laplacian $L$. Generate the reference once per precision. Reuse it when comparing successive formulations. Each case supplies world coordinates rounded to that precision. Maple then uses their exact rational differences to centre the query at the origin and set support to one. A candidate receives the original world coordinates, so the comparison exercises its own normalization. The reference quantities are dimensionless, including $h^2 L$.
+These Maple scripts check the straight-edge line primitives independently
+of any Warp evaluator. Run each with `bash maple/verify_scripts.sh <name>`.
 
-The deterministic cases cover both sides of every spline knot, the representable neighbours of tangency, full and partial chords, short edges, thin and degenerate triangles, both triangle windings, polygons with holes, queries on edges and vertices, and changes of scale and translation. Vary `--seed` and `--samples` for additional oblique triangles. Use repeated `--input` arguments to add captured consumer rows. Each capture is JSON with `precision`, `q`, `h`, and `triangles`. An optional directed `polygon` and its `polygon_base` add the same body's boundary-mesh evaluation. The base is the local occupied angle divided by $2\pi$.
-
-```bash
-work=results/straight-moments/sweep-float32
-mkdir -p "$work"
-driver=scripts/check_straight_moments.py
-python "$driver" reference --precision float32 --seed 2503 --samples 32 \
-    --output "$work/ref.json"
-python "$driver" measure --reference "$work/ref.json" --family occupancy \
-    --adapter "$occupancy_adapter" --output "$work/mass.json"
-python "$driver" measure --reference "$work/ref.json" --family affine \
-    --adapter "$affine_adapter" --output "$work/trace.json"
-python "$driver" measure --reference "$work/ref.json" --family laplacian \
-    --adapter "$laplacian_adapter" --output "$work/lap.json"
-python "$driver" compare --reference "$work/ref.json" --occupancy "$work/mass.json" \
-    --affine "$work/trace.json" --laplacian "$work/lap.json" --output "$work/errors.csv"
-```
-
-Set the three adapter variables to the Python files for the candidates under test. Each runs in its own process at Core's scalar type. Its `evaluate(cases, kernels)` handles triangles and `evaluate_polygons(cases, kernels)` handles directed loops. Both return a mapping from `(case_id, kernel_name)` to one physical scalar or the four row-major entries of $B$. Each case has `id`, `query`, `h` and either `triangle` or `loops` and `base`. An individual family can be measured and compared alone. Providing both occupancy and affine measurements also checks each entry of $C$ with the diagonal addition rounded to the target type.
-
-Maple computes $C$ from bulk $K_1$ moments independently of the candidate's boundary traces. It evaluates $B_{jj}=C_{jj}-\lambda$ before printing. The CSV preserves every component, its absolute error and the change in its reference at two working precisions (180 and 220 digits by default, printed to 41 significant figures). Relative error is reported for nonzero references exceeding ten times that change. A separate classification identifies nonfinite values, out-of-range mass and resolved reference values that would round to zero in the target type. The precision difference is a convergence diagnostic. Report both absolute and relative errors, and distinguish registered cases from conditioning probes when interpreting the maxima.
-
-The short-edge triangle and the sliver also run as directed loops with identical vertices. A thin strip is represented by two triangles, by a four-edge contour and by the same contour with one edge split. Each representation has its own Maple evaluation.
-
-Pass `--device cuda:0` to `measure` to run an adapter on the active Warp GPU. The driver checks for kernel launches on that device for each geometry. The default is CPU. Compare measurements from the same device and reference.
-
-For a matched timing sweep, point the [benchmark driver](../scripts/bench_straight_moments.py) at the same adapter and reference. The adapter's `prepare_benchmark(cases, kernel)` prepares one row per query on the active device and returns the kernel, launch dimension, inputs and outputs. For example, with registered `drivenSquare` captures included in the reference:
-
-```bash
-python scripts/bench_straight_moments.py --reference "$work/ref.json" --adapter "$affine_adapter" \
-    --device cuda:0 --sizes 1 2048 32768 131072 --output "$work/affine-rates.csv"
-```
-
-The CSV reports warmed standalone launch times including synchronization, CUDA event times, compiler registers and local bytes per thread. One triangle counts as one query–element interaction. A directed loop counts each edge visited, including edges outside support. Select `--workload short-edge` to exercise the near-cancelling geometry independently of the registered workload. Kernel timing excludes allocation, adjacency search and physical assembly.
-
-## Checking the ported elementary edge fragments
-
-Run the [fragment checker](../scripts/check_straight_edge_fragments.py) from the checkout in the Warp environment. It evaluates normalized line inputs on the requested device and compares each returned value with the [Maple line reference](../maple/40_straight_edge_fragments.mpl). The Maple input is generated from the exact binary input values. Results go to `results/straight-moments/<device>-<precision>/`. The errors CSV records the input interval, the independent reference and both errors where defined.
-
-```bash
-python scripts/check_straight_edge_fragments.py --precision float32 --device cpu
-python scripts/check_straight_edge_fragments.py --precision float64 --device cuda:0
-```
-
-| Tracked Warp fragment | Output before physical kernel normalization |
+| Script | What it checks |
 | --- | --- |
-| [Occupancy angle](../src/warpSPHBoundaries/fluxbridge/edges/occupancy.py) | $\int_a^b d/(d^2+s^2)\,ds$ for a directed interval, with the contour case defined separately |
-| [Affine tangential trace](../src/warpSPHBoundaries/fluxbridge/edges/affine_trace.py) | $\int_a^b s\,w(\sqrt{d^2+s^2})\,ds$ summed over the kernel layers |
-| [Inner spline Laplacian flux](../scripts/straight_moments/laplacian.py) | $d\int_a^b w'(r)/r\,ds$ on an interval supplied inside the innermost spline knot |
+| [`41_wendland_bernstein_trace`](../maple/41_wendland_bernstein_trace.mpl) | Positive Bernstein coefficients and weights of the Wendland tangential traces |
+| [`42_wendland_bernstein_occupancy`](../maple/42_wendland_bernstein_occupancy.mpl) | Positive radial tail of the Wendland6 occupancy contraction |
+| [`43_grazing_occupancy`](../maple/43_grazing_occupancy.mpl) | Factored half-angle cap and partial-fraction terms near grazing |
+| [`44_grazing_enclosure`](../maple/44_grazing_enclosure.mpl) | Eight-term finite-distance enclosure and its omitted-term bound |
+| [`45_occupancy_interval`](../maple/45_occupancy_interval.mpl) | Direct interval identity and cancellation between its elementary parts |
+| [`46_occupancy_backward`](../maple/46_occupancy_backward.mpl) | Scaled backward recurrence and its sensitivity to the angle seed |
+| [`47_laplacian_log_seed`](../maple/47_laplacian_log_seed.mpl) | Constant Laplacian line primitives and their asinh-seed sensitivity |
+| [`48_occupancy_appell`](../maple/48_occupancy_appell.mpl) | Appell reduction of the occupancy interval residual |
 
-The checker also records the normalized compact occupancy flux in `occupancy_flux`. Maple obtains it independently from the original kernel profiles with `MomentReference:-OccupancyFlux`. In the `grazing-0.875` case, the chord contains the same nonzero contribution as the configured `drivenSquare` query 13491. The geometry sweep uses `scripts/straight_moments/occupancy_adapter.py` with the existing `sweep-32.json` and `sweep-64.json` in the occupancy archive. The adapter calls the same edge evaluator as the fragment checker.
-
-The source reuses Core's scalar type and kernel IDs, and the library's kernel layers and signed asinh primitive. Core, warpSPH and warpSPHPlotting provide no corresponding straight-edge integrations. The fragments are numerical preparation for step 13. The checker measures each primitive independently of geometry dispatch. In particular, forming a grazing clipped interval at a rational knot needs separate verification. The first port trial that also rounded the clipping radius produced about 22% FP32 error in the isolated QuinticSpline inner contribution near $1/3$. That result is under `results/straight-moments/clipping-diagnostic/` in this checkout.
-
-Run `bash maple/verify_scripts.sh 47_laplacian_log_seed` to check the constant Laplacian's line primitives, identify the knot pieces that reduce to polynomials in the tangent coordinate, and measure sensitivity to the asinh seed. The direct boundary calculation is checked against the independent area moment on a wall rectangle and a short partial-chord triangle.
-
-### Baseline inventory of straight-edge terms
-
-The inventory evaluates a directed segment in query-centred support units. It shares the exact FP32-representable signed heights and tangent endpoints across both precisions and Maple. The 769 by 513 grid includes the edge, both endpoints for length one, and the support boundary. Each kernel page shows the signed FP64 field, the absolute FP32–FP64 difference divided by the field peak, the pointwise relative difference wherever FP64 is nonzero, and the largest neighboring change in the difference divided by the field peak. Each field has four independent Maple checks at a peak disagreement, a resolved partial chord, the edge line, and a grazing chord.
-
-```bash
-driver=scripts/plot_straight_edge_fields.py
-for device in cpu cuda:0; do
-    for precision in float32 float64; do
-        python "$driver" measure --inventory --device "$device" --precision "$precision" \
-            --length 1 --nx 769 --ny 513 --repeats 5
-    done
-    python "$driver" plot --inventory --device "$device" --length 1 --maple "$HOME/maple2026/bin/maple"
-done
-```
-
-Open the [interactive CPU and CUDA report](../results/straight-moments/inventory/edge-report-length-1-portable.html) in a browser. Choose the device, precision and metric, then select a term and kernel. For remote previews the portable HTML contains all full-resolution fields inline and decodes the selected field. The [Wendland6 edition](../results/straight-moments/inventory/edge-report-length-1-Wendland6-portable.html) and corresponding per-kernel files reduce the transfer size. For local on-demand loading, extract the [complete ZIP](../results/straight-moments/inventory/edge-report-length-1.zip) and open its index.html beside the fields directory. Selecting a cell keeps the viewport in place and marks the Maple sample that determines its reported error, or the peak grid disagreement for the precision comparison. The spatial selector includes two views normalized by the FP64 grid peak. The dense view shows the FP32–FP64 difference at every query. The Maple view shows the selected precision’s reference error at the checked coordinates, with unmeasured space in gray. The colorbar uses the units of the selected view. Hover or use the arrow keys to read the coordinates, both field values and the percentage at a query. To rebuild the report from saved arrays and CSVs, run `python scripts/plot_straight_edge_fields.py overview --inventory --device cuda:0 --length 1` and repeat with `--device cpu`.
-
-The local percentage is $100|f-r|/|r|$ for Maple value $r$ on the same representable input. The grid-peak percentage uses $100|f-r|/\max_{x,y}|f_{64}|$ at the same sampled point. The accuracy overview selects the largest **absolute** error among the checked points for the chosen precision. A zero reference has no local percentage. Dense FP32–FP64 disagreement can locate conditioning problems. A decision on ordinary FP32 uses the physical output of a registered consumer and its physical scale. These figures supply no accuracy tolerance or authorization to change arithmetic.
-
-The performance views compare median warmed wall-time rates, count support misses, and include per-field CUDA event times. Repeat measurement with `--timings-only` at 129 × 129 and 1025 × 1025 for the CUDA scaling sweep. The driver records kernel-wide allocation and theoretical occupancy using warpSPH’s `chain_resources` and reads the offline assembler log using Core’s `parse_ptxas`. The dense field and grid-size timing sweep share one runtime-dispatched forward entry per precision. The registers heatmap instead uses a separately compiled and launched entry for each term/profile pair. Its table records the isolated timing and its maximum absolute output change from the shared field on identical coordinates. With the sibling checkouts available, run the following before regenerating the HTML:
-
-```bash
-for precision in float32 float64; do
-    python scripts/plot_straight_edge_fields.py resources --inventory --device cuda:0 \
-        --precision "$precision" --length 1 --nx 769 --ny 513 --ptxas "$(command -v ptxas)"
-done
-```
-
-Repeat the command with `field-resources` in place of `resources` to collect isolated entries in `field-resources/<field>/`. The driver saves `inventory-resources.json` and, when an assembler and cached PTX are available, `ptxas.log` beside each precision’s timing CSV. Hardware counter access is reported separately. The HTML reads a capture failure from `cuda-0-float32/nsight-counters.log` when present.
-
-All values use unit support. Occupancy includes Core's planar normalization and uses the positive-deficit sign for positive height. Other radial bulk fields show the **additive compact edge share** before kernel normalization. Completing an area moment requires the occupied-direction moment at the query. Surface fields use supplied exposed intervals, and the plot clips them to support. The example approach gate and half-disk sector use the half-plane $s>0$. A translated pressure cutoff can introduce new edges, and a general affine approach gate can introduce a conic arc. Those domain constructions belong to a separate comparison.
-
-### Closed planar component matrix
-
-```bash
-for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python scripts/check_polygon_moment_matrix.py measure --device cpu
-    warpSPHCore_PRECISION="$precision" python scripts/check_polygon_moment_matrix.py measure --device cuda:0 --sizes 129 513 1025
-done
-python scripts/check_polygon_moment_matrix.py compare
-```
-
-### Interactive triangle and polygon fields
-
-Open the [triangle and polygon notebook](../notebooks/triangle_polygon_fields.ipynb) in a live Jupyter session using the Warp environment with `ipympl` and `ipywidgets`. Drag a vertex or enter its coordinates to recompute the closed-element fields. The notebook compares occupancy, gradient components, the scalar Laplacian and the first spatial moments of the Laplacian. The two first-moment formulas can be compared at a fixed probe. Seven presets include the archived oblique triangle and a concave polygon. The triangle readout gives the minimum angle and longest-edge to shortest-altitude ratio.
-
-The CPU or CUDA workers evaluate the same representable vertices and grid points at unit support in FP32 and FP64. Both field panels share a color scale. The third panel shows absolute disagreement or its percentage of the local FP64 magnitude or FP64 grid peak. **Check point in Maple** evaluates the selected query against the independent closed-domain reference, including at a vertex or edge. This diagnostic measures the assembled field of one element. Physical qualification uses the registered consumer case.
-
-### Dense straight-edge fields
-
-The [field driver](../scripts/plot_straight_edge_fields.py) evaluates an edge $(0,0)\to(\ell,0)$ in support units. It plots the signed occupancy angle, all seven tangential traces and the four inner-spline Laplacian contributions. The last group includes experimental clipping to the rounded inner knot. For the grids below every sample and tangent interval is shared exactly by FP32 and FP64. Use Matplotlib in the Warp environment to render the stored fields.
-
-```bash
-driver=scripts/plot_straight_edge_fields.py
-for precision in float32 float64; do
-    python "$driver" measure --length 1 --device cuda:0 --precision "$precision"
-    python "$driver" measure --length 8 --nx 2048 --device cuda:0 --precision "$precision"
-done
-python "$driver" plot --length 1 --device cuda:0 --maple maple
-python "$driver" plot --length 8 --device cuda:0 --maple maple
-```
-
-The default 513-row grid samples both boundaries and the exact $y/h=0$ line. The centreline figure shows that row and the rows immediately above and below. An even `--ny` uses cell centres. The driver saves the raw fields, synchronized wall and CUDA event times, and figures under `results/straight-moments/fields/`. Timings use warmed launches and include grid coordinates and the field evaluation. Allocation, host transfer and plot rendering are outside the launch timings. The precision diagnostic compares neighboring values of the FP32 minus FP64 residual. Maple spot-checks the largest residual steps, the exact centreline near both endpoints and the midpoint, and the rounded inner knot with eight FP32 neighbors on either side. The knot figure compares the exact clipping radius and the exact binary value of the FP32 radius with the same inner polynomial. The signed angle has an expected jump along the edge. The inner contributions have a physical square-root onset at the clipping footprint.
-
-The Bernstein comparison uses the same grids and endpoint construction for both Wendland tangential contractions. The two columns show neighboring steps relative to the same FP64 truncated-power field. Maple also spot-checks the location of each contraction's largest absolute residual and largest residual step. Run `bash maple/verify_scripts.sh 41_wendland_bernstein_trace` for the exact positive coefficients and integration weights. The normal trace requires its own numerical experiment.
-
-#### Full occupancy flux on a single edge
-
-Use `--occupancy` to plot the shared `occupancy_interval` for all seven kernels on an edge from $(0,0)$ to $(L/h,0)$. Both Warp precisions receive the same stored binary line inputs, and the odd height grid includes the exact $y/h=0$ row. The longer grid includes the configured `drivenSquare` query 13491 at $(x/h,y/h)=(6.625,-0.875)$ after aligning the edge. The B7 midpoint slice includes the wrong-sign chord at the same height.
-
-```bash
-driver=scripts/plot_straight_edge_fields.py
-for precision in float32 float64; do
-    python "$driver" measure --occupancy --length 1 --nx 513 --device cuda:0 --precision "$precision"
-    python "$driver" measure --occupancy --length 8 --nx 2561 --device cuda:0 --precision "$precision"
-done
-python "$driver" plot --occupancy --length 1 --device cuda:0 --maple maple
-python "$driver" plot --occupancy --length 8 --device cuda:0 --maple maple
-```
-
-The figures show the signed FP64 field, the FP32 minus FP64 residual, and the largest change in that residual between adjacent queries. The sign check uses nonnegativity of the kernel inside support. Maple checks the worst residual, both endpoints of the largest residual jump, the largest wrong-sign sample for each kernel, and every sample along the two grazing slices. Use `--device cpu` for the CPU comparison. All figures, exact input axes, spot checks and warmed timings are written to `results/straight-moments/occupancy-fields/`.
-
-#### Checking the grazing cap and partial chord
-
-The same long-edge grid supplies the complete chord through `drivenSquare` query 13491 and a partial chord at $x/h=-1/8$. Maple verifies the factored half-angle cap against the original occupancy reference before reporting each partial-fraction term. The comparison plots the exact flux with its small factors divided out, alongside the grazing-limit polynomial. A separate rounding control forms the terms in Maple, rounds each to FP32 and sums them in Warp to expose cancellation in that particular elementary evaluation. This control uses the saved grid and introduces no dispatch threshold.
-
-```bash
-bash maple/verify_scripts.sh 43_grazing_occupancy
-python scripts/plot_grazing_occupancy.py \
-    --fields results/straight-moments/occupancy-fields/cuda-0-float32/length-8.npz --maple maple
-```
-
-The figure and per-query comparison are written to `results/straight-moments/occupancy-cap/`.
-
-Run the same driver with `--enclosure --device cuda:0 --precision float32` to test the positive Bernstein evaluation and the fixed eight-term finite-distance enclosure. Use `float64` and `--device cpu` for the other runs. The CSV separates rounding of the exact limit polynomial, measured finite-distance error and the exact-arithmetic bound on omitted terms. Run `bash maple/verify_scripts.sh 44_grazing_enclosure` to check the coefficients and bounds. The experiment uses the original kernel and line inputs. It adds no solver path or dispatch threshold.
-
-Run with `--domain --device cuda:0 --precision float32` to compare both evaluators across an entire saved edge grid. Pass either `length-1.npz` or `length-8.npz` as `--fields`. Maple exports grouped elementary endpoint coefficients at the exact binary heights. The reference evaluates those primitives in mpmath and checks the worst absolute errors and the grazing controls against direct Maple values. The output directory contains maps of signed flux, absolute and relative error, adjacent error jumps and the omitted-term bound. The eight-term calculation runs across the entire support without a conditioning switch.
-
-Run `bash maple/verify_scripts.sh 45_occupancy_interval` to verify the direct interval identity and measure cancellation between its three elementary contributions. The check forms the coefficients and contributions at high precision and compares the sum with the independent occupancy oracle.
-
-Run `bash maple/verify_scripts.sh 46_occupancy_backward` to check the scaled backward recurrence and the sensitivity of its starting moments to the angle term. The cases are the complete `drivenSquare` chord, a short partial chord to the rim, and a B7 knot crossing. Each recurrence starts from independent exact half-angle moments. The complete flux is checked against the area-derived occupancy reference.
-
-### Occupancy precision and density scale
-
-Run `bash maple/verify_scripts.sh 48_occupancy_appell` and then `python scripts/check_occupancy_precision.py --cases ../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201/common/sweep-32.json` in the Warp environment. The driver uses the saved CUDA elementary-occupancy sweeps, the length-eight FP64 edge field and its matched Maple domain reference. The registered geometry coordinates and supports coincide in the two precisions. Casting the saved FP64 output to FP32 measures widening the whole evaluation through final assembly. A local mixed-precision Warp operator would need a separate measurement.
-
-The ideal paired control rounds intermediate results to the sum of two FP32 or two FP64 words and supplies the transcendental seeds at that accuracy. The Appell control computes its polynomial coefficients at the target precision, with high-precision special-function values rounded before contraction. Both are diagnostic controls. Per-query results, individual grazing cuts, a whole-domain absolute error plot and the constant-density closure comparison are in `results/straight-moments/occupancy-precision/interval/`. For $\rho_b=\rho_0$, the raw density error in units of rest density is $|\Delta\lambda|$. These measurements precede density correction, pressure assembly and time integration.
-
-### Plotting the Wendland6 occupancy failure
-
-The diagnostic calls the archived rejected triangle evaluator on the original `oblique-28` triangle. The $513\times513$ query grid includes the exact archived point. Both precisions use identical input coordinates. The figure shows the FP64 field, the signed FP32 minus FP64 residual, and its largest change between adjacent queries. The diagnostic checks the archived query, the grid's peak error, and both ends of the largest residual change against Maple at 180 and 220 digits on the exact binary inputs.
-
-```bash
-archive=../warpSPHDevelopment/curvatureBoundaries/results/occupancy-accuracy-20261201
-driver=scripts/plot_occupancy_failure.py
-for precision in float32 float64; do
-    python "$driver" measure --reference "$archive/common/sweep-32.json" \
-        --candidate "$archive/occupancy/sweep_adapter.py" --precision "$precision"
-done
-python "$driver" plot --reference "$archive/common/sweep-32.json" --maple maple
-```
-
-The figure, arrays, warmed timings and Maple comparison are written to `results/straight-moments/occupancy-failure/`.
-
-Run both measurements and the plot command with `--elementary` to compare the shared edge evaluator with the archived control. Omit `--candidate` when measuring the elementary evaluator. The two error fields use one FP64 baseline and a common color scale. Maple checks the peak error and both ends of the largest error jump for each evaluator. Verify the algebra with `bash maple/verify_scripts.sh 42_wendland_bernstein_occupancy`. The earlier matched contraction-only experiment is recorded in commit `60dc5eb`.
-
-To distinguish propagated moment error from rounding in the original contraction, record $V_9$ through $V_{13}$ inside its FP32 loop. Compute each moment independently in Maple on the exact binary line chart by expanding $(1-r)^j/r^2$ and applying the elementary line primitives at both endpoints. Evaluate the original contraction in high precision first with the captured moments and then with the Maple moments, using the same FP32 kernel normalization. Their difference is the moment error propagated through the old weights. The difference between the actual runtime edge result and the high-precision contraction of the captured moments is contraction rounding, including the subtraction within each weighted term.
+The Warp comparison drivers, dense field inventories, notebooks and HTML
+reports for these terms were removed in cleanup stage 7. The registered
+tests above qualify the shipped evaluators on consumer geometry.
 
 ## 3D derivation checks
 
@@ -599,7 +295,7 @@ Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole
 
 ### Elementary 3D face traces
 
-[Open the isolated-edge report](../results/polyhedral-face/edge-fields.html) for all seven kernels. The [full viewer](../results/polyhedral-face/tetrahedral-fields.html) also opens on edges and lets you select face or tetrahedron explicitly. Selecting a measured cell updates the preview beside the table. **Open full field** shows both precisions and the difference map. Browser Back and Forward restore the selected cell, filters and view. The query-plane selector also supports comparing the worst measured plane per cell. CUDA resource counts belong to the compiled geometry entry shared by its terms. The edge entry computes seven primitives for density, affine fields and direct viscosity through quadratic torque. [Definitions and assembly](derivations/polyhedral-moments.md#seven-edge-integrals-for-the-wall-requests) Build the full viewer with `python scripts/polyhedral_report.py` and the smaller edition with `python scripts/polyhedral_report.py --edge-only`.
+[Open the isolated-edge report](../results/polyhedral-face/edge-fields.html) for all seven kernels. The [full viewer](../results/polyhedral-face/tetrahedral-fields.html) also opens on edges and lets you select face or tetrahedron explicitly. Selecting a measured cell updates the preview beside the table. **Open full field** shows both precisions and the difference map. Browser Back and Forward restore the selected cell, filters and view. The query-plane selector also supports comparing the worst measured plane per cell. CUDA resource counts belong to the compiled geometry entry shared by its terms. The edge entry computes seven primitives for density, affine fields and direct viscosity through quadratic torque. [Definitions and assembly](derivations/polyhedral-moments.md#seven-edge-integrals-for-the-wall-requests)
 
 Select **Edge** to start with $A=(0,0,0)$, $B=(1,0,0)$ in support units. Use `--edge` with the same measure and plot commands below. Changing the sign of $y/h$ reverses the signed face contributions and preserves the line moments. Each full-resolution grid compares the same representable queries in both precisions. At marked coordinates the viewer also reports absolute FP32 error against Maple, percent of the local Maple magnitude and percent of the same field’s peak at $z/h=0.25$. The last denominator is a fixed numerical comparison scale, without a solver tolerance attached. The default edge length is one support radius.
 
@@ -624,7 +320,6 @@ for device in cuda:0 cpu; do
     done
     python experimental/plot_polyhedral_face.py plot --all-slices --device "$device"
 done
-python scripts/polyhedral_report.py
 ```
 
 ### Exact disc gradient and direct Laplacian
@@ -641,65 +336,18 @@ for device in cpu cuda:0; do
     for precision in float32 float64; do
         env warpSPHCore_PRECISION="$precision" python experimental/check_disc_moments.py measure --device "$device"
         env warpSPHCore_PRECISION="$precision" python experimental/check_disc_moments.py primitives --device "$device"
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_factored.py measure --device "$device"
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_factored.py primitives --device "$device"
     done
 done
 python experimental/check_disc_moments.py reference
-python scripts/check_disc_factored.py reference
-python scripts/check_disc_factored.py verify
-python scripts/disc_moment_report.py
 ```
 
-The before/after view uses the radial-power fields under `results/disc-moments/` and the factored fields under `results/disc-factored/<kernel>/`. Its percentages compare the two evaluators at the same represented Maple locations for each kernel. The overview also offers locations common to all seven kernels. When using the original Maple probe CSVs, run `python experimental/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
+When using the original Maple probe CSVs, run `python experimental/check_disc_moments.py new-extrema` after measuring both devices to add the new extrema. The per-device `wendland6-contraction.csv` separates the contribution of the measured moments from the final kernel sum at two independently checked queries.
 
-The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The factored verification checks all seven kernels in both precisions on CPU and CUDA, including a strictly negative Maple enclosure for the small-disc Laplacian and gradient. All checks passed. The earlier radial-power implementation has its own command, `python experimental/check_disc_moments.py verify`, which reports its outstanding violations. [Derivation and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored per-kernel checks](../results/disc-factored/) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
-
-## Disc equivalents of the straight-edge inventory
-
-The disc report uses the straight-edge inventory viewer. Its matrix covers 41 components and seven kernels on CPU and CUDA. Selecting a cell opens its measured field alongside the matrix. Each field contains both precisions on 127,360 valid grid positions. The horizontal axis is the signed gap $(d-R)/h$ and the vertical axis is $R/h$. The default matrix shows the largest sampled absolute FP32 error against Maple, divided by that component’s FP64 grid peak. The default spatial plot uses the same denominator for the dense FP32–FP64 difference. A diamond marks the selected extremum and the pointer reads the original floating-point values. The sample table identifies off-grid probes.
-
-| Open the report | Contents |
-| --- | --- |
-| [Wendland6 quadratic Laplacian trace](../results/disc-inventory/disc-quadratic-laplacian-trace-Wendland6.html) | Single scalar trace with measured field, timing and compiler resources. |
-| [B7 occupancy](../results/disc-inventory/disc-occupancy-B7.html) | Single-output request with occupancy measurements, timings and compiler resources. |
-| [Wendland6 radial Hessian $xx$](../results/disc-inventory/disc-hessian-xx-Wendland6.html) | Small standalone file with both devices, Maple checks, the full field and timings for the tensor entry. |
-| [Wendland6 inventory](../results/disc-inventory/disc-inventory-Wendland6.html) · [All seven kernels](../results/disc-inventory/disc-inventory.html) | Standalone HTML with every selected grid embedded. |
-| [Downloadable inventory](../results/disc-inventory/disc-inventory.zip) · [Checkout index](../results/disc-inventory/disc-inventory/index.html) | Extract the ZIP and open `disc-inventory/index.html` to load individual fields on demand. The checkout index opens directly in a local browser alongside its `fields/` directory. |
-
-Run the earlier factored flux sweep above for the two existing components. In the Warp environment, run the following commands from the checkout root for the additional groups.
-
-```bash
-python scripts/check_disc_inventory.py reference
-for device in cpu cuda:0; do
-    for precision in float32 float64; do
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_inventory.py measure --device "$device"
-    done
-done
-python scripts/check_disc_inventory.py extrema
-for device in cpu cuda:0; do
-    for precision in float32 float64; do
-        env warpSPHCore_PRECISION="$precision" python scripts/check_disc_surface.py benchmark --device "$device"
-    done
-done
-python scripts/check_disc_inventory.py report
-```
-
-Maple evaluates the Legendre expressions at 70 and 105 digits. The fixed probes include concentric and nearly concentric discs, full containment, on-contour queries, an oblique cut at tangency, a miss and a narrow lens. The second reference pass selects the largest component-scaled discrepancy in each group and device on the grid and on the common off-grid probes. The gate is a through-query half-plane. An offset chord tests the field on a moving interface, and a support-clipped quarter arc exercises both first surface moments. [Equations and domains](derivations/disc-moments.md#normalized-evaluator) · [Maple checks](../maple/57_disc_inventory.mpl)
-
-The [oriented-gate checks](../scripts/check_disc_tensor_gates.py) also exercise axis-aligned, oblique, scaled, complementary and empty cuts. The [surface controls](../scripts/check_disc_surface.py) cover wrapping and reflected arcs, zero-offset chords and centre displacements down to $2^{-53}h$. The near-concentric oracle for the geometry-only area uses independent circular segments.
-
-The width control holds the B7 occupancy equation, inputs and scalar output fixed while varying the polynomial width, selectors and compiler unroll limit. At width 17 the polynomial product and quotient exceed Warp 1.17’s default unroll limit of 16. Run the control directly in each Core precision.
-
-```bash
-for precision in float32 float64; do
-    env warpSPHCore_PRECISION="$precision" python scripts/check_disc_volume_cost.py
-done
-```
+The normalized Maple suite checks the centre, both tangencies, an independently integrated contact, and restoration of units under rotation and translation. Additional probes straddle support and kernel-knot transitions by one representable step and include the largest precision disagreements at selected radii. The reference driver checks its area integrals at 165 and 215 decimal digits, rising to 215 and 265 for unresolved grazing probes. The radial-power prototype's `python experimental/check_disc_moments.py verify` reports its outstanding violations. The shipped factored disc gradient is qualified by the registered tests. [Derivation and cost](derivations/disc-wendland6.md#checks-and-cost) · [Factored per-kernel checks](../results/disc-factored/) · [Radial-power checks](../results/disc-moments/bounds-check.csv) [Flux bounds and moment recurrence](derivations/disc-moments.md#normalized-gradient-and-direct-laplacian-experiment)
 
 ## Independent controls for closed geometries
 
-The [Maple controls](../maple/closed_moment_controls.mpl) use the seven kernel profiles and direct angular and radial integration. They bypass the runtime edge, Carlson and face formulas. The coordinates are exactly representable in both Core precisions. The [checker](../scripts/check_closed_moment_controls.py) records every signed component and its absolute error.
+The [Maple controls](../maple/closed_moment_controls.mpl) use the seven kernel profiles and direct angular and radial integration. They bypass the runtime edge, Carlson and face formulas. The coordinates are exactly representable in both Core precisions. [`check_polyhedral_local`](../experimental/check_polyhedral_local.py) compares the polyhedral rows with them.
 
 | Control at unit support | What the comparison exercises |
 | --- | --- |
@@ -707,16 +355,11 @@ The [Maple controls](../maple/closed_moment_controls.mpl) use the seven kernel p
 | Disc with $R=d=5/8$ | On a radial shell the two angular weights are $\arccos z\pm z\sqrt{1-z^2}$ with $z=4r/5$. Integrating them against $r^3\Delta W$ gives the two diagonal quadratic Laplacian moments and their trace without Carlson functions. A rotation with direction $(3/5,-4/5)$ also fixes all three world-frame components. |
 | Reflected octant of a cube | Six tetrahedra with alternating input windings and twelve independently constructed outward faces describe the same cube. Exact spherical octant moments at its corner check all 27 stored components, including mixed Cartesian signs, the zero constant Laplacian and occupancy $1/8$. |
 
-From the checkout root in the Warp environment, generate the oracle and run each precision on the desired device.
+Generate the oracle from the checkout root.
 
 ```sh
 mkdir -p results/closed-moment-controls
-maple -q maple/closed_moment_controls.mpl > results/closed-moment-controls/reference.csv
-for geometry in planar disc polyhedron; do
-    for precision in float32 float64; do
-        env warpSPHCore_PRECISION="$precision" python scripts/check_closed_moment_controls.py "$geometry" --device cpu
-    done
-done
+maple -q maple/closed_moment_controls.mpl > results/closed-moment-controls/final-reference.csv
 ```
 
 ## Support-local edge and face rows
@@ -738,7 +381,7 @@ for device in cpu cuda:0; do
 done
 ```
 
-Percentages from this checker divide each absolute error by the largest absolute Maple value for the **same kernel and component across these controls**. The dense inventory viewers use a field-grid peak. The independent reflected-quadrant and cubical controls can also be rerun with `check_closed_moment_controls.py --output results/support-local-controls/closed`.
+Percentages from this checker divide each absolute error by the largest absolute Maple value for the **same kernel and component across these controls**. The dense inventory viewers use a field-grid peak.
 
 ## Infinite cylinder inventory
 
@@ -758,7 +401,6 @@ for precision in float32 float64; do
 done
 python experimental/check_cylinder_geometry.py reference
 python experimental/check_cylinder_geometry.py reference --volume
-python scripts/cylinder_inventory_report.py
 ```
 
 ### Off-axis cylinder references
@@ -790,7 +432,6 @@ for precision in float32 float64; do
   python experimental/check_capped_cylinder.py --device cpu
   python experimental/check_capped_cylinder.py --device cuda:0
 done
-python scripts/capped_cylinder_report.py
 ```
 
 ### Solid capped cylinder through the rim
@@ -804,5 +445,4 @@ for precision in float32 float64; do
   python experimental/check_capped_cylinder_rim.py --device cpu --bench
   python experimental/check_capped_cylinder_rim.py --device cuda:0 --bench
 done
-python scripts/capped_cylinder_report.py --rim
 ```

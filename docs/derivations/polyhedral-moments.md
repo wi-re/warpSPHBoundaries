@@ -2,7 +2,7 @@
 
 A tetrahedron, a planar-faced hexahedron and a watertight oriented polygon mesh use **one volume-to-face reduction**. Each planar face then uses the same face-to-edge integral, regardless of its number of sides. A single exposed triangle carrying traction uses that face calculation directly with surface measure. [General coupling inventory](boundary-coupling-integrals.md#summary-of-the-core-moment-integrals) · [Infinite cylinders](cylinder-moments.md) · [Shared affine approach contraction and cut intervals](capped-cylinder-and-one-sided-moments.md#3-a-common-radial-cut-for-rigid-and-straining-walls)
 
-[Open the interactive 3D field report](../../results/polyhedral-face/tetrahedral-local-fields.html) for the measured slices, term formulas, reference frame and Maple probes. Rebuild it with `python scripts/polyhedral_report.py` after gathering the measurements.
+[Open the interactive 3D field report](../../results/polyhedral-face/tetrahedral-local-fields.html) for the measured slices, term formulas, reference frame and Maple probes. Its report builder is at `80e009d:scripts/polyhedral_report.py`.
 
 **The six [step 11 wall requests](../discretization-interface.md) are elementary.** They request neither the split projected tensor nor the Hessian. The separate particle projected-viscosity law in warpSPH contracts the projected tensor with relative velocity. Constant slip along coordinate $k$ selects column $k$, so returning only the contracted vector still requires the exceptional integral for that law. Both arguments lie in the closed unit disc. [Particle operator](../../../warpSPH/src/warpSPH/modules/deltaSPH/_warp_viscosityDelta.py) · [Endpoint arguments](boundary-coupling-integrals.md#dilogarithm-inputs-for-planar-faces)
 
@@ -144,7 +144,6 @@ for device in cpu cuda:0; do
     done
     python experimental/plot_polyhedral_face.py compare-matrix --device "$device"
 done
-python scripts/polyhedral_report.py --tet-only
 ```
 
 The matrix chart has $129^2$ queries at each of $z/h=0, 0.25, 0.875$. The CUDA sweep times 4,096 to 1,048,576 queries, while the CPU sweep reports wall time. The `probe` action compares all three representations against Maple at a rotated query, with power-of-two support preserving the represented unit chart. Use `--rotate --vertex 0 --support .5` for a coincident vertex. With `--rotate --point .13 -.17 .27 --support 2` it checks a translated off-grid query. Each run uses Core's selected scalar type.

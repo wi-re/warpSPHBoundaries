@@ -136,7 +136,7 @@ L_{jk}=2\delta_{jk}\lambda+C_2\sum_e\left\{
  +d(A-N)[u w]+B\left(d^2[w]-T_1\right)\right\}.
 $$
 
-The trace uses $N=1$, $A=1$, $B=0$ and $\sum_j\delta_{jj}=2$. [Measured component matrix](../validation.md#closed-planar-component-matrix)
+The trace uses $N=1$, $A=1$, $B=0$ and $\sum_j\delta_{jj}=2$. Measured component matrix (`80e009d:docs/validation.md`)
 
 ### Quadratic trace for planar rigid rotation
 
@@ -204,7 +204,7 @@ $$
 
 The only transcendental term is $\operatorname{asinh}(s/a)$, with coefficient $A(a)=\sum_j c_j A_j(a)$, where $A_{-1}=1$, $A_0=0$, and $A_j=j a^2 A_{j-2}/(j+1)$. The even nonnegative powers integrate as polynomials in $s$. Maple finds precisely two knot intervals with $A(a)$ identically zero among the seven kernels. They are the innermost quartic spline and B7 pieces, which are already represented in the inner-spline fragment.
 
-The outer pieces can still have severe cancellation. In Wendland6 the magnitude of the asinh contribution alone divided by the magnitude of the trace is $2.83\times10^7$ on the complete chord at $a=7/8$ and $9.21\times10^{21}$ on the short partial chord at $a=1/2$ from $s=443/512$ to the rim. The constant Laplacian uses fewer elementary seeds than occupancy. Its outer trace still requires a stable evaluation before it can be used at Core precision. [Maple verification](../../maple/47_laplacian_log_seed.mpl) · [Inner-spline fragment](../../scripts/straight_moments/laplacian.py)
+The outer pieces can still have severe cancellation. In Wendland6 the magnitude of the asinh contribution alone divided by the magnitude of the trace is $2.83\times10^7$ on the complete chord at $a=7/8$ and $9.21\times10^{21}$ on the short partial chord at $a=1/2$ from $s=443/512$ to the rim. The constant Laplacian uses fewer elementary seeds than occupancy. Its outer trace still requires a stable evaluation before it can be used at Core precision. [Maple verification](../../maple/47_laplacian_log_seed.mpl) · Inner-spline fragment at `80e009d:scripts/straight_moments/laplacian.py`
 
 ## 5. Limits that affect reuse
 
@@ -410,7 +410,7 @@ $$
 b_{kj}=\int_0^1 \binom{m}{k}t^{k+j}(1-t)^{m-k}\,dt.
 $$
 
-The weights are rational and satisfy $b_{k0}=1/(m+1)$ and $b_{k,j+1}=b_{kj}(k+j+1)/(m+j+2)$. The contraction uses only nonnegative terms before restoring the direction sign. In the comparison driver both contractions share the original radial endpoint construction. [Maple verification](../../maple/41_wendland_bernstein_trace.mpl) · [Field diagnostics](../validation.md#dense-straight-edge-fields)
+The weights are rational and satisfy $b_{k0}=1/(m+1)$ and $b_{k,j+1}=b_{kj}(k+j+1)/(m+j+2)$. The contraction uses only nonnegative terms before restoring the direction sign. In the comparison driver both contractions share the original radial endpoint construction. [Maple verification](../../maple/41_wendland_bernstein_trace.mpl) · Field diagnostics (`80e009d:docs/validation.md`)
 
 ### Direct bulk tensor on complete chords
 
@@ -461,7 +461,7 @@ d\int\frac{H(r)}{r^2}\,ds
 =\frac{7V_9+d\left[63U_9+237T_9+453(T_9-T_{10})+384(T_9-2T_{10}+T_{11})\right]}{156}.
 $$
 
-The last two differences are the moments of $u^9r$ and $u^9r^2$. They still round in finite precision. This contraction uses the same recurrence as the archived middle interval. The original contraction combines $V_9,\ldots,V_{13}$ as $\sum_{k=8}^{11}c_k(V_{k+1}/(k+1)-V_{k+2}/(k+2))$, with $(c_8,c_9,c_{10},c_{11})=(66,-154,121,-32)$. The positive radial tail removes that alternating contraction. [Maple verification](../../maple/42_wendland_bernstein_occupancy.mpl) · [Matched grid and diagnostic scope](../validation.md#plotting-the-wendland6-occupancy-failure)
+The last two differences are the moments of $u^9r$ and $u^9r^2$. They still round in finite precision. This contraction uses the same recurrence as the archived middle interval. The original contraction combines $V_9,\ldots,V_{13}$ as $\sum_{k=8}^{11}c_k(V_{k+1}/(k+1)-V_{k+2}/(k+2))$, with $(c_8,c_9,c_{10},c_{11})=(66,-154,121,-32)$. The positive radial tail removes that alternating contraction. [Maple verification](../../maple/42_wendland_bernstein_occupancy.mpl) · Matched grid and diagnostic scope (`80e009d:docs/validation.md`)
 
 The same integration gives $H(r)=(1-r)^5(1+5r+8r^2)/14$ for Wendland2 and $H(r)=(1-r)^7(1+7r+19r^2+21r^3)/18$ for Wendland4. A spline layer of degree $p$ and radius $R$ has the tail
 
@@ -500,7 +500,7 @@ $$
 
 The same endpoint difference with $s_1=c$ gives $\alpha=(\sqrt q-t_0)/\sqrt q$. The factor covers short arcs that meet the rim even when $a/R$ is moderate. Opposite-side intervals add two one-sided contributions. The formula applies separately at each spline knot radius.
 
-The scaled integral is rational in $z$ and has an elementary primitive. The straightforward partial-fraction sum still cancels large terms. In the diagnostic, even forming those terms exactly in Maple and rounding only before the FP32 sum loses the signal on both chord cuts. A stable scalar evaluation of the scaled rational integral is open. [Maple checks](../../maple/43_grazing_occupancy.mpl) · [Matched slices](../validation.md#checking-the-grazing-cap-and-partial-chord)
+The scaled integral is rational in $z$ and has an elementary primitive. The straightforward partial-fraction sum still cancels large terms. In the diagnostic, even forming those terms exactly in Maple and rounding only before the FP32 sum loses the signal on both chord cuts. A stable scalar evaluation of the scaled rational integral is open. [Maple checks](../../maple/43_grazing_occupancy.mpl) · Matched slices (`80e009d:docs/validation.md`)
 
 #### Positive integration of the limit and a finite-distance enclosure
 
@@ -525,7 +525,7 @@ $$
 \int_{z_0}^{z_1}(1-z^2)^9\left(\frac{z}{z_1}\right)^{2N}\,dz.
 $$
 
-The same positive Bernstein calculation integrates every retained polynomial and the polynomial in the bound. The truncation bound holds in exact arithmetic and is separate from rounding in Warp. The eight-term diagnostic isolates truncation from rounding. Its bound becomes loose away from grazing, where the polynomial is unsuitable as an evaluator. A stable exact elementary evaluator at finite distance remains open. [Maple verification](../../maple/44_grazing_enclosure.mpl) · [Comparison procedure](../validation.md#checking-the-grazing-cap-and-partial-chord)
+The same positive Bernstein calculation integrates every retained polynomial and the polynomial in the bound. The truncation bound holds in exact arithmetic and is separate from rounding in Warp. The eight-term diagnostic isolates truncation from rounding. Its bound becomes loose away from grazing, where the polynomial is unsuitable as an evaluator. A stable exact elementary evaluator at finite distance remains open. [Maple verification](../../maple/44_grazing_enclosure.mpl) · Comparison procedure (`80e009d:docs/validation.md`)
 
 #### Direct elementary formula for the clipped interval
 
@@ -597,7 +597,7 @@ $$
 \frac{F_1(k+1;13,1;28;X,Y)}{e_f+ia}\right).
 $$
 
-The width and rim zeros appear before any special-function call. Each moment integrates over the actual clipped interval. The experiment uses up to 27 complex Appell values per side. It supplies each at high precision through a partial-fraction reduction to Gauss functions, rounds it to the tested precision, and measures the resulting contraction. This studies the conditioning attainable with a direct interval residual. The repeated special functions and high-precision backend preclude using this evaluator in Warp. [Maple identities](../../maple/48_occupancy_appell.mpl) · [Precision comparison](../validation.md#occupancy-precision-and-density-scale)
+The width and rim zeros appear before any special-function call. Each moment integrates over the actual clipped interval. The experiment uses up to 27 complex Appell values per side. It supplies each at high precision through a partial-fraction reduction to Gauss functions, rounds it to the tested precision, and measures the resulting contraction. This studies the conditioning attainable with a direct interval residual. The repeated special functions and high-precision backend preclude using this evaluator in Warp. [Maple identities](../../maple/48_occupancy_appell.mpl) · Precision comparison (`80e009d:docs/validation.md`)
 
 ## 7. Restricted domains and prescribed surface fields
 
