@@ -50,7 +50,7 @@ ok := true:
 cin  := expand(add(b[1], b in poly_blocks[cubic]) - What[cubic](q)):
 cout := expand(poly_blocks[cubic][1][1] - (1-q)^3):
 ok := evalb(cin = 0 and cout = 0):
-# the piece_in of the paper is (1-q)^3-4(1/2-q)^3 = 1/2 - 3q^2 + 3q^3 (HANDOFF/derivation.md remark)
+# the inner piece is (1-q)^3-4(1/2-q)^3 = 1/2 - 3q^2 + 3q^3
 ok := ok and evalb(expand(What[cubic](q) - (1/2 - 3*q^2 + 3*q^3)) = 0):
 chk("cubic: (1-q)^3 + (-4)(1/2-q)^3 1[q<=1/2] = W_hat, 1/2-3q^2+3q^3", ok);
 for k in [w2, w4, w6] do
