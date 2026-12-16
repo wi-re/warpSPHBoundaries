@@ -29,9 +29,13 @@ own the case commands and comparisons. The former experiments directory
 has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
 [Historical sources](docs/validation.md#historical-experiment-sources).
 Step 3 starts with the parked implementations after review.
-Cleanup stages 6.1 and 6.2 are ready for review: disc `G` and `C − λI`
-are exact for every radius. The disc C4 tensile gradient is rejected at
-setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/)
+Cleanup stages 6.1 to 6.3 are ready for review. Disc `G` and `C − λI`
+are exact for every radius. The straight-edge tensile trace has no
+subdivision and evaluates at most one `₂F₁` pair per interaction. Its
+elementary line-moment recurrence fails at degree 40, so the
+Bernstein/Pearson charts stay. The disc C4 tensile gradient is rejected
+at setup until 6.4. [Gauss and disc audit](results/gauss-audit-20261215/) ·
+[Tensile trace](results/tensile-trace-20261216/)
 The periodic polygon floor still lacks an active hydrostatic pressure
 law in this setup. Floor labels and general containment remain open.
 [Setup audit](results/free-surface-correction/README.md) ·
@@ -171,7 +175,7 @@ change the geometry order or the outstanding physical acceptance criteria.
 6. **Exact disc terms and reduced tensile and special-function
    machinery.** Exact polynomial kernels, finite Bernstein and polynomial
    contractions and the Carlson reductions stay. The straight-edge tensile
-   gradient splits each edge interval into up to three pieces to keep the
+   gradient split each edge interval into up to three pieces to keep the
    Gauss argument convergent, with two `₂F₁` evaluations per piece.
    [Survey measurements](results/gauss-audit-20261215/). Each sub-step ends
    in a review.
