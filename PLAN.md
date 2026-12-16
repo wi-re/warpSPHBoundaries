@@ -221,6 +221,13 @@ change the geometry order or the outstanding physical acceptance criteria.
       gamma. Appell $F_3$, Lauricella and dilogarithm evaluators wait for
       their 3D milestones.
 
+   Pinned, not scheduled: the forward recurrence in
+   `edges/line_moments.py` (edge `G`, `L`, occupancy, coverage, first
+   moments) loses relative accuracy on edges near the support rim, by
+   roughly $((1+d)/(1-d))^k$. W6 in FP32 has 15% error at $d=0.8$; the
+   absolute error stays near rounding of the full chord. The tensile
+   trace's positive Bernstein charts are a candidate route.
+
 ## Order of work
 
 Each step ends with its acceptance met, tests green and a review stop.
