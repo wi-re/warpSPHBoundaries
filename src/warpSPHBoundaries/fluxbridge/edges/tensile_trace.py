@@ -191,13 +191,15 @@ def _euler_trace(width: scalar_t, x0: scalar_t, x1: scalar_t, r0: scalar_t, r1: 
         elif c2 and k > 20:
             # Elevate by (D/D)^10 in the rational chart.
             p = den
+        inv_norm = one/scalar_t(n*(n-1))
+        left, middle, far = p[0]*inv_norm, p[1]*(two*inv_norm), p[2]*inv_norm
         for i in range(n-1):
-            weights[i] = (p[0]*scalar_t((n-i)*(n-i-1))*weights[i]
-                          +p[1]*scalar_t(2*(i+1)*(n-i-1))*weights[i+1]
-                          +p[2]*scalar_t((i+1)*(i+2))*weights[i+2])/scalar_t(n*(n-1))
+            weights[i] = (left*scalar_t((n-i)*(n-i-1))*weights[i]
+                          +middle*scalar_t((i+1)*(n-i-1))*weights[i+1]
+                          +far*scalar_t((i+1)*(i+2))*weights[i+2])
     for k in range(5):
         n = 20-4*k
-        norm = scalar_t(n*(n-1)*(n-2)*(n-3))
+        scaled_q = q*(one/scalar_t(n*(n-1)*(n-2)*(n-3)))
         for i in range(n-3):
             total = scalar_t(0)
             for j in range(5):
@@ -206,7 +208,7 @@ def _euler_trace(width: scalar_t, x0: scalar_t, x1: scalar_t, r0: scalar_t, r1: 
                     coeff *= scalar_t(i+j-b)
                 for b in range(4-j):
                     coeff *= scalar_t(n-i-j-b)
-                total += q[j]*coeff/norm*weights[i+j]
+                total += scaled_q[j]*coeff*weights[i+j]
             weights[i] = total
     scale = wp.pow(gscale,scalar_t(10) if c2 else scalar_t(15))
     return (weights[0]*scale)*scale*e
