@@ -378,6 +378,16 @@ def test_pressure_wall_matches_maple_on_registered_bodies(tensor, maple, case_na
         assert record["measured"][record["element_bodies"], PRESSURE].all()
         term, term_tolerance, live, rows, _ = _check_record(record, expected, eps)
         resolved_rows += rows
+        if case_name == "openFlow":
+            # Resolve the obstacle separately from the two channel walls.
+            disc = record["offsets"]["discs"]
+            radius = record["radii"][disc]
+            assert radius > 0
+            one_support = torch.tensor(record["supports"], dtype=torch.float64) == radius
+            gradient = expected["terms"][:, disc, :2].abs().amax(1)
+            tolerance = _gradient_tolerance(record["kernel"], record, eps)[:, disc]
+            resolved_disc = live[:, disc] & one_support & (gradient > 100 * tolerance)
+            assert resolved_disc.count_nonzero() >= 2, (radius, gradient, tolerance)
         loads = torch.cat([record["element_loads"][kind] for kind in record["offsets"]])
         bodies = record["bodies"]
         # Newton's third law in the step's own outputs: the fluid's total

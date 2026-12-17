@@ -11,61 +11,14 @@ from types import SimpleNamespace
 
 import pytest
 import torch
-import warp as wp
 
 from warpSPHBoundaries import fluxbridge as fb
-from warpSPHCore import DomainDescription, callAudit
+from warpSPHCore import DomainDescription
 from warpSPHCore.enumTypes import KernelFunctions
 
 from test_registered_geometry import _attach_probes, _channel_bodies
 
 G, L_0 = fb.Term.kernel_gradient, fb.Term.kernel_laplacian
-BOUNDARY_SEARCH = "[warpSPH] - [deltaSPH - 01] boundary adjacency"
-
-
-def _run_openflow(tensor):
-    """One registered openFlow step with element channel walls and obstacle disc.
-
-    Returns the sections Core's call audit saw, the obstacle disc's radius
-    and the largest support, and the setup error if the run raised one.
-    """
-    from warpSPH.cases import importCase
-    from warpSPH.runner import run
-
-    case = importCase("openFlow")
-    probed = {}
-
-    def initial_conditions(ctx, system):
-        case.initialConditions(ctx, system)
-        bodies = _channel_bodies(ctx, "polygons")
-        disc = bodies[-1][0].discretization
-        assert disc.kind == "discs"
-        probed.update(radius=float(wp.to_torch(disc.radii)[0]),
-                      support=float(system.state.supports.max()))
-        system.state, _ = _attach_probes(system.state, bodies, ctx.schemeConfig.regions)
-
-    state_type = tensor(0)
-    error = None
-    callAudit.reset()
-    callAudit.enable(torchOps=False, syncs=False, launches=False)
-    try:
-        run(replace(case, initialConditions=initial_conditions), device=str(state_type.device),
-            precision=str(state_type.dtype).rsplit(".", 1)[-1], nSteps=1, cudaGraph=False,
-            plot=False, video=False, store=False, show=False, progress=False, quiet=True)
-    except NotImplementedError as raised:
-        error = raised
-    finally:
-        sections = set(callAudit._sections)
-        callAudit.disable()
-        callAudit.reset()
-    return sections, probed, error
-
-
-@pytest.mark.registered_case
-def test_openflow_disc_of_one_support_reaches_the_boundary_search(tensor):
-    sections, probed, error = _run_openflow(tensor)
-    assert probed["radius"] <= probed["support"]
-    assert error is None and BOUNDARY_SEARCH in sections
 
 
 @pytest.mark.registered_case
