@@ -21,3 +21,26 @@ for n in [13,21] do
     end if:
 end do:
 printf("PASS\n"):
+
+# Direct Gamma/Psi reference for the arithmetic diagnostic. The rounded
+# argument and its rounding residual are separate exact binary rationals.
+GammaArithmeticValue := proc(x)
+    if type(x, nonposint) then return 0 end if;
+    1/GAMMA(x);
+end proc:
+
+GammaArithmeticRow := proc(a, residual, order, e)
+    local input, shifted, value, difference;
+    Digits := 100;
+    input := a+residual;
+    shifted := input+order;
+    value := evalf(GammaArithmeticValue(input));
+    if e <> 0 then
+        difference := evalf((GammaArithmeticValue(shifted+e)-GammaArithmeticValue(shifted))/e);
+    elif type(shifted, nonposint) then
+        difference := (-1)^(-shifted)*(-shifted)!;
+    else
+        difference := evalf(-Psi(shifted)/GAMMA(shifted));
+    end if;
+    printf("ROW %.65e %.65e\n", value, evalf(pochhammer(input, order)*difference));
+end proc:

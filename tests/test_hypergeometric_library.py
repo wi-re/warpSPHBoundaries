@@ -503,3 +503,75 @@ def test_tiny_numerators_at_chart_limits(tiny_numerator_references, device_name)
             assert math.isfinite(got), (row, got, lo, hi)
             error = max(abs(mp.mpf(got)-lo), abs(mp.mpf(got)-hi))
             assert error <= _K*_U*(scale+s_lo), (row, got, lo, hi, float(error/(_U*(scale+s_lo))))
+
+
+if __name__ == "__main__":
+    # Standalone arithmetic diagnostic beside the public Gauss tests.
+    from warpSPHBoundaries.fluxbridge.math.hypergeometric import _gamma_pair, _reciprocal_gamma
+
+    @wp.kernel(enable_backward=False)
+    def _gamma_arithmetic(chart: wp.array2d(dtype=scalar_t), out: wp.array2d(dtype=scalar_t)):
+        i = wp.tid()
+        a, residual, order, e = chart[i, 0], chart[i, 1], int(chart[i, 2]), chart[i, 3]
+        value, divided = _gamma_pair(a, residual, order, e)
+        out[i, 0] = _reciprocal_gamma(a, residual)
+        out[i, 1] = value
+        out[i, 2] = divided
+
+    def _gamma_inputs():
+        # Shifts and residuals exercise the Gamma recurrence at its zeros
+        # and the divided difference across the reduced-argument endpoints.
+        epsilons = (-0.125, -0.0625, -2.0**(-_BITS-8), 0.0, 2.0**(-_BITS-8), 0.0625, 0.125)
+        for integer in range(-16, 17):
+            for fraction in (-0.5, -0.4375, -0.125, 0, 0.125, 0.4375):
+                a = integer + fraction
+                for order in (0, 1, 2, 4, 8, 15):
+                    if -16 <= a <= a + order <= 16:
+                        for e in epsilons:
+                            yield a, 0.0, order, e
+        for a in (-16.0, -8.0, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 4.0, 8.0, 15.0):
+            delta = 2.0**(-_BITS-8)*max(1, abs(a))
+            for residual in (-delta, delta):
+                for order in (0, 1):
+                    for e in epsilons:
+                        yield a, residual, order, e
+        # The reciprocal-gamma derivative is nearly zero at x≈1.461632.
+        for a in (-1.0, 0.5, 1.4375, 1.4616321449683623, 1.5625):
+            for side in (-1, 1):
+                for e in epsilons:
+                    yield _next(_typed(a), side), 0.0, 0, e
+
+    def _run_gamma_arithmetic():
+        maple = _maple_path()
+        if maple is None:
+            raise SystemExit("Set MAPLE_BIN to the Maple executable")
+        mp.mp.dps = 75
+        rows = list(dict.fromkeys(_gamma_inputs()))
+        references = _maple_rows(maple, "maple/75_reciprocal_gamma.mpl", "GammaArithmeticRow", rows)
+        devices = ["cpu", "cuda:0"] if wp.is_cuda_available() else ["cpu"]
+        for device in devices:
+            chart = wp.array(rows, dtype=scalar_t, device=device)
+            out = wp.empty((len(rows), 3), dtype=scalar_t, device=device)
+            wp.launch(_gamma_arithmetic, len(rows), inputs=[chart], outputs=[out], device=device)
+            worst = {}
+            failures = Counter()
+            for row, (direct, paired, divided), (value, difference) in zip(
+                    rows, out.numpy().tolist(), references, strict=True):
+                probes = (
+                    ("gamma relative", direct, value, abs(value)),
+                    ("paired gamma relative", paired, value, abs(value)),
+                    ("divided difference scaled", divided, difference, abs(value)+abs(difference)),
+                    ("divided difference relative", divided, difference, abs(difference)),
+                )
+                for name, got, want, scale in probes:
+                    error = abs(mp.mpf(got)-want)
+                    units = error/(_U*scale) if scale else (mp.inf if error else 0)
+                    if not mp.isfinite(units):
+                        failures[name] += 1
+                    if name not in worst or units > worst[name][0]:
+                        worst[name] = (float(units), row)
+            print(f"{device}: {len(rows)} rows")
+            for name, (units, row) in worst.items():
+                print(f"{name}: {units:.6g} u at {row}, {failures[name]} non-finite errors")
+
+    _run_gamma_arithmetic()

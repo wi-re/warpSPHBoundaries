@@ -50,11 +50,22 @@ python scripts/benchmark_special_functions.py --device cuda:0
 ```
 
 The [Gauss tests](derivations/gauss-hypergeometric.md) require finite
-condition estimates and report unresolved cases outside the target.
+condition estimates and report unresolved cases by region.
 The [elliptic tests](derivations/carlson-qualification.md) cover the
 normalized Carlson and Legendre charts. Measure wall costs with the
 separate wall driver. The former wall inputs in the Gauss benchmark
 exercise standalone regression cases.
+
+Run the reciprocal-gamma arithmetic diagnostic in both Core precisions with
+Maple and CUDA available. It compares device values and divided differences
+with direct Gamma and Psi references from [Maple 75](../maple/75_reciprocal_gamma.mpl).
+The scaled divided-difference error uses $u(|G(a)|+|D|)$, where $D$ includes
+the rising-factorial prefactor. The relative error also exposes loss of
+relative precision near a zero of $D$.
+
+```bash
+python tests/test_hypergeometric_library.py
+```
 
 The Maple script evaluates the exact rational overlap expectations in
 `tests/test_adjacency.py`. The earlier implementation, its tests and its derivations
