@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import subprocess
 
+import pytest
 import torch
 import warp as wp
 from warpSPHCore import DomainDescription, KernelFunctions
@@ -23,7 +24,8 @@ def _contract(rows: fb.InteractionRows, kernel: int, value: vec2, jacobian: mat2
             output[i] = fb.projected_affine(rows, i, hit, kernel, value, jacobian)
 
 
-def test_projected_affine_triangle_at_support_and_contact(tensor, maple, tmp_path):
+@pytest.mark.parametrize("near_rim_only", [False, True], ids=["support-and-contact", "near-support-rim"])
+def test_projected_affine_triangle_at_support_and_contact(tensor, maple, tmp_path, near_rim_only):
     root = Path(__file__).resolve().parents[1]
     from tank_fixture import tank_case, tank_system
     from warpSPH.runner.runner import prepareContext
@@ -41,6 +43,8 @@ def test_projected_affine_triangle_at_support_and_contact(tensor, maple, tmp_pat
     h = 4 * ctx.config.dx
     query = torch.stack(((a+b+c)/3, (a+b)/2, a, (a+b)/2+tensor([0., h/8]),
                          (a+b)/2+tensor([0., h*7/8]), (a+c)/2-tensor([h/4, 0.])))
+    if near_rim_only:
+        query = query[4:5]
     domain = DomainDescription(query.amin(0) - 2*h, query.amax(0) + 2*h,
                                torch.zeros(2, dtype=torch.bool, device=query.device), 2)
     body = SimpleNamespace(discretization=fb.Discretization("triangles", points))
@@ -73,8 +77,15 @@ quit:
     ref = subprocess.run([maple, "-q"], input=source, text=True, check=True, capture_output=True, timeout=120)
     expected = tensor([[float(v) for v in line.split()[1:]] for line in ref.stdout.splitlines()
                        if line.startswith("FORCE ")])
-    assert expected.shape == result.shape, ref.stdout + ref.stderr
+    assert not ref.stderr and expected.shape == result.shape, ref.stdout + ref.stderr
     tol = 2e-4 if like.dtype == torch.float32 else 2e-11
-    torch.testing.assert_close(result * h*h, expected * h*h, atol=tol, rtol=tol)
-    # The near-rim normal share can be smaller than the full-scale tolerance.
-    assert (result[3:5, 1] * expected[3:5, 1] > 0).all()
+    scaled_result, scaled_expected = result * h**2, expected * h**2
+    if near_rim_only:
+        # The full-scale absolute tolerance can hide either component. Apply
+        # the existing relative tolerance to the resolved Maple vector norm.
+        bound = tol * scaled_expected.double().norm().item()
+        assert (scaled_expected.abs() > bound).all(), scaled_expected
+        torch.testing.assert_close(scaled_result, scaled_expected, atol=bound, rtol=0)
+    else:
+        torch.testing.assert_close(scaled_result, scaled_expected, atol=tol, rtol=tol)
+        assert (result[3:5, 1] * expected[3:5, 1] > 0).all()
