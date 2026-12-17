@@ -17,10 +17,12 @@ reference uses the same supplied value.
 ## Rounding bounds
 
 Let $u$ be the unit roundoff, $2^{-24}$ in FP32 and $2^{-53}$ in FP64.
-Warp compiles without fast math, so CUDA and CPU division and square root
-are correctly rounded, and a contracted multiply-add rounds once. CUDA
-`atan2` is within 3 ulp in FP32 and 2 ulp in FP64. The bounds below are
-first order in $u$ and assume no intermediate underflow.
+Warp compiles without fast math. The arithmetic model uses round to nearest
+for division and square root and a single rounding for contracted
+multiply-add. The CUDA `atan2` maximum error is 3 ulp in FP32 and 2 ulp in
+FP64. The analysis below is first order in $u$ and uses relative operation
+errors for normal intermediates. The sampled acceptance ceilings are given
+separately below. [CUDA math accuracy](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/mathematical-functions.html)
 
 **Arguments.** $R_F$, $R_D$, $R_J$ and $R_C$ are homogeneous of degrees
 $-1/2$, $-3/2$, $-3/2$ and $-1/2$, and nonincreasing in every argument.
@@ -43,22 +45,56 @@ Summing $N$ nonnegative terms adds at most $Nu$.
   $R_D$ has degree $-3/2$, so $N$ steps contribute at most $9Nu$.
 - $R_J$: each term contains $R_C(\alpha^2,\beta^2)$ with computed roots
   $\alpha=p(s_x+s_y+s_z)+s_xs_ys_z$ (at most $6u$) and $\beta=\sqrt p(p+\lambda)$
-  (at most $8u$). The cap's scaled first roots are at most $8u$. With $h=1$
-  and the $R_C$ evaluation below, a correction term is within $26u$.
+  (at most $8u$). The cap's first correction scales the roots algebraically
+  and uses the bounded prefactor $\sqrt p/\sqrt y$. Its computed roots are
+  within $8u$. With $h=1$, the normal $R_C$ rounding allowance below and
+  the multiplications by the prefactors, a correction term is within $26u$.
 
-**Tail.** At termination the normalized spread is at most $2^{-5}$ in FP32
-and $2^{-10}$ in FP64. The degree-five tails then truncate below $u$, as
-shown in [disc moments](disc-moments.md) and
-[Carlson third kind](carlson-third.md). Evaluating the mean, the small
-deviations, the tail polynomial and $\mu^{-1/2}$ or $\mu^{-3/2}$ adds at
-most $7u$ for $R_F$ and $8u$ for $R_D$ and $R_J$.
+**Tail truncation.** For spread $s=(\max-\min)/\max$, deviations
+$d_i=(\mu-x_i)/\mu$ about the weighted mean have magnitude at most
+$\delta=s/(1-s)$. Substituting $t=\mu(1/v-1)$ in the defining integral
+leaves the normalized measure $h v^{h-1}\,dv$ times the product
+$\prod_i(1-d_i v)^{-\alpha_i}$, with $h=1/2$ for $R_F$, $h=3/2$ for
+$R_D$ and $R_J$, and $\sum_i\alpha_i=h+1$. The Maple check derives the
+degree-five integrated coefficients from this product. In absolute value
+each integrated degree $j$ is at most $(h)_j\delta^j/j!$. At $j=6$ the
+coefficient is at most $3003/1024$. The ratio of successive terms in this
+majorant is at most $15\delta/14$ for $j\ge6$. The normalized integral is at least
+$(1+\delta)^{-h}$, so the relative remainder is less than $4\delta^6$ for
+$\delta\le1/31$. This is below $u$ at both spread thresholds. The cap
+estimates for reaching those thresholds in exact arithmetic are in
+[disc moments](disc-moments.md#standalone-warp-elliptic-endpoints) and
+[Carlson third kind](carlson-third.md).
+
+**Tail arithmetic.** The weighted mean has relative error at most $4u$.
+This gives at most $7u$ of absolute perturbation in each normalized
+deviation, including those recovered by the sum constraint. On
+$|d_i|\le1/31$, the sum of the absolute derivatives of the degree-five
+polynomial is below $0.014$ for $R_F$ and $0.1$ for $R_D$ and $R_J$.
+These estimates use the absolute coefficients of the polynomials in
+Carlson (1995), equations (14), (32) and (41), including the expressions
+for $e_i$. Deviation errors therefore contribute less than $u$ to the
+polynomial. Rounding the small correction monomials contributes less
+than $u$, and adding four or six of them to one contributes at most
+$5u$ or $7u$. The mean factors and remaining divisions contribute at
+most $4u$ for $R_F$ and $9u$ for $R_D$ and $R_J$. This gives conservative
+first-order allowances of $12u$ and $19u$ for evaluating the tails,
+including truncation. The arithmetic accounting applies when the spread
+test is met. At the finite iteration cap the sampled checks still compare
+the returned value with Maple.
 
 **$R_C$ from roots.** For $a<b$ the code forms $r=a/b$ ($u$),
-$(b-a)/b$ ($2u$), $d=\sqrt{((b-a)/b)(1+r)}$ ($3u$) and
-$\operatorname{atan2}(d,r)/(db)$. For $\theta=\operatorname{atan2}(d,r)$,
-relative input errors $\delta_d,\delta_r$ change $\theta$ by at most
-$(\delta_d+\delta_r)\,t/((1+t^2)\arctan t)\le\delta_d+\delta_r$ relative,
-with $t=d/r$. Adding at most $6u$ for `atan2` and two divisions gives $15u$.
+$(b-a)/b$ ($2u$), $d=\sqrt{((b-a)/b)(1+r)}$ ($4u$) and
+$\operatorname{atan2}(d,r)/(db)$. For $t=d/r$, put
+$A=t/((1+t^2)\arctan t)\in[0,1]$. The logarithmic derivatives of
+$\operatorname{atan2}(d,r)/d$ with respect to $d$ and $r$ are $A-1$ and
+$-A$. Their combined first-order effect is at most $4u$. A subnormal
+$b-a$ is exact, and if $r$ is subnormal it perturbs the angle by an amount
+of the order of the smallest normal number. The CUDA `atan2` allowance
+is $6u$. The divisions add $u$ each for normal results. When the final
+quotient is subnormal, $R_C\ge1/b$ bounds its rounding at $4u$ for finite
+binary inputs. These estimates give the $15u$ ceiling even at the lower
+end of the output range.
 
 **Legendre.** $F=\text{sine}\cdot R_F$ adds $u$. For $y\ge1/2$, $E$ is
 $\text{sine}\,(R_F-(1-y)R_D/3)$ with $1-y$ exact. There
@@ -67,9 +103,11 @@ operand errors by at most $(2F-E)/E\le3$. For $y<1/2$ every term in the
 positive form is nonnegative. The weight $y-x$, the complement and
 $\sqrt{x/y}$ add at most $8u$. The bound for $y\ge1/2$ covers both forms.
 
-With $N$ duplication steps:
+The sampled regression checks use the following acceptance ceilings.
+For the terms depending on $N$, the tests substitute the fixed duplication
+limits.
 
-| Function | Relative bound |
+| Function | Sampled relative error ceiling |
 | --- | --- |
 | $R_F$ | $(3N+7)u$ |
 | $R_D$ | $(10N+17)u$ |
@@ -78,11 +116,10 @@ With $N$ duplication steps:
 | $R_J$ cylinder and cap | $(10N+40)u$ |
 | $R_C$ roots | $15u$ |
 
-The test uses the fixed caps, $N=14$ in FP32 and $22$ in FP64 for $R_F$ and
-$R_D$, and $N=36$ and $48$ for $R_J$. If a cap is reached before the spread
-test, the tail bound no longer holds and the test reports the error. The
-error estimates are first order under the assumptions above. The
-subnormal tests below also exercise inputs outside those assumptions.
+The limits are $N=14$ in FP32 and $22$ in FP64 for $R_F$ and $R_D$, and
+$N=36$ and $48$ for $R_J$. Some of the regression ceilings are tighter than
+the conservative arithmetic accounting. The tests include subnormal
+intermediates outside its relative-rounding assumptions.
 
 ### Small cylinder argument
 
@@ -116,16 +153,22 @@ compares CPU and CUDA values on exact binary inputs with
 [Maple Legendre identities](../../maple/carlson_reference.mpl) and
 [third-kind identities](../../maple/carlson_third_reference.mpl). The inputs
 cover linear and logarithmic charts down to the smallest subnormal, values
-adjacent to one half and one, the small-cylinder threshold, nearly equal
-$R_C$ roots, cap slices at $X/P=0,1/8,1/2,7/8,1$ and random interior
-points. The cylinder reference uses the complementary-modulus functions,
+adjacent to one half and one, the Legendre form switch, the small-cylinder
+threshold and the Carlson spread transition in exact arithmetic. They also
+cover cap slices at $X/P=0,1/8,1/2,7/8,1$, random interior points, and $R_C$
+roots from nearly equal subnormals to the largest finite input. The
+cylinder reference uses the complementary-modulus functions,
 which take $k'=\sqrt q$ directly. For a characteristic $n=1-1/r<-1$ it uses
 the complete case of [DLMF 19.7.8](https://dlmf.nist.gov/19.7.E8), checked in `maple/50_carlson_third.mpl`, to keep the characteristic
 bounded. Maple's precision resolves the smallest positive coordinate and
-each complement $1-v$. Singular inputs and references beyond the largest
-finite value must return infinity.
+each complement $1-v$. The tests require positive infinity at mathematical
+singularities and at or above the round-to-nearest overflow midpoint. Below
+that midpoint the tests require a finite result within the stated relative
+ceiling. Probe rows for both $R_J$ on the cap chart and $R_C$ cover finite
+and overflowing outputs, and large $R_C$ roots exercise subnormal results
+under the same $15u$ ceiling.
 [`maple/50_carlson_third.mpl`](../../maple/50_carlson_third.mpl) checks the
-third-kind identities.
+degree-five tails, third-kind identities and closed-form reference controls.
 
 ```bash
 for precision in float32 float64; do

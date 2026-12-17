@@ -2,9 +2,9 @@
 
 Every input is an exact binary value at Core precision. Maple evaluates the
 Legendre identities in maple/carlson_reference.mpl and
-maple/carlson_third_reference.mpl on the same rationals. The tolerances are
-the first-order rounding bounds of docs/derivations/carlson-qualification.md
-at the fixed duplication caps; singular inputs must return infinity.
+maple/carlson_third_reference.mpl on the same rationals. The error ceilings
+are recorded in docs/derivations/carlson-qualification.md. Singular inputs
+must return infinity.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -32,12 +32,14 @@ _U = 2.0**-24 if _SINGLE else 2.0**-53
 # Duplication caps of math/elliptic.py: R_F/R_D and R_J.
 _N = 14 if _SINGLE else 22
 _NJ = 36 if _SINGLE else 48
-# First-order rounding bounds in units of u (carlson-qualification.md).
+# Sampled acceptance ceilings in units of u (carlson-qualification.md).
 _BOUND = {
     "RF": 3*_N + 7, "RD": 10*_N + 17, "F": 3*_N + 8, "E": 30*_N + 59,
     "cylinder": 10*_NJ + 40, "cap": 10*_NJ + 40, "rc": 15,
 }
-_LARGEST = float.fromhex("0x1.fffffep+127") if _SINGLE else 1.7976931348623157e308
+_LARGEST = float.fromhex("0x1.fffffep+127" if _SINGLE else "0x1.fffffffffffffp+1023")
+_TOP_EXP = 128 if _SINGLE else 1024
+_MIN_SUBNORMAL = 2.0**(-149 if _SINGLE else -1074)
 
 
 @pytest.fixture(scope="module")
@@ -67,15 +69,14 @@ def _levels():
     return sorted(2.0**-k for k in powers)
 
 
-def _threshold_spreads():
-    threshold = 2.0**(-5 if _SINGLE else -10)
-    return [threshold*f for f in (0.99, 0.75, 0.5, 1.01, 1.5, 3.0)]
+def _spread_threshold():
+    return 2.0**(-5 if _SINGLE else -10)
 
 
 def _digits(values):
     # Resolve the smallest positive coordinate and every complement 1-v.
     scales = [v for v in values if v > 0] + [1 - v for v in values if 0 < v < 1]
-    return 45 - math.floor(math.log10(min(scales, default=1.0)))
+    return 45 - math.floor(math.log10(min([1.0, *scales])))
 
 
 def _first_second_inputs():
@@ -92,12 +93,16 @@ def _first_second_inputs():
         cases.append((x, y))
     # Spreads near the duplication stopping threshold, where the tail
     # carries the whole value and its truncation is largest.
-    for spread in _threshold_spreads():
+    threshold = _spread_threshold()
+    for spread in (threshold*f for f in (0.99, 0.75, 0.5, 1.01, 1.5, 3.0)):
         cases += [(1 - spread, 1 - spread), (1 - spread, 1.0), (1 - spread/2, 1.0)]
+    edge = 1 - threshold
+    for x in (_next(edge, -1), edge, _next(edge, 1)):
+        cases += [(x, x), (x, 1.0)]
     rows = [(_typed(x), _typed(y)) for x, y in cases]
     rows = [(x, y, _typed(math.sqrt(1 - x))) for x, y in rows]
-    # Legendre form at the corner with a supplied small sine.
-    rows.append((1.0, 1.0, 2.0**(-20 if _SINGLE else -40)))
+    # These sines all have complementary arguments that round to one.
+    rows += [(1.0, 1.0, sine) for sine in (0.0, _MIN_SUBNORMAL, 2.0**(-20 if _SINGLE else -40))]
     return list(dict.fromkeys(rows))
 
 
@@ -113,18 +118,43 @@ def _third_inputs(kind):
         for q in levels:
             cases += [(q, small, 0.0), (q, _next(small, -1), 0.0), (q, _next(small, 1), 0.0)]
             cases += [(_next(1.0, -1), q, 0.0), (q, 0.0, 0.0)]
+            cases += [(q, r, 0.0) for r in (_next(0.5, -1), _next(0.5, 1), _next(1.0, -1))]
     elif kind == "cap":
         for fraction in (0.0, 0.125, 0.5, 0.875, 1.0):
             for axis in (linear, levels):
                 cases += [(p, y, _typed(fraction*p)) for j, y in enumerate(axis) for p in axis[:j+1]]
         cases.append((_next(1.0, -1), 1.0, _next(1.0, -1)))
-        for spread in _threshold_spreads():
-            cases += [(_typed(1 - spread/2), 1.0, _typed(1 - spread)), (1.0, 1.0, _typed(1 - spread))]
+        # For X=P and Y=1 the exact spread after the first duplication is
+        # (1-sqrt(X))/2. The tuples sent to Maple have order (P, Y, X).
+        threshold = _spread_threshold()
+        for factor in (0.99, 0.75, 0.5, 1.01, 1.5, 3.0):
+            spread = threshold*factor
+            cases += [(_typed(1 - spread/2), 1.0, _typed(1 - spread)),
+                      (1.0, 1.0, _typed(1 - spread))]
+        edge = (1 - 2*threshold)**2
+        for x in (_next(edge, -1), edge, _next(edge, 1)):
+            cases.append((x, 1.0, x))
+        # The adjacent inputs can round to the same duplicated arguments.
+        for factor in (0.99, 1.01):
+            x = _typed((1 - 2*threshold*factor)**2)
+            cases.append((x, 1.0, x))
+        # P and Y of order reciprocal max put finite and overflowing R_J
+        # beside one another. Y=1 keeps the same P in the finite regime.
+        for factor in (0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 8.0):
+            p = factor*2.0**(-_TOP_EXP)
+            for pole in (_next(p, -1), p, _next(p, 1)):
+                cases += [(pole, y, x) for y in (pole, 1.0) for x in (0.0, pole)]
     else:
         for axis in (linear, levels):
             cases += [(a, b, 0.0) for j, b in enumerate(axis) for a in [0.0, *axis[:j+1]]]
         for b in levels[:-1]:
             cases += [(b, _next(b, 1), 0.0), (_next(b, -1), b, 0.0)]
+        # The full root chart has no upper bound of one. Near max the
+        # result is subnormal. Near reciprocal max it can overflow.
+        for b in (2.0**(_TOP_EXP - 2), 2.0**(_TOP_EXP - 1), _LARGEST,
+                  *(factor*2.0**(-_TOP_EXP) for factor in (0.5, 1.0, 1.5, 2.0))):
+            for root in (_next(b, -1), b):
+                cases += [(a, root, 0.0) for a in (0.0, _typed(root/2), _next(root, -1), root)]
     rng = random.Random(7919)
     for _ in range(256):
         values = sorted(_typed(1 - rng.random()) for _ in range(3))
@@ -150,6 +180,11 @@ _REAL = """realValue := proc(v) local w; w := evalf(v);
 def references(maple):
     mp.mp.dps = 60
     inputs = {"first": _first_second_inputs(), **{k: _third_inputs(k) for k in ("cylinder", "cap", "rc")}}
+    assert all(0 <= x <= y <= 1 and 0 <= sine <= 1 for x, y, sine in inputs["first"])
+    assert all(0 <= q <= 1 and 0 <= r <= 1 for q, r, _ in inputs["cylinder"])
+    assert all(0 <= x <= p <= y <= 1 for p, y, x in inputs["cap"])
+    assert all(0 <= a <= b <= _LARGEST for a, b, _ in inputs["rc"])
+    assert all(v == _typed(v) for points in inputs.values() for point in points for v in point)
     sources = {}
     lines = ['read "maple/carlson_reference.mpl":', _REAL]
     for x, y, sine in inputs["first"]:
@@ -162,13 +197,16 @@ def references(maple):
         lines = ['read "maple/carlson_third_reference.mpl":', _REAL]
         for point in inputs[kind]:
             used = point if kind == "cap" else point[:2]
+            if kind == "rc" and 0 < point[0] < point[1]:
+                a, b = used
+                used = (*used, (b - a)/b)
             call = calls[kind].format(*(str(Fraction(v)) for v in point))
             lines.append(f'Digits:={_digits(used)}: printf("ROW %s\\n",realValue({call})):')
         sources[kind] = "\n".join(lines)
 
     def session(kind):
         return subprocess.run([maple, "-q"], input=sources[kind] + "\nquit:\n", stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, cwd=_ROOT, text=True, timeout=3600).stdout
+                              stderr=subprocess.STDOUT, cwd=_ROOT, text=True, timeout=3600, check=True).stdout
 
     # Run the four Maple sessions concurrently.
     with ThreadPoolExecutor(len(sources)) as pool:
@@ -211,23 +249,31 @@ def _device(name):
 
 
 def _compare(names, points, actual, expected):
-    """Largest error/bound per function; asserts every row against its bound."""
+    """Check every output and report the largest finite error in units of u."""
     worst = {name: 0.0 for name in names}
     finite = 0
+    singular = 0
+    overflowed = 0
+    overflow = (mp.mpf(_LARGEST) + mp.ldexp(1, _TOP_EXP))/2
     for point, got_row, want_row in zip(points, actual, expected, strict=True):
         for name, got, want in zip(names, got_row, want_row, strict=True):
-            if want == mp.inf or want > _LARGEST:
+            if want == mp.inf:
                 assert got == math.inf, (name, point, got, want)
+                singular += 1
+                continue
+            if want >= overflow:
+                assert got == math.inf, (name, point, got, want)
+                overflowed += 1
                 continue
             assert math.isfinite(got), (name, point, got, want)
             if want == 0:
                 assert got == 0, (name, point, got)
                 continue
             error = abs(mp.mpf(got) - want)/abs(want)
-            ratio = float(error/(_BOUND[name]*_U))
-            assert ratio <= 1, (name, point, got, want, f"{float(error/_U):.1f} u")
+            assert error <= _BOUND[name]*_U, (name, point, got, want, f"{float(error/_U):.1f} u")
             worst[name] = max(worst[name], float(error/_U))
             finite += 1
+    print(f"{len(points)} rows, {finite} positive finite outputs, {singular} singular, {overflowed} overflowed")
     return worst, finite
 
 
