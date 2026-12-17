@@ -465,6 +465,62 @@ the seven kernels. Near grazing, signed layer and contour contributions
 can cancel in floating point.
 [Maple endpoint and sector checks](../../maple/30_triangle_polygon_moments.mpl)
 
+#### Projected affine moments at the support rim
+
+In support coordinates the degree-two and degree-three projected moments
+use the compact radial primitives $F_2(r)=w(r)$ and
+$F_3(r)=r w(r)+\int_r^R w(q)\,dq$ for a layer of radius $R$. They satisfy
+$F_m'(r)=r^{m-2}w'(r)$ and vanish at $R$. Each edge contributes
+
+$$
+A_{m,p,e}=d\int \frac{F_m(r)}{r^2}e_t^p e_n^{m-p}\,ds,
+\qquad 0\le p\le m,\quad m\in\{2,3\},
+$$
+
+over its layer-clipped interval. The affine contraction uses the
+solid–fluid velocity difference at the query with degree two and the
+support-scaled velocity Jacobian with degree three. Including the
+occupied-direction term, its physical scale is $-C_2/h^2$. The resulting
+units are $\mathrm{m}^{-1}\,\mathrm{s}^{-1}$ before the viscosity coefficient.
+
+The C4 tank probe has $h=1/16\,\mathrm m$ and a query $7h/8$ above the
+floor. Its query-centred triangle in support units is
+$[(-265/1024,-7/8),(-265/1024,-17/8),(265/1024,-7/8)]$.
+The two nonhorizontal edges are one-sided partial intervals clipped at
+the rim. The horizontal edge spans its perpendicular foot and has both
+ends inside support. On these edges, the sum of absolute monomial terms
+divided by the magnitude of the compact $xx$ moment is about
+$2.86\times10^8$, $2.96\times10^9$ and $1.18\times10^7$, respectively.
+Subtracting two foot-to-endpoint primitives for the first two edges still
+gives ratios of $2.93\times10^8$ and $4.39\times10^6$. The contracted
+tangential and normal components have signed-edge ratios of 1.10 and
+1.01 on the same inputs. The loss occurs within individual edge moments.
+[Exact Maple diagnostics](../../maple/30_triangle_polygon_moments.mpl) ·
+[Force contractions](../../results/projected-rim-20261217/review/README.md)
+
+For $a=|d|>0$, use $z=s/(r+a)$ and $L=\sqrt{(R-a)/(R+a)}$. On the actual
+clipped interval, the half-angle identities give
+
+$$
+r=a\frac{1+z^2}{1-z^2},\qquad
+R-r=\frac{(R+a)(L+z)(L-z)}{1-z^2},\qquad
+e_t=\frac{2z}{1+z^2},\qquad
+e_n=\operatorname{sgn}(d)\frac{1-z^2}{1+z^2},\qquad
+\frac{d}{r^2}\,ds=\frac{2\operatorname{sgn}(d)}{1+z^2}\,dz.
+$$
+
+For a layer expressed in powers of $R-r$, these identities keep the rim
+zeros in the numerator of the exact rational integral. Its denominators
+are powers of $1-z^2$ and $1+z^2$. Their reciprocal product can be split
+at the two poles in $z^2$ with nonnegative residues before contracting
+the numerator. A trial evaluator uses the resulting real and conjugate
+linear poles and Legendre moments directly on each clipped interval.
+The analytic identity holds for all nonzero heights. The trial's bounded
+continued fraction covers only its short intervals. Full-domain accuracy
+and the production implementation remain open.
+[Interval identities and measured conditioning](../../results/projected-rim-20261217/review/README.md) ·
+[CUDA measurements](../../results/projected-rim-20261217/evidence/README.md)
+
 ### What the line primitive actually integrates
 
 Split the physical edge at each intersection with a radial knot (and at the support boundary for the all-edge formula). On a piece expand $P(d_en+ut)$ in $u$. The remaining integrals have the form $\int u^i r^\ell\,du$ for integer $\ell$. Write $u^{2s}=(r^2-d_e^2)^s$. This reduces even $i$ to $E_\ell=\int r^\ell\,du$ and odd $i$ to $\int u r^\ell\,du$. For $d_e\ne0$,

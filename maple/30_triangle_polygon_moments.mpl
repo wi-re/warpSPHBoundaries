@@ -259,4 +259,73 @@ for bounds in [[Pi/7, 3*Pi/5], [Pi/7, 8*Pi/5], [Pi/4, 5*Pi/4], [3*Pi/2, 11*Pi/4]
     check("local occupied first x",int(cos(theta),theta=lo..hi)-(sb-sa));
     check("local occupied first y",int(sin(theta),theta=lo..hi)-(ca-cb));
 end do:
+
+# Compact degree-three primitive and the direct clipped-interval chart.
+projectedChartChecks := proc()
+    local a,d,j,m,p,R,r,z,power,tail,radius,tangent,limit,qplus,qminus,factors;
+    for j from 3 to 11 do
+        power := (R-r)^j;
+        tail := r*power+(R-r)*power/(j+1);
+        check("compact projected cubic derivative",diff(tail,r)-r*diff(power,r));
+        check("compact projected cubic vanishes at knot",subs(r=R,tail));
+    end do;
+    qplus,qminus := 1+z^2,1-z^2;
+    radius,tangent := a*qplus/qminus,2*a*z/qminus;
+    limit := sqrt((R-a)/(R+a));
+    check("projected half-angle radius",normal(radius^2-a^2-tangent^2));
+    check("projected half-angle rim deficit",normal(R-radius-(R+a)*(limit+z)*(limit-z)/qminus));
+    for d in [-a,a] do
+        for m from 2 to 3 do for p from 0 to m do
+            factors := d/radius^2*(tangent/radius)^p*(d/radius)^(m-p)*diff(tangent,z);
+            check("projected half-angle angular measure",normal(factors
+                  -2*(d/a)^(m-p+1)*(2*z)^p*qminus^(m-p)/qplus^(m+1)));
+        end do end do;
+    end do;
+end proc:
+projectedChartChecks():
+
+# Exact h-scaled geometry of the existing C4 tank rim probe. Keep the
+# oblique edge's algebraic height and clipped endpoint exact until evaluation.
+projectedRimTerms := proc(a,b,prefix:=0)
+    local delta,length,tangent,normal,d,chord,lo,hi,s,r,w,x,i,j;
+    delta := b -~ a;
+    length := sqrt(add(x^2,x in delta));
+    tangent := delta /~ length;
+    normal := [tangent[2],-tangent[1]];
+    d := dot2(a,normal);
+    chord := sqrt(1-d^2);
+    lo,hi := max(-chord,dot2(a,tangent)),min(chord,dot2(b,tangent));
+    if prefix=1 then
+        if is(lo>=0) then lo:=0 else hi:=0 end if;
+    elif prefix=2 then
+        if is(lo>=0) then hi,lo:=lo,0 else lo,hi:=hi,0 end if;
+    end if;
+    w := expand(profiles["Wendland4"][3](r,1/2));
+    x := expand((s*tangent[1]+d*normal[1])^2);
+    return evalf([seq(seq(-9*d/Pi*coeff(w,r,j)*coeff(x,s,i)
+        *(EdgePrimitives:-Monomial(i,j-4,hi,abs(d))-EdgePrimitives:-Monomial(i,j-4,lo,abs(d))),
+        j=0..degree(w,r)),i=0..2)]);
+end proc:
+previousDigits := Digits:
+Digits := 75:
+rimTriangle := [[-265/1024,-7/8],[-265/1024,-17/8],[265/1024,-7/8]]:
+rimTotal := 0:
+for i to 3 do
+    a,b := rimTriangle[i],rimTriangle[irem(i,3)+1];
+    terms := projectedRimTerms(a,b);
+    edgeMoment := add(v,v in terms);
+    rimTotal := rimTotal+edgeMoment;
+    printf("projected C4 rim edge %d xx moment %.8e expansion condition %.8e\n",
+           i,edgeMoment,add(abs(v),v in terms)/abs(edgeMoment));
+    if i<3 then
+        farPrefix := add(v,v in projectedRimTerms(a,b,1));
+        nearPrefix := add(v,v in projectedRimTerms(a,b,2));
+        if abs(farPrefix-nearPrefix-edgeMoment)>10^(-60) then error "projected foot prefixes" end if;
+        printf("projected C4 rim edge %d xx prefix condition %.8e\n",
+               i,(abs(farPrefix)+abs(nearPrefix))/abs(edgeMoment));
+    end if;
+end do:
+rimReference := evalf(-MomentReference:-Moment(["triangle",rimTriangle],[0,0],1,"Wendland4","Wr/r^3",[2,0])):
+if abs(rimReference-rimTotal)>10^(-60) then error "projected C4 rim moment differs from regular flux" end if:
+Digits := previousDigits:
 printf("PASS triangle and polygon moment identities\n"):
