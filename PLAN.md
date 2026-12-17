@@ -23,13 +23,14 @@ and observe the element contributions. Matched tank diagnostics, containment
 and driven-flow qualification remain open before step 15.
 [Case audit](results/solver-case-audit/case-audit.md)
 
-Test audit cleanup awaits review. Projected-affine triangle rim accuracy
-remains open in FP32 and FP64. Direct-interval trials resolve the sampled
-rim comparisons. Complete-action CUDA cost and accuracy on the remaining
-intervals keep the trials outside production. Gauss coverage remains sampled.
+Test audit cleanup awaits review. The installed projected-affine triangle
+evaluator still fails the four C4 rim checks in FP32 and FP64. The streamed
+proposal passes those checks and awaits review of its short-interval
+selection. Wider-interval accuracy and complete-action CUDA cost remain
+open. Gauss coverage remains sampled.
 [Test audit](results/test-repair-20261217/README.md) ·
-[Exact reduction](docs/derivations/triangle-polygon-moments.md#projected-affine-moments-at-the-support-rim) ·
-[Projected rim investigation](results/projected-rim-20261217/README.md)
+[Streamed derivation](docs/derivations/triangle-polygon-moments.md#streamed-pole-moments-on-the-short-interval) ·
+[Projected recurrence investigation](results/projected-recurrence-20261217/README.md)
 
 Exposed free-surface qualification, the solver and Core inventory, and the
 3D cylinder case remain open.
