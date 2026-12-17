@@ -41,6 +41,25 @@ warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider -m "not sl
 # review gate: drop -m "not slow"
 ```
 
+For an unfiltered review gate on a host with room for four workers per run,
+install the optional test runner `pytest-xdist`. Item scheduling distributes
+long cases in the same test file across workers. Give each precision its own
+temporary directory and retain both reports.
+
+```bash
+python -m pip install pytest-xdist
+mkdir -p results
+run_dir="$(mktemp -d "$PWD/results/pytest.XXXXXX")"
+OMP_NUM_THREADS=1 warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider \
+    -n 4 --dist=load --maxschedchunk=1 --basetemp="$run_dir/float32" --junitxml="$run_dir/float32.xml"
+OMP_NUM_THREADS=1 warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider \
+    -n 4 --dist=load --maxschedchunk=1 --basetemp="$run_dir/float64" --junitxml="$run_dir/float64.xml"
+```
+
+Report elapsed time separately from summed item durations, which include
+overlapping work. Workers that share a test module can each evaluate its
+module-scoped Maple references.
+
 Maple-referenced tests skip without Maple, as in CI. Check the skip count
 before using a run as evidence. For the standalone special functions,
 run the following in both Core precisions with Maple available.
