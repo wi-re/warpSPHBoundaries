@@ -15,7 +15,7 @@ The tests check sampled accuracy and coverage against the following targets.
   |b|, |c| <= 2 on the whole real axis;
 * the former straight-edge parameter families remain required regression cases.
 
-Coverage outside the target domain is printed by region.
+Unresolved results and accuracy failures are reported by region.
 """
 
 from collections import Counter, defaultdict
@@ -55,9 +55,13 @@ _DEGREE = 16
 _SESSIONS = 8
 
 
+def _maple_path():
+    return os.environ.get("MAPLE_BIN") or which("maple")
+
+
 @pytest.fixture(scope="module")
 def maple():
-    path = os.environ.get("MAPLE_BIN") or which("maple")
+    path = _maple_path()
     if path is None:
         pytest.skip("Maple is required for the independent special-function references")
     return path
@@ -171,6 +175,38 @@ def _inputs():
     for z in (_next(0.875, -1), 0.875, _next(0.875, 1)):
         add("quadratic", 0.75, 1.0, 1.5, z)
         add("quadratic", 1.0, 0.75, 1.5, z)
+    # Straddle the Gauss chart boundaries at representable arguments.
+    for a, b, c in ((0.25, 0.75, 1.625), (0.25, 1.125, 0.875),
+                    (-1.25, 1.125, 1.375), (-0.8125, -0.3125, -1.375)):
+        for boundary in (-1.0, -0.5, 0.5):
+            for z in (_next(boundary, -1), boundary, _next(boundary, 1)):
+                add("chart_boundary", a, b, c, z)
+    # Both sides of the integral-gap overlap, with and without the
+    # Euler transform of the negative gap.
+    for integer in (-2, -1, 0, 1):
+        for offset in (-0.125, 0.125):
+            boundary = 1.0 + integer + offset
+            for c in (_next(boundary, -1), boundary, _next(boundary, 1)):
+                for z in (0.875, _next(1.0, -1)):
+                    add("gap_boundary", 0.625, 0.375, c, z)
+    # The zero-gap continuation resolves this cancelling short series.
+    # Choose z so the rounded w=1-z straddles exp(-EulerGamma).
+    center = _typed(0.43854051643311483)
+    for side in (-1, 1):
+        z = _next(_next(center, side), side)
+        add("gap_log_root", -3.0844268798828125, 5.7406768798828125, 2.65625, z)
+    # Here the transformed argument rounds to one. Retain exact binary
+    # values well beyond the random grid's negative range.
+    tail_exponents = (12, _BITS, 2*_BITS, 4*_BITS, 120 if _SINGLE else 1016)
+    for a, b, c in ((0.25, 0.75, 1.625), (-1.25, 1.125, 1.375),
+                    (-0.25, -0.75, -1.625), (-0.125, 0.1875, -0.5),
+                    (2**-10, 2**-11, 1.125), (2**-10, -2**-11, -1.25),
+                    (-0.25, 0.75, 1.5)):
+        for exponent in tail_exponents:
+            add("negative_tail", a, b, c, -2.0**exponent)
+    a, b, c, z = -11941605/67108864, -13150131/67108864, 7236277/4194304, -2656891/8192
+    for adjacent_z in (_next(z, -1), z, _next(z, 1)):
+        add("negative_overlap", a, b, c, adjacent_z)
     # Terminating polynomials whose |z|^m alone overflows while F is
     # representable.
     largest_exponent = 128 if _SINGLE else 1024
@@ -179,6 +215,9 @@ def _inputs():
             z = -2.0**(largest_exponent/16 + offset)
             add("terminating", -16, b, c, z)
             add("terminating", -16, b, c, -z)
+    # F(-1,1;c;1/2)=1-1/(2c) has kappa=64 at c=67/128.
+    add("condition_inside", -1, 1, _next(67/128, 1), 0.5)
+    add("condition_outside", -1, 1, _next(67/128, -1), 0.5)
     # Closed forms and quadratic charts.
     for z in (-16.0, -1.0, -0.25, 2.0**-30, 0.25, 0.875, _next(1.0, -1), 1.0):
         for a, b, c in ((0.5, 0.5, 1.0), (-0.5, 0.5, 1.0), (1.0, 1.0, 2.0), (0.5, 1.0, 1.5),
@@ -187,11 +226,46 @@ def _inputs():
     # Poles of c and divergence at z = 1.
     for c in (-1.0, -2.0, 0.0):
         add("pole", 0.5, 0.25, c, 0.5)
-    add("pole", 1.0, 1.0, 2.0, 1.0)
-    add("pole", 1.5, 1.0, 2.0, 1.0)
+    for c in (-1.0, -2.0):
+        for a in (c + 1, c, c - 1):
+            for z in (-2.0, 0.5, 1.0, 1.5):
+                add("pole_termination", a, 0.5, c, z)
+                add("pole_termination", 0.5, a, c, z)
+        for adjacent in (_next(c, -1), _next(c, 1)):
+            for z in (-2.0, 0.5, _next(1.0, -1)):
+                add("near_pole", 0.3125, 0.625, adjacent, z)
+    for a, b, c in ((1.0, 1.0, 2.0), (1.5, 1.0, 2.0), (0.625, 0.375, 1.0), (0.5, 0.5, -1.5)):
+        add("positive_divergence", a, b, c, 1.0)
+    # The sign of the logarithmic or power divergence depends on Gamma
+    # factors, including when one or both numerator parameters are negative.
+    for a, b, c in ((-0.625, -0.875, -1.5), (-0.75, 0.25, -0.5), (-0.75, 1.0, -0.5),
+                    (-0.125, -0.375, -0.5), (-0.25, 0.75, 0.5), (-0.25, 1.0, 0.5)):
+        add("signed_divergence", a, b, c, 1.0)
+    for c in (_next(-0.5, -1), -0.5, _next(-0.5, 1)):
+        add("negative_divergence", 0.5, 0.5, c, 1.0)
+    for a, b, c in ((0.25, -1.25, -1.0), (0.25, 0.25, -1.0), (0.25, 0.25, 0.0)):
+        add("pole", a, b, c, 1.0)
+    for a, b, c in ((0.5, 0.5, 1.0), (-0.5, 0.5, 1.0), (-0.5, 0.125, 0.75)):
+        add("nonreal_cut", a, b, c, 1.5)
+    for a, b, c in ((-1.5, 0.5, 0.125), (-1.25, 0.25, -0.75), (0.25, 0.5, 1.75)):
+        for z in (_next(1.0, -1), 1.0):
+            add("near_limit", a, b, c, z)
+    if _SINGLE:
+        numerator, denominator = 2**-25, 2**-137
+    else:
+        numerator, denominator = 2**-500, 2**-1040
+    add("subnormal_c", -2, numerator, denominator, 0.5)
+    add("subnormal_c", -2, numerator, -denominator, _next(1.0, -1))
+    add("subnormal_c", -2, -numerator, denominator, _next(1.0, -1))
+    add("subnormal_c", -0.75, numerator, denominator, 0.25)
+    add("subnormal_c", -2, numerator, 2*denominator, 0.5)
+    add("subnormal_c", -0.75, numerator, _next(denominator, 1), 0.25)
     # Outside the declared box, finite values must still be accurate.
     for _ in range(600):
         add("outside", *_random_parameters(rng, _BOX, 16), _random_z(rng))
+    for a, b, c, z in ((-9.586955153508494, 9.861544047563598, 13.613051885368987, 0.35564465317602584),
+                       (3.0945563316345215, 0.34620901942253113, 4.860626220703125, 0.5219416618347168)):
+        add("outside_transition", a, b, c, z)
     # Former wall parameters exercise larger arguments without running a wall kernel.
     zs = [i/64 for i in range(57)] + [_typed(rng.uniform(0, 0.875)) for _ in range(8)]
     for i in range(22):
@@ -211,6 +285,19 @@ def _parse(line):
     return mp.mpf(words[0]), (mp.inf if words[1] == "Infinity" else mp.mpf(words[1]))
 
 
+def _maple_rows(maple, source, procedure, inputs, parse=_parse):
+    lines = [f'read "{source}":']
+    lines += [f"{procedure}({','.join(str(Fraction(v)) for v in row)}):" for row in inputs]
+    out = subprocess.run([maple, "-q"], input="\n".join(lines) + "\nquit:\n", stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, cwd=_ROOT, text=True, check=True, timeout=3600).stdout
+    output = out.splitlines()
+    errors = [output[i:i+2] for i, line in enumerate(output) if "Error," in line]
+    assert not errors, errors[:8]
+    rows = [line for line in output if line.startswith("ROW")]
+    assert len(rows) == len(inputs), out[-2000:]
+    return list(map(parse, rows))
+
+
 @pytest.fixture(scope="module")
 def references(maple):
     mp.mp.dps = 60
@@ -218,27 +305,26 @@ def references(maple):
     chunks = [rows[i::_SESSIONS] for i in range(_SESSIONS)]
 
     def session(chunk):
-        lines = ['read "maple/hypergeometric_reference.mpl":']
-        lines += [f"Gauss2F1Row({','.join(str(Fraction(v)) for v in row[1:])}):" for row in chunk]
-        return subprocess.run([maple, "-q"], input="\n".join(lines) + "\nquit:\n", stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, cwd=_ROOT, text=True, timeout=3600).stdout
+        return _maple_rows(maple, "maple/hypergeometric_reference.mpl", "Gauss2F1Row", [row[1:] for row in chunk])
 
     # Run the Maple sessions concurrently.
     with ThreadPoolExecutor(_SESSIONS) as pool:
         outputs = list(pool.map(session, chunks))
     values = {}
-    for chunk, out in zip(chunks, outputs, strict=True):
-        assert "Error," not in out, out[-2000:]
-        lines = [line for line in out.splitlines() if line.startswith("ROW")]
-        assert len(lines) == len(chunk), out[-2000:]
-        values.update(zip(chunk, map(_parse, lines)))
+    for chunk, results in zip(chunks, outputs, strict=True):
+        values.update(zip(chunk, results, strict=True))
     return rows, [values[row] for row in rows]
 
 
-@wp.kernel(enable_backward=False)
-def _evaluate(chart: wp.array2d(dtype=scalar_t), out: wp.array(dtype=scalar_t)):
+def _evaluate_gauss(chart: wp.array2d(dtype=scalar_t), out: wp.array(dtype=scalar_t)):
     i = wp.tid()
     out[i] = hyp2f1(chart[i, 0], chart[i, 1], chart[i, 2], chart[i, 3])
+
+
+_evaluate = wp.kernel(_evaluate_gauss, enable_backward=False)
+# The focused test can run after the main test has switched its module
+# from CPU to CUDA, so compile its entry point in a separate module.
+_evaluate_tiny = wp.kernel(_evaluate_gauss, enable_backward=False, module="unique")
 
 
 def _device(name):
@@ -248,10 +334,29 @@ def _device(name):
 
 
 def _region(label, a, b, c, z):
-    zone = ("z<-1" if z < -1 else "z<0" if z < 0 else "z<=1/2" if z <= 0.5 else "z<7/8" if z < 0.875
-            else "z<1" if z < 1 else "z=1" if z == 1 else "z>1")
+    if z < -1:
+        zone = "z<-1"
+    elif z < 0:
+        zone = "-1<=z<0"
+    elif z <= 0.5:
+        zone = "0<=z<=1/2"
+    elif z < 0.875:
+        zone = "1/2<z<7/8"
+    elif z < 1:
+        zone = "7/8<=z<1"
+    elif z == 1:
+        zone = "z=1"
+    else:
+        zone = "z>1"
     size = max(abs(a), abs(b), abs(c))
     return label, zone, next(f"|p|<={edge}" for edge in (2, 4, 8, 16, math.inf) if size <= edge)
+
+
+def _terminating_in_box(a, b, c):
+    return abs(c) <= _BOX and (
+        -_DEGREE <= a <= 0 and a.is_integer() and abs(b) <= _BOX
+        or -_DEGREE <= b <= 0 and b.is_integer() and abs(a) <= _BOX
+    )
 
 
 @pytest.mark.parametrize("device_name", ["cpu", "cuda:0"], ids=["cpu", "cuda"])
@@ -264,36 +369,137 @@ def test_hyp2f1(references, device_name):
     wp.launch(_evaluate, len(rows), inputs=[chart], outputs=[out], device=device)
     worst = defaultdict(float)
     coverage = defaultdict(Counter)
+    failures = defaultdict(list)
     required = 0
     for row, got, (want, condition) in zip(rows, out.numpy().tolist(), values, strict=True):
         label, a, b, c, z = row
         region = _region(*row)
-        if label in ("balanced", "quadratic"):
+        if label in ("balanced", "quadratic", "negative_overlap", "subnormal_c"):
             assert not isinstance(want, str) and _SMALLEST <= abs(want) <= _LARGEST, (row, want)
             assert condition <= _KAPPA*abs(want), (row, want, condition)
-        if isinstance(want, str) or abs(want) > _LARGEST:
-            assert not math.isfinite(got), (row, got, want)
-            coverage[region]["singular"] += 1
+        if label == "negative_divergence":
+            assert want == "NegativeDivergence", (row, want)
+        if label == "positive_divergence":
+            assert want == "PositiveDivergence", (row, want)
+        if isinstance(want, str):
+            coverage[region][want] += 1
+            if want == "NoReference":
+                failures["missing Maple value"].append(row)
+            elif want in {"Pole", "NonReal"}:
+                if not math.isnan(got):
+                    failures["pole/non-real reference did not return NaN"].append((row, got, want))
+            elif want == "PositiveDivergence":
+                if got != math.inf and (label == "positive_divergence" or not math.isnan(got)):
+                    failures["positive divergent limit"].append((row, got, want))
+            elif want == "NegativeDivergence":
+                if got != -math.inf and not math.isnan(got):
+                    failures["negative divergent limit"].append((row, got, want))
+            else:
+                failures["unknown Maple status"].append((row, want))
             continue
-        assert mp.isfinite(condition), (row, want, condition)
+        out_of_range = abs(want) > _LARGEST
+        if out_of_range:
+            coverage[region]["out_of_range"] += 1
+            if not math.isfinite(got):
+                continue
+            failures["finite above largest representable magnitude"].append((row, got, want))
+        if not mp.isfinite(condition):
+            coverage[region]["missing_condition"] += 1
+            failures["missing Maple condition"].append((row, want))
+            continue
         kappa = condition/abs(want) if want else mp.inf
-        box = max(abs(a), abs(b), abs(c)) <= _BOX or (label == "terminating" and max(abs(b), abs(c)) <= _BOX)
-        inside = box and kappa <= _KAPPA and abs(want) >= _SMALLEST
-        if label == "former_wall" or inside:
+        if label == "condition_inside":
+            assert kappa < _KAPPA, (row, want, condition)
+        if label == "condition_outside":
+            assert kappa > _KAPPA, (row, want, condition)
+        box = max(abs(a), abs(b), abs(c)) <= _BOX or _terminating_in_box(a, b, c)
+        inside = box and kappa <= _KAPPA and _SMALLEST <= abs(want) <= _LARGEST
+        needs_value = label == "former_wall" or inside
+        if needs_value:
             required += 1
-            assert math.isfinite(got), (row, got, want, float(kappa))
         if not math.isfinite(got):
-            coverage[region]["unresolved"] += 1
+            if needs_value:
+                coverage[region]["required_unresolved"] += 1
+                failures["required finite value"].append((row, got, want, float(kappa)))
+            else:
+                coverage[region]["unresolved"] += 1
             continue
         coverage[region]["finite"] += 1
         error = abs(mp.mpf(got) - want)
-        assert error <= _K*_U*(abs(want) + condition), (row, got, want, float(kappa))
+        if error > _K*_U*(abs(want) + condition):
+            coverage[region]["inaccurate"] += 1
+            failures["finite result exceeds accuracy bound"].append((row, got, want, float(kappa)))
         if want:
             worst[label] = max(worst[label], float(error/(_U*(abs(want) + condition))))
     print({k: f"{v:.2f} u(1+kappa)" for k, v in sorted(worst.items())})
+    print(f"{required} required of {len(rows)} total")
     for region in sorted(coverage):
-        counts = coverage[region]
-        if counts["unresolved"] or region[0] == "outside":
-            print(region, dict(counts))
+        print(region, dict(coverage[region]))
+    if failures:
+        summary = [f"{kind}: {len(examples)} rows\n" + "\n".join(map(str, examples[:8]))
+                   for kind, examples in failures.items()]
+        pytest.fail("\n".join(summary), pytrace=False)
     assert required > len(rows)//2
-    assert all(worst[label] > 0 for label in ("box", "gap", "small", "former_wall"))
+    assert {"box", "gap", "small", "former_wall"} <= worst.keys()
+
+
+@pytest.fixture(scope="module")
+def tiny_numerator_references(maple):
+    if _SINGLE:
+        positive = [(2.0**-67, 2.0**-110, _next(1.0, -1)), (2.0**-80, 2.0**-140, 1-2.0**-24)]
+        negative = [
+            (2.0**-67, 2.0**-68, 2.0**-110, -2.0**30), (2.0**-80, 2.0**-81, 2.0**-140, -2.0**24),
+            (2.0**-28, 2.0**-29, 2.0**-120, -2.0**24), (2.0**-28, 2.0**-29, 2.0**-140, -2.0**24),
+        ]
+        exponent = 80
+        high_numerator, minimum_c = -2.0**-21, 2.0**-149
+    else:
+        positive = [(2.0**-527, 2.0**-1000, _next(1.0, -1)), (2.0**-555, 2.0**-1060, 1-2.0**-49)]
+        negative = [
+            (2.0**-527, 2.0**-528, 2.0**-1000, -2.0**60), (2.0**-555, 2.0**-556, 2.0**-1060, -2.0**50),
+            (2.0**-40, 2.0**-41, 2.0**-980, -2.0**60), (2.0**-40, 2.0**-41, 2.0**-1060, -2.0**60),
+            (2.0**-58, 2.0**-59, 2.0**-980, -2.0**60), (2.0**-58, 2.0**-59, 2.0**-1060, -2.0**60),
+        ]
+        exponent = 600
+        high_numerator, minimum_c = -2.0**-50, 2.0**-1074
+    # The z=1 gamma ratio remains normal after both unscaled products
+    # underflow. Maple encloses the neighbouring z<1 references with a
+    # harmonic sum.
+    small_denominators = [2.0**-exponent, 2.0**(-exponent-1)]
+    limit = [(c/4, c/8, c, 1.0) for c in small_denominators]
+    below = [(a, b, c, _next(1.0, -1)) for a, b, c, _ in limit]
+    # The other end of the same gamma-ratio range, with F near half of
+    # the largest finite magnitude and c at the smallest subnormal.
+    adjacent = _next(high_numerator, 1)
+    limit += [(high_numerator, high_numerator, c, 1.0) for c in (minimum_c, -minimum_c, 2*minimum_c)]
+    limit.append((adjacent, adjacent, minimum_c, 1.0))
+    source = "maple/hypergeometric_reference.mpl"
+
+    def enclosure(line):
+        return tuple(map(mp.mpf, line.split()[1:]))
+
+    with mp.workdps(80):
+        bounds = _maple_rows(maple, source, "GaussTinyPositiveRow", positive, parse=enclosure)
+        bounds += _maple_rows(maple, source, "GaussTinyDominatedRow", below, parse=enclosure)
+        for want, condition in _maple_rows(maple, source, "Gauss2F1Row", limit + negative):
+            assert not isinstance(want, str) and mp.isfinite(condition), (want, condition)
+            bounds.append((want, want, condition, condition))
+    return [(t, t, c, z) for t, c, z in positive] + below + limit + negative, bounds
+
+
+@pytest.mark.parametrize("device_name", ["cpu", "cuda:0"], ids=["cpu", "cuda"])
+def test_tiny_numerators_at_chart_limits(tiny_numerator_references, device_name):
+    device = _device(device_name)
+    rows, bounds = tiny_numerator_references
+    chart = wp.array(rows, dtype=scalar_t, device=device)
+    out = wp.empty(len(rows), dtype=scalar_t, device=device)
+    wp.launch(_evaluate_tiny, len(rows), inputs=[chart], outputs=[out], device=device)
+    with mp.workdps(80):
+        for row, got, (lo, hi, s_lo, s_hi) in zip(rows, out.numpy().tolist(), bounds, strict=True):
+            scale = min(abs(lo), abs(hi))
+            assert lo*hi > 0 and _SMALLEST <= scale and max(abs(lo), abs(hi)) <= _LARGEST, (row, lo, hi)
+            assert hi-lo < _U*scale, (row, lo, hi)
+            assert 0 <= s_lo <= s_hi <= _KAPPA*scale, (row, s_lo, s_hi)
+            assert math.isfinite(got), (row, got, lo, hi)
+            error = max(abs(mp.mpf(got)-lo), abs(mp.mpf(got)-hi))
+            assert error <= _K*_U*(scale+s_lo), (row, got, lo, hi, float(error/(_U*(scale+s_lo))))
