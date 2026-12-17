@@ -75,7 +75,9 @@ Gauss2F1Row := proc(a, b, c, z)
         end if;
         S := S + abs(up - down)/(2*h);
     end do;
-    if z <> 0 and z <> 1 then
+    # A zero numerator makes F identically one. The shifted function
+    # may be non-real beyond z=1 even though the derivative is zero.
+    if z <> 0 and z <> 1 and a*b <> 0 then
         slope := Gauss2F1Value(a+1, b+1, c+1, z);
         if type(slope, string) then
             printf("ROW %.40e Infinity\n", F);
