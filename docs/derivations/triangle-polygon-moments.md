@@ -521,12 +521,90 @@ and the production implementation remain open.
 [Interval identities and measured conditioning](../../results/projected-rim-20261217/review/README.md) ·
 [CUDA measurements](../../results/projected-rim-20261217/evidence/README.md)
 
-#### Common moment recurrence on the short interval
+#### Streamed pole moments on the short interval
 
 In the half-angle chart, write $z=m+Hx$ with $-1\le x\le1$ and
-$H\le(1-|m|)/2$. The common rational measure for the two projected
-degrees has density $\omega(x)=(1-z^2)^{-A}(1+z^2)^{-4}$ up to a constant,
-with $A=K+1$ for a layer of degree $K$. Set
+$H\le(1-|m|)/2$. Apart from the signed width and a common scale, the
+degree-two and degree-three edge terms use
+$\omega(x)=(1-z^2)^{-A}(1+z^2)^{-4}$, with $A=K+1$ for a layer of degree
+$K$. Their factored numerators have degree at most $D=2K+8$ in $x$.
+Split only the denominator, first into poles at $z^2=\pm1$ and then into
+the two real poles and the conjugate pair. In the first split the
+coefficient of $(1-z^2)^{-j}$ is
+$2^{j-A-4}\binom{A+3-j}{A-j}$, with the pole at $-1$ exchanging $A$ and
+$4$. The second split uses the same identity in $z$ or $iz$.
+
+For a linear factor $1-pz=c(1-\lambda x)$, $c=1-pm$ and
+$\lambda=pH/c$. The short interval bound implies $|\lambda|\le1/2$
+for each pole. Form $1-|z|$ from $(a/(r+a))(1+a/(r+|s|))$ and the interval
+width from the factored difference $(s_1-s_0)(1-z_0z_1)/(r_0+r_1)$.
+The same-sign product deficit uses the factored endpoint deficits.
+Scaling the small real pole centre out of the denominator before taking
+powers preserves the interval as $z$ approaches either real pole.
+Write $L_{n,j}=\int_{-1}^1P_n(x)/(1-\lambda x)^j\,dx$.
+Use $L_{0,2}=2/(1-\lambda^2)$ and compute the order-two moments in
+scaled form $b_n\propto L_{n,2}/\lambda^n$, with their continuous limit
+at $\lambda=0$. The degree recurrence and the order recurrence are
+
+$$
+\begin{aligned}
+b_{n-1}&=\frac{(2n+1)b_n-n\lambda^2 b_{n+1}}{n+1},\\
+L_{n,1}&=\frac{L_{n,2}-\lambda L_{n+1,2}}{n+1},\\
+L_{n,j+2}&=\frac{2j^2 L_{n,j+1}+[n(n+1)-j(j-1)]L_{n,j}}
+                   {j(j+1)(1-\lambda^2)}.
+\end{aligned}
+$$
+
+The degree recurrence follows by differentiating the Legendre $Q_n$
+degree recurrence. The order recurrence follows by differentiating its
+differential equation. Contract the pole orders at each degree, with
+the scale and residues of that pole. All requested angular terms share
+the resulting moment sequence.
+
+For the trial, start at $N=D+16$ with $b_N=1$ and $b_{N+1}=0$.
+Set $\ell=|\lambda|$ and
+$\rho_\ell=\ell^2/[4(1-\ell^2/2)^2]$. The backward maps for the
+order-two moment ratios preserve the disk $|L_{n,2}/L_{n-1,2}|\le\ell$
+and contract by at most $\rho_\ell$. For real $\lambda$, Rodrigues'
+formula places the exact high-degree ratios in this disk. Uniform
+backward convergence extends the moment relation to complex $\lambda$.
+Normalization at degree zero makes the error in the order-two sequence
+a complementary Legendre $P_n$ branch. If $e$ is the error in
+$L_{1,2}$, its exact magnitude is bounded by
+$2\ell\rho_\ell^N/(1-\ell^2)$. At degree $n$ and order $j$ the error
+magnitude is $|e\lambda^{2-j}P_n^{(j-1)}(1/\lambda)/(j-1)!|$.
+
+The sum of the integrals of the absolute pole densities is at most 16
+times the positive measure's zeroth moment $M_0$. The real residues
+contribute positively. For the conjugate part, each pole's absolute
+density on $|z|\le1$ is bounded by its density at $z=0$. The positive
+first-split terms bound that sum by $2^4$ times their values at $z$.
+Since $\int_{-1}^1|1-\lambda x|^{-j}dx\ge 2/(1+\ell)^j$, this pole-mass
+bound controls the sum of the normalized prefactors. Bounding the
+Legendre coefficient mass at $1/\ell$ by
+$((1+\sqrt{1+\ell^2})/\ell)^n$ and the derivative binomials by $2^n$
+then gives, for the required degrees,
+
+$$
+\frac{|\delta M_n|}{M_0}
+\le \frac{16\ell^2(1+\ell)^A}{1-\ell^2}\,
+\rho_\ell^{D+16}\left[\frac{2(1+\sqrt{1+\ell^2})}{\ell}\right]^D.
+$$
+
+The bound increases with $\ell$ and is below $6.04\times10^{-19}$
+at $\ell=1/2$ for the supported degrees. This bounds exact terminal
+truncation. The streamed evaluator uses one degree sweep for each real
+pole and one for the conjugate pair. Each sweep raises the pole order at
+every active degree, so work also depends on the kernel degree.
+The trial retains the ordinary-radius evaluator on longer intervals.
+Warp rounding, accuracy of that outer chart and the complete-action
+CUDA cost require separate checks.
+[Exact Maple bound](../../maple/30_triangle_polygon_moments.mpl) ·
+[Measured controls](../../results/projected-recurrence-20261217/evidence/)
+
+#### Common moment recurrence on the short interval
+
+For the same measure on $z=m+Hx$, set
 
 $$
 Q=\frac{1-z^4}{1-m^4},

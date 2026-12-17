@@ -361,4 +361,23 @@ projectedPearsonCheck := proc()
     printf("projected Pearson positivity certificate, minimum Bernstein coefficient %a\n",minimum);
 end proc:
 projectedPearsonCheck():
+
+projectedStreamedCheck := proc()
+    local v,A,j,degree0,residues,ell,rho,tailBound,largest;
+    ell,rho := 1/2,4/49;
+    largest := 0;
+    for A in [4,5,6,7,9,12] do
+        residues := add(2^(j-A-4)*binomial(A+3-j,A-j)/(1-v)^j,j=1..A)
+                    +add(2^(j-A-4)*binomial(A+3-j,4-j)/(1+v)^j,j=1..4);
+        check("projected denominator residues",normal(residues-1/((1-v)^A*(1+v)^4)));
+        degree0 := 2*A+6;
+        # At ell=1/2 the coefficient-mass bound uses sqrt(5)<2237/1000.
+        tailBound := 16*ell^2*(1+ell)^A/(1-ell^2)*rho^(degree0+16)
+                     *(2*(2+2237/1000))^degree0;
+        largest := max(largest,tailBound);
+    end do;
+    if largest>=604/10^21 then error "projected streamed tail bound %1",largest end if;
+    printf("projected streamed normalized terminal bound %.9e\n",evalf(largest));
+end proc:
+projectedStreamedCheck():
 printf("PASS triangle and polygon moment identities\n"):
