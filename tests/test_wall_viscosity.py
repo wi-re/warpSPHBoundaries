@@ -203,10 +203,10 @@ def test_driven_circle_mirror_viscosity_replays(tensor):
     replayed, run = _run_rhs(case, tensor, probes=probes, steps=8, params=params, graph=True)
     graph = run.ctx.scratch["stepGraph"]
     assert graph.disabled is None, graph.disabled
-    assert graph.replays > graph.fallbacks
     assert len(eager) == len(replayed) == len(scales) == 16
     eps = torch.finfo(like.dtype).eps
     channel = BodyLoadChannel.viscous
+    replayed_force = False
     for a, b, (scale, count) in zip(eager, replayed, scales, strict=True):
         assert _bitwise(a["viscosity"], b["viscosity"])
         assert _bitwise(a["loads"].measured, b["loads"].measured)
@@ -216,4 +216,5 @@ def test_driven_circle_mirror_viscosity_replays(tensor):
             assert ((forces - other).abs() <= bound).all()
         assert ((a["loads"].bodies[:, channel, :2] - b["loads"].bodies[:, channel, :2]).abs()
                 <= bound).all()
-    assert any(stage["loads"].elements[channel]["discs"].abs().max() > 0 for stage in eager)
+        replayed_force |= b["replayed"] and bool(b["loads"].elements[channel]["discs"].abs().max() > bound)
+    assert replayed_force

@@ -309,12 +309,19 @@ def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=Fa
     like = tensor(0)
     code = GraphedIntegratorStep.finish.__code__ if graph else _deltaSPH_rhs.__code__
     previous = sys.getprofile()
+    last_completed_replays = 0
 
     def trace(frame, event, result):
+        nonlocal last_completed_replays
         if event == "return" and frame.f_code is code and result is not None:
             if graph:
+                step_graph = frame.f_locals["self"]
+                # An eager fallback increments both counters before finish returns.
+                completed_replays = step_graph.replays - step_graph.fallbacks
+                replayed = step_graph.disabled is None and completed_replays > last_completed_replays
+                last_completed_replays = completed_replays
                 for stage in result.stages:
-                    observe((stage.update, *stage.aux), {})
+                    observe((stage.update, *stage.aux), {"replayed": replayed})
             else:
                 observe(result, frame.f_locals)
 

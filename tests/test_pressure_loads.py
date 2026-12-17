@@ -23,6 +23,8 @@ from importlib import import_module
 import pytest
 import torch
 
+from test_registered_geometry import run_observed_delta
+
 pytestmark = pytest.mark.registered_case
 
 STEPS = 30
@@ -135,44 +137,27 @@ def test_pressure_form_without_a_wall_reaction_leaves_the_load_unmeasured(tensor
         assert (stage["bodies"] == 0).all()
 
 
-def test_driven_square_cuda_replay_preserves_every_stage_load(tensor, monkeypatch):
+def test_driven_square_cuda_replay_preserves_every_stage_load(tensor):
     from warpSPH.cases import importCase
     from warpSPH.rigidBody.loads import StageLoads
-    from warpSPH.runner import run
-    from warpSPH.utils.cudaGraph import GraphedIntegratorStep
 
     like = tensor(0)
     if not like.is_cuda:
         pytest.skip("CUDA replay")
 
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    rhs = delta._deltaSPH_rhs
-    finish = GraphedIntegratorStep.finish
-    eager_loads, graph_loads = [], []
-    eager_times, graph_times = [], []
-    eager_updates, graph_updates = [], []
+    case = importCase("drivenSquare")
 
     def snapshot(update):
         return {name: value.clone() if isinstance(value, torch.Tensor) else value
                 for name, value in vars(update).items()}
 
-    def observe_rhs(*args, **kwargs):
-        result = rhs(*args, **kwargs)
-        eager_loads.append(result[-1].clone())
-        eager_updates.append(snapshot(result[0]))
-        return result
+    def run_case(use_graph):
+        stages, times = [], []
 
-    def observe_finish(self, handle):
-        result = finish(self, handle)
-        for stage in result.stages:
-            load = stage.aux[-1]
+        def observe_stage(result, inputs):
+            load = result[-1]
             assert isinstance(load, StageLoads)
-            graph_loads.append(load.clone())
-            graph_updates.append(snapshot(stage.update))
-        return result
-
-    def run_case(use_graph, times):
-        case = importCase("drivenSquare")
+            stages.append((snapshot(result[0]), load.clone(), inputs.get("replayed", False)))
 
         def observe_time(ctx, system, step):
             if case.postStep is not None:
@@ -180,38 +165,33 @@ def test_driven_square_cuda_replay_preserves_every_stage_load(tensor, monkeypatc
             assert system.t.ndim == 0 and system.t.device == like.device and system.t.dtype == like.dtype
             times.append(system.t.clone())
 
-        return run(replace(case, postStep=observe_time), nSteps=8,
-                   device=str(like.device), precision=str(like.dtype).rsplit(".", 1)[-1],
-                   cudaGraph=use_graph, plot=False, video=False, store=False,
-                   show=False, progress=False, quiet=True)
+        result = run_observed_delta(replace(case, postStep=observe_time), tensor, observe_stage,
+                                    probes=None, steps=8, params={}, graph=use_graph)
+        return result, stages, times
 
-    with monkeypatch.context() as observe:
-        observe.setattr(delta, "_deltaSPH_rhs", observe_rhs)
-        eager = run_case(False, eager_times)
-    with monkeypatch.context() as observe:
-        observe.setattr(GraphedIntegratorStep, "finish", observe_finish)
-        graph = run_case(True, graph_times)
-
-    assert not eager.diverged and not graph.diverged
-    assert graph.ctx.scratch["stepGraph"].replays > 0
-    assert len(eager_loads) == len(graph_loads) == 2 * len(eager_times) == 16
-    assert any(load.walls[PRESSURE].abs().max() > 0 for load in eager_loads)
+    eager, eager_stages, eager_times = run_case(False)
+    graph, graph_stages, graph_times = run_case(True)
+    step_graph = graph.ctx.scratch["stepGraph"]
+    assert step_graph.disabled is None, step_graph.disabled
+    assert len(eager_stages) == len(graph_stages) == 2 * len(eager_times) == 2 * len(graph_times) == 16
     assert torch.equal(torch.stack(eager_times), torch.stack(graph_times))
-    assert len(eager_updates) == len(graph_updates) == 16
     for field in ('bodyPoses', 'positions', 'velocities', 'densities'):
         a, b = (getattr(result.state.state, field) for result in (eager, graph))
         assert torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8)), field
-    for expected, replayed in zip(eager_updates, graph_updates):
-        assert expected.keys() == replayed.keys()
-        for name, a in expected.items():
-            b = replayed[name]
+    replayed_pressure = False
+    for (eager_update, eager_load, _), (graph_update, graph_load, replayed) in zip(
+            eager_stages, graph_stages, strict=True):
+        assert eager_update.keys() == graph_update.keys()
+        for name, a in eager_update.items():
+            b = graph_update[name]
             if isinstance(a, torch.Tensor):
                 assert torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8)), name
             else:
                 assert a == b, name
-    for expected, replayed in zip(eager_loads, graph_loads):
-        assert torch.equal(replayed.bodies, expected.bodies)
-        assert torch.equal(replayed.measured, expected.measured)
-        assert replayed.walls.keys() == expected.walls.keys()
-        for channel in expected.walls:
-            assert torch.equal(replayed.walls[channel], expected.walls[channel])
+        assert torch.equal(graph_load.bodies, eager_load.bodies)
+        assert torch.equal(graph_load.measured, eager_load.measured)
+        assert graph_load.walls.keys() == eager_load.walls.keys()
+        for channel in eager_load.walls:
+            assert torch.equal(graph_load.walls[channel], eager_load.walls[channel])
+        replayed_pressure |= replayed and bool(graph_load.walls[PRESSURE].any())
+    assert replayed_pressure

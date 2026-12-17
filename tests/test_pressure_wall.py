@@ -471,7 +471,8 @@ def _run_rhs(case, tensor, *, probes, steps, params, graph=False, observe_stage=
                                    if isinstance(value, torch.Tensor)},
                            loads=loads.clone(), rate=None if result[4] is None else result[4].clone(),
                            pressure=None if result[5] is None else result[5].clone(),
-                           viscosity=None if viscosity is None else viscosity.clone()))
+                           viscosity=None if viscosity is None else viscosity.clone(),
+                           replayed=inputs.get("replayed", False)))
         if observe_stage is not None:
             observe_stage(result, inputs)
 
@@ -607,12 +608,12 @@ def test_driven_square_replay_matches_eager_element_loads(tensor):
     graph, graph_result = _run_rhs(case, tensor, probes=probes, steps=8, params={}, graph=True)
     step_graph = graph_result.ctx.scratch["stepGraph"]
     assert step_graph.disabled is None, step_graph.disabled
-    assert step_graph.replays > step_graph.fallbacks
     assert len(eager) == len(graph) == len(scales) == 16
     eps = torch.finfo(like.dtype).eps
     for field in ("bodyPoses", "positions", "velocities", "densities"):
         assert _bitwise(getattr(eager_result.state.state, field), getattr(graph_result.state.state, field)), field
     assert _bitwise(eager_result.state.elementWallImpulse, graph_result.state.elementWallImpulse)
+    replayed_pressure = replayed_viscosity = False
     for expected, replayed, scale, (viscosity_scale, viscosity_rows) in zip(
             eager, graph, scales, viscosity_scales, strict=True):
         for name, value in expected["update"].items():
@@ -626,6 +627,7 @@ def test_driven_square_replay_matches_eager_element_loads(tensor):
         # Row 0 is the sampled square, row 1 the element probe.
         assert _bitwise(a.bodies[:1], b.bodies[:1])
         # Element loads are atomic sums: equal within their summation order.
+        from_replay = replayed["replayed"]
         body_tolerance = torch.zeros(3, dtype=torch.float64)
         for kind, values in a.elements[PRESSURE].items():
             other = b.elements[PRESSURE][kind]
@@ -634,16 +636,17 @@ def test_driven_square_replay_matches_eager_element_loads(tensor):
             error = (values - other).double().abs().cpu()
             assert (error[:, :2].amax(1) <= tolerance * force).all()
             assert (error[:, 2] <= tolerance * torque).all()
+            replayed_pressure |= from_replay and bool(
+                (other[:, :2].abs().amax(1).double().cpu() > tolerance * force).any())
             physical_scale = torch.stack((force, force, torque), dim=1)
             body_tolerance += ((tolerance + 2 * len(values) * eps)[:, None] * physical_scale).sum(0)
         assert ((a.bodies[1:, PRESSURE] - b.bodies[1:, PRESSURE]).double().abs().cpu()
                 <= body_tolerance).all()
         viscous = BodyLoadChannel.viscous
         viscosity_tolerance = 4 * eps * viscosity_rows * viscosity_scale
-        assert ((a.elements[viscous]["polygons"] - b.elements[viscous]["polygons"]).abs()
-                <= viscosity_tolerance).all()
+        viscosity_force = b.elements[viscous]["polygons"]
+        assert ((a.elements[viscous]["polygons"] - viscosity_force).abs() <= viscosity_tolerance).all()
         assert ((a.bodies[1:, viscous, :2] - b.bodies[1:, viscous, :2]).abs()
                 <= viscosity_tolerance).all()
-    assert any(stage["loads"].elements[PRESSURE]["polygons"].abs().max() > 0 for stage in eager)
-    assert any(stage["loads"].elements[BodyLoadChannel.viscous]["polygons"].abs().max() > 0
-               for stage in eager)
+        replayed_viscosity |= from_replay and bool(viscosity_force.abs().max() > viscosity_tolerance)
+    assert replayed_pressure and replayed_viscosity
