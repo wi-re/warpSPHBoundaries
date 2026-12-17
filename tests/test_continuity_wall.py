@@ -5,12 +5,12 @@ left) or discs, added to the cases' rigid-body rosters beside their sampled
 walls. Maple's disc gradient is its exact elliptic arc result.
 The delta-SPH step evaluates the element rate in region 13 of every
 Runge-Kutta stage and returns it read-only beside the update, without
-adding it to `drhodt`. The test only observes that call and the return. Maple
-(maple/27_continuity_wall.mpl) evaluates the kernel-gradient integral and
-the wall rate on the same representable inputs.
+adding it to `drhodt`. The test observes the returned stage rate and
+separately exercises the module's wall-on path on the same stage inputs.
+Maple (maple/27_continuity_wall.mpl) evaluates the kernel-gradient integral
+and the wall rate on the same representable inputs.
 """
 
-from importlib import import_module
 import math
 from pathlib import Path
 import subprocess
@@ -242,9 +242,9 @@ def _case_params(case, case_name, kind):
     ("obstaclePair", 2, "triangles"), ("obstaclePair", 2, "polygons"),
     ("obstaclePair", 2, "discs"),
 ])
-def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monkeypatch,
-                                                            case_name, steps, kind):
+def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, case_name, steps, kind):
     from warpSPH.cases import importCase
+    from warpSPH.schemes.weaklyCompressible.deltaSPH import computeMomentum
 
     case = importCase(case_name)
     gap_rows = None
@@ -258,44 +258,24 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
             near = state.positions[:, 0].abs() < half_size / 4
             between = state.positions[:, 1].abs() < centre[1] - half_size
             return (fluid & near & between).nonzero().flatten().cpu()
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta.continuityWallRate
-    original_rhs = delta._deltaSPH_rhs
-    current = {}
     records = []
-    returned = []
 
-    def on_stage(ctx, state, boundary, domain):
-        current.update(boundary=boundary, extra=gap_rows(ctx, state) if gap_rows else None)
-
-    def observe(boundary, state, domain, kernel, **kwargs):
-        rate = original(boundary, state, domain, kernel, **kwargs)
-        assert boundary is current["boundary"]
-        records.append(_capture(boundary, state, domain, kernel, rate,
-                                sweep=not records, extra_rows=current["extra"]))
-        current["rate"] = rate
-        return rate
-
-    def rhs(system, dt, config, schemeConfig, *args, **kwargs):
-        # The step returns the stage's boundary adjacency and rate beside its update.
-        result = original_rhs(system, dt, config, schemeConfig, *args, **kwargs)
-        update, adjacency, state, boundary, rate, *_ = result
-        assert boundary is current["boundary"] and rate is current["rate"]
+    def observe_stage(result, inputs, extra_rows):
+        _, adjacency, state, boundary, rate, *_ = result
+        config, scheme = inputs["config"], inputs["schemeConfig"]
+        records.append(_capture(boundary, state, config.domain, config.kernel, rate,
+                                sweep=not records, extra_rows=extra_rows))
         # The module path, off in the scheme, adds the same rate to the
         # particle continuity rate of the same stage.
-        off = delta.computeMomentum(state, config, schemeConfig, adjacency)
-        on = delta.computeMomentum(state, config, schemeConfig, adjacency, boundary)
+        off = computeMomentum(state, config, scheme, adjacency)
+        on = computeMomentum(state, config, scheme, adjacency, boundary)
         eps = torch.finfo(rate.dtype).eps
         assert ((on - off - rate).abs() <= 4 * eps * (off.abs() + rate.abs())).all()
-        returned.append(update.drhodt)
-        return result
 
-    monkeypatch.setattr(delta, "continuityWallRate", observe)
-    monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
-    _run_probe(case, tensor, monkeypatch,
-               lambda ctx, state: _probe_bodies(ctx, state, case_name, kind), steps=steps,
-               params=_case_params(case, case_name, kind), on_stage=on_stage)
-    assert len(records) == len(returned) >= steps
+    _run_probe(case, tensor, lambda ctx, state: _probe_bodies(ctx, state, case_name, kind),
+               steps=steps, params=_case_params(case, case_name, kind), select_rows=gap_rows,
+               observe_stage=observe_stage)
+    assert len(records) == 2 * steps
 
     eps = torch.finfo(records[0]["rate"].dtype).eps
     images = set()

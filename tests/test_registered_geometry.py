@@ -2,7 +2,6 @@
 
 from dataclasses import MISSING, fields, replace
 from fractions import Fraction
-from importlib import import_module
 import sys
 from itertools import product
 import math
@@ -300,10 +299,12 @@ def _fluid_snapshot(state):
                       bodyAccelerations=state.bodyAccelerations[element_rows])
 
 
-def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=False):
-    """Observe real eager RHS or completed graph returns without replacing either."""
+def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=False,
+                       observe_search=None):
+    """Observe the stage search and returned outputs without replacing solver calls."""
+    from warpSPH.rigidBody.elements import buildBoundaryAdjacency
     from warpSPH.runner import run
-    from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs
+    from warpSPH.schemes.weaklyCompressible.deltaSPH import _deltaSPH_rhs, deltaSPH_step
     from warpSPH.utils.cudaGraph import GraphedIntegratorStep
 
     like = tensor(0)
@@ -313,17 +314,24 @@ def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=Fa
 
     def trace(frame, event, result):
         nonlocal last_completed_replays
-        if event == "return" and frame.f_code is code and result is not None:
-            if graph:
-                step_graph = frame.f_locals["self"]
-                # An eager fallback increments both counters before finish returns.
-                completed_replays = step_graph.replays - step_graph.fallbacks
-                replayed = step_graph.disabled is None and completed_replays > last_completed_replays
-                last_completed_replays = completed_replays
-                for stage in result.stages:
-                    observe((stage.update, *stage.aux), {"replayed": replayed})
-            else:
-                observe(result, frame.f_locals)
+        if event != "return" or result is None:
+            return
+        if (observe_search is not None and frame.f_code is buildBoundaryAdjacency.__code__
+                and frame.f_back.f_code is deltaSPH_step.__code__):
+            # Finalization also places elements but does not own a force stage.
+            observe_search(result, frame.f_locals)
+        if observe is None or frame.f_code is not code:
+            return
+        if graph:
+            step_graph = frame.f_locals["self"]
+            # An eager fallback increments both counters before finish returns.
+            completed_replays = step_graph.replays - step_graph.fallbacks
+            replayed = step_graph.disabled is None and completed_replays > last_completed_replays
+            last_completed_replays = completed_replays
+            for stage in result.stages:
+                observe((stage.update, *stage.aux), {"replayed": replayed})
+        else:
+            observe(result, frame.f_locals)
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
@@ -342,39 +350,33 @@ def run_observed_delta(case, tensor, observe, *, probes, steps, params, graph=Fa
     return result
 
 
-def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_rows=None,
-               on_stage=None):
+def _run_probe(case, tensor, make_bodies, *, steps, params, select_rows=None, observe_stage=None):
     """Run `case` with element bodies added to its rigid-body roster.
 
     `make_bodies(ctx, state)` returns element bodies `(body, pose, source)`.
     A body with a source row follows that sampled body's prescribed
     velocity. The roster is the case's own state, so the delta-SPH step
-    runs its boundary search on it. The test only observes each boundary
-    adjacency that search returns.
+    runs its boundary search on it. Select the rows when search returns,
+    then record either those overlaps or the corresponding stage outputs.
     """
-    from warpSPH.runner import run
-
-    state_type = tensor(0)
     snapshots = {}
     shared_results = []
     accepted_steps = []
     context = {}
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    search = delta.buildBoundaryAdjacency
 
-    def observe(state, domain, priorAdjacency=None, **kwargs):
-        boundary = search(state, domain, priorAdjacency, **kwargs)
-        ctx = context["ctx"]
-        extra_rows = select_rows(ctx, state) if select_rows is not None else None
-        data, counts = _snapshot(boundary, state, domain, extra_rows)
-        for geometry, snapshot in data.items():
-            snapshots.setdefault(geometry, []).append(snapshot)
-        shared_results.append((counts, extra_rows))
-        if on_stage is not None:
-            on_stage(ctx, state, boundary, domain)
-        return boundary
+    def observe_search(boundary, inputs):
+        state, domain = inputs["state"], inputs["domain"]
+        extra_rows = select_rows(context["ctx"], state) if select_rows is not None else None
+        if observe_stage is None:
+            data, counts = _snapshot(boundary, state, domain, extra_rows)
+            for geometry, snapshot in data.items():
+                snapshots.setdefault(geometry, []).append(snapshot)
+            shared_results.append((counts, extra_rows))
+        else:
+            context["extra_rows"] = extra_rows
 
-    monkeypatch.setattr(delta, "buildBoundaryAdjacency", observe)
+    def observe_rhs(result, inputs):
+        observe_stage(result, inputs, context.pop("extra_rows"))
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
@@ -395,11 +397,11 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
 
     run_case = replace(case, initialConditions=initial_conditions, postStep=post_step,
                        acceptedStep=accepted)
-    result = run(run_case, device=str(state_type.device),
-                 precision=str(state_type.dtype).rsplit(".", 1)[-1], nSteps=steps,
-                 cudaGraph=False, plot=False, video=False, store=False, show=False,
-                 progress=True, quiet=True, params=params)
+    result = run_observed_delta(run_case, tensor, observe_rhs if observe_stage is not None else None,
+                                probes=None, steps=steps, params=params, observe_search=observe_search)
     assert not result.diverged and accepted_steps == list(range(1, steps + 1))
+    if observe_stage is None:
+        assert len(shared_results) == 2 * steps
     particles = result.state.state
     for field in ("positions", "velocities", "densities", "supports"):
         assert torch.isfinite(getattr(particles, field)).all(), field
@@ -411,7 +413,7 @@ def _run_probe(case, tensor, monkeypatch, make_bodies, *, steps, params, select_
     ("movingObstacle", "triangles"), ("movingObstacle", "polygons"),
     ("movingObstacle", "discs"), ("drivenSquare", "discs"),
 ])
-def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeypatch, case_name, kind):
+def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, case_name, kind):
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
 
@@ -434,7 +436,7 @@ def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeyp
         offset = 0.71875 if kind == "discs" else 0.75
         options["obstacleOffset"] = [offset, offset]
     steps = {"openFlow": 1, "movingObstacle": 2, "drivenSquare": 3}[case_name]
-    snapshots, _, _ = _run_probe(importCase(case_name), tensor, monkeypatch, make_bodies,
+    snapshots, _, _ = _run_probe(importCase(case_name), tensor, make_bodies,
                               steps=steps, params=options)
     series = snapshots[kind]
     images, bodies, _ = _compare(maple, series)
@@ -458,7 +460,7 @@ def test_registered_geometry_matches_exact_world_overlaps(tensor, maple, monkeyp
 
 
 @pytest.mark.parametrize("upper_kind", ["discs", "polygons", "triangles"])
-def test_obstacle_pair_gap_action_receives_both_bodies(tensor, maple, monkeypatch, upper_kind):
+def test_obstacle_pair_gap_action_receives_both_bodies(tensor, maple, upper_kind):
     from warpSPH.cases import importCase
     from warpSPH.cases.common.weaklyCompressible import shapeArgs
     from warpSPH.runner import RunConfiguration
@@ -486,7 +488,7 @@ def test_obstacle_pair_gap_action_receives_both_bodies(tensor, maple, monkeypatc
 
     variant = "default" if upper_kind == "discs" else "circleBox"
     params = RunConfiguration(case=case.name, variant=variant).resolve(case).params
-    snapshots, shared, _ = _run_probe(case, tensor, monkeypatch, make_bodies,
+    snapshots, shared, _ = _run_probe(case, tensor, make_bodies,
                                    steps=2, params=params, select_rows=gap_rows)
     assert set(snapshots) == set(kinds)
     coverage = [_compare(maple, series)[2] for series in snapshots.values()]
