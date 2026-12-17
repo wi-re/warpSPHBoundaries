@@ -1,20 +1,56 @@
 # Real Gauss hypergeometric evaluator
 
-Warp callers use `hyp2f1(a, b, c, z)` at Core's scalar precision.
-The function returns the principal real value when a bounded chart
-resolves it. NaN signals an unresolved or non-real input. Recognized
-positive divergent limits at $z=1$ return infinity. This is a standalone
-special function for analytic endpoints.
+Warp callers use `hyp2f1(a, b, c, z)` at Core's scalar precision. It is a
+standalone special function for analytic endpoints, approved in PLAN 6.5.
+
+The evaluator is certified. Every series it sums carries its absolute term
+mass, and a chart returns a value only when that mass is at most
+$M=64$ times the magnitude of its result. Otherwise it returns NaN, and
+the next chart is tried. Cancellation inside a chart therefore never
+produces an unbounded value. Genuine poles, divergence at $z=1$ and
+non-real inputs ($z>1$ except terminating polynomials) give a non-finite
+result. Recognized positive divergent limits at $z=1$ return infinity.
+
+**Declared domain.** $|a|,|b|,|c|\le2$ on the whole real axis, and
+terminating polynomials $F(-m,b;c;z)$ with $m\le16$ and $|b|,|c|\le2$ on
+the whole real axis, each with relative condition number $\kappa\le64$
+and $|F|$ at least $2^{p}$ times the smallest normal number ($p=24$ or
+$53$). Every such input is certified.
+Here $\kappa=\sum_{x\in\{a,b,c,z\}}|x\,\partial_xF|/|F|$; exact
+terminating integers and $z=1$ are excluded from the sum. Outside the
+domain certification is not promised and coverage is reported by region.
+Measured on 32,000 random inputs per precision with
+$\max(|a|,|b|,|c|)\in[1.5,3]$, the first uncertified input with
+$\kappa\le64$ lies at $\max(|a|,|b|,|c|)\approx2.27$. Parameter
+recurrences that would extend the box are research work and not scheduled.
+
+**Accuracy.** A finite result satisfies
+$|\tilde F-F|\le Mu(|F|+|F|\kappa)$ for every input, inside or outside
+the domain. This is the certification limit: a certified chart amplifies
+the rounding of its terms by at most $M$ through cancellation, and
+argument rounding enters through $\kappa$.
 
 | Chart | Domain and evaluation |
 | --- | --- |
-| Terminating | Either numerator is a nonpositive integer with degree at most 9 in FP32 or 13 in FP64. This polynomial may extend across $z=1$. At a denominator pole the degree must precede the first vanishing denominator. |
-| Local | Real $a,b,c$ and $|z|<1$, with $c>-N$ and no denominator pole. A degree-$N$ polynomial is used only when the tail and cancellation checks succeed. |
-| Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$, Euler can reduce numerator magnitudes, and the $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. The transformed value is checked before rescaling. |
+| Terminating | Either numerator is $-m$ with $m$ at most the series cap. The polynomial is summed in one of four exact forms, in order of increasing argument magnitude: in $z$; Pfaff, $(1-z)^mF(-m,c-b;c;z/(z-1))$; [DLMF 15.8.7](https://dlmf.nist.gov/15.8.E7) in $1-z$; [DLMF 15.8.6](https://dlmf.nist.gov/15.8.E6) in $1/z$. It extends across $z=1$. At a denominator pole the degree must precede the first vanishing denominator. |
+| Local | Real $a,b,c$ and $|z|<1$, with no denominator pole. The series stops on its tail bound, at most the cap of 128 terms in FP32 or 256 in FP64. |
+| Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$, Euler can reduce numerator magnitudes, and the $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. For $z<-1$, Pfaff followed by the near-one continuation in $1/(1-z)$. The transformed value is checked before rescaling. |
 | Unit numerator | $F(1,b;c;z)$ for $0<b<c$ where the finite Gauss fraction bracket closes. Symmetry also covers $F(a,1;c;z)$. The $z=1$ limit is known in this family. |
-| Rational continuation | For negative arguments with $a<c$, $b<c$, and $\max(a,b)>0$, use Luke's rational recurrence where its conditioning and agreement checks succeed. For $0<z<1$, Pfaff maps to the same chart when the transformed parameters satisfy those conditions. |
-| Near-one continuation | For $7/8\le z<1$ and $c>0$, expand the two Frobenius branches in $1-z$. Within $1/8$ of an integral gap $c-a-b$, advance the coinciding coefficients together. At $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the positive divergent limit when $a,b>0$ and $c-a-b\le0$. The continuation uses bounded gamma arguments. |
+| Rational continuation | For negative arguments with $a<c$, $b<c$, and $\max(a,b)>0$, use Luke's rational recurrence with an a-posteriori remainder bound. For $0<z<1$, Pfaff maps to the same chart when the transformed parameters satisfy those conditions. |
+| Near-one continuation | For $0<1-z<1$, expand the two Frobenius branches in $1-z$. Within $1/8$ of an integral gap $c-a-b$, advance the coinciding coefficients together. At $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the positive divergent limit when $a,b>0$ and $c-a-b\le0$. The continuation uses bounded gamma arguments. |
 | Exact reductions | $z=0$, a zero numerator, matching numerator and denominator, the real logarithm, inverse sine and inverse hyperbolic tangent families, and the complete elliptic $K,E$ families. |
+
+**Chart order.** A series in an argument $t$ converges like $|t|^n$, so
+the charts are tried in order of their argument. The local series goes
+first for $|z|\le1/2$. For $-1\le z<-1/2$ the Pfaff series in
+$z/(z-1)$ (at most $1/2$) and Luke's chart go first. For $z<-1$, Luke's
+chart, then the Pfaff series, then the near-one continuation in
+$1/(1-z)$: the Pfaff series avoids the branch cancellation of the
+connection formula when it converges within the cap. For $1/2<z<1$,
+terminating Euler forms, Luke's chart after Pfaff, and the near-one
+continuation go first. The long local and Euler series are the last
+resort. Every chart remains reachable, so the order changes cost, not
+coverage, and every certified value satisfies the same accuracy rule.
 
 [Transformations](https://dlmf.nist.gov/15.8) ·
 [Special cases](https://dlmf.nist.gov/15.4) ·
@@ -22,16 +58,27 @@ special function for analytic endpoints.
 
 ## Bounded evaluation
 
-For the local polynomial $t_n=(a)_n(b)_n z^n/((c)_n n!)$. Beyond
-$n=N$ in the local chart, each absolute affine ratio is bounded
-by its value at $N$ or its limit 1 at infinity. Pairing the two
-numerators with the two denominators in both orders gives a
-geometric ratio bound $q$. If $q<1$, the remaining magnitude
-is at most $|t_N|q/(1-q)$ in exact arithmetic. Require this bound
-to be within unit roundoff times the result magnitude. Compensated
-summation and an absolute term mass at most twice the result
-magnitude screen for roundoff and cancellation. The degree depends
-on precision. The chart declines inputs that need a higher degree.
+For the local series $t_n=(a)_n(b)_n z^n/((c)_n n!)$. After term $n$,
+each absolute affine ratio is bounded by its value at $n+1$ or its
+limit 1 at infinity, since each affine ratio is monotone before taking
+its absolute value. Pairing the two numerators with the two denominators
+in both orders gives a geometric ratio bound $q$. If $q<1$, the
+remaining magnitude is at most $|t_n|q/(1-q)$ in exact arithmetic.
+The series stops at the first term where this bound is within unit
+roundoff times the absolute term mass, or returns NaN at the cap of
+128 terms in FP32 and 256 in FP64 (the approved per-chart cap of PLAN
+6.5). Compensated summation keeps the summation error at first order,
+and the mass screen above bounds the cancellation.
+
+Transformed parameters such as $c-b$, $1-d$ or $1-b-m$ are rounded, and
+an affine factor of a later term can cancel back to the original small
+value ($c-(c-b)=b$, $1-b-m+(m-1)=-b$). The series therefore takes the
+TwoSum residual of each parameter and adds it inside every affine factor.
+Such a near-cancelling sum is exact by Sterbenz's lemma, so the factor
+keeps the accuracy of the original parameter. The polynomial forms
+round each shifted parameter once ($-b-(m-1)$ with $m-1$ exact) and apply
+the power $|z|^m$ or $|1-z|^m$ as two half powers, so that a
+representable result does not overflow in the power alone.
 
 For the unit numerator, put $g_0=0$,
 $g_{2j+1}=(b+j)/(c+2j)$, and $g_{2j}=j/(c+2j-1)$ for $j\ge1$.
@@ -68,15 +115,19 @@ $$
 
 This form reduces arithmetic error once neighboring approximants
 nearly agree. Screen cancellation in the initial quotients, the
-denominator, and the quotient update. Four consecutive positive
-quotients must agree by the order cap of 13 in FP32 or 26 in
-FP64. The limiting characteristic roots of the scaled recurrence are
-$(1+\sqrt v)^2/4$, $u/4$, and $(1-\sqrt v)^2/4$. Their first two give
-the ratio $q=(1-\sqrt v)/(1+\sqrt v)$. Scale the agreement tolerance
-by $1-q$ as the transformed argument moves away from zero. This is
-a convergence screen. Accuracy is evaluated against the independent
-reference. For positive $z$ the Pfaff argument is $-z/(1-z)$, so the
-negative chart receives $u=z$ and $v=1-z$ directly.
+denominator, and the quotient update. The limiting characteristic roots
+of the scaled recurrence are $(1+\sqrt v)^2/4$, $u/4$, and
+$(1-\sqrt v)^2/4$. Their first two give the ratio
+$q=(1-\sqrt v)/(1+\sqrt v)$, and the approximant errors contract
+asymptotically by $q^2$ per order. Let $\rho$ be the largest of $q^2$
+and the last two observed contractions $|r_n-r_{n-1}|/|r_{n-1}-r_{n-2}|$.
+If later errors contract by at most $\rho$, the error of $r_n$ is at most
+$\rho|r_n-r_{n-1}|/(1-\rho)$. Accept the first positive $r_n$ from order
+5 for which $\rho<1$ and this remainder is within unit roundoff of $r_n$,
+or whose change is exactly zero, up to the series cap. The contraction estimate is a-posteriori; the
+accuracy of accepted values is checked against Maple. For positive $z$
+the Pfaff argument is $-z/(1-z)$, so the negative chart receives $u=z$
+and $v=1-z$ directly.
 [Luke, Algorithms for the Computation of Mathematical Functions, Chapter 13, equations 6–7](https://search.worldcat.org/title/3002958)
 
 ### Near-one continuation
@@ -91,16 +142,21 @@ $$
 
 At $z=1$ with $d>0$, the first coefficient is the Gauss limit, including
 zeros when $c-a$ or $c-b$ is a nonpositive integer. The reciprocal form
-keeps those zeros well defined. Code uses $|a|,|b|,c,|c-a|,|c-b|,|d|\le16$
+keeps those zeros well defined. Code uses $|a|,|b|,|c|,|c-a|,|c-b|,|d|\le16$
 to bound the recurrence depth and keep the reciprocal gamma products
-within the exponent range away from their zeros.
+within the exponent range away from their zeros. A Pfaff caller passes
+$c-b$ together with its TwoSum residual, so that $c-(c-b)$ recovers a
+small $b$ to working accuracy.
 
-On $0<w\le1/8$, both local polynomials must pass the existing tail and
-term-mass checks. The gamma coefficients have poles at integral $d$.
-The combined chart requires distance at least $1/8$ from an integer
-to bound small denominator factors in both branches. It also bounds the sum
-of the magnitudes of the two branches by twice the result magnitude.
-These roundoff screens are checked against Maple.
+On $0<w<1$, both local series must stop within the cap. Its mass is
+the weighted sum $|C_1|m_1+|C_2|m_2$ of the two branch masses, screened
+against $M|F|$. The gamma coefficients have poles at integral $d$, where
+the two branches cancel like $1/|d-\operatorname{round}(d)|$. Within
+$1/8$ of an integer the paired form below is used first. If it is
+rejected, for instance because $a+m$ lies at a gamma pole, the general
+formula is tried and its mass screen rejects the cancellation. It
+succeeds when one branch is suppressed, as for a numerator much smaller
+than one.
 The power is applied as two factors $w^{d/2}$ to retain a representable
 weighted branch when $w^d$ alone is outside the normal range.
 
@@ -109,6 +165,10 @@ to $G(1+t)$ with $t=x-\operatorname{round}(x)$ in $[-1/2,1/2]$. Evaluate
 $G(1+t)$ as $1+tP(t)$. The 10 FP32 and 17 FP64 Horner coefficients are
 reproducible with `mpmath.chebyfit(f, [-9/16, 9/16], n)` at 85 decimal
 digits, with $f(t)=(G(1+t)-1)/t$ and $f(0)$ equal to Euler's constant.
+Audit (2026-12-16, mpmath at 60 digits on 4,001 points of
+$[-9/16,9/16]$, coefficients rounded to the working precision): the
+polynomial is within $0.74u$ (FP32) and $0.37u$ (FP64) of $f$, and
+$1+tP(t)$ within $0.2u$ of $G(1+t)$ in both precisions.
 TwoSum carries the subtraction residuals for $c-a$, $c-b$ and $d$ into
 the reduced argument and the recurrence factors. Near a gamma pole
 the final potentially vanishing factor uses the residual directly.
@@ -147,9 +207,11 @@ and $2\times10^{-18}$ for degree 12 in FP64.
 Evaluate the increments from one with divided differences of the
 reciprocal gamma polynomial and its recurrence factors. Choose the
 reduction integer for both gamma arguments by rounding their midpoint,
-so their two reduced coordinates lie in $[-9/16,9/16]$. Require
-$x,y,x+e,y+e\ge1/8$ to keep the ratios on the positive side of the gamma
-pole. The normalized power increment is $\log(w)(\exp(e\log w)-1)/(e\log w)$.
+so their two reduced coordinates lie in $[-9/16,9/16]$. Below $1/2$,
+shift the argument upward with $G(x)=xG(x+1)$. The product
+$P=\prod_j(1+e/(x+j))$ of the shifted ratios advances with
+$(P_{j+1}-1)/e=(P_j-1)/e+P_j/(x+j)$, keeping the increment analytic at
+$e=0$. Arguments within $2^{-20}$ of a nonpositive integer are rejected. The normalized power increment is $\log(w)(\exp(e\log w)-1)/(e\log w)$.
 Its relative-exponential factor is evaluated as $(s-1)/\log s$ for
 $s=\exp(e\log w)$, with limit one at $s=1$.
 
@@ -161,55 +223,55 @@ r_A=w\frac{(x+k)(y+k)}{(1+m+k)(1-e+k)},\qquad
 r_B=w\frac{(x+e+k)(y+e+k)}{(1+m+e+k)(1+k)}.
 $$
 
+In exact arithmetic $x+e=c-b$ and $y+e=c-a$ (or $a$ and $b$ after
+Euler's transformation for $m<0$). The pairing receives these from the
+caller with their TwoSum residuals instead of forming $x+e$, which would
+lose the relative accuracy of a small $c-b$ in the prefix coefficient
+$G(x+e)G(y+e)$ and in $r_B$.
+
 Advance $B_{k+1}=r_B B_k$ and
 $D_{k+1}=r_A D_k + ((r_A-r_B)/e) B_k$. Compute the difference of
 the two ratios algebraically by subtracting their affine factors
 pairwise. All increments have an analytic limit at $e=0$, giving the
-logarithmic continuation with the same recurrence. After the fixed
-FP32 or FP64 degree $N$, let $q$ bound both absolute step ratios
-and $r$ bound the magnitude of their divided difference. Each bound
-uses the affine ratios at $N$ and their limits. For $q<1$ the paired
-remainder is bounded by
+logarithmic continuation with the same recurrence. After each term $N$,
+let $q$ bound both absolute step ratios and $r$ bound the magnitude of
+their divided difference. Each bound uses the affine ratios at $N+1$ and
+their limits. For $q<1$ the paired remainder is bounded by
 
 $$
 \frac{q|D_N|}{1-q}+\frac{r|B_N|}{(1-q)^2}.
 $$
 
-Require the weighted remainder to lie within unit roundoff times the
-computed result magnitude. The term-mass screen includes cancellation
-in the seed, the finite prefix, and the paired sum.
+Stop when the weighted remainder lies within unit roundoff times the
+computed result magnitude, or return NaN at the series cap. The
+term-mass screen includes cancellation in the seed, the finite prefix,
+and the paired sum.
 
 [Logarithmic limit](https://dlmf.nist.gov/15.8.E10) ·
 [Michel and Stoitsov on paired continuation](https://arxiv.org/abs/0708.0116)
 
-## Reproducing the checks
+## Qualification
 
-The checker uses direct Maple values at the same representable inputs.
-The displayed slices hold $a,c$ fixed while varying $b,z$, with a logarithmic
-view in $1-z$ up to the nearest representable argument below one.
-Additional inputs cover exact limits, transformations, poles, and
-randomized parameters. Pass `--stress-near-one` on CPU and CUDA to add
-4,096 randomized checks concentrated near $z=1$ and at the endpoint, plus
-256 for exact gaps and signed offsets including one representable step
-in $c$. Write those runs to a separate output directory and pass the CPU
-stress reference file to CUDA.
-Coverage and error are reported separately.
-The CUDA scaling workload mixes unit-numerator, general, quadratic,
-and terminating inputs. Its throughput counts all calls and the
-report also gives the fraction returning values on a randomized prefix.
+[`tests/test_hypergeometric_library.py`](../../tests/test_hypergeometric_library.py)
+evaluates `hyp2f1` on CPU and CUDA at exact binary inputs. Maple
+([`maple/hypergeometric_reference.mpl`](../../maple/hypergeometric_reference.mpl))
+evaluates `hypergeom` on the same rationals at 40 digits, together with
+$|F|\kappa$ from central differences in the relative parameter
+perturbation and the exact $z$ derivative. The inputs cover the declared
+box on every region of the real axis, terminating polynomials up to
+degree 16 across $z=1$ and at large $|z|$, near-integer gaps $c-a-b$ at
+$z\to1$ including one-ulp offsets, one parameter much smaller than the
+others (with $|a|,|c|$ up to 4, where $z<-1$ reaches the near-one route
+through $c-(c-b)$), the closed forms, poles, random parameters up to 16
+outside the box, and the parameters of the
+straight-edge tensile trace: $F(1/2,42-i;85/2;z)$ for $i\le21$,
+$0\le z\le7/8$, and $F(a-83/2,a;85/2;\zeta)$ for $a\in\{41,42\}$,
+$0\le\zeta\le225/289$.
 
-```bash
-for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
-        --device cpu --maple ~/maple2026/bin/maple \
-        --output "results/gauss-integer-gap-coverage/current/cpu-$precision"
-    warpSPHCore_PRECISION="$precision" python scripts/check_hyp2f1.py \
-        --device cuda:0 --reference "results/gauss-integer-gap-coverage/current/cpu-$precision/maple-values.csv"
-done
-```
-
-## Comparing coverage revisions
-
-The matched CUDA benchmark against the `edb3764` evaluator and its
-report builder are at `80e009d:scripts/benchmark_hyp2f1_coverage.py`.
-Stage 6.5 replaces this comparison with library qualification.
+The test asserts the accuracy rule for every finite result, a non-finite
+result for every singular, non-real or out-of-range reference, and
+certification inside the declared domain and for the consumer
+parameters. It prints the largest error in units of $u(1+\kappa)$ and the
+certified coverage outside the box by region.
+`scripts/benchmark_special_functions.py` measures CUDA throughput per
+region.
