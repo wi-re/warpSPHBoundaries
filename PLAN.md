@@ -22,13 +22,17 @@ Element-only runs execute wall assembly. Mixed rosters use sampled walls
 and observe the element contributions. Rest balance, containment and
 driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
 
-The disc gradient, affine trace and tensile gradient now use the exact arc.
-Surface detection shares Carlson moments in warpSPH `687eee16`. Straight-edge
-tensile terms use short continued fractions. The [focused review](results/consolidation-20261217/README.md)
-leaves the disc coefficient bounds, general Gauss convergence and low FP64
-tensile rates open. The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
-and [experimental scripts](experimental/README.md) have moved. The solver
-and Core inventory and the 3D cylinder case remain open.
+The shared disc Carlson evaluator has coefficientwise truncation bounds
+in exact arithmetic. Cleanup stage 6.2 awaits review with independent
+affine trace and live disc covariance checks and an active-detector replay.
+[Maple evidence](results/arc-tail-reference-20261217/README.md) ·
+[Runtime checks and CUDA scaling](results/arc-tail-runtime-20261217/README.md)
+
+Exposed free-surface qualification, general Gauss convergence, FP64 tensile
+performance, the solver and Core inventory, and the 3D cylinder case remain
+open. [Earlier analytic review](results/consolidation-20261217/README.md) ·
+[Published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies) ·
+[Experimental scripts](experimental/README.md)
 
 ## Decisions
 
@@ -178,8 +182,11 @@ change the geometry order or the outstanding physical acceptance criteria.
       Preserve the whole-arc half-width when the two radii round together.
       Check the joint covariance on the filled disc and the exterior trace
       in the Couette cavity. Bound the [Carlson tail](docs/derivations/disc-wendland6.md)
-      for every retained moment coefficient.
-      [Trace evidence](results/disc-affine-trace-20261216/)
+      for every retained moment coefficient. The independent detector check
+      compares the live disc covariance increment against Maple on the
+      registered `obstaclePair` case with Barecasco active.
+      [Live covariance test](tests/test_wall_occupancy.py) ·
+      [Earlier trace evidence](results/disc-affine-trace-20261216/)
    3. **Straight-edge tensile gradient, triangles then polygons.** Keep
       positive Bernstein contractions over the physical interval. Count
       work per clipped edge and per triangle. Share each distinct endpoint
