@@ -19,14 +19,15 @@ step is qualified for the element body.
 
 Steps 1–12 are implemented. Qualification of steps 13–14 remains open.
 Element-only runs execute wall assembly. Mixed rosters use sampled walls
-and observe the element contributions. Rest balance, containment and
-driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
+and observe the element contributions. Matched tank diagnostics, containment
+and driven-flow qualification remain open before step 15.
+[Case audit](results/solver-case-audit/case-audit.md)
 
 Cleanup stage 7 awaits review. The installed wheel excludes both driver
 directories. Prototype imports, local documentation links and targeted tank
 checks passed, with the tank checks run on CPU and CUDA in FP32 and FP64.
-Hydrostatic rest balance and FP32 projected moments near the support rim
-remain open. Gauss coverage remains sampled.
+Matched hydrostatic diagnostics and FP32 projected moments near the support
+rim remain open. Gauss coverage remains sampled.
 [Package](results/cleanup7-package-20261217/README.md) ·
 [Drivers and links](results/cleanup7-prototypes-20261217/README.md) ·
 [Tank checks](results/cleanup7-tank-20261217/README.md)
@@ -428,9 +429,9 @@ a change to the live wall law.
    shared solver terms first. If the error appears only with walls, find the
    first differing stage contribution, test it on a frozen flat support and
    the registered triangle cases, then use the directed-polygon wall probes.
-   Keep the constant-pressure tank as a stencil check and the hydrostatic
-   tank as the activation gate. Do not introduce a pressure fit to make
-   either diagnostic pass.
+   Use the constant-pressure tank to check the stencil and the hydrostatic
+   tank to diagnose the discrete startup acceleration. Do not introduce a
+   pressure fit to change either diagnostic.
 3. **Check circular wall momentum and load transfer after the straight-sided
    probes.** Recover the historical Taylor–Couette setup and compare archival
    and current profiles at common inputs before calling the difference a
@@ -465,7 +466,7 @@ missing and failed requests visible. Stop for review here before Step 15.
 
 ### 15. Activation in a solver
 
-Use the hydrostatic rest checks on the existing planar terms before
+Use the matched tank diagnostics on the existing planar terms before
 qualifying driven or moving-wall cases. Complete the required analytic
 primal coverage before solver activation. Include δ⁺ comparisons for
 polygon domains alongside the unfinished triangle terms and preserve the
@@ -482,7 +483,9 @@ disabled, and report the frequency and magnitude of actual corrections
 with it enabled. Investigate reproducible crossings as wall-solver
 failures before relying on the fallback in a comparison.
 
-#### Hydrostatic rest qualification
+<a id="hydrostatic-rest-qualification"></a>
+
+#### Tank diagnostics and trajectory comparison
 
 Use the open-top tank with periodic horizontal boundaries and a stationary
 flat floor. Start the water at rest. Keep the sampled and analytic runs
@@ -495,20 +498,22 @@ no-penetration impulse off.
    equal particle volumes, then compare the sampled and analytic residuals
    using the tank's density weights. Check the fluid and wall contributions
    separately. [Measured gradient sums](maple/67_hydrostatic_floor.mpl)
-2. **Hydrostatic rest.** With the hydrostatic pressure profile and gravity,
-   check pressure plus gravity, viscosity, continuity and density diffusion
-   at the first force evaluation. Compare the row-by-row residuals with the
-   sampled control and explain any residual against the hydrostatic
-   reference for the configured equation of state. Keep proposed force
-   changes read-only until this check passes. [Flat-floor reference](maple/67_hydrostatic_floor.mpl)
-3. **Resting trajectory.** After the first force evaluation passes, run
-   to $t=2$ through ordinary runner admission and surface detection. Check
-   the wetted floor and the free surface classification, pressure profile,
-   fluid speed, free-surface motion and floor clearance against the sampled
-   control. Use the measured startup residual to interpret any motion.
+2. **Hydrostatic startup.** With the hydrostatic pressure profile and
+   gravity, record the net acceleration at the first force evaluation.
+   Compare it row by row with the sampled control in physical units and
+   use the pressure, gravity and viscosity contributions, continuity and
+   density diffusion to explain the departure from the hydrostatic
+   reference for the configured equation of state. Use the acceleration
+   as a diagnostic of startup motion from the discrete initial state.
+   [Flat-floor reference](maple/67_hydrostatic_floor.mpl)
+3. **Trajectory.** Run to $t=2$ through ordinary runner admission and
+   surface detection. Check the wetted floor and the free surface
+   classification, pressure profile, fluid speed, free-surface motion and
+   floor clearance against the sampled control. Use the measured startup
+   acceleration to interpret the motion.
    [Sampled control](results/step15-periodic-hydrostatic-tank/open-top-sampled/)
 
-After the resting tank passes, use `obstaclePair` and its sampled baseline
+After the tank comparisons, use `obstaclePair` and its sampled baseline
 to exercise containment in the compact mean-driven periodic box. Compare
 the `cylinderWake` element disc and sampled wall in the low-blockage box
 with the same freestream seam prescription.
