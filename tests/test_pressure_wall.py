@@ -5,11 +5,10 @@ left, or discs) are added to the cases' rosters beside their sampled walls.
 In region 14 of every Runge-Kutta stage the step evaluates, for each fluid
 row, the element-wall pressure acceleration with the per-body contact
 pressure `P^c = P_i + grad P_i . (x^c - x_i)` and adds each element's
-reaction to the element load section of the stage loads. The cases run
-with their configured pressure form; no registered case uses the `symmetric`
-form or the renormalized force. Both are read-only:
-the acceleration is returned beside the update and only the element bodies'
-loads change.
+reaction to the element load section of the stage loads. The default case
+runs use their configured pressure form. A separate OpenFlow run exercises
+the opt-in renormalized acceleration, whose pressure reaction is unmeasured.
+Both mixed-roster paths return the acceleration beside the sampled update.
 
 The test observes that call and the step's return. Maple
 (maple/61_pressure_wall.mpl) evaluates on the same representable inputs (the
@@ -127,13 +126,13 @@ def _near_rows(state, elements, radii, extent, periodic):
     return (near & (state.kinds.cpu() == 0)).nonzero().flatten()
 
 
-def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, full):
+def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, full, matrices=None):
     domain, kernel = config.domain, config.kernel
     elements, radii, owners, offsets = _geometry(boundary)
     extent = (domain.max - domain.min).tolist()
     periodic = domain.periodic.tolist()
     fluid = state.kinds.cpu() == 0
-    if full:
+    if full or matrices is not None:
         selected = _near_rows(state, elements, radii, extent, periodic)
     else:
         geometry = {kind: (wp.to_torch(boundary.groups[kind].world_points).cpu(),
@@ -167,6 +166,7 @@ def _capture(boundary, state, config, schemeConfig, gradients, acceleration, *, 
         densities=state.densities[rows].tolist(), masses=state.masses[rows].tolist(),
         pressures=state.pressures[rows].tolist(), gradients=gradients[rows].tolist(),
         surface=(surface[rows].tolist() if surface is not None else [0] * len(selected)),
+        matrices=matrices[rows].tolist() if matrices is not None else [],
         terms=terms.cpu(), contacts=contacts.cpu(), acceleration=acceleration[rows].cpu(),
         nonfluid=acceleration[~fluid.to(device)].cpu(),
         live_rows=(acceleration.abs().sum(dim=1) > 0).nonzero().flatten().cpu(),
@@ -183,9 +183,9 @@ def _run_maple(maple, records):
     for record in records:
         arguments = ",".join(map(_maple_literal, [record[name] for name in (
             "queries", "supports", "elements", "radii", "owners", "centres", "extent", "periodic",
-            "densities", "masses", "pressures", "gradients", "surface")]))
+            "densities", "masses", "pressures", "gradients", "surface", "matrices")]))
         source.append(f'checkPressure("{record["kernel"]}","{record["form"]}",{arguments},'
-                      f'[],{_maple_literal(record["restDensity"])},{_maple_literal(record["full"])}):')
+                      f'{_maple_literal(record["restDensity"])},{_maple_literal(record["full"])}):')
     result = subprocess.run([maple, "-q"], input="\n".join(source) + "\nquit:\n",
                             text=True, capture_output=True, check=True, timeout=3600)
     assert not result.stderr, result.stderr
@@ -272,14 +272,28 @@ def _check_record(record, expected, eps):
                       + 8 * eps * (magnitude + gradient.norm(dim=-1) * offset.norm(dim=-1)) * G_norm
                       ) * live
     term = pair[..., None] * G
+    if record["matrices"]:
+        unrenormalized = -term.sum(1) / density[:, None]
+        unrenormalized_tolerance = (term_tolerance.sum(1) + 8 * eps * term.norm(dim=-1).sum(1)) / density
+        matrices = torch.tensor(record["matrices"], dtype=torch.float64)
+        matrix_norm = matrices.abs().sum(dim=-1).amax(dim=-1)
+        # Propagate the existing componentwise bound through L_i. The
+        # absolute matrix–vector product bounds rounding in its dot products.
+        bound = (matrices.abs()[:, None] @ G.abs()[..., None]).squeeze(-1).amax(dim=-1)
+        term_tolerance = matrix_norm[:, None] * term_tolerance + 8 * eps * magnitude * bound
+        term = (matrices[:, None] @ term[..., None]).squeeze(-1)
     acceleration_tolerance = (term_tolerance.sum(1) + 8 * eps * term.norm(dim=-1).sum(1)) / density
+    matrix_separation = None
+    if record["matrices"]:
+        difference = (unrenormalized - expected["acceleration"]).abs().amax(dim=1)
+        matrix_separation = (difference - unrenormalized_tolerance - acceleration_tolerance).max().item()
     resolved = int((expected["acceleration"].abs().amax(dim=1) > 100 * acceleration_tolerance).sum())
     error = (record["acceleration"].double() - expected["acceleration"]).abs().amax(dim=1)
     worst = int((error / acceleration_tolerance.clamp_min(1e-300)).argmax())
     assert (error <= acceleration_tolerance).all(), (
         worst, record["queries"][worst], record["acceleration"][worst].tolist(),
         expected["acceleration"][worst].tolist(), acceleration_tolerance[worst].item())
-    return term, term_tolerance, live, resolved, pair
+    return term, term_tolerance, live, resolved, matrix_separation
 
 
 def _check_loads(record, expected, loads, bodies, term, term_tolerance, live, eps):
@@ -502,12 +516,12 @@ def test_renormalized_element_pressure_requires_surface_matrices_at_setup(tensor
                            params=_case_params(case, case.name, "polygons"))
 
 
-def test_renormalized_element_pressure_returns_acceleration_only(tensor):
+def test_renormalized_element_pressure_returns_acceleration_only(tensor, maple):
     from warpSPH.cases import importCase
     from warpSPH.configurations.moduleConfigurations.surfaceDetection import NormalSource
 
     case = importCase("openFlow")
-    accelerations = []
+    records = []
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
@@ -517,17 +531,31 @@ def test_renormalized_element_pressure_returns_acceleration_only(tensor):
         surface.normalSource = NormalSource.LambdaGrad
 
     def observe(result, inputs):
-        _, _, state, _, _, acceleration, *_, loads = result
-        assert inputs["pressureRenormalizationState"] is not None
+        _, _, state, boundary, _, acceleration, *_, loads = result
+        renormalization = inputs["pressureRenormalizationState"]
+        assert renormalization is not None
         assert PRESSURE not in loads.elements
         element_rows = [row for row, body in enumerate(state.rigidBodies) if body.discretization is not None]
         assert not loads.measured[element_rows, PRESSURE].any()
-        accelerations.append(acceleration.abs().max())
+        records.append(_capture(boundary, state, inputs["config"], inputs["schemeConfig"],
+                                inputs["pressureGradients"], acceleration, full=False,
+                                matrices=renormalization.renormalizationMatrices))
 
     run_observed_delta(replace(case, initialConditions=initial_conditions), tensor, observe,
                        probes=lambda ctx, state: _probe_bodies(ctx, state, case.name, "polygons"),
                        steps=1, params={})
-    assert any(value > 0 for value in accelerations)
+    assert len(records) == 2
+    expected = _run_maple(maple, records)
+    separations = []
+    for record, reference in zip(records, expected, strict=True):
+        assert (record["nonfluid"] == 0).all()
+        assert set(record["live_rows"].tolist()) <= set(record["selected"].tolist())
+        eps = torch.finfo(record["acceleration"].dtype).eps
+        _, _, _, resolved, separation = _check_record(record, reference, eps)
+        assert resolved > 0
+        separations.append(separation)
+    # Require a live row that distinguishes the two predictions at their error bounds.
+    assert max(separations) > 0, separations
 
 
 def _obstacle_probes(kind):
