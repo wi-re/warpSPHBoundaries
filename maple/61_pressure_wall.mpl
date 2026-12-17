@@ -147,23 +147,25 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
                                       pressures[i] + dot2(gradients[i],contact[b]),surface[i],
                                       densities[i],rho0);
                     accel := accel -~ (p/densities[i]) *~ G;
-                    F := evalf((masses[i]*p/densities[i]) *~ G);
-                    lever := q -~ centres[b];
-                    tau := evalf(cross2(lever,F));
-                    if nops(matrices) > 0 then
-                        M := torqueMoment(q,h,elements[k],radii[k],kernel);
-                        # sum_ab M_ab (e_a x L e_b) = sum_b M_1b L_2b - M_2b L_1b.
-                        M := evalf(masses[i]*p/densities[i]
-                             *(M[1]*L[2][1] + M[2]*L[2][2] - M[3]*L[1][1] - M[4]*L[1][2]));
-                        tau := tau + M;
-                        loads[k,4] := loads[k,4] + M;
+                    if full then
+                        F := evalf((masses[i]*p/densities[i]) *~ G);
+                        lever := q -~ centres[b];
+                        tau := evalf(cross2(lever,F));
+                        if nops(matrices) > 0 then
+                            M := torqueMoment(q,h,elements[k],radii[k],kernel);
+                            # sum_ab M_ab (e_a x L e_b) = sum_b M_1b L_2b - M_2b L_1b.
+                            M := evalf(masses[i]*p/densities[i]
+                                 *(M[1]*L[2][1] + M[2]*L[2][2] - M[3]*L[1][1] - M[4]*L[1][2]));
+                            tau := tau + M;
+                            loads[k,4] := loads[k,4] + M;
+                        end if;
+                        loads[k,1] := loads[k,1] + F[1];
+                        loads[k,2] := loads[k,2] + F[2];
+                        loads[k,3] := loads[k,3] + tau;
+                        fluid[b,1] := fluid[b,1] - F[1];
+                        fluid[b,2] := fluid[b,2] - F[2];
+                        fluid[b,3] := fluid[b,3] - tau;
                     end if;
-                    loads[k,1] := loads[k,1] + F[1];
-                    loads[k,2] := loads[k,2] + F[2];
-                    loads[k,3] := loads[k,3] + tau;
-                    fluid[b,1] := fluid[b,1] - F[1];
-                    fluid[b,2] := fluid[b,2] - F[2];
-                    fluid[b,3] := fluid[b,3] - tau;
                 end if;
             end do end do;
         end do;
