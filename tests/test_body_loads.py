@@ -142,29 +142,49 @@ def _exact(maple, observed):
 
 @pytest.mark.parametrize("case_name", ["movingObstacle", "obstaclePair"])
 def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case_name):
+    from warpSPH.rigidBody.loads import BodyLoadChannel
+
     observed = _run(case_name, tensor, monkeypatch)
     states, weights, duration = _exact(maple, observed)
     eps = torch.finfo(tensor(0).dtype).eps
-    dynamic = torch.tensor(observed["dynamic"])
-    assert dynamic.any() and (case_name != "obstaclePair" or not dynamic.all())
+    if case_name == "obstaclePair":
+        # A falling sampled disc, a prescribed sampled box and a falling polygon probe.
+        expected_dynamic, expected_sampled = [True, False, True], [True, True, False]
+    else:
+        expected_dynamic, expected_sampled = [True], [True]
+    assert observed["dynamic"] == expected_dynamic
+    assert observed["sampled"] == expected_sampled
+    dynamic = torch.tensor(expected_dynamic)
+    sampled = torch.tensor(expected_sampled)
+    pressure = BodyLoadChannel.pressure
+    viscous = BodyLoadChannel.viscous
+    weight = BodyLoadChannel.gravity
+    channels = len(BodyLoadChannel)
 
-    # Every stage's gravity channel holds the dynamic bodies' weights and nothing else.
     assert len(observed["loads"]) == 2 * STEPS
-    for load in observed["loads"]:
+    for load, measured in zip(observed["loads"], observed["measured"], strict=True):
         load = load.double()
-        assert load.shape == (len(dynamic), 3, 3)
-        assert (load[:, 1] == 0).all(), "No viscous load is measured yet"
-        assert (load[:, 2, 2] == 0).all(), "Weight has no torque about the centre of mass"
-        assert ((load[dynamic, 2] - weights[dynamic]).abs() <= 4 * eps * weights[dynamic].abs()).all()
-        assert (load[~dynamic, 2] == 0).all(), "A prescribed body takes no weight"
+        assert load.shape == (len(dynamic), channels, 3) and torch.isfinite(load).all()
+        assert (load[sampled, viscous] == 0).all(), "Sampled viscous loads are unmeasured"
+        assert (load[~sampled, viscous, 2] == 0).all(), "Mirror viscosity supplies only force"
+        assert (load[:, weight, 2] == 0).all(), "Weight has no torque about the centre of mass"
+        assert ((load[dynamic, weight] - weights[dynamic]).abs() <= 4 * eps * weights[dynamic].abs()).all()
+        assert (load[~dynamic, weight] == 0).all(), "A prescribed body takes no weight"
 
-    # Coverage per body: pressure on every body (the sampled bodies' wall rows
-    # and the element body's read-only element reactions), weight on the
-    # dynamic bodies, nothing viscous.
-    for measured in observed["measured"]:
-        assert measured.shape == (len(dynamic), 3)
-        assert measured[:, 0].all() and not measured[:, 1].any()
-        assert torch.equal(measured[:, 2], dynamic)
+        assert measured.shape == (len(dynamic), channels) and measured.dtype == torch.bool
+        assert measured[:, pressure].all()
+        assert torch.equal(measured[:, viscous], ~sampled)
+        assert torch.equal(measured[:, weight], dynamic)
+
+    # Require a resolved force witness in each measured fluid channel. Use
+    # the independent weight scale and the same rounding factor as above.
+    loads = torch.stack(observed["loads"])
+    weight_scale = weights[:, :2].abs().amax(dim=1)
+    pressure_peaks = loads[:, :, pressure, :2].abs().amax(dim=(0, 2))
+    assert (pressure_peaks > 4 * eps * weight_scale.max()).all(), pressure_peaks
+    if case_name == "obstaclePair":
+        probe_peaks = loads[:, ~sampled, viscous, :2].abs().amax(dim=(0, 2))
+        assert (probe_peaks > 4 * eps * weight_scale[~sampled]).all(), probe_peaks
 
     # Rounding of STEPS accepted updates, each a few additions on the pose
     # and velocity.
@@ -173,8 +193,8 @@ def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case
                       + duration * velocity_tolerance)
     # The measured pressure impulse on each dynamic sampled body would leave
     # the exact trajectory if it moved the body.
-    moving = dynamic & torch.tensor(observed["sampled"])
-    impulse = sum(load.double()[:, 0, :2] for load in observed["loads"][1::2]) * float(observed["dt"])
+    moving = dynamic & sampled
+    impulse = sum(load.double()[:, pressure, :2] for load in observed["loads"][1::2]) * float(observed["dt"])
     masses = torch.tensor(observed["masses"], dtype=torch.float64)
     assert ((impulse[moving].abs().amax(dim=1) / masses[moving])
             > 100 * velocity_tolerance[moving, :2].amax(dim=1)).all()
