@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 import torch
@@ -299,3 +300,94 @@ quit:
     scale = supports[:, None].square()
     torch.testing.assert_close(actual[:, 9:], covariance, atol=tol, rtol=tol)
     torch.testing.assert_close(actual[:, :9] / scale, expected / scale, atol=tol, rtol=tol)
+
+
+def test_live_barecasco_disc_covariance(tensor, maple):
+    from warpSPH.cases import importCase
+    from warpSPH.modules.surfaceDetection.elementWall import detectElementSurface
+    from warpSPH.runner import RunConfiguration, run
+    from warpSPHCore import warpOperation
+
+    like = tensor(0)
+    case = importCase("obstaclePair")
+    spec = RunConfiguration(
+        case=case.name, variant="elementCircleBox", params={"freeSurface": True},
+        simulation={"device": str(like.device), "precision": str(like.dtype).split(".")[-1],
+                    "nSteps": 1, "plot": False, "video": False, "store": False,
+                    "show": False, "progress": False, "quiet": True},
+    ).resolve(case)
+    detector = detectElementSurface.__code__
+    core_operation = warpOperation.__code__
+    before = None
+    observed = None
+
+    def observe(frame, event, result):
+        nonlocal before, observed
+        if observed is not None or event != "return" or result is None:
+            return
+        if frame.f_code is core_operation and frame.f_back.f_code is detector:
+            before = result[0].detach().cpu().clone()
+        elif frame.f_code is detector:
+            state = frame.f_locals["state"]
+            config = frame.f_locals["config"]
+            groups = frame.f_locals["boundary"].groups
+            disc = groups["discs"]
+            centre = wp.to_torch(disc.world_points)[0, 0].cpu().clone()
+            radius = wp.to_torch(disc.radii)[0].item()
+            box = wp.to_torch(groups["polygons"].world_points).cpu().clone()
+            after = frame.f_locals["covariance"].detach().cpu().clone()
+            observed = (state.positions.detach().cpu().clone(), state.supports.detach().cpu().clone(),
+                        state.kinds.detach().cpu().clone(), config.domain.min.cpu(), config.domain.max.cpu(),
+                        config.kernel.name, centre, radius, box, after)
+
+    previous = sys.getprofile()
+    sys.setprofile(observe)
+    try:
+        result = run(case, spec)
+    finally:
+        sys.setprofile(previous)
+    assert result.nSteps == 1 and not result.diverged
+    assert before is not None and observed is not None
+    positions, supports, kinds, lo, hi, kernel, centre, radius, box, after = observed
+
+    # Each selected support meets only the disc, avoids periodic images and
+    # samples an oblique normal. Both signs of the mixed component are resolved.
+    offset = positions.double() - centre.double()
+    h = supports.double()
+    gap = offset.norm(dim=1) - radius
+    interior = ((positions.double() - h[:, None] > lo) &
+                (positions.double() + h[:, None] < hi)).all(dim=1)
+    disc_only = positions[:, 1].double() + h < box[..., 1].min()
+    resolved = ((kinds == 0) & interior & disc_only & (gap >= 0) & (gap < h / 4)
+                & (offset.abs().amin(dim=1) > radius / 4))
+    selected = []
+    for sign_x, sign_y in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+        rows = torch.where(resolved & (sign_x * offset[:, 0] > 0) & (sign_y * offset[:, 1] > 0))[0]
+        assert len(rows) > 0
+        selected.append(rows[gap[rows].argmin()].item())
+
+    source = rf"""read "maple/moment_reference.mpl":
+Digits := 60:
+solid := ["disc",{_maple_literal(centre.tolist())},{_maple_literal(radius)}]:
+queries := {_maple_literal(positions[selected].tolist())}:
+supports := {_maple_literal(supports[selected].tolist())}:
+for j to nops(queries) do
+    moment := a -> MomentReference:-Moment(solid,queries[j],supports[j],"{kernel}","K1",a):
+    printf("COV %.25e %.25e %.25e\n",evalf(moment([2,0])),evalf(moment([1,1])),evalf(moment([0,2]))):
+end do:
+quit:
+"""
+    root = Path(__file__).resolve().parents[1]
+    reference = subprocess.run([maple, "-q"], input=source, cwd=root, text=True,
+                               capture_output=True, check=True, timeout=90)
+    assert not reference.stderr and "Error" not in reference.stdout, reference.stdout + reference.stderr
+    expected = torch.tensor([[float(x) for x in line.split()[1:]]
+                             for line in reference.stdout.splitlines() if line.startswith("COV ")],
+                            dtype=torch.float64)
+    assert expected.shape == (len(selected), 3)
+    assert (expected[:, (0, 2)] > .02).all()
+    assert expected[:, 1].min() < -.005 and expected[:, 1].max() > .005
+    expected = expected[:, [0, 1, 1, 2]].reshape(len(selected), 2, 2)
+    increment = after[selected].double() - before[selected].double()
+    tolerance = 3e-6 if positions.dtype == torch.float32 else 2e-13
+    torch.testing.assert_close(increment, expected, atol=tolerance, rtol=tolerance)
