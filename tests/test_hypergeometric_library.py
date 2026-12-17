@@ -5,19 +5,17 @@ hypergeom([a,b],[c],z) on the same rationals together with the absolute
 first-order condition sum S = sum |x dF/dx| (maple/hypergeometric_reference.mpl),
 so |F| kappa = S.
 
-hyp2f1 is certified (PLAN 6.5): it returns a finite value only when every
-series it sums has an absolute term mass of at most 64 |F|, and NaN
-otherwise. The tests check that claim:
+The tests check sampled accuracy and coverage against the following targets.
 
 * a finite result is within 64 u (|F| + S), i.e. 64 u (1 + kappa) relative,
   for every input, inside or outside the declared domain;
 * singular, non-real and out-of-range references give a non-finite result;
-* inside the declared domain every input with kappa <= 64 is certified:
+* finite values are required for inputs with kappa <= 64 in the target domain
   |a|, |b|, |c| <= 2, and terminating F(-m, b; c; z) with m <= 16 and
   |b|, |c| <= 2 on the whole real axis;
-* the parameters of the straight-edge tensile trace are certified.
+* the parameters of the straight-edge tensile trace must resolve.
 
-Certified coverage outside the declared domain is printed by region.
+Coverage outside the target domain is printed by region.
 """
 
 from collections import Counter, defaultdict
@@ -43,10 +41,10 @@ _SINGLE = scalar_t == wp.float32
 _BITS = 24 if _SINGLE else 53
 _U = 2.0**-_BITS
 _LARGEST = float.fromhex("0x1.fffffep+127") if _SINGLE else 1.7976931348623157e308
-# Smallest |F| whose certified value is required: results scaled below the
+# Smallest |F| whose finite value is required. Results scaled below the
 # normal range may be rejected by the transforms.
 _SMALLEST = 2.0**(-126 if _SINGLE else -1022) / _U
-# Certification limit of the term mass relative to |F|, in units of u(1+kappa).
+# Relative error limit in units of u(1+kappa).
 _K = 64
 # Declared domain: parameter box and largest relative condition number.
 _BOX = 2.0
@@ -161,6 +159,18 @@ def _inputs():
             for k in (_BITS - 1, _BITS - 3, _BITS - 8):
                 for z in (-24.7, -1619.2, -28896.7):
                     add("small", a, 1.37*2.0**-k, c, z)
+    # Pfaff maps equal numerators to zero balance. A small parameter
+    # approaches a zero of reciprocal gamma in the paired continuation.
+    for k in (19, 21, 22):
+        for sign in (-1, 1):
+            a = sign*2.0**-k
+            for b in (a, 1.5*a):
+                add("balanced", a, b, -0.5, -1024.0)
+    # Both numerator orders and the immediate neighbours of a former
+    # CPU/CUDA disagreement in the quadratic transformation.
+    for z in (_next(0.875, -1), 0.875, _next(0.875, 1)):
+        add("quadratic", 0.75, 1.0, 1.5, z)
+        add("quadratic", 1.0, 0.75, 1.5, z)
     # Terminating polynomials whose |z|^m alone overflows while F is
     # representable.
     largest_exponent = 128 if _SINGLE else 1024
@@ -179,7 +189,7 @@ def _inputs():
         add("pole", 0.5, 0.25, c, 0.5)
     add("pole", 1.0, 1.0, 2.0, 1.0)
     add("pole", 1.5, 1.0, 2.0, 1.0)
-    # Outside the declared box: certified values must still be accurate.
+    # Outside the declared box, finite values must still be accurate.
     for _ in range(600):
         add("outside", *_random_parameters(rng, _BOX, 16), _random_z(rng))
     # Consumers: straight-edge tensile chord weights and Euler trace.
@@ -246,7 +256,7 @@ def _region(label, a, b, c, z):
 
 @pytest.mark.parametrize("device_name", ["cpu", "cuda:0"], ids=["cpu", "cuda"])
 def test_hyp2f1(references, device_name):
-    """Accuracy of certified values, non-finite singular values and required coverage."""
+    """Accuracy of finite values, non-finite singular values and required coverage."""
     device = _device(device_name)
     rows, values = references
     chart = wp.array([row[1:] for row in rows], dtype=scalar_t, device=device)
@@ -258,10 +268,14 @@ def test_hyp2f1(references, device_name):
     for row, got, (want, condition) in zip(rows, out.numpy().tolist(), values, strict=True):
         label, a, b, c, z = row
         region = _region(*row)
+        if label in ("balanced", "quadratic"):
+            assert not isinstance(want, str) and _SMALLEST <= abs(want) <= _LARGEST, (row, want)
+            assert condition <= _KAPPA*abs(want), (row, want, condition)
         if isinstance(want, str) or abs(want) > _LARGEST:
             assert not math.isfinite(got), (row, got, want)
             coverage[region]["singular"] += 1
             continue
+        assert mp.isfinite(condition), (row, want, condition)
         kappa = condition/abs(want) if want else mp.inf
         box = max(abs(a), abs(b), abs(c)) <= _BOX or (label == "terminating" and max(abs(b), abs(c)) <= _BOX)
         inside = box and kappa <= _KAPPA and abs(want) >= _SMALLEST
@@ -269,9 +283,9 @@ def test_hyp2f1(references, device_name):
             required += 1
             assert math.isfinite(got), (row, got, want, float(kappa))
         if not math.isfinite(got):
-            coverage[region]["uncertified"] += 1
+            coverage[region]["unresolved"] += 1
             continue
-        coverage[region]["certified"] += 1
+        coverage[region]["finite"] += 1
         error = abs(mp.mpf(got) - want)
         assert error <= _K*_U*(abs(want) + condition), (row, got, want, float(kappa))
         if want:
@@ -279,7 +293,7 @@ def test_hyp2f1(references, device_name):
     print({k: f"{v:.2f} u(1+kappa)" for k, v in sorted(worst.items())})
     for region in sorted(coverage):
         counts = coverage[region]
-        if counts["uncertified"] or region[0] == "outside":
+        if counts["unresolved"] or region[0] == "outside":
             print(region, dict(counts))
     assert required > len(rows)//2
     assert all(worst[label] > 0 for label in ("box", "gap", "small", "consumer"))

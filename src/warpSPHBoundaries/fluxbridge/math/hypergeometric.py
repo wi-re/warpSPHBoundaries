@@ -1,4 +1,4 @@
-"""Certified real Gauss hypergeometric evaluation at Core precision."""
+"""Real Gauss hypergeometric evaluation at Core precision."""
 
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
@@ -7,10 +7,10 @@ from .elementary import log1p
 from .elliptic import legendre_fe
 
 
-# Approved fixed cap on the terms of one series chart (PLAN 6.5).
+# Fixed cap on the terms of one generic series chart.
 _CAP = 128 if scalar_t == wp.float32 else 256
-# Certification limit: largest accepted ratio of absolute term mass to the
-# result, so cancellation amplifies term rounding by at most this factor.
+# Limit cancellation by screening the absolute term mass against the sum.
+# This ratio alone cannot bound the errors in the individual terms.
 _MASS_LIMIT = 64.0
 _FRACTION_PAIRS = 8 if scalar_t == wp.float32 else 12
 _UNIT_ROUNDOFF = 2.0**(-24 if scalar_t == wp.float32 else -53)
@@ -228,33 +228,35 @@ def _positive_ratio_increment(x: scalar_t, error: scalar_t, e: scalar_t) -> scal
 
 
 @wp.func
-def _near_gamma_pole(x: scalar_t) -> bool:
-    # Within 2^-20 of a nonpositive integer.
-    return x < scalar_t(0.5) and wp.abs(x-wp.round(x)) < scalar_t(9.5367431640625e-07)
+def _gamma_pair(a: scalar_t, a_error: scalar_t, order: int, e: scalar_t) -> tuple[scalar_t, scalar_t]:
+    """Return G(a) and (a)_m [G(a+m+e)-G(a+m)]/e, including e=0."""
+    m = scalar_t(order)
+    x = a+m
+    error = a_error+_addition_error(a, m, x)
+    if x >= scalar_t(0.5):
+        value = _reciprocal_gamma(a, a_error)
+        return value, value*_positive_ratio_increment(x, error, e)
 
-
-@wp.func
-def _reciprocal_gamma_ratio_increment(x: scalar_t, error: scalar_t, e: scalar_t) -> scalar_t:
-    """Return (G(x+e)/G(x)-1)/e away from gamma poles, including e=0."""
-    one = scalar_t(1)
-    # G(x) = x G(x+1). Below one half, shift by k with the product
-    # P = prod (1+e/(x+j)) and (P_{j+1}-1)/e = (P_j-1)/e + P_j/(x+j).
-    product = one
-    product_increment = scalar_t(0)
-    steps = int(0)
-    for j in range(wp.static(_CAP)):
-        if x+scalar_t(j) >= scalar_t(0.5):
-            break
-        shifted = x+scalar_t(j)
-        distance = shifted+(error+_addition_error(x, scalar_t(j), shifted))
-        product_increment += product/distance
-        product *= one+e/distance
-        steps += 1
+    # G(t) = t G(t+1), so its divided difference satisfies
+    # D(t) = G(t+1) + (t+e) D(t+1). This stays regular at every zero
+    # of G, where forming the ratio G(t+e)/G(t) would be singular.
+    steps = int(wp.ceil(scalar_t(0.5)-x))
     shifted = x+scalar_t(steps)
-    if shifted < scalar_t(0.5):
-        return scalar_t(wp.nan)
-    q = _positive_ratio_increment(shifted, error+_addition_error(x, scalar_t(steps), shifted), e)
-    return product_increment+q+e*product_increment*q
+    residual = error+_addition_error(x, scalar_t(steps), shifted)
+    value = _reciprocal_gamma(shifted, residual)
+    delta = value*_positive_ratio_increment(shifted, residual, e)
+    for j in range(steps):
+        k = scalar_t(steps-1-j)
+        t = x+k
+        t += error+_addition_error(x, k, t)
+        delta = value+(t+e)*delta
+        value *= t
+    # Multiply G(x) and D(x) by the same (a)_m, with x = a+m.
+    for j in range(order):
+        factor = (a+scalar_t(j))+a_error
+        value *= factor
+        delta *= factor
+    return value, delta
 
 
 @wp.func
@@ -273,9 +275,6 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
     x, y = a+m, b+m
     x_error = a_error+_addition_error(a, m, x)
     y_error = b_error+_addition_error(b, m, y)
-    if _near_gamma_pole(x) or _near_gamma_pole(xe) or _near_gamma_pole(y) or _near_gamma_pole(ye):
-        return bad
-
     # First m terms of the regular branch, before pairing begins.
     prefix = scalar_t(0)
     weight = scalar_t(1)
@@ -298,22 +297,24 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
             prefix_mass += wp.abs(term)
             weight *= w/(n+one)
 
-    # A and B both start at one when e=0. Compose their increments
-    # before subtraction, keeping the removable singularity analytic.
-    qa = _reciprocal_gamma_ratio_increment(x, x_error, e)
-    qb = _reciprocal_gamma_ratio_increment(y, y_error, e)
-    qa += (one+e*qa)*qb
-    qa -= (one+e*qa)*_reciprocal_gamma_polynomial(-e)
-    qm = _reciprocal_gamma_ratio_increment(m+one, zero, e)
+    # Absorb G(a)G(b) into both Frobenius branches before forming
+    # their divided difference. No reciprocal gamma ratio crosses a pole.
+    ga, da = _gamma_pair(a, a_error, order, e)
+    gb, db = _gamma_pair(b, b_error, order, e)
+    product = ga*gb
+    shifted_a = ga+e*da
+    qa = da*gb+shifted_a*db
+    qa -= shifted_a*(gb+e*db)*_reciprocal_gamma_polynomial(-e)
+    qm = _positive_ratio_increment(m+one, zero, e)
     log_w = wp.log(w)
     power = wp.exp(e*log_w)
     qw = log_w
     if power != one:
         qw *= (power-one)/wp.log(power)
-    qb = qw+power*qm
-    ordinary = power*(one+e*qm)
+    qb = product*(qw+power*qm)
+    ordinary = product*power*(one+e*qm)
     difference = qa-qb
-    scale = weight*(_reciprocal_gamma(a, a_error)*_reciprocal_gamma(b, b_error)/g)
+    scale = weight/g
     angle = scalar_t(wp.static(_PI))*e
     square = angle*angle
     # sin(angle)/angle on [-pi/8, pi/8], including its value at zero.
@@ -329,7 +330,7 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
         scale = -scale
 
     # Include cancellation in the seed when screening the combined sum.
-    mass = wp.abs(qa)+wp.abs(qw)+wp.abs(power*qm)
+    mass = wp.abs(qa)+wp.abs(product)*(wp.abs(qw)+wp.abs(power*qm))
     total = difference
     compensation = scalar_t(0)
     converged = bool(False)
@@ -354,10 +355,10 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
         # this term by the affine factors at the next index or their limit one.
         k = n+one
         lower, upper = k+one, k+one+m
-        ax = wp.max(one, ((x+k)+x_error)/upper)
-        ay = wp.max(one, ((y+k)+y_error)/(lower-e))
-        bx = wp.max(one, ((xe+k)+xe_error)/(upper+e))
-        by = wp.max(one, ((ye+k)+ye_error)/lower)
+        ax = wp.max(one, wp.abs((x+k)+x_error)/upper)
+        ay = wp.max(one, wp.abs((y+k)+y_error)/(lower-e))
+        bx = wp.max(one, wp.abs((xe+k)+xe_error)/(upper+e))
+        by = wp.max(one, wp.abs((ye+k)+ye_error)/lower)
         q = w*wp.max(ax*ay, bx*by)
         if q < one:
             r = w*(wp.abs((a-one)+a_error)*ay/(upper*(upper+e))
@@ -514,7 +515,8 @@ def _negative_rational(a: scalar_t, b: scalar_t, c: scalar_t, u: scalar_t, v: sc
         # the error of next_value is at most rho |change|/(1-rho). Take rho
         # as the larger of q^2 and the last two observed contractions.
         next_change = next_value-value
-        # A stationary approximant has a zero remainder bound for any rho < 1.
+        # Stationarity can also arise from rounding. Both this check and
+        # the observed contraction below are convergence heuristics.
         if order >= 5 and next_value > zero and next_change == zero and asymptotic < one:
             return next_value
         if change != zero:
@@ -637,14 +639,12 @@ def _euler(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t, degree: int) -> s
 
 @wp.func
 def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
-    """Return the certified principal real 2F1 at Core precision.
+    """Return principal real 2F1 at Core precision, or NaN if unresolved.
 
-    A finite value comes from a chart whose term mass is at most 64 |F|;
-    otherwise the result is NaN. Every input with relative condition number
-    at most 64 is certified when |a|, |b|, |c| <= 2, or when it is a
-    terminating F(-m,b;c;z) with m <= 16 and |b|, |c| <= 2 on the whole
-    real axis. See
-    docs/derivations/gauss-hypergeometric.md.
+    The coverage target is |a|, |b|, |c| <= 2 and terminating F(-m,b;c;z)
+    with m <= 16 and |b|, |c| <= 2, at relative condition number <= 64.
+    The term-mass and convergence screens do not prove accuracy or coverage
+    for all such inputs. See docs/derivations/gauss-hypergeometric.md.
     """
     zero, half, one = scalar_t(0), scalar_t(0.5), scalar_t(1)
     bad = scalar_t(wp.nan)
