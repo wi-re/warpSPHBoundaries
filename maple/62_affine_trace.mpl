@@ -22,7 +22,7 @@ Digits := 40:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
 
 exactAffineTrace := proc(q,h,points,radius,kernel)
-    local j,k,e,lambda,geom,orientation;
+    local j,k,e,lambda,geom,orientation,terms,seeds;
     e := [[1,0],[0,1]];
     if nops(points)=3 then
         geom := ["triangle",points]; orientation := 1;
@@ -31,8 +31,15 @@ exactAffineTrace := proc(q,h,points,radius,kernel)
         Digits := 120;
     end if;
     lambda := MomentReference:-Moment(geom,q,h,kernel,"W",[0,0]);
-    return [seq(seq(evalf(orientation*(MomentReference:-Moment(geom,q,h,kernel,"K1",e[j] +~ e[k])
-                          - `if`(j=k,lambda,0))),k=1..2),j=1..2)];
+    terms := [seq(seq(orientation*(MomentReference:-Moment(geom,q,h,kernel,"K1",e[j] +~ e[k])
+                                  - `if`(j=k,lambda,0)),k=1..2),j=1..2)];
+    if nops(points)=1 then
+        # Collect repeated elliptic endpoints in the exact area expressions
+        # before the final evaluation at the reference working precision.
+        seeds := indets(terms,specfunc(anything,{EllipticE,EllipticF}));
+        terms := map(term -> collect(term,seeds,distributed),terms);
+    end if;
+    return evalf(terms);
 end proc:
 
 affineTrace := proc(q,h,points,radius,kernel)
