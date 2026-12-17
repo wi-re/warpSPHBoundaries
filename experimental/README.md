@@ -6,6 +6,10 @@ yet. Run them from the checkout root, for example
 `python experimental/check_cylinder_axis.py reference`. Write their outputs
 to the ignored `results/` directory.
 
+Use the Warp environment and sibling checkouts described in
+[validation](../docs/validation.md#current-checks). Set `MAPLE` to the Maple
+executable when generating experimental references.
+
 - `cylinder_moments/`, `polyhedral/` and the `check_capped_*`,
   `check_cylinder_*`, `*_reference.py` and polyhedral drivers: 3D cylinder
   and tetrahedral prototypes and their Maple comparisons. They wait for the

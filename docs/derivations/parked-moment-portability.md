@@ -91,7 +91,7 @@ r=A/w+Bw,\qquad s=A/w-Bw,\qquad
 w(R-r)=(R-r_b)+(R-r_b+b)(w-1)-B(w-1)^2 .
 $$
 
-Consequently the occupancy flux $d\int Q(r)\,ds/r^2$ on that interval also reduces to a rational integral. The small interval width and the endpoint support deficit can be retained before raising the polynomial to a kernel power. This recovered the small positive mass of a partial corner overlap in the registered square case. Separate losses remain when opposite edge fluxes almost cancel around a thin triangle. The [Maple identity checks](../../maple/36_straight_interval_moments.mpl) verify both substitutions. The [integral work plan](../../results/consistency-audit/history/integral-work-plan.md#term-status-for-2d-triangles-and-directed-polygon-loops) tracks the numerical scope of each term.
+Consequently the occupancy flux $d\int Q(r)\,ds/r^2$ on that interval also reduces to a rational integral. The small interval width and the endpoint support deficit can be retained before raising the polynomial to a kernel power. This recovered the small positive mass of a partial corner overlap in the registered square case. Separate losses remain when opposite edge fluxes almost cancel around a thin triangle. The [Maple identity checks](../../maple/36_straight_interval_moments.mpl) verify both substitutions. The [integral work plan](../../results/consistency-audit/history/integral-work-plan.md#implementation-status-for-2d-triangles-and-directed-polygons) tracks the numerical scope of each term.
 
 ### Differences of fluxes on two edges
 

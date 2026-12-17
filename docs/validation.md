@@ -15,9 +15,12 @@ own solver comparisons, measurement data and experimental protocols.
 The active tests cover world-space placement, particle-to-element adjacency
 and the shared element stage on registered warpSPH cases. Run in the
 warp environment with CUDA available to exercise the replay check
-alongside the CPU and CUDA overlap tests. Tank and flume studies share
-wall construction and surface measurements with warpSPHCases. Install
-the sibling checkout in the same environment.
+alongside the CPU and CUDA overlap tests. Set up the matching sibling
+revisions in the same Warp environment before installing this library.
+Tank and flume studies use wall construction and surface measurements
+from warpSPHCases. The CUDA benchmarks load shared helpers directly from
+the sibling warpSPHCore and warpSPH checkouts.
+[warpSPH installation](../../warpSPH/README.md#install)
 
 ```bash
 python -m pip install -e '.[test]' -e ../warpSPHCases
@@ -28,14 +31,13 @@ maple -q maple/25_element_adjacency.mpl
 
 CPU runs of registered cases take minutes each, single-threaded on Warp's
 CPU backend, and are marked `slow` (modules marked `registered_case`). During a
-step, run the rest in both precisions in parallel, plus the test files that
+step, run the rest in both precisions, plus the test files that
 touch the change in full; at a review gate, run everything:
 
 ```bash
 # per step
-warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider -n 4 -m "not slow" &
-warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider -n 4 -m "not slow" &
-wait
+warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider -m "not slow"
+warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider -m "not slow"
 # review gate: drop -m "not slow"
 ```
 
@@ -423,7 +425,7 @@ Run `bash maple/verify_scripts.sh 35_infinite_cylinder_endpoints` for the [whole
 
 Select **Edge** to start with $A=(0,0,0)$, $B=(1,0,0)$ in support units. Use `--edge` with the same measure and plot commands below. Changing the sign of $y/h$ reverses the signed face contributions and preserves the line moments. Each full-resolution grid compares the same representable queries in both precisions. At marked coordinates the viewer also reports absolute FP32 error against Maple, percent of the local Maple magnitude and percent of the same field’s peak at $z/h=0.25$. The last denominator is a fixed numerical comparison scale, without a solver tolerance attached. The default edge length is one support radius.
 
-The [Maple reference and independent checks](derivations/polyhedral-moments.md#existing-evidence-and-the-reference-still-needed) cover both scalar face traces and the assembled tetrahedral gradient and constant Laplacian. The Warp face grid measures the two **face** traces together at unit support. The tetrahedron also integrates $J$ and assembles the three outward face fluxes across its four faces. Each knot layer uses its finite polynomial degree. The normalizations come from Core in dimension three. [Warp face evaluator](../experimental/polyhedral/face_traces.py) · [Slice driver](../experimental/plot_polyhedral_face.py)
+The [Maple reference and independent checks](derivations/polyhedral-moments.md#independent-reference-evidence) cover both scalar face traces and the assembled tetrahedral gradient and constant Laplacian. The Warp face grid measures the two **face** traces together at unit support. The tetrahedron also integrates $J$ and assembles the three outward face fluxes across its four faces. Each knot layer uses its finite polynomial degree. The normalizations come from Core in dimension three. [Warp face evaluator](../experimental/polyhedral/face_traces.py) · [Slice driver](../experimental/plot_polyhedral_face.py)
 
 For a layer $(R-r)^k$, put $a$ equal to the absolute face height, $A=R-a$ and $u=R-r$. The radial tails for $K_1$ and $W$ are $u^k$ and $R u^{k+1}/(k+1)-u^{k+2}/(k+2)$, respectively. On the interior edge interval each tail power uses
 
