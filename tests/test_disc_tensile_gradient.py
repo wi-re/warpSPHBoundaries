@@ -28,7 +28,7 @@ from test_wall_shift import _run
 
 pytestmark = pytest.mark.registered_case
 
-# Polynomial degree of w^4 w'(r)/r in the disc contraction.
+# Degree after multiplying w^4 w'(r)/r by the four angular factors.
 _DEGREE = {KernelFunctions.Wendland2: 27, KernelFunctions.Wendland4: 42}
 
 

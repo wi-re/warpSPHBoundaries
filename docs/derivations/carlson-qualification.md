@@ -1,7 +1,7 @@
 # Carlson and Legendre library qualification
 
-The library functions in `fluxbridge/math/elliptic.py` are approved special
-functions. Their declared domains are:
+The library functions in `fluxbridge/math/elliptic.py` use the following
+normalized real domains.
 
 | Function | Value | Domain |
 | --- | --- | --- |
@@ -81,12 +81,33 @@ With $N$ duplication steps:
 The test uses the fixed caps, $N=14$ in FP32 and $22$ in FP64 for $R_F$ and
 $R_D$, and $N=36$ and $48$ for $R_J$. If a cap is reached before the spread
 test, the tail bound no longer holds and the test reports the error. The
-small-cylinder relation $3(R_F(0,q,1)/\sqrt r-\pi/2)$ is within the $R_J$
-bound: it has no cancellation for $r\le2^{-26}$, and its truncation is
-below $u$.
+error estimates are first order under the assumptions above. The
+subnormal tests below also exercise inputs outside those assumptions.
 
-These are worst-case bounds. Observed errors are a few $u$, and the test
-prints the largest observed error for each function.
+### Small cylinder argument
+
+For $0<q,r\le1$ put $K=R_F(0,q,1)/\sqrt r$ and $J=R_J(0,rq,r,1)/3$.
+Subtract the two defining integrals to obtain
+
+$$
+K-J=\frac12\int_0^\infty\frac{t}{\sqrt{(t+rq)(t+r)}}
+                       \frac{dt}{(1+t)\sqrt t}.
+$$
+
+The first fraction lies between $t/(t+r)$ and one. Replacing it by
+one gives $\pi/2$. The difference is nonnegative and at most
+
+$$
+\frac12\int_0^\infty\frac{r}{t+r}\frac{dt}{(1+t)\sqrt t}
+=\frac{\pi\sqrt r}{2(1+\sqrt r)}.
+$$
+
+Since $K\ge\pi/(2\sqrt r)$, using $K-\pi/2$ for $J$ incurs relative
+truncation error at most $r/(1-r)$ for $r<1$. The branch uses
+$r\le2^{-26}$ in FP32 and $r\le2^{-55}$ in FP64, so this is below
+unit roundoff in both precisions. This estimate concerns the scalar
+special function. It gives no coefficientwise bound for the disc arc
+moments.
 
 ## References and test
 

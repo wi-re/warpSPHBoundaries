@@ -39,7 +39,22 @@ wait
 # review gate: drop -m "not slow"
 ```
 
-Maple-referenced tests skip without Maple, as in CI.
+Maple-referenced tests skip without Maple, as in CI. Check the skip count
+before using a run as evidence. For the standalone special functions,
+run the following in both Core precisions with Maple available.
+
+```bash
+bash maple/verify_scripts.sh 74_gauss_reference_check 75_reciprocal_gamma
+python -m pytest -q -s tests/test_hypergeometric_library.py tests/test_carlson_library.py
+python scripts/benchmark_special_functions.py --device cuda:0
+```
+
+The [Gauss tests](derivations/gauss-hypergeometric.md) require finite
+condition estimates and report unresolved cases outside the target.
+The [elliptic tests](derivations/carlson-qualification.md) cover the
+normalized Carlson and Legendre charts. Measure wall costs with the
+separate wall driver. The former wall inputs in the Gauss benchmark
+exercise standalone regression cases.
 
 The Maple script evaluates the exact rational overlap expectations in
 `tests/test_adjacency.py`. The earlier implementation, its tests and its derivations
@@ -137,8 +152,10 @@ occupancy checks cover Wendland C2 and C4 for triangles, directed polygon
 edges and discs. Other checks integrate the unit direction and the area
 inside a full circle or a sector. They include exact face and corner
 contact, a triangle partition and a disc smaller than the support.
+The joint C4 result reconstructs both diagonal covariance components and
+the mixed component from occupancy and trace for comparison with Maple.
 `tests/test_circular_cavity.py` checks the complementary solid outside
-the Taylor–Couette outer circle.
+the Taylor–Couette outer circle, including the C2 joint trace.
 [FP32](../results/surface-integrals/support-float32.log) ·
 [FP64](../results/surface-integrals/support-float64.log)
 
