@@ -17,38 +17,19 @@ step is qualified for the element body.
 
 ## Status
 
-Steps 1–12 are complete. Steps 13–14 remain in read-only qualification.
-Rest balance, obstacle containment and several driven-flow outputs fail
-their checks. The source of the bulk flow errors and the contribution of
-wall terms are open. Step 15 remains blocked.
-Benchmark references at `30e6f1e^:docs/benchmark-references.md` · [Case audit](results/solver-case-audit/case-audit.md)
+Steps 1–12 are implemented. Qualification of steps 13–14 remains open.
+Element-only runs execute wall assembly. Mixed rosters use sampled walls
+and observe the element contributions. Rest balance, containment and
+driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup step 2 is ready for review. The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
-own the case commands and comparisons. The former experiments directory
-has been removed. [Verification and scope](results/cleanup-batch/README.md) ·
-[Historical sources](docs/validation.md#historical-experiment-sources).
-Step 3 starts with the parked implementations after review.
-Cleanup stages 6.1 to 6.3 are ready for review. Disc `G` and `C − λI`
-are exact for every radius. The straight-edge tensile trace has no
-subdivision and evaluates at most two `₂F₁` pairs per interaction.
-[Gauss and disc audit](results/gauss-audit-20261215/) ·
-[Tensile trace](results/tensile-trace-20261216/)
-Cleanup stage 6.4 is ready for review. The disc C2 and C4 tensile gradient
-is exact for every radius and matches Maple on the registered
-`obstaclePair` discs. FP64 on the sparse bench lattice stays below
-1 M/s. [Qualification and throughput](results/disc-tensile-20261216/README.md)
-Cleanup stage 6.5 is ready for review. The Carlson and Legendre functions
-and `hyp2f1` are qualified against Maple by tests. `hyp2f1` is certified
-for $|a|,|b|,|c|\le2$ and terminating polynomials of degree at most 16, each
-with $\kappa\le64$. [Special functions](results/special-functions-20261216/README.md)
-Cleanup stage 7 is ready for review. `scripts/` keeps the maintained
-benchmark and special-function drivers; `experimental/` holds the 3D
-prototypes. [Verification](results/cleanup-stage7/README.md)
-The periodic polygon floor still lacks an active hydrostatic pressure
-law in this setup. Floor labels and general containment remain open.
-[Setup audit](results/free-surface-correction/README.md) ·
-Weir and tank runs at `30e6f1e^:docs/warpsph-weir-rotating-comparison.md`
-and `30e6f1e^:docs/warpsph-sloshing-rest-comparison.md`
+The disc tube approximation and its setup restriction are gone. Review
+of cleanup stage 6 found a near-centre affine sign error, repeated Carlson
+work in surface detection, long Gauss series reachable from straight edges
+and a gap in the claimed general Gauss domain. Resolve and recheck these
+before accepting the affected terms. [Review evidence](results/consolidation-20261217/)
+The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
+and [stage 7 script separation](results/cleanup-stage7/README.md) have
+moved. The solver and Core inventory and the 3D cylinder case remain open.
 
 ## Decisions
 
@@ -181,78 +162,53 @@ change the geometry order or the outstanding physical acceptance criteria.
    record the inputs, missing wall terms and physical observable, including
    obstacle drag. Qualify it in the existing geometry order. The planar
    wake does not exercise a 3D cylinder evaluator.
-6. **Exact disc terms and reduced tensile and special-function
-   machinery.** Exact polynomial kernels, finite Bernstein and polynomial
-   contractions and the Carlson reductions stay. The straight-edge tensile
-   gradient split each edge interval into up to three pieces to keep the
-   Gauss argument convergent, with two `₂F₁` evaluations per piece.
-   [Survey measurements](results/gauss-audit-20261215/). Each sub-step ends
-   in a review.
-   1. **Exact disc gradient.** `disc_kernel_gradient` evaluates the factored
-      Carlson arc reduction of `discs/factored.py` for every radius. Disc
-      `C − λI` and the C4 tensile gradient have no exact evaluator yet and
-      are rejected at setup. No support-domain check remains, so
-      `require_term_domains` and warpSPH's `requireContinuityDomains` go.
-      **Acceptance:** exact Maple references on the same representable
-      inputs on registered disc geometries, including `openFlow`'s
-      one-support obstacle, and FP32/FP64 CUDA throughput.
-   2. **Exact disc affine trace.** Derive `C − λI` from the same shared
-      exact radial and angular moments. Cover concentric, contained,
-      intersecting and exterior-solid configurations. **Acceptance:** exact
-      Maple references and the step 13 caller checks.
-   3. **Straight-edge tensile gradient, triangles then polygons.** Keep the
-      fifth-power kernel identity and the exact Bernstein algebra. Remove
-      the artificial interval subdivision and repeated special-function
-      evaluation in `edges/tensile_trace.py`. The elementary line-moment
-      recurrence with a monomial contraction fails at degree 40, so keep
-      the positive Bernstein charts: the Euler chart on the interval itself
-      and prefixes from the foot of the perpendicular. Seed each chart's
-      moments from one pair of `₂F₁` values, at most two pairs per
-      interaction. A prefix starts from an elementary logarithm only where
-      its upward recurrence stays accurate. Avoid monomial conversion,
-      which cancels.
-      **Acceptance:** [`maple/72_triangle_tensile_shift.mpl`](maple/72_triangle_tensile_shift.mpl)
-      on the same inputs and a repeated FP32/FP64 CUDA scaling sweep. The
-      surveyed FP64 rates are 0.10–0.29 M/s.
-   4. **Exact disc tensile gradient.** Reduce the degree-42 C4 and degree-27
-      C2 fifth powers through the shared Carlson moments and a stable finite
-      contraction.
-      **Acceptance:** [`maple/73_disc_tensile_shift.mpl`](maple/73_disc_tensile_shift.mpl)
-      on the same inputs on the registered `obstaclePair` discs, including
-      contact, both tangencies and $R<h$, and a FP32/FP64 CUDA scaling sweep.
-   5. **Special-function library.** The Carlson forms, the complete and
-      incomplete elliptic integrals and the real Gauss `₂F₁` are approved
-      special functions. Qualify them as library functions independently
-      of the wall tests. Wall terms use them only where an exact reduction
-      needs a non-elementary value, once per interaction and shared across
-      terms. For `₂F₁`, declare the supported parameters, branches, poles
-      and terminating cases. An unresolved finite value inside that domain
-      is a failure. The current driver reports such inputs as unsupported
-      and exits successfully. Replace the four-approximant agreement test
-      with justified error criteria. User decisions of 2026-12-16: `hyp2f1` is
-      certified. Each series it sums carries its absolute term mass, and a
-      chart returns a value only when that mass is at most $64|F|$, so
-      cancellation in a chart never produces an unbounded value. Otherwise
-      it returns NaN. Genuine poles and non-real inputs ($z>1$ except
-      terminating polynomials) also give a non-finite result. A finite
-      result must satisfy $|\tilde F-F|\le64u|F|(1+\kappa)$, with $\kappa$
-      the relative condition number from Maple. The declared domain is the
-      largest parameter box $|a|,|b|,|c|\le L$ on the whole real axis in
-      which every input with $\kappa\le64$ is certified; $L$ is set by
-      measurement. Near the real zeros of $F$, $\kappa$ is unbounded and no
-      evaluator is certified. Inside the domain an uncertified finite
-      value is a failure. Outside it, coverage of certified values is
-      reported by region, and the consumer parameters must be certified.
-      Measured on a prototype, transforms and series lose accuracy far
-      beyond the conditioning of $F$ for parameters above about 8–16.
-      Parameter recurrences that would cover larger parameters are research
-      work and are not scheduled. Each chart may iterate up to a fixed cap
-      of 128 steps in FP32 and 256 in FP64, stopping early on its error
-      bound. This cap applies to `hyp2f1` only, not to wall-term code. Qualify parameter regions,
-      transitions, near-integer gaps and consumer parameters against Maple,
-      with CPU and CUDA agreement and per-region cost. Audit the reciprocal
-      gamma. Appell $F_3$, Lauricella and dilogarithm evaluators wait for
-      their 3D milestones.
+6. **Exact boundary terms and independent special functions.** Review
+   each item separately. Keep the exact kernel polynomials, finite
+   contractions and Carlson reductions. Reject any substitution for
+   the physical geometry. Match independent Maple on the same
+   representable inputs and measure FP32 and FP64 CUDA scaling.
+   1. **Disc gradient.** Use the factored arc flux for all radii. Verify
+      signed discs and the one-support obstacle in `openFlow` through
+      setup and the continuity and pressure callers.
+      [Gradient evidence](results/disc-exact-gradient-20261215/)
+   2. **Disc affine trace.** Check the two principal components of
+      `C − λI` against exact area moments for centred, nearly centred,
+      contained, intersecting and exterior-solid configurations. The
+      surface detector must share the Carlson endpoint across occupancy,
+      cover and trace. Check the step 13 assembly independently.
+      [Trace evidence](results/disc-affine-trace-20261216/)
+   3. **Straight-edge tensile gradient, triangles then polygons.** Keep
+      positive Bernstein contractions over the physical interval. Count
+      work per clipped edge and per triangle. Share each distinct endpoint
+      once. Wall seeds must have short bounded cost, without artificial
+      subdivision or the general Gauss evaluator's long series. Check both
+      sides of every chart transition and repeat the complete CUDA sweep.
+      [Maple 72](maple/72_triangle_tensile_shift.mpl) ·
+      [Earlier measurements](results/tensile-trace-20261216/)
+   4. **Disc tensile gradient.** Qualify the exact C2 and C4 fifth powers
+      using the shared Carlson measure. The final weighted polynomials
+      have degrees 27 and 42. Check signed `obstaclePair` discs, contact,
+      both tangencies and $R<h$. Investigate sparse FP64 rates below
+      1 M interactions/s. [Maple 73](maple/73_disc_tensile_shift.mpl) ·
+      [Measurements](results/disc-tensile-20261216/README.md)
+   5. **Special-function library.** Qualify the Carlson and Legendre
+      functions on their stated charts and the general real Gauss function
+      independently. The per-chart allowance of 128 FP32 or 256 FP64
+      iterations applies only to standalone `hyp2f1`. It never extends
+      to calls made by wall terms. Audit convergence, roundoff and the
+      reciprocal gamma approximation. Term mass screens cancellation.
+      Agreement of rounded approximants alone cannot bound the remainder.
+
+      The Gauss target is $|a|,|b|,|c|\le2$ and terminating
+      $F(-m,b;c;z)$ for $m\le16$, $|b|,|c|\le2$, on the real branch
+      with $\kappa\le64$ and the [stated output range](docs/derivations/gauss-hypergeometric.md).
+      Require a finite value throughout that domain and for the wall seed
+      families. Check every finite result against $64u|F|(1+\kappa)$,
+      including outside the box. Report unresolved inputs by region.
+      Check poles, limits, transitions and near-integer gaps on CPU and
+      CUDA. Sampled coverage does not certify a continuous domain.
+      [Measurements](results/special-functions-20261216/README.md)
+      Defer Appell, Lauricella and dilogarithm work to the 3D milestones.
 
    Pinned, not scheduled: the forward recurrence in
    `edges/line_moments.py` (edge `G`, `L`, occupancy, coverage, first
