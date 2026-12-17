@@ -521,6 +521,68 @@ and the production implementation remain open.
 [Interval identities and measured conditioning](../../results/projected-rim-20261217/review/README.md) ·
 [CUDA measurements](../../results/projected-rim-20261217/evidence/README.md)
 
+#### Common moment recurrence on the short interval
+
+In the half-angle chart, write $z=m+Hx$ with $-1\le x\le1$ and
+$H\le(1-|m|)/2$. The common rational measure for the two projected
+degrees has density $\omega(x)=(1-z^2)^{-A}(1+z^2)^{-4}$ up to a constant,
+with $A=K+1$ for a layer of degree $K$. Set
+
+$$
+Q=\frac{1-z^4}{1-m^4},
+\qquad \zeta=\frac{(Q\omega)'}{\omega}
+=\frac{H\,[2(A-4)z+2(A+2)z^3]}{1-m^4}.
+$$
+
+Primes here denote differentiation in $x$. For $n\ge1$ the Legendre
+primitive $V_n=(P_{n+1}-P_{n-1})/(2n+1)$ vanishes at both ends.
+Integrating $(Q\omega V_n)'$ gives
+$\int_{-1}^1 \omega(QP_n+\zeta V_n)\,dx=0$. Multiplication by $Q$
+and $\zeta$ couples at most four adjacent degrees on either side.
+The same moments serve both force components. A finite trial solves
+these equations after prescribing the zeroth and first moments and
+setting moments beyond the last retained degree to zero. The omitted
+moments enter only the last four equations.
+
+To bound its pivots in exact arithmetic, take a mean-zero polynomial
+$p$ and its primitive $v$ with $v(-1)=v(1)=0$. The quadratic form of
+$p\mapsto Qp+\zeta v$ is
+
+$$
+\int_{-1}^1 Q|v'|^2-\tfrac12\zeta'|v|^2\,dx.
+$$
+
+The chart gives $Q\ge1/2$. With $\delta=1/100$ and $q=Q-\delta$, use the
+positive auxiliary function $f=u/\sqrt q$, where
+
+$$
+u=(1-x^2)\left(1-\frac{563x^2+1776x^4}{25000}\right)
+ (1-x^4/40).
+$$
+
+The ground-state identity, obtained by substituting $v=f(v/f)$ and
+integrating the cross term by parts, bounds the quadratic form below by
+$\delta\int |v'|^2\,dx$ if $-(q f')'-\zeta'f/2\ge0$. After clearing
+positive factors this condition is
+$-4q^2u''+[2q(Q''-\zeta')-(Q')^2]u\ge0$. Reflection allows $m\ge0$,
+and $\zeta'$ increases with $A$. For $A=12$, multiplying by
+$[(1+m)(1+m^2)]^2$ gives a rational polynomial in
+$m$, $2H/(1-m)$ and $(x+1)/2$. Maple checks positivity of every Bernstein
+coefficient on the unit cube. Lower supported degrees obey the same
+bound. The polynomial $u$ serves only as a proof witness.
+
+Every finite compression of the recurrence to orthonormal Legendre
+polynomials, and every leading Schur complement, inherits the exact
+bound. For the Schur complement, extend a vector by the solution that
+zeros the leading rows and apply the same quadratic-form inequality.
+The transpose preserves the quadratic form. Rescaling to the original
+Legendre basis is a diagonal similarity and preserves scalar elimination
+pivots, so the moment equations have pivots at least $\delta$.
+This bound addresses exact elimination. Rounding in equation assembly
+and elimination, terminal truncation, the longer intervals and CUDA
+cost require separate evidence.
+[Exact Maple certificate](../../maple/30_triangle_polygon_moments.mpl)
+
 ### What the line primitive actually integrates
 
 Split the physical edge at each intersection with a radial knot (and at the support boundary for the all-edge formula). On a piece expand $P(d_en+ut)$ in $u$. The remaining integrals have the form $\int u^i r^\ell\,du$ for integer $\ell$. Write $u^{2s}=(r^2-d_e^2)^s$. This reduces even $i$ to $E_\ell=\int r^\ell\,du$ and odd $i$ to $\int u r^\ell\,du$. For $d_e\ne0$,

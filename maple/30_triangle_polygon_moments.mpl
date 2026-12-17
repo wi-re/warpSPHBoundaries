@@ -328,4 +328,37 @@ end do:
 rimReference := evalf(-MomentReference:-Moment(["triangle",rimTriangle],[0,0],1,"Wendland4","Wr/r^3",[2,0])):
 if abs(rimReference-rimTotal)>10^(-60) then error "projected C4 rim moment differs from regular flux" end if:
 Digits := previousDigits:
+
+# Store the univariate Bernstein coefficients as ordinary power coefficients
+# in the same variable so this exact transform can be applied on each axis.
+bernsteinSlots := proc(polynomial, variable, degree0)
+    local i,k;
+    return expand(add(variable^i*add(binomial(i,k)/binomial(degree0,k)
+                      *coeff(polynomial,variable,k),k=0..i),i=0..degree0));
+end proc:
+
+projectedPearsonCheck := proc()
+    local A,m,ell,x,z,H,D,Q,qLower,zetaPrime,u,y,g,b,dm,dl,dy,minimum,i,j,k;
+    H := ell*(1-m)/2;
+    z := m+H*x;
+    check("projected Pearson coefficient",normal(
+          (-4*H*z^3+(1-z^4)*H*(2*A*z/(1-z^2)-8*z/(1+z^2)))/(1-m^4)
+           -H*(2*(A-4)*z+2*(A+2)*z^3)/(1-m^4)));
+    # D times Q after cancelling 1-m. The comparison uses max degree A=12.
+    D := (1+m)*(1+m^2);
+    Q := D-ell*x*(z^3+z^2*m+z*m^2+m^3)/2;
+    qLower := Q-D/100;
+    zetaPrime := ell^2*(1-m)*(16+84*z^2)/4;
+    u := (1-x^2)*(1-(563*x^2+1776*x^4)/25000)*(1-x^4/40);
+    g := -4*qLower^2*diff(u,x$2)
+        +(2*qLower*(diff(Q,x$2)-zetaPrime)-diff(Q,x)^2)*u;
+    g := expand(subs(x=2*y-1,g));
+    dm,dl,dy := degree(g,m),degree(g,ell),degree(g,y);
+    b := bernsteinSlots(bernsteinSlots(bernsteinSlots(g,m,dm),ell,dl),y,dy);
+    minimum := min(seq(seq(seq(coeff(coeff(coeff(b,m,i),ell,j),y,k),
+                               k=0..dy),j=0..dl),i=0..dm));
+    if minimum<=0 then error "projected Pearson coercivity failed %1",minimum end if;
+    printf("projected Pearson positivity certificate, minimum Bernstein coefficient %a\n",minimum);
+end proc:
+projectedPearsonCheck():
 printf("PASS triangle and polygon moment identities\n"):
