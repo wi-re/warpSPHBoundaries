@@ -1,33 +1,18 @@
 """Wendland C2/C4 fifth-power line trace in support coordinates.
 
-The integrand w(r)^5 is a positive Bernstein polynomial in r and the
-deficit 1 - r, so every contraction sums positive terms. Two charts map an
-edge interval to [0, 1]:
-
-- The Euler chart x = r + s on the interval itself, when its Euler
-  coordinates differ by at most a factor of 256. Then r and 1 - r are
-  quadratics over D = 1 + e t, and the trace is a degree-82 Bernstein
-  polynomial against D^-42.
-- Otherwise the difference or sum of prefixes from the foot of the
-  perpendicular, each a degree-41 Bernstein polynomial against
-  1/sqrt(t (kappa + z t)), kappa = 2d/(r + d).
-
-Each chart's moments follow from one pair of Gauss seeds and outward
-Pearson recurrences with positive multipliers, so an interaction
-evaluates at most two Gauss pairs. A prefix with kappa < 1/8 starts from
-an elementary logarithm instead. The upward recurrence from that start
-loses accuracy as kappa grows (FP32 from about 1/4), and the Gauss seed
-is unresolved as kappa approaches 0 (below about 1/40 in FP64). 1/8 lies
-well inside both ranges.
+Contract the positive Bernstein factors on the clipped Euler interval,
+or combine endpoint primitives from the foot when its ratio exceeds 32.
+The two central Euler moments use fixed Stieltjes fractions. Long
+prefixes start at the elementary logarithm. See the bounds in
+docs/derivations/triangle-polygon-moments.md.
 """
 
 import math
-from typing import Any
+from fractions import Fraction
 
 import warp as wp
 from warpSPHCore.wp_type_config import scalar_t
 
-from ..math.hypergeometric import hyp2f1
 from ..types.geometry import vec2
 from .occupancy import directed_edge_chart
 
@@ -40,69 +25,66 @@ _moments = wp.types.vector(length=42, dtype=scalar_t)
 _inv_binomial = wp.constant(_moments([1 / math.comb(_degree, i) for i in range(42)]))
 
 
-def beta_weights(degree):
-    moments = wp.types.vector(length=degree+1, dtype=scalar_t)
-    return wp.constant(moments([
-        math.comb(degree, i) * math.exp(math.lgamma(i+.5) + math.lgamma(degree+1-i)
-                                         - math.lgamma(degree+1.5))
-        for i in range(degree+1)]))
+# x1/x0 <= 32 gives v = (rho-1)^2/(4 rho) < 1, rho = sqrt(x1/x0).
+_EULER_RATIO = 32
+_fraction = wp.types.vector(length=12, dtype=scalar_t)
 
 
-_beta = beta_weights(_degree)
-_weight_vector = wp.types.vector(length=Any, dtype=scalar_t)
+def _stieltjes_coefficients(j):
+    """Extract the fixed S-fraction of the beta-product moments exactly."""
+    series = [Fraction(1)]
+    for n in range(12):
+        series.append(series[-1] * Fraction(1+2*n, 2*(1+j+n))
+                      * Fraction(1+4*j+2*n, 85+2*j+2*n))
+    coefficients = []
+    while len(series) > 1:
+        # G = 1/(1 - alpha * t * H), so G * H = (G - 1)/(alpha * t).
+        alpha = series[1]
+        coefficients.append(float(alpha))
+        quotient = [Fraction(1)]
+        for n in range(1, len(series)-1):
+            quotient.append(series[n+1]/alpha - sum(quotient[i]*series[n-i] for i in range(n)))
+        series = quotient
+    return wp.constant(_fraction(coefficients))
+
+
+_center = _stieltjes_coefficients(0)
+_adjacent = _stieltjes_coefficients(1)
 
 
 @wp.func
-def chord_weights(kappa: scalar_t, z: scalar_t, beta: _weight_vector, degree: int):
-    # Integral of B_i^N(t) / sqrt(t*(kappa+z*t)), z=1-kappa.
-    one = scalar_t(1)
-    half = scalar_t(.5)
-    n = scalar_t(degree)
-    center = int(0)
-    weights = type(beta)()
+def _chord_weights(kappa: scalar_t, z: scalar_t) -> _moments:
+    # Integral of B_i^41(t) / sqrt(t*(kappa+z*t)), z=1-kappa.
+    one, half = scalar_t(1), scalar_t(.5)
+    weights = _moments()
     if kappa == scalar_t(0):
         # The i=0 coefficient of r w^5 vanishes on the centre line.
-        for i in range(1, degree+1):
+        for i in range(1, 42):
             weights[i] = one / scalar_t(i)
         return weights
-    if kappa < one / scalar_t(8):
-        # H_j = integral (1-t)^j / sqrt(t*(kappa+z*t)). Advance
-        # H_j and D_j=H_{j-1}-H_j from the elementary logarithm. Below
-        # the peak index the upward Pearson recurrence subtracts.
-        root = wp.sqrt(z)
-        h = scalar_t(2) * wp.log((one + root) / wp.sqrt(kappa)) / root
-        delta = (one - half*kappa*h) / z
-        for j in range(1, degree):
-            h -= delta
-            delta = (scalar_t(j)*delta - half*kappa*h) / (scalar_t(j+1)*z)
-        weights[0] = h - delta
-        weights[1] = n * delta
-    else:
-        center = wp.max(0, int(wp.ceil((kappa*(n-half)-one)/(one+kappa))))
-        for j in range(2):
-            i = center + j
-            weights[i] = beta[i] * hyp2f1(half, scalar_t(degree+1-i), (n+scalar_t(1.5)), z)
-    for j in range(center):
-        i = center - j - 1
-        a = kappa*scalar_t(degree-i)*(scalar_t(i)+half)
-        b = scalar_t(i+1)*(scalar_t(i+1)+kappa*(scalar_t(i)-n+half))
-        weights[i] = (scalar_t((i+1)*(i+2))*weights[i+2] - b*weights[i+1]) / a
-    for i in range(center, degree-1):
-        a = kappa*scalar_t(degree-i)*(scalar_t(i)+half)
-        b = scalar_t(i+1)*(scalar_t(i+1)+kappa*(scalar_t(i)-n+half))
+    # H_j = integral (1-t)^j / sqrt(t*(kappa+z*t)). Advance
+    # H_j and D_j=H_{j-1}-H_j from the elementary logarithm.
+    root = wp.sqrt(z)
+    h = scalar_t(2) * wp.log((one + root) / wp.sqrt(kappa)) / root
+    delta = (one - half*kappa*h) / z
+    for j in range(1, 41):
+        h -= delta
+        delta = (scalar_t(j)*delta - half*kappa*h) / (scalar_t(j+1)*z)
+    weights[0] = h - delta
+    weights[1] = scalar_t(41) * delta
+    for i in range(40):
+        a = kappa*scalar_t(41-i)*(scalar_t(i)+half)
+        b = scalar_t(i+1)*(scalar_t(i+1)+kappa*(scalar_t(i)-scalar_t(40.5)))
         weights[i+2] = (a*weights[i] + b*weights[i+1]) / scalar_t((i+1)*(i+2))
     return weights
 
 
 @wp.func
-def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t, c2: bool) -> scalar_t:
+def _log_prefix(d: scalar_t, s: scalar_t, radius: scalar_t, rim_gap: scalar_t, c2: bool) -> scalar_t:
     # r=d+(R-d)t, ds=(s/(R+d)) r dt / sqrt(t*(kappa+z*t)).
-    if s == scalar_t(0):
-        return scalar_t(0)
     one = scalar_t(1)
-    radius = wp.sqrt(d*d+s*s)
     ratio = s/(radius+d)
-    weights = chord_weights(scalar_t(2)*d/(radius+d), ratio*ratio, _beta, 41)
+    weights = _chord_weights(scalar_t(2)*d/(radius+d), ratio*ratio)
     c = scalar_t(0) if c2 else scalar_t(35)/scalar_t(3)
     linear = scalar_t(4) if c2 else scalar_t(6)
     q0 = one + d*(linear+c*d)
@@ -121,7 +103,7 @@ def _prefix(d: scalar_t, s: scalar_t, rim_gap: scalar_t, c2: bool) -> scalar_t:
                 v += q2*p[i-2]
             p[i] = v
     # C2 has ten fewer deficit factors. Elevate its residual polynomial
-    # with (t + (1-t))^10 to use the same degree-41 Gauss moments.
+    # with (t + (1-t))^10 to use the same degree-41 chord moments.
     power = 20 if c2 else 30
     if c2:
         for k in range(10):
@@ -181,18 +163,17 @@ def _euler_trace(width: scalar_t, x0: scalar_t, x1: scalar_t, r0: scalar_t, r1: 
             multiplicity = scalar_t((1+int(i==1))*(1+int(j==1)))
             q[i+j] += multiplicity*(den[i]*den[j]+linear*rad[i]*den[j]
                                      +quadratic*rad[i]*rad[j])
-    # Middle pair i=40,41: C(82,i) B(i+1,83-i) 2F1(42,i+1;84;-e). Quadratic
-    # transformations give (2/(1+rho))^(2a) 2F1(a-41.5,a;42.5;zeta)/83 with
-    # a=i+1 and sqrt(zeta)=(rho-1)/(rho+1)=e/(1+rho)^2. Scaled by rho^i,
-    # the prefactor is (1-zeta)^a/(83 rho) with 1-zeta=4 rho/(1+rho)^2.
-    # All outward Pearson updates have positive multipliers.
+    # The quadratic and Pfaff transformations give a common scale and
+    # two Stieltjes fractions. All their denominators are at least one.
     weights = _euler_weights()
-    root = e/((one+rho)*(one+rho))
-    complement = scalar_t(4)*rho/((one+rho)*(one+rho))
-    for j in range(2):
-        a = scalar_t(41+j)
-        weights[40+j] = (wp.pow(complement, a)/(scalar_t(83)*rho)
-                         * hyp2f1(a-scalar_t(41.5), a, scalar_t(42.5), root*root))
+    v = (rho-one)*(rho-one)/(scalar_t(4)*rho)
+    center, adjacent = scalar_t(1), scalar_t(1)
+    for j in range(wp.static(12)):
+        center = one/(one + v*_center[11-j]*center)
+        adjacent = one/(one + v*_adjacent[11-j]*adjacent)
+    common = wp.pow(one+v, scalar_t(-41.5))/(scalar_t(83)*rho)
+    weights[40] = common*(one + v*(scalar_t(3)/scalar_t(170))*adjacent)
+    weights[41] = common*center
     # Pearson multiplier (i-40)(2+e), divided by rho for the scaled moments.
     step = rho+one/rho
     for i in range(40,81):
@@ -232,6 +213,15 @@ def _euler_trace(width: scalar_t, x0: scalar_t, x1: scalar_t, r0: scalar_t, r1: 
 
 
 @wp.func
+def _prefix(d: scalar_t, s: scalar_t, radius: scalar_t, gap: scalar_t, c2: bool) -> scalar_t:
+    if s == scalar_t(0):
+        return scalar_t(0)
+    if radius+s <= scalar_t(_EULER_RATIO)*d:
+        return _euler_trace(s, d, radius+s, d, radius, scalar_t(1)-d, gap, c2)
+    return _log_prefix(d, s, radius, gap, c2)
+
+
+@wp.func
 def tensile_edge_flux(query: vec2, a: vec2, b: vec2, support: scalar_t, c2: bool) -> vec2:
     height, lower, upper, tangent = directed_edge_chart(query, a, b, support)
     d = wp.abs(height)
@@ -253,12 +243,10 @@ def tensile_edge_flux(query: vec2, a: vec2, b: vec2, support: scalar_t, c2: bool
     if lo < scalar_t(0):
         x0 = d*(d/(r0-lo))
     x1 = r1+hi
-    # Euler chart up to e=255. Its scaled moments then span about 30
-    # decades, inside the FP32 range.
-    if x1 <= scalar_t(256)*x0:
+    if x1 <= scalar_t(_EULER_RATIO)*x0:
         return normal*_euler_trace(hi-lo, x0, x1, r0, r1, u, v, c2)
-    left = _prefix(d, wp.abs(lo), u, c2)
+    left = _prefix(d, wp.abs(lo), r0, u, c2)
     right = left
     if wp.abs(lo) != hi:
-        right = _prefix(d, hi, v, c2)
+        right = _prefix(d, hi, r1, v, c2)
     return normal * (right - wp.sign(lo)*left)

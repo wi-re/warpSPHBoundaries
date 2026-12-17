@@ -46,6 +46,91 @@ The seeds are $T_0=u_1-u_0$ and, for $b\ne0$, $U_0=[\operatorname{asinh}(u/|b|)]
 
 Each knot radius evaluates its endpoint quantities once, including one logarithm per endpoint; the degree is at most 11 (Wendland6). Against Core's point evaluation along test segments, these shifted moments reach about $5\times10^{-12}$ in FP64 (the sampling limit) and between $10^{-7}$ and $5\times10^{-6}$ in FP32, worst for Wendland6. Expanding $(R-q)^m$ binomially in moments of $q$ instead cost up to $10^{-3}$ relative in FP32 for Wendland6, so the live primitive does not use it.
 
+### Fifth-power trace on a clipped line
+
+For the [tensile gradient](../../src/warpSPHBoundaries/fluxbridge/edges/tensile_trace.py),
+the scalar integral in the edge formula for $G$ becomes $\int w(q)^5\,du/5$.
+Expand neither the fifth power nor its deficit factors in ordinary powers
+of $q$ near the rim. The implementation contracts Bernstein factors of
+the exact Wendland polynomial. [Maple 72](../../maple/72_triangle_tensile_shift.mpl)
+uses independent monomial antiderivatives at high precision.
+
+Write $d=|b|$, $x=q+u$, $x=x_0(1+et)$, $\rho=\sqrt{x_1/x_0}$,
+$D=1+et$. Then $q=(x+d^2/x)/2$ and $du=e q\,dt/D$. The polynomials
+$Dq$ and $D(1-q)$ are quadratic in $t$. Including the Jacobian gives
+degree 82 against $D^{-42}$ for C4. For C2 the identity $(D/D)^{15}=1$
+elevates the degree to match C4. Scale Bernstein coefficients of index
+$i$ by $\rho^{-i}$ and their moments by $\rho^i$.
+
+The two central moments $i=40,41$ seed the outward Pearson recurrences.
+Put $a=i+1$, $\zeta=((\rho-1)/(\rho+1))^2$, and
+$v=\zeta/(1-\zeta)=(\rho-1)^2/(4\rho)$. Euler's beta integral,
+the quadratic transformation and Pfaff's identity give
+
+$$
+\begin{aligned}
+M_i&=\rho^i\int_0^1 B_i^{82}(t)D^{-42}\,dt
+=\frac{\rho^i}{83}\,{}_2F_1(42,a;84;-e)\\
+&=\frac{(1-\zeta)^a}{83\rho}\,{}_2F_1(a-41.5,a;42.5;\zeta)\\
+&=\frac{(1+v)^{-41.5}}{83\rho}\,{}_2F_1(a-41.5,42.5-a;42.5;-v).
+\end{aligned}
+$$
+
+The last two special-function values for $i=40,41$ are respectively
+$1+(3v/170)S_1(v)$ and $S_0(v)$. Here $S_j(v)=E[1/(1+vX_j)]$ and
+
+$$
+E[X_j^n]=\frac{(1/2)_n(1/2+2j)_n}{(1+j)_n(42.5+j)_n}.
+$$
+
+These identities follow by comparing coefficients at zero. Each ratio
+of rising factorials is the moment of a beta variable, so $X_j$ can be
+taken as their independent product in $[0,1]$. The expectation establishes
+the analytic identity and involves no runtime sampling.
+
+**Finite continued-fraction bound.** Every such transform has the form
+$S(v)=1/(1+\alpha v H(v))$, where $\alpha=E[X]$ and $H$ is another
+normalized Stieltjes transform on $[0,1]$. To see this, let $T$ multiply
+by $\sqrt X$ in the probability space, let $p$ be the constant unit vector,
+and write $y=Tp$, $A=T(I-pp^*)T^*$. Both $T^*T$ and $A$ are positive
+contractions. Applying the rank-one inverse identity to $TT^*=A+yy^*$
+gives
+
+$$
+\langle p,(I+vT^*T)^{-1}p\rangle
+=\frac{1}{1+v\langle y,(I+vA)^{-1}y\rangle}.
+$$
+
+Here $\alpha=\|y\|^2$ and the normalized inner product gives $H$ by
+the spectral theorem. Iteration keeps every tail in $[0,1]$ for $v\ge0$.
+The coefficients follow by exact rational division of the moments at
+zero using $G(t)=S(-t)$ and $G(t)H(-t)=(G(t)-1)/(\alpha t)$.
+
+For $x_1/x_0\le32$, $0\le v<1$. Each fraction step contracts absolute
+errors by at most $\alpha v$. With twelve fixed coefficients and final
+tail one the two absolute truncation bounds before the common scale are
+$(3/170)\prod\alpha_{1,k}<1.295\times10^{-17}$ and
+$\prod\alpha_{0,k}<8.744\times10^{-17}$. These bounds cover truncation
+in exact arithmetic. Roundoff in the full contraction is tested separately.
+
+**Long intervals.** Reflect a negative interval onto the positive side.
+For $x_1>32x_0$ combine endpoint primitives from the perpendicular foot.
+Unequal opposite-side primitives add. For a same-side difference with
+$u_0>0$ we have $d\le x_0\le1/16$, $u_0\le1/32$ and $u_1>4u_0$.
+On $[u_0,4u_0]$, $q\le\sqrt5/16$, where both decreasing fifth powers
+exceed $0.4$. The desired integral exceeds $1.2u_0$, while the removed
+prefix is at most $u_0$. The subtraction condition is therefore below
+$1+2/1.2=8/3$.
+
+For a primitive ending at $s=|u|$ and $R=\sqrt{d^2+s^2}$ use the same
+Euler formula when $R+s\le32d$. Otherwise
+$\kappa=2d/(R+d)<128/1089<1/8$ and the degree-41 chord moments follow
+from the elementary logarithm. Indeed, for $z=1-\kappa$ the substitution
+$q=d+(R-d)t$ gives measure $(s/(R+d))q\,dt/\sqrt{t(\kappa+zt)}$.
+The constant moment is $2\log((1+\sqrt z)/\sqrt\kappa)/\sqrt z$.
+At $d=0$ the zero-index coefficient vanishes and each remaining
+Bernstein weight is $1/i$. Symmetric endpoints share their primitive.
+
 ## 2. Recovering area and first moments
 
 The gradient needs only intersecting edges. Occupancy $\textcolor{#3979B8}{\lambda}=\int_S W\,dA$ also needs to distinguish a support wholly inside the solid from one wholly outside. In physical coordinates let $Q(r)=\int_r^h vW(v)\,dv$ inside support, extended by zero outside. For $0<r<h$ the vector field $F(y)=-yQ(r)/r^2$ has divergence $W(r)$. Its flux on a small circle about the origin tends to $-2\pi Q(0)=-1$ for a normalized kernel. For a query off the contour this gives

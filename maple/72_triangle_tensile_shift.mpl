@@ -21,8 +21,18 @@ line := proc(profile,d,a,b)
 end proc:
 h:=1/16:
 verts:=[[-1/2,0],[0,-1/8],[0,1/8]]:
+# Straddle changes of coordinates on the same physical face with dyadic
+# offsets representable in both precisions. Evaluate the exact same line
+# primitive throughout, including at the old cutovers.
+bracket := proc(t)
+    local i;
+    i:=floor(evalf(2^20*t));
+    return (i-1)/2^20,(i+2)/2^20
+end proc:
+heights:=[bracket(2*sqrt(32)/33),bracket(64/1025),bracket(32/257),bracket(1/15)]:
 for q in [[0,0],[1/32,0],[-1/128,0],[-1/2,1/64],[-31/64,1/128],[1/64,9/64],
-          [1/32,11/64],[3/64,11/64],[7/128,0],[61/1024,0],[0,161/1024],[1/8,0]] do
+          [1/32,11/64],[3/64,11/64],[7/128,0],[61/1024,0],[0,161/1024],[1/8,0],
+          seq([h*t,0],t in heights)] do
     gx:=0: gy:=0:
     for i to 3 do
         a:=verts[i]: b:=verts[irem(i,3)+1]:
@@ -49,8 +59,17 @@ end do:
 # reference uses the tank support and signed outward normal (0,1).
 dx:=1/64:
 c2:=expand(((1-r)^4*(1+4*r))^5):
+# At x=dx/2 the foot cuts the edge into unequal lengths 3h/8 and h/8.
+# Include both orientations of a one-sided interval near the same face.
+heights:=[bracket(sqrt(128*(1+32*3)*(32+3))/(8*(32^2-1))),
+          bracket(24/1023),bracket(8/1023),
+          bracket(sqrt(1024*(1+256*3)*(256+3))/(8*(256^2-1))),
+          bracket(3/(8*sqrt(224))),bracket(1/(8*sqrt(224)))]:
 for q in [[0,0],[dx/2,dx/2],[dx,dx/2],[2*dx,3*dx/2],
-          [3*dx,dx/2],[3*dx,3*dx],[0,31*dx/8],[0,4*dx],[5*dx,dx]] do
+          [3*dx,dx/2],[3*dx,3*dx],[0,31*dx/8],[0,4*dx],[5*dx,dx],
+          seq([dx/2,h*t],t in heights),
+          seq([dx+h*t,0],t in [bracket(1/62)]),
+          seq([-dx-h*t,0],t in [bracket(1/62)])] do
     mass:=line(c2,evalf(q[2]/h),evalf((-dx-q[1])/h),evalf((dx-q[1])/h)):
     printf("floor %.17g %.17g 0 %.20g\n",evalf(q[1]),evalf(q[2]),evalf(-7*mass/(Pi*5*h))):
     mass:=line(shape,evalf(q[2]/h),evalf((-dx-q[1])/h),evalf((dx-q[1])/h)):
