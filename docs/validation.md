@@ -119,6 +119,102 @@ For viscosity, `--allocation` records compiled CUDA function attributes
 and offline spill counts when `ptxas` is available. The sampled-wall and
 ghost-particle tests live in [warpSPH](../../warpSPH).
 
+### Disc tensile gradient and CUDA row layout
+
+Run the registered `obstaclePair` check with Maple available as `MAPLE_BIN`.
+It compares signed disc contributions in inverse metres, including contact,
+both tangencies and `R < h`, on CPU and CUDA in both Core precisions.
+From the checkout root with the sibling repositories available:
+
+```bash
+export PYTHONPATH="$PWD/src:$PWD/../warpSPHCore/src:$PWD/../warpSPH/src:$PWD/../warpSPHCases/src:$PWD/tests:$PWD/scripts"
+export WARPSPHCORE_BACKEND=warp WARPSPHCORE_OPERATORS=warp WARPSPH_FRONTEND_OPERATORS=warp
+export NUMBA_CACHE_DIR="$PWD/results/numba-cache" WARP_CACHE_PATH="$PWD/results/warp-cache"
+for precision in float32 float64; do
+    export warpSPHCore_PRECISION="$precision"
+    python -m pytest -q -s tests/test_disc_tensile_gradient.py
+    for kernel in Wendland2 Wendland4; do
+        for layout in sparse packed; do
+            options=()
+            if [ "$layout" = packed ]; then
+                options+=(--tensile-packed-rows)
+            elif [ "$kernel" = Wendland4 ]; then
+                options+=(--allocation)
+            fi
+            python -c 'import warp as wp; wp.config.cuda_output="ptx"; from bench_continuity_wall import main; main()' \
+                --device cuda:0 --geometry discs --term tensile --tensile-dispatch \
+                --kernel "$kernel" --levels 5 6 7 8 9 10 --repeats 5 "${options[@]}"
+        done
+    done
+done
+```
+
+The timed control already checks equality between shared and direct disc
+evaluation on each prepared CSR. The following separate diagnostic aligns
+the sparse and packed layouts using warpSPH's Morton ordering and compares
+the geometry, candidate identities and both gradient outputs bitwise.
+Run it in each Core precision with the same `PYTHONPATH`. Its occupied-warp
+census is a row-layout statistic and packing also changes memory access.
+
+```bash
+python - cuda:0 5 6 7 8 9 10 <<'PY'
+import sys
+
+import torch
+import warp as wp
+from warpSPH.evaluation.layout import morton_order
+from warpSPHCore.enumTypes import KernelFunctions
+from warpSPHCore.wp_type_config import scalar_t
+from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.types.geometry import vec2
+from bench_continuity_wall import _channel, _tensile_operations
+
+device = sys.argv[1]
+dtype, bits = {wp.float32: (torch.float32, torch.int32),
+               wp.float64: (torch.float64, torch.int64)}[scalar_t]
+wp.config.cuda_output = "ptx"
+
+def snapshot(level, packed):
+    dx = 2.0**-level
+    queries, bodies, domain = _channel(dx, dtype, device, "discs", packed_rows=packed)
+    supports = queries.new_full((len(queries),), 4 * dx)
+    groups = fb.ElementGroups(bodies, device=device)
+    groups.update(torch.eye(3, dtype=dtype, device=device).unsqueeze(0))
+    group = groups["discs"]
+    adjacency = fb.build_adjacency(group, queries, supports, domain)
+    boundary = fb.BoundaryAdjacency(tuple(bodies), groups, {"discs": adjacency}, wp.to_torch(adjacency.status))
+    order = morton_order(queries, domain)
+    csr = adjacency.csr
+    degrees = csr.numNeighbors
+    assert int(degrees.max()) == 1
+    offsets = csr.edgeOffsets[order[degrees[order] == 1]].long()
+    values = [queries[order].view(bits), supports[order].view(bits), degrees[order],
+              csr.paddedJ[offsets], wp.to_torch(group.world_points).view(bits),
+              wp.to_torch(group.radii).view(bits)]
+    gradients = torch.empty_like(queries)
+    operations = _tensile_operations("discs")
+    for kernel in (KernelFunctions.Wendland2, KernelFunctions.Wendland4):
+        for name, operation in operations.items():
+            boundary.evaluate({"discs": operation}, queries, supports, domain,
+                              inputs=(kernel.value,), outputs=(wp.from_torch(gradients, dtype=vec2),))
+            if name == "shared":
+                assert torch.isfinite(gradients).all()
+                original = gradients.clone().view(bits)
+            else:
+                assert torch.equal(original, gradients.view(bits))
+        values.append(gradients[order].view(bits))
+    assert int(boundary.status[0]) == 0
+    lanes = torch.nn.functional.pad(degrees != 0, (0, (-len(degrees)) % 32)).reshape(-1, 32).sum(1)
+    print(level, "packed" if packed else "sparse", "warps by occupied lanes", torch.bincount(lanes).tolist())
+    return values
+
+for level in map(int, sys.argv[2:]):
+    sparse, packed = snapshot(level, False), snapshot(level, True)
+    assert all(torch.equal(a, b) for a, b in zip(sparse, packed, strict=True)), level
+    del sparse, packed
+PY
+```
+
 ## Historical experiment sources
 
 The solver reports, equation audits and old case commands are available at
