@@ -22,14 +22,17 @@ Element-only runs execute wall assembly. Mixed rosters use sampled walls
 and observe the element contributions. Rest balance, containment and
 driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup stage 6.3 awaits review. The straight-edge tensile gradient has
-independent transition checks and a faster Bernstein contraction. The
-sparse FP64 triangle action still runs below 1 M active query-element
-interactions per second. [CUDA dispatch controls](results/tensile-dispatch-20261217/README.md)
+Cleanup stage 6.4 awaits review. Independent Maple checks cover signed C2
+and C4 disc tensile gradients at contact, both tangencies and $R<h$. The
+shared Carlson update improves matched CUDA throughput. Sparse FP64 disc
+tensile still runs below 1 M active query–element interactions per second.
+[Physical checks](results/disc-tensile-check-20261217/README.md) ·
+[Dispatch and row layout](results/disc-tensile-perf-20261217/README.md) ·
+[Carlson update and measurements](results/disc-tensile-work-20261217/README.md)
 
-Disc tensile is next at stage 6.4 after review. Exposed free-surface
-qualification, general Gauss convergence, the solver and Core inventory,
-and the 3D cylinder case remain open.
+The special-function library is next at stage 6.5 after review. Exposed
+free-surface qualification, general Gauss convergence, the solver and Core
+inventory, and the 3D cylinder case remain open.
 [Earlier analytic review](results/consolidation-20261217/README.md) ·
 [Published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies) ·
 [Experimental scripts](experimental/README.md)
@@ -197,10 +200,12 @@ change the geometry order or the outstanding physical acceptance criteria.
       [Euler reduction](docs/derivations/triangle-polygon-moments.md#fifth-power-trace-on-a-clipped-line)
       uses two twelve-stage fractions per seed pair, at most two pairs per
       clipped edge and six per triangle. Retain the transition checks and
-      isolate the FP64 cost of the shared dispatch.
+      isolate the FP64 cost of the shared dispatch. The sparse FP64 triangle
+      action measured below 1 M active query–element interactions per second.
       [Maple 72](maple/72_triangle_tensile_shift.mpl) ·
       [Transition checks](results/tensile-check-20261217/README.md) ·
-      [Work counts and CUDA scaling](results/tensile-edge-work-20261217/README.md)
+      [Work counts and CUDA scaling](results/tensile-edge-work-20261217/README.md) ·
+      [CUDA dispatch controls](results/tensile-dispatch-20261217/README.md)
    4. **Disc tensile gradient.** Qualify the exact C2 and C4 fifth powers
       using the shared Carlson measure. The final weighted polynomials
       have degrees 27 and 42. Check signed `obstaclePair` discs, contact,
