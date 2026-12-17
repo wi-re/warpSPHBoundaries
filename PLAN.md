@@ -37,6 +37,10 @@ Cleanup stage 6.4 is ready for review. The disc C2 and C4 tensile gradient
 is exact for every radius and matches Maple on the registered
 `obstaclePair` discs. FP64 on the sparse bench lattice stays below
 1 M/s. [Qualification and throughput](results/disc-tensile-20261216/README.md)
+Cleanup stage 6.5 is ready for review. The Carlson and Legendre functions
+and `hyp2f1` are qualified against Maple by tests. `hyp2f1` is certified
+for $|a|,|b|,|c|\le2$ and terminating polynomials of degree at most 16, each
+with $\kappa\le64$. [Special functions](results/special-functions-20261216/README.md)
 Cleanup stage 7 is ready for review. `scripts/` keeps the maintained
 benchmark and special-function drivers; `experimental/` holds the 3D
 prototypes. [Verification](results/cleanup-stage7/README.md)
@@ -259,8 +263,8 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 7. **Separate experimental work from maintained scripts.** `scripts/` keeps
    maintained drivers: `bench_continuity_wall.py`, its resource capture,
-   and the `₂F₁` and Carlson drivers that check the shipped special
-   functions until 6.5 replaces them with tests.
+   and the special-function benchmark. Library tests replaced the `₂F₁`
+   and Carlson check drivers in 6.5.
    A root-level `experimental/` holds derivation work and experimental
    scripts. It receives the 3D cylinder and polyhedral prototypes, their
    check drivers and offline references, and the 2D helpers they import.
