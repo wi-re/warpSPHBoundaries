@@ -48,7 +48,8 @@ def test_projected_affine_triangle_at_support_and_contact(tensor, maple, tmp_pat
     groups.update(torch.eye(3, device=like.device, dtype=like.dtype).unsqueeze(0))
     support = query.new_full((len(query),), h)
     adjacency = fb.build_adjacency(groups["triangles"], query, support, domain)
-    values, jacobian = [.6, -.25], [[.4/h, -.8/h], [.3/h, .2/h]]
+    values = tensor([.6, -.25]).tolist()
+    jacobian = tensor([[.4/h, -.8/h], [.3/h, .2/h]]).tolist()
     result = torch.zeros_like(query)
     fb.evaluate({"triangles": adjacency}, query, support, domain, operation={"triangles": _contract},
                 status=adjacency.status,
@@ -75,3 +76,5 @@ quit:
     assert expected.shape == result.shape, ref.stdout + ref.stderr
     tol = 2e-4 if like.dtype == torch.float32 else 2e-11
     torch.testing.assert_close(result * h*h, expected * h*h, atol=tol, rtol=tol)
+    # The near-rim normal share can be smaller than the full-scale tolerance.
+    assert (result[3:5, 1] * expected[3:5, 1] > 0).all()
