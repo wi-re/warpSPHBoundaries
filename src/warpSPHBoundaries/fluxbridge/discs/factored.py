@@ -345,7 +345,8 @@ def arc_layer(knot: scalar_t, a: scalar_t, b: scalar_t, centre: scalar_t, half_s
     width = wp.min(diameter,margin)
     sine = scalar_t(1)
     lower = scalar_t(0)
-    if excess>scalar_t(0):
+    # An empty inner spline layer has negative width and no arc angle.
+    if margin>scalar_t(0) and excess>scalar_t(0):
         sine = wp.sqrt((width/diameter)*((q+a)/(b+a)))
         lower = excess/diameter
     return margin,excess,q,width,sine,lower
@@ -492,7 +493,9 @@ def disc_trace_moments(rho: scalar_t, d: scalar_t, kernel: int, coefficients: po
         second[0] += two_d*rho
         axial_profile = product(product(profile,first),second)
         sides = times_linear(times_linear(profile,degree,h,h),degree+1,mid+a,h)
-        sides = times_linear(times_linear(sides,degree+2,b-mid,-h),degree+3,b+mid,h)
+        # b - mid = (b - q) + h. On a whole arc the first term is
+        # exactly zero, even when b and mid round to the same radius.
+        sides = times_linear(times_linear(sides,degree+2,wp.max(zero,excess)+h,-h),degree+3,b+mid,h)
 
         measure = scalar_t(2)*sine/(q+a)
         axial += measure*integrate(axial_profile,endpoint*(two_d*(rho-d))*(two_d*rho),
