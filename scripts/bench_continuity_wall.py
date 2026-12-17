@@ -30,11 +30,11 @@ acceleration and reaction with a prepared velocity Jacobian.
 its row reduction over the prepared adjacency.
 `surface-support` times the first Barecasco wall pass, including the
 direction, area and covariance contributions to the particle rows.
-For straight-sided `tensile`, `--tensile-dispatch` pairs the shared action
-with two diagnostic kernels on the same CSR: the straight-sided branches
-alone and the selected geometry's evaluator alone. `--tensile-packed-rows`
-orders the same channel queries along the walls, changing lane activity and
-CSR access order together.
+For `tensile`, `--tensile-dispatch` pairs the shared action with the selected
+geometry's evaluator alone on the same CSR. Triangles and polygons also
+compare the dispatch with only the straight-sided branches.
+`--tensile-packed-rows` groups the same channel queries near the walls,
+changing lane activity and CSR access order together.
 Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
@@ -60,6 +60,7 @@ from warpSPHCore.wp_type_config import scalar_t
 from warpSPHCore.enumTypes import KernelFunctions
 
 from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.discs.terms import disc_tensile_gradient
 from warpSPHBoundaries.fluxbridge.polygons.terms import edge_tensile_gradient
 from warpSPHBoundaries.fluxbridge.triangles.terms import triangle_tensile_gradient
 from warpSPHBoundaries.fluxbridge.types.geometry import mat22, vec2
@@ -144,6 +145,14 @@ def _straight_tensile(rows: fb.InteractionRows, particle: int, hit: ElementInter
     return vec2(scalar_t(wp.nan))
 
 
+@wp.func
+def _disc_tensile(rows: fb.InteractionRows, particle: int, hit: ElementInteraction,
+                  kernel: int) -> vec2:
+    element = int(hit.element)
+    return disc_tensile_gradient(hit.query, rows.supports[particle], rows.points[element, 0],
+                                 rows.radii[element], kernel)
+
+
 def _tensile_control(evaluate, direct):
     # Keep the row action unchanged and compile away only the unmeasured term branches.
     @wp.kernel(enable_backward=False, module="unique")
@@ -166,9 +175,12 @@ def _tensile_control(evaluate, direct):
 _tensile_straight = _tensile_control(_straight_tensile, direct=False)
 _tensile_triangle = _tensile_control(triangle_tensile_gradient, direct=True)
 _tensile_edge = _tensile_control(edge_tensile_gradient, direct=True)
+_tensile_disc = _tensile_control(_disc_tensile, direct=False)
 
 
 def _tensile_operations(geometry):
+    if geometry == "discs":
+        return {"shared": _tensile, "direct": _tensile_disc}
     return {"shared": _tensile, "straight": _tensile_straight,
             "direct": {"triangles": _tensile_triangle, "polygons": _tensile_edge}[geometry]}
 
@@ -273,7 +285,7 @@ def _channel(dx, dtype, device, geometry, *, impulse=False, packed_rows=False):
     rows = int(round(2 / dx))
     x = (torch.arange(columns, dtype=dtype, device=device) + 0.5) * dx - 2
     y = (torch.arange(rows, dtype=dtype, device=device) + 0.5) * dx - 1
-    if packed_rows:
+    if packed_rows and geometry != "discs":
         grid_y, grid_x = torch.meshgrid(y, x, indexing="ij")
         positions = torch.stack((grid_x, grid_y), dim=-1).reshape(-1, 2)
     else:
@@ -290,8 +302,14 @@ def _channel(dx, dtype, device, geometry, *, impulse=False, packed_rows=False):
         centres = torch.stack(((torch.arange(count, dtype=dtype, device=device) + 0.5)
                                * (4 / count) - 2, torch.zeros(count, dtype=dtype, device=device)),
                               dim=1)
-        outside = (torch.cdist(positions, centres) >= radius).all(dim=1)
+        distance = torch.cdist(positions, centres).amin(dim=1)
+        outside = distance >= radius
         positions = positions[outside].contiguous()
+        if packed_rows:
+            # Group near queries before the usual search. Keep the original
+            # order within each group, including all empty rows.
+            order = (distance[outside] >= radius + 4 * dx).to(torch.int32).argsort(stable=True)
+            positions = positions[order].contiguous()
         radii = torch.full((count,), radius, dtype=dtype, device=device)
         if impulse:
             # Each disc's entire circle is an exposed surface of its body.
@@ -329,9 +347,9 @@ def _channel(dx, dtype, device, geometry, *, impulse=False, packed_rows=False):
 def _check_tensile_mode(device, geometry, term, tensile_dispatch, packed_rows):
     if packed_rows and not tensile_dispatch:
         raise ValueError("--tensile-packed-rows needs --tensile-dispatch")
-    if tensile_dispatch and (term != "tensile" or geometry not in ("triangles", "polygons")
+    if tensile_dispatch and (term != "tensile" or geometry not in ("triangles", "polygons", "discs")
                              or not wp.get_device(device).is_cuda):
-        raise ValueError("--tensile-dispatch needs a triangle or polygon tensile benchmark on CUDA")
+        raise ValueError("--tensile-dispatch needs a channel tensile benchmark on CUDA")
 
 
 def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False, *,
@@ -518,9 +536,9 @@ def main():
     parser.add_argument("--allocation", action="store_true",
                         help="Record compiled CUDA resources for viscosity, impulse or a moment operator")
     parser.add_argument("--tensile-dispatch", action="store_true",
-                        help="Pair the shared tensile action with straight-sided diagnostic actions on CUDA")
+                        help="Pair the shared tensile action with geometry dispatch controls on CUDA")
     parser.add_argument("--tensile-packed-rows", action="store_true",
-                        help="Order the same channel queries along the wall for the tensile dispatch comparison")
+                        help="Group the same channel queries near the wall for the tensile dispatch comparison")
     arguments = parser.parse_args()
     if arguments.allocation and (arguments.term not in ("viscosity", "affine-viscosity", "projected-viscosity",
                                                         "morris", "impulse", "surface-support", *_MOMENT_OPERATORS)
