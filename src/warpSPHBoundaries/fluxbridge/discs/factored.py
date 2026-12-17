@@ -26,34 +26,29 @@ WIDTH = {"Wendland2": 8, "Wendland4": 11, "Wendland6": 14,
 
 
 @wp.func
-def product(a: poly, b: poly):
+def product(a: poly, b: poly, degree: int):
+    """Truncated series product with b at most the given degree."""
     c = type(a)()
     for i in range(wp.static(len(a))):
-        for j in range(i+1):
-            c[i] += a[j]*b[i-j]
+        for j in range(wp.max(0, i - degree), i + 1):
+            c[i] += a[j] * b[i - j]
     return c
+
+
+@wp.func
+def product(a: poly, b: poly):
+    return product(a, b, wp.static(len(b)) - 1)
 
 
 @wp.func
 def quotient(a: poly, b: poly):
     c = type(a)()
+    inverse = scalar_t(1) / b[0]
     for i in range(wp.static(len(a))):
         value = a[i]
         for j in range(1,i+1):
             value -= b[j]*c[i-j]
-        c[i] = value/b[0]
-    return c
-
-
-@wp.func
-def root(a: poly):
-    c = type(a)()
-    c[0] = wp.sqrt(a[0])
-    for i in range(1,wp.static(len(a))):
-        value = a[i]
-        for j in range(1,i):
-            value -= c[j]*c[i-j]
-        c[i] = value/(scalar_t(2)*c[0])
+        c[i] = value * inverse
     return c
 
 
@@ -89,13 +84,69 @@ def quadratic_root(slope: scalar_t, a: poly):
 
 @wp.func
 def carlson_s_reflection(accum: poly, determinant: poly, power: scalar_t):
-    return accum + root(product(accum, accum) + power * determinant)
+    # R = 2S + delta with delta (2S + delta) = power * determinant.
+    correction = type(accum)()
+    s0 = accum[0]
+    d0 = power * determinant[0]
+    sroot = wp.sqrt(s0 * s0 + d0)
+    correction[0] = d0 / (sroot + s0)
+    inverse = scalar_t(.5) / sroot
+    for i in range(1, wp.static(len(accum))):
+        value = power * determinant[i] - scalar_t(2) * accum[i] * correction[0]
+        for j in range(1, i):
+            value -= correction[j] * (scalar_t(2) * accum[i - j] + correction[i - j])
+        correction[i] = value * inverse
+    return scalar_t(2) * accum + correction
 
 
 @wp.func
-def carlson_s_update(reflected: poly, determinant: poly, fraction: poly, power: scalar_t, unit: poly):
-    return scalar_t(.5) * quotient(reflected - power * product(fraction, determinant),
-                                    unit + product(fraction, reflected))
+def carlson_s_update(reflected: poly, determinant: poly, fraction: poly, power: scalar_t,
+                     unit: poly, determinant_degree: int):
+    return scalar_t(.5) * quotient(reflected - power * product(fraction, determinant, determinant_degree),
+                                   unit + product(fraction, reflected))
+
+
+@wp.func
+def carlson_denominator(sp: scalar_t, sx: scalar_t, sy: scalar_t, sz: scalar_t,
+                        pole_shift: scalar_t, root_plus: poly, chebyshev: bool):
+    # The three root mixtures give V (a V^2 + c U^2) + U (b V^2 + d U^2),
+    # with pole root V and plus root U. Both squares have degree at most two.
+    px = sp / (sp + sx)
+    py = sp / (sp + sy)
+    pz = sp / (sp + sz)
+    ox = sx / (sp + sx)
+    oy = sy / (sp + sy)
+    oz = sz / (sp + sz)
+    all_pole = px * py * pz
+    two_pole = px * py * oz + px * oy * pz + ox * py * pz
+    one_pole = px * oy * oz + ox * py * oz + ox * oy * pz
+    all_ordinary = ox * oy * oz
+
+    pole_slope = scalar_t(1) - pole_shift
+    plus_slope = scalar_t(1)
+    quadratic = scalar_t(0)
+    pole_root = linear_root(pole_slope, root_plus)
+    if chebyshev:
+        pole_slope *= scalar_t(2)
+        plus_slope = scalar_t(2)
+        quadratic = scalar_t(1)
+        pole_root = quadratic_root(pole_slope, root_plus)
+
+    constant_pole = all_pole + one_pole
+    constant_plus = two_pole + all_ordinary
+    linear_pole = all_pole * pole_slope + one_pole * plus_slope
+    linear_plus = two_pole * pole_slope + all_ordinary * plus_slope
+    quadratic_pole = quadratic * constant_pole
+    quadratic_plus = quadratic * constant_plus
+    denom = type(root_plus)()
+    denom[0] = scalar_t(1)
+    denom[1] = (constant_pole * pole_root[1] + constant_plus * root_plus[1]
+                + linear_pole + linear_plus)
+    for i in range(2, wp.static(len(root_plus))):
+        denom[i] = (constant_pole * pole_root[i] + linear_pole * pole_root[i - 1]
+                    + quadratic_pole * pole_root[i - 2] + constant_plus * root_plus[i]
+                    + linear_plus * root_plus[i - 1] + quadratic_plus * root_plus[i - 2])
+    return denom
 
 
 @wp.func
@@ -151,8 +202,10 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
     root_plus = linear_root(one,a)
     root_minus = linear_root(-one,a)
     minimum_steps = wp.static(_POWER_STEPS)
+    determinant_degree = int(3)
     if chebyshev:
         minimum_steps = wp.static(_CHEBYSHEV_STEPS)
+        determinant_degree = 6
         root_plus = plus
         root_minus = minus
         plus = product(root_plus,root_plus)
@@ -181,16 +234,12 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
                 if scale>scalar_t(0):
                     # Form A*4^-m/d_m as three bounded ratios to avoid a tiny product.
                     sp = wp.sqrt(p)
-                    rp_m = sp*linear_root(one-scalar_t(2)*quarter_power*scale/p,a)
-                    if chebyshev:
-                        rp_m = sp*quadratic_root(scalar_t(2)-scalar_t(4)*quarter_power*scale/p,a)
-                    f = (rp_m+sx*root_plus)/(sp+sx)
-                    g = (rp_m+sy*root_plus)/(sp+sy)
-                    h = (rp_m+sz*root_plus)/(sp+sz)
-                    denom = product(product(f,g),h)
+                    pole_shift = scalar_t(2)*quarter_power*scale/p
+                    denom = carlson_denominator(sp, sx, sy, sz, pole_shift, root_plus, chebyshev)
                     weight = ((scale/(sp+sx))/(sp+sy))*(quarter_power/(sp+sz))
                     fraction = quotient(weight*constant,denom)
-                accum = carlson_s_update(reflected, determinant, fraction, quarter_power, constant)
+                accum = carlson_s_update(reflected, determinant, fraction, quarter_power,
+                                         constant, determinant_degree)
             nx,ny,nz,unused,pivot = _duplication_step(x,y,z)
             p = scalar_t(.25)*(p+sx*(sy+sz)+sy*sz)
             x = nx

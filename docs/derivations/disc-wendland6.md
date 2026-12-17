@@ -41,6 +41,45 @@ The quotient is a polynomial. The gradient needs coefficients through degree 13 
 
 The evaluator uses the shared scalar Carlson duplication step. For Wendland6 it carries the 14 coefficients through the Carlson–FitzSimons third-kind update (Appendix A.3). Homogenizing the pole with $1+t$ expresses its roots in terms of $\sqrt{1+t}$ and $\sqrt{1-t}$ and avoids separately expanding and then cancelling $1/(1+t)$. The truncated coefficient arithmetic is exact through the requested polynomial degree in real arithmetic. After $m$ duplications the third-kind integral splits into the accumulated $R_C$ sum and $4^{-m}R_J(x_m,y_m,z_m,p_m(t))$. Each step shifts all four arguments by the same $\lambda_m$, which depends on $x_m,y_m,z_m$ only, and divides them by four. The moving pole therefore stays $p_m(t)=p_m-4^{-m}A\kappa(t)$, with $\kappa=2t/(1+t)$ for power moments and $4t/(1+t)^2$ for Chebyshev moments.
 
+#### Finite coefficient operations in each duplication
+
+Let $S$ be the homogenized Carlson accumulator, $D$ the determinant
+defined below and $c=4^{-m}$. The reflection is
+$R=S+\sqrt{S^2+cD}$. Writing $R=2S+\delta$ gives
+$\delta(2S+\delta)=cD$. The constant coefficient is
+$$
+\delta_0 = \frac{cD_0}{\sqrt{S_0^2+cD_0}+S_0}.
+$$
+Here $S_0>0$ and $D_0=(1-Y)(1-Z)(A-1)\ge 0$ on the normalized
+disc chart. For $i>0$ the coefficient recurrence is
+$$
+\delta_i=
+\frac{cD_i-2S_i\delta_0-\sum_{j=1}^{i-1}\delta_j(2S_{i-j}+\delta_{i-j})}
+     {2\sqrt{S_0^2+cD_0}}.
+$$
+One convolution gives each coefficient, and all orders share the
+same scalar denominator.
+
+If $U$ is the homogenizing root and $V$ the normalized moving-pole
+root, each normalized factor of the fraction's denominator has
+the form $p_i V+x_i U$, with $p_i+x_i=1$. The coefficients are the
+duplicated pole and ordinary roots divided by their sum. For the
+three ordinary roots let $\alpha,\beta,\gamma,\xi$ be the sums of
+the products of weights with respectively zero, one, two and three
+ordinary-root factors. The denominator is
+$$
+E=V(\alpha V^2+\gamma U^2)+U(\beta V^2+\xi U^2), \qquad E_0=1.
+$$
+Both squares are linear in the power chart and quadratic in the
+Chebyshev chart, so each product with a root uses at most three
+terms per coefficient. The determinant has degree at most three
+and six in the respective charts. Its product with the normalized
+fraction only uses coefficients through those bounds. The update
+uses the fraction with denominator $E$,
+whose weight vanishes at contact. These identities give the
+same coefficients in exact arithmetic at every retained order and
+preserve the terminal bounds below.
+
 #### The terminal polynomials
 
 Write $B=(1+t)^s$ and $B_-=(1-t)^s$, with $s=1$ for power
