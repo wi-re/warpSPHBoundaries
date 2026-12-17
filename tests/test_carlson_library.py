@@ -7,6 +7,7 @@ the first-order rounding bounds of docs/derivations/carlson-qualification.md
 at the fixed duplication caps; singular inputs must return infinity.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 import math
 import os
@@ -164,12 +165,16 @@ def references(maple):
             call = calls[kind].format(*(str(Fraction(v)) for v in point))
             lines.append(f'Digits:={_digits(used)}: printf("ROW %s\\n",realValue({call})):')
         sources[kind] = "\n".join(lines)
+
+    def session(kind):
+        return subprocess.run([maple, "-q"], input=sources[kind] + "\nquit:\n", stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, cwd=_ROOT, text=True, timeout=3600).stdout
+
     # Run the four Maple sessions concurrently.
-    procs = {k: subprocess.Popen([maple, "-q"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, cwd=_ROOT, text=True) for k in sources}
+    with ThreadPoolExecutor(len(sources)) as pool:
+        outputs = dict(zip(sources, pool.map(session, sources)))
     values = {}
-    for kind, proc in procs.items():
-        out, _ = proc.communicate(sources[kind] + "\nquit:\n", timeout=3600)
+    for kind, out in outputs.items():
         assert "Error," not in out, out[-2000:]
         rows = [line.split()[1:] for line in out.splitlines() if line.startswith("ROW")]
         assert len(rows) == len(inputs[kind]), out[-2000:]
