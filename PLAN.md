@@ -22,14 +22,13 @@ Element-only runs execute wall assembly. Mixed rosters use sampled walls
 and observe the element contributions. Rest balance, containment and
 driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
 
-The disc tube approximation and its setup restriction are gone. Review
-of cleanup stage 6 found a near-centre affine sign error, repeated Carlson
-work in surface detection, long Gauss series reachable from straight edges
-and a gap in the claimed general Gauss domain. Resolve and recheck these
-before accepting the affected terms. [Review evidence](results/consolidation-20261217/)
-The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
-and [stage 7 script separation](results/cleanup-stage7/README.md) have
-moved. The solver and Core inventory and the 3D cylinder case remain open.
+The disc gradient, affine trace and tensile gradient now use the exact arc.
+Surface detection shares Carlson moments in warpSPH `687eee16`. Straight-edge
+tensile terms use short continued fractions. The [focused review](results/consolidation-20261217/README.md)
+leaves the disc coefficient bounds, general Gauss convergence and low FP64
+tensile rates open. The [published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies)
+and [experimental scripts](experimental/README.md) have moved. The solver
+and Core inventory and the 3D cylinder case remain open.
 
 ## Decisions
 
@@ -176,15 +175,22 @@ change the geometry order or the outstanding physical acceptance criteria.
       contained, intersecting and exterior-solid configurations. The
       surface detector must share the Carlson endpoint across occupancy,
       cover and trace. Check the step 13 assembly independently.
+      Preserve the whole-arc half-width when the two radii round together.
+      Check the joint covariance on the filled disc and the exterior trace
+      in the Couette cavity. Bound the [Carlson tail](docs/derivations/disc-wendland6.md)
+      for every retained moment coefficient.
       [Trace evidence](results/disc-affine-trace-20261216/)
    3. **Straight-edge tensile gradient, triangles then polygons.** Keep
       positive Bernstein contractions over the physical interval. Count
       work per clipped edge and per triangle. Share each distinct endpoint
       once. Wall seeds must have short bounded cost, without artificial
-      subdivision or the general Gauss evaluator's long series. Check both
-      sides of every chart transition and repeat the complete CUDA sweep.
+      subdivision or the general Gauss evaluator's long series. The
+      [Euler reduction](docs/derivations/triangle-polygon-moments.md#fifth-power-trace-on-a-clipped-line)
+      uses two twelve-stage fractions per seed pair, at most two pairs per
+      clipped edge and six per triangle. Retain the transition checks and
+      isolate the FP64 cost of the shared dispatch.
       [Maple 72](maple/72_triangle_tensile_shift.mpl) ·
-      [Earlier measurements](results/tensile-trace-20261216/)
+      [CUDA sweep](results/tensile-20261217/README.md)
    4. **Disc tensile gradient.** Qualify the exact C2 and C4 fifth powers
       using the shared Carlson measure. The final weighted polynomials
       have degrees 27 and 42. Check signed `obstaclePair` discs, contact,
@@ -195,19 +201,22 @@ change the geometry order or the outstanding physical acceptance criteria.
       functions on their stated charts and the general real Gauss function
       independently. The per-chart allowance of 128 FP32 or 256 FP64
       iterations applies only to standalone `hyp2f1`. It never extends
-      to calls made by wall terms. Audit convergence, roundoff and the
-      reciprocal gamma approximation. Term mass screens cancellation.
-      Agreement of rounded approximants alone cannot bound the remainder.
+      to calls made by wall terms. [Maple 75](maple/75_reciprocal_gamma.mpl)
+      derives the reciprocal gamma coefficients and estimates truncation.
+      Check arithmetic error separately. Establish a remainder criterion
+      for Luke's recurrence. Term mass screens cancellation, and rounded
+      stationarity alone cannot bound the remainder.
 
       The Gauss target is $|a|,|b|,|c|\le2$ and terminating
       $F(-m,b;c;z)$ for $m\le16$, $|b|,|c|\le2$, on the real branch
       with $\kappa\le64$ and the [stated output range](docs/derivations/gauss-hypergeometric.md).
-      Require a finite value throughout that domain and for the wall seed
-      families. Check every finite result against $64u|F|(1+\kappa)$,
-      including outside the box. Report unresolved inputs by region.
+      Require a finite value throughout that domain and for the former
+      wall parameter families retained as library regressions. Check every
+      finite result against $64u|F|(1+\kappa)$, including outside the box.
+      Report unresolved inputs by region.
       Check poles, limits, transitions and near-integer gaps on CPU and
       CUDA. Sampled coverage does not certify a continuous domain.
-      [Measurements](results/special-functions-20261216/README.md)
+      [Independent checks and measurements](results/consolidation-20261217/README.md)
       Defer Appell, Lauricella and dilogarithm work to the 3D milestones.
 
    Pinned, not scheduled: the forward recurrence in
@@ -221,17 +230,13 @@ change the geometry order or the outstanding physical acceptance criteria.
    maintained drivers: `bench_continuity_wall.py`, its resource capture,
    and the special-function benchmark. Library tests replaced the `₂F₁`
    and Carlson check drivers in 6.5.
-   A root-level `experimental/` holds derivation work and experimental
-   scripts. It receives the 3D cylinder and polyhedral prototypes, their
-   check drivers and offline references, and the 2D helpers they import.
-   The tank fixture that tests import moves into `tests/`. Delete
-   the 2D Warp prototypes and check drivers, the HTML and plot report
-   builders, the case drivers that belong with warpSPHCases, Maple files
-   nothing references, and the notebooks. Check
-   imports, commands and documentation links before each move or
-   deletion. **Acceptance:** no source or test imports `scripts/` or
-   `experimental/`, the tank-fixture tests pass in FP32 and FP64 on CUDA,
-   and no documentation link points at a removed file.
+   The 3D cylinder and polyhedral prototypes, their check drivers,
+   offline references and necessary 2D helpers live in `experimental/`.
+   The tank fixture lives in `tests/`. Keep source and tests independent
+   of both driver directories. Verify the installed wheel, prototype imports,
+   local documentation links and CUDA tank checks in both precisions.
+   [Separation evidence](results/cleanup-stage7/README.md) ·
+   [Consolidated checks](results/consolidation-20261217/README.md)
 
 ## Order of work
 
