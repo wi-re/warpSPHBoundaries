@@ -85,7 +85,8 @@ def _capture(boundary, state, domain, kernel, *, sweep):
         kernel=kernel.name, queries=positions[rows].tolist(), supports=supports[rows].tolist(),
         elements=elements, radii=radii, extent=extent.tolist(), periodic=periodic,
         terms=terms_for(kernel),
-        sweep={name: terms_for(KernelFunctions[name]) for name in (_KERNELS if sweep else ())},
+        sweep={name: terms_for(KernelFunctions[name])
+               for name in _KERNELS if name != kernel.name} if sweep else {},
     )
 
 
@@ -207,23 +208,25 @@ def test_near_concentric_signed_disc_trace(tensor, maple):
 ])
 def test_affine_trace_matches_maple_on_registered_bodies(tensor, maple, case_name, steps, kind):
     records = observe_traces(case_name, steps, kind, tensor)
-    eps = torch.finfo(records[0]["terms"].dtype).eps
+    first = records[0]
+    assert set(first["sweep"]) == set(_KERNELS) - {first["kernel"]}
+    eps = torch.finfo(first["terms"].dtype).eps
     images, hits, asymmetric = set(), 0, 0.0
     for record in records:
-        (expected, record_images), = _maple_reference(maple, record, [record["kernel"]])
+        # At the first stage, reuse the configured kernel for the sweep. All
+        # kernels in this call receive its same recorded rows and geometry.
+        kernels = [record["kernel"], *record["sweep"]]
+        (expected, record_images), *sweep = _maple_reference(maple, record, kernels)
         images |= record_images
         hits += int(expected[..., 4].sum())
         check_traces(record["terms"], expected, record, record["kernel"], eps)
         live = expected[..., 4] > 0
         asymmetric = max(asymmetric, float((expected[..., 1] - expected[..., 2]).abs()[live].max()))
-
-    # Every simulation kernel on the first stage's rows and elements.
-    first = records[0]
-    assert set(first["sweep"]) == set(_KERNELS)
-    references = _maple_reference(maple, first, list(first["sweep"]))
-    for name, (expected, _) in zip(first["sweep"], references):
-        assert expected[..., :4].abs().max() > 0
-        check_traces(first["sweep"][name], expected, first, name, eps)
+        if record is first:
+            assert expected[..., :4].abs().max() > 0
+        for name, (alternate, _) in zip(record["sweep"], sweep, strict=True):
+            assert alternate[..., :4].abs().max() > 0
+            check_traces(record["sweep"][name], alternate, record, name, eps)
 
     # Non-vacuous: resolved traces, seams for the channel, and for directed
     # edges shares that are not symmetric on their own.

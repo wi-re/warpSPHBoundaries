@@ -109,7 +109,8 @@ def _capture(boundary, state, domain, kernel, rate, *, sweep, extra_rows=None):
         densities=state.densities[rows].tolist(), velocities=state.velocities[rows].tolist(),
         bodyVelocities=state.bodyVelocities.tolist(),
         terms=terms_for(kernel), rate=rate[rows].cpu(),
-        sweep={name: terms_for(KernelFunctions[name]) for name in (_KERNELS if sweep else ())},
+        sweep={name: terms_for(KernelFunctions[name])
+               for name in _KERNELS if name != kernel.name} if sweep else {},
     )
 
 
@@ -300,7 +301,8 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
     images = set()
     hits = 0
     shared_rows = 0
-    for record, (terms, rate, record_images) in zip(records, _maple_reference(maple, records)):
+    references = _maple_reference(maple, records)
+    for record, (terms, rate, record_images) in zip(records, references, strict=True):
         images |= record_images
         hits += int(terms[..., 2].sum())
         tolerance = _check_terms(record["terms"], terms, record, record["kernel"], eps)
@@ -319,9 +321,12 @@ def test_continuity_wall_matches_maple_on_registered_bodies(tensor, maple, monke
                           + 8 * eps * rate.abs())
         assert ((record["rate"].double() - rate).abs() <= rate_tolerance).all()
 
-    # Every simulation kernel on the first stage's rows and elements.
+    # Maple's continuity reference already supplied the configured gradient
+    # for these first-stage rows. The standalone sweep uses the same integral.
     first = records[0]
-    assert set(first["sweep"]) == set(_KERNELS)
+    assert set(first["sweep"]) == set(_KERNELS) - {first["kernel"]}
+    first_terms, _, _ = references[0]
+    assert first_terms[..., :2].abs().max() > 0
     for name, expected in _maple_sweep(maple, first).items():
         assert expected[..., :2].abs().max() > 0
         _check_terms(first["sweep"][name], expected, first, name, eps)

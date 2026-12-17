@@ -83,7 +83,8 @@ def _capture(boundary, state, domain, kernel, *, sweep, extra_rows=None):
         kernel=kernel.name, queries=positions[rows].tolist(), supports=supports[rows].tolist(),
         elements=elements, radii=radii, extent=extent.tolist(), periodic=periodic,
         terms=terms_for(kernel),
-        sweep={name: terms_for(KernelFunctions[name]) for name in (_KERNELS if sweep else ())},
+        sweep={name: terms_for(KernelFunctions[name])
+               for name in _KERNELS if name != kernel.name} if sweep else {},
     )
 
 
@@ -188,20 +189,21 @@ def test_wall_laplacian_matches_maple_on_registered_bodies(tensor, maple, case_n
                        params=_case_params(case, case_name, kind))
     assert len(records) >= steps
 
-    eps = torch.finfo(records[0]["terms"].dtype).eps
+    first = records[0]
+    assert set(first["sweep"]) == set(_KERNELS) - {first["kernel"]}
+    eps = torch.finfo(first["terms"].dtype).eps
     images, hits = set(), 0
     for record in records:
-        (expected, record_images), = _maple_reference(maple, record, [record["kernel"]])
+        kernels = [record["kernel"], *record["sweep"]]
+        (expected, record_images), *sweep = _maple_reference(maple, record, kernels)
         images |= record_images
         hits += int(expected[..., 1].sum())
         _check_terms(record["terms"], expected, record, record["kernel"], eps)
-
-    # Every simulation kernel on the first stage's rows and elements.
-    first = records[0]
-    assert set(first["sweep"]) == set(_KERNELS)
-    for name, (expected, _) in zip(first["sweep"], _maple_reference(maple, first, first["sweep"])):
-        assert expected[..., 0].abs().max() > 0
-        _check_terms(first["sweep"][name], expected, first, name, eps)
+        if record is first:
+            assert expected[..., 0].abs().max() > 0
+        for name, (alternate, _) in zip(record["sweep"], sweep, strict=True):
+            assert alternate[..., 0].abs().max() > 0
+            _check_terms(record["sweep"][name], alternate, record, name, eps)
 
     # Non-vacuous: resolved terms on both signs, including the seams and rotation.
     assert hits > 0 and (0, 0) in images
