@@ -28,10 +28,13 @@ end proc:
 # negative radius is the exterior of the circle: T over the whole support
 # vanishes, so the exterior gives the opposite of the disc.
 discTensile := proc(K,x,H,centre,radius)
-    local v,dist,t;
+    local v,dist,d,t;
     v := x -~ centre; dist := sqrt(v[1]^2+v[2]^2);
     if dist=0 then return [0,0] end if;
-    t := evalf(signum(radius)*radial(K,H,abs(radius)/H,evalf(dist/H),5)/evalf(dist));
+    # Keep exact rational distances at the contact and tangency probes.
+    d := dist/H;
+    if not type(d,rational) then d := evalf(d) end if;
+    t := evalf(signum(radius)*radial(K,H,abs(radius)/H,d,5)/evalf(dist));
     # A floating distance leaves a signed zero imaginary part in the
     # elliptic endpoint values; anything larger is a branch error.
     if Im(t)<>0 then error "complex tensile radial %1",t end if;
@@ -45,9 +48,14 @@ checkDiscTensile := proc()
     for K in ["Wendland2","Wendland4"] do
         spec:=profiles[K]; w:=spec[3](q,1/2);
         slope:=factor(-w^4*diff(w,q));
-        if K="Wendland4" then
-            if simplify(slope-(56/3)*q*(1+5*q)*(1-q)^29*(1+6*q+35*q^2/3)^4)<>0 then
-                error "C4 shell weight"
+        if K="Wendland2" then
+            if degree(expand(w^5),q)<>25 or simplify(slope-20*q*(1-q)^19*(1+4*q)^4)<>0 then
+                error "C2 fifth power or shell weight"
+            end if;
+        else
+            if degree(expand(w^5),q)<>40 or
+               simplify(slope-(56/3)*q*(1+5*q)*(1-q)^29*(1+6*q+35*q^2/3)^4)<>0 then
+                error "C4 fifth power or shell weight"
             end if;
         end if;
         # Independent query-centred volume check: dist=R=1/2, chord q*sqrt(1-q^2).

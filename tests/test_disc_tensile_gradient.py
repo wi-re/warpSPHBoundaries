@@ -38,7 +38,6 @@ def _tensile(rows: fb.InteractionRows, kernel: int, result: wp.array3d(dtype=sca
     for candidate in range(fb.interaction_count(rows, row)):
         hit = fb.element_interaction(rows, row, candidate)
         if hit.active:
-            # Accumulate over periodic images; an image beyond reach adds zero.
             value = fb.kernel_tensile_gradient(rows, row, hit, kernel)
             column = int(hit.element)
             result[row, column, 0] += value[0]
@@ -97,28 +96,43 @@ def test_disc_tensile_gradient_on_registered_discs(tensor, maple, kernel):
     group = result.state.boundaryAdjacency.groups["discs"]
     _, radius, centre = obstacleGeometry(result.ctx)[0]
     fluid = state.kinds == 0
-    positions, support = state.positions[fluid], state.supports[fluid][0]
+    positions, live_supports = state.positions[fluid], state.supports[fluid]
     origin = tensor(centre)
-    distance = (positions - origin).norm(dim=1) - radius
-    near = positions[(distance > 0) & (distance < support)]
-    assert len(near) > 16
-    # Fluid rows within one support, the disc's inner tangency and interior,
-    # contact, the outer tangency and its approach, the centre, and the
-    # centre and contact with a support of twice the radius (R < h).
-    offsets = radius + support * tensor([-1.125, -1., -0.25, 0., 0.5, 31/32, 1.])
+    centres = wp.to_torch(group.world_points)[:, 0]
+    radii = wp.to_torch(group.radii)
+    torch.testing.assert_close(centres[0], origin, rtol=0, atol=0)
+    torch.testing.assert_close(radii, torch.full_like(radii, radius), rtol=0, atol=0)
+    selected = []
+    for body_centre, body_radius in zip(centres, radii, strict=True):
+        distance = (positions - body_centre).norm(dim=1) - body_radius
+        near = ((distance > 0) & (distance < live_supports)).nonzero(as_tuple=True)[0]
+        assert len(near) > 16
+        closest = near[distance[near].argmin().reshape(1)]
+        selected.append(torch.unique(torch.cat((closest, near[::len(near) // 6]))))
+    selected = torch.cat(selected)
+
+    # The default case has R = 1/4 m and x-centre zero. The horizontal
+    # offsets use dyadic fractions of H = R/4 so contact and tangencies
+    # are represented exactly in both precisions. The oblique offset has
+    # length 255H/64, one sixty-fourth of a support inside the surface.
+    assert radius == 1/4 and centre[0] == 0
+    support = radius / 4
+    gaps = [-17/16, -1, -15/16, -1/4, 0, 1/2, 15/16, 31/32, 1, 17/16]
     axis = tensor([1., 0.])
-    selected = near[::len(near) // 12]
-    queries = torch.cat((selected, origin + offsets[:, None] * axis,
-                         origin[None, :], (origin + radius * axis)[None, :]))
-    supports = support.expand(len(queries)).clone()
-    supports[-2:] = 2 * radius
+    axial = origin + (radius + support * tensor(gaps))[:, None] * axis
+    oblique = origin + (51/64 * support) * tensor([[4, -3]])
+    # With R < H, the circle is inside the support up to d = H - R.
+    # At H = 2R this transition coincides with contact, so test both sides.
+    wide_support = 2 * radius
+    wide_gaps = [-1/4, -1/64, 0, 1/64, 1]
+    wide = origin + (radius + wide_support * tensor(wide_gaps))[:, None] * axis
+    queries = torch.cat((positions[selected], axial, oblique, origin[None, :], wide))
+    supports = torch.cat((live_supports[selected], tensor([support] * (len(gaps) + 1)),
+                          tensor([wide_support] * (len(wide_gaps) + 1))))
 
     bodies = [body for body in state.rigidBodies if body.discretization is not None
               and body.discretization.kind == "discs"]
     fb.require_terms(bodies, (fb.Term.kernel_tensile_gradient,), kernel, domain)
-    centres = wp.to_torch(group.world_points)[:, 0]
-    radii = wp.to_torch(group.radii)
-    torch.testing.assert_close(centres[0], origin, rtol=0, atol=0)
     exterior = fb.ElementGroups([SimpleNamespace(discretization=fb.Discretization(
         "discs", centres[:, None, :], -radii))], device=str(centres.device))
     exterior.update(torch.eye(3, device=centres.device, dtype=centres.dtype).unsqueeze(0))
@@ -128,10 +142,8 @@ def test_disc_tensile_gradient_on_registered_discs(tensor, maple, kernel):
     expected = _reference(maple, kernel, queries.tolist(), supports.tolist(),
                           centres.tolist(), radii.tolist())
 
-    # Rounding model. The Bernstein contraction sums positive terms, so its
-    # rounding is relative to T: 2n eps |T| at degree n. Rounding the
-    # query's offset from the centre moves T by its slope, below C/h^2, times
-    # eps |x - c|; this bounds the steep tail near both tangencies.
+    # Allow 2n eps |T| for a polynomial of degree n and eps |x - c| C/H^2
+    # for coordinate rounding at the physical slope scale C/H^2.
     normalization = _KERNELS[kernel.name][0]
     h = supports.cpu().double()[None, :, None]
     offset = (queries.cpu().double()[:, None, :] - centres.cpu().double()[None, :, :]).norm(dim=-1)
@@ -146,19 +158,40 @@ def test_disc_tensile_gradient_on_registered_discs(tensor, maple, kernel):
                                 actual[worst].tolist(), expected[worst].tolist(),
                                 tolerance[worst].item())
 
-    # Resolved and non-vacuous: the exterior is the complement, fluid rows
-    # are pulled toward the disc, and the deep interior, both tangencies and
-    # the centre vanish. The fifth power decays steeply away from the
-    # surface; the interior, contact, half-support and R < h rows exceed
-    # 1% of C/h.
-    scale = (normalization / h).squeeze()
+    # Use a signal-relative budget on resolved contributions and on
+    # selected dyadic offsets that still produce normal values. The
+    # starting radius and 1/16 margin are exact for the 15H/16 tails.
+    # At 31H/32 the C4 tail is subnormal in FP32, where only the absolute
+    # budget applies.
+    scale = normalization / h
     magnitude = expected.norm(dim=-1)
-    assert (magnitude[0].amax(dim=1) / scale > 0.01).sum() >= 4
+    resolved = magnitude > 0.01 * scale
+    start = len(selected)
+    oblique_row = start + len(gaps)
+    centre_row = oblique_row + 1
+    wide_start = centre_row + 1
+    resolved_probes = [start + gaps.index(0), oblique_row, wide_start + 1, wide_start + 2, wide_start + 3]
+    assert resolved[:, resolved_probes, 0].all()
+    assert resolved[0, :start, :].any(dim=0).all()
+    tails = [start + gaps.index(gap) for gap in (-15/16, 15/16)]
+    finite_gaps = tails + [start + gaps.index(gap) for gap in (-1/4, 1/2)]
+    assert (magnitude[:, finite_gaps, 0] > torch.finfo(queries.dtype).tiny).all()
+    resolved[:, finite_gaps, 0] = True
+    relative_error = error[resolved] / magnitude[resolved]
+    # Budget the same allowance for the measure and direction as for the polynomial.
+    assert relative_error.max() <= 4 * _DEGREE[kernel] * eps, relative_error.max().item()
+
+    # Both components of the oblique probe carry a resolved signal.
+    assert (expected[0, oblique_row, 0].abs() > 0.01 * scale[0, oblique_row, 0]).all()
     torch.testing.assert_close(expected[1], -expected[0], rtol=0, atol=0)
-    local = queries[:len(selected)].cpu().double() - origin.cpu().double()
-    live = magnitude[0, :len(selected), 0] > 0
-    assert ((expected[0, :len(selected), 0] * local).sum(dim=1)[live] < 0).all()
-    zero = [len(selected) + k for k in (0, 1, 6, 7)]
-    assert (magnitude[0, zero, 0] <= 1e-20 * scale[zero]).all()
+    local = queries[:start].cpu().double()[:, None, :] - centres.cpu().double()[None, :, :]
+    live = magnitude[0, :start, :] > 0
+    assert ((expected[0, :start, :] * local).sum(dim=-1)[live] < 0).all()
+    zero = [start + i for i, gap in enumerate(gaps) if abs(gap) >= 1]
+    zero += [centre_row, wide_start + wide_gaps.index(1)]
+    assert (expected[:, zero, 0] == 0).all()
+    assert (actual[:, zero, 0] == 0).all()
     print(f"{kernel.name} {queries.dtype}: max error/tolerance {ratio.max():.3f}, "
-          f"max error/(C/h) {(error / (normalization / h)).max():.3e}")
+          f"max error/(C/h) {(error / scale).max():.3e}, max relative error "
+          f"{relative_error.max():.3e}, max tail relative error "
+          f"{(error[:, tails, 0] / magnitude[:, tails, 0]).max():.3e}")
