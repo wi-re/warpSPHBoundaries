@@ -30,6 +30,11 @@ acceleration and reaction with a prepared velocity Jacobian.
 its row reduction over the prepared adjacency.
 `surface-support` times the first Barecasco wall pass, including the
 direction, area and covariance contributions to the particle rows.
+For straight-sided `tensile`, `--tensile-dispatch` pairs the shared action
+with two diagnostic kernels on the same CSR: the straight-sided branches
+alone and the selected geometry's evaluator alone. `--tensile-packed-rows`
+orders the same channel queries along the walls, changing lane activity and
+CSR access order together.
 Run once per precision, e.g.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_continuity_wall.py --device cuda
@@ -43,6 +48,8 @@ Results go to the checkout’s `results/continuity-wall/`,
 import argparse
 import json
 from pathlib import Path
+import statistics
+import sys
 import time
 from types import SimpleNamespace
 
@@ -53,7 +60,10 @@ from warpSPHCore.wp_type_config import scalar_t
 from warpSPHCore.enumTypes import KernelFunctions
 
 from warpSPHBoundaries import fluxbridge as fb
+from warpSPHBoundaries.fluxbridge.polygons.terms import edge_tensile_gradient
+from warpSPHBoundaries.fluxbridge.triangles.terms import triangle_tensile_gradient
 from warpSPHBoundaries.fluxbridge.types.geometry import mat22, vec2
+from warpSPHBoundaries.fluxbridge.types.interactions import ElementInteraction
 
 
 @wp.kernel(enable_backward=False)
@@ -124,6 +134,84 @@ def _tensile(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
     out[particle] = total
 
 
+@wp.func
+def _straight_tensile(rows: fb.InteractionRows, particle: int, hit: ElementInteraction,
+                      kernel: int) -> vec2:
+    if rows.points.shape[1] == 3:
+        return triangle_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    if rows.points.shape[1] == 2:
+        return edge_tensile_gradient(hit.query, rows.supports[particle], rows.points, int(hit.element), kernel)
+    return vec2(scalar_t(wp.nan))
+
+
+def _tensile_control(evaluate, direct):
+    # Keep the row action unchanged and compile away only the unmeasured term branches.
+    @wp.kernel(enable_backward=False, module="unique")
+    def control(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
+        particle = wp.tid()
+        total = vec2(scalar_t(0))
+        for candidate in range(fb.interaction_count(rows, particle)):
+            hit = fb.element_interaction(rows, particle, candidate)
+            if hit.active:
+                if wp.static(direct):
+                    total += wp.static(evaluate)(hit.query, rows.supports[particle], rows.points,
+                                                 int(hit.element), kernel)
+                else:
+                    total += wp.static(evaluate)(rows, particle, hit, kernel)
+        out[particle] = total
+
+    return control
+
+
+_tensile_straight = _tensile_control(_straight_tensile, direct=False)
+_tensile_triangle = _tensile_control(triangle_tensile_gradient, direct=True)
+_tensile_edge = _tensile_control(edge_tensile_gradient, direct=True)
+
+
+def _tensile_operations(geometry):
+    return {"shared": _tensile, "straight": _tensile_straight,
+            "direct": {"triangles": _tensile_triangle, "polygons": _tensile_edge}[geometry]}
+
+
+def _measure_tensile_dispatch(launch, out, geometry, repeats, candidates, active):
+    core_benchmarks = Path(__file__).resolve().parents[2] / "warpSPHCore/scripts/benchmarks"
+    sys.path.insert(0, str(core_benchmarks))
+    try:
+        from _single_device import measure as measure_cuda
+    finally:
+        sys.path.pop(0)
+
+    operations = _tensile_operations(geometry)
+    launch(operations["shared"])
+    shared = out.clone()
+    peak = float(shared.abs().max())
+    if not 0 < peak < float("inf"):
+        raise RuntimeError(f"Expected a finite, nonzero channel tensile gradient, got {peak}")
+    differences = dict.fromkeys(operations, 0.0)
+    samples = {name: [] for name in operations}
+
+    def validate(_):
+        torch.testing.assert_close(out, shared, rtol=0, atol=0)
+        difference = float((out - shared).abs().max())
+        differences[name] = max(difference, differences[name])
+
+    with torch.cuda.device(out.device):
+        for order in (tuple(operations), tuple(reversed(operations))):
+            for name in order:
+                operation = operations[name]
+                timing = measure_cuda(lambda: launch(operation), out.device, warmup=0,
+                                      repeats=1, calls=repeats, validate=validate)
+                samples[name].extend(timing["samples"])
+    results = {}
+    for name in operations:
+        seconds = statistics.median(sample["wall_ms"] for sample in samples[name]) / 1e3
+        results[name] = dict(seconds=seconds, active_rate_M=active / seconds / 1e6,
+                             candidate_rate_M=candidates / seconds / 1e6, samples=samples[name],
+                             max_abs_difference_inv_m=differences[name])
+    return {key: results["shared"][key] for key in ("seconds", "active_rate_M", "candidate_rate_M")} | dict(
+        dispatch=results, max_abs_gradient_inv_m=peak)
+
+
 @wp.kernel(enable_backward=False)
 def _cover(rows: fb.InteractionRows, kernel: int, out: wp.array(dtype=vec2)):
     i = wp.tid()
@@ -169,7 +257,7 @@ _MOMENT_OPERATORS = {
 }
 
 
-def _channel(dx, dtype, device, geometry, *, impulse=False):
+def _channel(dx, dtype, device, geometry, *, impulse=False, packed_rows=False):
     if geometry == "cavity":
         radius = 0.5
         axis = (torch.arange(round(2 * radius / dx), dtype=dtype, device=device) + 0.5) * dx - radius
@@ -185,7 +273,11 @@ def _channel(dx, dtype, device, geometry, *, impulse=False):
     rows = int(round(2 / dx))
     x = (torch.arange(columns, dtype=dtype, device=device) + 0.5) * dx - 2
     y = (torch.arange(rows, dtype=dtype, device=device) + 0.5) * dx - 1
-    positions = torch.stack(torch.meshgrid(x, y, indexing="ij"), dim=-1).reshape(-1, 2)
+    if packed_rows:
+        grid_y, grid_x = torch.meshgrid(y, x, indexing="ij")
+        positions = torch.stack((grid_x, grid_y), dim=-1).reshape(-1, 2)
+    else:
+        positions = torch.stack(torch.meshgrid(x, y, indexing="ij"), dim=-1).reshape(-1, 2)
     if impulse and geometry != "discs":
         near = positions[:, 1].abs() > 1 - dx
         positions[near, 1] = positions[near, 1].sign() * (1 - dx / 8)
@@ -234,7 +326,17 @@ def _channel(dx, dtype, device, geometry, *, impulse=False):
     return positions, bodies, domain
 
 
-def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False):
+def _check_tensile_mode(device, geometry, term, tensile_dispatch, packed_rows):
+    if packed_rows and not tensile_dispatch:
+        raise ValueError("--tensile-packed-rows needs --tensile-dispatch")
+    if tensile_dispatch and (term != "tensile" or geometry not in ("triangles", "polygons")
+                             or not wp.get_device(device).is_cuda):
+        raise ValueError("--tensile-dispatch needs a triangle or polygon tensile benchmark on CUDA")
+
+
+def measure(dx, device, repeats, kernel, geometry, term="continuity", renormalized=False, *,
+            tensile_dispatch=False, packed_rows=False):
+    _check_tensile_mode(device, geometry, term, tensile_dispatch, packed_rows)
     from warpSPH.configurations.region import BCType
     from warpSPH.configurations.simulationConfig import SimulationConfig
     from warpSPH.enumTypes import PressureForceScheme, ViscosityTerm
@@ -249,7 +351,8 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
     dtype = {wp.float32: torch.float32, wp.float64: torch.float64}[scalar_t]
     affine = term in ("affine-viscosity", "projected-viscosity")
     projected = term == "projected-viscosity"
-    positions, bodies, domain = _channel(dx, dtype, device, geometry, impulse=term == "impulse" or affine)
+    positions, bodies, domain = _channel(dx, dtype, device, geometry, impulse=term == "impulse" or affine,
+                                         packed_rows=packed_rows)
     cavity = geometry == "cavity"
     if cavity:
         geometry = "discs"
@@ -325,7 +428,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
             len(positions), 2, 2).contiguous()
         renorm = SimpleNamespace(renormalizationMatrices=matrices)
 
-    def launch():
+    def launch(operation=None):
         if term == "surface-support":
             boundary.evaluate({geometry: _completeSupport}, positions, supports, domain,
                               inputs=(kernel.value, 1 / dx**2),
@@ -339,7 +442,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                 result = wp.from_torch(trace, dtype=mat22)
             else:
                 result = wp.from_torch(acceleration, dtype=vec2)
-            boundary.evaluate({geometry: _MOMENT_OPERATORS[term][1]}, positions, supports, domain,
+            boundary.evaluate({geometry: operation or _MOMENT_OPERATORS[term][1]}, positions, supports, domain,
                               inputs=(kernel.value,), outputs=(result,))
             return
         if term in ("shift", "impulse"):
@@ -377,6 +480,11 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
                 status=status, outputs=(wp.from_torch(counts),))
     active = int(counts.item())
     candidates = int(adjacency.csr.numNeighbors.sum())
+    result = dict(dx=dx, particles=len(positions), elements=len(groups[geometry]), verlet_scale=verlet_scale,
+                  candidates=candidates, active=active)
+    if tensile_dispatch:
+        timing = _measure_tensile_dispatch(launch, acceleration, geometry, repeats, candidates, active)
+        return result | {"packed_rows": packed_rows} | timing
 
     warm = launch()
     corrections = (int((warm != 0).any(dim=1).sum()) if term == "impulse" else None)
@@ -386,9 +494,7 @@ def measure(dx, device, repeats, kernel, geometry, term="continuity", renormaliz
         launch()
     wp.synchronize_device(device)
     seconds = (time.perf_counter() - start) / repeats
-    result = dict(dx=dx, particles=len(positions), elements=len(groups[geometry]), verlet_scale=verlet_scale,
-                  candidates=candidates, active=active, seconds=seconds,
-                  candidate_rate_M=candidates / seconds / 1e6,
+    result.update(seconds=seconds, candidate_rate_M=candidates / seconds / 1e6,
                   active_rate_M=active / seconds / 1e6)
     if corrections is not None:
         result["corrected_rows"] = corrections
@@ -411,22 +517,35 @@ def main():
                         help="With --term pressure: renormalized acceleration with no measured reaction")
     parser.add_argument("--allocation", action="store_true",
                         help="Record compiled CUDA resources for viscosity, impulse or a moment operator")
+    parser.add_argument("--tensile-dispatch", action="store_true",
+                        help="Pair the shared tensile action with straight-sided diagnostic actions on CUDA")
+    parser.add_argument("--tensile-packed-rows", action="store_true",
+                        help="Order the same channel queries along the wall for the tensile dispatch comparison")
     arguments = parser.parse_args()
     if arguments.allocation and (arguments.term not in ("viscosity", "affine-viscosity", "projected-viscosity",
                                                         "morris", "impulse", "surface-support", *_MOMENT_OPERATORS)
                                  or not wp.get_device(arguments.device).is_cuda):
         parser.error("--allocation needs CUDA and a viscosity, impulse or moment operator")
+    try:
+        _check_tensile_mode(arguments.device, arguments.geometry, arguments.term, arguments.tensile_dispatch,
+                            arguments.tensile_packed_rows)
+    except ValueError as error:
+        parser.error(str(error))
     kernel = KernelFunctions[arguments.kernel]
     precision = {wp.float32: "float32", wp.float64: "float64"}[scalar_t]
     results = []
     for level in arguments.levels:
         result = measure(2.0 ** -level, arguments.device, arguments.repeats, kernel,
-                         arguments.geometry, arguments.term, arguments.renormalized)
+                         arguments.geometry, arguments.term, arguments.renormalized,
+                         tensile_dispatch=arguments.tensile_dispatch, packed_rows=arguments.tensile_packed_rows)
         results.append(result)
         print(f"{precision} {arguments.device} dx=2^-{level} N={result['particles']} "
               f"active={result['active']} {result['seconds'] * 1e3:.3f} ms "
               f"{result['active_rate_M']:.1f} M active/s "
               f"({result['candidate_rate_M']:.1f} M candidates/s)", flush=True)
+        for name, timing in result.get("dispatch", {}).items():
+            print(f"  {name}: {timing['seconds'] * 1e3:.3f} ms, "
+                  f"{timing['active_rate_M']:.3f} M active/s", flush=True)
     root = Path(__file__).resolve().parents[1]
     out = root / "results" / {"laplacian": "wall-laplacian", "viscosity": "mirror-wall-viscosity", "affine-viscosity": "affine-wall-viscosity",
                               "projected-viscosity": "projected-wall-viscosity",
@@ -437,6 +556,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     name = (f"{arguments.geometry}{'-renormalized' if arguments.renormalized else ''}-{precision}-"
             f"{arguments.device.replace(':', '')}-"
+            f"{'dispatch-packed-' if arguments.tensile_packed_rows else 'dispatch-' if arguments.tensile_dispatch else ''}"
             f"{arguments.kernel}-{'_'.join(map(str, arguments.levels))}.json")
     (out / name).write_text(json.dumps(dict(precision=precision, device=arguments.device,
                                             kernel=arguments.kernel, results=results), indent=1))
@@ -454,9 +574,13 @@ def main():
         else:
             from warpSPH.modules.deltaSPH.elementWall import _viscosityWall as operation
 
-        folder = out / Path(name).stem
-        folder.mkdir(exist_ok=True)
-        capture(operation, wp.get_device(arguments.device), 256, folder)
+        kernels = _tensile_operations(arguments.geometry) if arguments.tensile_dispatch else {None: operation}
+        for variant, operation in kernels.items():
+            folder = out / Path(name).stem
+            if variant is not None:
+                folder /= variant
+            folder.mkdir(parents=True, exist_ok=True)
+            capture(operation, wp.get_device(arguments.device), 256, folder)
     print(out / name)
 
 
