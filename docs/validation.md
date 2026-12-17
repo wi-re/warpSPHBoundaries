@@ -66,12 +66,18 @@ that a warm run can load from disk.
 
 Maple-referenced tests skip without Maple, as in CI. Check the skip count
 before using a run as evidence. For the standalone special functions,
-run the following in both Core precisions with Maple available.
+run the checks with Maple available and give each Warp process a fresh cache.
 
 ```bash
 bash maple/verify_scripts.sh 74_gauss_reference_check 75_reciprocal_gamma
-python -m pytest -q -s tests/test_hypergeometric_library.py tests/test_carlson_library.py
-python scripts/benchmark_special_functions.py --device cuda:0
+mkdir -p results
+special_dir="$(mktemp -d "$PWD/results/special-functions.XXXXXX")"
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" WARP_CACHE_PATH="$special_dir/pytest-$precision" \
+        python -m pytest -q -s tests/test_hypergeometric_library.py tests/test_carlson_library.py
+    warpSPHCore_PRECISION="$precision" WARP_CACHE_PATH="$special_dir/benchmark-$precision" \
+        python scripts/benchmark_special_functions.py --device cuda:0
+done
 ```
 
 The [Gauss tests](derivations/gauss-hypergeometric.md) require finite
