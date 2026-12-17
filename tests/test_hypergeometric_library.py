@@ -13,7 +13,7 @@ The tests check sampled accuracy and coverage against the following targets.
 * finite values are required for inputs with kappa <= 64 in the target domain
   |a|, |b|, |c| <= 2, and terminating F(-m, b; c; z) with m <= 16 and
   |b|, |c| <= 2 on the whole real axis;
-* the parameters of the straight-edge tensile trace must resolve.
+* the former straight-edge parameter families remain required regression cases.
 
 Coverage outside the target domain is printed by region.
 """
@@ -109,7 +109,7 @@ def _random_parameters(rng, low, high):
 
 
 def _inputs():
-    """Labelled exact inputs for the declared domain, its transitions and the consumer."""
+    """Labelled exact inputs for the declared domain, its transitions and the former wall families."""
     rows = []
 
     def add(label, a, b, c, z):
@@ -192,15 +192,15 @@ def _inputs():
     # Outside the declared box, finite values must still be accurate.
     for _ in range(600):
         add("outside", *_random_parameters(rng, _BOX, 16), _random_z(rng))
-    # Consumers: straight-edge tensile chord weights and Euler trace.
+    # Former wall parameters exercise larger arguments without running a wall kernel.
     zs = [i/64 for i in range(57)] + [_typed(rng.uniform(0, 0.875)) for _ in range(8)]
     for i in range(22):
         for z in zs:
-            add("consumer", 0.5, 42 - i, 42.5, z)
+            add("former_wall", 0.5, 42 - i, 42.5, z)
     zetas = [225/289*i/48 for i in range(49)] + [225/289]
     for a in (41.0, 42.0):
         for zeta in zetas:
-            add("consumer", a - 41.5, a, 42.5, zeta)
+            add("former_wall", a - 41.5, a, 42.5, zeta)
     return list(dict.fromkeys(rows))
 
 
@@ -279,7 +279,7 @@ def test_hyp2f1(references, device_name):
         kappa = condition/abs(want) if want else mp.inf
         box = max(abs(a), abs(b), abs(c)) <= _BOX or (label == "terminating" and max(abs(b), abs(c)) <= _BOX)
         inside = box and kappa <= _KAPPA and abs(want) >= _SMALLEST
-        if label == "consumer" or inside:
+        if label == "former_wall" or inside:
             required += 1
             assert math.isfinite(got), (row, got, want, float(kappa))
         if not math.isfinite(got):
@@ -296,4 +296,4 @@ def test_hyp2f1(references, device_name):
         if counts["unresolved"] or region[0] == "outside":
             print(region, dict(counts))
     assert required > len(rows)//2
-    assert all(worst[label] > 0 for label in ("box", "gap", "small", "consumer"))
+    assert all(worst[label] > 0 for label in ("box", "gap", "small", "former_wall"))

@@ -1,34 +1,30 @@
 # Real Gauss hypergeometric evaluator
 
 Warp callers use `hyp2f1(a, b, c, z)` at Core's scalar precision. It is a
-standalone special function for analytic endpoints, approved in PLAN 6.5.
+standalone special function. Only this general library may use up to
+128 FP32 or 256 FP64 iterations per chart. The [straight-edge wall
+trace](triangle-polygon-moments.md) evaluates its own two short continued
+fractions and has no dependency on this evaluator.
 
-The evaluator is certified. Every series it sums carries its absolute term
-mass, and a chart returns a value only when that mass is at most
-$M=64$ times the magnitude of its result. Otherwise it returns NaN, and
-the next chart is tried. Cancellation inside a chart therefore never
-produces an unbounded value. Genuine poles, divergence at $z=1$ and
-non-real inputs ($z>1$ except terminating polynomials) give a non-finite
-result. Recognized positive divergent limits at $z=1$ return infinity.
+The series charts screen cancellation by comparing absolute term mass
+with $M=64$ times the magnitude of the result. A failed chart can yield
+to another chart. Unresolved inputs, poles and non-real values return
+NaN. Recognized positive divergent limits at $z=1$ return infinity.
 
-**Declared domain.** $|a|,|b|,|c|\le2$ on the whole real axis, and
+**Coverage target.** $|a|,|b|,|c|\le2$ on the principal real branch, and
 terminating polynomials $F(-m,b;c;z)$ with $m\le16$ and $|b|,|c|\le2$ on
 the whole real axis, each with relative condition number $\kappa\le64$
 and $|F|$ at least $2^{p}$ times the smallest normal number ($p=24$ or
-$53$). Every such input is certified.
+$53$), up to the largest finite output.
 Here $\kappa=\sum_{x\in\{a,b,c,z\}}|x\,\partial_xF|/|F|$; exact
-terminating integers and $z=1$ are excluded from the sum. Outside the
-domain certification is not promised and coverage is reported by region.
-Measured on 32,000 random inputs per precision with
-$\max(|a|,|b|,|c|)\in[1.5,3]$, the first uncertified input with
-$\kappa\le64$ lies at $\max(|a|,|b|,|c|)\approx2.27$. Parameter
-recurrences that would extend the box are research work and not scheduled.
+terminating integers and $z=1$ are excluded from the sum. Report
+unresolved inputs by region, including those outside the target.
 
-**Accuracy.** A finite result satisfies
-$|\tilde F-F|\le Mu(|F|+|F|\kappa)$ for every input, inside or outside
-the domain. This is the certification limit: a certified chart amplifies
-the rounding of its terms by at most $M$ through cancellation, and
-argument rounding enters through $\kappa$.
+**Accuracy target.** Check every finite result against
+$|\tilde F-F|\le Mu(|F|+|F|\kappa)$, including outside the target.
+The mass screen limits amplification through summation. It cannot bound
+individual term errors or guarantee the convergence of a rational
+recurrence. Finite samples cannot establish continuous coverage.
 
 | Chart | Domain and evaluation |
 | --- | --- |
@@ -49,8 +45,7 @@ $1/(1-z)$: the Pfaff series avoids the branch cancellation of the
 connection formula when it converges within the cap. For $1/2<z<1$,
 terminating Euler forms, Luke's chart after Pfaff, and the near-one
 continuation go first. The long local and Euler series are the last
-resort. Every chart remains reachable, so the order changes cost, not
-coverage, and every certified value satisfies the same accuracy rule.
+resort. The first accepted chart supplies the result.
 
 [Transformations](https://dlmf.nist.gov/15.8) ·
 [Special cases](https://dlmf.nist.gov/15.4) ·
@@ -66,8 +61,7 @@ in both orders gives a geometric ratio bound $q$. If $q<1$, the
 remaining magnitude is at most $|t_n|q/(1-q)$ in exact arithmetic.
 The series stops at the first term where this bound is within unit
 roundoff times the absolute term mass, or returns NaN at the cap of
-128 terms in FP32 and 256 in FP64 (the approved per-chart cap of PLAN
-6.5). Compensated summation keeps the summation error at first order,
+128 terms in FP32 and 256 in FP64. Compensated summation keeps the summation error at first order,
 and the mass screen above bounds the cancellation.
 
 Transformed parameters such as $c-b$, $1-d$ or $1-b-m$ are rounded, and
@@ -124,8 +118,9 @@ and the last two observed contractions $|r_n-r_{n-1}|/|r_{n-1}-r_{n-2}|$.
 If later errors contract by at most $\rho$, the error of $r_n$ is at most
 $\rho|r_n-r_{n-1}|/(1-\rho)$. Accept the first positive $r_n$ from order
 5 for which $\rho<1$ and this remainder is within unit roundoff of $r_n$,
-or whose change is exactly zero, up to the series cap. The contraction estimate is a-posteriori; the
-accuracy of accepted values is checked against Maple. For positive $z$
+or whose change is exactly zero, up to the series cap. Recent contractions need not persist,
+and rounding can make consecutive approximants equal. These tests are
+heuristics. Check the resulting values against Maple. For positive $z$
 the Pfaff argument is $-z/(1-z)$, so the negative chart receives $u=z$
 and $v=1-z$ directly.
 [Luke, Algorithms for the Computation of Mathematical Functions, Chapter 13, equations 6–7](https://search.worldcat.org/title/3002958)
@@ -153,22 +148,36 @@ the weighted sum $|C_1|m_1+|C_2|m_2$ of the two branch masses, screened
 against $M|F|$. The gamma coefficients have poles at integral $d$, where
 the two branches cancel like $1/|d-\operatorname{round}(d)|$. Within
 $1/8$ of an integer the paired form below is used first. If it is
-rejected, for instance because $a+m$ lies at a gamma pole, the general
-formula is tried and its mass screen rejects the cancellation. It
-succeeds when one branch is suppressed, as for a numerator much smaller
-than one.
+rejected at a nonintegral gap, the general formula can still succeed
+when one branch is suppressed, as for a numerator much smaller than one.
 The power is applied as two factors $w^{d/2}$ to retain a representable
 weighted branch when $w^d$ alone is outside the normal range.
 
 For each reciprocal gamma argument, use the gamma recurrence to reduce
 to $G(1+t)$ with $t=x-\operatorname{round}(x)$ in $[-1/2,1/2]$. Evaluate
-$G(1+t)$ as $1+tP(t)$. The 10 FP32 and 17 FP64 Horner coefficients are
-reproducible with `mpmath.chebyfit(f, [-9/16, 9/16], n)` at 85 decimal
-digits, with $f(t)=(G(1+t)-1)/t$ and $f(0)$ equal to Euler's constant.
-Audit (2026-12-16, mpmath at 60 digits on 4,001 points of
-$[-9/16,9/16]$, coefficients rounded to the working precision): the
-polynomial is within $0.74u$ (FP32) and $0.37u$ (FP64) of $f$, and
-$1+tP(t)$ within $0.2u$ of $G(1+t)$ in both precisions.
+$G(1+t)$ as $1+tP(t)$. The coefficients are the Taylor coefficients
+$a_n$ of $G(1+t)$ after $a_0=1$, in reverse order. The logarithmic
+derivative of the Weierstrass product gives
+
+$$
+na_n=\gamma a_{n-1}+\sum_{j=2}^n(-1)^{j+1}\zeta(j)a_{n-j}.
+$$
+
+[Maple 75](../../maple/75_reciprocal_gamma.mpl) derives the constants
+and checks the tails for $|t|\le9/16$, including the two arguments
+used in a divided difference. Each product factor obeys
+$|(1+v)e^{-v}|^2\le\exp(|v|^2)$ by $1+x\le e^x$. On $|t|=4$ this gives
+$|G(1+t)|\le M_4=\exp(4\gamma+8\zeta(2))$. Sum absolute omitted
+terms through degree 34 and use $|a_n|\le M_4/4^n$ thereafter by
+Cauchy's estimate. Apply the same bound to the differentiated series
+to control the divided difference by the mean value theorem.
+
+| Degree | Value tail | Derivative tail |
+| --- | ---: | ---: |
+| 13 (FP32) | $6.70\,10^{-11}$ | $1.68\,10^{-9}$ |
+| 21 (FP64) | $7.64\,10^{-20}$ | $3.01\,10^{-18}$ |
+
+These are truncation estimates before coefficient rounding and arithmetic.
 TwoSum carries the subtraction residuals for $c-a$, $c-b$ and $d$ into
 the reduced argument and the recurrence factors. Near a gamma pole
 the final potentially vanishing factor uses the residual directly.
@@ -204,14 +213,20 @@ $\sin(t)/t$ at $t=\pi e$, including the value at zero. With $|t|\le\pi/8$,
 the first omitted term is below $2\times10^{-9}$ for degree 6 in FP32
 and $2\times10^{-18}$ for degree 12 in FP64.
 
-Evaluate the increments from one with divided differences of the
-reciprocal gamma polynomial and its recurrence factors. Choose the
-reduction integer for both gamma arguments by rounding their midpoint,
-so their two reduced coordinates lie in $[-9/16,9/16]$. Below $1/2$,
-shift the argument upward with $G(x)=xG(x+1)$. The product
-$P=\prod_j(1+e/(x+j))$ of the shifted ratios advances with
-$(P_{j+1}-1)/e=(P_j-1)/e+P_j/(x+j)$, keeping the increment analytic at
-$e=0$. Arguments within $2^{-20}$ of a nonpositive integer are rejected. The normalized power increment is $\log(w)(\exp(e\log w)-1)/(e\log w)$.
+To avoid division at zeros of $G$, absorb $G(a)G(b)$ into both
+$A_0$ and $B_0$ before subtracting. For $x=a+m$ compute $G(a)$ and
+$(a)_m D(x)$, where $D(x)=(G(x+e)-G(x))/e$. Then
+$(a)_m G(x+e)=G(a)+e(a)_mD(x)$. Apply the same identity to $b$.
+For $x\ge1/2$ use the reciprocal gamma polynomial's divided difference,
+reducing both arguments by rounding their midpoint so the reduced
+coordinates lie in $[-9/16,9/16]$. Below $1/2$, shift upward and use
+
+$$
+G(x)=xG(x+1),\qquad D(x)=G(x+1)+(x+e)D(x+1).
+$$
+
+This recurrence remains regular at $e=0$ and at nonpositive integer $x$.
+The normalized power increment is $\log(w)(\exp(e\log w)-1)/(e\log w)$.
 Its relative-exponential factor is evaluated as $(s-1)/\log s$ for
 $s=\exp(e\log w)$, with limit one at $s=1$.
 
@@ -263,15 +278,15 @@ degree 16 across $z=1$ and at large $|z|$, near-integer gaps $c-a-b$ at
 $z\to1$ including one-ulp offsets, one parameter much smaller than the
 others (with $|a|,|c|$ up to 4, where $z<-1$ reaches the near-one route
 through $c-(c-b)$), the closed forms, poles, random parameters up to 16
-outside the box, and the parameters of the
-straight-edge tensile trace: $F(1/2,42-i;85/2;z)$ for $i\le21$,
+outside the box, and two former straight-edge parameter families retained
+as standalone regression cases, $F(1/2,42-i;85/2;z)$ for $i\le21$,
 $0\le z\le7/8$, and $F(a-83/2,a;85/2;\zeta)$ for $a\in\{41,42\}$,
 $0\le\zeta\le225/289$.
 
 The test asserts the accuracy rule for every finite result, a non-finite
 result for every singular, non-real or out-of-range reference, and
-certification inside the declared domain and for the consumer
-parameters. It prints the largest error in units of $u(1+\kappa)$ and the
-certified coverage outside the box by region.
+a finite result on sampled inputs in the target and on the former wall
+families. Every representable finite reference needs a finite condition estimate. It prints the largest error in units of $u(1+\kappa)$ and the
+observed coverage outside the box by region.
 `scripts/benchmark_special_functions.py` measures CUDA throughput per
 region.

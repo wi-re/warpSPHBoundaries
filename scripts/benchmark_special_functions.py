@@ -4,7 +4,7 @@ Each function runs on a seeded random workload over its declared chart.
 The batch sizes form a scaling sweep; the largest batches are the
 throughput reference and the small ones measure latency. Gauss 2F1 runs
 per region of the real axis inside its declared box |a|,|b|,|c| <= 2 and
-on the straight-edge tensile-trace parameters. Accuracy is qualified by
+on the former straight-edge tensile parameters. Accuracy is qualified by
 tests/test_carlson_library.py and tests/test_hypergeometric_library.py,
 not here.
 """
@@ -86,8 +86,8 @@ def gauss_box(count, precision, region, seed):
             for _ in range(count)]
 
 
-def gauss_consumer(count, precision, seed):
-    """Tensile-trace chord weights and Euler trace parameters, alternating."""
+def gauss_former_wall(count, precision, seed):
+    """Alternate the two former wall families as a standalone regression workload."""
     rng = random.Random(seed)
     rows = []
     for i in range(count):
@@ -117,7 +117,7 @@ def workloads(count, precision):
         ("rc_roots", lambda: [(a, b, 0.) for a, b, _ in ordered_unit(count, precision, 4)], rc_roots, 1),
         *((f"hyp2f1_{region}", lambda region=region, seed=5+i: gauss_box(count, precision, region, seed), gauss, 1)
           for i, region in enumerate(_GAUSS_REGIONS)),
-        ("hyp2f1_consumer", lambda: gauss_consumer(count, precision, 10), gauss, 1),
+        ("hyp2f1_former_wall", lambda: gauss_former_wall(count, precision, 10), gauss, 1),
     )
 
 
