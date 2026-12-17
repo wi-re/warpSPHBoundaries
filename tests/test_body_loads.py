@@ -10,14 +10,13 @@ exact trajectories show that it never moves a body.
 
 from dataclasses import replace
 from fractions import Fraction
-from importlib import import_module
 from pathlib import Path
 import subprocess
 
 import pytest
 import torch
 
-from test_registered_geometry import _maple_literal, _obstacle_body, maple  # noqa: F401
+from test_registered_geometry import _maple_literal, _obstacle_body, maple, run_observed_delta  # noqa: F401
 
 pytestmark = pytest.mark.registered_case
 
@@ -55,25 +54,21 @@ def _bodies(ctx, state, case_name):
                       bodyAccelerations=torch.zeros_like(poses))
 
 
-def _run(case_name, tensor, monkeypatch):
+def _run(case_name, tensor):
     from warpSPH.cases import importCase
-    from warpSPH.runner import RunConfiguration, run
+    from warpSPH.runner import RunConfiguration
 
-    like = tensor(0)
     case = importCase(case_name)
     params = dict(GRAVITY)
     if case_name == "obstaclePair":
         variant = RunConfiguration(case=case.name, variant="circleBox")
         params = dict(variant.resolve(case).params, **GRAVITY)
-    observed = {"loads": [], "states": []}
-    delta = import_module("warpSPH.schemes.weaklyCompressible.deltaSPH")
-    original = delta._deltaSPH_rhs
+    observed = {"loads": [], "measured": [], "states": []}
 
-    def rhs(*args, **kwargs):
-        result = original(*args, **kwargs)
-        observed["loads"].append(result[-1].bodies.detach().cpu().clone())
-        observed.setdefault("measured", []).append(result[-1].measured.detach().cpu().clone())
-        return result
+    def observe(result, _):
+        loads = result[-1]
+        observed["loads"].append(loads.bodies.detach().cpu().clone())
+        observed["measured"].append(loads.measured.detach().cpu().clone())
 
     def initial_conditions(ctx, system):
         case.initialConditions(ctx, system)
@@ -104,12 +99,9 @@ def _run(case_name, tensor, monkeypatch):
         observed["states"].append((step, particles.bodyPoses.cpu().clone(),
                                    particles.bodyVelocities.cpu().clone(), centroids))
 
-    monkeypatch.setattr(delta, "_deltaSPH_rhs", rhs)
-    result = run(replace(case, initialConditions=initial_conditions, acceptedStep=accepted),
-                 device=str(like.device), precision=str(like.dtype).rsplit(".", 1)[-1],
-                 nSteps=STEPS, cudaGraph=False, plot=False, video=False, store=False,
-                 show=False, progress=True, quiet=True, params=params)
-    assert not result.diverged and [state[0] for state in observed["states"]] == list(range(1, STEPS + 1))
+    run_observed_delta(replace(case, initialConditions=initial_conditions, acceptedStep=accepted),
+                       tensor, observe, probes=None, steps=STEPS, params=params)
+    assert [state[0] for state in observed["states"]] == list(range(1, STEPS + 1))
     return observed
 
 
@@ -141,10 +133,10 @@ def _exact(maple, observed):
 
 
 @pytest.mark.parametrize("case_name", ["movingObstacle", "obstaclePair"])
-def test_dynamic_bodies_fall_under_their_weight(tensor, maple, monkeypatch, case_name):
+def test_dynamic_bodies_fall_under_their_weight(tensor, maple, case_name):
     from warpSPH.rigidBody.loads import BodyLoadChannel
 
-    observed = _run(case_name, tensor, monkeypatch)
+    observed = _run(case_name, tensor)
     states, weights, duration = _exact(maple, observed)
     eps = torch.finfo(tensor(0).dtype).eps
     if case_name == "obstaclePair":
