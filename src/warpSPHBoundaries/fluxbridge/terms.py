@@ -278,19 +278,21 @@ def sector_area(rows: InteractionRows, particle: int, hit: ElementInteraction, a
 
 @wp.func
 def support_integrals(rows: InteractionRows, particle: int, hit: ElementInteraction, kernel: wp.int32):
-    """Kernel occupancy, unit-vector integral and area over the full support."""
+    """Occupancy, unit-vector integral, area and affine trace for surface detection."""
     if kernel != wp.static(KernelFunctions.Wendland2.value) and kernel != wp.static(KernelFunctions.Wendland4.value):
-        return scalar_t(wp.nan), vec2(scalar_t(wp.nan)), scalar_t(wp.nan)
+        return scalar_t(wp.nan), vec2(scalar_t(wp.nan)), scalar_t(wp.nan), mat22(scalar_t(wp.nan))
     element = int(hit.element)
     support = rows.supports[particle]
-    if rows.points.shape[1] == 3:
-        return triangle_terms.triangle_support(hit.query, support, rows.points, element, kernel, True)
-    if rows.points.shape[1] == 2:
-        return edge_terms.edge_support(rows, particle, hit, kernel, True)
     if rows.points.shape[1] == 1:
-        mass, cover = disc_terms.disc_mass_and_cover(hit.query, support, rows.points[element, 0],
+        mass, cover, trace = disc_terms.disc_support(hit.query, support, rows.points[element, 0],
                                                      rows.radii[element], kernel)
         area = disc_sector_area(hit.query, support, rows.points[element, 0], rows.radii[element],
                                 vec2(scalar_t(0)), scalar_t(0), scalar_t(1))
-        return mass, cover, area
-    return scalar_t(wp.nan), vec2(scalar_t(wp.nan)), scalar_t(wp.nan)
+        return mass, cover, area, trace
+    if rows.points.shape[1] == 3:
+        mass, cover, area = triangle_terms.triangle_support(hit.query, support, rows.points, element, kernel, True)
+    elif rows.points.shape[1] == 2:
+        mass, cover, area = edge_terms.edge_support(rows, particle, hit, kernel, True)
+    else:
+        return scalar_t(wp.nan), vec2(scalar_t(wp.nan)), scalar_t(wp.nan), mat22(scalar_t(wp.nan))
+    return mass, cover, area, kernel_affine_trace(rows, particle, hit, kernel)

@@ -477,25 +477,24 @@ sum before scaling the displacement.
 `edges/tensile_trace.py` writes $w^5$ in the Bernstein basis of $r$ and
 $1-r$, whose coefficients are all positive, and contracts it with exact
 moments in one of two charts. An interval whose Euler coordinates $x=r+s$
-differ by at most a factor of 256 uses the Euler chart on the interval
-itself. There $r$ and $1-r$ are quadratics over a linear denominator, and
-the moments scaled by $\sqrt{x_1/x_0}^{\,i}$ stay within the FP32 range.
-Longer intervals use the sum or difference of prefixes from the foot of
-the perpendicular. Each chart's moments follow from one pair of real
-$_2F_1$ seeds by outward Pearson recurrences with positive multipliers, so
-an interaction evaluates at most two $_2F_1$ pairs. A prefix with
-$\kappa=2d/(r+d)<1/8$ starts from an elementary logarithm instead. That
-start loses accuracy as $\kappa$ grows, while the Gauss seed is unresolved
-as $\kappa\to0$.
+differ by at most a factor of 32 uses the Euler chart on the interval
+itself. There $r$ and $1-r$ are quadratics over a linear denominator.
+Two fixed twelve-stage Stieltjes fractions seed the outward recurrences
+for the scaled moments. Longer intervals combine endpoint primitives
+from the foot of the perpendicular. A primitive uses the Euler chart for
+$r+|s|\le32d$ and an elementary logarithm otherwise. Symmetric endpoints
+share their primitive. This costs at most two seed pairs per clipped edge,
+hence at most six per triangle. No wall term calls the general Gauss evaluator.
+[Reduction and truncation bounds](derivations/triangle-polygon-moments.md) ·
 [Independent triangle and floor references](../maple/72_triangle_tensile_shift.mpl)
 
 **Disc tensile gradient.** For Wendland C2 and C4, a disc returns the same
 $T$ along the query's direction from the centre. A cavity (negative radius)
 returns its opposite, since $T$ over the whole support vanishes. Other
-kernels are rejected at setup. `disc_tensile_flux` contracts $w^4w'$, of
-degree 27 (C2) or 42 (C4), in a positive Bernstein basis against the
-Chebyshev moments of the shared Carlson arc series. Every disc radius and
-query support is covered.
+kernels are rejected at setup. The fifth powers have degrees 25 and 40.
+The angular weight raises the degrees of $w^4w'/r$ from 23 and 38 to
+27 and 42. `disc_tensile_flux` contracts the weighted polynomials in a
+positive Bernstein basis against the shared Carlson arc moments.
 [Exact disc reduction](derivations/circle-boundary.md#fifth-power-wall-shift-for-the-two-dimensional-cylinder-wake) ·
 [Carlson series](derivations/disc-wendland6.md#a-single-generating-integral-for-the-polynomial-weights) ·
 [Maple reference](../maple/73_disc_tensile_shift.mpl) ·
@@ -730,14 +729,15 @@ accepted sampled update.
 **Evaluation and checks.** Triangles and polygons share one directed-edge
 kernel trace ([derivation](derivations/triangle-polygon-moments.md),
 [`edges/kernel_trace.py`](../src/warpSPHBoundaries/fluxbridge/edges/kernel_trace.py)).
-Discs use the placeholder [below](#disc-terms).
+Discs use the [factored circular arc reduction](#disc-terms).
 [`tests/test_continuity_wall.py`](../tests/test_continuity_wall.py) adds
 triangle, polygon and disc bodies to `openFlow`, `movingObstacle`,
 `drivenSquare` and `obstaclePair`. It compares `G` and the returned rate
 with [`maple/27_continuity_wall.mpl`](../maple/27_continuity_wall.mpl) on the
 same inputs, in FP32 and FP64 on CPU and CUDA. It covers all seven kernels
 at the first stage, periodic seams and rotation. Its tolerance is
-`ε (C/h)(6 · degree · Σ|c| + 8 L/h)`, with `L` the domain extent.
+`ε (C/h)(6 · steps · Σ|c| + 8 L/h)`, with `L` the domain extent. The step count is
+the kernel degree plus four for discs and the kernel degree for straight sides.
 Throughput: `scripts/bench_continuity_wall.py`.
 
 ### δ⁺ pressure force (PLAN step 13)
@@ -762,10 +762,10 @@ counts. It adds $C=(C-\lambda I)+\lambda I$ to the fluid covariance
 before computing the LambdaGrad normals. Barecasco classification and mask
 dilation use the combined support.
 
-The first pass calls `support_integrals` for occupancy, cover vector and
-total area. Straight sides share the local edge coordinates and occupied
-angle. On a disc the cover integral and occupancy use the same centred
-Carlson moments. Only the first four coefficients are needed for the
+The first pass calls `support_integrals` once and receives occupancy,
+cover vector, total area and the affine trace $C-\lambda I$, in that order.
+On a disc, occupancy, cover and both principal trace components share
+one set of centred Carlson moments. Only the first four coefficients are needed for the
 unit-vector integral. The second pass uses `sector_area` with the axis
 from the combined particle and wall cover. For a circular cavity, subtract
 the disc area from the requested sector and reverse the cover vector.
@@ -936,11 +936,8 @@ The `C − λI` term itself is checked in
 
 Every disc term is one function in `discs/` behind the shared entry point.
 Discs are wired through placement, search, dispatch, the warpSPH operations,
-the registered-case probes and the benchmark. Replacing a disc term changes
-only these:
-- the function body, exact for every radius;
-- its Maple acceptance reference;
-- its derivation note.
+the registered-case probes and the benchmark. Check standalone and joint
+requests against the same independent area moments.
 
 The gradient `disc_kernel_gradient` (`discs/terms.py`) evaluates the
 factored Carlson arc reduction (`discs/factored.py`) for every radius and
@@ -960,7 +957,9 @@ distance in supports and `L = r² − a²`, reflection leaves
 
 over the half-angle `u` at the centre. `factored.disc_trace_moments`
 contracts each kernel layer with these linear factors in the gradient's
-Carlson measure, so near-centre and large-radius queries do not cancel.
+Carlson measure. On $[a,q]$ with half-width $h_0$ and midpoint $m$,
+form $b-m$ as $(b-q)+h_0$. On a complete arc this retains $h_0$ even
+when $b$ and $m$ round to the same radius.
 A concentric query gives `−sign(R) π C₂ ρ² w(ρ) I`.
 [`tests/test_affine_trace.py`](../tests/test_affine_trace.py) compares it
 on registered disc cases with the area moments `I_{e_j+e_k}[K_1]` and

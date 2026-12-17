@@ -26,7 +26,7 @@ def _occupancies(rows: fb.InteractionRows, kernel: int, result: wp.array3d(dtype
         hit = fb.element_interaction(rows, row, candidate)
         if hit.active:
             result[0, row, int(hit.element)] = fb.kernel_occupancy(rows, row, hit, kernel)
-            mass, direction, area = fb.support_integrals(rows, row, hit, kernel)
+            mass, direction, area, _ = fb.support_integrals(rows, row, hit, kernel)
             result[1, row, int(hit.element)] = mass
 
 
@@ -148,10 +148,14 @@ def _surface_support(rows: fb.InteractionRows, out: wp.array2d(dtype=scalar_t)):
             out[i, 4] += fb.sector_area(rows, i, hit, from_axis, scalar_t(.6), scalar_t(-.8))
             diagonal = wp.sqrt(scalar_t(.5))
             out[i, 5] += fb.sector_area(rows, i, hit, vec2(-diagonal, diagonal), diagonal, diagonal)
-            _, direction, occupied = fb.support_integrals(rows, i, hit, wp.static(KernelFunctions.Wendland4.value))
+            mass, direction, occupied, trace = fb.support_integrals(rows, i, hit, wp.static(KernelFunctions.Wendland4.value))
             out[i, 6] += direction[0]
             out[i, 7] += direction[1]
             out[i, 8] += occupied
+            if rows.points.shape[1] == 1:
+                out[i, 9] += mass + trace[0, 0]
+                out[i, 10] += mass + trace[1, 1]
+                out[i, 11] += trace[0, 1]
 
 
 @pytest.mark.parametrize("kind", ["triangles", "polygons"])
@@ -230,14 +234,14 @@ def test_barecasco_coverage_at_disc(tensor, maple):
     supports = h.expand(len(queries)).clone()
     supports[-2:] = 2 * radius
     adj = fb.build_adjacency(group, queries, supports, config.domain)
-    actual = queries.new_zeros((len(queries), 9))
+    actual = queries.new_zeros((len(queries), 12))
     fb.evaluate({"discs": adj}, queries, supports, config.domain,
                 operation={"discs": _surface_support}, status=adj.status, outputs=(wp.from_torch(actual),))
 
     # Cartesian slices perpendicular to the inward axis cut the wedge at
     # y=3x/4. Split where it crosses each circle and at the common chord.
     source = rf"""read "maple/moment_reference.mpl":
-Digits := 50:
+Digits := 100:
 R := {_maple_literal(float(radius))}:
 c := {_maple_literal(centre.tolist())}:
 positions := {_maple_literal(queries.tolist())}:
@@ -246,6 +250,8 @@ primitive := (a,x) -> (x*sqrt(a^2-x^2)+a^2*arcsin(x/a))/2:
 for j to nops(positions) do
     q := positions[j]: d := q[1]-c[1]: h := supports[j]:
     m := (profile,alpha) -> MomentReference:-Moment(["disc",c,R],q,h,"Wendland2",profile,alpha):
+    cov := alpha -> MomentReference:-Moment(["disc",c,R],q,h,"Wendland4","K1",alpha):
+    printf("COV %.25e %.25e %.25e\n",evalf(cov([2,0])),evalf(cov([0,2])),evalf(cov([1,1]))):
     disk := m("unit",[0,0]):
     cover := -Pi*h^3/3*m("coneK1",[1,0]):
     lo := max(0,d-R): hi := min(h,d+R):
@@ -278,11 +284,18 @@ quit:
 """
     proc = subprocess.run([maple, "-q"], input=source, cwd=Path(__file__).resolve().parents[1],
                           text=True, capture_output=True, check=True, timeout=90)
+    assert wp.to_torch(adj.status).item() == 0
+    assert not proc.stderr and "Error" not in proc.stdout, proc.stdout + proc.stderr
+    covariance = tensor([[float(x) for x in line.split()[1:]] for line in proc.stdout.splitlines()
+                         if line.startswith("COV ")])
+    assert covariance.shape == actual[:, 9:].shape, proc.stdout + proc.stderr
+    assert (covariance[:, :2] > .1).any(dim=0).all()
     expected = tensor([[float(x) for x in line.split()[1:]] for line in proc.stdout.splitlines()
                        if line.startswith("DISC ")])
     expected = torch.cat((expected, expected[:, :3]), dim=1)
-    assert expected.shape == actual.shape, proc.stdout + proc.stderr
+    assert expected.shape == actual[:, :9].shape, proc.stdout + proc.stderr
     assert (expected[:-2, 0] > 0).all() and (expected[:, 3] > 0).all()
     tol = 3e-6 if actual.dtype == torch.float32 else 2e-13
     scale = supports[:, None].square()
-    torch.testing.assert_close(actual / scale, expected / scale, atol=tol, rtol=tol)
+    torch.testing.assert_close(actual[:, 9:], covariance, atol=tol, rtol=tol)
+    torch.testing.assert_close(actual[:, :9] / scale, expected / scale, atol=tol, rtol=tol)

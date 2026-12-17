@@ -33,13 +33,12 @@ def _evaluate_cavity(rows: fb.InteractionRows, kernel: int, out: wp.array2d(dtyp
                 out[i, 6] = contact.gap/h
                 out[i, 7] = contact.normal[0]
             out[i, 8] = fb.body_contact(rows, i, j).offset[0]/h
-            mass, cover, area = fb.support_integrals(rows, i, hit, kernel)
+            mass, cover, area, trace = fb.support_integrals(rows, i, hit, kernel)
             out[i, 9] = mass
             out[i, 10] = cover[0]/(h*h)
             out[i, 11] = area/(h*h)
             up = vec2(scalar_t(0), scalar_t(1))
             out[i, 12] = fb.sector_area(rows, i, hit, up, scalar_t(1), scalar_t(0))/(h*h)
-            trace = fb.kernel_affine_trace(rows, i, hit, kernel)
             out[i, 13] = trace[0, 0]
             out[i, 14] = trace[1, 1]
 

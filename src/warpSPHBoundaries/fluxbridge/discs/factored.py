@@ -8,7 +8,7 @@ from warpSPHCore.enumTypes import KernelFunctions
 from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.kernels.eval_kernel import eval_dkdq
 from warpSPHCore.wp_type_config import scalar_t
-from ..math.kernel_layers import kernel_layers
+from ..math.kernel_layers import KernelLayers, kernel_layers
 from ..math.elliptic import (_DUPLICATION_LIMIT, _RELATIVE_SPREAD, _UNIT_ROUNDOFF, _duplication_step,
                              carlson_rf_tail)
 
@@ -437,6 +437,47 @@ def disc_flux(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly,
 
 
 @wp.func
+def trace_layer(layers: KernelLayers, i: int, rho: scalar_t, d: scalar_t,
+                a: scalar_t, b: scalar_t, margin: scalar_t, excess: scalar_t,
+                width: scalar_t, measure: scalar_t, rf: scalar_t, moments: poly):
+    """Contract both trace components with the current layer's Carlson moments."""
+    zero = scalar_t(0)
+    two_d = scalar_t(2)*d
+    h = scalar_t(.5)*width
+    mid = a+h
+    # Horner in knot - r = remainder - h t; endpoint is w at r = a.
+    remainder = wp.max(zero,-excess)+h
+    profile = type(moments)()
+    endpoint = zero
+    for k in range(layers.degree+1):
+        n = layers.degree-k
+        profile = times_linear(profile,k-1,remainder,-h)
+        profile[0] += layers.coefficients[i,n]
+        endpoint = endpoint*margin+layers.coefficients[i,n]
+    degree = layers.degree
+
+    # L = (h + h t)((mid + a) + h t).
+    square = type(moments)()
+    square[0] = h*(mid+a)
+    square[1] = h*(mid+a)+h*h
+    square[2] = h*h
+    first = -square
+    first[0] += two_d*(rho-d)
+    second = -square
+    second[0] += two_d*rho
+    axial_profile = product(product(profile,first),second)
+    sides = times_linear(times_linear(profile,degree,h,h),degree+1,mid+a,h)
+    # b - mid = (b - q) + h. On a whole arc the first term is
+    # exactly zero, even when b and mid round to the same radius.
+    sides = times_linear(times_linear(sides,degree+2,wp.max(zero,excess)+h,-h),degree+3,b+mid,h)
+
+    axial = measure*integrate(axial_profile,endpoint*(two_d*(rho-d))*(two_d*rho),
+                               a,width,rf,moments,False)
+    transverse = measure*integrate(sides,zero,a,width,rf,moments,False)
+    return axial, transverse
+
+
+@wp.func
 def disc_trace_moments(rho: scalar_t, d: scalar_t, kernel: int, coefficients: poly):
     """Arc integrals over du of w (2d(rho-d) - L)(2d rho - L) and w (r-a)(r+a)(b-r)(b+r).
 
@@ -454,7 +495,6 @@ def disc_trace_moments(rho: scalar_t, d: scalar_t, kernel: int, coefficients: po
     if rho == zero or (wp.max(one,half_span)-centre)+wp.min(one,half_span)<=zero:
         return zero, zero
     b = rho+d
-    two_d = scalar_t(2)*d
     layers = kernel_layers(kernel)
     moments = type(coefficients)()
     rf = zero
@@ -465,42 +505,14 @@ def disc_trace_moments(rho: scalar_t, d: scalar_t, kernel: int, coefficients: po
         margin,excess,q,width,sine,lower = arc_layer(layers.radii[i],a,b,centre,half_span)
         if margin<=zero:
             continue
-        h = scalar_t(.5)*width
-        mid = a+h
         if excess>zero or not have_whole_arc:
             rf,moments = radial_measure(scalar_t(2)*a/(a+q),lower,one+width/(b+a),coefficients)
             have_whole_arc = excess<=zero
 
-        # Horner in knot - r = remainder - h t; endpoint is w at r = a.
-        remainder = wp.max(zero,-excess)+h
-        profile = type(coefficients)()
-        endpoint = zero
-        for k in range(layers.degree+1):
-            n = layers.degree-k
-            profile = times_linear(profile,k-1,remainder,-h)
-            profile[0] += layers.coefficients[i,n]
-            endpoint = endpoint*margin+layers.coefficients[i,n]
-        degree = layers.degree
-
-        # L = (h + h t)((mid + a) + h t).
-        square = type(coefficients)()
-        square[0] = h*(mid+a)
-        square[1] = h*(mid+a)+h*h
-        square[2] = h*h
-        first = -square
-        first[0] += two_d*(rho-d)
-        second = -square
-        second[0] += two_d*rho
-        axial_profile = product(product(profile,first),second)
-        sides = times_linear(times_linear(profile,degree,h,h),degree+1,mid+a,h)
-        # b - mid = (b - q) + h. On a whole arc the first term is
-        # exactly zero, even when b and mid round to the same radius.
-        sides = times_linear(times_linear(sides,degree+2,wp.max(zero,excess)+h,-h),degree+3,b+mid,h)
-
         measure = scalar_t(2)*sine/(q+a)
-        axial += measure*integrate(axial_profile,endpoint*(two_d*(rho-d))*(two_d*rho),
-                                   a,width,rf,moments,False)
-        transverse += measure*integrate(sides,zero,a,width,rf,moments,False)
+        along, across = trace_layer(layers,i,rho,d,a,b,margin,excess,width,measure,rf,moments)
+        axial += along
+        transverse += across
     return axial, transverse
 
 

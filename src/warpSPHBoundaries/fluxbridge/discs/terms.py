@@ -38,7 +38,7 @@ from ..types.geometry import mat22, vec2
 from ..types.terms import Term
 from .factored import WIDTH, disc_flux, disc_tensile_flux, disc_trace_moments, poly
 from .volume import (FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_cover,
-                     disc_occupancy_cover, disc_volume_moment)
+                     disc_support_moments, disc_volume_moment)
 
 # Requests this discretization evaluates.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
@@ -78,15 +78,6 @@ def disc_cover_vector(query: vec2, support: scalar_t, centre: vec2, radius: scal
     outward = query - centre
     axial = disc_cover(wp.abs(radius) / support, wp.length(outward) / support)
     return wp.normalize(outward) * (wp.sign(radius) * support * support * axial)
-
-
-@wp.func
-def disc_mass_and_cover(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
-                        kernel: wp.int32):
-    outward = query - centre
-    mass, axial = disc_occupancy_cover(radius / support, wp.length(outward) / support,
-                                       kernel, _occupancy_moments())
-    return mass, wp.normalize(outward) * (wp.sign(radius) * support * support * axial)
 
 
 @wp.func
@@ -149,24 +140,47 @@ def disc_kernel_gradient(query: vec2, support: scalar_t, centre: vec2, radius: s
 
 
 @wp.func
-def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
-                      kernel: wp.int32) -> mat22:
-    """C - λI of the disc's solid within the support; dimensionless (module docstring)."""
-    delta = query - centre
-    distance = wp.length(delta)
-    rho = wp.abs(radius) / support
+def _world_trace(delta: vec2, distance: scalar_t, d: scalar_t, rho: scalar_t, radius: scalar_t,
+                 kernel: wp.int32, axial: scalar_t, transverse: scalar_t) -> mat22:
     norm = eval_C_d(2, kernel)
     if distance == scalar_t(0):
         isotropic = scalar_t(0)
         if rho < scalar_t(1):
             isotropic = -wp.sign(radius) * scalar_t(wp.pi) * norm * rho * rho * eval_k(rho, 2, kernel)
         return mat22(isotropic, scalar_t(0), scalar_t(0), isotropic)
-    d = distance / support
-    axial, transverse = disc_trace_moments(rho, d, kernel, _trace_coefficients())
     scale = -wp.sign(radius) * norm / (d * d)
     axis = delta / distance
     normal = vec2(-axis[1], axis[0])
     return wp.outer(axis, axis) * (scale * axial) + wp.outer(normal, normal) * (scale * transverse)
+
+
+@wp.func
+def disc_affine_trace(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t,
+                      kernel: wp.int32) -> mat22:
+    """C - λI of the disc's solid within the support; dimensionless (module docstring)."""
+    delta = query - centre
+    distance = wp.length(delta)
+    rho = wp.abs(radius) / support
+    d = distance / support
+    axial, transverse = scalar_t(0), scalar_t(0)
+    if distance > scalar_t(0):
+        axial, transverse = disc_trace_moments(rho, d, kernel, _trace_coefficients())
+    return _world_trace(delta, distance, d, rho, radius, kernel, axial, transverse)
+
+
+# One Wendland layer. C4 has degree eight, plus four angular factors.
+_support_coefficients = wp.types.vector(length=13, dtype=scalar_t)
+
+
+@wp.func
+def disc_support(query: vec2, support: scalar_t, centre: vec2, radius: scalar_t, kernel: wp.int32):
+    delta = query - centre
+    distance = wp.length(delta)
+    d = distance / support
+    rho = radius / support
+    mass, cover, axial, transverse = disc_support_moments(rho, d, kernel, _support_coefficients())
+    trace = _world_trace(delta, distance, d, wp.abs(rho), radius, kernel, axial, transverse)
+    return mass, wp.normalize(delta) * (wp.sign(radius) * support * support * cover), trace
 
 
 # The C4 tensile contraction reaches degree 42.
