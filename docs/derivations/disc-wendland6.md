@@ -41,23 +41,216 @@ The quotient is a polynomial. The gradient needs coefficients through degree 13 
 
 The evaluator uses the shared scalar Carlson duplication step. For Wendland6 it carries the 14 coefficients through the Carlson–FitzSimons third-kind update (Appendix A.3). Homogenizing the pole with $1+t$ expresses its roots in terms of $\sqrt{1+t}$ and $\sqrt{1-t}$ and avoids separately expanding and then cancelling $1/(1+t)$. The truncated coefficient arithmetic is exact through the requested polynomial degree in real arithmetic. After $m$ duplications the third-kind integral splits into the accumulated $R_C$ sum and $4^{-m}R_J(x_m,y_m,z_m,p_m(t))$. Each step shifts all four arguments by the same $\lambda_m$, which depends on $x_m,y_m,z_m$ only, and divides them by four. The moving pole therefore stays $p_m(t)=p_m-4^{-m}A\kappa(t)$, with $\kappa=2t/(1+t)$ for power moments and $4t/(1+t)^2$ for Chebyshev moments.
 
-**The $R_C$ sum.** The update keeps $S_m=\sqrt{\varepsilon_m}\cot\theta_m$ with $\varepsilon_m=4^{-m}\delta$: the reflection halves $\theta$ and the update adds the step's $R_C$ angle. The sum is therefore $\theta_m/\sqrt{\varepsilon_m}=R_C(1,1+e)/S_m$ with $e=\varepsilon_m/S_m^2$, and $R_C(1,1+e)=\sum_n(-e)^n/(2n+1)$. The evaluator keeps $n\le5$, so the first omitted term $e^6/13$ is below the unit roundoff $u$ once $|e|\le(13u)^{1/6}$. On an occupied arc $A\le1$, so $\delta\ge0$ and $\theta_0\le\pi/2$. With $e=\tan^2\theta_m$ and $\theta_m\le\pi/2^{m+1}$ this needs three steps in FP32 and five in FP64. The constant coefficient of $e$ is not a usable test: at contact on a whole circle $S_0$ vanishes at $t=1$, and $e$ stays small at $t=0$ while it is still of order one near $t=1$. The $\ell_1$ norm of its coefficients is a valid bound, but it grows with the coefficient index and keeps the Chebyshev series at the step cap.
+#### The terminal polynomials
 
-**The remainder.** With $\mu=(x_m+y_m+z_m+2p_m)/5$ the Carlson mean is $\mu(1-\eta)$, where $\eta=\tfrac25 4^{-m}(A/\mu)\kappa$. Set $u=1/(1-\eta)$ and $w=u-1$. Every delta is then affine in $w$:
+Write $B=(1+t)^s$ and $B_-=(1-t)^s$, with $s=1$ for power
+moments and $s=2$ for Chebyshev moments. In both charts let
+$W(t)=A R_J/(3B)$ with pole $A B_-/B$. In the second chart this
+is $\langle v/(1-2tz+t^2)\rangle$. The generating function of the
+actual Chebyshev moments is $(W(0)+(1-t^2)W(t))/2$, so the
+degree-42 contraction needs $W_{42}$ and $W_{40}$.
+
+After $m$ duplications the exact correction is $L_m=W-W_m$, where
+$W_m=a_m R_J(x_m,y_m,z_m,p_m(t))/(3B)$ and $a_m=4^{-m}A$.
+In the homogenized Carlson–FitzSimons update put
 
 $$
-X=\frac{\mu-x_m}{\mu}-\frac{x_m}{\mu}w,\qquad Y,\ Z\ \text{likewise},\qquad P=-\frac{X+Y+Z}{2}.
+D=(B_--YB)(B_--ZB)(A B_--B),\qquad e=4^{-m}D/S_m^2 .
 $$
 
-Carlson's degree-five tail ([DLMF 19.36.2](https://dlmf.nist.gov/19.36.E2)), with $E_n$ the elementary symmetric functions of $(X,Y,Z,P,P)$, is a degree-five polynomial $T(w)$ with scalar coefficients. Its value is $R_J=\mu^{-3/2}u^{3/2}T(w)$. With $c=\tfrac25 4^{-m}A/\mu$ the factor $1-\eta$ is $q/(1+t)$ with $q=1+(1-2c)t$ for power moments and $q/(1+t)^2$ with $q=1+(2-4c)t+t^2$ for Chebyshev moments. So $u=\mathrm{plus}/q$, $w=\gamma t/q$ with $\gamma=2c$ or $4c$, and
+Here $S_m$ is the homogenized accumulator including the initial
+correction. Reflection and addition in the third-kind duplication give
+$L_m=\sqrt B\,\arctan(\sqrt e)/(S_m\sqrt e)$. Consequently
 
 $$
-\frac{R_J}{\mathrm{plus}}=\mu^{-3/2}\sqrt{\mathrm{plus}}\sum_{j=0}^{5}T_j\gamma^j t^j q^{-(j+3/2)}.
+\theta_m=\sqrt{4^{-m}D/B}\,L_m,\qquad
+e=\tan^2\theta_m,\qquad
+\frac{\sqrt B}{S_m}=L_m\frac{\tan\theta_m}{\theta_m}.
 $$
 
-Each $q^{-\alpha}$ follows a two-term binomial recurrence, or for Chebyshev moments the three-term Gegenbauer recurrence at $x=\gamma/2-1\in[-1,0]$. Only the power-moment factor $\sqrt{1+t}$ needs a series product. $R_F$ uses the scalar degree-five tail.
+The formulas extend at zero determinant by their Taylor limits. The
+evaluator approximates $\arctan(\sqrt e)/\sqrt e$ by
+$\sum_{j=0}^5(-e)^j/(2j+1)$. [Carlson and FitzSimons](https://doi.org/10.1016/S0377-0427(00)00282-X)
 
-**Stopping rule.** The loop runs at least those three or five steps. It then stops once the spread of $x_m,y_m,z_m,p_m$ is at most the scalar evaluators' threshold ($2^{-5}$ in FP32, $2^{-10}$ in FP64). At $A=0$ there is no remainder and only the minimum applies. The previous counts, 14 FP32 and 22 FP64 steps, remain the cap. The angle bound and the spread threshold hold for real $t$. A bound over the unit disc, which would control every series coefficient, remains open; the Maple probes check the coefficients through the contraction. At $a=0$ the scaled initial update has a finite limit, the later pole fractions vanish, and the term $aR_F$ tends to zero. [Carlson and FitzSimons](https://doi.org/10.1016/S0377-0427(00)00282-X) · [Shared duplication step](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
+For $W_m$ put $\mu=(x_m+y_m+z_m+2p_m)/5$ and
+$\eta=\tfrac25(a_m/\mu)\kappa(t)$, so the moving mean is
+$\mu(t)=\mu(1-\eta)$. With $U=1/(1-\eta)$ and $w=U-1$,
+the ordinary deltas are $X=X(0)-(x_m/\mu)w$, and likewise
+for $Y,Z$. The pole delta is $P=-(X+Y+Z)/2$.
+Carlson's degree-five polynomial in these deltas gives
+$R_J\simeq\mu^{-3/2}U^{3/2}T(w)$ with scalar coefficients $T_j$.
+Put $c=\tfrac25 a_m/\mu$. With $Q=1+(1-2c)t$ for power moments
+and $Q=1+(2-4c)t+t^2$ for Chebyshev moments, $U=B/Q$ and
+$w=\gamma t/Q$, where $\gamma=2c$ or $4c$. The approximation
+before multiplying by $a_m/3$ is
+
+$$
+\mu^{-3/2}\sqrt B\sum_{j=0}^5 T_j\gamma^j t^j Q^{-(j+3/2)} .
+$$
+
+Each $Q^{-\alpha}$ follows a two-term binomial recurrence or the
+three-term Gegenbauer recurrence at $x=\gamma/2-1\in[-1,0]$
+in the Chebyshev chart. $R_F$ uses the scalar degree-five tail.
+[Carlson terminal polynomial](https://dlmf.nist.gov/19.36.E2)
+
+#### A bound for every retained moment
+
+Changing back from $T$ to $v$ gives the positive weighted measure
+
+$$
+d\nu=\frac{\sqrt v\,dv}
+ {2\sqrt{(1-v+Yv)(1-v+Zv)(A+(1-A)v)}}.
+$$
+
+For $0\le A,Y\le1$ and $1\le Z\le2$, its mass $W(0)$ lies between
+$1/(3\sqrt2)$ and $1$. The bounds follow from
+$\sqrt v\,dv/(2\sqrt2)\le d\nu\le dv/(2\sqrt{1-v})$
+and extend to contact at $A=0$.
+
+By the defining integral for $R_J$, $W_m$ also has a positive
+measure with the same generating kernel. Its variable is
+$z'=2a_m/(T+p_m)-1\in[-1,1]$, since $B(T+p_m(t))$ factors as
+$(T+p_m)(1-tz')$ or $(T+p_m)(1-2tz'+t^2)$. The first duplication
+adds a common shift of at least $\sqrt A$ before division by four.
+The smallest argument is then at least $\sqrt A/4$ and is
+nondecreasing. For $A>0$ and $m\ge1$ this gives
+
+$$
+\frac{W_m(0)}{W(0)}
+\le\frac{a_m}{3(\sqrt A/4)^{3/2}W(0)}
+\le C_m,\qquad C_m=8\sqrt2\,4^{-m}.
+$$
+
+At $A=0$ take $W_m=0$. On $|t|=r<1$ both generating kernels have
+magnitude at most $(1-r)^{-s}$. For the Chebyshev kernel the denominator
+factors into two linear factors with unit-modulus slopes. Hence
+$|L_m|/W(0)\le J=(1+C_m)/(1-r)^s$.
+
+For the $R_C$ polynomial, bound $|D/B|\le G$ using
+
+$$
+G=\begin{cases}
+(1+r)^2(1+3r)/(1-r),&s=1,\\
+(1+r)^4(1+6r+r^2)/(1-r)^2,&s=2 .
+\end{cases}
+$$
+
+Each determinant factor is affine in its parameter, so the largest
+modulus is bounded by its values at the two parameter endpoints.
+The factors for $Y,A\in[0,1]$ have bound $(1+r)^s$. The Chebyshev
+factor for $Z$ at its two endpoints is $-4t$ or $-1-6t-t^2$.
+Set $h^2=4^{-m}GJ^2$, $b_0=1-h^2/2$ and $E=h^2/b_0^2$.
+For $b_0>0$ and $E<1$, $h$ bounds $|\theta_m|$ below the first
+pole of the tangent. The Taylor coefficients of $\tan$ are
+nonnegative, so $|\tan\theta_m/\theta_m|\le\tan h/h\le1/b_0$
+and $|e|\le E$. The omitted series therefore gives
+
+$$
+\frac{\max_{|t|=r}|\Delta L_m(t)|}{W(0)}
+\le\frac{J}{b_0}\frac{E^6}{13(1-E)} .
+$$
+
+For the terminal $R_J$ polynomial, let $d_0$ bound the five deltas
+at $t=0$. From $a_m/\mu\le4^{1-m}$ we have
+$|\eta|\le H_\eta=(2/5)4^{1-m}K$, where $K=2r/(1-r)$
+in the power chart and $K=4r/(1-r)^2$ in the Chebyshev chart.
+The ordinary deltas at $t$ are $(X(0)-\eta)/(1-\eta)$ and its
+counterparts. The pole delta is $(P(0)+(3/2)\eta)/(1-\eta)$.
+They are all bounded by $\beta=(d_0+3H_\eta/2)/(1-H_\eta)$
+when $H_\eta<1$.
+
+For real $t$ near zero, changing the integration variable to
+$v'=\mu(t)/(T+\mu(t))$ in the normalized $R_J$ integral gives
+
+$$
+\mu(t)^{3/2}R_J(t)=
+\frac32\int_0^1 {v'}^{1/2}
+\prod_{j=1}^5 (1-X_j(t)v')^{-1/2}\,dv'.
+$$
+
+Its convergent series extends to the complex circle for $\beta<1$.
+The coefficient mass at homogeneous degree $k$ is at most
+$(5/2)_k\beta^k/k!$ before integrating and $(3/2)_k\beta^k/k!$
+afterwards, where $(a)_k$ is the rising factorial.
+The terminal polynomial retains degrees through five. The remaining
+ratios are bounded by $(15/14)\beta$, so for $\beta<14/15$,
+
+$$
+\frac{\max_{|t|=r}|\Delta W_m(t)|}{W(0)}
+\le C_m\left(\frac{1+d_0}{1-H_\eta}\right)^{3/2}
+(1-r)^{-s}\frac{(3/2)_6}{6!}\frac{\beta^6}{1-15\beta/14}.
+$$
+
+The prefactor uses $a_m/(3\mu^{3/2})\le(1+d_0)^{3/2}W_m(0)$,
+obtained by replacing the duplicated arguments by $(1+d_0)\mu$
+in the positive integral at zero.
+
+Cauchy's coefficient estimate multiplies either bound by $r^{-N}$
+to cover degrees through $N$ in the power chart. The Chebyshev
+multiplier is $r^{-N}(1+r^2)/2$ because the positive-degree
+coefficients come from $(1-t^2)W(t)/2$. This multiplier also
+bounds the error at degree zero for $N\ge1$.
+
+#### Sufficient duplication counts
+
+If the spread is at most a fraction $\sigma$ of the largest
+duplicated argument, take $d_0=\sigma/(1-\sigma)$.
+Using the existing spread limits $2^{-5}$ in FP32 and $2^{-10}$ in
+FP64, these minimum counts put the combined truncation error below
+$u W(0)$ for each coefficient through $N$, where $u$ is the
+unit roundoff. The two circle radii are proof parameters.
+
+| Chart | $N$ | Precision | Minimum $m$ | $R_C$ radius | $R_J$ radius | Combined bound in units of $uW(0)$ |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Power | 15 | FP32 | 6 | 0.32 | 0.86 | < 0.060 |
+| Power | 15 | FP64 | 8 | 0.32 | 0.83 | < 0.564 |
+| Chebyshev | 27 | FP32 | 9 | 0.31 | 0.89 | < 0.076 |
+| Chebyshev | 27 | FP64 | 12 | 0.31 | 0.91 | < 0.00057 |
+| Chebyshev | 42 | FP32 | 11 | 0.44 | 0.95 | < 0.011 |
+| Chebyshev | 42 | FP64 | 13 | 0.44 | 0.94 | < 0.318 |
+
+The power bound covers the 16-coefficient trace and first-mass
+workspaces. The joint occupancy, cover and trace uses 13 coefficients.
+The C2 tensile contraction uses degree 27 and the C4 tensile
+contraction degree 42. Their shared workspace carries 43 coefficients.
+
+The fixed caps suffice when the relative-spread test has yet to pass.
+For positive $A$, let $r_j$ be the ratio of the smallest ordinary
+argument to the largest after $j$ duplications. The first shift gives
+$r_1\ge\sqrt A/4$, and subsequent shifts give
+$r_{j+1}\ge\sqrt{r_j}/(1+\sqrt{r_j})\ge\sqrt{r_j}/2$.
+Thus $r_j\ge A^{2^{-j}}/4$. For a representable positive $A$,
+$r_j\ge1/8$ at $j=8$ in FP32 or $j=11$ in FP64, including the smallest
+subnormal. The pole at $t=0$ stays between the ordinary extrema.
+The spread divides by four each step and the minimum is nondecreasing.
+This gives $d_0\le8\cdot4^{-(m-j)}$ at the existing caps of $m=14$
+and $m=22$. Using those bounds and the listed radii keeps the
+combined error below $6\cdot10^{-13}uW(0)$ in FP32 and
+$4\cdot10^{-27}uW(0)$ in FP64. At $A=0$ the $R_J$ terminal
+vanishes and the $R_C$ minimum suffices.
+
+For the scalar $R_F$ terminal the same expansion now has three
+half-power factors and weight $(1/2){v'}^{-1/2}$.
+The first omitted majorant is $(1/2)_6 d_0^6/6!$, with $d_0$
+now computed from the three deltas normalized by the $R_F$ mean.
+Subsequent ratios are below $d_0$. The relative bound
+$\sqrt{1+d_0}(1/2)_6 d_0^6/[6!(1-d_0)]$ is below one unit roundoff
+under either spread threshold and at its cap. At contact the
+product $aR_F$ has limit zero.
+
+These bounds concern exact-arithmetic truncation on the normalized
+arc. Coefficient rounding, the geometry and physical contractions
+require separate checks. A small or cancelling moment may have
+absolute error of order $u W(0)$ and much larger relative error.
+The earlier scalar test of three FP32 or five FP64 duplications
+fails to give this coefficientwise bound. On whole-circle contact
+with $\rho=d\le1/2$, $A=Y=0$, $Z=2$ and $W(0)=\pi/4$.
+Substitution $v=\cos\phi$ gives the reference moments
+$\tfrac12\int_0^{\pi/2}T_k(2\cos\phi-1)\,d\phi$ through the
+cosine-power recurrence. The degree-42 error from the $R_C$
+polynomial alone is $-5.969\times10^{-8}$ after three duplications
+and $-8.511\times10^{-15}$ after five.
+[Shared duplication step](../../src/warpSPHBoundaries/fluxbridge/math/elliptic.py)
 
 ### Wendland2, Wendland4 and spline knots
 
