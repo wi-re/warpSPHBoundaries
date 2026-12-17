@@ -15,5 +15,6 @@ to the ignored `results/` directory.
 - `support.py`: imports the shared typing, timing and error-unit helpers
   from `scripts/driver_support.py`.
 
-Maintained drivers stay in [scripts/](../scripts/): the continuity-wall
-benchmark and the `₂F₁` and Carlson checks of the shipped special functions.
+The wall and special-function benchmarks stay in [scripts/](../scripts/).
+The [Gauss](../tests/test_hypergeometric_library.py) and
+[Carlson](../tests/test_carlson_library.py) checks run under pytest.

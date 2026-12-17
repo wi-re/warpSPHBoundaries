@@ -23,7 +23,7 @@ classifiers = [
 dependencies = ["warp-lang", "warpSPHCore>=0.7.1"]
 
 [project.optional-dependencies]
-test = ["pytest", "torch"]
+test = ["pytest", "torch", "mpmath"]
 
 [project.urls]
 Repository = "https://github.com/wi-re/warpSPHBoundaries"
