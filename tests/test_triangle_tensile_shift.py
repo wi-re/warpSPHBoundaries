@@ -38,7 +38,7 @@ def test_wall_power_gradient(tensor, maple, kind, kernel, label):
     is_floor = kind == "polygons"
     data = tensor([[float(v) for v in line.split()[1:]]
                    for line in ref.stdout.splitlines() if line.startswith(label)])
-    assert data.shape == (25 if is_floor else 20, 4)
+    assert data.shape == (29 if is_floor else 20, 4)
     query, expected = data[:, :2].contiguous(), data[:, 2:]
     h = query.new_full((len(query),), 1/16)
     pts = tensor([[[-.5, 0], [0, -.125], [0, .125]]])

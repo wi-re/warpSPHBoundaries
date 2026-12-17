@@ -65,11 +65,19 @@ heights:=[bracket(sqrt(128*(1+32*3)*(32+3))/(8*(32^2-1))),
           bracket(24/1023),bracket(8/1023),
           bracket(sqrt(1024*(1+256*3)*(256+3))/(8*(256^2-1))),
           bracket(3/(8*sqrt(224))),bracket(1/(8*sqrt(224)))]:
+# At either end of the floor, s1=s0+1/2 and x1=32*x0 at the transition.
+# Using 2*s=x-d^2/x gives the height where the one-sided interval switches
+# between a direct Euler trace and the difference of a log and an Euler prefix.
+s0:=1/128:
+x0:=(1+2*(1-1/32)*s0)/(32-1/32):
+one_sided_heights:=[bracket(sqrt(x0*(x0-2*s0)))]:
 for q in [[0,0],[dx/2,dx/2],[dx,dx/2],[2*dx,3*dx/2],
           [3*dx,dx/2],[3*dx,3*dx],[0,31*dx/8],[0,4*dx],[5*dx,dx],
           seq([dx/2,h*t],t in heights),
           seq([dx+h*t,0],t in [bracket(1/62)]),
-          seq([-dx-h*t,0],t in [bracket(1/62)])] do
+          seq([-dx-h*t,0],t in [bracket(1/62)]),
+          seq([dx+h*s0,h*t],t in one_sided_heights),
+          seq([-dx-h*s0,h*t],t in one_sided_heights)] do
     mass:=line(c2,evalf(q[2]/h),evalf((-dx-q[1])/h),evalf((dx-q[1])/h)):
     printf("floor %.17g %.17g 0 %.20g\n",evalf(q[1]),evalf(q[2]),evalf(-7*mass/(Pi*5*h))):
     mass:=line(shape,evalf(q[2]/h),evalf((-dx-q[1])/h),evalf((dx-q[1])/h)):
