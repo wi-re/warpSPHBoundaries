@@ -1,5 +1,4 @@
 """Factored disc fluxes at unit support. Centred Carlson moments for Wendland and spline profiles."""
-import math
 from typing import Any
 
 import warp as wp
@@ -9,19 +8,17 @@ from warpSPHCore.kernels.properties import eval_C_d
 from warpSPHCore.kernels.eval_kernel import eval_dkdq
 from warpSPHCore.wp_type_config import scalar_t
 from ..math.kernel_layers import KernelLayers, kernel_layers
-from ..math.elliptic import (_DUPLICATION_LIMIT, _RELATIVE_SPREAD, _UNIT_ROUNDOFF, _duplication_step,
+from ..math.elliptic import (_DUPLICATION_LIMIT, _RELATIVE_SPREAD, _duplication_step,
                              carlson_rf_tail)
 
 # The polynomial width follows from the kernel degree and angular weight.
 poly = wp.types.vector(length=Any, dtype=scalar_t)
-# Terminal of the arc series. R_C(1,1+e) keeps e^0..e^_RC_TERMS; the first omitted
-# term e^(n+1)/(2n+3) is below rounding once |e| <= _RC_RESIDUAL. The degree-five
-# R_F and R_J tails share the scalar evaluators' spread threshold.
+# R_C(1,1+e) keeps e^0..e^_RC_TERMS. The minimum duplication counts bound
+# the omitted coefficients through power degree 15 and Chebyshev degree 42
+# on the disc chart, together with the scalar spread test for R_F and R_J.
 _RC_TERMS = 5
-_RC_RESIDUAL = ((2*_RC_TERMS+3)*_UNIT_ROUNDOFF)**(1.0/(_RC_TERMS+1))
-# e = tan^2(theta_m) and each step halves theta from at most pi/2.
-_RC_STEPS = next(m for m in range(1, _DUPLICATION_LIMIT+1)
-                 if math.tan(math.pi/2**(m+1))**2 <= _RC_RESIDUAL)
+_POWER_STEPS = 6 if scalar_t == wp.float32 else 8
+_CHEBYSHEV_STEPS = 11 if scalar_t == wp.float32 else 13
 # Carlson's degree-five R_J tail as a polynomial in the series w = u - 1.
 _tail_poly = wp.types.vector(length=6, dtype=scalar_t)
 WIDTH = {"Wendland2": 8, "Wendland4": 11, "Wendland6": 14,
@@ -135,9 +132,9 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
 
     The pole is A*minus/plus with root_minus^2 = minus and root_plus^2 = plus:
     sqrt(1-t), sqrt(1+t) for the power moments and 1-t, 1+t for Chebyshev.
-    Returns RF and the coefficients of A RJ/(3 plus). The duplication stops
-    once the R_C series and Carlson's degree-five tails are below rounding
-    (docs/derivations/disc-wendland6.md).
+    Returns RF and the coefficients of A RJ/(3 plus). The disc truncation
+    bounds combine a minimum number of steps for the chosen basis with the
+    scalar spread test (docs/derivations/disc-wendland6.md).
     """
     one = scalar_t(1)
     half = scalar_t(.5)
@@ -153,7 +150,9 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
     minus[1] = -one
     root_plus = linear_root(one,a)
     root_minus = linear_root(-one,a)
+    minimum_steps = wp.static(_POWER_STEPS)
     if chebyshev:
+        minimum_steps = wp.static(_CHEBYSHEV_STEPS)
         root_plus = plus
         root_minus = minus
         plus = product(root_plus,root_plus)
@@ -198,7 +197,7 @@ def arc_series(scale: scalar_t, lower: scalar_t, upper: scalar_t, a: poly, cheby
             y = ny
             z = nz
             quarter_power *= scalar_t(.25)
-            if step+1>=wp.static(_RC_STEPS):
+            if step+1>=minimum_steps:
                 if scale==scalar_t(0):
                     active = False
                 largest = wp.max(wp.max(x,y),wp.max(z,p))
