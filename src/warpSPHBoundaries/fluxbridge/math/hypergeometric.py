@@ -14,10 +14,17 @@ _CAP = 128 if scalar_t == wp.float32 else 256
 _MASS_LIMIT = 64.0
 _FRACTION_PAIRS = 8 if scalar_t == wp.float32 else 12
 _UNIT_ROUNDOFF = 2.0**(-24 if scalar_t == wp.float32 else -53)
+_POSITIVE_SERIES_RADIUS = _UNIT_ROUNDOFF**(1.0/_CAP)
 _MIN_NORMAL = 2.0**(-126 if scalar_t == wp.float32 else -1022)
 _TWO_OVER_PI = 0.63661977236758134308
-_GAMMA_LIMIT = 16
+_GAMMA_LIMIT = 20 if scalar_t == wp.float32 else 32
+_GAMMA_RATIO_BOUND = 2.0**(30 if scalar_t == wp.float32 else 250)
+_GAMMA_RATIO_STEP = _GAMMA_RATIO_BOUND*_GAMMA_RATIO_BOUND
 _PI = 3.14159265358979323846
+_EXP_EULER = 1.7810724179901979852
+_GAMMA_CENTER = 0.56145948356688516982
+_GAMMA_CENTER_ERROR = 1.8507291639647682148e-9 if scalar_t == wp.float32 else 3.8457112988689247625e-17
+_LOG_INV_ROUNDOFF = (24 if scalar_t == wp.float32 else 53)*0.69314718055994530942
 # Taylor coefficients of 1/Gamma(1+t) after the constant term.
 # Maple 75 derives them and checks both value and divided-difference tails.
 _RECIPROCAL_GAMMA = (
@@ -71,15 +78,35 @@ def _local_series(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t
     each affine factor, so that a factor such as c+n that cancels to a small
     value keeps its accuracy.
     """
-    one = scalar_t(1)
+    zero, one = scalar_t(0), scalar_t(1)
     bad = scalar_t(wp.nan)
+    if z == zero or degree == 0:
+        return one, one
     terminates = degree <= wp.static(_CAP)
     if not terminates and (wp.abs(z) >= one or c <= scalar_t(-wp.static(_CAP))):
         return bad, bad
     term, total, mass = scalar_t(1), scalar_t(1), scalar_t(1)
+    normalizer = scalar_t(1)
     compensation = scalar_t(0)
+    start = int(0)
+    c_initial = c+c_error
+    if wp.abs(c_initial) < scalar_t(wp.static(_MIN_NORMAL)):
+        # Sum (c/u) F so the first ratio cannot overflow before
+        # multiplication by the other numerator factor.
+        scale = scalar_t(wp.static(1/_UNIT_ROUNDOFF))
+        normalizer = c_initial*scale
+        term = (a+a_error)*(z*((b+b_error)*scale))
+        total = normalizer+term
+        mass = wp.abs(normalizer)+wp.abs(term)
+        compensation = (total-normalizer)-term
+        start = 1
     converged = bool(terminates)
-    for i in range(wp.static(_CAP)):
+    argument = wp.abs(z)
+    # For k >= 1 these affine factors lie between zero and one.
+    bounded_by_argument = (c_initial > zero and
+                           ((a+one)+a_error) >= zero and ((a-one)+a_error) <= zero and
+                           ((b+one)+b_error) >= zero and ((b-c)+(b_error-c_error)) <= zero)
+    for i in range(start, wp.static(_CAP)):
         if terminates and i >= degree:
             break
         n = scalar_t(i)
@@ -89,19 +116,25 @@ def _local_series(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t
         following = total+corrected
         compensation = (following-total)-corrected
         total = following
-        if not terminates and c+n+one > scalar_t(0):
-            # Each affine ratio is monotone before taking its absolute
-            # value, so its supremum beyond n+1 is at n+1 or at infinity.
-            k = n+one
-            first = wp.max(one, wp.abs(a+k)/(c+k))*wp.max(one, wp.abs(b+k)/(k+one))
-            second = wp.max(one, wp.abs(b+k)/(c+k))*wp.max(one, wp.abs(a+k)/(k+one))
-            ratio = wp.abs(z)*wp.min(first, second)
+        if not terminates:
+            ratio = argument
+            if not bounded_by_argument:
+                # Each affine ratio is monotone before taking its absolute
+                # value; use its value at the next index or at infinity.
+                k = n+one
+                next_c = (c+k)+c_error
+                ratio = one
+                if next_c > zero:
+                    next_a, next_b = wp.abs((a+k)+a_error), wp.abs((b+k)+b_error)
+                    first = wp.max(one, next_a/next_c)*wp.max(one, next_b/(k+one))
+                    second = wp.max(one, next_b/next_c)*wp.max(one, next_a/(k+one))
+                    ratio = argument*wp.min(first, second)
             if ratio < one and wp.abs(term)*ratio <= (one-ratio)*scalar_t(wp.static(_UNIT_ROUNDOFF))*mass:
                 converged = True
                 break
     if not converged or not wp.isfinite(mass):
         return bad, bad
-    return total, mass
+    return total/normalizer, mass/wp.abs(normalizer)
 
 
 @wp.func
@@ -258,6 +291,84 @@ def _gamma_pair(a: scalar_t, a_error: scalar_t, order: int, e: scalar_t) -> tupl
 
 
 @wp.func
+def _zero_gap_power(w: scalar_t, e: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t]:
+    """Return the ordinary, divided-difference, and mass factors of w^e G(1+e)."""
+    one = scalar_t(1)
+    gamma = wp.static(scalar_t(_RECIPROCAL_GAMMA[-1]))
+    polynomial = wp.static(scalar_t(_RECIPROCAL_GAMMA[0]))
+    for i in range(1, wp.static(len(_RECIPROCAL_GAMMA)-1)):
+        polynomial = e*polynomial+wp.static(scalar_t(_RECIPROCAL_GAMMA[i]))
+    delta = e*polynomial
+    q = gamma+delta
+    x = e*q
+    residual = scalar_t(0)
+    if e != scalar_t(0):
+        residual = (log1p(x)-x)/e
+    center = scalar_t(wp.static(_GAMMA_CENTER))
+    if w >= scalar_t(0.5)*center:
+        # w-center is exact by Sterbenz's lemma. Preserve the small
+        # first-order logarithm when w is adjacent to exp(-gamma).
+        delta_w = (w-center)-scalar_t(wp.static(_GAMMA_CENTER_ERROR))
+        main = log1p(delta_w/center)
+    else:
+        argument = w
+        offset = scalar_t(0)
+        if w < scalar_t(wp.static(_MIN_NORMAL)):
+            argument = w*scalar_t(wp.static(1/_UNIT_ROUNDOFF))
+            offset = scalar_t(wp.static(_LOG_INV_ROUNDOFF))
+        main = wp.log(argument*scalar_t(wp.static(_EXP_EULER)))-offset
+    logarithm = main+(delta+residual)
+    power = wp.exp(e*logarithm)
+    exponential_ratio = scalar_t(1)
+    if power != one:
+        exponential_ratio = (power-one)/wp.log(power)
+    divided = logarithm*exponential_ratio
+    mass = wp.abs(exponential_ratio)*(wp.abs(main)+wp.abs(delta)+wp.abs(residual))
+    return power, divided, mass
+
+
+@wp.func
+def _normalized_zero_gap_seed(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
+                              xe: scalar_t, ye: scalar_t, c: scalar_t, w: scalar_t,
+                              e: scalar_t) -> tuple[scalar_t, scalar_t, scalar_t, scalar_t]:
+    """The zero-gap paired seeds divided by G(c) and an optional common scale."""
+    one = scalar_t(1)
+    aa, bb = a+a_error, b+b_error
+    ua = one+aa*_reciprocal_gamma_polynomial(aa)
+    ub = one+bb*_reciprocal_gamma_polynomial(bb)
+    ux = one+xe*_reciprocal_gamma_polynomial(xe)
+    uy = one+ye*_reciprocal_gamma_polynomial(ye)
+    uc = one+c*_reciprocal_gamma_polynomial(c)
+    u = one+a
+    v = one+b
+    da = ua*_positive_ratio_increment(u, _addition_error(one, a, u)+a_error, e)
+    db = ub*_positive_ratio_increment(v, _addition_error(one, b, v)+b_error, e)
+    first = da*ub
+    second = ux*db
+    third = -(ux*uy)*_reciprocal_gamma_polynomial(-e)
+    regular = ux*uy+e*third
+    product = ua*ub
+    power, divided, power_mass = _zero_gap_power(w, e)
+
+    if wp.abs(aa) > wp.abs(bb):
+        aa, bb = bb, aa
+    denominator = c
+    if wp.abs(c) < scalar_t(wp.static(_MIN_NORMAL)):
+        factor = scalar_t(wp.static(1/_UNIT_ROUNDOFF))
+        denominator *= factor
+        bb *= factor
+    ratio = (aa/denominator)*bb
+    normalization = wp.max(one, wp.abs(ratio))
+    weight = ratio/normalization
+    constant = regular/normalization
+    difference = (constant+weight*((first+second+third)-product*divided))/uc
+    ordinary = (weight*product*power)/uc
+    mass = (wp.abs(constant)+wp.abs(weight)*(wp.abs(first)+wp.abs(second)+wp.abs(third)
+            +wp.abs(product)*power_mass))/wp.abs(uc)
+    return difference, ordinary, mass, normalization
+
+
+@wp.func
 def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
                  xe: scalar_t, xe_error: scalar_t, ye: scalar_t, ye_error: scalar_t,
                  c: scalar_t, w: scalar_t, order: int, e: scalar_t) -> scalar_t:
@@ -295,24 +406,44 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
             prefix_mass += wp.abs(term)
             weight *= w/(n+one)
 
-    # Absorb G(a)G(b) into both Frobenius branches before forming
-    # their divided difference. No reciprocal gamma ratio crosses a pole.
-    ga, da = _gamma_pair(a, a_error, order, e)
-    gb, db = _gamma_pair(b, b_error, order, e)
-    product = ga*gb
-    shifted_a = ga+e*da
-    qa = da*gb+shifted_a*db
-    qa -= shifted_a*(gb+e*db)*_reciprocal_gamma_polynomial(-e)
-    qm = _positive_ratio_increment(m+one, zero, e)
-    log_w = wp.log(w)
-    power = wp.exp(e*log_w)
-    qw = log_w
-    if power != one:
-        qw *= (power-one)/wp.log(power)
-    qb = product*(qw+power*qm)
-    ordinary = product*power*(one+e*qm)
-    difference = qa-qb
-    scale = weight/g
+    normalization = scalar_t(1)
+    actual_xe, actual_ye = xe+xe_error, ye+ye_error
+    half = scalar_t(0.5)
+    if (order == 0 and wp.max(wp.abs(a+a_error), wp.abs(b+b_error)) <= half
+            and wp.max(wp.abs(actual_xe), wp.abs(actual_ye)) <= half and wp.abs(c) <= half):
+        # In this polynomial interval use G(t)=t G(1+t).
+        # (a+e)(b+e)-ab=e c isolates the common denominator.
+        difference, ordinary, mass, normalization = _normalized_zero_gap_seed(
+            a, a_error, b, b_error, actual_xe, actual_ye, c, w, e)
+        scale = scalar_t(1)
+    else:
+        # Absorb G(a)G(b) into the two Frobenius branches before dividing
+        # their difference. The divided differences are regular at poles.
+        ga, da = _gamma_pair(a, a_error, order, e)
+        gb, db = _gamma_pair(b, b_error, order, e)
+        product = ga*gb
+        shifted_a, shifted_b = ga+e*da, gb+e*db
+        first = da*gb
+        second = shifted_a*db
+        third = -(shifted_a*shifted_b)*_reciprocal_gamma_polynomial(-e)
+        if order == 0:
+            power, divided, coefficient_mass = _zero_gap_power(w, e)
+            qb = product*divided
+            qb_mass = wp.abs(product)*coefficient_mass
+            ordinary = product*power
+        else:
+            qm = _positive_ratio_increment(m+one, zero, e)
+            log_w = wp.log(w)
+            power = wp.exp(e*log_w)
+            qw = log_w
+            if power != one:
+                qw *= (power-one)/wp.log(power)
+            qb = product*(qw+power*qm)
+            qb_mass = wp.abs(product)*(wp.abs(qw)+wp.abs(power*qm))
+            ordinary = product*power*(one+e*qm)
+        difference = (first+second+third)-qb
+        mass = wp.abs(first)+wp.abs(second)+wp.abs(third)+qb_mass
+        scale = weight/g
     angle = scalar_t(wp.static(_PI))*e
     square = angle*angle
     # sin(angle)/angle on [-pi/8, pi/8], including its value at zero.
@@ -327,8 +458,6 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
     if order % 2 != 0:
         scale = -scale
 
-    # Include cancellation in the seed when screening the combined sum.
-    mass = wp.abs(qa)+wp.abs(product)*(wp.abs(qw)+wp.abs(power*qm))
     total = difference
     compensation = scalar_t(0)
     converged = bool(False)
@@ -369,7 +498,7 @@ def _integer_gap(a: scalar_t, a_error: scalar_t, b: scalar_t, b_error: scalar_t,
     if (not converged or not wp.isfinite(value)
             or prefix_mass+wp.abs(scale)*mass > scalar_t(wp.static(_MASS_LIMIT))*wp.abs(value)):
         return bad
-    return value
+    return value*normalization
 
 
 @wp.func
@@ -381,6 +510,22 @@ def _scale_gap_power(value: scalar_t, w: scalar_t, gap: scalar_t, error: scalar_
     if error != scalar_t(0):
         value += value*(error*wp.log(w))
     return value
+
+
+@wp.func
+def _balance_gamma_factor(value: scalar_t) -> tuple[scalar_t, int]:
+    """Keep a nonzero gamma factor in range using exact powers of two."""
+    exponent = int(0)
+    for _ in range(2):
+        if wp.abs(value) < scalar_t(wp.static(1/_GAMMA_RATIO_BOUND)):
+            value *= scalar_t(wp.static(_GAMMA_RATIO_STEP))
+            exponent -= 1
+        elif wp.abs(value) > scalar_t(wp.static(_GAMMA_RATIO_BOUND)):
+            value *= scalar_t(wp.static(1/_GAMMA_RATIO_STEP))
+            exponent += 1
+        else:
+            break
+    return value, exponent
 
 
 @wp.func
@@ -399,7 +544,7 @@ def _near_one(a: scalar_t, b: scalar_t, b_error: scalar_t, c: scalar_t, w: scala
     error = right_error+_addition_error(right, -a, d)
     gap = d+error
     if w == zero and gap <= zero:
-        if a > zero and b > zero:
+        if a > zero and b > zero and (c > zero or int(wp.floor(c)) % 2 == 0):
             return scalar_t(wp.inf)
         return bad
     if wp.max(wp.abs(gap), wp.max(wp.abs(left), wp.abs(right))) > limit:
@@ -407,8 +552,31 @@ def _near_one(a: scalar_t, b: scalar_t, b_error: scalar_t, c: scalar_t, w: scala
     shift = (d-gap)+error
     left_error = _addition_error(c, -a, left)
     if w == zero:
-        numerator = _reciprocal_gamma(left, left_error)*_reciprocal_gamma(right, right_error)
-        value = numerator/(_reciprocal_gamma(c, zero)*_reciprocal_gamma(gap, shift))
+        first = _reciprocal_gamma(left, left_error)
+        second = _reciprocal_gamma(right, right_error)
+        base = _reciprocal_gamma(c, zero)
+        difference = _reciprocal_gamma(gap, shift)
+        numerator = first*second
+        denominator = base*difference
+        normal = scalar_t(wp.static(_MIN_NORMAL))
+        if (wp.abs(numerator) >= normal and wp.abs(denominator) >= normal
+                and wp.isfinite(numerator) and wp.isfinite(denominator)):
+            value = numerator/denominator
+        elif first == zero or second == zero:
+            value = zero
+        elif base != zero and difference != zero:
+            first, first_exponent = _balance_gamma_factor(first)
+            second, second_exponent = _balance_gamma_factor(second)
+            base, base_exponent = _balance_gamma_factor(base)
+            difference, difference_exponent = _balance_gamma_factor(difference)
+            value = (first*second)/(base*difference)
+            exponent = first_exponent+second_exponent-base_exponent-difference_exponent
+            power_step = wp.where(exponent > 0, scalar_t(wp.static(_GAMMA_RATIO_STEP)),
+                                  scalar_t(wp.static(1/_GAMMA_RATIO_STEP)))
+            for _ in range(wp.abs(exponent)):
+                value *= power_step
+        else:
+            return bad
         return wp.where(wp.isfinite(value), value, bad)
     nearest = wp.round(gap)
     e = (d-nearest)+error
@@ -449,85 +617,6 @@ def _near_one(a: scalar_t, b: scalar_t, b_error: scalar_t, c: scalar_t, w: scala
     if not wp.isfinite(value) or mass > scalar_t(wp.static(_MASS_LIMIT))*wp.abs(value):
         return bad
     return value
-
-
-@wp.func
-def _negative_rational(a: scalar_t, b: scalar_t, c: scalar_t, u: scalar_t, v: scalar_t) -> scalar_t:
-    # Luke's four-term recurrence for the rational approximants at -u/v.
-    # Both polynomials at order n carry the common scale v**n.
-    zero, one, two = scalar_t(0), scalar_t(1), scalar_t(2)
-    bad = scalar_t(wp.nan)
-    if a >= c or b >= c or wp.max(a, b) <= zero:
-        return bad
-    product = a*b
-    numerator_sum = a+b
-    linear = u*(product/c)
-    first = u*((a+one)*(b+one)/(two*c))
-    second = u*((a+two)*(b+two)/(two*(c+one)))
-    oldest_denominator = scalar_t(1)
-    previous_denominator = v+first
-    denominator = v*v+second*(v+first/scalar_t(3))
-    oldest_ratio = scalar_t(1)
-    first_change = linear/previous_denominator
-    second_change = linear*(first*(c/(c+one))-v-second)/denominator
-    previous_ratio = one-first_change
-    value = one+second_change
-    if (one+wp.abs(first_change) > scalar_t(6)*wp.abs(previous_ratio)
-            or one+wp.abs(second_change) > scalar_t(6)*wp.abs(value)):
-        return bad
-    # The approximant errors contract asymptotically by q^2 per order,
-    # the ratio of the outer characteristic roots of the recurrence.
-    root = wp.sqrt(v)
-    q = (one-root)/(one+root)
-    asymptotic = q*q
-    change = value-previous_ratio
-    contraction = scalar_t(0)
-    for order in range(3, wp.static(_CAP+3)):
-        n = scalar_t(order)
-        k = n-one
-        p = (a+k)*(b+k)
-        d = c+k
-        m = two*k-one
-        leading = n*(scalar_t(3)*n-scalar_t(6))+two-product
-        scale = (scalar_t(0.5)*u)/(m*d)
-        shifted = scale*p/(d-one)
-        f1 = v+scale*(leading+numerator_sum*(n-two))
-        f2 = -shifted*((k-c)*v+scalar_t(0.5)*u*(leading-n*numerator_sum)/(m+two))
-        f3 = (scalar_t(0.25)*u*u)*shifted*((a+k-one)*(b+k-one))*((k-one-a)*(k-one-b))/(m*(m-two)*(d-two))
-        left, middle, right = f1*denominator, f2*previous_denominator, f3*oldest_denominator
-        next_denominator = left+middle+right
-        if (not wp.isfinite(next_denominator) or next_denominator == zero
-                or wp.abs(left)+wp.abs(middle)+wp.abs(right) > scalar_t(3)*wp.abs(next_denominator)):
-            return bad
-        # Subtract the current ratio before forming the correction. This
-        # avoids rounding both polynomial sequences independently after
-        # their ratio has converged.
-        middle *= previous_ratio-value
-        right *= oldest_ratio-value
-        inverse = one/next_denominator
-        next_value = value+(middle+right)*inverse
-        mass = wp.abs(value)+(wp.abs(middle)+wp.abs(right))*wp.abs(inverse)
-        if not wp.isfinite(next_value) or mass > scalar_t(3)*wp.abs(next_value):
-            return bad
-        # A posteriori remainder: if later errors contract by at most rho,
-        # the error of next_value is at most rho |change|/(1-rho). Take rho
-        # as the larger of q^2 and the last two observed contractions.
-        next_change = next_value-value
-        # Stationarity can also arise from rounding. Both this check and
-        # the observed contraction below are convergence heuristics.
-        if order >= 5 and next_value > zero and next_change == zero and asymptotic < one:
-            return next_value
-        if change != zero:
-            observed = wp.abs(next_change/change)
-            rho = wp.max(asymptotic, wp.max(observed, contraction))
-            if (order >= 5 and next_value > zero and rho < one
-                    and rho*wp.abs(next_change) <= (one-rho)*scalar_t(wp.static(_UNIT_ROUNDOFF))*next_value):
-                return next_value
-            contraction = observed
-        change = next_change
-        oldest_denominator, previous_denominator, denominator = previous_denominator, denominator, next_denominator
-        oldest_ratio, previous_ratio, value = previous_ratio, value, next_value
-    return bad
 
 
 _vec4 = wp.types.vector(length=4, dtype=scalar_t)
@@ -582,7 +671,7 @@ def _polynomial_candidate(form: int, m: int, b: scalar_t, c: scalar_t, z: scalar
         numerator_error = _addition_error(-c, -shift, numerator)
         denominator_error = _addition_error(-b, -shift, denominator)
         ratio = _pochhammer_ratio(b, c, m)
-    if not _no_denominator_zero(denominator, m):
+    if denominator_error == zero and not _no_denominator_zero(denominator, m):
         return bad
     total, mass = _local_series(-em, zero, numerator, numerator_error, denominator, denominator_error, w, m)
     if mass > scalar_t(wp.static(_MASS_LIMIT))*wp.abs(total):
@@ -710,7 +799,8 @@ def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
     # otherwise transformations with smaller arguments go first and the long
     # local charts are the last resort.
     short = wp.abs(z) <= half
-    if short:
+    local_first = short or (zero < a and zero < c and z <= scalar_t(wp.static(_POSITIVE_SERIES_RADIUS)))
+    if local_first:
         value = _chart(a, b, c, z, degree)
         if not wp.isnan(value):
             return value
@@ -729,47 +819,45 @@ def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
         retained = wp.where(swap, b, a)
         difference = c-wp.where(swap, a, b)
         pfaff_degree = wp.min(_terminating_degree(retained), _terminating_degree(difference))
-        # The Pfaff argument z/(z-1) is at most 1/2 for z >= -1.
-        if z >= -one:
-            value = _transform_value(_chart(retained, difference, c, z/(z-one), pfaff_degree), -retained, z)
-            if not wp.isnan(value):
-                return value
-        complement = one/(one-z)
-        value = _negative_rational(a, b, c, (-z)*complement, complement)
+        argument = z/(z-one)
+        value = _transform_value(_chart(retained, difference, c, argument, pfaff_degree), -retained, z)
         if not wp.isnan(value):
             return value
         if z < -one:
-            # The Pfaff series in z/(z-1) avoids the branch cancellation of
-            # the connection formula and goes before it when it converges.
-            value = _transform_value(_chart(retained, difference, c, z/(z-one), pfaff_degree), -retained, z)
-            if not wp.isnan(value):
-                return value
-            # Pfaff to z/(z-1) in (1/2,1), then continue near one in 1/(1-z).
+            # Pfaff to z/(z-1), then continue near one in 1/(1-z).
+            complement = one/(one-z)
             value = _transform_value(_near_one(a, c-b, _addition_error(c, -b, c-b), c, complement), -a, z)
             if not wp.isnan(value):
                 return value
-            return _transform_value(_near_one(b, c-a, _addition_error(c, -a, c-a), c, complement), -b, z)
-        if short:
+            value = _transform_value(_near_one(b, c-a, _addition_error(c, -a, c-a), c, complement), -b, z)
+            if not wp.isnan(value):
+                return value
+        if not swap and a < zero and zero < b and b < c:
+            # The symmetric Pfaff orientation has nonnegative coefficients.
+            value = _transform_value(_chart(b, c-a, c, argument, wp.static(_CAP+1)), -b, z)
+            if not wp.isnan(value):
+                return value
+        if short or z < -one:
             return bad
         return _chart(a, b, c, z, degree)
     # Euler's form is useful when it reduces the numerator magnitudes.
     left, right = c-a, c-b
     euler_degree = wp.min(_terminating_degree(left), _terminating_degree(right))
     euler = euler_degree <= wp.static(_CAP) or wp.max(wp.abs(left), wp.abs(right)) < wp.max(wp.abs(a), wp.abs(b))
-    if euler and (short or euler_degree <= wp.static(_CAP)):
+    positive_euler = a < zero and b < c and c > zero
+    early_euler = euler_degree <= wp.static(_CAP) or ((euler and short) or
+                  (positive_euler and z <= scalar_t(wp.static(_POSITIVE_SERIES_RADIUS))))
+    if early_euler:
         value = _euler(a, b, c, z, euler_degree)
         if not wp.isnan(value):
             return value
-    lower, upper = a, b
-    if wp.abs(upper) < wp.abs(lower):
-        lower, upper = upper, lower
-    value = _transform_value(_negative_rational(lower, c-upper, c, z, one-z), -lower, z)
-    if not wp.isnan(value):
-        return value
     value = _near_one(wp.min(a, b), wp.max(a, b), zero, c, one-z)
     if not wp.isnan(value) or short:
         return value
-    value = _chart(a, b, c, z, degree)
-    if not wp.isnan(value) or not euler or euler_degree <= wp.static(_CAP):
-        return value
+    if not local_first:
+        value = _chart(a, b, c, z, degree)
+        if not wp.isnan(value):
+            return value
+    if early_euler or not (euler or positive_euler):
+        return bad
     return _euler(a, b, c, z, euler_degree)

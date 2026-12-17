@@ -30,22 +30,22 @@ recurrence. Finite samples cannot establish continuous coverage.
 | --- | --- |
 | Terminating | Either numerator is $-m$ with $m$ at most the series cap. The polynomial is summed in one of four exact forms, in order of increasing argument magnitude: in $z$; Pfaff, $(1-z)^mF(-m,c-b;c;z/(z-1))$; [DLMF 15.8.7](https://dlmf.nist.gov/15.8.E7) in $1-z$; [DLMF 15.8.6](https://dlmf.nist.gov/15.8.E6) in $1/z$. It extends across $z=1$. At a denominator pole the degree must precede the first vanishing denominator. |
 | Local | Real $a,b,c$ and $|z|<1$, with no denominator pole. The series stops on its tail bound, at most the cap of 128 terms in FP32 or 256 in FP64. |
-| Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$, Euler can reduce numerator magnitudes, and the $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. For $z<-1$, Pfaff followed by the near-one continuation in $1/(1-z)$. The transformed value is checked before rescaling. |
+| Transformed | Real $z<1$. Pfaff maps negative arguments to $z/(z-1)$. Euler can reduce numerator magnitudes or give nonnegative series coefficients. The $c=2a$ or $c=2b$ quadratic transform uses $(z/(2-z))^2$. For $z<-1$, Pfaff followed by the near-one continuation in $1/(1-z)$. The transformed value is checked before rescaling. |
 | Unit numerator | $F(1,b;c;z)$ for $0<b<c$ where the finite Gauss fraction bracket closes. Symmetry also covers $F(a,1;c;z)$. The $z=1$ limit is known in this family. |
-| Rational continuation | For negative arguments with $a<c$, $b<c$, and $\max(a,b)>0$, use Luke's rational recurrence with an a-posteriori remainder bound. For $0<z<1$, Pfaff maps to the same chart when the transformed parameters satisfy those conditions. |
-| Near-one continuation | For $0<1-z<1$, expand the two Frobenius branches in $1-z$. Within $1/8$ of an integral gap $c-a-b$, advance the coinciding coefficients together. At $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the positive divergent limit when $a,b>0$ and $c-a-b\le0$. The continuation uses bounded gamma arguments. |
+| Near-one continuation | For $0<1-z<1$, expand the two Frobenius branches in $1-z$. Within $1/8$ of an integral gap $c-a-b$, advance the coinciding coefficients together. At $z=1$, use Gauss's gamma ratio when $c-a-b>0$, or return the recognized positive divergent limit when $a,b>0$, $c-a-b\le0$, and $\Gamma(c)>0$. The continuation uses bounded gamma arguments. |
 | Exact reductions | $z=0$, a zero numerator, matching numerator and denominator, the real logarithm, inverse sine and inverse hyperbolic tangent families, and the complete elliptic $K,E$ families. |
 
-**Chart order.** A series in an argument $t$ converges like $|t|^n$, so
-the charts are tried in order of their argument. The local series goes
-first for $|z|\le1/2$. For $-1\le z<-1/2$ the Pfaff series in
-$z/(z-1)$ (at most $1/2$) and Luke's chart go first. For $z<-1$, Luke's
-chart, then the Pfaff series, then the near-one continuation in
-$1/(1-z)$: the Pfaff series avoids the branch cancellation of the
-connection formula when it converges within the cap. For $1/2<z<1$,
-terminating Euler forms, Luke's chart after Pfaff, and the near-one
-continuation go first. The long local and Euler series are the last
-resort. The first accepted chart supplies the result.
+**Chart order.** A series in an argument $t$ converges like $|t|^n$.
+The direct series goes first for $|z|\le 1/2$. For negative arguments, try
+the Pfaff series in $z/(z-1)$ first if the short direct series has not
+resolved the value. For $z<-1$, the two near-one continuations in
+$1/(1-z)$ follow. The other Pfaff orientation can supply nonnegative
+series coefficients when one numerator is negative and the other lies
+between zero and $c$. For positive arguments, try a nonnegative direct
+or Euler series early when $z^N\le u$, where $N$ is the series cap.
+This estimates cost. The termwise remainder test determines convergence.
+The remaining charts use the near-one continuation and any untried direct
+or Euler forms with the same series limits.
 
 [Transformations](https://dlmf.nist.gov/15.8) ·
 [Special cases](https://dlmf.nist.gov/15.4) ·
@@ -62,7 +62,16 @@ remaining magnitude is at most $|t_n|q/(1-q)$ in exact arithmetic.
 The series stops at the first term where this bound is within unit
 roundoff times the absolute term mass, or returns NaN at the cap of
 128 terms in FP32 and 256 in FP64. Compensated summation keeps the summation error at first order,
-and the mass screen above bounds the cancellation.
+and the mass screen above bounds the cancellation. When both affine ratios
+in a pairing lie in $[0,1]$ at every future index, use $|z|$ directly.
+For example, for $c>0$, $-1\le a\le1$ and $-1\le b\le c$, both
+$(a+k)/(k+1)$ and $(b+k)/(c+k)$ are in $[0,1]$ for $k\ge1$.
+
+If $c$ is subnormal, sum the same series multiplied by $c/u$. Its first
+two terms are $c/u$ and $abz/u$, evaluated without dividing by $c$.
+All later ratios are unchanged. In the terminating charts a shifted
+denominator with a nonzero subtraction residual is distinct from its
+rounded integer. The denominator pole test uses this residual.
 
 Transformed parameters such as $c-b$, $1-d$ or $1-b-m$ are rounded, and
 an affine factor of a later term can cancel back to the original small
@@ -92,39 +101,6 @@ roundoff screening estimate through both bracket endpoints. This
 declines a numerically sensitive fraction even when its two rounded
 endpoints coincide.
 
-### Rational continuation
-
-The Euler integral is positive on the rational chart because at least
-one numerator lies strictly between zero and $c$. Luke's four-term
-recurrence supplies the approximants at $-u/v$ with $u+v=1$ and
-$v>0$. Scale both order-$n$ polynomials by $v^n$. If $P_n/Q_n$
-is the order-$n$ quotient and $w_1,w_2,w_3$ are the three weighted
-denominators in the recurrence, advance the quotient directly as
-
-$$
-\frac{P_n}{Q_n}
-=r_{n-1}+\frac{w_2(r_{n-2}-r_{n-1})+w_3(r_{n-3}-r_{n-1})}{Q_n},
-\qquad r_j=P_j/Q_j,\quad Q_n=w_1+w_2+w_3.
-$$
-
-This form reduces arithmetic error once neighboring approximants
-nearly agree. Screen cancellation in the initial quotients, the
-denominator, and the quotient update. The limiting characteristic roots
-of the scaled recurrence are $(1+\sqrt v)^2/4$, $u/4$, and
-$(1-\sqrt v)^2/4$. Their first two give the ratio
-$q=(1-\sqrt v)/(1+\sqrt v)$, and the approximant errors contract
-asymptotically by $q^2$ per order. Let $\rho$ be the largest of $q^2$
-and the last two observed contractions $|r_n-r_{n-1}|/|r_{n-1}-r_{n-2}|$.
-If later errors contract by at most $\rho$, the error of $r_n$ is at most
-$\rho|r_n-r_{n-1}|/(1-\rho)$. Accept the first positive $r_n$ from order
-5 for which $\rho<1$ and this remainder is within unit roundoff of $r_n$,
-or whose change is exactly zero, up to the series cap. Recent contractions need not persist,
-and rounding can make consecutive approximants equal. These tests are
-heuristics. Check the resulting values against Maple. For positive $z$
-the Pfaff argument is $-z/(1-z)$, so the negative chart receives $u=z$
-and $v=1-z$ directly.
-[Luke, Algorithms for the Computation of Mathematical Functions, Chapter 13, equations 6–7](https://search.worldcat.org/title/3002958)
-
 ### Near-one continuation
 
 Set $w=1-z$, $d=c-a-b$ and $G(x)=1/\Gamma(x)$. For noninteger $d$,
@@ -137,9 +113,25 @@ $$
 
 At $z=1$ with $d>0$, the first coefficient is the Gauss limit, including
 zeros when $c-a$ or $c-b$ is a nonpositive integer. The reciprocal form
-keeps those zeros well defined. Code uses $|a|,|b|,|c|,|c-a|,|c-b|,|d|\le16$
-to bound the recurrence depth and keep the reciprocal gamma products
-within the exponent range away from their zeros. A Pfaff caller passes
+keeps those zeros well defined. When a reciprocal-gamma product is outside
+the normal range, rescale each nonzero factor by powers of two. Two steps
+per factor suffice to bring its magnitude into $[2^{-30},2^{30}]$ in
+FP32 or $[2^{-250},2^{250}]$ in FP64. The two products and their quotient
+then stay normal. Restore the net power in the quotient by multiplying
+successive powers with the same sign in their exponent.
+For $a,b>0$ and $d\le0$ the sign of the divergence is the sign of
+$\Gamma(c)$. The alternating signs on intervals between its poles
+admit positive infinity for $c>0$ or even $\lfloor c\rfloor$.
+
+The gamma recurrence uses a bounded argument window of 20 in FP32 and
+32 in FP64 for $a,b,c,c-a,c-b,d$. Reflection gives
+$|G(x)|\le\Gamma(1-x)/\pi$ for negative $x$, so the square of the
+factorial at either bound fits the corresponding exponent range.
+On the positive side, the inverse square of the preceding factorial is
+normal. These estimates give headroom for the coefficient products and
+bound recurrence depth. Near gamma zeros, the connection formula still
+depends on the representability of its quotients and weighted terms.
+A Pfaff caller passes
 $c-b$ together with its TwoSum residual, so that $c-(c-b)$ recovers a
 small $b$ to working accuracy.
 
@@ -226,9 +218,53 @@ G(x)=xG(x+1),\qquad D(x)=G(x+1)+(x+e)D(x+1).
 $$
 
 This recurrence remains regular at $e=0$ and at nonpositive integer $x$.
-The normalized power increment is $\log(w)(\exp(e\log w)-1)/(e\log w)$.
-Its relative-exponential factor is evaluated as $(s-1)/\log s$ for
-$s=\exp(e\log w)$, with limit one at $s=1$.
+For $m>0$, the normalized power increment uses
+$\log(w)\operatorname{exprel}(e\log w)$, where
+$\operatorname{exprel}(x)=(\exp x-1)/x$. Evaluate this factor as
+$(s-1)/\log s$ for $s=\exp x$, with limit one at $s=1$.
+
+For $m=0$, combine the power and gamma factors before forming the seed.
+Let $P(e)=(G(1+e)-1)/e$, $x=eP(e)$ and $\gamma=P(0)$. Then
+$w^eG(1+e)=\exp(eL_B)$, where
+
+$$
+L_B=\log(w e^\gamma)+(P(e)-\gamma)+\frac{\log(1+x)-x}{e}.
+$$
+
+The divided difference in the seed is
+$L_B\operatorname{exprel}(eL_B)$. Use the sum of the three absolute
+terms in $L_B$, multiplied by the exponential factor, for the seed mass.
+Evaluate $P(e)-\gamma$ as $e$ times the existing Horner polynomial
+with its constant coefficient removed. The last term has limit zero
+and the condition on $e$ gives $|x|<0.083$. An absolute error of
+order $u|x|$ in the logarithm correction contributes order
+$u|P(e)|$ after division. Near $w=e^{-\gamma}$, use
+$\log1p((w-e^{-\gamma})/e^{-\gamma})$ with the rounding residual
+of $e^{-\gamma}$. The subtraction of the rounded constant is exact
+by Sterbenz's lemma. For smaller $w$, use
+$\log(w e^\gamma)$ and scale a subnormal $w$ by $1/u$ before taking
+the logarithm, subtracting the same logarithmic scale afterward.
+Arithmetic errors in the seed are checked separately from the tail.
+
+On the Taylor interval $|a|,|b|,|a+e|,|b+e|,|c|\le1/2$ and $m=0$,
+use $G(t)=tU(t)$ with $U(t)=G(1+t)$. Here $e=c-a-b$, so
+$(a+e)(b+e)-ab=ec$. Write $Q=U(a)U(b)$ and
+$R=U(a+e)U(b+e)U(-e)$. After dividing both seeds by $G(c)$, they are
+
+$$
+D_0=\frac{R+(ab/c)\bigl((R-Q)/e-Q L_B\operatorname{exprel}(eL_B)\bigr)}{U(c)},
+qquad B_0=\frac{(ab/c)Q\exp(eL_B)}{U(c)}.
+$$
+
+The first term in $D_0$ preserves the contribution proportional to $c$
+before division. Compute $(R-Q)/e$ by three product differences using
+the existing polynomial divided differences of $U$. The seed mass sums
+their absolute magnitudes, including the weighted contribution of the
+power increment. Compute $ab/c$ by dividing the smaller numerator
+factor first. For subnormal $c$, scale $c$ and the other numerator by
+$1/u$ before dividing. Divide both seeds by $\max(1,|ab/c|)$ and restore
+this common scale after summation. The ordinary term and divided
+difference still advance with the same linear pairing recurrence.
 
 At term $k$ let $r_A$ and $r_B$ be the recurrence ratios of the regular
 and second series:
@@ -270,9 +306,11 @@ and the paired sum.
 [`tests/test_hypergeometric_library.py`](../../tests/test_hypergeometric_library.py)
 evaluates `hyp2f1` on CPU and CUDA at exact binary inputs. Maple
 ([`maple/hypergeometric_reference.mpl`](../../maple/hypergeometric_reference.mpl))
-evaluates `hypergeom` on the same rationals at 40 digits, together with
-$|F|\kappa$ from central differences in the relative parameter
-perturbation and the exact $z$ derivative. The inputs cover the declared
+evaluates `hypergeom` on the same rationals at 60 digits or higher
+where needed, together with $|F|\kappa$ from central differences in
+the relative parameter perturbation and the exact $z$ derivative.
+It evaluates terminating polynomials and their derivatives from exact
+finite sums. The inputs cover the declared
 box on every region of the real axis, terminating polynomials up to
 degree 16 across $z=1$ and at large $|z|$, near-integer gaps $c-a-b$ at
 $z\to1$ including one-ulp offsets, one parameter much smaller than the
