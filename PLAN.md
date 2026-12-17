@@ -22,14 +22,14 @@ Element-only runs execute wall assembly. Mixed rosters use sampled walls
 and observe the element contributions. Rest balance, containment and
 driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup stage 6.5 awaits review. Independent Maple checks span the Carlson,
-Legendre and real Gauss charts on CPU and CUDA in FP32 and FP64. Gauss
-returned finite values on every required sample. The evidence records
-unresolved regions outside required coverage and the standalone CUDA
-throughput regressions.
-Continuous Gauss coverage remains open.
-[Carlson and Legendre](results/elliptic-qualification-20261217/README.md) ·
-[Gauss checks and CUDA scaling](results/gauss-remainder-20261217/README.md)
+Cleanup stage 7 awaits review. The installed wheel excludes both driver
+directories. Prototype imports, local documentation links and targeted tank
+checks passed, with the tank checks run on CPU and CUDA in FP32 and FP64.
+Hydrostatic rest balance and FP32 projected moments near the support rim
+remain open. Gauss coverage remains sampled.
+[Package](results/cleanup7-package-20261217/README.md) ·
+[Drivers and links](results/cleanup7-prototypes-20261217/README.md) ·
+[Tank checks](results/cleanup7-tank-20261217/README.md)
 
 Exposed free-surface qualification, the solver and Core inventory, and the
 3D cylinder case remain open.
