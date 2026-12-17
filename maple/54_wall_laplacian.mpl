@@ -10,14 +10,15 @@
 # moments; their exterior tails cancel (MomentReference:-EdgeLaplacian).
 # Periodic images and live overlaps follow 27_continuity_wall.mpl. The
 # driver supplies binary-rational inputs; values print at 30 digits.
-# Read after 26_registered_geometry.mpl, which defines overlaps.
+# Read after 26_registered_geometry.mpl for geometry predicates.
 Digits := 40:
 
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
 
 kernelLaplacian := proc(q,h,points,radius,kernel)
     if nops(points)=1 then
-        return evalf(MomentReference:-Laplacian(["disc",points[1],radius],q,h,kernel));
+        # The full-support Laplacian integrates to zero because W_r(h)=0.
+        return evalf(signum(radius)*MomentReference:-Laplacian(["disc",points[1],abs(radius)],q,h,kernel));
     end if;
     if nops(points)=2 then
         return evalf(MomentReference:-EdgeLaplacian(op(points),q,h,kernel));
@@ -30,18 +31,16 @@ end proc:
 
 # L_0 for every live (query, element) overlap.
 checkLaplacian := proc(kernel,queries,supports,elements,radii,periods,periodic)
-    local i,k,j,sx,sy,q,h,images,lower,upper,L,w,r;
+    local i,k,j,sx,sy,q,h,images,L,r,box;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     for k to nops(elements) do
         r := radii[k];
-        lower := [seq(min(seq(w[j],w in elements[k]))-r,j=1..2)];
-        upper := [seq(max(seq(w[j],w in elements[k]))+r,j=1..2)];
+        box := elementBounds(elements[k],r);
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 q := queries[i] +~ [sx*periods[1],sy*periods[2]];
-                if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],radii[k]) then
+                if inBounds(q,h,box) and overlaps(q,h,elements[k],r) then
                     L := kernelLaplacian(q,h,elements[k],r,kernel);
                     printf("term,%d,%d,%d,%d,%.30e\n",i-1,k-1,sx,sy,L);
                 end if;

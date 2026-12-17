@@ -14,10 +14,15 @@ segmentDistance2 := proc(q,a,b)
 end proc:
 
 overlaps := proc(q,h,points,radius)
-    local a,b,c,v,edges;
+    local a,b,c,v,edges,margin;
     a := points[1];
     if nops(points) = 1 then
         v := q -~ a;
+        if radius < 0 then
+            # Exterior occupies the support unless it lies strictly inside the cavity.
+            margin := -radius-h;
+            return evalb(margin <= 0 or dot2(v,v) >= margin^2);
+        end if;
         return evalb(dot2(v,v) <= (h+radius)^2);
     end if;
     b := points[2];
@@ -32,8 +37,20 @@ overlaps := proc(q,h,points,radius)
                      segmentDistance2(q,c,a)) <= h^2);
 end proc:
 
+elementBounds := proc(points,radius)
+    local j,w,lower,upper;
+    if radius < 0 then return [[-infinity,-infinity],[infinity,infinity]] end if;
+    lower := [seq(min(seq(w[j],w in points))-radius,j=1..2)];
+    upper := [seq(max(seq(w[j],w in points))+radius,j=1..2)];
+    return [lower,upper];
+end proc:
+
+inBounds := proc(q,h,box)
+    return andmap(j -> box[1][j]-h <= q[j] and q[j] <= box[2][j]+h,[1,2]);
+end proc:
+
 checkStage := proc(queries,supports,elements,radii,owners,centres,periods,periodic,rest,angles)
-    local i,k,j,sx,sy,q,h,delta,lever,images,point,lower,upper,theta,rotation,placed;
+    local i,k,j,sx,sy,q,h,delta,lever,images,theta,rotation,placed,box;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     for k to nops(elements) do
         theta := angles[owners[k]+1];
@@ -42,15 +59,13 @@ checkStage := proc(queries,supports,elements,radii,owners,centres,periods,period
             placed := convert(rotation . Vector(rest[k][j]),list) +~ centres[owners[k]+1];
             printf("point,%d,%d,%a,%a\n",k-1,j-1,op(evalf[30](placed)));
         end do;
-        lower := [seq(min(seq(point[j],point in elements[k]))-radii[k],j=1..2)];
-        upper := [seq(max(seq(point[j],point in elements[k]))+radii[k],j=1..2)];
+        box := elementBounds(elements[k],radii[k]);
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 delta := [sx*periods[1],sy*periods[2]];
                 q := queries[i] +~ delta;
-                if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],radii[k]) then
+                if inBounds(q,h,box) and overlaps(q,h,elements[k],radii[k]) then
                     lever := q -~ centres[owners[k]+1];
                     printf("hit,%d,%d,%d,%d,%d,%a,%a\n",i-1,k-1,owners[k],sx,sy,op(lever));
                 end if;

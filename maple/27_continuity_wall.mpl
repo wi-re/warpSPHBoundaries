@@ -14,7 +14,7 @@
 #   drho_i = -rho_i sum_b (u_b(x_i) - v_i) . G_b,  u_b = v_b + omega_b x (x_i - c_b),
 # with the lever taken in the image in which the support overlaps the element.
 # The driver supplies binary-rational inputs; values print at 30 digits.
-# Read after 26_registered_geometry.mpl, which defines dot2, cross2 and overlaps.
+# Read after 26_registered_geometry.mpl for geometry predicates.
 Digits := 40:
 
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
@@ -48,19 +48,17 @@ kernelGradient := proc(q,h,points,radius,kernel)
 end proc:
 
 checkContinuity := proc(kernel,queries,supports,elements,radii,owners,centres,periods,periodic,densities,velocities,bodyVelocities)
-    local i,k,j,sx,sy,q,h,lever,images,lower,upper,G,w,rate,body;
+    local i,k,j,sx,sy,q,h,lever,images,G,w,rate,body,box;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     rate := Array(1..nops(queries),fill=0);
     for k to nops(elements) do
-        lower := [seq(min(seq(w[j],w in elements[k]))-radii[k],j=1..2)];
-        upper := [seq(max(seq(w[j],w in elements[k]))+radii[k],j=1..2)];
+        box := elementBounds(elements[k],radii[k]);
         body := owners[k]+1;
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 q := queries[i] +~ [sx*periods[1],sy*periods[2]];
-                if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],radii[k]) then
+                if inBounds(q,h,box) and overlaps(q,h,elements[k],radii[k]) then
                     G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     lever := q -~ centres[body];
                     w := [bodyVelocities[body][1] - bodyVelocities[body][3]*lever[2],
@@ -79,17 +77,15 @@ end proc:
 
 # Kernel-gradient terms alone, for every live (query, element) overlap.
 checkGradients := proc(kernel,queries,supports,elements,radii,periods,periodic)
-    local i,k,j,sx,sy,q,h,images,lower,upper,G,w;
+    local i,k,j,sx,sy,q,h,images,G,box;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     for k to nops(elements) do
-        lower := [seq(min(seq(w[j],w in elements[k]))-radii[k],j=1..2)];
-        upper := [seq(max(seq(w[j],w in elements[k]))+radii[k],j=1..2)];
+        box := elementBounds(elements[k],radii[k]);
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 q := queries[i] +~ [sx*periods[1],sy*periods[2]];
-                if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],radii[k]) then
+                if inBounds(q,h,box) and overlaps(q,h,elements[k],radii[k]) then
                     G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
                 end if;

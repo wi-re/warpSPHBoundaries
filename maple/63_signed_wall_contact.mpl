@@ -57,6 +57,19 @@ partition := segmentOffset(q,a,c):
 if dot2(partition,partition) >= (2*dx)^2 then error "partition control" end if:
 if contactOffset(q,[a,b,c],0) <> [0,0] then error "filled triangle contact control" end if:
 if contactOffset([R-dx/2,-Y],[discCentre],R) <> [0,0] then error "filled disc contact control" end if:
+# For a cavity, internal tangency belongs to the live support. The occupied
+# exterior extends beyond both the circle and any box enclosing its rim.
+if overlaps([R-2*dx,-Y],dx,[discCentre],-R)
+    or not overlaps([R-dx,-Y],dx,[discCentre],-R)
+    or not inBounds([2*R,-Y],dx,elementBounds([discCentre],-R))
+    or not overlaps([2*R,-Y],dx,[discCentre],-R) then
+    error "cavity overlap controls";
+end if:
+if contactOffset([2*R,-Y],[discCentre],-R) <> [0,0]
+    or contactOffset([R-dx/2,-Y],[discCentre],-R) <> [dx/2,0]
+    or contactOffset(discCentre,[discCentre],-R) <> [R,0] then
+    error "cavity occupied-set contact controls";
+end if:
 printf("PASS signed surface contacts and occupied-set contact controls\n"):
 
 # Query the registered shapes on represented positions and velocities.

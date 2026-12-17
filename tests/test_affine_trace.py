@@ -167,12 +167,14 @@ def test_near_concentric_signed_disc_trace(tensor, maple):
     # The lower obstaclePair circle in metres, with the enlarged support
     # of the small-disc tensile check. Both solids intersect the support.
     # The offsets along x remain representable even when rho + d rounds
-    # to rho. Include the concentric limit and a resolved offset as well.
+    # to rho. Also cross the cavity rim and leave the filled disc's support.
     radius = 1 / 4
     centre = tensor([0, -19 / 64])
     h = 2 * radius
     eps = torch.finfo(centre.dtype).eps
-    positions = centre + h * tensor([[0, 0], [eps / 16, 0], [eps * 8, 0], [1 / 8, 0]])
+    positions = centre + h * tensor([
+        [0, 0], [eps / 16, 0], [eps * 8, 0], [1 / 8, 0], [1, 0], [2, 0],
+    ])
     state = SimpleNamespace(positions=positions, supports=centre.new_full((len(positions),), h))
     domain = DomainDescription(tensor([-1, -1]), tensor([1, 1]),
                                torch.zeros(2, device=centre.device, dtype=torch.bool), 2)
@@ -190,8 +192,10 @@ def test_near_concentric_signed_disc_trace(tensor, maple):
         record = _capture(boundary, state, domain, kernel, sweep=False)
         assert status.item() == 0
         (expected, _), = _maple_reference(maple, record, [kernel.name])
-        assert expected.shape == (len(positions), 2, 5) and (expected[..., 4] == 1).all()
-        assert (expected[:, 0, 3] < 0).all() and (expected[:, 1, 3] > 0).all()
+        assert (expected[:-1, :, 4] == 1).all()
+        assert expected[-1, :, 4].tolist() == [0, 1]
+        assert (expected[:-1, 0, 3] < 0).all() and (expected[:-1, 1, 3] > 0).all()
+        assert (expected[-1, :, :4] == 0).all()
         torch.testing.assert_close(record["terms"].double(), expected, rtol=64 * eps, atol=0)
 
 

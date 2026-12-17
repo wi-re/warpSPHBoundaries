@@ -4,7 +4,9 @@
 # body's solid, over its elements and the domain's periodic images:
 #   segment ab:  a + t (b - a),  t = clamp((x - a).(b - a) / |b - a|^2, 0, 1);
 #   triangle:    x inside the filled triangle, else its nearest edge point;
-#   disc:        x inside the filled disc, else c + R (x - c)/|x - c|.
+#   circle:      x in the occupied region, else c + |R| (x - c)/|x - c|.
+#                For a cavity, the occupied region is its exterior, and the
+#                positive x-axis fixes the nonunique contact at its centre.
 # The offset x^c - x does not depend on the image.
 #
 # Pressure. With P_i, grad P_i the step's pressure and renormalized gradient,
@@ -46,12 +48,15 @@ insideTriangle := proc(q,a,b,c)
 end proc:
 
 contactOffset := proc(q,points,radius)
-    local v,D,offsets,best,o;
+    local v,d2,D,R,offsets,best,o;
     if nops(points) = 1 then
         v := points[1] -~ q;
-        D := sqrt(dot2(v,v));
-        if evalf(D - radius) <= 0 then return [0,0] end if;
-        return ((D - radius)/D) *~ v;
+        d2 := dot2(v,v);
+        R := abs(radius);
+        if (radius >= 0 and d2 <= R^2) or (radius < 0 and d2 >= R^2) then return [0,0] end if;
+        if d2 = 0 then return [R,0] end if;
+        D := sqrt(d2);
+        return ((D - R)/D) *~ v;
     end if;
     if nops(points) = 2 then return segmentOffset(q,op(points)) end if;
     if insideTriangle(q,op(points)) then return [0,0] end if;
@@ -88,13 +93,6 @@ torqueMoment := proc(q,h,points,radius,kernel)
     return affineTrace(q,h,points,radius,kernel);
 end proc:
 
-inBounds := proc(q,h,points,radius)
-    local j,w,lower,upper;
-    lower := [seq(min(seq(w[j],w in points))-radius,j=1..2)];
-    upper := [seq(max(seq(w[j],w in points))+radius,j=1..2)];
-    return andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2]);
-end proc:
-
 # Prints, per stage:
 #   contact,i,b,ox,oy       for each body whose solid overlaps query i's support;
 #   term,i,k,sx,sy,Gx,Gy    for each live (query, element, image);
@@ -106,8 +104,9 @@ end proc:
 #                           its torque about the body centre.
 checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres,periods,periodic,
                       densities,masses,pressures,gradients,surface,matrices,rho0,full)
-    local i,k,j,b,sx,sy,q,h,images,G,p,F,lever,tau,accel,loads,fluid,contact,best,o,d2,found,shift,L,M;
+    local i,k,j,b,sx,sy,q,h,images,G,p,F,lever,tau,accel,loads,fluid,contact,best,o,d2,found,shift,L,M,boxes;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
+    boxes := [seq(elementBounds(elements[k],radii[k]),k=1..nops(elements))];
     loads := Array(1..nops(elements),1..4,fill=0);
     fluid := Array(1..nops(centres),1..3,fill=0);
     for i to nops(queries) do
@@ -119,7 +118,7 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
                 if owners[k] <> b-1 then next end if;
                 for sx in images[1] do for sy in images[2] do
                     q := queries[i] +~ [sx*periods[1],sy*periods[2]];
-                    if inBounds(q,h,elements[k],radii[k]) and overlaps(q,h,elements[k],radii[k]) then
+                    if inBounds(q,h,boxes[k]) and overlaps(q,h,elements[k],radii[k]) then
                         found := true;
                     end if;
                     o := contactOffset(q,elements[k],radii[k]);
@@ -137,7 +136,7 @@ checkPressure := proc(kernel,form,queries,supports,elements,radii,owners,centres
             for sx in images[1] do for sy in images[2] do
                 shift := [sx*periods[1],sy*periods[2]];
                 q := queries[i] +~ shift;
-                if inBounds(q,h,elements[k],radii[k]) and overlaps(q,h,elements[k],radii[k]) then
+                if inBounds(q,h,boxes[k]) and overlaps(q,h,elements[k],radii[k]) then
                     G := kernelGradient(q,h,elements[k],radii[k],kernel);
                     printf("term,%d,%d,%d,%d,%.30e,%.30e\n",i-1,k-1,sx,sy,G[1],G[2]);
                     if nops(matrices) > 0 then

@@ -6,22 +6,24 @@ Digits := 65:
 
 reportWallShifts := proc(queries,supports,shifts,groups,extent,periodic)
     local images,i,g,points,radii,owners,b,k,sx,sy,q,h,s,o,best,offset,gap,live,into,
-          closestQuery,vertices,orientation;
+          closestQuery,vertices,orientation,boxes;
     images := [seq(`if`(periodic[k],[-1,0,1],[0]),k=1..2)];
+    boxes := [seq([seq(elementBounds(groups[g][1][k],groups[g][2][k]),
+                        k=1..nops(groups[g][1]))],g=1..nops(groups))];
     for i to nops(queries) do
         h := supports[i];
         s := shifts[i];
         gap := infinity;
         live := 0;
-        for g in groups do
-            points,radii,owners := op(g);
+        for g to nops(groups) do
+            points,radii,owners := op(groups[g]);
             for b in sort(convert({op(owners)},list)) do
                 best := infinity;
                 for k to nops(points) do
                     if owners[k] <> b then next end if;
                     for sx in images[1] do for sy in images[2] do
                         q := queries[i] +~ [sx*extent[1],sy*extent[2]];
-                        if not inBounds(q,h,points[k],radii[k]) or not overlaps(q,h,points[k],radii[k]) then
+                        if not inBounds(q,h,boxes[g][k]) or not overlaps(q,h,points[k],radii[k]) then
                             next;
                         end if;
                         offset := contactOffset(q,points[k],radii[k]);

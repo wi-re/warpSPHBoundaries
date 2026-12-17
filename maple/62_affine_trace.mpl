@@ -46,17 +46,15 @@ end proc:
 
 # C - lambda I (row-major) for every live (query, element) overlap.
 checkAffineTrace := proc(kernel,queries,supports,elements,radii,periods,periodic)
-    local i,k,j,sx,sy,q,h,images,lower,upper,B,w;
+    local i,k,j,sx,sy,q,h,images,B,box;
     images := [seq(`if`(periodic[j],[-1,0,1],[0]),j=1..2)];
     for k to nops(elements) do
-        lower := [seq(min(seq(w[j],w in elements[k]))-radii[k],j=1..2)];
-        upper := [seq(max(seq(w[j],w in elements[k]))+radii[k],j=1..2)];
+        box := elementBounds(elements[k],radii[k]);
         for i to nops(queries) do
             h := supports[i];
             for sx in images[1] do for sy in images[2] do
                 q := queries[i] +~ [sx*periods[1],sy*periods[2]];
-                if andmap(j -> lower[j]-h <= q[j] and q[j] <= upper[j]+h,[1,2])
-                   and overlaps(q,h,elements[k],radii[k]) then
+                if inBounds(q,h,box) and overlaps(q,h,elements[k],radii[k]) then
                     B := affineTrace(q,h,elements[k],radii[k],kernel);
                     printf("term,%d,%d,%d,%d,%.30e,%.30e,%.30e,%.30e\n",i-1,k-1,sx,sy,op(B));
                 end if;
