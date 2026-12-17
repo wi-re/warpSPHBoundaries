@@ -22,17 +22,17 @@ Element-only runs execute wall assembly. Mixed rosters use sampled walls
 and observe the element contributions. Rest balance, containment and
 driven-flow discrepancies still block step 15. [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup stage 6.4 awaits review. Independent Maple checks cover signed C2
-and C4 disc tensile gradients at contact, both tangencies and $R<h$. The
-shared Carlson update improves matched CUDA throughput. Sparse FP64 disc
-tensile still runs below 1 M active query–element interactions per second.
-[Physical checks](results/disc-tensile-check-20261217/README.md) ·
-[Dispatch and row layout](results/disc-tensile-perf-20261217/README.md) ·
-[Carlson update and measurements](results/disc-tensile-work-20261217/README.md)
+Cleanup stage 6.5 awaits review. Independent Maple checks span the Carlson,
+Legendre and real Gauss charts on CPU and CUDA in FP32 and FP64. Gauss
+returned finite values on every required sample. The evidence records
+unresolved regions outside required coverage and the standalone CUDA
+throughput regressions.
+Continuous Gauss coverage remains open.
+[Carlson and Legendre](results/elliptic-qualification-20261217/README.md) ·
+[Gauss checks and CUDA scaling](results/gauss-remainder-20261217/README.md)
 
-The special-function library is next at stage 6.5 after review. Exposed
-free-surface qualification, general Gauss convergence, the solver and Core
-inventory, and the 3D cylinder case remain open.
+Exposed free-surface qualification, the solver and Core inventory, and the
+3D cylinder case remain open.
 [Earlier analytic review](results/consolidation-20261217/README.md) ·
 [Published studies](../warpSPHCases/docs/PAPER_REPRODUCTIONS.md#executable-studies) ·
 [Experimental scripts](experimental/README.md)
@@ -209,8 +209,12 @@ change the geometry order or the outstanding physical acceptance criteria.
    4. **Disc tensile gradient.** Qualify the exact C2 and C4 fifth powers
       using the shared Carlson measure. The final weighted polynomials
       have degrees 27 and 42. Check signed `obstaclePair` discs, contact,
-      both tangencies and $R<h$. Investigate sparse FP64 rates below
-      1 M interactions/s. [Maple 73](maple/73_disc_tensile_shift.mpl) ·
+      both tangencies and $R<h$. The shared Carlson update improved matched
+      CUDA throughput. Sparse FP64 disc tensile still runs below 1 M active
+      query–element interactions per second. [Maple 73](maple/73_disc_tensile_shift.mpl) ·
+      [Physical checks](results/disc-tensile-check-20261217/README.md) ·
+      [Dispatch and row layout](results/disc-tensile-perf-20261217/README.md) ·
+      [Carlson update and measurements](results/disc-tensile-work-20261217/README.md) ·
       [Measurements](results/disc-tensile-20261216/README.md)
    5. **Special-function library.** Qualify the Carlson and Legendre
       functions on their stated charts and the general real Gauss function
@@ -218,9 +222,11 @@ change the geometry order or the outstanding physical acceptance criteria.
       iterations applies only to standalone `hyp2f1`. It never extends
       to calls made by wall terms. [Maple 75](maple/75_reciprocal_gamma.mpl)
       derives the reciprocal gamma coefficients and estimates truncation.
-      Check arithmetic error separately. Establish a remainder criterion
-      for Luke's recurrence. Term mass screens cancellation, and rounded
-      stationarity alone cannot bound the remainder.
+      Check arithmetic error separately. Use geometric tail bounds for
+      the series and a terminal bracket for the Gauss fraction. Term mass
+      screens cancellation. Luke's recurrence was removed because rounded
+      stationarity and observed contraction ratios supplied only a heuristic
+      remainder estimate.
 
       The Gauss target is $|a|,|b|,|c|\le2$ and terminating
       $F(-m,b;c;z)$ for $m\le16$, $|b|,|c|\le2$, on the real branch
@@ -230,8 +236,9 @@ change the geometry order or the outstanding physical acceptance criteria.
       finite result against $64u|F|(1+\kappa)$, including outside the box.
       Report unresolved inputs by region.
       Check poles, limits, transitions and near-integer gaps on CPU and
-      CUDA. Sampled coverage does not certify a continuous domain.
-      [Independent checks and measurements](results/consolidation-20261217/README.md)
+      CUDA. Continuous-domain qualification remains open.
+      [Carlson and Legendre](results/elliptic-qualification-20261217/README.md) ·
+      [Gauss checks and CUDA scaling](results/gauss-remainder-20261217/README.md)
       Defer Appell, Lauricella and dilogarithm work to the 3D milestones.
 
    Pinned, not scheduled: the forward recurrence in
