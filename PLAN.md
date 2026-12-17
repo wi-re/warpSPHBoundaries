@@ -23,14 +23,10 @@ and observe the element contributions. Matched tank diagnostics, containment
 and driven-flow qualification remain open before step 15.
 [Case audit](results/solver-case-audit/case-audit.md)
 
-Cleanup stage 7 awaits review. The installed wheel excludes both driver
-directories. Prototype imports, local documentation links and targeted tank
-checks passed, with the tank checks run on CPU and CUDA in FP32 and FP64.
-Matched hydrostatic diagnostics and FP32 projected moments near the support
-rim remain open. Gauss coverage remains sampled.
-[Package](results/cleanup7-package-20261217/README.md) ·
-[Drivers and links](results/cleanup7-prototypes-20261217/README.md) ·
-[Tank checks](results/cleanup7-tank-20261217/README.md)
+Test audit cleanup awaits review. The projected-affine triangle exceeds
+the rim-relative accuracy criterion in FP32 and FP64. FP32 has the larger
+residual. The FP64 residual stays within the original full-scale allowance.
+Gauss coverage remains sampled. [Review and validation](results/test-repair-20261217/README.md)
 
 Exposed free-surface qualification, the solver and Core inventory, and the
 3D cylinder case remain open.
@@ -259,6 +255,9 @@ change the geometry order or the outstanding physical acceptance criteria.
    of both driver directories. Verify the installed wheel, prototype imports,
    local documentation links and CUDA tank checks in both precisions.
    [Separation evidence](results/cleanup-stage7/README.md) ·
+   [Package](results/cleanup7-package-20261217/README.md) ·
+   [Drivers and links](results/cleanup7-prototypes-20261217/README.md) ·
+   [Tank checks](results/cleanup7-tank-20261217/README.md) ·
    [Consolidated checks](results/consolidation-20261217/README.md)
 
 ## Order of work
