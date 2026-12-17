@@ -26,6 +26,8 @@ from warpSPHBoundaries.fluxbridge.math.elliptic import (
     carlson_rc_roots, carlson_rf_rd, carlson_rj_cap, carlson_rj_cylinder, legendre_fe,
 )
 
+pytestmark = pytest.mark.xdist_group("carlson_reference")
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SINGLE = scalar_t == wp.float32
 _U = 2.0**-24 if _SINGLE else 2.0**-53

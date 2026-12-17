@@ -42,23 +42,27 @@ warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider -m "not sl
 ```
 
 For an unfiltered review gate on a host with room for four workers per run,
-install the optional test runner `pytest-xdist`. Item scheduling distributes
-long cases in the same test file across workers. Give each precision its own
-temporary directory and retain both reports.
+install the optional test runner `pytest-xdist`. Group scheduling keeps each
+of the Carlson and Gauss modules on one worker so its shared Maple reference
+setup runs once per precision. Individual affine cases remain eligible for
+parallel execution. Give each precision a fresh Warp cache, a separate
+temporary directory and its own report.
 
 ```bash
 python -m pip install pytest-xdist
 mkdir -p results
 run_dir="$(mktemp -d "$PWD/results/pytest.XXXXXX")"
-OMP_NUM_THREADS=1 warpSPHCore_PRECISION=float32 python -m pytest -q -p no:cacheprovider \
-    -n 4 --dist=load --maxschedchunk=1 --basetemp="$run_dir/float32" --junitxml="$run_dir/float32.xml"
-OMP_NUM_THREADS=1 warpSPHCore_PRECISION=float64 python -m pytest -q -p no:cacheprovider \
-    -n 4 --dist=load --maxschedchunk=1 --basetemp="$run_dir/float64" --junitxml="$run_dir/float64.xml"
+OMP_NUM_THREADS=1 warpSPHCore_PRECISION=float32 WARP_CACHE_PATH="$run_dir/warp-float32" \
+    python -m pytest -q -p no:cacheprovider -n 4 --dist=loadgroup \
+    --basetemp="$run_dir/float32" --junitxml="$run_dir/float32.xml"
+OMP_NUM_THREADS=1 warpSPHCore_PRECISION=float64 WARP_CACHE_PATH="$run_dir/warp-float64" \
+    python -m pytest -q -p no:cacheprovider -n 4 --dist=loadgroup \
+    --basetemp="$run_dir/float64" --junitxml="$run_dir/float64.xml"
 ```
 
 Report elapsed time separately from summed item durations, which include
-overlapping work. Workers that share a test module can each evaluate its
-module-scoped Maple references.
+overlapping work. A fresh cache includes Warp compilation time for modules
+that a warm run can load from disk.
 
 Maple-referenced tests skip without Maple, as in CI. Check the skip count
 before using a run as evidence. For the standalone special functions,

@@ -36,6 +36,8 @@ from warpSPHCore.wp_type_config import scalar_t
 
 from warpSPHBoundaries.fluxbridge.math.hypergeometric import hyp2f1
 
+pytestmark = pytest.mark.xdist_group("gauss_reference")
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SINGLE = scalar_t == wp.float32
 _BITS = 24 if _SINGLE else 53
