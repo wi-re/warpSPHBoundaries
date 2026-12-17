@@ -799,7 +799,8 @@ def hyp2f1(a: scalar_t, b: scalar_t, c: scalar_t, z: scalar_t) -> scalar_t:
     # otherwise transformations with smaller arguments go first and the long
     # local charts are the last resort.
     short = wp.abs(z) <= half
-    local_first = short or (zero < a and zero < c and z <= scalar_t(wp.static(_POSITIVE_SERIES_RADIUS)))
+    local_first = short or (zero < z and zero < a and zero < c
+                            and z <= scalar_t(wp.static(_POSITIVE_SERIES_RADIUS)))
     if local_first:
         value = _chart(a, b, c, z, degree)
         if not wp.isnan(value):
