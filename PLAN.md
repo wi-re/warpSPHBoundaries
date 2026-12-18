@@ -23,11 +23,11 @@ and observe the element contributions. Matched tank diagnostics, containment
 and driven-flow qualification remain open before step 15.
 [Case audit](results/solver-case-audit/case-audit.md)
 
-Test audit cleanup awaits review. The installed projected-affine triangle
-evaluator still fails the four C4 rim checks in FP32 and FP64. The streamed
-proposal passes those checks and awaits review of its short-interval
-selection. Wider-interval accuracy and complete-action CUDA cost remain
-open. Gauss coverage remains sampled.
+Test audit cleanup awaits review. Keep the current projected-affine
+triangle evaluator. The streamed recurrence remains experimental given
+its measured CUDA cost. The C4 rim checks still fail in FP32 and FP64.
+The significance of these local errors for solver use remains open.
+Gauss coverage remains sampled.
 [Test audit](results/test-repair-20261217/README.md) ·
 [Streamed derivation](docs/derivations/triangle-polygon-moments.md#streamed-pole-moments-on-the-short-interval) ·
 [Projected recurrence investigation](results/projected-recurrence-20261217/README.md)
