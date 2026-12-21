@@ -285,14 +285,15 @@ without further modeling. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
 shows that exact affine force balance would alter the interior pair law.
 The user agreed to preserve the interior CRK pressure law and prioritize
 constant-pressure equilibrium, conservative traction and compatible
-energy. Measure affine errors. Fluid-only consistency research proceeds
-separately in warpSPH.
+energy. Measure affine errors. The user excluded changes to the fluid
+discretization from boundary treatment. Keep CRK's volume and density
+laws fixed. The geometric lattice is an analytical comparison only.
 
 **Review stop.** [Maple 83](maple/83_crk_rest_local.mpl) balances
 constant pressure on the nominal geometric lattice with five adjusted
 pairs per end. The apparent volumes leave a section load mismatch at
-fixed physical traction. Review the force volume and density model
-before selecting a closure. Geometry order and solver admission
+fixed physical traction. Review the remaining wall error against the
+sampled CRK control before selecting a closure. Geometry order and solver admission
 remain unchanged. [Rest checks](results/crk-rest-20261221/maple.log) ·
 [CUDA controls and endpoint comparisons](results/crk-traces-20261221/README.md)
 
