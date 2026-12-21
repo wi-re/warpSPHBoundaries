@@ -2,17 +2,7 @@
 restart:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "kernel_profiles.mpl"]):
 Digits := 40:
-decode := proc(pair)
-    if not type(pair,[integer,posint]) then error "inexact trajectory input" end if;
-    pair[1]/pair[2]
-end proc:
-W := proc(r,H)
-    local q;
-    q := abs(r)/H;
-    if q>=1 then return 0 end if;
-    823543/92160*profiles["B7"][3](q,q)/H
-end proc:
-
+read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "crk_reflection_input.mpl"]):
 # Pressure increment for the registered gamma = 7/5. Use the incident
 # shock Mach number rather than the quadratic pressure solve in warpSPH.
 # Recession ends at vacuum. Work per area is the increment times approach.
@@ -78,10 +68,6 @@ traceFace := proc(t,rows,n,face)
     end do;
     printf("\n");
 end proc:
-record := JSON:-ParseFile(getenv("CRK_REFLECTION")):
-face := decode(record[1]):
-frames := record[2]:
-if nops(frames)<2 then error "missing trajectory" end if:
 printf("time,normal,donors,relative_schur,m2,L1,p_mean,p_linear,rho_mean,rho_linear,approach_mean,approach_linear,approach_min,approach_max,star_mean,star_linear,power_mean,power_mixed,power_linear\n"):
 lastTime := -1:
 for frame in frames do
