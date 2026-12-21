@@ -39,8 +39,8 @@ occupiedVolume := i -> (1-radialTail(Z(i)/4)-radialTail((gasCount-Z(i))/4))/gasS
 # Evaluate the least-squares moment equation and its differentiated equation
 # at z. Both use the same fixed donor coordinates d_j=x_j-z. The right-hand
 # side for a displaced query z+t is (1,t), so its derivative is (0,1).
-fit := proc(z, V, first, last)
-    local J, j, k, d, qj, q, p, w, dw, M, dM, moment, slopeMoment, coefficients, derivatives, phi, G;
+fit := proc(z, V, first, last, wall := [[0,0,0],[0,0,0]])
+    local J, j, k, d, qj, q, p, w, dw, M, dM, moment, slopeMoment, coefficients, derivatives, phi, G, value, slope;
     J := select(j -> abs(Z(j)-z)<4,[seq(j,j=first..last)]);
     for j in J do
         d[j] := Z(j)-z;
@@ -49,8 +49,8 @@ fit := proc(z, V, first, last)
         w[j] := subs(q=qj,p);
         dw[j] := -signum(d[j])/4*subs(q=qj,diff(p,q));
     end do;
-    moment := [seq(add(w[j]*d[j]^k,j in J),k=0..2)];
-    slopeMoment := [seq(add(dw[j]*d[j]^k,j in J),k=0..2)];
+    moment := [seq(add(w[j]*d[j]^k,j in J)+wall[1][k+1],k=0..2)];
+    slopeMoment := [seq(add(dw[j]*d[j]^k,j in J)+wall[2][k+1],k=0..2)];
     M := Matrix([[moment[1],moment[2]],[moment[2],moment[3]]]);
     dM := Matrix([[slopeMoment[1],slopeMoment[2]],[slopeMoment[2],slopeMoment[3]]]);
     if LinearAlgebra:-Determinant(M) <= 0 then error "singular affine fit at %1",z end if;
@@ -60,9 +60,14 @@ fit := proc(z, V, first, last)
         phi[j] := w[j]*(coefficients[1]+d[j]*coefficients[2]);
         G[j] := dw[j]*(coefficients[1]+d[j]*coefficients[2])+w[j]*(derivatives[1]+d[j]*derivatives[2]);
     end do;
+    # Include both the raw solid moments and their fixed-basis derivatives.
+    value := [seq(coefficients[1]*wall[1][k]+coefficients[2]*wall[1][k+1],k=1..2)];
+    slope := [seq(coefficients[1]*wall[2][k]+coefficients[2]*wall[2][k+1]
+                 +derivatives[1]*wall[1][k]+derivatives[2]*wall[1][k+1],k=1..2)];
     assertEqual([z,"value and gradient reproduction"],
-        [add(phi[j],j in J),add(phi[j]*d[j],j in J),add(G[j],j in J),add(G[j]*d[j],j in J)], [1,0,0,1]);
-    [eval(phi),eval(G)];
+        [add(phi[j],j in J)+value[1],add(phi[j]*d[j],j in J)+value[2],
+         add(G[j],j in J)+slope[1],add(G[j]*d[j],j in J)+slope[2]], [1,0,0,1]);
+    [eval(phi),eval(G),value,slope];
 end proc:
 
 # Legacy equal-mass gas density relative to rho0.
