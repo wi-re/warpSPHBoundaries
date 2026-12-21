@@ -273,34 +273,23 @@ work. Separate geometry identities from gas modeling and compare with
 the sampled solver. Record what the shared interface lacks for 1D.
 Leave Godunov coupling for later and exclude MFM and MFV from this pass.
 
-The [interval checks](docs/derivations/crk-intervals.md) and
-[rest-state calculation](docs/derivations/crk-endpoint-trace.md)
-found a row imbalance outside the wall support. The first review
-therefore leaves the closure open.
+The user prioritized conservative traction, compatible work and
+constant-pressure equilibrium. Measure affine errors and preserve the
+fluid volume, density and pressure laws. The [interval checks](docs/derivations/crk-intervals.md)
+and [rest comparison](docs/derivations/crk-volume-balance.md#what-the-endpoint-cannot-correct-with-the-existing-gas-law)
+show why an endpoint alone cannot balance every row. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
+identifies the interior changes that exact affine balance would require.
 
-The [volume calculation](docs/derivations/crk-volume-balance.md)
-and [incident gas traces](docs/derivations/crk-reflection-trace.md) rule
-out relying on occupancy alone or using the signed fit for incoming gas
-without further modeling. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
-shows that exact affine force balance would alter the interior pair law.
-The user agreed to preserve the interior CRK pressure law and prioritize
-constant-pressure equilibrium, conservative traction and compatible
-energy. Measure affine errors. The user excluded changes to the fluid
-discretization from boundary treatment. Keep CRK's volume and density
-laws fixed. The geometric lattice is an analytical comparison only.
-
-[Maple 84](maple/84_crk_fixed_rest.mpl) shows that
-the frozen closed box balances the physical half-box load after the
-density and pressure update. Gas-only rows 4–8 still accelerate beyond
-endpoint support. The sampled reference balances every such row.
-On 21 December the user requested a joint weak-form investigation
-with δ-SPH. Compare analytic support completion, physical traction
-and work on the registered flat floor, closed box and saved reflection
-states. Keep conservation exact and measure equilibrium errors.
-Stop for review before selecting a physical closure. Geometry order,
-solver admission and the existing fluid laws remain unchanged.
-[Rest comparison](docs/derivations/crk-volume-balance.md#what-the-endpoint-cannot-correct-with-the-existing-gas-law) ·
-[CUDA controls and endpoint comparisons](results/crk-traces-20261221/README.md)
+**Review stop.** The requested joint [weak pressure and work comparison](docs/derivations/weak-traction-review.md)
+is complete on the frozen controls. [Full support completion](docs/derivations/crk-wall-options.md)
+improves the stationary box. The [floor](docs/derivations/floor-weak-balance.md)
+retains a nonzero acceleration bound at the prescribed load. The
+[shock comparison](docs/derivations/crk-shock-weights.md) and
+[pressure work](docs/derivations/crk-reflection-trace.md#can-the-reversible-and-incremental-distributions-differ)
+constrain positive weights. Review the solid extension for variable
+support before selecting a physical closure. Keep the sampled controls,
+geometry order and existing solver admission unchanged.
+[Measurements](results/crk-weak-20261221/README.md)
 
 ## Order of work
 
