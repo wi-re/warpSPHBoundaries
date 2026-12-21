@@ -10,6 +10,7 @@ from .discs.coverage import disc_sector_area
 from .discs.terms import (disc_affine_trace, disc_kernel_first_moment, disc_kernel_gradient,
                          disc_kernel_laplacian, disc_kernel_occupancy, disc_laplacian_first_moment)
 from .edges.laplacian import segment_affine_laplacian_flux
+from .intervals import terms as interval_terms
 from .math.kernel_layers import LAYERED_KERNELS
 from .polygons import terms as edge_terms
 from .polygons.terms import (edge_affine_trace, edge_kernel_first_moment, edge_kernel_gradient,
@@ -22,13 +23,14 @@ from .triangles.terms import (triangle_affine_trace, triangle_kernel_first_momen
                               triangle_projected_affine, triangle_tensile_gradient)
 from .types.elements import _ELEMENT_LAYOUTS
 from .types.geometry import mat22, vec2
-from .types.interactions import ElementInteraction, InteractionRows
+from .types.interactions import ElementInteraction, ElementInteraction1D, InteractionRows, InteractionRows1D
 from .types.terms import Term
 
 # Each discretization's evaluated requests.
-_TERMS = {"triangles": triangle_terms.TERMS, "polygons": edge_terms.TERMS,
+_TERMS = {"intervals": interval_terms.TERMS, "triangles": triangle_terms.TERMS, "polygons": edge_terms.TERMS,
           "discs": disc_terms.TERMS}
-_TERM_KERNELS = {"triangles": triangle_terms.TERM_KERNELS, "polygons": edge_terms.TERM_KERNELS, "discs": disc_terms.TERM_KERNELS}
+_TERM_KERNELS = {"intervals": interval_terms.TERM_KERNELS, "triangles": triangle_terms.TERM_KERNELS,
+                 "polygons": edge_terms.TERM_KERNELS, "discs": disc_terms.TERM_KERNELS}
 
 
 def _requested(terms):
@@ -64,6 +66,36 @@ def require_terms(bodies, terms, kernel, domain):
         for term, supported in _TERM_KERNELS.get(kind, {}).items():
             if term in terms and kernel not in supported:
                 raise NotImplementedError(f"No {term.value} integral for {kind} with {kernel.name}.")
+
+
+@wp.func
+def _interval_limits(rows: InteractionRows1D, hit: ElementInteraction1D, support: scalar_t):
+    element = int(hit.element)
+    return interval_terms.interval_limits(hit.query[0], rows.points[element, 0][0],
+                                          rows.points[element, 1][0], support)
+
+
+@wp.func
+def interval_occupancy(rows: InteractionRows1D, hit: ElementInteraction1D, support: scalar_t) -> scalar_t:
+    """B7 occupancy at the supplied query or source support."""
+    return interval_terms.occupancy(_interval_limits(rows, hit, support))
+
+
+@wp.func
+def interval_support_integrals(rows: InteractionRows1D, hit: ElementInteraction1D, support: scalar_t):
+    """B7 occupancy and integrated absolute gradient at the supplied support."""
+    return interval_terms.support_integrals(_interval_limits(rows, hit, support), support)
+
+
+@wp.func
+def interval_moments(rows: InteractionRows1D, hit: ElementInteraction1D, support: scalar_t):
+    """B7 CRK moments and total spatial derivatives at the supplied support.
+
+    Use every CSR candidate whenever support can exceed the query's support.
+    The caller supplies a conservative build radius and this term clips at the
+    requested support, holding the world endpoints and support fixed for Dk.
+    """
+    return interval_terms.moments(_interval_limits(rows, hit, support), support)
 
 
 @wp.func

@@ -21,3 +21,4 @@ class Term(Enum):
     laplacian_first_moment = "L_j"
     projected_affine = "affine projected viscosity"
     kernel_occupancy = "λ"
+    CRK_MOMENTS = "CRK value moments and spatial derivatives"

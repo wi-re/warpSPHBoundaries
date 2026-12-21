@@ -8,14 +8,16 @@ from warpSPHCore.wp_type_config import scalar_t
 from .views import array_view
 
 # Vertices per element and ambient dimension for each supported discretization.
-_ELEMENT_LAYOUTS = {"triangles": (3, 2), "polygons": (2, 2), "discs": (1, 2)}
+_ELEMENT_LAYOUTS = {"intervals": (2, 1), "triangles": (3, 2), "polygons": (2, 2), "discs": (1, 2)}
 
 
 @dataclass(frozen=True, slots=True)
 class Discretization:
     """One body's rest elements, expressed relative to its centre of mass.
 
-    Points have shape (elements, points per element, dimension). For discs use
+    Points have shape (elements, points per element, dimension). For intervals
+    the first endpoint faces the gas and the second bounds the solid depth.
+    For discs use
     one centre per element and a separate vector of signed radii. A
     negative radius describes a circular cavity in a nonperiodic domain.
     For triangle surface contact, exposed_edges holds one uint8 bitmask per

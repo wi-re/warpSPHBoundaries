@@ -110,7 +110,7 @@ def check_particle_margin(
 # The first step builds a list. Its first reuse can already be inside CUDA
 # capture. As in Core's mfm/wp_closure.py, register the signatures together
 # so Warp never unloads the module after recording check_domain.
-for _dim in (2, 3):
+for _dim in (1, 2, 3):
     _point = wp.types.vector(length=_dim, dtype=scalar_t)
     _pose = wp.types.matrix(shape=(_dim + 1, _dim + 1), dtype=scalar_t)
     wp.overload(bound_element_motion, {

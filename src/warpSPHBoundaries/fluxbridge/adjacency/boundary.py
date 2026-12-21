@@ -23,9 +23,9 @@ class BoundaryAdjacency:
     lists: dict[str, ElementAdjacency]
     status: torch.Tensor
 
-    def evaluate(self, operation, positions, supports, domain, *, inputs=(), outputs=()):
+    def evaluate(self, operation, positions, supports, domain, *, inputs=(), outputs=(), by_element=False):
         """Launch `operation[kind]` over every list (see `interactions.evaluate`)."""
         from ..interactions import evaluate
 
         evaluate(self.lists, positions, supports, domain, operation=operation,
-                 status=self.status.amax().reshape(1), inputs=inputs, outputs=outputs)
+                 status=self.status.amax().reshape(1), inputs=inputs, outputs=outputs, by_element=by_element)

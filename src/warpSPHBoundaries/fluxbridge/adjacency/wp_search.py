@@ -14,8 +14,8 @@ import warp as wp
 from warpSPHCore.dataTypes.domain_t import domainData
 from warpSPHCore.wp_type_config import index_t, offset_t, scalar_t
 
-from ..math.bounds import bounds_distance_sq, query_in_element_image, radius_at, valid_domain
-from ..types.geometry import point_t, vec2
+from ..math.bounds import bounds_distance_sq, point_bounds, query_in_element_image, radius_at, valid_domain
+from ..types.geometry import point_t
 from ..discs.search import overlaps_disc
 from ..polygons.search import overlaps_edge
 from ..triangles.search import overlaps_triangle
@@ -65,14 +65,18 @@ def write_parent_bounds(first_node: int, lower: wp.array(dtype=point_t), upper: 
 
 
 @wp.func
-def overlaps_element(query: vec2, support: scalar_t, points: wp.array2d(dtype=vec2),
+def overlaps_element(query: point_t, support: scalar_t, points: wp.array2d(dtype=point_t),
                      radii: wp.array(dtype=scalar_t), element: int) -> bool:
-    """Narrow phase for the registered planar discretizations."""
-    if radii.shape[0] != 0:
-        return overlaps_disc(query, support, points[element, 0], radii[element])
-    if points.shape[1] == 2:
-        return overlaps_edge(query, support, points, element)
-    return overlaps_triangle(query, support, points, element)
+    """Narrow phase for the registered discretizations."""
+    if wp.static(len(query) == 1):
+        lower, upper = point_bounds(points, element)
+        return bounds_distance_sq(query, lower, upper) <= support * support
+    else:
+        if radii.shape[0] != 0:
+            return overlaps_disc(query, support, points[element, 0], radii[element])
+        if points.shape[1] == 2:
+            return overlaps_edge(query, support, points, element)
+        return overlaps_triangle(query, support, points, element)
 
 
 @wp.kernel(enable_backward=False)

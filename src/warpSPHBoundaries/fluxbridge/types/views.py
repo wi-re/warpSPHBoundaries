@@ -33,6 +33,6 @@ def query_views(group, positions, supports):
     rows = positions.shape[0]
     points = array_view(positions, scalar_t, (rows, dimension), "Query positions", group.device)
     return (
-        points.view(group.world_points.dtype),
+        points.view(group.world_points.dtype).reshape((rows,)),
         array_view(supports, scalar_t, (rows,), "Query supports", group.device),
     )

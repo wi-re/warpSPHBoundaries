@@ -41,6 +41,8 @@ this library defines and interprets:
 - rest points are contiguous `(elements, K, d)` arrays relative to the
   body's centre of mass, as Warp arrays or Torch tensors on the simulation
   device at Core's precision;
+- for `intervals`, each filled 1D interval starts with its gas-facing
+  endpoint and ends at its solid back endpoint;
 - `triangles`: three vertices per filled triangle. A signed surface contact
   request requires one device `uint8` mask per triangle. Bits 0, 1 and 2
   identify the exposed sides AB, BC and CA;
@@ -149,10 +151,14 @@ and are out of scope.
 
 The scheme passes one Warp kernel per discretization to
 `BoundaryAdjacency.evaluate` with the stage's positions, supports and
-domain, its device inputs and its device outputs. Each kernel runs one
-thread per particle and receives an `InteractionRows` view of the CSR and
-the current geometry. It iterates `interaction_count(rows, particle)`
-candidates, and `element_interaction` resolves each one:
+domain, its device inputs and its device outputs. The kernel receives a
+dimension-typed view of the CSR and current geometry, `InteractionRows1D`
+for intervals and `InteractionRows` for planar operators. By default it
+runs one thread per particle. A reduction that assigns work by element
+can launch one thread per element with `by_element=True` and consume the
+same particle-major CSR. In either launch the particle's row has
+`interaction_count(rows, particle)` candidates. `element_interaction`
+resolves each one:
 
 - `active`, whether the element overlaps the live support;
 - `element` and `body`, the element row and its body row;
@@ -252,6 +258,29 @@ Setup checks the requested profile, indices and integration domain for
 the discretization. Surface laws use a surface measure and require their
 own explicit term.
 [Coupling inventory](derivations/boundary-coupling-integrals.md#summary-of-the-core-moment-integrals)
+
+### Interval terms for 1D CRKSPH
+
+`Term.CRK_MOMENTS` admits B7 on `intervals`. These terms use Core's signed
+CRK displacement `r = x − s` and a support `H` supplied by the caller.
+`interval_occupancy` returns the geometric B7 integral `I0`.
+`interval_support_integrals` returns `(I0, U)`, where `U` is the integral
+of the absolute query gradient in inverse length units. `interval_moments`
+also returns `I1`, `I2` and `D0`, `D1`, `D2`. `Ik` integrates
+`r^k W(r; H)` in length measure and has units Lᵏ. `Dk` is the spatial
+derivative of the full moment at fixed support and endpoints, in units
+Lᵏ⁻¹. When the solid lies to one side of the query, `U = |D0|`.
+
+Build and validate the list with a radius covering both query and source
+supports plus any support iterates that reuse it. The supplied live
+query support defines `hit.active`. An operation using source support can
+iterate every candidate and supply that radius to the term, which clips
+the finite interval and returns zero for an empty intersection. The
+geometry terms use length measure alone. The consumer supplies the
+continued gas state and chooses its number, mass and volume factors.
+[B7 derivation and reference](derivations/crk-intervals.md)
+
+### Boundary term conventions
 
 **Conventions for every term.**
 
