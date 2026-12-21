@@ -278,14 +278,21 @@ The [interval checks](docs/derivations/crk-intervals.md) and
 found a row imbalance outside the wall support. The first review
 therefore leaves the closure open.
 
-**Review stop.** The [volume calculation](docs/derivations/crk-volume-balance.md)
+The [volume calculation](docs/derivations/crk-volume-balance.md)
 and [incident gas traces](docs/derivations/crk-reflection-trace.md) rule
 out relying on occupancy alone or using the signed fit for incoming gas
 without further modeling. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
 shows that exact affine force balance would alter the interior pair law.
-Review the target for pressure balance before choosing a closure. No
-solver admission, geometry order change or activation follows from these
-calculations. The existing cleanup and qualification gates remain open.
+The user agreed to preserve the interior CRK pressure law and prioritize
+constant-pressure equilibrium, conservative traction and compatible
+energy. Measure affine errors. Fluid-only consistency research proceeds
+separately in warpSPH.
+
+**Current review.** Establish whether a local correction can balance a
+constant pressure on the registered closed-box lattice, with geometric
+and apparent volumes. Check the section load, sign and reach before
+selecting a closure. Stop for review before changing a model or admitting
+a solver. The existing geometry order and qualification gates remain.
 [CUDA controls and endpoint comparisons](results/crk-traces-20261221/README.md)
 
 ## Order of work
