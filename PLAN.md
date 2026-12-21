@@ -273,10 +273,18 @@ work. Separate geometry identities from gas modeling and compare with
 the sampled solver. Record what the shared interface lacks for 1D.
 Leave Godunov coupling for later and exclude MFM and MFV from this pass.
 
-**Review stop.** Check the signs, units, constant-state balance and
-positivity of the proposed trace before selecting a closure. No new
-solver admission, geometry order change or activation follows from
-these reference calculations. The existing cleanup and qualification
+The [interval checks](docs/derivations/crk-intervals.md) and
+[rest-state calculation](docs/derivations/crk-endpoint-trace.md)
+found a row imbalance outside the wall support. The first review
+therefore leaves the closure open.
+
+**Current review.** Separate the effects of apparent volume and density
+from the bulk pressure error. Check whether one-sided traces remain
+defined on the sampled reflection trajectory and compare the existing
+controls in both precisions on CUDA. Establish the conditions for a
+compatible force and accepted work. Stop for review before choosing a
+closure. No new solver admission, geometry order change or activation
+follows from these calculations. The existing cleanup and qualification
 gates remain open.
 
 ## Order of work
