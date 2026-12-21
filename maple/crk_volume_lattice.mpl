@@ -64,3 +64,11 @@ fit := proc(z, V, first, last)
         [add(phi[j],j in J),add(phi[j]*d[j],j in J),add(G[j],j in J),add(G[j]*d[j],j in J)], [1,0,0,1]);
     [eval(phi),eval(G)];
 end proc:
+
+# Legacy equal-mass gas density relative to rho0.
+density := proc(i, phi, V, first, last)
+    local j, denom;
+    denom := add(phi[j]*V(j),j=max(first,i-3)..min(last,i+3));
+    if denom <= 0 then error "nonpositive legacy density denominator at %1",i end if;
+    add(phi[j],j=max(first,i-3)..min(last,i+3))/denom;
+end proc:

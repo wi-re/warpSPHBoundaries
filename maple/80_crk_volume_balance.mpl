@@ -4,13 +4,6 @@
 restart:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "crk_volume_lattice.mpl"]):
 
-density := proc(i, phi, V, first, last)
-    local j, denom;
-    denom := add(phi[j]*V(j),j=max(first,i-3)..min(last,i+3));
-    if denom <= 0 then error "nonpositive legacy density denominator at %1",i end if;
-    add(phi[j],j=max(first,i-3)..min(last,i+3))/denom;
-end proc:
-
 gasPressure := proc(label, V, expectedInteriorVolume, lastAffected)
     local i, j, fits, F, trace, R, rho, bulk, face, total, cut, maxR, maxDensityBias;
     trace := fit(0,V,0,gasCount-1)[1];

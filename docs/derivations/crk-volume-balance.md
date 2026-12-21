@@ -121,3 +121,53 @@ of the weighted affine reproduction identities, and checks the interior
 section and sampled force balances in rational arithmetic. Run
 `bash maple/verify_scripts.sh 80_crk_volume_balance` from the repository
 root. [Row and section results](../../results/crk-volume-20261221/maple.log)
+
+## What the endpoint cannot correct with the existing gas law
+
+Keep the nominal supports, particle masses, gas-only gather volume and
+legacy density above. With the registered uniform initial specific energy,
+the ideal gas law gives $P_i/p_0=\rho_i/\rho_0$. This is the pressure
+after the density update in the frozen calculation. It can differ from
+the prescribed initial pressure. The pressure pair contribution on $i$
+in units of $p_0 A$ is
+
+$$
+ f_{ij}=-\frac{P_i+P_j}{2p_0}(v_i G_{ij}-v_j G_{ji}).
+$$
+
+Endpoint weights vanish outside gas rows 0–3 at the left wall. Keep the
+gas pairs fixed and let $C(k)=\sum_{i<k\le j} f_{ij}$. On rows 4–83,
+skew symmetry gives $\sum_{i=4}^{83}\sum_j f_{ij}=C(84)-C(4)$.
+This difference is independent of the pressure assigned to the endpoint
+and how the endpoint distributes it over its four rows. The other end
+has opposite sign, so the whole-box net force hides the error.
+
+| Frozen gas-only force / $p_0 A$ | Row 4 | Sum on rows 4–83 |
+| --- | ---: | ---: |
+| Prescribed uniform pressure | +0.000303288 | +0.000298643 |
+| Pressure from legacy density at fixed $u_0$ | −0.00286417 | −0.00312225 |
+
+With sampled donors the force on every one of these rows is exactly
+zero in both calculations. Removing those donors changes the gather
+volume on rows 0–2. The fit and density see those volumes through row
+5, and the pressure pairs extend the effect through row 8. Row 4 has
+the largest residual outside endpoint support. In case units its
+acceleration with the density update is about $-0.573$, using
+$p_0/(\rho_0\Delta x)=200$. This is an initial spatial acceleration,
+not a velocity measured along a trajectory.
+
+The pressure update also gives $C(84)=-v_\infty S_\infty=-1$. A
+physical unit traction therefore balances the **total** force on the
+left half exactly in this frozen calculation. The remaining obstacle
+is local. Changing only the endpoint pressure or weights cannot balance
+the gas-only stencil. A wall treatment would have to account for the
+missing donors earlier in the CRK evaluation or change the affected
+near-wall pair forces. This calculation selects neither mechanism.
+
+[Maple 84](../../maple/84_crk_fixed_rest.mpl) checks both halves and
+the independent section sum. Reproduce with
+`bash maple/verify_scripts.sh 84_crk_fixed_rest`.
+[Exact checks](../../results/crk-rest-20261221/fixed-rest.log) ·
+[Sampled CUDA control](../../results/crk-rest-cuda-20261221/README.md).
+The latter evolves supports and sampled states. It supplies a rest
+trajectory, without an analytic-wall time integration.
