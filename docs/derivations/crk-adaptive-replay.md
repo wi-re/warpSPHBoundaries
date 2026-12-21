@@ -68,10 +68,9 @@ recorded gas and is not an exact solution of the shock problem.
    $H_i^{\rm kept}=\min(H_i^+,4m_i/(R_i+\rho_b I_{0b}(H_i^+)))$.
    Round the result to the archive precision before evaluating the
    final count. Use the measured reflected mass sum in the mirror
-   control and zero in the gas-only control. The live
-   `clampSupportsToVolume` has no analytic mass input. This reference
-   evaluates its positive-density formula independently, so it is
-   not a bitwise replay of a future device implementation.
+   control and zero in the gas-only control. The replay
+   evaluates the positive-density formula independently of the live
+   `clampSupportsToVolume` implementation.
 4. [Rebuild the gas fit](../../scripts/check_crk_continuation.py) on
    the retained radii using Core's Verlet list and its raw moments,
    warpSPH's `computeCRKTerms`, and Core's corrected interpolation
@@ -99,11 +98,9 @@ recorded gas and is not an exact solution of the shock problem.
    interpretation. Actual shock pressure varies in space.
 
 The exported files mediate independent diagnostics. They are never
-inputs to a simulation. The analytical expressions are local. Core's
-existing CRK volume and density calls invert or divide internally,
-and the support and pressure-work interfaces do not consume the
-required analytic additions. The current placement, search and
-admission gaps are listed in the [interface review](crk-continuation.md#existing-consumers-and-interface-gaps).
+inputs to a simulation. The analytical expressions are local. The [live branch](crk-live.md)
+consumes these additions before the reductions described in the
+[interface review](crk-continuation.md#existing-consumers-and-interface-gaps).
 This study establishes no runtime throughput, CUDA graph support or
 stability of a coupled trajectory.
 

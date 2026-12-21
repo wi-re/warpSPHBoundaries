@@ -274,6 +274,12 @@ Derivation work without a production evaluator is in
 
 ## One-dimensional CRK intervals
 
+Use the matching warpSPH experiment branch and a local Maple executable.
+The registered test evaluates the placed box at the rounded input
+coordinates on Warp CPU and CUDA. Check that both devices ran in each
+precision. The [live comparison](derivations/crk-live.md) then exercises
+the solver's completed sums, reaction and work.
+
 Run the CUDA scaling sweep once per Core precision. It repeats the eight
 initial `closedBox` queries that overlap the two intervals at the
 configured support. The warmed stream interval includes shared
@@ -285,7 +291,10 @@ timings in `results/crk-interval-throughput/`.
 
 ```bash
 for precision in float32 float64; do
-    warpSPHCore_PRECISION="$precision" python scripts/bench_crk_intervals.py --device cuda:0 --resources
+    export warpSPHCore_PRECISION="$precision"
+    MAPLE_BIN="$HOME/maple2026/bin/maple" python -m pytest -q tests/test_crk_intervals.py
+    python scripts/bench_crk_intervals.py --device cuda:0 --resources
+    python scripts/bench_crk_intervals.py --device cuda:0 --resources --levels 20 21 22 23
 done
 ```
 

@@ -113,8 +113,9 @@ $H_{\rm kept}=\min(H,\,n_h m_i/\rho_{\rm sum})$ for the gas. If the
 analytic consumer takes the same bound, the missing density piece
 for a face with uniform source particle mass $m_b$ is
 $m_b n_b\lambda_b$. A geometry occupancy alone supplies neither
-number nor mass weighting. An analytic-only stage would currently
-skip the sampled-object-conditioned clamp. Its decision and its
+number nor mass weighting. The original sampled-object check would skip the clamp
+in an analytic-only stage. The interval experiment supplies the solid
+mass sum and enters the existing bound. Its decision and its
 summation density must therefore be accounted for when comparing
 accepted supports on matched configurations. [CRK stage](../../../warpSPH/src/warpSPH/schemes/compressible/crkSPH.py) · [Support volume clamp](../../../warpSPH/src/warpSPH/modules/compressibleWall/supportClamp.py)
 
@@ -125,10 +126,9 @@ Scatter terms and their appropriate source weights evaluated at
 $H_b$. Where the operator uses a kernel mean, both trial/final query
 support and source support can contribute and the search must cover
 their union. The Gather Owen formula alone establishes neither the
-Scatter closure nor pressure, limiter, force and work. The shared
-boundary interface has no typed 1D element, B7 term request or
-endpoint candidate path and the solver still rejects this roster.
-These are interface and model dependencies for review. [Boundary contract](../discretization-interface.md) · [CRK factors](../../../warpSPH/src/warpSPH/modules/crk/terms.py)
+Scatter closure nor pressure, limiter, force and work. The [live experiment](crk-live.md)
+combines those terms for two stationary interval bodies on the CRK
+branch. [Boundary contract](../discretization-interface.md) · [CRK factors](../../../warpSPH/src/warpSPH/modules/crk/terms.py)
 
 ## Registered frozen closedBox control
 

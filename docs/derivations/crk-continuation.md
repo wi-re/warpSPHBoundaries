@@ -200,37 +200,22 @@ balance remains an independent check.
 
 ## Existing consumers and interface gaps
 
-The reference uses the actual CRK separation in
-`warpSPH/modules/crk/terms.py`, `warpSPH/schemes/compressible/crkSPH.py`
-and Core's `crk_volume.py`, `crk_moments.py`, `crk_density.py`.
-The solver's existing `computeCRKTerms` takes raw moments, and
-`crkFactors` accepts precomputed volumes. The volume kernel currently
-returns the inverse count. The density kernel internally assembles and
-divides the two raw sums. Neither boundary addends nor a public raw-sum
-contract were found for those finalizations. The current fit limiter also
-receives a discrete neighbor count. A homogeneous measure supplies
-conditioned raw moments and no integer neighbors, so it cannot be
-passed as fabricated neighbor rows.
+Core's `crk_volume.py` and `crk_density.py` finalize the inverse
+count and the ratio internally. The [live 1D experiment](crk-live.md)
+uses Core's existing interpolations for the gas sums, adding the solid
+before each finalization. The solver feeds completed raw moments to
+`computeCRKTerms` and retains the actual discrete gas neighbor count
+for its limiter. Failure of the fit on this path sets device status.
 
-The current sampled-wall `CompressibleWall.apply` uses Core's
-`FluidToBoundary` Shepard gather, but places the queries on sampled
-particles. It uses the sampled wall state for the support-volume clamp.
-There is no face-local interpolation slot in that caller.
-`solveStageSupport` and `evaluateOptimalSupportOwen` use the existing
-list and grid paths. The optional `numberDensitySums` argument to the
-stage handles number-density support only on the list path. It does not
-provide the two Owen raw additions for the list and graph paths.
-warpSPHPlotting owns profile rendering and replay visualization and
-provides no term assembly or donor trace.
-
-The boundary interface supplies the shared typed geometry, placement,
-adjacency, requests and material fields. Its live contract does not include
-a 1D solid interval with a physical endpoint or a source radius separate
-from the live query radius. A query can be outside $H_i$ and inside
-$H_b$ for the same wall, or the reverse. The candidate coverage must
-include both reach directions and every allowed Owen iterate with the
-existing capture and validity conventions. A candidate list based on the final gather support alone would miss
-scatter-only rows. Solver admission and runtime qualification remain open.
+The sampled `CompressibleWall.apply` queries particles with Core's
+`FluidToBoundary` Shepard gather. The analytic reconstruction instead
+needs incident values at physical endpoints. It consumes the existing
+particle-to-element rows in the solver, supplying the two Owen sums
+and the solid mass for the support bound. Both search directions
+share a candidate envelope. The [interval contract](../discretization-interface.md#interval-terms-for-1d-crksph)
+distinguishes live query overlap from source overlap. Placement,
+adjacency, the B7 primitive and device status use `fluxbridge`.
+warpSPHPlotting supplies visualization only.
 
 ## Exact closed-box check
 
