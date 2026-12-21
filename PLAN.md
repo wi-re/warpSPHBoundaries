@@ -278,14 +278,15 @@ The [interval checks](docs/derivations/crk-intervals.md) and
 found a row imbalance outside the wall support. The first review
 therefore leaves the closure open.
 
-**Current review.** Separate the effects of apparent volume and density
-from the bulk pressure error. Check whether one-sided traces remain
-defined on the sampled reflection trajectory and compare the existing
-controls in both precisions on CUDA. Establish the conditions for a
-compatible force and accepted work. Stop for review before choosing a
-closure. No new solver admission, geometry order change or activation
-follows from these calculations. The existing cleanup and qualification
-gates remain open.
+**Review stop.** The [volume calculation](docs/derivations/crk-volume-balance.md)
+and [incident gas traces](docs/derivations/crk-reflection-trace.md) rule
+out relying on occupancy alone or using the signed fit for incoming gas
+without further modeling. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
+shows that exact affine force balance would alter the interior pair law.
+Review the target for pressure balance before choosing a closure. No
+solver admission, geometry order change or activation follows from these
+calculations. The existing cleanup and qualification gates remain open.
+[CUDA controls and endpoint comparisons](results/crk-traces-20261221/README.md)
 
 ## Order of work
 
