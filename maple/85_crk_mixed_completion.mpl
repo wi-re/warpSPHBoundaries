@@ -2,35 +2,6 @@
 restart:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "crk_volume_lattice.mpl"]):
 
-# In spacing units use d=s-z. Integrate the missing geometric measure
-# using exact B7 polynomial pieces, then differentiate at fixed sources.
-solidTerms := proc(z)
-    local side, q, lo, hi, k, left, right, a, b, v, moments, gradients;
-    moments := [0,0,0];
-    left, right := -16, gasCount+16;
-    for side in [[left,0],[gasCount,right]] do
-        for k from 0 to 2 do
-            for v in [[-1,side[1],min(side[2],z)],[1,max(side[1],z),side[2]]] do
-                if v[2] >= v[3] then next end if;
-                a,b := sort([v[1]*(v[2]-z)/4,v[1]*(v[3]-z)/4])[];
-                lo := 0;
-                for hi in profiles["B7"][2] do
-                    if max(a,lo) < min(b,hi) then
-                        moments[k+1] := moments[k+1] + normalization*(4*v[1])^k*
-                            int(q^k*b7(q,(lo+hi)/2),q=max(a,lo)..min(b,hi));
-                    end if;
-                    lo := hi;
-                end do;
-            end do;
-        end do;
-    end do;
-    gradients := [seq(
-        (left-z)^k*kernel(left-z)-(-z)^k*kernel(-z)
-        +(gasCount-z)^k*kernel(gasCount-z)-(right-z)^k*kernel(right-z)
-        +`if`(k=0,0,k*moments[k]), k=0..2)];
-    [moments,gradients];
-end proc:
-
 completedFit := z -> fit(z,gasVolume,0,gasCount-1,solidTerms(z)):
 
 # Independent left-solid moment at each active gas row from truncated powers
