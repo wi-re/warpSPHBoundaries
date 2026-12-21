@@ -288,11 +288,12 @@ constant-pressure equilibrium, conservative traction and compatible
 energy. Measure affine errors. Fluid-only consistency research proceeds
 separately in warpSPH.
 
-**Current review.** Establish whether a local correction can balance a
-constant pressure on the registered closed-box lattice, with geometric
-and apparent volumes. Check the section load, sign and reach before
-selecting a closure. Stop for review before changing a model or admitting
-a solver. The existing geometry order and qualification gates remain.
+**Review stop.** [Maple 83](maple/83_crk_rest_local.mpl) balances
+constant pressure on the nominal geometric lattice with five adjusted
+pairs per end. The apparent volumes leave a section load mismatch at
+fixed physical traction. Review the force volume and density model
+before selecting a closure. Geometry order and solver admission
+remain unchanged. [Rest checks](results/crk-rest-20261221/maple.log) ·
 [CUDA controls and endpoint comparisons](results/crk-traces-20261221/README.md)
 
 ## Order of work
