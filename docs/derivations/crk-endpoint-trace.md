@@ -94,3 +94,56 @@ the independent beta moments and tail, and verifies reproduction and
 the sharp contrast bound with rational arithmetic. The [interval derivation](crk-intervals.md) gives the corresponding
 fixed-support solid moments and oriented traces. The one-dimensional
 normalization differs from the planar constant in the profile table.
+
+## Constant pressure on the closed-box lattice
+
+There is a separate problem even before pressure varies. Consider the
+nominal geometry of warpSPH's registered `closedBox` at rest. The 200
+cells include 16 sampled layers on each side, leaving 168 gas centres.
+The faces are at $\pm0.42$, $\Delta x=1/200$, $H=4\Delta x$ initially,
+and $p=\rho=1$ in the case units. Use a unit cross section. To isolate
+the spatial identity, take the exact geometric volumes $V=m/\rho=\Delta x$
+and a fixed support. This is a consistency calculation on the ideal
+lattice. It does not predict the sampled solver's apparent volumes,
+floating-point initialization or adaptive trajectory.
+
+Measure $z$ in spacings from the left face. The gas centres are
+$z_j=j+1/2$. At a query $z+t$, set $d_j=z_j-z$ and
+$w_j=b_7(|t-d_j|/4)$. For $m_k=\sum_j w_j d_j^k$, the affine fit is
+
+$$
+\psi_j(z+t)=w_j
+\frac{m_2-m_1 d_j+t(m_0 d_j-m_1)}{m_0m_2-m_1^2}.
+$$
+
+Differentiate the entire expression in $t$ at zero, including the
+moments. Write $G_{ij}=\psi'_j(z_i)$, where the prime is in spacing
+units. The product-volume CRK pressure force on row $i$, divided by
+pressure times area, is $-\sum_j(G_{ij}-G_{ji})$. The factor
+$V/\Delta x=1$ cancels the conversion of the derivative to physical
+units. The endpoint adds $+\psi_i(0)$ on the left and
+$-\psi_i(168)$ on the right. The weak and direct surface prescriptions
+coincide here because the numerical and interior pressure traces agree.
+
+| Gas row from left | Bulk force | Left endpoint | Residual |
+| ---: | ---: | ---: | ---: |
+| 0 | −1.4265993420 | +1.4346131910 | +0.0080138490 |
+| 1 | +0.3527141462 | −0.3693763750 | −0.0166622288 |
+| 2 | +0.0743557256 | −0.0650868222 | +0.0092689034 |
+| 3 | −0.0004563998 | −0.0001499935 | −0.0006063933 |
+| 4 | −0.0000142533 | 0 | −0.0000142533 |
+| 5 | +0.0000001230 | 0 | +0.0000001230 |
+| 6 | 0 | 0 | 0 |
+
+The residuals sum to zero **exactly** at each end. Row 1 still has a
+residual of 1.67% of the physical load on one end. Rows 4 and 5 lie
+outside the endpoint support but couple to neighbours whose fits are
+truncated. Changing only the pressure at that endpoint cannot restore
+rest balance on those rows. The opposite wall gives the reflected
+forces with reversed signs. Bulk and surface consistency must be
+checked together before adopting a wall law.
+
+Run `bash maple/verify_scripts.sh 79_crk_rest_balance`.
+[Maple 79](../../maple/79_crk_rest_balance.mpl) checks the value and
+derivative reproduction identities, the interior section load, both
+faces and exact cancellation with rational arithmetic.
