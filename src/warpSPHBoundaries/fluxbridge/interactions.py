@@ -10,6 +10,7 @@ from warpSPHCore.wp_type_config import offset_t
 from .adjacency.wp_search import overlaps_element
 from .math.bounds import point_bounds, query_in_element_image
 from .math.transforms import pose_translation
+from .types.geometry import vec2
 from .types.interactions import ElementInteraction, ElementInteraction1D, InteractionRows, InteractionRows1D
 from .types.views import array_view, domain_view, query_views
 
