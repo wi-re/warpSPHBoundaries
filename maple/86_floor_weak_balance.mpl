@@ -5,22 +5,7 @@ restart:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "moment_reference.mpl"]):
 Digits := 36:
 
-# JSON numbers preserve round-trip decimal strings. Recover the binary stage
-# values exactly so the lattice sum uses the same masses and densities.
-binary := proc(value, bits)
-    local magnitude, scale, fraction, lower, delta;
-    magnitude := abs(convert(value,rational,exact));
-    if magnitude=0 then return 0 end if;
-    scale := 1;
-    while magnitude < scale do scale := scale/2 end do;
-    while magnitude >= 2*scale do scale := scale*2 end do;
-    scale := scale/2^(bits-1);
-    fraction := magnitude/scale;
-    lower := floor(fraction);
-    delta := fraction-lower;
-    if delta>1/2 or (delta=1/2 and type(lower,odd)) then lower := lower+1 end if;
-    return signum(value)*scale*lower;
-end proc:
+read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "binary_normal.mpl"]):
 
 tank := JSON:-ParseFile(FileTools:-JoinPath([getenv("TANK_BALANCE"),"frozen-column.json"])):
 bits := ifelse(tank["precision"]="float64",53,24):

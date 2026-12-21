@@ -76,9 +76,7 @@ checkProjection := proc(t,n,face,rows,cut,mode)
     kernelPeak := max(seq(abs(q[i]-positive[i]),i in S));
     # Euclidean projection onto the probability simplex. Check both
     # sharp bounds independently, including the largest negative demand.
-    ranked := sort([seq(q[i],i in S)],`>`);
-    tau := max(seq((add(ranked[j],j=1..k)-1)/k,k in S));
-    for i in S do opt[i] := max(q[i]-tau,0) end do;
+    ranked,tau,opt := simplexSplit([seq(q[i],i in S)])[];
     assertEqual([t,n,"simplex resultant"],add(opt[i],i in S),1);
     assertEqual([t,n,"simplex L1"],add(abs(q[i]-opt[i]),i in S),l1);
     best := max(seq(abs(q[i]-opt[i]),i in S));
