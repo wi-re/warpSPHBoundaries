@@ -14,7 +14,7 @@ On the graph of pairs eligible for correction, orient one edge $i\to j$ and let 
 
 For central corrections let $d_{ij}=x_j-x_i$ in one physical chart, choose the force $k_{ij}d_{ij}$ on $i$, and define $[\mathcal Rv]_{ij}=d_{ij}\cdot(v_i-v_j)$. The map from edge coefficients to nodal correction is $\mathcal R^T$. Its exact range is the orthogonal complement of $\ker\mathcal R$. Thus $r$ can be realized precisely when it does zero virtual work on every infinitesimal motion that preserves the allowed edge lengths. This tests translations, rotations and all graph flexes. A connected planar chain has transverse flexes, for example. Merely checking net force and torque suffices on an infinitesimally rigid component. If individual signed central force magnitudes are bounded by $c_e$, use unit $d_e$ in $\mathcal R$. Then feasibility is equivalent to $|v^Tr|\le\sum_e c_e|[\mathcal Rv]_e|$ for every virtual $v$ by the support function of the image of the edge box. A bridge must carry precisely the force projected along its allowed direction and within its magnitude bound. A geometry-wide sum can hide either failure. On periodic seams torque requires a common local chart or the corresponding moment flux across the cuts. [White and Whiteley, §2](https://dibernstein.github.io/pdfs/WhiteWhiteley.pdf#page=4)
 
-If individual corrections may be noncentral and only their aggregate torque must vanish, the connected-component condition suffices for transferring any specified zero-resultant load. The nodal target itself determines the resulting torque. Making each edge central is a stronger design constraint and prevents introducing any new torque through the correction. It does not remove pre-existing noncentral torque from the original CRK pressure law. [Frontiere, Raskin and Owen, §3.1 and Appendix C](https://arxiv.org/pdf/1605.00725)
+With noncentral exchanges a prescribed nodal target can be transferred when its resultant vanishes on every connected component. If aggregate torque must vanish too, the target must already satisfy that constraint. Rerouting the same nodal loads cannot change their torque. Making each edge central is a stronger design constraint and prevents introducing any new torque through the correction. It does not remove pre-existing noncentral torque from the original CRK pressure law. [Frontiere, Raskin and Owen, §3.1 and Appendix C](https://arxiv.org/pdf/1605.00725)
 
 ### An explicit patch construction
 
@@ -44,6 +44,21 @@ For the reversible barotropic pressure subsystem, $de/d\rho=p/\rho^2$ gives $\do
 On the current equal-support, unrenormalized δ⁺ positive pressure-sum branch, the bulk pair $a_{ij}=V_iV_j\nabla_i W_{ij}$ satisfies $a_{ji}=-a_{ij}$. Both rows receive the volume rate $a_{ij}\cdot(v_j-v_i)$, whose pressure-weighted sum is the bulk pair kinetic power. The standard wall continuity multiplier is one. Its adjoint pressure force at a fixed wall is $-V_i p_i\sum_bG_{ib}$, while the corresponding contact pressure force is $-V_i\sum_b (p_i+P^c_{ib})G_{ib}$. Body power uses the reaction on the same line of action in this branch. An additional wall pressure contribution does real relative work unless continuity or a declared transfer accounts for it. The mirror option deliberately pairs a factor of two in the wall continuity with a factor of two in the pressure force. Query-specific sign switches and renormalization do not inherit the equal-support branch's bulk adjoint identity. [Active δ⁺ pressure and continuity contracts](../discretization-interface.md#δ-pressure-force-plan-step-13) · [Moving wall energy pairing, Cercos-Pita et al., §4.2](https://arxiv.org/pdf/2410.08573#page=11) · [Semi-analytic adjointness, Mayrhofer et al., §3](https://arxiv.org/pdf/1304.3692#page=7)
 
 CRK compatible gas energy differs from imposing $-p^T\dot V$ on the live gather volumes. If a changed pair impulse were admitted, existing compatible work would need to account for $(\bar v_j-\bar v_i)\cdot I_{ij}$ in its total pair thermal increment with complementary row shares and the accepted velocities. Predictor and acceptance use the same momentum forces. The body still receives the physical reaction and wall work from $t(s)$. A globally cancelling ledger alone establishes neither row positivity nor physical entropy production, and repartitioning internal energy can change the next EOS pressure even if its formula remains fixed. A central exchange can do either sign of relative work. Even small frozen coefficient corrections give no estimate of the force Jacobian through stage changes or pressure reconstruction. Exact restoration of a frozen force balance therefore gives no finite-step stability claim. [Compatible-energy formulation, Frontiere et al., §3.3](https://arxiv.org/pdf/1605.00725#page=11)
+
+## Consequences for both walls
+
+At fixed physical load, the [floor calculation](floor-weak-balance.md) and
+[closed box](crk-wall-options.md) both benefit from measuring the
+unit-pressure gas or liquid response first. This determines a local
+distribution without fitting the initial physical residual. The
+[reflection comparison](crk-shock-weights.md) shows why the positivity
+constraint must be checked independently on moving states. Even a
+minimizer can concentrate the full load on one particle when the fit
+omits the entire wall. The [pressure work result](crk-reflection-trace.md#can-the-reversible-and-incremental-distributions-differ)
+also constrains how that distribution can be used during recession.
+
+Run `bash maple/verify_scripts.sh 83_crk_rest_local 87_weak_work` for
+the reference lattice, section obstruction and patch work checks.
 
 ## Scope and existing code
 

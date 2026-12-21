@@ -185,3 +185,30 @@ impulses introduce cross terms. This expression is not a timestep
 criterion for the live multi-stage solver. The existing accepted
 work identity uses the complete increment. No alternate flux was
 fed back into the sampled run.
+
+## Can the reversible and incremental distributions differ?
+
+Let $b_i$ and $t_i$ be fixed unit-sum distributions for the base
+pressure and increment. The inward row load per unit area is
+
+$$
+ L_i=p_r b_i+(p^*-p_r)t_i.
+$$
+
+If each row must see nonnegative contact pressure throughout the
+Riemann range, the vacuum limit $p^*\to0$ forces $b_i\ge t_i$ for
+every $i$. Since the two sums agree, $b=t$. Compression then requires
+nonnegative entries. Conversely $b=t\ge0$ gives $L_i=p^*t_i\ge0$.
+Together with the incremental power result, this selects **one common
+nonnegative distribution** for approach and both force terms under
+these assumptions. The gas pressure and density estimates still have
+their own accuracy and admissibility requirements.
+
+Distinct distributions remain an algebraic possibility if one admits
+a separate internal redistribution with zero resultant and accounts
+for its work. At vacuum that redistribution is $p_r(b_i-t_i)$. Any
+nonzero such term necessarily pulls some rows toward the wall. It
+cannot be treated as ordinary repulsive contact pressure. Likewise,
+velocity-dependent weights are outside the fixed-linear-trace proof.
+The [moving-stencil comparison](crk-shock-weights.md) measures what
+the positivity requirement costs at constant pressure.
