@@ -289,12 +289,16 @@ energy. Measure affine errors. The user excluded changes to the fluid
 discretization from boundary treatment. Keep CRK's volume and density
 laws fixed. The geometric lattice is an analytical comparison only.
 
-**Review stop.** [Maple 84](maple/84_crk_fixed_rest.mpl) shows that
+[Maple 84](maple/84_crk_fixed_rest.mpl) shows that
 the frozen closed box balances the physical half-box load after the
 density and pressure update. Gas-only rows 4–8 still accelerate beyond
 endpoint support. The sampled reference balances every such row.
-Review how the wall supplies missing support before selecting a closure.
-Geometry order and solver admission remain unchanged.
+On 21 December the user requested a joint weak-form investigation
+with δ-SPH. Compare analytic support completion, physical traction
+and work on the registered flat floor, closed box and saved reflection
+states. Keep conservation exact and measure equilibrium errors.
+Stop for review before selecting a physical closure. Geometry order,
+solver admission and the existing fluid laws remain unchanged.
 [Rest comparison](docs/derivations/crk-volume-balance.md#what-the-endpoint-cannot-correct-with-the-existing-gas-law) ·
 [CUDA controls and endpoint comparisons](results/crk-traces-20261221/README.md)
 
