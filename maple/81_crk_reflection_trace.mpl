@@ -13,10 +13,26 @@ W := proc(r,H)
     823543/92160*profiles["B7"][3](q,q)/H
 end proc:
 
+# Pressure increment for the registered gamma = 7/5. Use the incident
+# shock Mach number rather than the quadratic pressure solve in warpSPH.
+# Recession ends at vacuum. Work per area is the increment times approach.
+jump := proc(rho,p,a)
+    local c, z;
+    if min(rho,p)<=0 then error "inadmissible Riemann trace" end if;
+    if a=0 then return 0 end if;
+    c := sqrt(7*p/(5*rho));
+    if a>0 then
+        z := 3*a/(5*c);
+        return rho*c*a*(z+sqrt(1+z^2));
+    end if;
+    if a^2 >= 25*c^2 then return -p end if;
+    p*((1+a/(5*c))^7-1)
+end proc:
+
 # Donors are gas rows whose own support contains the face. Recompute
 # the gather volume on all sampled rows at the exported positions.
 traceFace := proc(t,rows,n,face)
-    local i,j,k,x,H,J,b,d,w,m,D,N,psi,p,rho,u,blend,linear,volInv,eta,umin,umax;
+    local i,j,k,x,H,J,b,d,w,m,D,N,psi,p,rho,u,blend,linear,volInv,eta,umin,umax,pm,pl,rm,rl,am,al,jm,jl;
     b := n*face;
     x := map(row -> row[1],rows);
     H := map(row -> row[2],rows);
@@ -49,14 +65,24 @@ traceFace := proc(t,rows,n,face)
     if nops(J)=2 and linear(u)<>(d[J[2]]*u[J[1]]-d[J[1]]*u[J[2]])/(d[J[2]]-d[J[1]]) then
         error "two-point extrapolation mismatch"
     end if;
-    printf("%.10f,%d,%d,%.18g,%.18g,%.18g,%.18g,%.18g,%.18g,%.18g,%.18g,%.18g,%.18g,%.18g\n",
-        t,n,nops(J),eta,m[2],1+2*N,blend(p),linear(p),blend(rho),linear(rho),blend(u),linear(u),umin,umax);
+    pm, pl := blend(p), linear(p);
+    rm, rl := blend(rho), linear(rho);
+    am, al := blend(u), linear(u);
+    jm, jl := jump(rm,pm,am), jump(rl,pl,al);
+    # Relative mechanical power removed by the pressure increment.
+    # The same mean-state solve is paired with two force distributions.
+    printf("%.10f,%d,%d",t,n,nops(J));
+    for k in [eta,m[2],1+2*N,pm,pl,rm,rl,am,al,umin,umax,
+              pm+jm,pl+jl,jm*am,jm*al,jl*al] do
+        printf(",%.18g",evalf(k));
+    end do;
+    printf("\n");
 end proc:
 record := JSON:-ParseFile(getenv("CRK_REFLECTION")):
 face := decode(record[1]):
 frames := record[2]:
 if nops(frames)<2 then error "missing trajectory" end if:
-printf("time,normal,donors,relative_schur,m2,L1,p_mean,p_linear,rho_mean,rho_linear,approach_mean,approach_linear,approach_min,approach_max\n"):
+printf("time,normal,donors,relative_schur,m2,L1,p_mean,p_linear,rho_mean,rho_linear,approach_mean,approach_linear,approach_min,approach_max,star_mean,star_linear,power_mean,power_mixed,power_linear\n"):
 lastTime := -1:
 for frame in frames do
     t := decode(frame[1]):

@@ -28,6 +28,12 @@ def describe_traces(rows):
         print("normal", normal, "donors", sorted({int(row["donors"]) for row in samples}),
               "min linear p", min(float(row["p_linear"]) for row in samples),
               "min linear rho", min(float(row["rho_linear"]) for row in samples))
+        negative = [row for row in samples if float(row["power_mixed"]) < 0]
+        worst = min(samples, key=lambda row: float(row["power_mixed"]))
+        print("normal", normal, "negative mixed power", len(negative), "of", len(samples),
+              "minimum", worst["power_mixed"], "time", worst["time"],
+              "matched at same time", worst["power_mean"], "incident p", worst["p_mean"],
+              "star p", worst["star_mean"])
         if longest:
             peak = max(longest, key=lambda row: abs(float(row["approach_linear"])))
             print("Longest reversal in exported frames", len(longest),
@@ -41,6 +47,7 @@ def check(trajectory, log):
         runtime = bootstrap(precision=precision)
         print(runtime)
         import torch
+        from warpSPH.modules.compressibleWall import wallRiemannState
         from warpSPH.modules.eos import idealGasEOS
         from warpSPHCore import (
             DomainDescription, KernelFunctions, OperationDirection, OperationProperties,
@@ -68,12 +75,14 @@ def check(trajectory, log):
         ones = torch.ones_like(masses)
         unit = torch.ones_like(directions)
         labels = ("p_mean", "p_linear", "rho_mean", "rho_linear", "approach_mean", "approach_linear")
+        labels += ("star_mean", "star_linear", "power_mean", "power_mixed", "power_linear")
         lines = Path(log).read_text().splitlines()
         if lines[-1] != f"PASS inspected {len(frames)} exported states at both endpoints":
             raise ValueError("Incomplete Maple run")
         rows = list(csv.DictReader(lines[1:-1]))
         maxima = dict.fromkeys(labels, 0.0)
         relative = dict.fromkeys(labels[:4], 0.0)
+        worst_mixed = {n: (math.inf, None) for n in (-1, 1)}
         if len(frames) < 2 or len(rows) != 2 * len(frames):
             raise ValueError("Expected both endpoints at every time")
         describe_traces(rows)
@@ -100,11 +109,20 @@ def check(trajectory, log):
             results = torch.stack((sample(pressure) / total, sample(pressure, crk),
                                    sample(rho) / total, sample(rho, crk),
                                    directions * sample(v[:, 0]) / total, directions * sample(v[:, 0], crk)), dim=1)
-            for side, values in enumerate(results.tolist()):
+            # Compare the pressure response and the two velocity contractions
+            # on the same traces. The stored trajectory is never advanced.
+            pm, pl, rm, rl, am, al = results.unbind(dim=1)
+            sm = wallRiemannState(rm, pm, am, data.attrs["gamma"])[1]
+            sl = wallRiemannState(rl, pl, al, data.attrs["gamma"])[1]
+            powers = torch.stack((sm, sl, (sm - pm) * am, (sm - pm) * al, (sl - pl) * al), dim=1)
+            for side, values in enumerate(torch.cat((results, powers), dim=1).tolist()):
                 row = rows[2 * index + side]
                 if (row["time"] != f'{data["times"][key][0]:.10f}' or
                         int(row["normal"]) != 2 * side - 1 or row["relative_schur"] == "singular"):
                     raise ValueError(f"Missing or mismatched Maple trace at {key}")
+                n = int(row["normal"])
+                if values[labels.index("power_mixed")] < worst_mixed[n][0]:
+                    worst_mixed[n] = (values[labels.index("power_mixed")], row["time"])
                 for name, value in zip(labels, values, strict=True):
                     expected = float(row[name])
                     if not math.isfinite(value) or not math.isfinite(expected):
@@ -113,6 +131,7 @@ def check(trajectory, log):
                     maxima[name] = max(maxima[name], error)
                     if name in relative:
                         relative[name] = max(relative[name], error / abs(expected))
+        print("Device minimum mixed power and time", worst_mixed)
         print("Compared", len(rows), "endpoint states")
         print("Maximum absolute errors", maxima)
         print("Maximum relative pressure and density errors", relative)

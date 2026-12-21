@@ -115,3 +115,73 @@ A nonnegative mean preserves the sign of unanimous incident motion.
 It loses linear endpoint reproduction. Keep the choice of incoming gas
 state separate from conservative traction distribution, the
 [volume and density problem](crk-volume-balance.md), and accepted work.
+
+## Which velocity does the wall pressure work against?
+
+Let $n$ point out of the gas. At a single face with prescribed velocity
+$w$ put $a_i=(v_i-w)\cdot n$. Write $a_r=\sum r_i a_i$ for the
+approach used by the wall Riemann solve, $p_r$ for its incoming
+pressure and $J=p^*-p_r$ for the pressure increment. Distribute this
+increment with weights $t_i$ summing to one. Its force on the gas is
+$-A J t_i n$, with the opposite total on the wall. The **mechanical
+power removed per unit area** from the combined gas and wall by this
+increment alone is
+
+$$
+ D=J\sum_i t_i a_i=J a_t .
+$$
+
+This is distinct from the work of the base pressure, which can be
+reversible. In the sign convention of the [existing wall solve](../../../warpSPH/src/warpSPH/modules/compressibleWall/wall.py),
+$J$ has the sign of $a_r$ for positive incident pressure and density.
+For compression, setting $c^2=\gamma p_r/\rho_r$ and
+$z=(\gamma+1)a_r/(4c)$ yields $J=\rho_r c a_r(z+\sqrt{1+z^2})$
+by inverting the shock jump relation. For recession the pressure
+ratio is $[\max(0,1+(\gamma-1)a_r/(2c))]^{2\gamma/(\gamma-1)}$.
+Maple 81 uses these expressions at $\gamma=7/5$. The solver uses
+the positive root of a quadratic in the pressure jump for compression.
+
+For fixed normalized linear weights, **matching the two traces is
+necessary and sufficient for nonnegative incremental dissipation for
+every incident velocity**. If $r=t$, then $D=J a_r\ge0$. Otherwise
+the normalized rows are linearly independent. There exists a velocity
+vector mapping to $(a_r,a_t)=(1,-1)$, which makes $D<0$. This argument
+allows signed weights. A separate requirement, preservation of the
+sign of every unanimous set of incoming velocities, forces nonnegative
+weights. A negative coefficient can reverse the sign by increasing
+its donor speed. Thus a signed matched pair can pass the power check
+and still reverse the physical branch.
+
+At the right face of the dense control at $t=0.3037745059$, the
+positive mean gives $p_r=4.82478$, $p^*=6.64677$ and
+$a_\theta=0.36550$. The linear velocity is $a_\psi=-0.28427$.
+For that **same pressure solve** the signed distribution gives
+$D=-0.51793$ and the matched positive one gives $D=+0.66593$ in
+case power per area. Both have identical total impulse. Using the
+signed reconstruction throughout instead gives $p^*=3.58773$ and
+nonnegative incremental dissipation, but selects the recession branch.
+[Archived comparisons](../../results/crk-weak-20261221/README.md)
+
+An algebraic option is to distribute the base pressure using the
+reversible pressure operator's trace and the increment using the
+weights that measured its approach. Both distributions must preserve
+the resultant and the required moment of traction. At zero relative
+velocity the increment vanishes, so it cannot repair a static error.
+The reversible part must still have its own work balance. The proof
+does not imply positivity of each particle's heat or a fully discrete
+entropy inequality. In an accepted step the velocity conjugate to the
+impulse is the average of the pre- and post-step velocities, which
+need not equal a stage trace. For an isolated frozen wall impulse
+$-A\Delta t\,J t_i n$ at a prescribed constant wall velocity,
+the relative kinetic energy removed per area is exactly
+
+$$
+ \Delta t\,J a_t^n
+ -\tfrac12 A (\Delta t\,J)^2\sum_i t_i^2/m_i .
+$$
+
+The second term follows by expanding each kinetic energy. Other
+impulses introduce cross terms. This expression is not a timestep
+criterion for the live multi-stage solver. The existing accepted
+work identity uses the complete increment. No alternate flux was
+fed back into the sampled run.
