@@ -1,0 +1,117 @@
+# Gas-side traces on a reflected shock
+
+Which gas state should enter a wall Riemann solve? A linear reproducing
+fit can extrapolate the opposite normal motion to **every** contributing
+particle. In the registered Mach 2 reflection control this occurs during
+withdrawal at the left face and compression at the right. Pressure and
+density stay positive in these exports. A positivity check would miss
+the change of wave branch.
+
+This diagnostic evaluates the hypothetical endpoint state on exported
+**sampled-wall** trajectories. It never feeds the result back into the
+solver. The velocity of a physical impermeable interface is prescribed.
+The reconstructed velocity here is the incoming gas velocity, before
+applying that constraint.
+
+## Reconstructing an exported state
+
+Use `shockReflection` at its registered 400 rows, of which 368 are gas.
+The two faces have positions $b=\pm0.92$ and gas outward normals
+$n=\pm1$. At a saved time use each exported support $H_i$ in the B7
+kernel. The volume estimate uses all sampled rows as in the CRK gather.
+Only gas rows whose support contains $b$ contribute to its scatter fit.
+
+$$
+ V_i^{-1}=\sum_{j\;\mathrm{all}}W(x_i-x_j,H_i),\quad
+ d_i=n(b-x_i),\quad
+ \omega_i=V_i W(b-x_i,H_i),\quad
+ m_k=\sum_{i\;\mathrm{gas}}\omega_i d_i^k.
+$$
+
+The two candidate weights are
+
+$$
+ \theta_i=\omega_i/m_0,\qquad
+ \psi_i=\omega_i(m_2-m_1 d_i)/(m_0m_2-m_1^2).
+$$
+
+Apply each to pressure $p_i=(\gamma-1)\rho_i u_i$, density and
+approach speed $a_i=nv_i$ at these stationary faces. Here $u_i$ is
+specific internal energy and $\gamma=7/5$. A positive $a$ selects
+compression and a negative $a$ selects recession. The mean with
+$\theta_i$ lies within the range of the contributors. The signed
+linear weights reproduce constants and the endpoint coordinate.
+With just two contributing rows the linear estimate is
+$(d_2 a_1-d_1 a_2)/(d_2-d_1)$, independent of positive volume and
+profile weights. Changing those weights cannot remove that reversal
+while retaining both reproduction conditions and the same two donors.
+
+[Maple 81](../../maple/81_crk_reflection_trace.mpl) uses exact binary
+ratios for the saved data and the wall position rounded to the archive
+precision. It checks both reproduction identities and the two-row
+formula, and records $\sum |\psi_i|$ and the dimensionless relative
+Schur complement $(m_0m_2-m_1^2)/(m_0m_2+m_1^2)$ for conditioning.
+A singular fit fails the check.
+
+## Observed motion
+
+| Face and approximate time | CUDA precision | Donor speeds along $n$ | Mean | Linear |
+| --- | --- | ---: | ---: | ---: |
+| Left, 0.01027 | FP32 | −0.82540 to −0.41249 | −0.41961 | +0.22508 |
+| Left, 0.01027 | FP64 | −0.82541 to −0.41249 | −0.41961 | +0.22510 |
+| Right, 0.30026 | FP32 | +0.05516 to +1.17592 | +0.08377 | −0.18335 |
+| Right, 0.30026 | FP64 | +0.05505 to +1.17552 | +0.08365 | −0.18318 |
+
+The dense FP32 trajectory has one frame for each of 1,059 accepted steps
+through time 0.320052. Both faces had full-rank fits throughout. The
+right trace opposed every donor for 78 consecutive steps from 0.280035
+through 0.304796. The first deviations were very small. At 0.303482
+the three donors approached at 0.3091 to 1.3567, the mean was +0.3697
+and the linear trace was −0.2935. The inviscid shock arrival is
+0.304256. A broadened numerical shock reaches the stencil earlier.
+These observations concern the reconstruction, without presuming that
+either estimate supplies the exact physical incident state.
+
+On the left, 54 exports had only two donors. The largest absolute weight
+sum was 4.1645. The [continuous half-line bound](crk-endpoint-trace.md)
+does not apply to this discrete stencil. The lowest signed pressure and
+density over both faces were 0.31223 and 0.86268 in case units.
+
+## Reproduction and limits
+
+Use the [sampled control settings and videos](../../results/crk-cuda-20261221/README.md).
+From this checkout set `trajectory` to a single trajectory file and run
+the following in the matching Warp environment. Use a separate output
+directory for each run.
+
+```sh
+out=results/crk-trace-check
+mkdir -p "$out"
+python scripts/export_crk_reflection.py "$trajectory" > "$out/inputs.json"
+CRK_REFLECTION="$out/inputs.json" bash maple/verify_scripts.sh 81_crk_reflection_trace > "$out/maple.log"
+python scripts/check_crk_reflection.py "$trajectory" "$out/maple.log"
+```
+
+The [exporter](../../scripts/export_crk_reflection.py) checks the case
+layout. The [comparison](../../scripts/check_crk_reflection.py) uses
+Core's public `computeCRKFactors` with a distinct reference population,
+`FluidToFluid` moments and `TrueAllToToAll` reference volumes. It uses
+`warpOperation` for raw and corrected interpolation and warpSPH's
+ideal-gas EOS. The two query rows are evaluation locations only.
+The diagnostic reports errors against Maple on every frame, including
+absolute approach errors near zero. It re-evaluates the gather for
+interpolation because the public factors call does not return its
+reference volumes. The repeated gather, grid construction and offline
+reads do not establish a reusable solver path or graph eligibility.
+
+Across 2,118 dense CUDA FP32 face evaluations, the maximum absolute
+linear velocity error against Maple was $1.74\times10^{-5}$ or less.
+The largest relative linear pressure error was $1.09\times10^{-4}$.
+For the 86 CUDA FP64 face evaluations through 0.42 those errors were
+below $4\times10^{-16}$ and $2.5\times10^{-14}$ respectively.
+[Detailed comparison](../../results/crk-traces-20261221/README.md)
+
+A nonnegative mean preserves the sign of unanimous incident motion.
+It loses linear endpoint reproduction. Keep the choice of incoming gas
+state separate from conservative traction distribution, the
+[volume and density problem](crk-volume-balance.md), and accepted work.
