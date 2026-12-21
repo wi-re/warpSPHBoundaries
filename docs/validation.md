@@ -272,6 +272,29 @@ notebooks. Their sources and the procedures that ran them are at
 Derivation work without a production evaluator is in
 [experimental/](../experimental/README.md).
 
+## One-dimensional CRK intervals
+
+Run the CUDA scaling sweep once per Core precision. It repeats the eight
+initial `closedBox` queries that overlap the two intervals at the
+configured support. The warmed stream interval includes shared
+interaction dispatch, analytic evaluation and the particle output
+store. The records include the wall-clock and stream timings separately.
+The driver measures occupancy, the Owen occupancy and norm pair, and
+the full CRK moments. Optional compiled resource records go beside the
+timings in `results/crk-interval-throughput/`.
+
+```bash
+for precision in float32 float64; do
+    warpSPHCore_PRECISION="$precision" python scripts/bench_crk_intervals.py --device cuda:0 --resources
+done
+```
+
+The [Maple interval reference](../maple/crk_interval_terms.mpl) integrates
+the exact B7 pieces in world coordinates with `directIntegrals`. For a
+primal comparison, pass the representable endpoint, query and support
+values as exact binary rationals. The [interval derivation](derivations/crk-intervals.md)
+specifies the signs and includes a registered-case example.
+
 ## Planar first moments and C2 occupancy
 
 `tests/test_first_wall_moments.py` checks the first kernel moment $m_1$
