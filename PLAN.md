@@ -280,15 +280,18 @@ and [rest comparison](docs/derivations/crk-volume-balance.md#what-the-endpoint-c
 show why an endpoint alone cannot balance every row. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
 identifies the interior changes that exact affine balance would require.
 
-**Review stop.** The requested joint [weak pressure and work comparison](docs/derivations/weak-traction-review.md)
+The requested joint [weak pressure and work comparison](docs/derivations/weak-traction-review.md)
 is complete on the frozen controls. [Full support completion](docs/derivations/crk-wall-options.md)
 improves the stationary box. The [floor](docs/derivations/floor-weak-balance.md)
 retains a nonzero acceleration bound at the prescribed load. The
 [shock comparison](docs/derivations/crk-shock-weights.md) and
 [pressure work](docs/derivations/crk-reflection-trace.md#can-the-reversible-and-incremental-distributions-differ)
-constrain positive weights. Review the solid extension for variable
-support before selecting a physical closure. Keep the sampled controls,
-geometry order and existing solver admission unchanged.
+constrain positive weights. On 21 December the user requested the
+next 1D study. Derive an analytic continuation of the local gas state
+for adaptive support and the three CRK sums. Compare it with the
+registered static and reflection controls. Stop for review before
+selecting a live closure. Preserve geometry order, fluid laws, the
+sampled controls and solver admission.
 [Measurements](results/crk-weak-20261221/README.md)
 
 ## Order of work
