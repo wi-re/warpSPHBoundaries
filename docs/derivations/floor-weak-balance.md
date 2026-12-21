@@ -102,3 +102,45 @@ for p in float32 float64; do
     bash maple/verify_scripts.sh 86_floor_weak_balance
 done
 ```
+
+## Transfer from unit pressure to the hydrostatic profile
+
+The sharp bound above uses the row force already required by the
+recorded stage. A separate question is how well a split derived from
+the **unit-pressure response** works without that information.
+Let $\mu_i=M_i/\sum M_i$ on the four floor rows and define
+$\beta_i=r_i+\mu_i(1-R)$. These shares use the fixed fluid stencil
+and masses. They sum to one. For an affine continuation, let $k_i$
+denote a trial wall response to the slope $b$ at fixed pressure $p_c$.
+The wall contribution per unit width is
+
+$$
+ f_i=p_c\beta_i+b\left(k_i-\mu_i\sum_j k_j\right).
+$$
+
+Its resultant is $p_c$ for every slope. The second term is an internal
+redistribution of force. At zero contact pressure it can still be
+nonzero. It needs a conjugate work term and cannot be interpreted as
+a nonnegative distribution of contact pressure over all input fields.
+
+[Maple 86](../../maple/86_floor_weak_balance.mpl) holds the archived
+FP64 masses and densities fixed and applies the initialized affine
+profile. The table gives signed startup acceleration in m/s².
+
+| Trial slope response | Row 1 | Row 2 | Row 3 | Row 4 |
+|---|---:|---:|---:|---:|
+| Zero | −0.08489 | 2.64073 | 1.82892 | 1.46753 |
+| Integrated solid moment $-e_i(z_iG_i+\lambda_i)$ | 1.50970 | 1.39253 | 1.41012 | 1.53994 |
+| Fixed-fluid affine demand $e_i(2z_iD_i+C_{F,i}-1)$ | 1.46193 | 1.46269 | 1.46345 | 1.46421 |
+
+The last row of the table distributes the error relative to the
+**exact derivative** equally in acceleration units. The exact derivative
+still has a small density-dependent imbalance against gravity.
+The peak 1.46421 is close to the 1.46307 rest bound. Even the 1.53994
+peak using only the analytic solid slope is considerably smaller than
+the 6.73849 from projecting the integrated load with chord weights.
+All these comparisons hold the prescribed physical floor trace fixed.
+The sign of these shares on this state gives no positivity guarantee
+for other particle arrangements. None adjusts the density profile or moves the floor. They do not
+modify the live δ-SPH wall continuity equation. For the energy
+constraint that remains see [virtual work](weak-traction-review.md#work-and-dynamical-constraints).

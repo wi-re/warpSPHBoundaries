@@ -176,6 +176,38 @@ for weights in ["equal-volume","stage-volume"] do
         end do;
         printf("\n");
     end do;
+    # Project the known *unit pressure* response once. Compare three
+    # zero-sum slope responses without using the actual force residual.
+    stripM := add(massPerWidth[i],i=1..band):
+    mu := Vector(band,i->massPerWidth[i]/stripM):
+    staticShare := Vector(band,i->demand[i]+mu[i]*(1-requiredTotal)):
+    affineDemand := Vector(band,i->volumePerWidth[i]*(fluidSlope[i]-1)):
+    rawAffine := Vector(band,i->-volumePerWidth[i]*(z[i]*wallG[i]+occupancy[i])):
+    for choice in ["constant","continued","affine demand"] do
+        if choice="constant" then
+            incremental := Vector(band);
+        elif choice="continued" then
+            incremental := rawAffine-mu*affineWallSlope;
+        else
+            incremental := affineDemand-mu*demandSlope;
+        end if;
+        wallForce := floorPressure*staticShare+pressureSlope*incremental;
+        if abs(evalf(add(wallForce[i],i=1..band)-floorPressure))>10^(-26) then
+            error "projected force changes physical wall load";
+        end if;
+        accelerations := [seq(stageGravity-(2*floorPressure*fluidGSum[i]
+                     +pressureSlope*fluidSlope[i])/density[i]+wallForce[i]/massPerWidth[i],i=1..band)];
+        if choice="affine demand" then
+            for i to band do
+                if abs(evalf(accelerations[i]-(stageGravity-pressureSlope/density[i])
+                              -(floorPressure*(1-requiredTotal)-pressureSlope*demandSlope)/stripM))>10^(-26) then
+                    error "wrong common acceleration error";
+                end if;
+            end do;
+        end if;
+        printf("projected %s, affine profile, row accelerations %a, min force %.12g Pa\n",
+            choice,evalf[12](accelerations),min(seq(evalf(wallForce[i]),i=1..band)));
+    end do:
     if weights="stage-volume" then
         # Pressure stage itself rather than idealized affine initial data.
         capturedDemand := Vector(band):
