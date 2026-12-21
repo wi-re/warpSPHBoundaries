@@ -264,6 +264,21 @@ change the geometry order or the outstanding physical acceptance criteria.
    [Tank checks](results/cleanup7-tank-20261217/README.md) ·
    [Consolidated checks](results/consolidation-20261217/README.md)
 
+## CRKSPH branch review
+
+The 21 December request starts with the compressible wall derivation on
+`codex/crk-analytic-walls` in both repositories. Use the registered 1D
+controls to work out the endpoint integrals, wall flux and compatible
+work. Separate geometry identities from gas modeling and compare with
+the sampled solver. Record what the shared interface lacks for 1D.
+Leave Godunov coupling for later and exclude MFM and MFV from this pass.
+
+**Review stop.** Check the signs, units, constant-state balance and
+positivity of the proposed trace before selecting a closure. No new
+solver admission, geometry order change or activation follows from
+these reference calculations. The existing cleanup and qualification
+gates remain open.
+
 ## Order of work
 
 Each step ends with its acceptance met, tests green and a review stop.
