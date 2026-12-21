@@ -288,13 +288,14 @@ retains a nonzero acceleration bound at the prescribed load. The
 [pressure work](docs/derivations/crk-reflection-trace.md#can-the-reversible-and-incremental-distributions-differ)
 constrain positive weights. [Weak pressure measurements](results/crk-weak-20261221/README.md)
 
-**Review stop.** The 1D [adaptive continuation](docs/derivations/crk-continuation.md)
-requested on 21 December now covers [Owen support](docs/derivations/crk-owen.md),
-volume, fit and density on saved states. The [replay](docs/derivations/crk-adaptive-replay.md)
-favors the local gas count for support. Review the remaining rest
-error and force concentration during separation before a live
-experiment. Preserve geometry order, the sampled controls, existing
-fluid laws and solver admission.
+The [adaptive replay](docs/derivations/crk-adaptive-replay.md) covers
+[Owen support](docs/derivations/crk-owen.md), volume, fit and density.
+On 21 December the user approved a controlled live 1D experiment on
+the separate branches. Test the local gas count and matched velocity
+and force weights on the stationary closed box, then shock reflection.
+Check equilibrium, separation, penetration, energy and cost against
+the sampled controls. Stop for review before extending the model or
+geometry scope. Keep the main geometry order and fluid laws unchanged.
 [Adaptive measurements](results/crk-continuation-20261221/README.md)
 
 ## Order of work
