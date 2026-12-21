@@ -266,37 +266,23 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## CRKSPH branch review
 
-The 21 December request starts with the compressible wall derivation on
-`codex/crk-analytic-walls` in both repositories. Use the registered 1D
-controls to work out the endpoint integrals, wall flux and compatible
-work. Separate geometry identities from gas modeling and compare with
-the sampled solver. Record what the shared interface lacks for 1D.
-Leave Godunov coupling for later and exclude MFM and MFV from this pass.
+**Review stop.** The controlled [live 1D experiment](docs/derivations/crk-live.md)
+approved on 21 December is complete on `codex/crk-analytic-walls` in both
+repositories. The stationary box and shock retain positive states,
+containment and compatible work. The box loses equilibrium and the
+reflected shock retains a local overshoot. Keep sampled defaults.
+Review these [measurements](results/crk-live-20261221/README.md) before
+extending the model or geometry scope.
 
-The user prioritized conservative traction, compatible work and
-constant-pressure equilibrium. Measure affine errors and preserve the
-fluid volume, density and pressure laws. The [interval checks](docs/derivations/crk-intervals.md)
-and [rest comparison](docs/derivations/crk-volume-balance.md#what-the-endpoint-cannot-correct-with-the-existing-gas-law)
-show why an endpoint alone cannot balance every row. [Maple 82](maple/82_crk_pressure_compatibility.mpl)
-identifies the interior changes that exact affine balance would require.
-
-The requested joint [weak pressure and work comparison](docs/derivations/weak-traction-review.md)
-is complete on the frozen controls. [Full support completion](docs/derivations/crk-wall-options.md)
-improves the stationary box. The [floor](docs/derivations/floor-weak-balance.md)
-retains a nonzero acceleration bound at the prescribed load. The
-[shock comparison](docs/derivations/crk-shock-weights.md) and
-[pressure work](docs/derivations/crk-reflection-trace.md#can-the-reversible-and-incremental-distributions-differ)
-constrain positive weights. [Weak pressure measurements](results/crk-weak-20261221/README.md)
-
-The [adaptive replay](docs/derivations/crk-adaptive-replay.md) covers
-[Owen support](docs/derivations/crk-owen.md), volume, fit and density.
-On 21 December the user approved a controlled live 1D experiment on
-the separate branches. Test the local gas count and matched velocity
-and force weights on the stationary closed box, then shock reflection.
-Check equilibrium, separation, penetration, energy and cost against
-the sampled controls. Stop for review before extending the model or
-geometry scope. Keep the main geometry order and fluid laws unchanged.
-[Adaptive measurements](results/crk-continuation-20261221/README.md)
+Prioritize constant-pressure equilibrium, conservative traction and
+compatible work. Measure affine errors. Preserve the fluid volume,
+density and pressure laws and the main geometry order. Godunov is
+deferred. MFM and MFV are outside this pass.
+The [interval integrals](docs/derivations/crk-intervals.md),
+[pressure constraints](maple/82_crk_pressure_compatibility.mpl),
+[weak pressure and work comparison](docs/derivations/weak-traction-review.md)
+and [adaptive replay](docs/derivations/crk-adaptive-replay.md) give the
+basis for the experiment.
 
 ## Order of work
 
