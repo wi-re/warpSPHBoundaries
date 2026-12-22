@@ -115,3 +115,54 @@ live archive completeness check with the existing budget report.
 Core and warpSPH supply the neighbour sums, face state and case
 exports. No comparison of these clipped measures against the saved
 mirror or joint spacing bound was found there or in warpSPHPlotting.
+
+## Can another spacing and offset remove the impact discrepancy?
+
+At the first recorded time at or beyond $t=0.32$ on these shock
+exports, consider just the two gas queries closest to the reflecting
+face. Allow **any** first depth $a\ge0$ and spacing $b>0$, common
+to both queries, with one unit of number weight per site $a+jb$.
+Minimize the largest of the four normalized errors (two counts and
+two gradient norms). Its infimum is **above 1.25% and below 1.45%**
+for both CUDA precisions. The lower bound also applies when all
+incident queries must be matched. The upper bound concerns only
+the first two.
+
+[Maple 100](../../maple/100_crk_spacing_bound.mpl) recomputes both
+the gas and reflected targets from the exact binary positions and
+supports. This removes all Warp summation roundoff from the question.
+Let $R=\max_{i=0,1}(H_i-d_i)$. For $a\ge R$ the first missing count
+is zero and the first error already exceeds the bound. For $b\ge R$
+only the first site can matter, which is included at $b=R$. Thus the
+closed square $[0,R]^2$ covers every relevant positive spacing.
+Both support caps fit inside the registered solid depth.
+
+For each rectangle, bound $q=(d_i+a+jb)/H_i$ at its two extreme
+corners, clipping at the rim. Monotonicity bounds the B7 count.
+For the dimensionless gradient norm $h(q)=-C_1 b_7'(q)$ on $q\ge0$,
+the Bernstein coefficients of $-C_1 b_7'''$ on each knot panel
+bound $|h''|$ by $M=250.10416\ldots$ throughout the support.
+The B7 derivatives agree through the knots. On $[l,r]$ the secant
+interpolation error is at most $M(r-l)^2/8$. Enlarge the range
+of the endpoint values by this amount and intersect with the
+nonnegative axis. Sum these enclosures by donor. A partial sum can
+exclude a rectangle by excess alone. A deficit can exclude it only
+when the nearest possible next site is already outside support.
+This also covers arbitrarily small positive spacing.
+
+Bisect both parameter intervals whenever the enclosure still
+overlaps all four target bands. The proof fails on any unresolved
+rectangle. In each precision 100 excluded rectangles cover the
+square at tolerance $1/80$. As a check on the bounds, direct sums
+at $a=0.000225$, $b=0.001145$ give 1.4433% in FP64 and 1.4429%
+in FP32. At that attained error the enclosure must retain the point.
+These values bracket the best two-query error without fitting a wall
+law. No result here bounds the pressure error or rules out nonuniform
+measures.
+
+```bash
+for file in "$in"/support-shockReflection-*-cuda.json "$in"/dense32.json; do
+    name=$(basename "$file" .json)
+    CRK_SUPPORT="$file" bash maple/verify_scripts.sh 100_crk_spacing_bound > "$out/$name-100.log"
+done
+```
