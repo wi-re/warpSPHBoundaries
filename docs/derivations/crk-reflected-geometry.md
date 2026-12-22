@@ -37,6 +37,8 @@ particle state or global fit is mathematically necessary on a plane.
 For a finite planar patch the reflected point must also belong to
 the intended solid. Corners, overlapping caps, periodic images,
 curved boundaries and moving-wall work require separate analysis.
+See the [translating piston](crk-piston.md) and the
+[disc search and startup force](crk-disc-reach.md).
 The two registered 1D intervals have disjoint caps and sufficient
 depth on the checked inputs.
 
