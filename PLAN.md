@@ -266,13 +266,14 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## CRKSPH branch review
 
-**Review stop.** The controlled [live 1D experiment](docs/derivations/crk-live.md)
+The controlled [live 1D experiment](docs/derivations/crk-live.md)
 approved on 21 December is complete on `codex/crk-analytic-walls` in both
 repositories. The stationary box and shock retain positive states,
 containment and compatible work. The box loses equilibrium and the
 reflected shock retains a local overshoot. Keep sampled defaults.
-Review these [measurements](results/crk-live-20261221/README.md) before
-extending the model or geometry scope.
+Follow up the [measurements](results/crk-live-20261221/README.md) by
+isolating the stationary density, pressure and force errors. Continue
+clear investigations on the experimental branches under `AGENTS.md`.
 
 Prioritize constant-pressure equilibrium, conservative traction and
 compatible work. Measure affine errors. Preserve the fluid volume,
@@ -286,7 +287,8 @@ basis for the experiment.
 
 ## Order of work
 
-Each step ends with its acceptance met, tests green and a review stop.
+Each step requires its acceptance criteria, passing tests and review.
+Follow `AGENTS.md` for when to pause for user review.
 Tests run on CPU and CUDA in FP32 and FP64 unless a step says otherwise.
 
 | Step | Scope | Status |
