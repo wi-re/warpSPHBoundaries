@@ -13,7 +13,7 @@ import statistics
 import h5py
 
 
-def accepted_frames(folder, f, spec):
+def accepted_frames(folder, f, spec, *, gas_count=None):
     match = re.search(r"^  steps +([0-9,]+) \|", (folder / "run.log").read_text(), re.MULTILINE)
     if not match:
         raise ValueError("No completed step count in run.log")
@@ -22,7 +22,9 @@ def accepted_frames(folder, f, spec):
     if not frames or frames != [f"frame_{i:05d}" for i in range(steps)] or set(frames) != set(f["frameData"]):
         raise ValueError("Need one load record per consecutive accepted step")
     mass = f["frameData"][frames[0]]["gasMass"][...].tolist()
-    if len(mass) != spec["nx"] - 2 * spec["params"]["wallLayers"]:
+    if gas_count is None:
+        gas_count = spec["nx"] - 2 * spec["params"]["wallLayers"]
+    if len(mass) != gas_count:
         raise ValueError("Unexpected gas count")
     return frames, mass
 
