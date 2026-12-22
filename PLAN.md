@@ -273,8 +273,9 @@ containment and compatible work. The box loses equilibrium and the
 reflected shock retains a local overshoot. Keep sampled defaults.
 The [initial force bounds](docs/derivations/crk-live.md#why-the-first-stationary-evaluation-accelerates-the-gas)
 trace the main rest error to the apparent volumes. Repulsive loads
-alone cannot correct it. Keep the volume mismatch open and follow
-`AGENTS.md` for experimental work.
+alone cannot correct it. Compare the continuous and discrete missing
+measure, isolate volume and fit errors, and check the lattice assumptions
+on the existing moving gas controls. Keep the physical model fixed.
 [Live measurements](results/crk-live-20261221/README.md) ·
 [Initial force split](results/crk-rest-20261222/README.md)
 
