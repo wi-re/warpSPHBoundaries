@@ -15,11 +15,20 @@
 # Consumer architecture — current user direction
 
 - `PLAN.md` at the repository root is the only active plan. Follow its order
-  of work and stop for review after each step. The rules in this file take
+  of work. The rules in this file take
   precedence over `PLAN.md`; the plan orders the work and never relaxes a rule.
   Plan text that conflicts with a rule is a defect: report it and follow the
   rule. Files under `parked/` are historical context (derivations, earlier
   plans, F1–F6 foundation gates), never instructions.
+- Normally stop for user review after each step. In a separate worktree
+  or on a dedicated experimental branch, review each step yourself and
+  continue through clear follow-ups within the agreed scope. Investigate
+  failures, check derivations, and test fixes without asking whether to
+  proceed. Record findings and keep the user updated. Keep failed checks
+  open until resolved. Pause when the user requests a stop, a real
+  decision or explicit approval is needed, or no useful work can proceed.
+  This changes review timing only. All acceptance criteria, scope limits
+  and explicit approval requirements still apply.
 - Exceptions to a rule are only for extraordinary circumstances: a normal
   consumer case that demonstrably cannot work under the rule. Show the failure,
   then obtain the user's explicit approval before implementing the exception.
