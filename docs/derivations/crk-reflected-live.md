@@ -5,7 +5,8 @@ walls. The registered `closedBox` and `shockReflection` cases accept
 `wallRepresentation=reflected` on the paired experimental branches.
 The default remains `sampled`. The `intervals` reference still uses a
 [homogeneous solid](crk-continuation.md). All three use the same
-initial gas cells.
+initial gas cells. The [translating piston](crk-piston.md) extends
+the same construction to prescribed motion and signed external work.
 
 ## The one model change
 
