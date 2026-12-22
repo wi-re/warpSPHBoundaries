@@ -19,38 +19,17 @@ for edge in edges do
         end if:
     end do:
 end do:
-volume := proc(j)
-    option remember;
-    local donor;
-    1/add(W(gas[j][1]-donor[2],gas[j][2]),donor in donors);
-end proc:
+read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__),"crk_reflected_basis.mpl"]):
 reference := proc(i)
-    local M,dM,x,h,j,r,q,w,dw,v,p,t,a,da,donor,C,m,Vmass,Vvol,D,phi,grad,rho,rate,dr,ds;
-    M,dM := Matrix(2,2),Matrix(2,2);
-    x := gas[i][1];
-    C := [];
-    for donor in donors do
-        j := donor[1];
-        h := gas[j][2];
-        r := donor[2]-x;
-        if abs(r)>=h then next end if;
-        # Keep the basis (1,r) fixed, displace only the evaluation point.
-        p := C1/h*bandProfile((abs(r)-signum(r)*t)/h,abs(r)/h);
-        v := volume(j);
-        w,dw := v*subs(t=0,p),v*subs(t=0,diff(p,t));
-        m := Matrix([[1,r],[r,r^2]]);
-        M,dM := M+w*m,dM+dw*m;
-        C := [op(C),[r,w,dw,gas[j][3],v,donor[3]]];
-    end do;
-    a := LinearAlgebra:-LinearSolve(M,Vector([1,0]));
-    da := LinearAlgebra:-LinearSolve(M,Vector([0,1])-dM.a);
+    local a,da,C,Vmass,Vvol,D,entry,r,w,dw,j,donor,phi,grad,rho,rate,dr,ds;
+    a,da,C := fixedBasis(i)[];
     Vmass,Vvol,D := 0,0,0;
-    for donor in C do
-        r,w,dw,m,v,q := donor[];
-        phi := w*(a[1]+r*a[2]);
-        grad := dw*(a[1]+r*a[2])+w*(da[1]+r*da[2]);
-        Vmass,Vvol := Vmass+phi*m,Vvol+phi*v;
-        D := D+grad*(q-gas[i][4]);
+    for entry in C do
+        r,w,dw,donor := entry[];
+        j := donor[1];
+        phi,grad := shape(a,da,r,w,dw)[];
+        Vmass,Vvol := Vmass+phi*gas[j][3],Vvol+phi*volume(j);
+        D := D+grad*(donor[3]-gas[i][4]);
     end do;
     rho := Vmass/Vvol;
     rate := -rho*D;
