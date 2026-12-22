@@ -4,8 +4,9 @@ The [moving comparison](crk-moving-measure.md) found a discrepancy
 even after allowing the phase and spacing of a uniform lattice to
 vary freely. The existing reflected-query control retains the actual
 gas geometry. Its search and sign conventions extend to the raw CRK
-moments. Applying that extension in a live stage would change the
-homogeneous solid measure and requires a separate model decision.
+moments. The user approved the [live 1D comparison](crk-reflected-live.md)
+on 22 December 2026. It changes the missing measure and keeps the
+physical endpoint traction and work laws.
 
 ## Candidate coverage
 
@@ -156,8 +157,7 @@ Core particle search at reflected queries. Core already owns B7
 point evaluation and the CRK moment solve. warpSPH supplies
 the support update, clamp, interval continuation and wall loads.
 The existing mDBC reflected velocity samples serve a different
-closure. No reflected CRK scatter stage or support-wide sign proof
-was found in Core, warpSPH or warpSPHPlotting. Replacing continuous
-solid moments by these discrete sums would retain analytic face
-geometry while changing the representation of the missing matter.
-No such change is made by these checks.
+closure. The initial survey found no reflected CRK scatter stage or
+support-wide sign proof in Core, warpSPH or warpSPHPlotting. The
+paired solver branch now includes the approved 1D scatter experiment.
+The geometric checks above remain independent of its implementation.
