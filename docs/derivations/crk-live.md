@@ -108,3 +108,87 @@ the particle CSR once per face and a unit-pressure gas evaluation is
 required. No many-face scaling, alternative RK tableaus, vacuum gaps,
 moving walls, higher dimensions, native kernels or derivatives are
 qualified by these runs.
+
+## Why the first stationary evaluation accelerates the gas
+
+The [initial RHS diagnostic](../../scripts/report_crk_rest.py) observes
+the registered box before any particle has moved. It repeats the same
+evaluation without observation and checks the returned acceleration,
+density, pressure and body reactions for equality. No stage input is
+changed. This is earlier than the first accepted export used above.
+
+Let $G_i(f)$ denote Core's corrected scatter interpolation over gas
+sources, including their apparent volumes. The solid has corrected
+partition $Q_i=1-G_i(1)$ at this nonsingular fit. With
+$D_i=G_i(V)+Q_i/n_b$, the legacy density therefore satisfies
+
+$$
+ \rho_i-\rho_0 =
+ \frac{G_i(m-\rho_0 V)}{D_i}
+ +\frac{Q_i(m_b-\rho_0/n_b)}{D_i}.
+$$
+
+In the box the first term accounts for almost the whole density bias.
+It includes the effect of the analytic solid on the gas volumes and
+fit. The second term measures only the direct solid mass discrepancy.
+At the initial uniform specific energy the ideal-gas law passes the
+relative density error directly into pressure.
+
+For retained radius $H_i$, the gather uses
+$1/V_i=N_i^g+n_b I_{0i}$. A necessary count for $V_i=m_i/\rho_0$ is
+$n_{b,i}=(\rho_0/m_i-N_i^g)/I_{0i}$ wherever $I_{0i}>0$.
+The first three rows require different counts on each face. Changing
+one common count at these radii cannot recover all three volumes.
+Changing the count earlier would also change the supports. This
+calculation leaves that coupled problem open.
+
+For the outward gas force $g_i$ after the EOS, the gas response $d_i$
+at unit pressure and the actual inward load fraction $b_i$, split the
+signed residual into
+
+$$
+ g_i-b_i p^* = p_0(d_i-b_i)+(g_i-p_0d_i)-b_i(p^*-p_0).
+$$
+
+The three terms measure unit-pressure imbalance, change in the gas
+pressure force and change in the face pressure. On the fourth row
+$g_i<0$ even before the endpoint load. A repulsive wall only increases
+the magnitude there. A fifth row outside the wall patch also has a
+nonzero force.
+
+[Maple 95](../../maple/95_crk_rest_budget.mpl) uses binary-rational
+observations to bound the maximum absolute row force at each end.
+Let $E$ be the peak outside the patch. For fixed positive shares a
+common pressure $P\ge0$ can reach tolerance $t$ only if every interval
+$[(g_i-t)/b_i,(g_i+t)/b_i]$ has a common point in $[0,\infty)$.
+Comparing every lower endpoint to every upper endpoint gives the
+sharp minimum
+
+$$
+ t_{\min}=\max\left(E,\max_i(-g_i),
+       \max_{i,j}\frac{g_i b_j-g_j b_i}{b_i+b_j}\right).
+$$
+
+For free shares at fixed total load $p^*$, the sum constraint additionally
+requires $t\ge|\sum_i g_i-p^*|/k$ on $k$ donors. Maple verifies that the
+[nonnegative projection](crk-shock-weights.md) attains the larger of
+this bound, $E$ and $\max_i(-g_i)$ on these inputs. With the total
+also free, loads $\max(g_i,0)$ attain the last two bounds jointly.
+These optimizations are diagnostics only. The [results](../../results/crk-rest-20261222/README.md)
+rule out repairing this initial state by pressure redistribution alone.
+
+Run from the boundary checkout with both experiment branches on the
+Python path, Warp selected and Maple available.
+
+```bash
+out="$PWD/results/crk-rest-20261222"
+mkdir -p "$out"
+export WARPSPHCORE_BACKEND=warp WARPSPHCORE_OPERATORS=warp
+for device in cpu cuda:0; do
+    for precision in float32 float64; do
+        base="$out/${device%:0}-$precision"
+        python scripts/report_crk_rest.py --device "$device" --precision "$precision" "$base.csv" > "$base.log"
+        CRK_REST="$base.json" bash maple/verify_scripts.sh 95_crk_rest_budget > "$base-maple.log"
+    done
+done
+```
