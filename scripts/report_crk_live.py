@@ -13,6 +13,20 @@ import statistics
 import h5py
 
 
+def accepted_frames(folder, f, spec):
+    match = re.search(r"^  steps +([0-9,]+) \|", (folder / "run.log").read_text(), re.MULTILINE)
+    if not match:
+        raise ValueError("No completed step count in run.log")
+    steps = int(match.group(1).replace(",", ""))
+    frames = sorted(f["times"])
+    if not frames or frames != [f"frame_{i:05d}" for i in range(steps)] or set(frames) != set(f["frameData"]):
+        raise ValueError("Need one load record per consecutive accepted step")
+    mass = f["frameData"][frames[0]]["gasMass"][...].tolist()
+    if len(mass) != spec["nx"] - 2 * spec["params"]["wallLayers"]:
+        raise ValueError("Unexpected gas count")
+    return frames, mass
+
+
 def measure(folder):
     config = json.loads((folder / "resolved.json").read_text())
     spec = config["spec"]
@@ -27,18 +41,9 @@ def measure(folder):
                   spec["params"]["rho0"], spec["params"]["p0"]) != (2, 1.4, 0.2, 1, 1):
         raise ValueError("The plateau band assumes the registered Mach-two initial data")
     trajectory, = folder.glob("*/trajectory.h5")
-    match = re.search(r"^  steps +([0-9,]+) \|", (folder / "run.log").read_text(), re.MULTILINE)
-    if not match:
-        raise ValueError("No completed step count in run.log")
-    steps = int(match.group(1).replace(",", ""))
     samples = []
     with h5py.File(trajectory) as f:
-        frames = sorted(f["times"])
-        if frames != [f"frame_{i:05d}" for i in range(steps)] or set(frames) != set(f["frameData"]):
-            raise ValueError("Need one load record per consecutive accepted step")
-        mass = f["frameData"][frames[0]]["gasMass"][...].tolist()
-        if len(mass) != spec["nx"] - 2 * spec["params"]["wallLayers"]:
-            raise ValueError("Unexpected gas count")
+        frames, mass = accepted_frames(folder, f, spec)
         previous_time = 0.0
         for key in frames:
             t = float(f["times"][key][0])
