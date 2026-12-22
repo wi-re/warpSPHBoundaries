@@ -1,6 +1,6 @@
 """Budget and concentration checks for dense, registered midpoint CRK columns.
 
-Use the solver's probe_crkWallControl.py with --wallRepresentation intervals
+Use the solver's probe_crkWallControl.py with --wallRepresentation intervals or reflected
 and --exportInterval 1e-8. The first saved state follows the first step.
 """
 import argparse
@@ -31,7 +31,7 @@ def measure(folder):
     config = json.loads((folder / "resolved.json").read_text())
     spec = config["spec"]
     if (config["integrator"]["name"] != "Midpoint"
-            or spec["params"]["wallRepresentation"] != "intervals"
+            or spec["params"]["wallRepresentation"] not in ("intervals", "reflected")
             or config["case"] not in ("closedBox", "shockReflection")):
         raise ValueError("Requires the registered stationary midpoint interval comparison")
     shock = config["case"] == "shockReflection"
@@ -42,8 +42,18 @@ def measure(folder):
         raise ValueError("The plateau band assumes the registered Mach-two initial data")
     trajectory, = folder.glob("*/trajectory.h5")
     samples = []
+    events = {}
     with h5py.File(trajectory) as f:
         frames, mass = accepted_frames(folder, f, spec)
+        if shock:
+            if spec["particleOrder"] != "input" or f["fluidUIDs"][...].tolist() != list(range(len(mass))):
+                raise ValueError("Peak tracking requires the original registered gas order")
+            dx = spec["L"] / spec["nx"]
+            # The last heavy gas row was just behind the initial shock.
+            contact = max(range(len(mass) - 1), key=lambda i: mass[i] - mass[i+1])
+            margin, direct = math.inf, 0.0
+            if not math.isclose(mass[contact] / mass[contact+1], 8/3, rel_tol=1e-6):
+                raise ValueError("Missing initial mass jump")
         previous_time = 0.0
         for key in frames:
             t = float(f["times"][key][0])
@@ -80,6 +90,31 @@ def measure(folder):
                                 force_error=max(abs(math.fsum(west) + left), abs(math.fsum(east) - right)) / scale,
                                 clearance=wall - max(map(abs, x)), min_rho=min(rho), min_p=min(pressure),
                                 min_u=min(u), peak_p=max(pressure), speed=max(map(abs, v))))
+            if shock:
+                # Compare all rows with all *directly loaded* rows separately,
+                # including frames where a larger peak exists in the interior.
+                supports = f["supports"][key][...].tolist()
+                if not all(math.isfinite(h) and h > 0 for h in supports):
+                    raise ValueError(f"Invalid supports at {key}")
+                margin = min(margin, wall - abs(x[contact]) - max(supports))
+                direct = max(direct, abs(a[contact]))
+                loaded = [i for i, acc in enumerate(a) if acc != 0]
+                for region, candidates in (("global", range(len(x))), ("loaded", loaded)):
+                    if not candidates:
+                        continue
+                    j = max(candidates, key=pressure.__getitem__)
+                    if region in events and pressure[j] <= events[region]["pressure"]:
+                        continue
+                    c = math.sqrt(gamma)
+                    front = min(0.2 + 2 * c * t, wall - c * t + (wall - 0.2) / 2)
+                    gap = wall - abs(x[j])
+                    events[region] = dict(time=t, uid=j, last_heavy_uid=contact,
+                                          initial_x=(j + 0.5) * dx - wall, x=x[j], pressure=pressure[j],
+                                          density=rho[j], entropy_over_cv=math.log(pressure[j] / rho[j]**gamma),
+                                          wall_gap=gap, gap_over_support=gap / supports[j],
+                                          max_support=max(supports), wall_acceleration=a[j],
+                                          exact_front=front, front_offset=x[j] - front,
+                                          mass=mass[j], next_mass=mass[j+1] if j+1 < len(mass) else None)
             previous_time = t
     first, last = samples[0], samples[-1]
     if last["t"] < spec["tLimit"]:
@@ -100,6 +135,9 @@ def measure(folder):
     for field in ("clearance", "min_rho", "min_p", "min_u"):
         result[field] = min(s[field] for s in samples)
     if shock:
+        result["pressure_peaks"] = events
+        result["last_heavy"] = dict(uid=contact, min_gap_minus_max_support=margin,
+                                    max_abs_wall_acceleration=direct)
         # Mach two with gamma 1.4, x_s(0) = 0.2 and unit unshocked gas.
         travel = math.sqrt(1.4) * last["t"] - (wall - 0.2) / 2
         band = [i for i, pos in enumerate(x) if wall - travel / 2 < pos < wall - 0.03]

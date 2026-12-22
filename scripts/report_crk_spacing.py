@@ -106,7 +106,7 @@ def live(folder):
     if (resolved["integrator"]["name"] != "Midpoint"
             or case not in {"closedBox", "shockReflection"} or spec["scheme"] != "CRKSPH"
             or spec["kernel"] != "B7" or spec["dim"] != 1 or spec["periodic"]
-            or spec["params"]["wallRepresentation"] != "intervals"):
+            or spec["params"]["wallRepresentation"] not in ("intervals", "reflected")):
         raise ValueError("Need a registered interval CRK column")
     # The archive supplies the nominal geometry, without per-stage face data.
     wall = spec["L"] * (0.5 - spec["params"]["wallLayers"] / spec["nx"])
