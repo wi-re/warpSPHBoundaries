@@ -43,6 +43,7 @@ def measure(folder):
     trajectory, = folder.glob("*/trajectory.h5")
     samples = []
     events = {}
+    peak_excess = None
     with h5py.File(trajectory) as f:
         frames, mass = accepted_frames(folder, f, spec)
         if shock:
@@ -99,6 +100,13 @@ def measure(folder):
                 margin = min(margin, wall - abs(x[contact]) - max(supports))
                 direct = max(direct, abs(a[contact]))
                 loaded = [i for i, acc in enumerate(a) if acc != 0]
+                # Positive thermal excess over p3 = 15 at each row's
+                # measured density, summed over the whole gas column.
+                excess = [m * max(0.0, p - 15) / ((gamma - 1) * r)
+                          for m, p, r in zip(mass, pressure, rho, strict=True)]
+                total_excess = math.fsum(excess)
+                if peak_excess is None or total_excess > peak_excess["column"]:
+                    peak_excess = dict(time=t, column=total_excess, last_heavy=excess[contact])
                 for region, candidates in (("global", range(len(x))), ("loaded", loaded)):
                     if not candidates:
                         continue
@@ -111,6 +119,7 @@ def measure(folder):
                     events[region] = dict(time=t, uid=j, last_heavy_uid=contact,
                                           initial_x=(j + 0.5) * dx - wall, x=x[j], pressure=pressure[j],
                                           density=rho[j], entropy_over_cv=math.log(pressure[j] / rho[j]**gamma),
+                                          row_thermal_excess=excess[j], column_thermal_excess=total_excess,
                                           wall_gap=gap, gap_over_support=gap / supports[j],
                                           max_support=max(supports), wall_acceleration=a[j],
                                           exact_front=front, front_offset=x[j] - front,
@@ -135,6 +144,7 @@ def measure(folder):
     for field in ("clearance", "min_rho", "min_p", "min_u"):
         result[field] = min(s[field] for s in samples)
     if shock:
+        result["max_thermal_excess"] = peak_excess
         result["pressure_peaks"] = events
         result["last_heavy"] = dict(uid=contact, min_gap_minus_max_support=margin,
                                     max_abs_wall_acceleration=direct)
