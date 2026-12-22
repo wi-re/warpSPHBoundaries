@@ -266,22 +266,18 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## CRKSPH branch review
 
-The controlled [live 1D experiment](docs/derivations/crk-live.md)
-approved on 21 December is complete on `codex/crk-analytic-walls` in both
-repositories. The stationary box and shock retain positive states,
-containment and compatible work. The box loses equilibrium and the
-reflected shock retains a local overshoot. Keep sampled defaults.
-The [initial force bounds](docs/derivations/crk-live.md#why-the-first-stationary-evaluation-accelerates-the-gas)
-trace the main rest error to the apparent volumes. Repulsive loads
-alone cannot correct it. The [measure comparison](docs/derivations/crk-measure-transfer.md)
-and [shock bound](docs/derivations/crk-moving-measure.md) rule out
-a uniform lattice as an exact general continuation.
-On 22 December the user approved testing [reflected gas neighbours](docs/derivations/crk-reflected-geometry.md)
-for missing support, volume and fit terms on the two stationary 1D
-controls. Keep the analytic faces, pressure and work laws and sampled
-defaults. Check rest first, then shock reflection.
-[Live measurements](results/crk-live-20261221/README.md) ·
-[Initial force split](results/crk-rest-20261222/README.md)
+The [continuous solid](docs/derivations/crk-live.md) loses equilibrium
+in the stationary box. The [reflected gas experiment](docs/derivations/crk-reflected-live.md)
+approved on 22 December brings drift close to sampled levels and
+retains compatible work. Load concentration, cost and a shock overshoot
+at the initial mass jump remain. Keep sampled defaults.
+[Initial force split](results/crk-rest-20261222/README.md) ·
+[Stationary comparisons](results/crk-reflected-20261222/README.md)
+
+On 22 December the user approved the registered 1D piston push and
+withdrawal experiment on the paired `codex/crk-analytic-walls` branches.
+Keep the current pressure law in the wall frame. Check prescribed
+motion and accepted gas energy against signed piston work.
 
 Prioritize constant-pressure equilibrium, conservative traction and
 compatible work. Measure affine errors. Preserve the fluid volume,
