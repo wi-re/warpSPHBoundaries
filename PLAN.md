@@ -273,9 +273,13 @@ containment and compatible work. The box loses equilibrium and the
 reflected shock retains a local overshoot. Keep sampled defaults.
 The [initial force bounds](docs/derivations/crk-live.md#why-the-first-stationary-evaluation-accelerates-the-gas)
 trace the main rest error to the apparent volumes. Repulsive loads
-alone cannot correct it. Compare the continuous and discrete missing
-measure, isolate volume and fit errors, and check the lattice assumptions
-on the existing moving gas controls. Keep the physical model fixed.
+alone cannot correct it. The [measure comparison](docs/derivations/crk-measure-transfer.md)
+and [shock bound](docs/derivations/crk-moving-measure.md) rule out
+a uniform lattice as an exact general continuation.
+On 22 December the user approved testing [reflected gas neighbours](docs/derivations/crk-reflected-geometry.md)
+for missing support, volume and fit terms on the two stationary 1D
+controls. Keep the analytic faces, pressure and work laws and sampled
+defaults. Check rest first, then shock reflection.
 [Live measurements](results/crk-live-20261221/README.md) ·
 [Initial force split](results/crk-rest-20261222/README.md)
 
