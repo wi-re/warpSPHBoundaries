@@ -100,14 +100,15 @@ It can be negative for a finite interval because sufficiently large
 $H$ spreads the unit kernel beyond it. No sign test on this derivative
 is appropriate for the Owen norm. The existing `numberDensitySums`
 parameter is forwarded to the NumberDensity Newton constraint in list
-mode. The current Owen call has no mechanism for analytic sums, and
-the support-grid stage call does not pass that parameter. The default
+mode. The CRK experiment passes a separate `owenContinuation`
+through both list and grid calls. It completes the two unweighted
+statistics before the existing lookup. The default
 unweighted lattice statistics are the scope here. Material-weighted
 and Hermite variants need a different continuation contract.
 
 The sampled CRK stage then applies `clampSupportsToVolume` before its
 CRK factors. The recorded configuration uses `supportVolumeClamp='walls'`.
-That mode only applies when the sampled-wall object exists and uses
+The original mode required a sampled-wall object and used
 the Gather mass-density sum at the current support. In 1D it imposes
 $H_{\rm kept}=\min(H,\,n_h m_i/\rho_{\rm sum})$ for the gas. If the
 analytic consumer takes the same bound, the missing density piece

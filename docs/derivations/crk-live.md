@@ -192,3 +192,46 @@ for device in cpu cuda:0; do
     done
 done
 ```
+
+## Can a signed reference subtraction balance the live box?
+
+On either half of the gas column let $g_i$ be the observed outward
+gas force, with rows numbered from one at the wall. For arbitrary
+signed inward forces on the first $k$ rows and fixed total load $P$,
+the sharp maximum residual is
+
+$$
+ \max\left(\max_{i>k}|g_i|,\frac{|\sum_{i=1}^{k} g_i-P|}{k}\right).
+$$
+
+The outside force is untouched. Inside the patch, the average
+signed residual is fixed. Subtract it from each $g_i$ to obtain
+a distribution attaining the bound. [Maple 104](../../maple/104_crk_signed_cut.mpl)
+checks all prefix lengths at both the measured pressure and the
+prescribed physical load on the same first-RHS observations.
+
+On CUDA FP64 the outward gas force on each half sums to one within
+$5\times10^{-15}$. Each Riemann load is higher by 0.00692088.
+Subtracting the raw reference residual changes the body reaction by
+that amount on each side. Global momentum cancellation would hide it.
+Even with signed loads spread over ten rows, keeping that measured
+reaction leaves at least 0.000692088 error per peak row. Prescribing
+unit pressure instead would allow a residual below $7\times10^{-15}$
+on those ten rows, but rows 4 through 8 require a pull toward the
+wall. The bulk FP32 error beyond row 10 reaches $2.37\times10^{-6}$.
+
+Any signed redistribution must include its actual row impulses in the
+[compatible work](crk-reflection-trace.md) and their opposite resultant
+on the body. A fixed subtraction leaves the pressure derivative and
+the original density bias unchanged. It also risks a tensile force
+on recession. These are reasons to investigate the [missing measure](crk-measure-transfer.md)
+before changing the traction law. The [continuous profile constraints](crk-profile-bound.md),
+[volume-only result](crk-volume-only.md), [moving comparison](crk-moving-measure.md)
+and [planar reflection analysis](crk-reflected-geometry.md) separate
+the relevant limits.
+
+```bash
+for file in "$out"/{cpu,cuda}-float{32,64}.json; do
+    CRK_REST="$file" bash maple/verify_scripts.sh 104_crk_signed_cut
+done
+```
