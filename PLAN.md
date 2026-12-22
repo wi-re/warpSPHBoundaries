@@ -274,10 +274,13 @@ at the initial mass jump remain. Keep sampled defaults.
 [Initial force split](results/crk-rest-20261222/README.md) ·
 [Stationary comparisons](results/crk-reflected-20261222/README.md)
 
-On 22 December the user approved the registered 1D piston push and
-withdrawal experiment on the paired `codex/crk-analytic-walls` branches.
-Keep the current pressure law in the wall frame. Check prescribed
-motion and accepted gas energy against signed piston work.
+The approved [1D piston comparison](docs/derivations/crk-piston.md)
+closes against measured work in both directions. Small startup gaps,
+concentrated loads and local entropy decreases remain.
+[Piston measurements](results/crk-piston-20261222/README.md) ·
+[Disc search and force derivation](docs/derivations/crk-disc-reach.md).
+The disc study covers initial geometry and a uniform incident trace.
+Curved continuation and evolving arc traction remain open.
 
 Prioritize constant-pressure equilibrium, conservative traction and
 compatible work. Measure affine errors. Preserve the fluid volume,
