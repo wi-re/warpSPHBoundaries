@@ -271,9 +271,12 @@ approved on 21 December is complete on `codex/crk-analytic-walls` in both
 repositories. The stationary box and shock retain positive states,
 containment and compatible work. The box loses equilibrium and the
 reflected shock retains a local overshoot. Keep sampled defaults.
-Follow up the [measurements](results/crk-live-20261221/README.md) by
-isolating the stationary density, pressure and force errors. Continue
-clear investigations on the experimental branches under `AGENTS.md`.
+The [initial force bounds](docs/derivations/crk-live.md#why-the-first-stationary-evaluation-accelerates-the-gas)
+trace the main rest error to the apparent volumes. Repulsive loads
+alone cannot correct it. Keep the volume mismatch open and follow
+`AGENTS.md` for experimental work.
+[Live measurements](results/crk-live-20261221/README.md) ·
+[Initial force split](results/crk-rest-20261222/README.md)
 
 Prioritize constant-pressure equilibrium, conservative traction and
 compatible work. Measure affine errors. Preserve the fluid volume,
