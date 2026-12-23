@@ -7,7 +7,7 @@ trap 'rm -f "$log"' EXIT
 for script in "$@"; do
     echo "=== maple $script.mpl ==="
     "${MAPLE:-$HOME/maple2026/bin/maple}" -q "maple/$script.mpl" 2>&1 | tee "$log"
-    if grep -Eq '^[[:space:]]*Error,|(^|[^[:alnum:]_])FAIL([^[:alnum:]_]|$)' "$log" || ! grep -Eq '(^|[[:space:]])PASS([[:space:]]|$)' "$log"; then
+    if grep -Eq '^[[:space:]]*Error,|syntax error,|(^|[^[:alnum:]_])FAIL([^[:alnum:]_]|$)' "$log" || ! grep -Eq '(^|[[:space:]])PASS([[:space:]]|$)' "$log"; then
         echo "Maple verification failed in $script" >&2
         exit 1
     fi
