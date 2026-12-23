@@ -4,8 +4,8 @@ The [planar construction](crk-reflected-geometry.md) uses a distance
 inequality, equal volume and odd reflection of relative normal velocity.
 All three follow from the same planar isometry. A radial image at a
 disc loses that property. This is a geometric feasibility check on the
-existing `bowShock` setup. No two-dimensional gas evolution, new wall
-law or change to Core is involved.
+existing `bowShock` setup. The [live 2D experiment](crk-planar-live.md)
+uses these results with the existing Core search.
 
 ## A real pair can be farther away than the image
 
@@ -211,14 +211,6 @@ claim is made about an evolving nonuniform pressure integral.
 
 ## Consequences for a live design
 
-Treating images as field values at a given stage would let the
-free-slip velocity and geometric area measure be specified separately.
-A discrete gas continuation also needs an explicit choice for Owen
-counts, apparent volume, and the two legacy density sums. Copying all
-the 1D weights silently chooses a different measure from physical
-solid area. A useful first comparison would evaluate these differences
-on the existing gas without advancing a new model.
-
 A curved pressure force has a second requirement. On a circular arc
 with radial normal $e$, force on the gas per unit arc length is
 $p^*e$. Its power is $p^*e\cdot U$. The opposite force has zero
@@ -233,10 +225,9 @@ guarantee for the interior CRK operator.
 
 The current Fluxbridge disc terms already provide analytic arc and
 volume moments. The CRK moment request and projected pressure assembly
-are still interval-specific. The nonlinear pressure solve along an
-arc requires an explicit reconstruction and an analytically integrable
-traction prescription before a live comparison. The 1D results do
-not settle those choices.
+are still interval-specific. The [2D trial](crk-planar-live.md) instead uses one
+star pressure per query and element with its analytic gradient integral.
+Its weights do not enforce exact discrete normalization.
 
 ## Reproduction
 

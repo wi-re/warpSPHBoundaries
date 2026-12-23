@@ -1,0 +1,180 @@
+# Reflected CRKSPH in two space dimensions
+
+The two controls are the registered `sedovWalls` box and `bowShock` gas.
+Both use the original gas rows and the original gas pressure, density,
+support and energy laws. Only the representation of the walls changes.
+This is a local experimental wall closure. See the paired solver's
+`docs/crk-analytic-wall-model.md` for the CRKSPH and Spheral comparison.
+The [geometric calculation](crk-disc-reach.md) supplies the radial map,
+search bound and continuum startup load.
+
+## Missing support
+
+Write $q_j$ for a donor, $q'_j$ for its image and $r=x_i-q'_j$.
+For a flat wall, $q'_j=q_j-2d_j n$ where $n$ points into the gas
+and $d_j$ is the signed gas-side distance. A rectangular corner has
+two single reflections and one double reflection. Each directed edge
+owns the corner at its end. These three maps cover the three missing
+quadrants once. All have area factor $J=1$.
+
+For a disc of centre $C$ let $q_j=C+(R+d_j)n_j$. The image lies at
+$C+(R-d_j)n_j$. In normal and tangential coordinates the derivatives
+are $-1$ and $(R-d_j)/(R+d_j)$, so the absolute area factor is
+
+$$J_j=\frac{R-d_j}{R+d_j}.$$
+
+Use $0\le d_j<R$ and $H<R$ so the active chart never passes the
+centre. A support reaching another obstacle through this chart would
+require further images. This experiment covers well-separated walls
+and one rectangular container. It does not qualify narrow gaps,
+general polygons, spinning bodies, or overlapping solids.
+
+Let $U$ be the translation velocity of the wall. Apply the orthogonal
+reflection $S_n=I-2nn^T$ to **velocity relative to the wall**,
+
+$$v'_j=U+S_{n_j}(v_j-U).$$
+
+At a corner compose the two reflections. The relative tangential
+component is unchanged at a single wall. Differentiating the moving
+image position would rescale that component on a disc.
+
+The donor is a field sample. The measure of its image is $J_j V_j$.
+For a gather with trial $H_i$, add $\sum J_j W_i(r)$ to the number
+sum, $\sum J_j m_j W_i(r)$ to the mass sum and $\sum J_j|\nabla W_i(r)|$
+to the Owen gradient-norm sum. Combine the **unrooted** Owen statistics
+before the two-dimensional square root. The reciprocal completed number
+sum defines $V_i$. Feed the completed mass sum to the usual support clamp.
+
+For scatter use $H_j$ and the real donor's completed $V_j$. With
+$B=(1,r,r\otimes r)$, the missing moments and spatial derivatives are
+
+$$\sum_j J_j V_j W_j B,\qquad
+  \sum_j J_j V_j [\nabla W_j\otimes B+W_j\nabla B].$$
+
+Differentiate at fixed donor, image, volume, support and body pose,
+including a row's own image. Core fits the completed moments. If
+$K_{ij}=A_i(1+b_i\cdot r)W_j$, the two legacy density sums receive
+$J_j V_j m_j K_{ij}$ and $J_j V_j^2 K_{ij}$ respectively. Divide once
+after all geometries. Using a second factor of $J_j$ in the denominator
+would change the density of the image. Add
+$J_j V_j (v'_j-v_i)\otimes\nabla K_{ij}$ to the velocity gradient.
+Images create no new particles, masses, gas forces or gas pair work.
+
+Only the **search** radii expand. Core checks the same expanded radii
+on rebuild and reuse, including the physical peak of the Owen iteration
+and the accepted body pose. The grid must cover up to $\sqrt{5}$ times
+its physical trial limit. The gas and image kernels still clip at the
+original physical supports. The box and disc each use the existing
+particle-to-element CSR. An image is evaluated in a register-local
+calculation for a real donor, with no separate image list.
+
+## Traction, reaction and work
+
+For each active query and element $E$, Fluxbridge computes the analytic
+B7 gradient integral $G_{iE}=\int_E\nabla_i W_i\,dA$ over the solid,
+or the directed-edge contribution to that integral. It points into
+the solid. Equivalently it is the integral of the kernel times the
+gas-outward unit normal along that part of the interface. When
+$|G|>0$ use the incident gas state and approach
+$(v_i-U_E)\cdot G/|G|$ in the existing ideal-gas mirror Riemann solve.
+The tentative force and power on the gas are
+
+$$F_{iE}=-2\frac{m_i}{\rho_i}p^*_{iE}G_{iE},\qquad
+  P_{iE}=U_E\cdot F_{iE}.$$
+
+The factor two follows from the half-kernel mass on the gas side of
+an infinite straight wall at uniform density and support. Integrating
+the kernel in the tangential direction and then over the positive
+normal half-axis gives $1/2$ by radial symmetry. This is a continuum
+normalization. It does **not** enforce unit discrete face weights,
+even on an off-centred flat lattice. Report each edge separately.
+The local pressure is constant for this query and element. No nonlinear
+pressure quadrature, global reconstruction or 1D face projection is used.
+In 2D, $G$ has units of inverse length, $m/\rho$ is area and $p$ is
+force per length for a unit-depth model.
+
+The wall receives $-F$ with moment $(x_i-C_E)\times(-F)$.
+The disc moment vanishes for radial traction. Stage heating is
+$(P-v_i\cdot F)/m_i$. For the accepted step let $J_i$ and $Q_i$ be
+the time-integrated wall force and power with the actual RK weights.
+The compatible thermal increment is
+$[Q_i-\tfrac12(v_i^n+v_i^{n+1})\cdot J_i]/m_i$.
+Hence the total gas energy change from the wall is $\sum_i Q_i$,
+including zero for a fixed container. This identity holds for biased
+traction too. Compare the force with the independent
+[uniform-trace result](crk-disc-reach.md#an-exact-startup-reference-for-the-force-and-power)
+separately from the work balance.
+
+## First midpoint overlap in the registered bow shock
+
+The first frozen-gas contact occurs at row `(61, 93)` at
+$(399-\sqrt{159039})/12000 \simeq 1.69215991055\times10^{-5}$.
+The registered first midpoint evaluates at $6.13623157264\times10^{-4}$ and
+places nine initially exterior gas rows inside the translating disc.
+
+The case uses $L=2.6$, box height $1.2$, $n_x=400$, and $\Delta x=0.0065$
+on both axes. The zero-based cell centres are
+$x_i=(i+1/2)\Delta x$ and $y_j=(j+1/2)\Delta x-0.6$.
+The initial disc has centre $(0.3,0)$ and $R=0.1$. The gas starts at
+rest, with $p_0=1$ and $\rho_0=\gamma=1.4$, so $c_0=1$ and the
+prescribed Mach-three disc velocity is $U=3$.
+
+For an exterior row ahead of the disc, write $a=x_i-0.3$.
+If $|y_j|<R$, first contact with a stationary row occurs at
+$t_{ij}=(a-\sqrt{R^2-y_j^2})/U$. The exact input enumerates the
+registered lattice using rational squared-distance tests. No point
+enters before $1.692\times10^{-5}$, and only $(61,93)$ enters before
+$1.7\times10^{-5}$. At that row the position is
+$(1599/4000,31/4000)$, giving the radical above. Its initial radial
+clearance is $5.0612192\times10^{-5}$.
+
+The initial acoustic step uses $H=4\Delta x=0.026$ and
+$\xi=(1.595)(1.1425)(2.325170)=4.237128226375$ from Core's B7
+packing ratio and planar kernel scale. With $\mathrm{CFL}=0.2$,
+$\Delta t=0.2H/(c_0\xi)=41600000/33897025811
+\simeq 0.00122724631453$. Explicit midpoint constructs the second
+RHS state from the initial derivatives. Its gas positions still equal
+the initial lattice because $\dot{x}(0)=v(0)=0$, even though the first
+RHS accelerates the gas and the predicted midpoint velocities can be
+nonzero. The prescribed body has $\dot{C}_x=U$, so its midpoint
+displacement is $s=U\Delta t/2\simeq0.00184086947179$.
+An enclosed row's radial depth is $R-\sqrt{(a-s)^2+y_j^2}$.
+
+[Maple 111](../../maple/111_crk_bow_startup.mpl) gives all nine indices
+and depths. Strict exterior geometry at this midpoint requires
+$\Delta t<2t_{61,93}\simeq3.38431982110\times10^{-5}$ or
+$\mathrm{CFL}<0.00551531$ for this acoustic timestep. This is only
+a first-predictor condition. Refining time cannot ensure containment
+if the incident acceleration cannot arrest the approach within the gap.
+
+For example, freezing the first row's normal over that gap gives
+$u_n\approx 2.991$ and the constant deceleration required to stop
+is $u_n^2/(2d)\approx8.84\times10^4$. Compare this scale with the
+measured initial maximum gas acceleration of about $1.84\times10^3$.
+The scale comparison is diagnostic. The reduced-step tests in the
+[case report](../../results/crk-bow-20261222/README.md) check the
+actual changing forces.
+
+## Why a continuous face weight can give a discrete residual
+
+Consider a uniform, positive-pressure, aligned half-lattice at constant
+$H=4\Delta x$ with all missing fit terms supplied by images. Away from
+corners each row sees the same complete set of displacements in the
+fit. At depth $3.5\Delta x$ the nearest missing neighbour is at
+$4\Delta x$. Its kernel and gradient vanish. Every nonzero gas pair
+has its opposite, so the real-gas pressure acceleration there cancels.
+Yet the analytic line integral of $W$ is strictly positive at this
+depth. The trial traction therefore accelerates this row even under
+uniform pressure. This exact counterexample concerns the nominal
+fixed-support lattice. It does not assume this row caused a particular
+failure of the evolving adaptive blast. It also explains why a check
+of zero net box force alone cannot qualify a wall.
+
+## Reproduction
+
+Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup`.
+The paired solver tests are in `tests/test_crkPlanarWall.py`. The
+[geometry benchmark](../../scripts/bench_crk_images.py) checks positions,
+normals, area ratios and witness coverage before timing repeated active
+query–element interactions. Its rates exclude the gas neighbour loop,
+placement and search.
