@@ -110,6 +110,8 @@ check("physical acceleration prefactor",prefactor,5000/91):
 printf("dx=%.16g H=%.16g C2=%.16g lattice_count=%.16g rho=%.16g p=%.16g H^2*gradB_yy=%.16g\n",
        seq(evalf(z),z in [dx,H,C2,dx^2/V,rho,p,Db])):
 printf("row,d_over_H,H_times_missing_corrected_sum,H_times_wall_trace,gas_a_y,wall_a_y,residual_a_y,residual_F_y_per_depth\n"):
+sumShare := 0:
+sumTrace := 0:
 for row from 0 to 3 do
     depth := (2*row+1)/8;
     # v >= row+1 belongs to the missing solid half-lattice. In the
@@ -119,6 +121,11 @@ for row from 0 to 3 do
     gas_a := prefactor*missing;
     wall_a := prefactor*wall;
     residual := gas_a+wall_a;
+    # Force fraction required to cancel this row per unit-pressure
+    # wall segment of length dx. The v-th stencil offset occurs in v rows.
+    rowShare[row] := -m0*gas_a/(p0*dx);
+    sumShare := sumShare + rowShare[row];
+    sumTrace := sumTrace + m0*wall_a/(p0*dx);
     if row=3 then
         check("nearest fourth-row image at the rim",depth+dx/(2*H),1);
         check("fourth-row corrected image gradient sum",missing,0);
@@ -132,4 +139,11 @@ for row from 0 to 3 do
     printf("%d,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g\n",
            row+1,seq(evalf(z),z in [depth,missing,wall,gas_a,wall_a,residual,m0*residual]));
 end do:
+check("counting missing offsets by multiplicity",
+      sumShare,-add(add((v/2)*K(u,v),u=-4..4),v=1..4)/T):
+check("required force per column is the nominal pressure times dx",sumShare,1):
+check("fourth row needs zero pressure share",rowShare[3],0):
+if min(seq(evalf(rowShare[j]),j=0..2))<=0 then error "nonpositive resolved row load" end if:
+printf("required row fractions %.14g %.14g %.14g %.14g, trace sum minus one %.14g\n",
+       seq(evalf(rowShare[j]),j=0..3),evalf(sumTrace-1)):
 printf("PASS nominal aligned planar B7 CRK pressure residual in physical units\n"):

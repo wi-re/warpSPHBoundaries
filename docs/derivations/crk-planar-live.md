@@ -229,6 +229,34 @@ and $+85.360$ in acceleration units. The outward residual is about
 gives nearly zero. This concerns a positive-pressure equilibrium.
 The cold Sedov ambient has zero pressure before impact.
 
+### What exact balance would require on that lattice
+
+Divide each row's required wall force by the force $p_0\Delta x$
+on one column. With $m=\rho_0\Delta x^2$ and $H=4\Delta x$ this gives
+
+$$
+f_i=-\frac{m a_{g,y}(i)}{p_0\Delta x}
+   =-\frac{1}{2T}\sum_{u}\sum_{v\ge i+1} K_y(u,v),
+$$
+
+where the tangential offset $u$ ranges over the full stencil and $v$ is
+the normal offset. An offset $v>0$ occurs in exactly $v$ rows. The
+differentiated linear reproduction identity is
+$\sum_{u,v}(v/4)K_y=-T$. By parity the positive offsets contribute
+half of that sum. Therefore
+
+$$
+\sum_i f_i=-\frac{1}{2T}\sum_{u,\,v>0}vK_y(u,v)=1.
+$$
+
+The four fractions are approximately $0.807367$, $0.187293$,
+$0.005341$ and exactly zero. The continuous weights sum to within
+$7.28\times 10^{-6}$ of one but distribute the force differently.
+Scaling all of them by one constant cannot balance every row. The
+fourth would require that constant to vanish while the first needs
+a positive load. This identifies a constraint on the aligned lattice
+only. It does not prescribe weights for evolving, irregular gas.
+
 ## Reproduction
 
 Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup 112_crk_flat_residual`.
