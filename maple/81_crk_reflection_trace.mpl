@@ -3,22 +3,6 @@ restart:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "kernel_profiles.mpl"]):
 Digits := 40:
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__), "crk_reflection_input.mpl"]):
-# Pressure increment for the registered gamma = 7/5. Use the incident
-# shock Mach number rather than the quadratic pressure solve in warpSPH.
-# Recession ends at vacuum. Work per area is the increment times approach.
-jump := proc(rho,p,a)
-    local c, z;
-    if min(rho,p)<=0 then error "inadmissible Riemann trace" end if;
-    if a=0 then return 0 end if;
-    c := sqrt(7*p/(5*rho));
-    if a>0 then
-        z := 3*a/(5*c);
-        return rho*c*a*(z+sqrt(1+z^2));
-    end if;
-    if a^2 >= 25*c^2 then return -p end if;
-    p*((1+a/(5*c))^7-1)
-end proc:
-
 # Donors are gas rows whose own support contains the face. Recompute
 # the gather volume on all sampled rows at the exported positions.
 traceFace := proc(t,rows,n,face)
@@ -58,7 +42,7 @@ traceFace := proc(t,rows,n,face)
     pm, pl := blend(p), linear(p);
     rm, rl := blend(rho), linear(rho);
     am, al := blend(u), linear(u);
-    jm, jl := jump(rm,pm,am), jump(rl,pl,al);
+    jm, jl := mirrorJump(rm,pm,am), mirrorJump(rl,pl,al);
     # Relative mechanical power removed by the pressure increment.
     # The same mean-state solve is paired with two force distributions.
     printf("%.10f,%d,%d",t,n,nops(J));

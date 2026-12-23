@@ -18,3 +18,19 @@ simplexSplit := proc(demand)
     tau := max(seq((add(ranked[j],j=1..k)-1)/k,k=1..nops(demand)));
     [ranked,tau,map(x -> max(x-tau,0),demand)];
 end proc:
+
+# Pressure increment for the registered gamma = 7/5. Use the incident
+# shock Mach number rather than the quadratic pressure solve in warpSPH.
+# Recession ends at vacuum. Work per area is the increment times approach.
+mirrorJump := proc(rho,p,a)
+    local c, z;
+    if min(rho,p)<=0 then error "inadmissible Riemann trace" end if;
+    if a=0 then return 0 end if;
+    c := sqrt(7*p/(5*rho));
+    if signum(a)=1 then
+        z := 3*a/(5*c);
+        return rho*c*a*(z+sqrt(1+z^2));
+    end if;
+    if normal(a^2) >= 25*c^2 then return -p end if;
+    p*((1+a/(5*c))^7-1)
+end proc:

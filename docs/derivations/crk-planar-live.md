@@ -257,6 +257,36 @@ fourth would require that constant to vanish while the first needs
 a positive load. This identifies a constraint on the aligned lattice
 only. It does not prescribe weights for evolving, irregular gas.
 
+## Independent check of the initial reactions
+
+The uniform incident trace and the reaction calculated from the actual
+initial fields answer different questions. To isolate the latter,
+[the exporter](../../scripts/export_crk_planar_loads.py) records the
+registered first RHS in exact binary ratios. It takes positions,
+supports, masses, densities and pressures in a band of width $2H_i$,
+independent of the solver's wall candidate list. The gas is initially
+at rest. The disc translates with $U=(3,0)$ and the box is stationary.
+
+[Maple 113](../../maple/113_crk_planar_loads.mpl) selects the exact
+overlaps in that band, integrates the B7 gradient on the physical edges
+and circle, and computes the mirror pressure from the incident Mach
+number. For approach $a>0$ and $\gamma=7/5$, the shock relation is
+$M-1/M=6a/(5c)$. The positive root is $M=z+\sqrt{1+z^2}$ with
+$z=3a/(5c)$, giving $p^*-p=\rho c aM$. For $a\le 0$ the isentropic
+fan gives $p^*=p\max(0,1+a/(5c))^7$. The approach is zero on the box
+and $3(x_i-C)_x/|x_i-C|$ on the disc.
+
+Each of the five element forces and moments is compared separately.
+For $N$ contributing rows and machine epsilon $\epsilon$, the force
+check allows $4N\epsilon$ relative to each nonzero component. A zero
+component uses the largest component magnitude $F$ of its own element.
+The absolute moment budget is $8N\epsilon F L$, where $L$ is the
+half-edge length or the disc radius. This allows for summation and
+cancellation. The two vertical sides also require relative error below
+$\sqrt{\epsilon}$ on their resolved moments. These checks isolate
+traction and reduction. The exported density, support and pressure
+fields remain inputs, so their own accuracy is an independent question.
+
 ## Reproduction
 
 Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup 112_crk_flat_residual`.
@@ -265,3 +295,15 @@ The paired solver tests are in `tests/test_crkPlanarWall.py`. The
 normals, area ratios and witness coverage before timing repeated active
 query–element interactions. Its rates exclude the gas neighbour loop,
 placement and search.
+
+With the paired solver and Core sources on the import path, run the
+initial reaction check in separate processes for the two precisions.
+
+```bash
+d="$PWD/results/crk-planar-loads"
+mkdir -p "$d"
+for p in float32 float64; do
+    CUDA_VISIBLE_DEVICES="" warpSPHCore_PRECISION="$p" python scripts/export_crk_planar_loads.py "$p" "$d/incident-$p.json"
+    CRK_LOADS="$d/incident-$p.json" bash maple/verify_scripts.sh 113_crk_planar_loads
+done
+```
