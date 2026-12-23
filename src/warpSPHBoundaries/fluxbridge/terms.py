@@ -49,8 +49,9 @@ def require_terms(bodies, terms, kernel, domain):
     evaluated in. Decided on the host from the roster's discretizations.
     """
     terms = _requested(terms)
-    kinds = {body.discretization.kind for body in bodies
-             if body.discretization is not None and body.discretization.points.shape[0]}
+    descriptors = [body.discretization for body in bodies
+                   if body.discretization is not None and body.discretization.points.shape[0]]
+    kinds = {descriptor.kind for descriptor in descriptors}
     if not terms or not kinds:
         return
     kernel = KernelFunctions(kernel)
@@ -62,10 +63,16 @@ def require_terms(bodies, terms, kernel, domain):
             raise NotImplementedError(f"{kind} are {dimension}D elements; the domain is {domain.dim}D.")
         missing = sorted(term.value for term in terms - _TERMS[kind])
         if missing:
-            raise NotImplementedError(f"No {', '.join(missing)} integral for {kind}.")
+            raise NotImplementedError(f"No {', '.join(missing)} operation for {kind}.")
         for term, supported in _TERM_KERNELS.get(kind, {}).items():
             if term in terms and kernel not in supported:
                 raise NotImplementedError(f"No {term.value} integral for {kind} with {kernel.name}.")
+    if Term.reflected_image in terms:
+        for kind, size in (("discs", 1), ("polygons", 4)):
+            counts = [descriptor.points.shape[0] for descriptor in descriptors if descriptor.kind == kind]
+            if counts and counts != [size]:
+                raise NotImplementedError("Reflected images require at most one single-disc body "
+                                          "and at most one four-edge rectangular container.")
 
 
 @wp.func

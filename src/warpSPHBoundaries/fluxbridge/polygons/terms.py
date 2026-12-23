@@ -25,7 +25,7 @@ from ..types.terms import Term
 
 
 # Requests this discretization evaluates for every supported kernel and support.
-TERMS = frozenset({Term.cover_vector, Term.sector_area, Term.kernel_occupancy,
+TERMS = frozenset({Term.cover_vector, Term.sector_area, Term.kernel_occupancy, Term.reflected_image,
                    Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_first_moment, Term.laplacian_first_moment, Term.kernel_tensile_gradient})
 TERM_KERNELS = {term: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})

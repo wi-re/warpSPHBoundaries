@@ -32,3 +32,27 @@ def disc_surface_contact(query: vec2, centre: vec2, radius: scalar_t) -> tuple[s
             return -radius, vec2(scalar_t(-1), scalar_t(0))
         return -radius - distance, -wp.normalize(radial)
     return distance - radius, wp.normalize(radial)
+
+
+@wp.func
+def disc_image(radial: vec2, radius: scalar_t) -> tuple[vec2, scalar_t]:
+    """Exterior donor's normal and the area scale of its radial image.
+
+    The reflected radius is (2 R - r). The image exists on R <= r < 2 R.
+    """
+    distance = wp.length(radial)
+    gap = distance - radius
+    if gap < scalar_t(0) or gap >= radius:
+        return vec2(scalar_t(0)), scalar_t(0)
+    return radial / distance, (radius - gap) / distance
+
+
+@wp.func
+def disc_image_reach(h: scalar_t, radius: scalar_t) -> scalar_t:
+    """Real-pair search bound when the wall is closer than h < R."""
+    eta = h / radius
+    # Bound 2ηt(1-t²)/(1-ηt) using either t(1+t) ≤ 2 or
+    # max t(1-t²) = 2/(3√3) and 1-ηt ≥ 1-η.
+    increase = wp.min(scalar_t(4) * eta, scalar_t(4) * eta /
+                      (scalar_t(3) * wp.sqrt(scalar_t(3)) * (scalar_t(1) - eta)))
+    return h * wp.sqrt(scalar_t(1) + increase)

@@ -4,7 +4,7 @@ from enum import Enum
 
 
 class Term(Enum):
-    """A named contraction an operation requests, by its Warp entry point.
+    """An analytic operation request, named by its Warp entry point.
 
     Members exist for contractions with an evaluator behind the shared entry
     point; each discretization declares the members it evaluates.
@@ -22,3 +22,4 @@ class Term(Enum):
     projected_affine = "affine projected viscosity"
     kernel_occupancy = "λ"
     CRK_MOMENTS = "CRK value moments and spatial derivatives"
+    reflected_image = "reflected image geometry"

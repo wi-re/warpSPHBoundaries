@@ -286,6 +286,25 @@ geometry terms use length measure alone. The consumer supplies the
 continued gas state and chooses its number, mass and volume factors.
 [B7 derivation and reference](derivations/crk-intervals.md)
 
+**Two-dimensional gas images.** Request `Term.reflected_image` before constructing the
+adjacency for a positive single-disc obstacle or a clockwise rectangular
+container with four connected directed edges. The rectangle uses a
+nonperiodic domain. `validate_reflection` marks the shared stage status
+invalid if gas penetrates either solid, if the geometry is unsupported, or
+if a live support reaches the disc radius. `image_count` and `image_geometry`
+enumerate a disc's radial map or an edge's plane and its ending corner. The
+corner reflects in both adjacent faces. `reflect_image` returns the image
+position in the query chart, its outward normals for slip and the magnitude
+of the area Jacobian. That multiplier is one on flat boundaries and
+$(R-d)/(R+d)$ for a radial reflection of an exterior donor at distance $d$
+from a disc of radius $R$. The warpSPH operation owns field reflection and
+the choice of gather and scatter supports, and clips each image at its
+requested support. It may consume candidates outside the query support.
+`reflection_search_support` supplies disc reach to the existing Core gas
+search and its validity check. Analytic pressure assembly still requests
+`kernel_gradient` independently of image enumeration.
+[Disc reach and radial map](derivations/crk-disc-reach.md)
+
 ### Boundary term conventions
 
 **Conventions for every term.**

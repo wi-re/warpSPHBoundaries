@@ -43,7 +43,8 @@ from .volume import (FIRST_LAPLACIAN, FIRST_MASS, MORRIS, OCCUPANCY, disc_cover,
 # Requests this discretization evaluates.
 TERMS = frozenset({Term.kernel_gradient, Term.kernel_laplacian, Term.affine_gradient_trace,
                    Term.kernel_occupancy, Term.kernel_first_moment, Term.laplacian_first_moment,
-                   Term.morris_weight, Term.cover_vector, Term.sector_area, Term.kernel_tensile_gradient})
+                   Term.morris_weight, Term.cover_vector, Term.sector_area, Term.kernel_tensile_gradient,
+                   Term.reflected_image})
 TERM_KERNELS = {Term.kernel_occupancy: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4}),
                 Term.kernel_tensile_gradient: frozenset({KernelFunctions.Wendland2, KernelFunctions.Wendland4})}
 
