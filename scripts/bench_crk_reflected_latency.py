@@ -103,10 +103,16 @@ def measure_launch(launch, device, repeats, summarize):
         for output, seed in zip(outputs, launch.seeds):
             output.copy_(seed)
 
+    yield from measure_replay(call, reset, lambda: validate(launch, outputs), device, repeats, summarize)
+
+
+def measure_replay(call, reset, check, device, repeats, summarize):
+    import torch
+
     for _ in range(3):
         reset()
         call()
-    validate(launch, outputs)
+    check()
     torch.cuda.synchronize(device)
     graph = torch.cuda.CUDAGraph()
     reset()
@@ -114,7 +120,7 @@ def measure_launch(launch, device, repeats, summarize):
         call()
     reset()
     graph.replay()
-    validate(launch, outputs)
+    check()
     for label, submit in (("eager", call), ("graph", graph.replay)):
         elapsed, submitted, completed = [], [], []
         start = torch.cuda.Event(enable_timing=True)
@@ -132,7 +138,7 @@ def measure_launch(launch, device, repeats, summarize):
             end.synchronize()
             completed.append((perf_counter() - clock) * 1e6)
             elapsed.append(start.elapsed_time(end) * 1e3)
-        validate(launch, outputs)
+        check()
         yield label, summarize(elapsed), summarize(submitted), summarize(completed)
 
 
