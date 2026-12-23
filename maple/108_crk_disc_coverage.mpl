@@ -70,6 +70,9 @@ for witness in [[[31,87],[28,90]],[[58,101],[57,105]]] do
     end if:
     printf("query=(%d,%d),donor=(%d,%d),real/H=%.14g,image/H=%.14g,outer_B7_shape=%.14g\n",
            queryIndex[],donorIndex[],evalf(sqrt(realDistance2)/H),evalf(qImage),evalf(shape));
+    jacobian := (2*radius-sqrt(B))/sqrt(B):
+    printf("image_reference %.18g %.18g %.18g\n",
+           evalf(center[1]+jacobian*b[1]),evalf(center[2]+jacobian*b[2]),evalf(jacobian));
 end do:
 
 # Fresh padding bound at this common incoming H. If an image contributes,

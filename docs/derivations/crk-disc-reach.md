@@ -99,6 +99,26 @@ This identifies a requirement on using existing search facilities.
 The measured lists were fresh. No missing entry in a reused production
 list has been demonstrated.
 
+For a search that uses a separate reach while retaining the physical
+kernel support $H$, the same identity supplies a local bound without
+solving the extremum. For $0\le t\le1$ and $0<\eta<1$,
+$(1-t^2)/(1-\eta t)\le 1+t$ and $t(1+t)\le2$. Alternatively
+$t(1-t^2)\le2/(3\sqrt{3})$ and $1-\eta t\ge1-\eta$. Thus the
+real-pair reach is bounded by
+
+$$
+H\sqrt{1+\min\left(4\eta,\frac{4\eta}{3\sqrt{3}(1-\eta)}\right)}.
+$$
+
+The radial separation of a query and a donor image equals the sum of the
+two gas-to-wall gaps. Both gaps must therefore be smaller than $H$ for
+an image to contribute. In a search using the maximum of the two search
+radii, it is sufficient to expand each gas particle's search radius only
+when its gap is smaller than its own physical support. The particle with
+the larger physical support then supplies the bound. Apply the usual
+Core Verlet padding and validity to the expanded search radii. The image
+terms and gas terms evaluate at the physical radii.
+
 ## A reflected position and a reflected gas velocity differ
 
 For a translating centre $C$ with velocity $U$, write

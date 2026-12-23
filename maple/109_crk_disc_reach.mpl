@@ -18,6 +18,13 @@ for s in [-1,1] do
     check("stationarity",normal(diff(B(t,s),t)-2*eta*P(t,s)/(1-s*eta*t)^2),0):
     check("unique root",expand(diff(P(t,s),t)+6*t*(1-s*eta*t)),0):
 end do:
+# Nonnegative certificates on 0<=t<=1 and 0<=eta<1 for the two
+# algebraic reach bounds. The second also uses 1-eta*t >= 1-eta.
+check("reach bound 4 eta certificate",
+      expand(2*(1-eta*t)-t*(1-t^2)-(1-t)^2*(2+t)-2*t*(1-eta)),0):
+tc := 1/sqrt(3):
+check("reach bound from cubic maximum",
+      simplify(2/(3*sqrt(3))-t*(1-t^2)-(t-tc)^2*(t+2*tc)),0):
 eta := 13/50:
 for s in [-1,1] do
     lo := 0: hi := 1:
