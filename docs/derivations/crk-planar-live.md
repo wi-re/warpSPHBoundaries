@@ -170,9 +170,50 @@ fixed-support lattice. It does not assume this row caused a particular
 failure of the evolving adaptive blast. It also explains why a check
 of zero net box force alone cannot qualify a wall.
 
+[Maple 112](../../maple/112_crk_flat_residual.mpl) computes the full
+four-row force split on the nominal bottom wall of `bowShock`. For
+dimensionless displacement $z=(u,v)/4$, write the kernel as
+$C_2 w(|z|)/H^2$, $T=\sum w$ on the full lattice and $w_y=\partial w/\partial z_y$.
+The reflected number sum gives $V=H^2/(C_2T)$, so $M_0=1$.
+Parity gives $M_1=0$, $b=0$, $A=1$ and $\nabla A=0$.
+In differentiating $b=-M_2^{-1}M_1$, the derivative of $M_2^{-1}$
+then drops out, but the derivative of $M_1$ survives. In the normal
+direction,
+
+$$
+D=H^2\partial_y b_y=-\frac{T+\sum z_y w_y}{\sum z_y^2 w},
+\qquad K_y=w_y+D z_y w.
+$$
+
+At uniform initial specific energy the completed legacy density is
+$m/V$ and $p/\rho=p_0/\rho_0$. For zero-based row $i$, parity converts
+the real-gas sum to the negative of the missing stencil. The resulting
+accelerations, positive into the gas, are
+
+$$
+a_{g,y}=\frac{2p_0}{\rho_0 H T}\sum_{v\ge i+1} K_y,\qquad
+a_{w,y}=\frac{2p_0 C_2}{\rho_0 H}\int_{\mathbb R}
+w\big(\sqrt{\delta^2+s^2}\big)\,ds,\quad \delta=\frac{2i+1}{8}.
+$$
+
+For a layer of cutoff $k>\delta$, expand $(k-\sqrt{\delta^2+s^2})^6$
+and put $b_*=\sqrt{k^2-\delta^2}$. The exact half-line primitives satisfy
+
+$$
+I_0=b_*,\quad I_1=\frac{b_*k+\delta^2\operatorname{arsinh}(b_*/\delta)}2,
+\quad I_m=\frac{b_* k^m +m\delta^2 I_{m-2}}{m+1}.
+$$
+
+Differentiating $s(s^2+\delta^2)^{m/2}$ proves the recurrence. On
+the first row the gas and wall terms are approximately $-88.722$
+and $+85.360$ in acceleration units. The outward residual is about
+3.8% of the real-gas term even though summing the four residuals
+gives nearly zero. This concerns a positive-pressure equilibrium.
+The cold Sedov ambient has zero pressure before impact.
+
 ## Reproduction
 
-Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup`.
+Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup 112_crk_flat_residual`.
 The paired solver tests are in `tests/test_crkPlanarWall.py`. The
 [geometry benchmark](../../scripts/bench_crk_images.py) checks positions,
 normals, area ratios and witness coverage before timing repeated active
