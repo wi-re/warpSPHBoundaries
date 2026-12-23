@@ -279,8 +279,11 @@ closes against measured work in both directions. Small startup gaps,
 concentrated loads and local entropy decreases remain.
 [Piston measurements](results/crk-piston-20261222/README.md) ·
 [Disc search and force derivation](docs/derivations/crk-disc-reach.md).
-The disc study covers initial geometry and a uniform incident trace.
-Curved continuation and evolving arc traction remain open.
+The [2D trial](docs/derivations/crk-planar-live.md) preserves the
+pre-contact work balance. The Mach-three disc crosses resting gas in
+the first midpoint. The Sedov box crosses at shock arrival. Discrete
+force balance and containment remain open. Keep sampled defaults.
+[2D evidence](results/crk-bow-20261222/README.md)
 
 Prioritize constant-pressure equilibrium, conservative traction and
 compatible work. Measure affine errors. Preserve the fluid volume,
