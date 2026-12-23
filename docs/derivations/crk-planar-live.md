@@ -151,9 +151,27 @@ For example, freezing the first row's normal over that gap gives
 $u_n\approx 2.991$ and the constant deceleration required to stop
 is $u_n^2/(2d)\approx8.84\times10^4$. Compare this scale with the
 measured initial maximum gas acceleration of about $1.84\times10^3$.
-The scale comparison is diagnostic. The reduced-step tests in the
-[case report](../../results/crk-bow-20261222/README.md) check the
-actual changing forces.
+
+There is also a necessary bound without freezing the normal. In the
+translating frame write $r_b(t)=r_0+(v_0-U)t$ for ballistic motion.
+At $T=2t_{61,93}$, the ballistic depth $D=R-|r_b(T)|$ is positive.
+Any continuously accelerated trajectory that stays outside must obey
+
+$$
+D \le |r(T)-r_b(T)| =
+\left|\int_0^T(T-s)a(s)\,ds\right|
+\le \tfrac12 T^2\sup_{0\le s\le T}|a(s)|.
+$$
+
+Thus even a rotating acceleration must peak at or above
+$2D/T^2=88377.36$ in case units. The largest gas acceleration across
+the valid FP64 stages at reduced CFL was about $1850$. These
+[measurements](../../results/crk-bow-20261222/README.md) stop before
+$T$, so they cannot exclude a later spike. The bound explains why
+refining the time integration alone provides no containment guarantee.
+For a sequence of smaller initial gaps $d$ at fixed positive normal
+approach $u_n$, $T=2d/u_n+O(d^2)$ and $D=d+O(d^2)$. A uniformly
+bounded force per mass cannot cover that family of initial conditions.
 
 ## Why a continuous face weight can give a discrete residual
 

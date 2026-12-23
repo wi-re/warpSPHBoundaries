@@ -69,6 +69,16 @@ normalSpeed := speed*a/initialDistance:
 required := normalSpeed^2/(2*(initialDistance-radius)):
 printf("first gap=%.15g, normal approach=%.15g, stopping scale=%.15g\n",
        evalf(initialDistance-radius),evalf(normalSpeed),evalf(required)):
+# At twice the ballistic impact time the ballistic position is interior.
+# Any smooth trajectory staying exterior must displace this far from it,
+# even if the acceleration changes direction and the normal rotates.
+witnessTime := 2*hitTime:
+freeDistance := sqrt((a-speed*witnessTime)^2+yPos(first[2])^2):
+minimumPeak := 2*(radius-freeDistance)/witnessTime^2:
+assertOK(is(88000 < minimumPeak) and is(minimumPeak < 89000),
+         "minimum peak acceleration for continuous containment"):
+printf("time=%.15g, free depth=%.15g, lower bound on peak acceleration=%.15g\n",
+       evalf(witnessTime),evalf(radius-freeDistance),evalf(minimumPeak)):
 limitDt := 2*hitTime:
 limitCfl := limitDt*sound*xi/support:
 
