@@ -36,6 +36,7 @@ def _diagnostic_kernel():
     @wp.kernel(enable_backward=False)
     def count_work(rows: fb.InteractionRows, gas: adjacencyData, grid: gridData,
                    use_adjacency: bool, offsets: int, gather: bool, traction: bool, kernel: int,
+                   depth: wp.array(dtype=scalar_t),
                    counts: wp.array2d(dtype=wp.int32)):
         i = wp.tid()
         visits = fb.interaction_count(rows, i)
@@ -57,7 +58,7 @@ def _diagnostic_kernel():
             eligible_maps = int(0)
             for mode in range(fb.image_count(rows)):
                 geometry = fb.image_geometry(rows, hit, mode)
-                if not geometry.active or (gather and geometry.distance >= rows.supports[i]):
+                if not geometry.active or (gather and geometry.distance >= rows.supports[i] + depth[0]):
                     continue
                 eligible_maps += 1
                 for offset in range(offsets):
@@ -69,7 +70,7 @@ def _diagnostic_kernel():
                         address = first + offset_t(j)
                         donor = int(gas.neighborList[address] if use_adjacency else grid.sortIndex[address])
                         support = rows.supports[i] if gather else rows.supports[donor]
-                        if geometry.distance >= support:
+                        if geometry.distance >= support + depth[0]:
                             continue
                         donor_reach += 1
                         active, unused, image = reflectedDisplacement(geometry, rows, donor, support)
@@ -137,7 +138,7 @@ def record_launches(device, precision):
         result = launch_kernel(kernel, dim, inputs, outputs, *args, **kwargs)
         expected = tuple(tensor.clone() for tensor in tensors)
         if operator == "gather":
-            operator = "gather-mass-clamp" if inputs[-1] else "gather-count"
+            operator = "gather-mass-clamp" if inputs[-2] else "gather-count"
         launches.append(SimpleNamespace(operator=operator, dim=dim, inputs=inputs,
                                         status=status, tensors=tensors, seeds=seeds, expected=expected,
                                         submit=lambda: launch_kernel(kernel, dim, inputs, outputs, *args, **kwargs)))
@@ -184,7 +185,8 @@ def workload(launch, counter, device):
                "eligible_image_maps", "donor_visits", "donor_support_tests_passed", "active_images")
     counts = torch.empty((full_rows, len(columns)), dtype=torch.int32, device=device)
     with torchWarpStream(device):
-        wp.launch(counter, full_rows, inputs=[rows, gas, grid, use_adjacency, offsets, gather, traction, kernel],
+        depth = None if traction else inputs[-1]
+        wp.launch(counter, full_rows, inputs=[rows, gas, grid, use_adjacency, offsets, gather, traction, kernel, depth],
                   outputs=[wp.from_torch(counts)], device=wp.device_from_torch(device))
     total = dict(zip(columns, counts.sum(dim=0).tolist(), strict=True))
     listed = int(wp.to_torch(rows.csr.numNeighbors).sum().item())

@@ -1,10 +1,11 @@
-"""CUDA scaling of Fluxbridge gas images, validation and disc search reach.
+"""CUDA scaling of Fluxbridge gas images, validation and search reach.
 
 Repeat Maple 108's radial witnesses and lower-left gas rows from the
-registered bowShock box. Time the typed evaluator with prebuilt adjacency,
-one donor per query, live clipping, and stores of position, normals and area
-weight. Validation checks every element of its geometry, independent of the
-number of candidates. Reach writes the search radius for Core's gas list.
+registered bowShock box. Include signed radial and planar witness pairs in
+the same geometries. The typed evaluator uses prebuilt adjacency, one donor
+per query, and live clipping. Validation includes clearing maximum depth
+before each launch. Reach includes initializing the search radii to the
+physical supports before each launch.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_crk_images.py --device cuda:0
     warpSPHCore_PRECISION=float64 python scripts/bench_crk_images.py --device cuda:0
@@ -29,7 +30,8 @@ from driver_support import ROOT
 
 
 @wp.kernel(enable_backward=False)
-def _images(rows: fb.InteractionRows, donors: wp.array(dtype=vec2), out: wp.array2d(dtype=scalar_t)):
+def _images(rows: fb.InteractionRows, donors: wp.array(dtype=vec2), depth: wp.array(dtype=scalar_t),
+            out: wp.array2d(dtype=scalar_t)):
     i = wp.tid()
     positions = vec2(scalar_t(0))
     normals = vec2(scalar_t(0))
@@ -37,11 +39,12 @@ def _images(rows: fb.InteractionRows, donors: wp.array(dtype=vec2), out: wp.arra
     weights = scalar_t(0)
     count = int(0)
     h = rows.supports[i]
+    image_band = h + depth[0]
     for candidate in range(fb.interaction_count(rows, i)):
         hit = fb.element_interaction(rows, i, candidate)
         for mode in range(fb.image_count(rows)):
             geometry = fb.image_geometry(rows, hit, mode)
-            if geometry.active and geometry.distance < h:
+            if geometry.active and geometry.distance < image_band:
                 image = fb.reflect_image(geometry, donors[i], rows.domain)
                 offset = image.position - geometry.query
                 if image.active and wp.dot(offset, offset) < h * h:
@@ -65,6 +68,13 @@ WORKLOADS = {
     "radial": ("discs", ((31, 87), (58, 101)), ((28, 90), (57, 105)), 1, 1),
     "plane": ("polygons", ((0, 92),), ((1, 92),), 1, 1),
     "corner": ("polygons", ((0, 0),), ((1, 1),), 2, 3),
+    # These reciprocal pairs have real separation above H although each
+    # reflected donor is inside H. One real row lies on each side.
+    "signed-radial": ("discs", ((26, 92), (32, 92)), ((32, 92), (26, 92)), 1, 1),
+    "signed-plane": ("polygons", ((4, 92), (-2, 93)), ((-2, 93), (4, 92)), 1, 1),
+    # Opposite face violations require more than H + 2P. Only the double
+    # reflection is inside H (the sharp family in Maple 125).
+    "signed-corner": ("polygons", ((3.5, -2), (-2, 3.5)), ((-2, 3.5), (3.5, -2)), 2, 1),
 }
 
 
@@ -101,20 +111,36 @@ def _reference(name, donors, centre, radius, floor):
         r, bottom = mp.mpf(radius.item()), mp.mpf(floor.item())
         for row in donors.tolist():
             x, y = map(mp.mpf, row)
-            if name == "radial":
+            if name in ("radial", "signed-radial"):
                 vx, vy = x - cx, y - cy
                 distance = mp.sqrt(vx * vx + vy * vy)
                 nx, ny = vx / distance, vy / distance
                 image_radius = 2 * r - distance
                 values = cx + image_radius * nx, cy + image_radius * ny, nx, ny, 0, 0, image_radius / distance, 1
-            elif name == "plane":
+            elif name in ("plane", "signed-plane"):
                 values = -x, y, 1, 0, 0, 0, 1, 1
+            elif name == "signed-corner":
+                values = -x, 2 * bottom - y, 0, 1, 1, 0, 1, 1
             else:
                 # Left, bottom and their shared corner. The bottom edge owns
                 # the corner, so the corner's second normal is the left normal.
                 values = -x, y + 2 * (2 * bottom - y), 1, 2, 1, 0, 3, 3
             expected.append(tuple(map(float, values)))
     return donors.new_tensor(expected)
+
+
+def _reference_depth(name, samples, centre, radius, floor):
+    if name == "signed-corner":
+        return max(-samples[1, 0].item(), floor.item() - samples[0, 1].item())
+    if name == "signed-plane":
+        # The left edge is at x = 0 and the other three gaps are positive.
+        return -samples[1, 0].item()
+    if name == "signed-radial":
+        with mp.workdps(50):
+            x, y = map(mp.mpf, samples[1].tolist())
+            cx, cy = map(mp.mpf, centre.tolist())
+            return float(mp.mpf(radius.item()) - mp.sqrt((x - cx) ** 2 + (y - cy) ** 2))
+    return 0.0
 
 
 def _repeat(rows, size):
@@ -130,7 +156,11 @@ def _workload(name, size, groups, domain, centre, radius, dx):
     positions = _repeat(position_samples, size)
     donors = _repeat(donor_samples, size)
     supports = positions.new_full((size,), 4 * dx)
-    adjacency = fb.build_adjacency(groups[kind], positions, supports, domain, capacity=None)
+    # The signed exterior query is farther from the surface than H but
+    # still sees an image. Give the prebuilt CSR room for that candidate.
+    signed = name.startswith("signed-")
+    adjacency = fb.build_adjacency(groups[kind], positions, supports, domain, capacity=None,
+                                   verlet_scale=1.5 if signed else 1.0)
     status = wp.to_torch(adjacency.status)
     if status.item() or adjacency.csr.numEdges != size * candidate_count:
         raise RuntimeError(f"Invalid or mismatched {name} candidate batch")
@@ -144,15 +174,29 @@ def _workload(name, size, groups, domain, centre, radius, dx):
         if status.item() != 0:
             raise RuntimeError(f"{name} failed the Fluxbridge stage status check")
 
+    depth = supports.new_zeros(1)
+    depth_array = wp.from_torch(depth)
+    expected_depth = _reference_depth(name, position_samples, centre, radius, domain.min[1])
+    eps = torch.finfo(supports.dtype).eps
+
+    def validate_geometry():
+        depth.zero_()
+        return evaluate(fb.validate_reflection, outputs=(depth_array,), result=depth)
+
+    def valid_depth(result):
+        valid_status(status)
+        torch.testing.assert_close(result, result.new_tensor([expected_depth]), atol=8 * eps, rtol=0.0)
+
+    valid_depth(validate_geometry())
+
     out = positions.new_empty((size, 8))
-    image_inputs = (wp.from_torch(donors, dtype=vec2),)
+    image_inputs = (wp.from_torch(donors, dtype=vec2), depth_array)
     image_outputs = (wp.from_torch(out),)
 
     def valid_images(result):
         valid_status(status)
         # Inspect both ends of the repeated pattern outside the timed stream.
         width = min(len(expected), size)
-        eps = torch.finfo(result.dtype).eps
         torch.testing.assert_close(result[:width], expected[:width], atol=32 * eps, rtol=0.0)
         sample_rows = torch.arange(size - width, size, device=result.device) % len(expected)
         torch.testing.assert_close(result[-width:], expected[sample_rows], atol=32 * eps, rtol=0.0)
@@ -161,25 +205,33 @@ def _workload(name, size, groups, domain, centre, radius, dx):
            valid_images, adjacency.csr.numEdges, size * image_count, 8 * out.element_size())
 
     if name != "plane":
-        yield ("validation", fb.validate_reflection, lambda: evaluate(fb.validate_reflection),
-               valid_status, size * len(groups[kind]), None, 0)
+        yield ("validation", fb.validate_reflection, validate_geometry, valid_depth,
+               size * len(groups[kind]), None, 0)
 
-    if name == "radial":
+    if kind == "discs" or signed:
         reach = torch.empty_like(supports)
         reach_outputs = (wp.from_torch(reach),)
-        # Both real witness separations exceed H, but are below the
-        # conservative search bound proven in Maple 109.
-        real_distance = torch.linalg.vector_norm(position_samples - donor_samples, dim=1)
+        real_distance = (position_samples.double() - donor_samples.double()).norm(dim=1)
+        image_distance = (position_samples.double() - expected[:, :2].double()).norm(dim=1)
+        if not ((real_distance > supports[0]) & (image_distance < supports[0])).all().item():
+            raise RuntimeError(f"{name} does not exercise image-specific search reach")
+
+        def search_reach():
+            reach.copy_(supports)
+            return evaluate(fb.reflection_search_support, inputs=(depth_array,), outputs=reach_outputs, result=reach)
 
         def valid_reach(result):
             valid_status(status)
-            if not (result[:len(expected)] > real_distance[:size]).all().item():
-                raise RuntimeError("Disc reach excludes a Maple 108 donor")
-            if not (torch.isfinite(result) & (result > supports)).all().item():
-                raise RuntimeError("Invalid disc search reach")
+            witness_reach = result[:len(expected)]
+            if signed:
+                # Core takes the larger radius of the two endpoints.
+                witness_reach = witness_reach.max()
+            if not (witness_reach > real_distance).all().item():
+                raise RuntimeError(f"{name} reach excludes an active reflected donor")
+            if not (torch.isfinite(result) & (result >= supports)).all().item():
+                raise RuntimeError(f"Invalid {name} search reach")
 
-        yield ("search-reach", fb.reflection_search_support,
-               lambda: evaluate(fb.reflection_search_support, outputs=reach_outputs, result=reach),
+        yield ("search-reach", fb.reflection_search_support, search_reach,
                valid_reach, size, None, reach.element_size())
 
 
