@@ -13,6 +13,8 @@ are numerator-denominator pairs for the original floating-point values.
 
 The optional --volumes JSON shares the first six entries and ends with one
 [x, y, V, m, rho] row per gas particle in the original array order.
+The optional --disc-band JSON shares the header and the strip particle row
+format. It includes gas from R through R + 4 H_max about the disc centre.
 """
 
 import argparse
@@ -125,7 +127,12 @@ def write_capture(path, contents):
         output.write("\n")
 
 
-def export(precision, destination, device, volumes_destination=None):
+def exact_particle_rows(fields, indices):
+    return [[index, *map(exact, values)] for index, values in
+            zip(indices.tolist(), fields[indices].tolist(), strict=True)]
+
+
+def export(precision, destination, device, volumes_destination=None, disc_band_destination=None):
     bootstrap(precision=precision)
     import torch
     import warp as wp
@@ -169,8 +176,7 @@ def export(precision, destination, device, volumes_destination=None):
                                  gas.pressures, crk.A, crk.B, crk.gradA, crk.gradB.flatten(1), gas.densities))
     probes = [[label, index, *map(exact, forces)] for label, index, forces in
               zip(labels, indices, recorded_forces.tolist(), strict=True)]
-    particles = [[index, *map(exact, values)] for index, values in
-                 zip(rows.tolist(), fields[rows].tolist(), strict=True)]
+    particles = exact_particle_rows(fields, rows)
     box = [[list(map(exact, point)) for point in edge] for edge in edges.tolist()]
     disc = list(map(exact, [*centre.tolist(), radius.item(), gas.bodyVelocities[1, 0].item()]))
     header = [case.name, precision, ctx.config.kernel.name, len(gas.positions), box, disc]
@@ -180,6 +186,15 @@ def export(precision, destination, device, volumes_destination=None):
         volume_rows = [list(map(exact, values)) for values in volume_fields.tolist()]
         write_capture(volumes_destination, [*header, volume_rows])
         print(f"Exported {len(volume_rows)} full gas volume rows to {volumes_destination}")
+    if disc_band_destination is not None:
+        distance_squared = (gas.positions - centre).square().sum(dim=1)
+        outer_radius = radius + 4 * largest_support
+        band_indices = ((distance_squared >= radius.square()) &
+                        (distance_squared <= outer_radius.square())).nonzero().flatten()
+        band_rows = exact_particle_rows(fields, band_indices)
+        write_capture(disc_band_destination, [*header, band_rows])
+        print(f"Exported {len(band_rows)} disc-band gas rows for H_max={largest_support.item():.17g} "
+              f"to {disc_band_destination}")
     print(f"{case.name} {precision}: {len(probes)} probes, {len(particles)} of {len(gas.positions)} gas rows")
     bottom_gaps = gas.positions[probe_rows[:FLAT_LAYERS], 1] - lower[1]
     top_gaps = edges[:, 0, 1].max() - gas.positions[probe_rows[FLAT_LAYERS:2 * FLAT_LAYERS], 1]
@@ -196,7 +211,9 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--volumes", type=Path, help="Write a separate full-stage gas volume capture")
+    parser.add_argument("--disc-band", type=Path, help="Write a separate disc annulus particle capture")
     args = parser.parse_args()
-    if args.volumes is not None and args.volumes.resolve() == args.destination.resolve():
-        parser.error("The volume capture and strip need distinct destination paths.")
-    export(args.precision, args.destination, args.device, args.volumes)
+    outputs = [path.resolve() for path in (args.destination, args.volumes, args.disc_band) if path is not None]
+    if len(set(outputs)) != len(outputs):
+        parser.error("The captures need distinct destination paths.")
+    export(args.precision, args.destination, args.device, args.volumes, args.disc_band)
