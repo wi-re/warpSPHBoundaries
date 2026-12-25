@@ -7,6 +7,7 @@ dBy/dy, rho]. Each probe is [label, id, gas_x, gas_y, wall_x, wall_y, total_x,
 total_y, pressure_x, pressure_y, viscosity_x, viscosity_y]. Forces are in
 the case's physical units on the gas. Gas measures the live combined
 operator. The last four entries are sums of its separate pair outputs.
+The top and bottom bands each probe the first 16 layers of a central column.
 IDs are zero-based gas array rows. Scalars besides IDs and particle_count
 are numerator-denominator pairs for the original floating-point values.
 """
@@ -20,6 +21,9 @@ import sys
 
 from export_crk_reflection import exact
 from warpSPHBootstrap import bootstrap
+
+
+FLAT_LAYERS = 16
 
 
 def observe_initial_stage(ctx, system):
@@ -91,8 +95,8 @@ def select_probes(positions, lower, nx, dx):
     top = round(float((positions[:, 1].max() - lower[1]) / dx) - 0.5)
     mid = (top + 1) // 2
     sites = {
-        **{f"bottom-{d}": (nx // 2, d) for d in range(5)},
-        **{f"top-{d}": (nx // 2, top - d) for d in range(5)},
+        **{f"bottom-{d}": (nx // 2, d) for d in range(FLAT_LAYERS)},
+        **{f"top-{d}": (nx // 2, top - d) for d in range(FLAT_LAYERS)},
         "side": (0, mid),
         "corner": (0, 0),
         "bulk": (nx // 2, mid),
@@ -145,7 +149,8 @@ def export(precision, destination, device):
     # Both H_i and H_j are at most H_max. The extra margin makes the filter
     # insensitive to input rounding at a support rim. Maple selects live pairs.
     included = torch.zeros(len(gas.positions), dtype=torch.bool, device=device)
-    cutoff_squared = (2 * gas.supports.max()) ** 2
+    largest_support = gas.supports.max()
+    cutoff_squared = (2 * largest_support) ** 2
     for index in indices:
         included |= (gas.positions - gas.positions[index]).square().sum(dim=1) < cutoff_squared
     rows = included.nonzero().flatten()
@@ -164,6 +169,13 @@ def export(precision, destination, device):
                    particles, probes], output, separators=(",", ":"))
         output.write("\n")
     print(f"{case.name} {precision}: {len(probes)} probes, {len(particles)} of {len(gas.positions)} gas rows")
+    bottom_gaps = gas.positions[probe_rows[:FLAT_LAYERS], 1] - lower[1]
+    top_gaps = edges[:, 0, 1].max() - gas.positions[probe_rows[FLAT_LAYERS:2 * FLAT_LAYERS], 1]
+    for face, gaps in (("bottom", bottom_gaps), ("top", top_gaps)):
+        first, last = gaps[[0, -1]].tolist()
+        beyond_support = int((gaps > largest_support).sum())
+        print(f"{face}: {FLAT_LAYERS} layers at gaps {first:.9g} to {last:.9g}, "
+              f"{beyond_support} beyond the maximum live support ({largest_support.item():.9g})")
 
 
 if __name__ == "__main__":
