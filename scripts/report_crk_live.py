@@ -1,7 +1,7 @@
 """Budget and concentration checks for registered midpoint CRK wall runs.
 
 Use the solver's probe_crkWallControl.py with --wallRepresentation intervals or reflected
-and --exportInterval 1e-8 for columns. For the 2D Sedov control supply the
+and --exportInterval 1e-8 for columns. For 2D Sedov and moving disc runs supply the
 folder with contact.csv and resolved.json. Include the initial state.
 """
 import argparse
@@ -32,13 +32,17 @@ def accepted_frames(folder, f, spec, *, gas_count=None):
     return frames, mass
 
 
-def sedov_budget(folder, config):
-    """Resolve wall impulse before summing opposite faces. Check the clock
-    to avoid using accumulated FP32 time differences as quadrature weights.
+def planar_budget(folder, config):
+    """Use the fixed Sedov step or recorded adaptive disc time increments.
+
+    Only the translating disc does work. All bodies contribute to impulse.
+    Adaptive increments inherit the rounding of the recorded clock.
     """
     spec = config["spec"]
+    moving = config["case"] == "bowShock"
+    representations = ("reflected",) if moving else ("sampled", "reflected")
     if (config["integrator"]["name"] != "Midpoint" or spec["dim"] != 2
-            or spec["scheme"] != "CRKSPH" or spec["params"]["wallRepresentation"] not in ("sampled", "reflected")):
+            or spec["scheme"] != "CRKSPH" or spec["params"]["wallRepresentation"] not in representations):
         raise ValueError("Expected the registered planar CRK midpoint wall comparison")
     dt = config["simulationConfig"]["dt"]
     clock = struct.Struct({"float32": "f", "float64": "d"}[spec["precision"]])
@@ -48,12 +52,17 @@ def sedov_budget(folder, config):
     if not steps or len(rows) != steps + 1 or rows[0]["t"] != 0 or rows[0]["n"] != 0:
         raise ValueError("Need initial gas and one record per accepted step")
     initial = rows[0]
-    total = fx = fy = 0.0
+    total = fx = fy = work = 0.0
     peak_residual = peak_drift = 0.0
     transitions = []
     predictor = None
     for step, (previous, row) in enumerate(zip(rows, rows[1:]), 1):
-        if clock.unpack(clock.pack(previous["t"] + dt))[0] != row["t"]:
+        if moving:
+            dt = row["t"] - previous["t"]
+            if dt <= 0 or "discGasPower" not in row:
+                raise ValueError(f"Missing disc power or invalid time at {step}")
+            work += dt * row["discGasPower"]
+        elif clock.unpack(clock.pack(previous["t"] + dt))[0] != row["t"]:
             raise ValueError(f"Unexpected step size or missing observation at {step}")
         if not all(math.isfinite(v) for v in row.values()) or row["h"] <= 0:
             raise ValueError(f"Invalid state at {step}")
@@ -63,17 +72,24 @@ def sedov_budget(folder, config):
             predictor = dict(step=step, t=previous["t"] + dt / 2,
                              gap=previous["predictorGap"], uid=int(previous["predictorUID"]),
                              count=int(previous["predictorN"]))
-        total += dt * row["wallSum"]
+        if not moving:
+            total += dt * row["wallSum"]
         fx += dt * row["Fx"]
         fy += dt * row["Fy"]
         balance = math.hypot(row["px"] - initial["px"] + fx, row["py"] - initial["py"] + fy)
-        drift = row["energy"] - initial["energy"]
+        drift = row["energy"] - initial["energy"] - work
         peak_residual = max(peak_residual, balance)
         peak_drift = max(peak_drift, abs(drift))
-        row.update(step=step, normal_impulse=total, momentum_residual=balance, energy_drift=drift)
+        row.update(step=step, momentum_residual=balance, energy_drift=drift)
+        if moving:
+            row["disc_work"] = work
+        else:
+            row["normal_impulse"] = total
         if bool(previous["n"]) != bool(row["n"]):
             transitions.append(row)
-    if total <= 0:
+    if moving and work <= 0:
+        raise ValueError("No resolved positive work from the advancing disc")
+    if not moving and total <= 0:
         raise ValueError("No resolved compressive wall impulse")
     deepest = min(rows, key=lambda item: item["gap"])
     return dict(first_reconstructed_midpoint=predictor, midpoint_recorded="predictorGap" in initial,
@@ -85,8 +101,8 @@ def sedov_budget(folder, config):
 
 def measure(folder):
     config = json.loads((folder / "resolved.json").read_text())
-    if config["case"] == "sedovWalls":
-        return sedov_budget(folder, config)
+    if config["case"] in ("sedovWalls", "bowShock"):
+        return planar_budget(folder, config)
     spec = config["spec"]
     if (config["integrator"]["name"] != "Midpoint"
             or spec["params"]["wallRepresentation"] not in ("intervals", "reflected")
