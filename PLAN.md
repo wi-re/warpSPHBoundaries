@@ -289,9 +289,10 @@ gives an aligned flat construction. The registered disc retains a
 constant-pressure gas torque. The gas areas preclude exact affine
 response everywhere with the physical wall load. Prioritize
 constant-pressure equilibrium, conservative traction and compatible
-work. Measure affine errors.
-Containment remains open. Preserve sampled defaults,
-the fluid laws and the main geometry order. Godunov is deferred.
+work. Measure affine errors. The [1D face shares](docs/derivations/crk-support-crossings.md)
+can jump at support crossings. Keep one gas law throughout and
+study fluid changes separately. Containment remains open. Preserve
+sampled defaults, the fluid laws and the main geometry order. Godunov is deferred.
 MFM and MFV are outside this pass.
 [Pressure checks](results/crk-pressure-20261225/README.md)
 
