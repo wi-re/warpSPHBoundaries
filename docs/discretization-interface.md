@@ -18,11 +18,15 @@ The same element callers supply continuity, pressure, mirror viscosity,
 exterior shift projection and the local contact-normal impulse. The
 pressure and viscosity callers also supply element reactions.
 
-On the CRK experiment branch, two fixed 1D interval bodies can bound a
-gas-only B7 column. The [live comparison](derivations/crk-live.md)
-uses analytic support, fit and density contributions and one signed
-pressure reaction per face. The sampled representation remains the
-default. No mixed roster or moving interval is admitted for CRKSPH.
+On the CRK experiment branch, a gas-only B7 column uses two single-face
+interval bodies. The [continuous extension](derivations/crk-live.md)
+requires stationary faces. Reflected gas also admits
+[constant-velocity pistons](derivations/crk-piston.md). The
+[2D experiment](derivations/crk-planar-live.md) uses reflected gas with
+stationary or translating element bodies and excludes rotation. Both
+dimensions require a nonperiodic domain and exclude mixed sampled and
+element rosters. Sampled walls remain the default. The registered 2D
+cases fail containment.
 
 ## Ownership
 
