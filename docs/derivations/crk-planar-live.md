@@ -116,6 +116,27 @@ step before acceptance. The gas and image kernels still clip at the
 original physical supports. The box and disc each use the existing
 particle-to-element CSR. There is no image list.
 
+### Testing contact independently of containment
+
+Approach a face with the same real row from both sides. Compare support,
+density, acceleration and resolved load as the separation tends to zero
+and at contact itself. Use the warm box around the moving disc as well
+as the initially cold Sedov face, whose zero pressure cannot test the
+load. For the disc, bracket the first ballistic crossing before the next
+gas row arrives. Check the moving-wall impulse and energy identity below
+on actual overlapping stages. These checks concern finite one-sided
+limits and work. They do not establish the accuracy of the incident
+pressure.
+
+In the [matched Sedov runs](../../results/crk-signed-20261225/README.md)
+both walls experience the same nominal blast and timestep. At the first
+reflected crossing the sampled wall has already delivered considerably
+more normal impulse. The difference develops before contact. Compare the
+whole load history, since an impermeability correction acting only after
+a centre crosses cannot supply the missing earlier deceleration. The
+sampled trajectory itself fails later and is not a continuum reference.
+The 1D [face-share issue](crk-support-crossings.md) remains separate.
+
 ## Traction, reaction and work
 
 For each active query and element $E$, Fluxbridge computes the analytic

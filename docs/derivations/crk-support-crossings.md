@@ -23,8 +23,11 @@ physical value beyond rounding. A loss of rank or coverage falls outside
 this argument. In [two dimensions](crk-planar-live.md) the analytic
 wall gradient tends to zero as the overlapping arc or edge shrinks.
 With bounded pressure and positive density bounded away from zero,
-the corresponding traction vanishes. Crossing the solid itself is an
-invalid state in that experiment.
+the corresponding traction vanishes. A centre passing through the
+surface is a separate event. The [signed 2D maps](crk-planar-live.md#signed-contact-and-search-coverage)
+retain the image contributions across zero gap, so a crossing is a
+containment measurement independent of numerical validity. The 1D
+face projection below has a different eligibility condition.
 
 ## A finite jump in the 1D wall shares
 
