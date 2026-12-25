@@ -266,6 +266,18 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## CRKSPH branch review
 
+**Scope.** Evaluate analytic walls with conventional CRKSPH. Keep
+the same gas volume, density, EOS, pair force and compatible work
+laws everywhere. No proximity switch or replacement gas scheme.
+Use matched controls to separate wall errors from inherited fluid
+errors. Record the latter without making their repair a wall task.
+
+**Next check.** Compare the registered 2D `sedovWalls` sampled and
+reflected runs through first contact at matched physical times.
+Report clearance, normal velocity, wall impulse and energy balance
+through the last valid stage, and identify the first crossing.
+Keep the moving disc failure separate. No new contact law in this check.
+
 The [continuous solid](docs/derivations/crk-live.md) loses equilibrium
 in the stationary box. The [reflected gas experiment](docs/derivations/crk-reflected-live.md)
 approved on 22 December brings drift close to sampled levels and
@@ -290,9 +302,8 @@ constant-pressure gas torque. The gas areas preclude exact affine
 response everywhere with the physical wall load. Prioritize
 constant-pressure equilibrium, conservative traction and compatible
 work. Measure affine errors. The [1D face shares](docs/derivations/crk-support-crossings.md)
-can jump at support crossings. Keep one gas law throughout and
-study fluid changes separately. Containment remains open. Preserve
-sampled defaults, the fluid laws and the main geometry order. Godunov is deferred.
+can jump at support crossings. Containment remains open. Preserve
+sampled defaults and the main geometry order. Godunov is deferred.
 MFM and MFV are outside this pass.
 [Pressure checks](results/crk-pressure-20261225/README.md)
 
