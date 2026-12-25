@@ -9,18 +9,6 @@ check("one peak per face",sort([seq(e[1],e in events)]),[-1,1]):
 
 read FileTools:-JoinPath([FileTools:-ParentDirectory(__FILE__),"crk_reflected_basis.mpl"]):
 
-gasGradient := proc(i,j)
-    local a,da,C,entry;
-    a,da,C := fixedBasis(i)[];
-    for entry in C do
-        # Exclude images from the force pairs. They still enter the fit.
-        if entry[4][1]=j and not entry[4][3] then
-            return shape(a,da,entry[1],entry[2],entry[3])[2];
-        end if;
-    end do;
-    0;
-end proc:
-
 # At tolerance t each load must lie in
 # [max(0,d_i-t),min(c,d_i+t)]. Check row and sum bounds exactly.
 absoluteMinimax := proc(d,c)
@@ -39,11 +27,11 @@ absoluteMinimax := proc(d,c)
 end proc:
 
 compare := proc(event)
-    local side,face,outer,eventRows,n,incident,j,i,k,h,x,edge,b,e,y,
-        neighbors,demands,projection,tau,shares,recorded,tolerance,err,
+    local side,face,outer,eventRows,n,incident,j,i,k,
+        demands,projection,tau,shares,recorded,tolerance,err,
         order,largest,second,zero,slack,cap,delta,transfer,z,baseline,
         excess,formula,peak,minimum,value;
-    global gas,donors;
+    global gas;
     side,eventRows := event[1],event[4];
     face,outer := decode(event[2]),decode(event[3]);
     n := nops(eventRows);
@@ -56,33 +44,13 @@ compare := proc(event)
     gas := map(row -> map(decode,row),eventRows);
     check("interior positions, positive supports and masses",
         andmap(row -> evalb(abs(row[1])<abs(face) and row[2]>0 and row[3]>0),gas),true);
-    forget(volume);
-    forget(fixedBasis);
-    # Explicit gas sources and both reflected image sets. The physical
-    # outer endpoints clip each image set before any kernel is evaluated.
-    donors := [seq([j,gas[j][1],false],j=1..n)];
-    for edge in [[face,outer],[-face,-outer]] do
-        b,e := edge[];
-        for j to n do
-            y := 2*b-gas[j][1];
-            if min(b,e)<=y and y<=max(b,e) then
-                donors := [op(donors),[j,y,true]];
-            end if;
-        end do;
-    end do;
+    pressureSources([[face,outer],[-face,-outer]]);
     incident := [seq(`if`(side*(face-gas[i][1])<gas[i][2],i,NULL),i=1..n)];
     check("incident gas indices",incident,ifelse(side=-1,[1,2,3],[366,367,368]));
     check("recorded force localized to incident rows on this half",
         andmap(i -> evalb(side*gas[i][1]<=0 or member(i,incident) or gas[i][4]=0),
             [$1..n]),true);
-    demands := [];
-    for i in incident do
-        x,h := gas[i][1],gas[i][2];
-        neighbors := [seq(`if`(abs(x-gas[j][1])<max(h,gas[j][2]),j,NULL),j=1..n)];
-        # Gas-only pair forces. The fitted gradients include image moments.
-        demands := [op(demands),-side*add(volume(i)*gasGradient(i,j)
-                                    -volume(j)*gasGradient(j,i),j in neighbors)];
-    end do;
+    demands := pressureDemands(incident,side);
     projection := simplexSplit(demands);
     tau,shares := projection[2],projection[3];
     check("positive recorded face load",
