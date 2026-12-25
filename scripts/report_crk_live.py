@@ -1,14 +1,17 @@
-"""Budget and concentration checks for dense, registered midpoint CRK columns.
+"""Budget and concentration checks for registered midpoint CRK wall runs.
 
 Use the solver's probe_crkWallControl.py with --wallRepresentation intervals or reflected
-and --exportInterval 1e-8. The first saved state follows the first step.
+and --exportInterval 1e-8 for columns. For the 2D Sedov control supply the
+folder with contact.csv and resolved.json. Include the initial state.
 """
 import argparse
+import csv
 import json
 import math
 import re
 from pathlib import Path
 import statistics
+import struct
 
 import h5py
 
@@ -29,8 +32,61 @@ def accepted_frames(folder, f, spec, *, gas_count=None):
     return frames, mass
 
 
+def sedov_budget(folder, config):
+    """Resolve wall impulse before summing opposite faces. Check the clock
+    to avoid using accumulated FP32 time differences as quadrature weights.
+    """
+    spec = config["spec"]
+    if (config["integrator"]["name"] != "Midpoint" or spec["dim"] != 2
+            or spec["scheme"] != "CRKSPH" or spec["params"]["wallRepresentation"] not in ("sampled", "reflected")):
+        raise ValueError("Expected the registered planar CRK midpoint wall comparison")
+    dt = config["simulationConfig"]["dt"]
+    clock = struct.Struct({"float32": "f", "float64": "d"}[spec["precision"]])
+    with (folder / "contact.csv").open(newline="") as stream:
+        rows = [{k: float(v) for k, v in row.items() if v} for row in csv.DictReader(stream)]
+    steps = config["execution"]["acceptedSteps"]
+    if not steps or len(rows) != steps + 1 or rows[0]["t"] != 0 or rows[0]["n"] != 0:
+        raise ValueError("Need initial gas and one record per accepted step")
+    initial = rows[0]
+    total = fx = fy = 0.0
+    peak_residual = peak_drift = 0.0
+    transitions = []
+    predictor = None
+    for step, (previous, row) in enumerate(zip(rows, rows[1:]), 1):
+        if clock.unpack(clock.pack(previous["t"] + dt))[0] != row["t"]:
+            raise ValueError(f"Unexpected step size or missing observation at {step}")
+        if not all(math.isfinite(v) for v in row.values()) or row["h"] <= 0:
+            raise ValueError(f"Invalid state at {step}")
+        if not {"wallSum", "Fx", "Fy"} <= row.keys():
+            raise ValueError(f"Missing midpoint load at {step}")
+        if predictor is None and previous.get("predictorGap", 0) < 0:
+            predictor = dict(step=step, t=previous["t"] + dt / 2,
+                             gap=previous["predictorGap"], uid=int(previous["predictorUID"]),
+                             count=int(previous["predictorN"]))
+        total += dt * row["wallSum"]
+        fx += dt * row["Fx"]
+        fy += dt * row["Fy"]
+        balance = math.hypot(row["px"] - initial["px"] + fx, row["py"] - initial["py"] + fy)
+        drift = row["energy"] - initial["energy"]
+        peak_residual = max(peak_residual, balance)
+        peak_drift = max(peak_drift, abs(drift))
+        row.update(step=step, normal_impulse=total, momentum_residual=balance, energy_drift=drift)
+        if bool(previous["n"]) != bool(row["n"]):
+            transitions.append(row)
+    if total <= 0:
+        raise ValueError("No resolved compressive wall impulse")
+    deepest = min(rows, key=lambda item: item["gap"])
+    return dict(first_reconstructed_midpoint=predictor, midpoint_recorded="predictorGap" in initial,
+                transitions=transitions, minimum_gap=deepest, peak_count=max(row["n"] for row in rows),
+                peak_density=max(row["maxRho"] for row in rows), last_record=rows[-1],
+                min_internal_energy=min(row["minU"] for row in rows),
+                max_momentum_residual=peak_residual, max_abs_energy_drift=peak_drift)
+
+
 def measure(folder):
     config = json.loads((folder / "resolved.json").read_text())
+    if config["case"] == "sedovWalls":
+        return sedov_budget(folder, config)
     spec = config["spec"]
     if (config["integrator"]["name"] != "Midpoint"
             or spec["params"]["wallRepresentation"] not in ("intervals", "reflected")
@@ -160,5 +216,5 @@ def measure(folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="Run folder holding resolved.json and one trajectory")
+    parser.add_argument("folder", type=Path, help="Run folder holding resolved.json and a trajectory or contact.csv")
     print(json.dumps(measure(parser.parse_args().folder), indent=2, allow_nan=False))
