@@ -272,11 +272,12 @@ laws everywhere. No proximity switch or replacement gas scheme.
 Use matched controls to separate wall errors from inherited fluid
 errors. Record the latter without making their repair a wall task.
 
-**Next check.** Compare the registered 2D `sedovWalls` sampled and
-reflected runs through first contact at matched physical times.
-Report clearance, normal velocity, wall impulse and energy balance
-through the last valid stage, and identify the first crossing.
-Keep the moving disc failure separate. No new contact law in this check.
+**Current result.** [Signed reflection](docs/derivations/crk-planar-live.md#signed-contact-and-search-coverage)
+continues through contact and the expanding disc wake. Containment
+remains open. In the [matched blast comparison](results/crk-signed-20261225/README.md)
+the reflected wall delivers less impulse before the first crossing.
+The sampled control fails later. Distinguish early loading, disc startup
+and wake motion before considering any stabilizing shift.
 
 **Wall crossing.** A real gas particle centre passes from the gas side
 or the surface into the solid. Use the physical surface at the same
