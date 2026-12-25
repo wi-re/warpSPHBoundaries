@@ -66,6 +66,9 @@ def _images(rows: fb.InteractionRows, donors: wp.array(dtype=vec2), depth: wp.ar
 # Query/donor lattice indices and expected candidate/active-map counts.
 WORKLOADS = {
     "radial": ("discs", ((31, 87), (58, 101)), ((28, 90), (57, 105)), 1, 1),
+    # Maple 125. The expanding wake reaches H > R. Check equality too.
+    "radial-at-radius": ("discs", ((61, 93),), ((46, 121),), 1, 1),
+    "radial-wide": ("discs", ((61, 93),), ((46, 121),), 1, 1),
     "plane": ("polygons", ((0, 92),), ((1, 92),), 1, 1),
     "corner": ("polygons", ((0, 0),), ((1, 1),), 2, 3),
     # These reciprocal pairs have real separation above H although each
@@ -111,7 +114,7 @@ def _reference(name, donors, centre, radius, floor):
         r, bottom = mp.mpf(radius.item()), mp.mpf(floor.item())
         for row in donors.tolist():
             x, y = map(mp.mpf, row)
-            if name in ("radial", "signed-radial"):
+            if WORKLOADS[name][0] == "discs":
                 vx, vy = x - cx, y - cy
                 distance = mp.sqrt(vx * vx + vy * vy)
                 nx, ny = vx / distance, vy / distance
@@ -156,6 +159,10 @@ def _workload(name, size, groups, domain, centre, radius, dx):
     positions = _repeat(position_samples, size)
     donors = _repeat(donor_samples, size)
     supports = positions.new_full((size,), 4 * dx)
+    if name == "radial-at-radius":
+        supports.copy_(radius)
+    elif name == "radial-wide":
+        supports.copy_(1.1 * radius)
     # The signed exterior query is farther from the surface than H but
     # still sees an image. Give the prebuilt CSR room for that candidate.
     signed = name.startswith("signed-")

@@ -23,7 +23,7 @@ are $-1$ and $(R-d_j)/(R+d_j)$, so the absolute area factor is
 
 $$J_j=\frac{R-d_j}{R+d_j}.$$
 
-Use the signed chart $-R<d_j<R$ with $H<R$. At the surface $J=1$.
+Use the signed donor chart $-R<d_j<R$. At the surface $J=1$.
 At the outer end the image measure vanishes. At the centre there
 is no radial normal and the Jacobian is singular. A support reaching
 another obstacle through this chart would
@@ -98,6 +98,18 @@ The projected image separation is below $S=H+P$. For $S<R$ apply the
 The resulting bound $F(S,R)+P$ also covers $H+2P$. Every chart donor
 moves by less than $2R$, so $H+2R$ bounds the real separation throughout,
 including $S\ge R$. Use the smaller available upper bound.
+
+The restriction $S<R$ belongs to the tighter exterior estimate alone.
+The annulus $R<r_j<2R$ maps to the entire punctured disc, independently
+of $H$. A support covering its centre does not require evaluating a
+donor there. At the outer rim $r_j=2R$ the image has zero measure.
+The analytic traction integrates the actual circular arcs inside each
+kernel layer, including complete arcs. In the expanding Mach-three wake
+a gas row reaches $H=0.110976$ with $R=0.1$. For an independent check
+at this scale, [Maple 125](../../maple/125_crk_signed_reach.mpl) places
+the query and donor at the initial lattice sites (61,93) and (46,121).
+Their separation is $2.06471R$ and the image distance is $0.99660R$.
+The donor must be found at both $H=R$ and $H=1.1R$.
 
 Each endpoint of a contributing pair lies within signed gap $H+P$ of a
 participating face or circle, by the normal sum or radial reverse triangle

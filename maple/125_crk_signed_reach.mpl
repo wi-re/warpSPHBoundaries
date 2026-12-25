@@ -89,6 +89,20 @@ xi := (1595/1000)*(11425/10000)*(2325170/1000000):
 center0 := 3/10:
 center := center0+3*H/(10*xi):
 position := (i,j,o) -> [(i+1/2)*dx-o,(j+1/2)*dx-height/2]:
+# Use two exterior lattice sites at the initial pose and the support scale
+# reached by the expanding wake. The same image is visible already at H=R.
+u := position(61,93,center0):
+v := position(46,121,center0):
+v2 := dot2(v,v):
+assertOK(evalb(dot2(u,u)>R^2 and R^2<v2 and v2<4*R^2), "wide exterior donor and query"):
+wideScale := 2*R/sqrt(v2)-1:
+wideImage := [wideScale*v[1],wideScale*v[2]]:
+wideReal2 := dot2(u-v,u-v):
+wideImage2 := dot2(u-wideImage,u-wideImage):
+assertOK(is(wideImage2<R^2), "image contributes at H=R"):
+assertOK(evalb((11*R/10)^2<wideReal2 and wideReal2<(3*R)^2),
+         "real donor outside both supports and within the wide reach"):
+printf("wide pair real/R=%.12g image/R=%.12g\n",evalf(sqrt(wideReal2)/R),evalf(sqrt(wideImage2)/R)):
 penetrations := []:
 for i from floor((center-R)/dx-1/2) to ceil((center+R)/dx-1/2) do
     for j from floor((height/2-R)/dx-1/2) to ceil((height/2+R)/dx-1/2) do

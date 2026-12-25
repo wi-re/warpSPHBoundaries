@@ -6,7 +6,7 @@ from warpSPHCore.math.wp_distance import minimumImageDistance
 from warpSPHCore.math.wp_eps import get_epsilon
 from warpSPHCore.wp_type_config import index_t, scalar_t
 
-from .adjacency.wp_validity import INVALID
+from .adjacency.wp_validity import INVALID, valid_query
 from .discs.contact import disc_image, disc_image_reach, disc_surface_contact
 from .edges.kernel_trace import segment_outward_normal
 from .types.geometry import vec2
@@ -129,7 +129,8 @@ def validate_reflection(rows: InteractionRows, depth: wp.array(dtype=scalar_t)):
         support = rows.supports[i]
         radial = minimumImageDistance(rows.positions[i], rows.points[0, 0], rows.domain, 2)
         distance = wp.length(radial)
-        if not (radius > scalar_t(0) and support < radius and distance > scalar_t(0) and wp.isfinite(distance)):
+        if not (radius > scalar_t(0) and valid_query(rows.positions[i], support)
+                and distance > scalar_t(0) and wp.isfinite(distance)):
             wp.atomic_or(rows.status, 0, wp.static(INVALID))
         elif distance < radius:
             wp.atomic_max(depth, 0, radius - distance)
@@ -180,7 +181,7 @@ def reflection_search_support(rows: InteractionRows, depth: wp.array(dtype=scala
     reach = h
     if rows.points.shape[1] == 1:
         radius = rows.radii[0]
-        if not (radius > scalar_t(0) and h < radius):
+        if not (radius > scalar_t(0) and valid_query(rows.positions[i], h)):
             wp.atomic_or(rows.status, 0, wp.static(INVALID))
             return
         if _disc_gap(rows, i) < h + p:

@@ -296,9 +296,10 @@ container with four connected directed edges. The rectangle uses a
 nonperiodic domain. Before search, pass the placed `ElementGroups` to
 `evaluate` with `validate_reflection` and a shared zeroed scalar output.
 It accumulates the maximum penetration depth across groups. A crossed
-centre remains a signed query and donor. Invalid geometry, a disc centre
-with no radial normal, or a support reaching the disc radius still sets
-the shared invalid status. `image_count` and `image_geometry`
+centre remains a signed query and donor. Invalid geometry and a query
+at the disc centre with no radial normal set the shared invalid status.
+The physical support can reach or exceed the disc radius. The radial
+donor chart is unchanged. `image_count` and `image_geometry`
 enumerate a disc's radial map or an edge's plane and its ending corner. The
 corner reflects in both adjacent faces. `reflect_image` returns the image
 position in the query chart, its outward normals for slip and the magnitude
