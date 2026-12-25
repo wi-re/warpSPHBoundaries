@@ -281,14 +281,20 @@ concentrated loads and local entropy decreases remain.
 [Disc search and force derivation](docs/derivations/crk-disc-reach.md).
 The [2D trial](docs/derivations/crk-planar-live.md) preserves the
 pre-contact work balance. The Mach-three disc crosses resting gas in
-the first midpoint. The Sedov box crosses at shock arrival. Discrete
-force balance and containment remain open. Keep sampled defaults.
+the first midpoint. The Sedov box crosses at shock arrival.
 [2D evidence](results/crk-bow-20261222/README.md)
 
-Prioritize constant-pressure equilibrium, conservative traction and
-compatible work. Measure affine errors. Preserve the fluid volume,
-density and pressure laws and the main geometry order. Godunov is
-deferred. MFM and MFV are outside this pass.
+The [discrete pressure analysis](docs/derivations/crk-planar-compatibility.md)
+gives an aligned flat construction. The registered disc retains a
+constant-pressure gas torque. The gas areas preclude exact affine
+response everywhere with the physical wall load. Prioritize
+constant-pressure equilibrium, conservative traction and compatible
+work. Measure affine errors.
+Containment remains open. Preserve sampled defaults,
+the fluid laws and the main geometry order. Godunov is deferred.
+MFM and MFV are outside this pass.
+[Pressure checks](results/crk-pressure-20261225/README.md)
+
 The [interval integrals](docs/derivations/crk-intervals.md),
 [pressure constraints](maple/82_crk_pressure_compatibility.mpl),
 [weak pressure and work comparison](docs/derivations/weak-traction-review.md)
