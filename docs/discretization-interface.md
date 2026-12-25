@@ -293,19 +293,25 @@ continued gas state and chooses its number, mass and volume factors.
 **Two-dimensional gas images.** Request `Term.reflected_image` before constructing the
 adjacency for a positive single-disc obstacle or a clockwise rectangular
 container with four connected directed edges. The rectangle uses a
-nonperiodic domain. `validate_reflection` marks the shared stage status
-invalid if gas penetrates either solid, if the geometry is unsupported, or
-if a live support reaches the disc radius. `image_count` and `image_geometry`
+nonperiodic domain. Before search, pass the placed `ElementGroups` to
+`evaluate` with `validate_reflection` and a shared zeroed scalar output.
+It accumulates the maximum penetration depth across groups. A crossed
+centre remains a signed query and donor. Invalid geometry, a disc centre
+with no radial normal, or a support reaching the disc radius still sets
+the shared invalid status. `image_count` and `image_geometry`
 enumerate a disc's radial map or an edge's plane and its ending corner. The
 corner reflects in both adjacent faces. `reflect_image` returns the image
 position in the query chart, its outward normals for slip and the magnitude
 of the area Jacobian. That multiplier is one on flat boundaries and
-$(R-d)/(R+d)$ for a radial reflection of an exterior donor at distance $d$
+$(R-d)/(R+d)$ for a radial reflection of a donor at signed gap $-R<d<R$
 from a disc of radius $R$. The warpSPH operation owns field reflection and
 the choice of gather and scatter supports, and clips each image at its
 requested support. It may consume candidates outside the query support.
-`reflection_search_support` supplies disc reach to the existing Core gas
-search and its validity check. Analytic pressure assembly still requests
+`reflection_search_support` takes the depth as input and accumulates the
+maximum box and disc reach in a copy of the physical supports for Core
+search and reuse checks. Subtract the depth from the image geometry distance
+before early clipping. See [signed search bounds](derivations/crk-planar-live.md#signed-contact-and-search-coverage).
+Analytic pressure assembly still requests
 `kernel_gradient` independently of image enumeration.
 [Disc reach and radial map](derivations/crk-disc-reach.md)
 

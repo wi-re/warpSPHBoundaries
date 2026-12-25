@@ -8,6 +8,7 @@ from warpSPHCore.dataTypes.adjacency_t import adjacencyData
 from warpSPHCore.wp_type_config import offset_t
 
 from .adjacency.wp_search import overlaps_element
+from .elements.state import ElementGroups
 from .math.bounds import point_bounds, query_in_element_image
 from .math.transforms import pose_translation
 from .types.geometry import vec2
@@ -63,6 +64,8 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
     `outputs` is shared by every launch, or maps each kind to its own
     outputs when they are indexed by that kind's elements. The launches run
     in order on one stream, so a shared output may accumulate.
+    Reflection validation runs before search to determine the necessary
+    margin. It alone can take placed ElementGroups without candidate rows.
     """
     missing = set(adjacencies).difference(operation)
     if missing:
@@ -71,13 +74,20 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
         raise ValueError("Per-kind outputs must cover every populated kind.")
     if not adjacencies:
         return
-    first_group = next(iter(adjacencies.values()))._group
+    before_search = isinstance(adjacencies, ElementGroups)
+    if before_search:
+        from .reflection import validate_reflection
+        if by_element or any(operation[kind] is not validate_reflection for kind in adjacencies):
+            raise ValueError("Interaction operations require prepared candidate lists.")
+        groups = {kind: adjacencies[kind] for kind in adjacencies}
+    else:
+        groups = {kind: adjacency._group for kind, adjacency in adjacencies.items()}
+    first_group = next(iter(groups.values()))
     device = first_group.device
-    for kind, adjacency in adjacencies.items():
-        if adjacency.csr.numRows != positions.shape[0]:
+    for kind, group in groups.items():
+        if not before_search and adjacencies[kind].csr.numRows != positions.shape[0]:
             raise ValueError("Interaction rows must match the prepared particle rows.")
-        if (adjacency._group.kind != kind or adjacency._group.device != device
-                or adjacency._group.dimension != first_group.dimension):
+        if (group.kind != kind or group.device != device or group.dimension != first_group.dimension):
             raise ValueError("Interaction groups must match their discretization, device and dimension.")
     query, reach = query_views(first_group, positions, supports)
     if not query.shape[0] and not by_element:
@@ -86,15 +96,16 @@ def evaluate(adjacencies, positions, supports, domain, *, operation, status, inp
     stage_status = array_view(status, wp.int32, (1,), "Interaction status", device)
 
     with torchWarpStream(device):
-        for kind, adjacency in adjacencies.items():
-            group = adjacency._group
+        for kind, group in groups.items():
             rows = InteractionRows1D() if group.dimension == 1 else InteractionRows()
             rows.positions, rows.supports = query, reach
             rows.domain = search_domain
             rows.csr = adjacencyData()
-            rows.csr.neighborList = wp.from_torch(adjacency.csr.paddedJ)
-            rows.csr.neighborOffsets = wp.from_torch(adjacency.csr.edgeOffsets)
-            rows.csr.numNeighbors = wp.from_torch(adjacency.csr.numNeighbors)
+            if not before_search:
+                csr = adjacencies[kind].csr
+                rows.csr.neighborList = wp.from_torch(csr.paddedJ)
+                rows.csr.neighborOffsets = wp.from_torch(csr.edgeOffsets)
+                rows.csr.numNeighbors = wp.from_torch(csr.numNeighbors)
             rows.points, rows.radii = group.world_points, group.radii
             rows.exposed_edges = group.exposed_edges
             rows.body_rows, rows.poses = group.body_rows, group._transforms

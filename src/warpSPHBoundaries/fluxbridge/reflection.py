@@ -48,7 +48,8 @@ def image_count(rows: InteractionRows) -> int:
 
 @wp.func
 def image_geometry(rows: InteractionRows, hit: ElementInteraction, image: int) -> ImageGeometry:
-    """Prepare one map and a lower bound on the distance to any of its images.
+    """Prepare a signed map. Subtract the maximum donor penetration from
+    distance for a lower bound on the distance to any of its images.
 
     The candidate need not overlap the query's own support. In particular,
     scatter operations can clip an image at the live donor support instead.
@@ -63,21 +64,20 @@ def image_geometry(rows: InteractionRows, hit: ElementInteraction, image: int) -
         result.origin = rows.points[element, 0]
         result.radius = rows.radii[element]
         gap, unused = disc_surface_contact(hit.query, result.origin, result.radius)
-        result.distance = gap
-        result.active = result.radius > scalar_t(0) and result.distance >= scalar_t(0)
+        result.distance = wp.max(gap, scalar_t(0))
+        result.active = result.radius > scalar_t(0)
         return result
 
     result.origin = rows.points[element, 1]
     result.normal = _edge_normal(rows.points, element)
     relative = hit.query - result.origin
     gap = wp.dot(relative, result.normal)
-    result.distance = gap
-    result.active = gap >= scalar_t(0)
+    result.distance = wp.max(gap, scalar_t(0))
+    result.active = True
     if image == 1:
         result.second_normal = _edge_normal(rows.points, (element + 1) % 4)
         second_gap = wp.dot(relative, result.second_normal)
-        result.active = result.active and second_gap >= scalar_t(0)
-        result.distance = wp.length(vec2(gap, second_gap))
+        result.distance = wp.length(vec2(result.distance, wp.max(second_gap, scalar_t(0))))
     return result
 
 
@@ -103,8 +103,6 @@ def reflect_image(geometry: ImageGeometry, donor: vec2, domain: domainData) -> R
         relative = donor - geometry.origin
         gap = wp.dot(relative, geometry.normal)
         second_gap = wp.dot(relative, geometry.second_normal)
-        if gap < scalar_t(0) or second_gap < scalar_t(0):
-            return result
         result.normal = geometry.normal
         result.second_normal = geometry.second_normal
         result.position = donor - scalar_t(2) * (gap * result.normal + second_gap * result.second_normal)
@@ -121,25 +119,33 @@ def _disc_gap(rows: InteractionRows, i: int) -> scalar_t:
 
 
 @wp.kernel(enable_backward=False)
-def validate_reflection(rows: InteractionRows):
-    """Check the active geometry and containment even on rows with no candidates."""
+def validate_reflection(rows: InteractionRows, depth: wp.array(dtype=scalar_t)):
+    """Check the chart and accumulate maximum penetration before candidate search."""
     i = wp.tid()
     if rows.status[0] != 0:
         return
     if rows.points.shape[1] == 1:
         radius = rows.radii[0]
         support = rows.supports[i]
-        if not (radius > scalar_t(0) and support < radius and _disc_gap(rows, i) >= scalar_t(0)):
+        radial = minimumImageDistance(rows.positions[i], rows.points[0, 0], rows.domain, 2)
+        distance = wp.length(radial)
+        if not (radius > scalar_t(0) and support < radius and distance > scalar_t(0) and wp.isfinite(distance)):
             wp.atomic_or(rows.status, 0, wp.static(INVALID))
+        elif distance < radius:
+            wp.atomic_max(depth, 0, radius - distance)
         return
 
     if rows.domain.periodicity[0] or rows.domain.periodicity[1]:
         wp.atomic_or(rows.status, 0, wp.static(INVALID))
         return
+    depth2 = scalar_t(0)
     for edge in range(4):
         end = rows.points[edge, 1]
         normal = _edge_normal(rows.points, edge)
-        if not (wp.dot(rows.positions[i] - end, normal) >= scalar_t(0)):
+        gap = wp.dot(rows.positions[i] - end, normal)
+        if gap < scalar_t(0):
+            depth2 += gap * gap
+        if not wp.isfinite(gap):
             wp.atomic_or(rows.status, 0, wp.static(INVALID))
             return
         if i == 0:
@@ -154,23 +160,39 @@ def validate_reflection(rows: InteractionRows):
                     or wp.abs(wp.dot(normal, next_normal)) > tolerance):
                 wp.atomic_or(rows.status, 0, wp.static(INVALID))
                 return
+    if depth2 > scalar_t(0):
+        wp.atomic_max(depth, 0, wp.sqrt(depth2))
 
 
 @wp.kernel(enable_backward=False)
-def reflection_search_support(rows: InteractionRows, search_supports: wp.array(dtype=scalar_t)):
-    """Bound the real-pair reach needed to cover the images of a disc.
+def reflection_search_support(rows: InteractionRows, depth: wp.array(dtype=scalar_t),
+                              search_supports: wp.array(dtype=scalar_t)):
+    """Accumulate real-pair reach into the caller's copy of physical supports.
 
-    Use these radii only in the ordinary Core search and its validity check.
-    The physical kernel supports used to evaluate every term stay unchanged.
+    Core takes the larger endpoint reach. Each endpoint covers images seen
+    within its own H, whether it supplies the gather or the scatter radius.
     """
     i = wp.tid()
-    h = rows.supports[i]
-    search_supports[i] = h
     if rows.status[0] != 0:
         return
-    radius = rows.radii[0]
-    gap = _disc_gap(rows, i)
-    if not (radius > scalar_t(0) and h < radius and gap >= scalar_t(0)):
-        wp.atomic_or(rows.status, 0, wp.static(INVALID))
-    elif gap < h:
-        search_supports[i] = disc_image_reach(h, radius)
+    h = rows.supports[i]
+    p = depth[0]
+    reach = h
+    if rows.points.shape[1] == 1:
+        radius = rows.radii[0]
+        if not (radius > scalar_t(0) and h < radius):
+            wp.atomic_or(rows.status, 0, wp.static(INVALID))
+            return
+        if _disc_gap(rows, i) < h + p:
+            # Project an interior query to R before applying the exterior bound.
+            # For H + P >= R use the chart diameter bound on image displacement.
+            reach = h + scalar_t(2) * radius
+            if h + p < radius:
+                reach = wp.min(reach, disc_image_reach(h + p, radius) + p)
+    elif p > scalar_t(0):
+        for edge in range(4):
+            normal = _edge_normal(rows.points, edge)
+            if wp.dot(rows.positions[i] - rows.points[edge, 1], normal) < h + p:
+                reach = h + scalar_t(2) * wp.sqrt(scalar_t(2)) * p
+                break
+    search_supports[i] = wp.max(search_supports[i], reach)

@@ -36,13 +36,13 @@ def disc_surface_contact(query: vec2, centre: vec2, radius: scalar_t) -> tuple[s
 
 @wp.func
 def disc_image(radial: vec2, radius: scalar_t) -> tuple[vec2, scalar_t]:
-    """Exterior donor's normal and the area scale of its radial image.
+    """Donor's radial normal and the area scale of its radial image.
 
-    The reflected radius is (2 R - r). The image exists on R <= r < 2 R.
+    The reflected radius is (2 R - r). The image exists on 0 < r < 2 R.
     """
     distance = wp.length(radial)
     gap = distance - radius
-    if gap < scalar_t(0) or gap >= radius:
+    if distance <= scalar_t(0) or gap >= radius:
         return vec2(scalar_t(0)), scalar_t(0)
     return radial / distance, (radius - gap) / distance
 
