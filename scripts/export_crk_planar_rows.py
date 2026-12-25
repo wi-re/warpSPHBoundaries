@@ -10,6 +10,9 @@ operator. The last four entries are sums of its separate pair outputs.
 The top and bottom bands each probe the first 16 layers of a central column.
 IDs are zero-based gas array rows. Scalars besides IDs and particle_count
 are numerator-denominator pairs for the original floating-point values.
+
+The optional --volumes JSON shares the first six entries and ends with one
+[x, y, V, m, rho] row per gas particle in the original array order.
 """
 
 import argparse
@@ -115,7 +118,14 @@ def select_probes(positions, lower, nx, dx):
     return list(sites), indices
 
 
-def export(precision, destination, device):
+def write_capture(path, contents):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as output:
+        json.dump(contents, output, separators=(",", ":"))
+        output.write("\n")
+
+
+def export(precision, destination, device, volumes_destination=None):
     bootstrap(precision=precision)
     import torch
     import warp as wp
@@ -161,13 +171,15 @@ def export(precision, destination, device):
               zip(labels, indices, recorded_forces.tolist(), strict=True)]
     particles = [[index, *map(exact, values)] for index, values in
                  zip(rows.tolist(), fields[rows].tolist(), strict=True)]
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("w") as output:
-        json.dump([case.name, precision, ctx.config.kernel.name, len(gas.positions),
-                   [[list(map(exact, point)) for point in edge] for edge in edges.tolist()],
-                   list(map(exact, [*centre.tolist(), radius.item(), gas.bodyVelocities[1, 0].item()])),
-                   particles, probes], output, separators=(",", ":"))
-        output.write("\n")
+    box = [[list(map(exact, point)) for point in edge] for edge in edges.tolist()]
+    disc = list(map(exact, [*centre.tolist(), radius.item(), gas.bodyVelocities[1, 0].item()]))
+    header = [case.name, precision, ctx.config.kernel.name, len(gas.positions), box, disc]
+    write_capture(destination, [*header, particles, probes])
+    if volumes_destination is not None:
+        volume_fields = torch.column_stack((gas.positions, fit.volumes, gas.masses, gas.densities))
+        volume_rows = [list(map(exact, values)) for values in volume_fields.tolist()]
+        write_capture(volumes_destination, [*header, volume_rows])
+        print(f"Exported {len(volume_rows)} full gas volume rows to {volumes_destination}")
     print(f"{case.name} {precision}: {len(probes)} probes, {len(particles)} of {len(gas.positions)} gas rows")
     bottom_gaps = gas.positions[probe_rows[:FLAT_LAYERS], 1] - lower[1]
     top_gaps = edges[:, 0, 1].max() - gas.positions[probe_rows[FLAT_LAYERS:2 * FLAT_LAYERS], 1]
@@ -183,5 +195,8 @@ if __name__ == "__main__":
     parser.add_argument("precision", choices=["float32", "float64"])
     parser.add_argument("destination", type=Path)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--volumes", type=Path, help="Write a separate full-stage gas volume capture")
     args = parser.parse_args()
-    export(args.precision, args.destination, args.device)
+    if args.volumes is not None and args.volumes.resolve() == args.destination.resolve():
+        parser.error("The volume capture and strip need distinct destination paths.")
+    export(args.precision, args.destination, args.device, args.volumes)
