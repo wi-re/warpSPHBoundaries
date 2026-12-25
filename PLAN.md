@@ -278,6 +278,18 @@ Report clearance, normal velocity, wall impulse and energy balance
 through the last valid stage, and identify the first crossing.
 Keep the moving disc failure separate. No new contact law in this check.
 
+**Wall crossing.** A real gas particle centre passes from the gas side
+or the surface into the solid. Use the physical surface at the same
+time as the particle for both sampled and analytic walls. The signed
+gap is positive in gas. Zero is contact. A change from a nonnegative
+gap to a negative gap is a crossing. Kernel overlap alone is normal.
+For Sedov use `min(1 - abs(x), 1 - abs(y))`. For the disc use
+`norm(x - centre(t)) - radius`. Count each penetrating gas particle
+once per check. Report the first observed negative gap, particle ID,
+time and depth separately for trial stages and accepted states.
+A rejected midpoint is a trial penetration. Discrete observations
+alone do not establish the exact crossing time.
+
 The [continuous solid](docs/derivations/crk-live.md) loses equilibrium
 in the stationary box. The [reflected gas experiment](docs/derivations/crk-reflected-live.md)
 approved on 22 December brings drift close to sampled levels and
