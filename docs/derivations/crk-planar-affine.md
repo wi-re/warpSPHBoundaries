@@ -131,6 +131,119 @@ The flat calculation gives constraints on a closure. Extending them
 to curved, disordered or evolving supports, or qualifying any
 compatible work and containment law, remains open.
 
+
+## A nearest-bond representation in the flat wall band
+
+The missing force has an exact local representation as a normal wall load
+and the divergence of stresses on the nearest real lattice bonds. This
+factorizes the row deficit of the unchanged gas operator. The support lies
+in the first three gas rows, with bonds one spacing long.
+
+Orient each bond in the positive coordinate direction. A bond of scalar
+force $J$ gives $-Je$ to its lower-coordinate endpoint and $+Je$ to
+the other, where $e=t$ or $e=n$. The same formulas give pressure
+impulses after time integration. Each bond is antisymmetric and central,
+so it transfers linear momentum and produces zero net torque.
+
+### Normal flux
+
+For a column at $x_k$, write the wall trace as $p_w(x_k)=p(x_k,0)$.
+Place the required column load $\sigma\Delta x\,p_w(x_k)n$ on row zero
+and its reaction at $(x_k,0)$. These forces share a line of action.
+For the normal bond $r\to r+1$, define the tail fractions
+
+$$
+A_r=\sum_{i>r} f_i,\qquad C_r=\sum_{i>r} c_i.
+$$
+
+With zero flux into the fourth row, the unique upward bond force with this
+wall load is $J^n_{k,r}=\sigma\Delta x[A_r p_w(x_k)+H C_r g_n]$.
+For an omitted vertical offset $v>r+1$, the tail contains $v-r-1$
+rows and
+
+$$
+\sum_{i=r+1}^{v-1}(2d_i-z_n)=\frac{(r+1)(v-r-1)}4 .
+$$
+
+Substitution in the sums for $f_i,c_i$ gives
+$C_r=(r+1)A_r/8$. Hence
+
+$$
+J^n_{k,r}=\sigma\Delta x\,A_r\,
+     p\left(x_k,\frac{r+1}{2}\Delta x\right).
+$$
+
+The first bond uses the first gas pressure and $A_0=0.192633097573493$.
+The second uses the arithmetic mean of the first two gas pressures and
+$A_1=0.005340578031093$. Both are compressive for positive contributing
+gas pressures, for either sign of $g_n$. Their magnitudes are bounded
+by $\sigma\Delta x A_r$ times the larger of those pressures. Positivity
+of the wall load separately requires $p_w(x_k)\ge0$. Even positive gas
+pressures can extrapolate to a negative face trace. In this decomposition
+$\sigma p_w\Delta x$ is the required discrete wall force at arbitrary
+stage pressure, with the nominal physical $p_0\Delta x$ recovered at
+startup.
+
+Retaining the positive wall lift $f_i$ through the rows requires only
+$J^n_{k,r}=\sigma\Delta x H C_r g_n$ on the normal bonds. In that
+representation, the bond forces reverse sign with $g_n$.
+
+### Tangential flux and the patch ends
+
+Let $\bar p_{k+1/2,i}$ be the arithmetic mean of the two real gas
+pressures at the ends of a tangential bond. Use
+
+$$
+J^t_{k+1/2,i}=-\sigma H b_i^t\,\bar p_{k+1/2,i}.
+$$
+
+The force on column $k$ is
+$J^t_{k-1/2,i}-J^t_{k+1/2,i}=\sigma\Delta x H b_i^t g_t$.
+The pressure means keep these stresses compressive for positive gas
+pressure. The magnitudes are bounded by the larger endpoint pressure
+times $-\sigma H b_i^t$, with multipliers per $\Delta x$ of
+$0.2731956521$, $0.03157295460$ and $0.0004188351462$ on the three
+active rows. Translating all stresses on a row by the same constant
+preserves this force difference but changes the end flux and bond
+work. The pressure mean specifies one such choice.
+
+Summing over $N$ adjacent columns on any active row gives the required
+tangential force $N\sigma\Delta x H b_i^t g_t$. It must equal the
+difference of the two end stresses. This is momentum exchanged with the
+surrounding gas through the end bonds. A closed patch has zero net
+horizontal force from its internal bonds and normal wall forces, so it
+cannot achieve the affine target for $g_t\ne0$, even with signed bond
+forces. The restriction holds for each row because a normal bond carries
+no tangential momentum. For a periodic closed row the same telescoping
+condition applies. A nonzero globally affine slope is incompatible with
+periodic pressure. Cropping a strip drops its end forces and relocates its
+balance error to the end columns. The end stresses also carry the
+tangential force's moment about the wall, with lever $y_i$.
+
+### Pressure work
+
+For a bond oriented along $e$ from $L$ to $R$, kinetic power is
+$J(v_R-v_L)\cdot e$. The internal-energy increment must carry the
+opposite power. For a compressive bond the gas heats during approach and
+cools during separation. A semidiscrete equal split gives each endpoint
+half of that internal power and yields a conservative total-energy flux
+$J(v_L+v_R)\cdot e/2$ across the bond. Finite impulses use the velocity
+midpoint from the common before-and-after state to match kinetic work
+when multiple forces act in a step. For the normal wall force $F_w$
+on row zero, the gas internal power is $F_w\cdot(u_w-v_0)$. This makes
+the total power $F_w\cdot u_w$ and gives zero external work for a fixed
+wall. Finite-step internal-energy positivity, entropy and the partition
+of internal work are separate requirements.
+
+These are pressure-driven exchanges. They act at positive clearance,
+including when the gas velocity is zero. The gas pair law remains the
+starting operator everywhere. The auxiliary exchanges act on the wall-band
+deficit alone. In warpSPH, the existing `modules/compSPH/pairWork.py` and
+`workReduction.py` account for compatible stage work, including external
+wall work. The equal split verifies a mechanical identity for this
+comparison. The bounds and exactness concern the aligned chart. Curved
+patches, patch ends, evolved supports and live containment remain open.
+
 ## Reproduce
 
 Run `bash maple/verify_scripts.sh 114_crk_planar_affine` from the
@@ -139,3 +252,9 @@ the exact fit and constant result from Maple 112 and independently
 sums the existing real-gas and complete pair forces on each of the
 three pressure bases. It checks each component and row, the normal
 resultant, the face pressure extrapolation and the affine face moment.
+
+Run `bash maple/verify_scripts.sh 117_crk_planar_bonds` for the bond
+factorization. [Maple 117](../../maple/117_crk_planar_bonds.mpl) checks the
+bond divergence against the direct pair-force deficit for each pressure
+basis on a flat strip, including its end fluxes, the two pressure levers
+and the mechanical work identities.
