@@ -23,8 +23,10 @@ are $-1$ and $(R-d_j)/(R+d_j)$, so the absolute area factor is
 
 $$J_j=\frac{R-d_j}{R+d_j}.$$
 
-Use $0\le d_j<R$ and $H<R$ so the active chart never passes the
-centre. A support reaching another obstacle through this chart would
+Use the signed chart $-R<d_j<R$ with $H<R$. At the surface $J=1$.
+At the outer end the image measure vanishes. At the centre there
+is no radial normal and the Jacobian is singular. A support reaching
+another obstacle through this chart would
 require further images. This experiment covers well-separated walls
 and one rectangular container. It does not qualify narrow gaps,
 general polygons, spinning bodies, or overlapping solids.
@@ -60,13 +62,59 @@ would change the density of the image. Add
 $J_j V_j (v'_j-v_i)\otimes\nabla K_{ij}$ to the velocity gradient.
 Images create no new particles, masses, gas forces or gas pair work.
 
-Only the **search** radii expand. Core checks the same expanded radii
-on rebuild and reuse, including the physical peak of the Owen iteration
-and the accepted body pose. The grid must cover up to $\sqrt{5}$ times
-its physical trial limit. The gas and image kernels still clip at the
+## Signed contact and search coverage
+
+A negative gap records motion through the physical surface. It does not
+destroy a reflection. In flat normal coordinates the map is $b\mapsto-b$
+on both sides. Dropping the donor loses a finite $W$ contribution at
+contact. Dropping a crossed query loses the entire image sum. Continue
+the same moments, slip, force and work across zero, including a coincident
+self image. Once a centre crosses, real and reflected samples no longer
+represent a disjoint partition of gas and solid. A deeply embedded particle
+can lose the entire surface traction when its support misses the wall.
+
+Let $P$ be the maximum penetration over real rows and individual bodies
+at the current pose. For a box take the norm of the negative parts of
+the four signed gaps. For a disc take $\max(0,R-|x-C|)$. Accumulate one
+device scalar after placing the groups, before testing stored candidates.
+The first midpoint of the registered bow shock has $P=0.00178462269$
+at $H=0.026$. [Maple 125](../../maple/125_crk_signed_reach.mpl) exhibits
+a donor at $1.03078H$ whose image contributes at $0.89567H$.
+
+The real and image normal separations are $|a-b|$ and $|a+b|$.
+For like signs the real separation is no greater. For opposite signs
+the increase is twice the smaller absolute gap, at most $2P$. Apply this
+inequality to both orthogonal components at a corner. The componentwise
+maximum of two penetration vectors has squared norm at most $2P^2$.
+Thus $H+2\sqrt{2}P$ suffices for single and double reflections. The bound
+is sharp when the endpoints cross different faces. An image can protrude
+into the positive quadrant by at most $P$. A lower bound on image distance
+is the norm of the query's positive gap parts minus $P$.
+
+For a disc a crossed donor moves by at most $2P$ under reflection. For
+an exterior donor and a crossed query, project the query to the circle.
+The projected image separation is below $S=H+P$. For $S<R$ apply the
+[exterior bound](crk-disc-reach.md) $F(S,R)$, then move the query back.
+The resulting bound $F(S,R)+P$ also covers $H+2P$. Every chart donor
+moves by less than $2R$, so $H+2R$ bounds the real separation throughout,
+including $S\ge R$. Use the smaller available upper bound.
+
+Each endpoint of a contributing pair lies within signed gap $H+P$ of a
+participating face or circle, by the normal sum or radial reverse triangle
+inequality. Apply the bounds to each endpoint's own $H$. Core's larger
+endpoint search covers both gather and scatter with unequal supports.
+For the element list, project an exterior-of-box query back to the box
+(cost at most $P$). Its distance from an active face is then at most
+$H+P$, as its tangential coordinate lies on the segment. This also covers
+the owning edge of a double reflection. Thus $4\max H_{\rm in}+2P$
+covers the one admitted Owen update and subsequent shrink-only clamp.
+
+Only the search radii expand. Check the gas reach on list reuse, at the
+largest trial support and at the accepted pose. Include the required Owen
+grid radius in the existing step decision, grow and repeat an uncovered
+step before acceptance. The gas and image kernels still clip at the
 original physical supports. The box and disc each use the existing
-particle-to-element CSR. An image is evaluated in a register-local
-calculation for a real donor, with no separate image list.
+particle-to-element CSR. There is no image list.
 
 ## Traction, reaction and work
 
@@ -289,7 +337,7 @@ fields remain inputs, so their own accuracy is an independent question.
 
 ## Reproduction
 
-Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup 112_crk_flat_residual`.
+Run `bash maple/verify_scripts.sh 109_crk_disc_reach 110_crk_disc_startup 111_crk_bow_startup 112_crk_flat_residual 125_crk_signed_reach`.
 The paired solver tests are in `tests/test_crkPlanarWall.py`. The
 [geometry benchmark](../../scripts/bench_crk_images.py) checks positions,
 normals, area ratios and witness coverage before timing repeated active
