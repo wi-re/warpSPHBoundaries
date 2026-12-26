@@ -7,6 +7,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from report_crk_sod_failure import frames
 from report_reflected_sod_cylinder import COLOURS, KINETIC_RATE, MATCH, MESHLESS_INTEGRATORS, SHOCK_SPEED, SOD_FIELDS, plt
 
 
@@ -57,6 +58,72 @@ def sample(t, values, targets):
     if t[0] > min(targets) or t[-1] < max(targets):
         raise ValueError("Comparison requires observations bracketing every target")
     return np.interp(targets, t, values)
+
+
+def incident_undershoot(folder, dx):
+    """Measure the right-moving shock's leading undershoot away from the obstacle."""
+    spec = config(folder)["spec"]
+    length = spec["L"]
+    periodic = spec["periodic"]
+    origin = length * (.25 if periodic else .3)
+    path, = folder.glob("*/trajectory.h5")
+    samples = []
+    with h5py.File(path) as archive:
+        gas = archive["combinedKinds"][:] == 0
+        for t, key in frames(archive):
+            if not .10 <= t < .241:
+                continue
+            x, y = archive["positions"][key][gas].astype(float).T
+            vx = archive["velocities"][key][gas, 0].astype(float)
+            z = (x - origin - SHOCK_SPEED*t)/dx
+            # The off-axis strip avoids the cylinder and stays more than
+            # three nominal supports from the channel walls on the coarse grid.
+            strip = np.ones_like(x, dtype=bool) if periodic else (abs(y) > .125*length) & (abs(y) < .175*length)
+            ahead = strip & (z > 0) & (z <= 6)
+            if not np.any(ahead) or not np.isfinite(vx[ahead]).all():
+                raise ValueError(f"{folder}: missing or invalid incident wave samples")
+            i = np.flatnonzero(ahead)[np.argmin(vx[ahead])]
+            samples.append(dict(time=t, minimum=float(vx[i]), offset_dx=float(z[i]),
+                                rows=int(ahead.sum()), reverse_rows=int((vx[ahead] < 0).sum())))
+    if not samples:
+        raise ValueError(f"{folder}: no samples in the incident wave interval")
+    return dict(source=str(folder), spacing=dx, samples=samples,
+                median_minimum=float(np.median([r["minimum"] for r in samples])),
+                median_offset_dx=float(np.median([r["offset_dx"] for r in samples])))
+
+
+def plot_undershoot(base, refined, controls, dx, output):
+    """Separate front phase within one cell from a persistent sign error."""
+    traces = {}
+    for scheme, run in base.items():
+        traces[scheme] = incident_undershoot(Path(run["source"]), dx)
+        if scheme in controls:
+            traces[scheme + " fine"] = incident_undershoot(Path(refined[scheme]["source"]), dx/2)
+            for spacing, control in controls[scheme].items():
+                name = scheme + " periodic" + (" fine" if spacing == dx/2 else "")
+                traces[name] = incident_undershoot(Path(control["source"]), spacing)
+    (output / "incident.json").write_text(json.dumps(traces, indent=2, allow_nan=False) + "\n")
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(12, 4.8), layout="constrained")
+    for name in COLOURS:
+        rows = traces[name]["samples"]
+        ax.plot([r["time"] for r in rows], [r["minimum"] for r in rows], color=COLOURS[name],
+                lw=1.6, label=name, ls="--" if name in controls else "-")
+    for i, name in enumerate(controls):
+        for j, suffix in enumerate(("", " periodic", " fine", " periodic fine")):
+            values = [r["minimum"] for r in traces[name+suffix]["samples"]]
+            x = j + (i-.5)*.22
+            bx.plot([x, x], [min(values), max(values)], color=COLOURS[name], lw=2)
+            bx.scatter(x, np.median(values), color=COLOURS[name], s=55, label=name if j == 0 else None)
+    ax.set(title="Ahead of the incident shock", xlabel="Time", ylabel="Minimum axial velocity")
+    bx.set(title="Median and range over saved times", ylabel="Minimum axial velocity",
+           xticks=range(4), xticklabels=["Channel\n0.010", "Periodic\n0.010", "Channel\n0.005", "Periodic\n0.005"],
+           xlabel="Geometry and initial spacing")
+    for axis in (ax, bx):
+        axis.grid(alpha=.2)
+        axis.axhline(0, color="0.35", lw=.9)
+        axis.legend(ncol=2, fontsize=9)
+    fig.savefig(output / "incident.png", dpi=165)
+    plt.close(fig)
 
 
 def main():
@@ -135,6 +202,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.output / "dynamics.png", dpi=165)
     plt.close(fig)
+    plot_undershoot(base, fine["runs"], controls, dx, args.output)
     comparison = dict(times=times.tolist(), records=records, controls=controls,
                       baseline_source=str(args.baseline), refined_source=str(args.refined))
     (args.output / "matched.json").write_text(json.dumps(comparison, indent=2, allow_nan=False) + "\n")
