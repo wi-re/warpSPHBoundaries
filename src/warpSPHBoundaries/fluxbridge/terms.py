@@ -68,11 +68,13 @@ def require_terms(bodies, terms, kernel, domain):
             if term in terms and kernel not in supported:
                 raise NotImplementedError(f"No {term.value} integral for {kind} with {kernel.name}.")
     if Term.reflected_image in terms:
-        for kind, size in (("discs", 1), ("polygons", 4)):
-            counts = [descriptor.points.shape[0] for descriptor in descriptors if descriptor.kind == kind]
-            if counts and counts != [size]:
-                raise NotImplementedError("Reflected images require at most one single-disc body "
-                                          "and at most one four-edge rectangular container.")
+        discs = [d.points.shape[0] for d in descriptors if d.kind == "discs"]
+        edges = [d.points.shape[0] for d in descriptors if d.kind == "polygons"]
+        # Placement and winding are checked on the device by validate_reflection.
+        if (discs and discs != [1]) or (edges and edges != [4] and
+                (len(edges) != 2 or edges[0] != 4 or edges[1] < 3 or discs)):
+            raise NotImplementedError("Reflected walls admit a rectangular container and one "
+                                      "disc or one convex polygon inside the container.")
 
 
 @wp.func
