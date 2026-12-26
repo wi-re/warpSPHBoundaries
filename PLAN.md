@@ -266,10 +266,13 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## Compressible branch review
 
-**Merge criterion, 26 December.** Add 2D polygon obstacles to the
-compressible cases. Compare the same shock against sampled and reflected
-edges, including a triangular nose. Keep 3D outside this branch's merge
-criterion. The existing physical qualification checks stay open.
+**Merge criterion, 26 December.** The 2D Sod case accepts one strictly
+convex polygon obstacle. All seven reflected schemes ran the wedge.
+CRKSPH ran both wall representations on the wedge and an asymmetric
+pentagon. Containment and cost remain open. Concave obstacles and
+overlapping solids are unsupported. 3D is outside this merge criterion.
+[Polygon comparisons](results/crk-polygons-20261226/comparison.md) ·
+[Derivation](docs/derivations/crk-planar-live.md#convex-polygon-obstacles)
 
 **Current coverage, 26 December.** CompSPH, Monaghan, pressure-energy
 PESPH, standard GSPH, MFM and MFV ran the reflected compression, impact
