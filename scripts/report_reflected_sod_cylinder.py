@@ -45,8 +45,33 @@ def gap_fields(pos, length, centre, radius):
     return dict(disc=np.hypot(x - centre, y) - radius, box=faces.min(axis=0)), faces
 
 
+def outer_comparisons(pos, vel, rho, p, h, gaps, faces, uid, upstream):
+    """Compare exterior centres to nearby gas from the same side of the initial jump.
+
+    These local differences are diagnostic. The neighbours are not an exact
+    solution, and MFV cell IDs track cells whose masses can change.
+    """
+    inside = (gaps["box"] >= 0) & (gaps["disc"] >= 0)
+    observations = []
+    for i in np.flatnonzero(gaps["box"] < 0):
+        face = int(faces[:, i].argmin())
+        distance2 = np.sum((pos - pos[i])**2, axis=1)
+        near = np.flatnonzero(inside & (upstream == upstream[i]) & (distance2 <= h[i]**2))
+        near = near[np.argsort(distance2[near], kind="stable")[:3]]
+        sample = np.r_[i, near]
+        values = dict(density=rho[sample], pressure=p[sample], speed=np.linalg.norm(vel[sample], axis=1),
+                      inward_velocity=(1 - 2*(face % 2))*vel[sample, face // 2])
+        observations.append(dict(
+            uid=int(uid[i]), face=("left", "right", "bottom", "top")[face],
+            gap=float(gaps["box"][i]), neighbours=uid[near].tolist(),
+            observed={name: float(v[0]) for name, v in values.items()},
+            median={name: float(np.median(v[1:])) for name, v in values.items()} if len(near) == 3 else None,
+        ))
+    return observations
+
+
 def load_trajectory(path, spec, baseline):
-    length, dx, _, centre, radius, _ = geometry(spec)
+    length, dx, diaphragm, centre, radius, _ = geometry(spec)
     with h5py.File(path) as archive:
         gas = archive["combinedKinds"][:] == 0
         uids = archive["combinedUIDs"][:]
@@ -56,6 +81,7 @@ def load_trajectory(path, spec, baseline):
         if not gas.any() or not np.isfinite(mass).all() or (mass <= 0).any():
             raise ValueError(f"{path} has invalid gas masses")
         initial_mass = mass
+        upstream = initial[0][:, 0] < diaphragm
         rows = []
         crossings = {}
         witnesses = {}
@@ -83,6 +109,7 @@ def load_trajectory(path, spec, baseline):
             row = dict(time=time, min_density=float(rho.min()), min_internal_energy=float(u.min()),
                        min_pressure=float(p.min()), near_nose_pressure=median(p, nose),
                        energy_change=(energy - baseline) / baseline)
+            row["outside_gas"] = outer_comparisons(pos, vel, rho, p, h, gaps, faces, uids[gas], upstream)
             if spec["scheme"] in MESHLESS_INTEGRATORS:
                 row.update(gas_mass=float(mass.sum()), min_gas_row_mass=float(mass.min()),
                            max_relative_row_mass_change=float(np.max(np.abs(mass / initial_mass - 1))))
@@ -246,7 +273,7 @@ def main():
         )
         if scheme in MESHLESS_INTEGRATORS:
             results[scheme].update(planar_mass_summary(initial[2], sparse, scheme),
-                                   order=config["solverConfig"]["order"],
+                                   order=config["solverConfig"]["order"], cfl=config["solverConfig"]["cfl"],
                                    peak_relative_row_mass_change=max(row["max_relative_row_mass_change"]
                                                                      for row in sparse))
     args.output.mkdir(parents=True, exist_ok=True)
