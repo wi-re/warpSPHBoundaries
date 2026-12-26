@@ -175,8 +175,14 @@ def analyze(folder, control, reference):
                                      exact_kinetic, float(reference.u))))
     if not samples or samples[-1]["time"] < TARGETS[-1] - spec["exportInterval"]:
         raise ValueError(f"{folder}: incomplete trajectory")
+    clock = np.array(list(accepted))[1:]
+    kinetic = np.array(list(accepted.values()))[1:]
+    if clock[0] > TARGETS[0] or clock[-1] < TARGETS[-1]:
+        raise ValueError(f"{folder}: accepted clock does not bracket comparison times")
+    deficits = np.interp(TARGETS, clock, 100 * (1 - kinetic / (2 * height * clock * KINETIC_RATE)))
     return dict(source=str(folder), trajectory=str(path), scheme=scheme, order=solver["order"],
-                spacing=dx, height=height, samples=samples)
+                spacing=dx, height=height, samples=samples, cfl=solver["cfl"],
+                accepted_deficit_pct=dict(zip(TARGETS, deficits, strict=True)))
 
 
 def matched(controls):
@@ -241,7 +247,7 @@ def plot(runs, output):
     plt.close(fig)
 
 
-def write_report(runs, output):
+def write_report(runs, output, timestep):
     parts = ["# Periodic Sod wave budget", "",
              "The [Maple 127 profile](../../../maple/127_crk_applications.mpl) is integrated over the same "
              "spatial bins used for the saved centres. "
@@ -296,6 +302,17 @@ def write_report(runs, output):
                 "minimum_v", "minimum_distance", "negative_momentum_pct", "negative_kinetic_pct",
                 "mass_below_minus_1pct_ustar")]
             parts.append(f"| {run_label(run)} | {i} | " + " | ".join(f"{v:.5g}" for v in values) + " |")
+    if timestep:
+        parts.extend(["", "## Timestep sensitivity", "",
+                      "Coarse second-order controls with the solver CFL factor halved. Energy deficits "
+                      "interpolate accepted errors to each time. Minimum velocities are medians from "
+                      "the same saved-frame interval and six-spacing window as above.", "",
+                      "| Scheme | CFL | Deficit at .05 (%) | At .10 (%) | At .24 (%) | Minimum velocity |",
+                      "|---|---:|---:|---:|---:|---:|"])
+        for run in timestep:
+            v = np.median([s["reverse"][0]["minimum_v"] for s in run["samples"] if .10 <= s["time"] <= .24])
+            values = " | ".join(f"{run['accepted_deficit_pct'][t]:.4f}" for t in (.05, .10, .24))
+            parts.append(f"| {run['scheme']} | {run['cfl']} | {values} | {v:.5f} |")
     parts.extend(["", "[Per-frame measurements and run paths](budget.json)", "",
                   "```sh", shlex.join(["python", "-B", *sys.argv]), "```", ""])
     (output / "README.md").write_text("\n".join(parts))
@@ -304,6 +321,7 @@ def write_report(runs, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", nargs="+", type=Path)
+    parser.add_argument("--half-cfl", nargs=2, type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     controls = [config(path) for path in args.runs]
@@ -318,12 +336,27 @@ def main():
             or keys != {(s, o, dx) for s in ("MFM", "MFV") for o in (1, 2) for dx in sizes}):
         raise ValueError("Need one trajectory per scheme, reconstruction order and spacing")
     args.output.mkdir(parents=True, exist_ok=True)
+    timestep = []
+    if args.half_cfl:
+        coarse = {r["scheme"]: r for r in runs if r["order"] == 2 and r["spacing"] == max(sizes)}
+        for folder in args.half_cfl:
+            control = config(folder)
+            full = coarse.pop(control["spec"]["scheme"])
+            solver = control["solverConfig"]
+            original = config(Path(full["source"]))
+            if (control["spec"]["nx"] != original["spec"]["nx"]
+                    or solver != dict(original["solverConfig"], cfl=full["cfl"]/2)):
+                raise ValueError(f"{folder}: expected the same method with half CFL")
+            matched([original, dict(control, solverConfig=original["solverConfig"])])
+            with mp.workdps(40):
+                timestep.extend([full, analyze(folder, control, reference)])
     result = dict(regions=REGIONS, shock_cuts=CUTS, fan_cuts=FAN_CUTS, kinetic_rate=KINETIC_RATE,
                   shock_speed=SHOCK_SPEED, star_pressure=STAR_PRESSURE, star_velocity=float(reference.u),
-                  fan_head_speed=float(reference.head), fan_tail_speed=float(reference.tail), runs=runs)
+                  fan_head_speed=float(reference.head), fan_tail_speed=float(reference.tail), runs=runs,
+                  half_cfl=timestep[1::2])
     (args.output / "budget.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     plot(runs, args.output)
-    write_report(runs, args.output)
+    write_report(runs, args.output, timestep)
 
 
 if __name__ == "__main__":
