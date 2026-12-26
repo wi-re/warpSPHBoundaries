@@ -1,4 +1,8 @@
-"""Compare matched saved states after the reflected Sod-cylinder interaction."""
+"""Compare matched Sod obstacle impacts using saved states and accepted-step records.
+
+Polygon runs admit sampled and reflected walls. Circle runs retain the
+reflected-cylinder pressure and velocity report.
+"""
 
 import argparse
 import json
@@ -6,10 +10,11 @@ from pathlib import Path
 
 import h5py
 import numpy as np
-from matplotlib.patches import Circle
+from matplotlib.colors import LogNorm
+from matplotlib.patches import Circle, Polygon
 
 from report_crk_live import MESHLESS_INTEGRATORS, planar_frame_mass
-from report_crk_sod_cylinder import AMBIENT_PRESSURE, STAR_PRESSURE, geometry, plt
+from report_crk_sod_cylinder import AMBIENT_PRESSURE, SHOCK_SPEED, STAR_PRESSURE, geometry, plt
 from report_crk_sod_failure import frames
 from report_reflected_sod_cylinder import MATCH, cylinder_input, gap_fields
 
@@ -18,13 +23,16 @@ def read_states(folder, config, accepted, times):
     """Use accepted gas rows, including MFV's saved cell mass and PESPH's pressure."""
     spec = config['spec']
     scheme = spec['scheme']
+    polygon = spec['params'].get('obstacleShape') == 'polygon'
+    gap_key, count_key = ('minObstacleGap', 'inObstacle') if polygon else ('minDiscGap', 'inCylinder')
     path, = folder.glob('*/trajectory.h5')
     accepted = {row['t']: row for row in accepted}
     with h5py.File(path) as archive:
         gas = archive['combinedKinds'][:] == 0
         uids = archive['combinedUIDs'][:]
         initial_mass = archive['combinedMasses'][gas].astype(np.float64)
-        initial = [archive[name][gas] for name in ('combinedPositions', 'combinedVelocities', 'combinedMasses')]
+        initial = [archive[name][gas] for name in ('combinedPositions', 'combinedVelocities', 'combinedMasses',
+                                                  'combinedDensities', 'combinedSupports')]
         if not gas.any() or not np.isfinite(initial_mass).all() or (initial_mass <= 0).any():
             raise ValueError(f'Invalid initial gas mass in {path}')
         saved = frames(archive)
@@ -47,7 +55,8 @@ def read_states(folder, config, accepted, times):
             mass = (planar_frame_mass(archive, key, initial_mass, scheme)
                     if scheme in MESHLESS_INTEGRATORS else initial_mass)
             states.append(dict(requested_time=requested, time=t, x=x, v=v, rho=rho, p=p, mass=mass,
-                               disc_count=int(accepted[t]['inCylinder']), box_count=int(accepted[t]['outsideBox'])))
+                               obstacle_count=int(accepted[t][count_key]),
+                               obstacle_gap=accepted[t][gap_key], box_count=int(accepted[t]['outsideBox'])))
     return states, initial
 
 
@@ -124,42 +133,171 @@ def measure(state, spec):
             reflected.append(pressure_crossings(x, pressure, centreline, edges, STAR_PRESSURE,
                                                  nose_pressure, reflected=True))
     return dict(requested_time=state['requested_time'], saved_time=state['time'],
-                disc_count=state['disc_count'], box_count=state['box_count'], probes=observed,
+                disc_count=state['obstacle_count'], box_count=state['box_count'], probes=observed,
                 branches=branches, half_bin_shift_branches=shifted, reflected_centreline=reflected)
 
 
-def crop(state, centre, radius):
+def polygon_outline(spec):
+    _, _, _, centre, radius, _ = geometry(spec)
+    return np.asarray(spec['params']['obstacleVertices']) * radius + (centre, 0)
+
+
+def polygon_metrics(state, spec, outline):
+    """Use fixed spatial windows on each side of the outline's extent."""
+    _, dx, _, _, radius, _ = geometry(spec)
     x, y = state['x'].T
-    return ((centre - 2.4 * radius < x) & (x < centre + 2.2 * radius) & (abs(y) < 2.2 * radius)
-            & (np.hypot(x - centre, y) >= radius))
+    left, bottom = outline.min(axis=0)
+    right, top = outline.max(axis=0)
+    nose_y = outline[outline[:, 0] == left, 1].mean()
+    middle_y = (bottom + top) / 2
+    windows = {
+        'upstream_nose': (left - 4 * dx < x) & (x < left) & (abs(y - nose_y) < 2 * dx),
+        'wake': (right < x) & (x < right + radius) & (abs(y - middle_y) < radius / 2),
+        'lower_bypass': (left < x) & (x < right) & (bottom - radius / 2 < y) & (y < bottom),
+        'upper_bypass': (left < x) & (x < right) & (top < y) & (y < top + radius / 2),
+    }
+    probes = {}
+    for name, window in windows.items():
+        probes[name] = dict(rows=int(window.sum()))
+        if window.any():
+            probes[name].update(p=float(np.median(state['p'][window])), rho=float(np.median(state['rho'][window])))
+    return dict(requested_time=state['requested_time'], saved_time=state['time'],
+                obstacle_count=state['obstacle_count'], min_obstacle_gap=state['obstacle_gap'],
+                box_count=state['box_count'], probes=probes)
 
 
-def maps(runs, time_index, spec, field, limits, output):
+def view_limits(centre, radius, outline):
+    if outline is None:
+        return (centre - 2.4 * radius, centre + 2.2 * radius), (-2.2 * radius, 2.2 * radius)
+    left, bottom = outline.min(axis=0)
+    right, top = outline.max(axis=0)
+    return (left - 1.4 * radius, right + 1.2 * radius), (bottom - 1.2 * radius, top + 1.2 * radius)
+
+
+def crop(state, centre, radius, outline=None):
+    x, y = state['x'].T
+    (left, right), (bottom, top) = view_limits(centre, radius, outline)
+    region = (left < x) & (x < right) & (bottom < y) & (y < top)
+    if outline is None:
+        region &= np.hypot(x - centre, y) >= radius
+    return region
+
+
+def maps(runs, time_index, spec, field, limits, output, *, outline=None):
     """Use identical physical crops and color scales across runs."""
     _, _, _, centre, radius, _ = geometry(spec)
-    rows = (len(runs) + 3) // 4
-    fig, axes = plt.subplots(rows, 4, figsize=(13.4, 2.8 * rows), layout='constrained', squeeze=False)
-    colour = 'viridis' if field == 'p' else 'RdBu_r'
+    xlim, ylim = view_limits(centre, radius, outline)
+    cols = 4 if outline is None else min(len(runs), 2)
+    rows = (len(runs) + cols - 1) // cols
+    size = (13.4, 2.8 * rows) if outline is None else (4.8 * cols, 4.35 * rows)
+    fig, axes = plt.subplots(rows, cols, figsize=size, layout='constrained', squeeze=False)
+    colour = {'p': 'viridis', 'rho': 'magma', 'vx': 'RdBu_r'}[field]
+    scale = dict(norm=LogNorm(*limits)) if field == 'rho' else dict(vmin=limits[0], vmax=limits[1])
     for ax, (label, states) in zip(axes.flat, runs):
         state = states[time_index]
         x, y = state['x'].T
-        mask = crop(state, centre, radius)
-        values = state['p'] if field == 'p' else state['v'][:, 0]
+        mask = crop(state, centre, radius, outline)
+        values = state['v'][:, 0] if field == 'vx' else state[field]
         if not mask.any():
-            raise ValueError(f'Empty near-cylinder crop for {label}')
-        dots = ax.scatter(x[mask], y[mask], c=values[mask], s=4.5, linewidths=0, cmap=colour,
-                          vmin=limits[0], vmax=limits[1], rasterized=True)
-        ax.add_patch(Circle((centre, 0), radius, facecolor='white', edgecolor='0.2', lw=1))
-        ax.set(aspect='equal', xlim=(centre - 2.4 * radius, centre + 2.2 * radius),
-               ylim=(-2.2 * radius, 2.2 * radius),
+            raise ValueError(f'Empty obstacle crop for {label}')
+        dots = ax.scatter(x[mask], y[mask], c=values[mask], s=4.5 if outline is None else 9, linewidths=0,
+                          cmap=colour, rasterized=True, **scale)
+        if outline is None:
+            ax.add_patch(Circle((centre, 0), radius, facecolor='white', edgecolor='0.2', lw=1))
+        else:
+            ax.add_patch(Polygon(outline, closed=True, facecolor='none', edgecolor='0.15', lw=1.45))
+        ax.set(aspect='equal', xlim=xlim, ylim=ylim,
                xlabel='x (length units)', ylabel='y (length units)', title=f'{label}  |  t = {state["time"]:.4f}')
     for ax in list(axes.flat)[len(runs):]:
         ax.remove()
-    label = 'Pressure' if field == 'p' else 'Streamwise gas velocity'
-    fig.colorbar(dots, ax=list(axes.flat)[:len(runs)], location='bottom', label=label, shrink=.72, pad=.025)
-    fig.suptitle(f'{label} near the cylinder at t = {runs[0][1][time_index]["requested_time"]:.2f}', fontsize=15)
+    label = {'p': 'Pressure', 'rho': 'Density (log scale)', 'vx': 'Streamwise gas velocity'}[field]
+    bar = fig.colorbar(dots, ax=list(axes.flat)[:len(runs)], location='bottom', label=label,
+                       shrink=.72, pad=.025, extend='max' if outline is not None else 'neither')
+    if field == 'rho':
+        ticks = [value for value in (.125, .25, .5, 1.) if limits[0] <= value <= limits[1]]
+        bar.set_ticks(ticks, labels=[f'{value:g}' for value in ticks])
+        bar.minorticks_off()
+    obstacle = 'cylinder' if outline is None else 'polygon'
+    requested = runs[0][1][time_index]['requested_time']
+    fig.suptitle(f'{label} near the {obstacle} at t = {requested:g}', fontsize=15)
     fig.savefig(output, dpi=170)
     plt.close(fig)
+
+
+def polygon_accepted(accepted, dx):
+    for row in accepted:
+        if any(count < 0 or not count.is_integer() for count in (row['inObstacle'], row['outsideBox'])) or (
+            (row['minObstacleGap'] < 0) != (row['inObstacle'] > 0)
+        ):
+            raise ValueError(f'Inconsistent accepted wall diagnostics at t = {row["t"]:g}')
+    worst = min(accepted, key=lambda row: row['minObstacleGap'])
+    result = dict(last_accepted_time=accepted[-1]['t'], min_obstacle_gap=worst['minObstacleGap'],
+                  worst_obstacle_gap_time=worst['t'], min_obstacle_gap_dx=worst['minObstacleGap'] / dx,
+                  peak_absolute_relative_energy_change=max(abs(row['energyChange']) for row in accepted))
+    for label, key in (('obstacle', 'inObstacle'), ('outer_box', 'outsideBox')):
+        first = next((i for i, row in enumerate(accepted) if row[key] > 0), None)
+        result[label] = dict(first_observed=accepted[first]['t'] if first is not None else None,
+                             previous_accepted=accepted[first - 1]['t'] if first else None,
+                             peak=int(max(row[key] for row in accepted)), final=int(accepted[-1][key]))
+    return result
+
+
+def write_polygon_summary(rows, spec, outline, times, output):
+    _, dx, diaphragm, _, _, _ = geometry(spec)
+    arrival = (outline[:, 0].min() - diaphragm) / SHOCK_SPEED
+
+    def value(number, digits='.5g'):
+        return '—' if number is None else format(number, digits)
+
+    lines = [
+        '# Sod shock on a polygon',
+        '',
+        f'Nominal spacing Δx is {dx:g}. The exact planar Sod shock reaches the upstream tip at '
+        f'**t = {arrival:.5f}** with postshock pressure **{STAR_PRESSURE:.6f}**. '
+        'These are incident-wave references before the interaction.',
+        '',
+        'Counts and gaps come from the accepted-step diagnostic. The first observed negative gap '
+        'bounds the crossing with the preceding accepted time and does not resolve trial stages.',
+        '',
+        '| Run | Last accepted t | First inside obstacle t | Peak inside | Min. obstacle gap / Δx | '
+        'First outside box t | Peak outside | Peak abs. energy drift (ppm) |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for row in rows:
+        accepted = row['accepted']
+        obstacle, box = accepted['obstacle'], accepted['outer_box']
+        values = (accepted['last_accepted_time'], obstacle['first_observed'], obstacle['peak'],
+                  accepted['min_obstacle_gap_dx'], box['first_observed'], box['peak'],
+                  1e6 * accepted['peak_absolute_relative_energy_change'])
+        lines.append(f"| {row['label']} | " + ' | '.join(map(value, values)) + ' |')
+    lines += [
+        '',
+        'The upstream nose window spans four Δx ahead of the upstream tip and two Δx on either side '
+        'of its ordinate. The wake window spans one obstacle radius past the rear, with half a radius '
+        'on either side of the vertical midpoint. The upper and lower bypass windows flank the '
+        'polygon’s bounding box. Window medians are local measurements.',
+        '',
+        'Each field uses a shared scale across runs and times. Density uses a logarithmic color scale. '
+        'Color scales cap the upper tail '
+        'at the pooled 99.5th percentile or the incident reference scale, whichever is higher.',
+    ]
+    for i, t in enumerate(times):
+        lines += [
+            '',
+            f'## Snapshot near t = {t:g}',
+            '',
+            f'[Pressure](pressure-{t:g}.png) · [Density](density-{t:g}.png)',
+            '',
+            '| Run | Saved t | Nose p | Nose ρ | Nose rows | Wake p | Wake ρ | Wake rows |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+        ]
+        for row in rows:
+            frame = row['frames'][i]
+            nose, wake = (frame['probes'][key] for key in ('upstream_nose', 'wake'))
+            values = (frame['saved_time'], nose.get('p'), nose.get('rho'), nose['rows'],
+                      wake.get('p'), wake.get('rho'), wake['rows'])
+            lines.append(f"| {row['label']} | " + ' | '.join(map(value, values)) + ' |')
+    (output / 'impact.md').write_text('\n'.join(lines) + '\n')
 
 
 def main():
@@ -170,26 +308,50 @@ def main():
     args = parser.parse_args()
     trusted = []
     rows = []
-    reference = initial_ref = None
+    reference = initial_ref = outline = None
     for folder in args.runs:
-        config, accepted = cylinder_input(folder)
+        config, accepted = cylinder_input(folder, include_polygons=True)
         spec = config['spec']
-        if reference is not None and any(spec[k] != reference[k] for k in MATCH):
-            raise ValueError(f'{folder} differs from the first run in matched controls')
+        if reference is not None:
+            if any(spec[k] != reference[k] for k in MATCH if k != 'params') or (
+                {k: v for k, v in spec['params'].items() if k != 'wallRepresentation'} !=
+                {k: v for k, v in reference['params'].items() if k != 'wallRepresentation'}
+            ):
+                raise ValueError(f'{folder} differs from the first run in matched controls')
         states, initial = read_states(folder, config, accepted, args.times)
         if initial_ref is not None and any(not np.array_equal(a, b) for a, b in zip(initial, initial_ref, strict=True)):
             raise ValueError(f'{folder} has different initial gas rows')
         reference, initial_ref = spec, initial
         scheme = spec['scheme']
         label = f'{scheme} O{config["solverConfig"]["order"]}' if scheme in MESHLESS_INTEGRATORS else scheme
+        if spec['params'].get('obstacleShape') == 'polygon':
+            outline = polygon_outline(spec)
+            label = f'{label} · {spec["params"]["wallRepresentation"]}'
         if any(name == label for name, _ in trusted):
             raise ValueError(f'Duplicate comparison label {label}')
         trusted.append((label, states))
-        rows.append(dict(run=str(folder), label=label, frames=[measure(state, spec) for state in states]))
+        row = dict(run=str(folder), label=label)
+        if outline is not None:
+            row['accepted'] = polygon_accepted(accepted, spec['L'] / spec['nx'])
+            row['frames'] = [polygon_metrics(state, spec, outline) for state in states]
+        else:
+            row['frames'] = [measure(state, spec) for state in states]
+        rows.append(row)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / 'impact.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
     _, _, _, centre, radius, _ = geometry(reference)
-    cropped = [(state, crop(state, centre, radius)) for _, states in trusted for state in states]
+    cropped = [(state, crop(state, centre, radius, outline)) for _, states in trusted for state in states]
+    if outline is not None:
+        for field, name, initial_ambient, reference_high in (
+            ('p', 'pressure', AMBIENT_PRESSURE, STAR_PRESSURE),
+            ('rho', 'density', .125, 1.),
+        ):
+            values = np.concatenate([state[field][mask] for state, mask in cropped])
+            limits = min(float(values.min()), initial_ambient), max(float(np.quantile(values, .995)), reference_high)
+            for i, time in enumerate(args.times):
+                maps(trusted, i, reference, field, limits, args.output / f'{name}-{time:g}.png', outline=outline)
+        write_polygon_summary(rows, reference, outline, args.times, args.output)
+        return
     pressure = [state['p'][mask] for state, mask in cropped if mask.any()]
     pressure_limits = min(float(p.min()) for p in pressure), max(float(p.max()) for p in pressure)
     velocity_limit = max(float(abs(state['v'][mask, 0]).max()) for state, mask in cropped if mask.any())

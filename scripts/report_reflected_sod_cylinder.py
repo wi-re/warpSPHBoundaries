@@ -267,14 +267,19 @@ def plot(runs, spec, output):
     plt.close(fig)
 
 
-def cylinder_input(folder):
+def cylinder_input(folder, *, include_polygons=False):
     config = json.loads((folder / "resolved.json").read_text())
     spec = config["spec"]
     scheme = spec["scheme"]
-    if (config["case"], spec["dim"], spec["periodic"], spec["params"]["wallRepresentation"]) != (
-        "sodCylinder", 2, False, "reflected"
-    ) or scheme not in COLOURS:
-        raise ValueError(f"{folder} is not a reflected Sod-cylinder run")
+    params = spec["params"]
+    shape = params.get("obstacleShape", "circle")
+    wall = params["wallRepresentation"]
+    valid_wall = shape == "circle" and wall == "reflected"
+    if include_polygons and shape == "polygon":
+        valid_wall = wall in ("sampled", "reflected")
+    if (config["case"], spec["dim"], spec["periodic"]) != ("sodCylinder", 2, False) or (
+            not valid_wall or scheme not in COLOURS):
+        raise ValueError(f"{folder} is not an admitted Sod obstacle run for this report")
     if config["integrator"]["name"] != MESHLESS_INTEGRATORS.get(scheme, "Midpoint"):
         raise ValueError(f"{folder} has an unexpected time integrator")
     if tuple(spec["params"][field] for field in SOD_FIELDS) != (GAMMA, 1.0, 1.0, 0.0, 0.125, AMBIENT_PRESSURE, 0.0):
