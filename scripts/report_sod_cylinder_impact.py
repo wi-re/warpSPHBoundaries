@@ -36,25 +36,31 @@ def read_states(folder, config, accepted, times):
         if not gas.any() or not np.isfinite(initial_mass).all() or (initial_mass <= 0).any():
             raise ValueError(f'Invalid initial gas mass in {path}')
         saved = frames(archive)
-        if min(times) < saved[0][0] or max(times) > saved[-1][0]:
+        if times is not None and (min(times) < saved[0][0] or max(times) > saved[-1][0]):
             raise ValueError(f'{path} ends at {saved[-1][0]:.6g}')
+        if times is None:
+            requests = [(time, time, key) for time, key in saved]
+        else:
+            requests = [(requested, *min(saved, key=lambda frame: abs(frame[0] - requested)))
+                        for requested in times]
         states = []
-        for requested in times:
-            t, key = min(saved, key=lambda frame: abs(frame[0] - requested))
+        for requested, t, key in requests:
             if t not in accepted:
                 raise ValueError(f'{path}: {key} is missing from the accepted clock')
             if 'frameUIDs' in archive and not np.array_equal(archive['frameUIDs'][key][:], uids):
                 raise ValueError(f'{path}: inconsistent gas identities in {key}')
             x, v, rho, u = (archive[name][key][gas].astype(np.float64)
                             for name in ('positions', 'velocities', 'densities', 'internalEnergies'))
+            support = archive['supports'][key][gas].astype(np.float64)
             p = (archive['pressures'][key][gas].astype(np.float64) if scheme == 'PESPH' else
                  (spec['params']['gamma'] - 1) * rho * u)
-            if (not all(np.isfinite(field).all() for field in (x, v, p, rho, u))
-                    or min(p.min(), rho.min(), u.min()) <= 0):
+            if (not all(np.isfinite(field).all() for field in (x, v, p, rho, u, support))
+                    or min(p.min(), rho.min(), u.min(), support.min()) <= 0):
                 raise ValueError(f'{path}: invalid gas state in {key}')
             mass = (planar_frame_mass(archive, key, initial_mass, scheme)
                     if scheme in MESHLESS_INTEGRATORS else initial_mass)
             states.append(dict(requested_time=requested, time=t, x=x, v=v, rho=rho, p=p, mass=mass,
+                               support=support, u=u,
                                obstacle_count=int(accepted[t][count_key]),
                                obstacle_gap=accepted[t][gap_key], box_count=int(accepted[t]['outsideBox'])))
     return states, initial

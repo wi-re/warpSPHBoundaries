@@ -267,14 +267,14 @@ def plot(runs, spec, output):
     plt.close(fig)
 
 
-def cylinder_input(folder, *, include_polygons=False):
+def cylinder_input(folder, *, include_polygons=False, include_sampled_circle=False):
     config = json.loads((folder / "resolved.json").read_text())
     spec = config["spec"]
     scheme = spec["scheme"]
     params = spec["params"]
     shape = params.get("obstacleShape", "circle")
     wall = params["wallRepresentation"]
-    valid_wall = shape == "circle" and wall == "reflected"
+    valid_wall = shape == "circle" and (wall == "reflected" or include_sampled_circle and wall == "sampled")
     if include_polygons and shape == "polygon":
         valid_wall = wall in ("sampled", "reflected")
     if (config["case"], spec["dim"], spec["periodic"]) != ("sodCylinder", 2, False) or (
