@@ -270,9 +270,10 @@ change the geometry order or the outstanding physical acceptance criteria.
 PESPH, standard GSPH, MFM and MFV ran the reflected compression, impact
 and moving-disc examples. The authorized linked Core worktree exposes
 raw meshless moments before inversion. Wall physics stays in the solver.
-Periodic controls reproduce the early meshless shock deficit and reverse
-flow. Local flat-wall forces remain unbalanced. Containment and FP64
-disc gradient cost remain open.
+In periodic gas the effective faces lose local pressure balance near
+the shock. The kinetic deficit is mostly behind the front. Flat-wall
+balance, containment and FP64 disc gradient cost remain open.
+[Gas-only diagnosis](results/meshless-gas-20261226/comparison.md) ·
 [Dynamics and synchronized videos](results/meshless-dynamics-20261226/comparison.md) ·
 [SPH](results/compressible-walls-20261226/comparison.md) ·
 [MFM and MFV](results/meshless-walls-20261226/comparison.md) ·
