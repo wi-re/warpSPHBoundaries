@@ -34,6 +34,7 @@ def _diagnostic_kernel():
     from warpSPHCore.radiusSearch.grid_util import getIndexRange
     from warpSPHCore.wp_type_config import offset_t, scalar_t
     from warpSPH.modules.crk.reflected import reflectedDisplacement
+    from warpSPH.modules.crk.reflectedScatter import scatterReach
     from warpSPH.modules.meshless.walls import _wall_approach
 
     @wp.kernel(enable_backward=False)
@@ -55,6 +56,15 @@ def _diagnostic_kernel():
         weighted_images = int(0)
         polygon_share_calls = int(0)
         polygon_outside_support = int(0)
+        scatter_bound_visits = int(0)
+        reach = scalar_t(wp.inf)
+        if not (traction or cfl):
+            if gather:
+                reach = rows.supports[i] + depth[0]
+            else:
+                reach = scatterReach(rows, gas, i, visits, depth[0])
+                if visits > 1 or (visits == 1 and fb.image_count(rows) > 1):
+                    scatter_bound_visits = gas.numNeighbors[i]
         for edge in range(visits):
             hit = fb.element_interaction(rows, i, edge)
             if traction:
@@ -73,7 +83,7 @@ def _diagnostic_kernel():
             eligible_maps = int(0)
             for mode in range(fb.image_count(rows)):
                 geometry = fb.image_geometry(rows, hit, mode)
-                if not geometry.active or (gather and geometry.distance >= rows.supports[i] + depth[0]):
+                if not geometry.active or geometry.distance >= reach:
                     continue
                 eligible_maps += 1
                 for offset in range(offsets):
@@ -111,6 +121,7 @@ def _diagnostic_kernel():
         counts[i, 7] = weighted_images
         counts[i, 8] = polygon_share_calls
         counts[i, 9] = polygon_outside_support
+        counts[i, 10] = scatter_bound_visits
 
     return count_work
 
@@ -264,7 +275,8 @@ def workload(launch, counter, device):
 
     columns = ("query_element_visits", "eligible_query_elements", "contributing_query_elements",
                "eligible_image_maps", "donor_visits", "donor_support_tests_passed",
-               "active_images", "positive_weight_images", "polygon_share_calls", "polygon_outside_support")
+               "active_images", "positive_weight_images", "polygon_share_calls", "polygon_outside_support",
+               "scatter_bound_donor_visits")
     counts = torch.zeros((full_rows, len(columns)), dtype=torch.int32, device=device)
     with torchWarpStream(device):
         wp.launch(counter, full_rows,
@@ -287,6 +299,8 @@ def workload(launch, counter, device):
     else:
         if not weighted:
             del total["positive_weight_images"]
+        if gather:
+            del total["scatter_bound_donor_visits"]
         if kind != "polygons" or rows.points.shape[0] <= 4:
             del total["polygon_share_calls"], total["polygon_outside_support"]
     active = total["contributing_query_elements"]
@@ -401,6 +415,7 @@ def run_benchmark(scheme, order, nx, precision, device, repeats, inspect_only, o
         "contributing_query_elements": "Elements with an active image or a nonzero traction gradient",
         "eligible_image_maps": "Maps surviving the query-side prefilter, including corners",
         "donor_visits": "Gas candidates visited across all eligible maps, before donor-radius filtering",
+        "scatter_bound_donor_visits": "Gas candidates visited once per row to bound live scatter support",
         "donor_support_tests_passed": "Visited gas candidates within the map's support-distance bound",
         "active_images": "Reflected donors inside the live gather or scatter support",
         "positive_weight_images": "Clipped images with positive meshless kernel weight",
