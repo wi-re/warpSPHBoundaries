@@ -46,9 +46,8 @@ def _images(rows: fb.InteractionRows, donors: wp.array(dtype=vec2), depth: wp.ar
         for mode in range(fb.image_count(rows)):
             geometry = fb.image_geometry(rows, hit, mode)
             if geometry.active and geometry.distance < image_band:
-                image = fb.reflect_image(geometry, donors[i], rows)
-                offset = image.position - geometry.query
-                if image.active and wp.dot(offset, offset) < h * h:
+                image = fb.reflect_image(geometry, donors[i], rows, h)
+                if image.active:
                     positions += image.position
                     normals += image.normal
                     second_normals += image.second_normal

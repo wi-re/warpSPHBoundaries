@@ -90,9 +90,10 @@ def _diagnostic_kernel():
                         donor_reach += 1
                         active, displacement, image = reflectedDisplacement(geometry, rows, donor, support)
                         if geometry.element >= 4:
-                            polygon_share_calls += 1
                             if wp.dot(displacement, displacement) >= support * support:
                                 polygon_outside_support += 1
+                            else:
+                                polygon_share_calls += 1
                         if active:
                             active_images += 1
                             if weighted and image.jacobian * sphKernel_(displacement, support, kernel) > scalar_t(0):
@@ -403,8 +404,8 @@ def run_benchmark(scheme, order, nx, precision, device, repeats, inspect_only, o
         "donor_support_tests_passed": "Visited gas candidates within the map's support-distance bound",
         "active_images": "Reflected donors inside the live gather or scatter support",
         "positive_weight_images": "Clipped images with positive meshless kernel weight",
-        "polygon_share_calls": "Convex polygon donor images evaluated for an area share after the distance bound",
-        "polygon_outside_support": "Convex polygon area-share calls with an image outside the exact live support",
+        "polygon_share_calls": "Convex polygon images requiring shares inside the exact live support",
+        "polygon_outside_support": "Convex polygon images rejected before evaluating the area share",
         "approaching_query_elements": "Overlapping CFL entries with positive wall-relative closing speed",
         "limited_rows": "Rows whose timestep decreased during this discretization's CFL launch",
     }

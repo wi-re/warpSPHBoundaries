@@ -305,14 +305,14 @@ The physical support can reach or exceed the disc radius. The radial
 donor chart is unchanged. `image_count` and `image_geometry`
 enumerate a disc's radial map, a container plane and its ending corner,
 or a convex obstacle plane. Only the container uses a double reflection.
-`reflect_image(geometry, donor, rows)` returns the image position in the
+`reflect_image(geometry, donor, rows, support)` returns the image position in the
 query chart, its outward normals for slip and its effective area multiplier.
 The multiplier includes the [polygon partition](derivations/crk-planar-live.md#convex-polygon-obstacles)
 on a convex obstacle. It is one on container walls and
 $(R-d)/(R+d)$ for a radial reflection of a donor at signed gap $-R<d<R$
 from a disc of radius $R$. The warpSPH operation owns field reflection and
-the choice of gather and scatter supports, and clips each image at its
-requested support. It may consume candidates outside the query support.
+the choice of gather and scatter supports. The map clips the image before
+evaluating finite-edge shares. It may consume candidates outside the query support.
 `reflection_search_support` takes the depth as input and accumulates the
 maximum required real-pair reach in a copy of the physical supports for Core
 search and reuse checks. For the combined polygon group, search elements

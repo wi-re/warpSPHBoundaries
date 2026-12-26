@@ -130,15 +130,17 @@ def _polygon_share(rows: InteractionRows, owner: int, inside: vec2, depth: scala
 
 
 @wp.func
-def reflect_image(geometry: ImageGeometry, donor: vec2, rows: InteractionRows) -> ReflectedImage:
+def reflect_image(geometry: ImageGeometry, donor: vec2, rows: InteractionRows,
+                  support: scalar_t) -> ReflectedImage:
     """Map a donor to the query chart and return the physical area multiplier.
 
     Normals point into the gas. Inactive or out-of-chart images carry no
-    measure. Clip the position at the gather or scatter support in the caller.
+    measure. The caller supplies its live gather or scatter support.
     """
     result = ReflectedImage()
     if not geometry.active:
         return result
+    gap = scalar_t(0)
     if geometry.radius > scalar_t(0):
         radial = minimumImageDistance(donor, geometry.origin, rows.domain, 2)
         normal, jacobian = disc_image(radial, geometry.radius)
@@ -155,11 +157,16 @@ def reflect_image(geometry: ImageGeometry, donor: vec2, rows: InteractionRows) -
         result.second_normal = geometry.second_normal
         result.position = donor - scalar_t(2) * (gap * result.normal + second_gap * result.second_normal)
         result.jacobian = scalar_t(1)
-        if geometry.element >= 4:
-            inside = result.position if gap >= scalar_t(0) else donor
-            result.jacobian = _polygon_share(rows, geometry.element, inside, wp.abs(gap))
-            if result.jacobian == scalar_t(0):
-                return result
+    # The supporting-plane mirror fixes the image position independently
+    # of its area share. Only in-support images need the finite-edge sum.
+    offset = geometry.query - result.position
+    if not (wp.dot(offset, offset) < support * support):
+        return result
+    if geometry.element >= 4:
+        inside = result.position if gap >= scalar_t(0) else donor
+        result.jacobian = _polygon_share(rows, geometry.element, inside, wp.abs(gap))
+        if result.jacobian == scalar_t(0):
+            return result
     result.active = True
     return result
 

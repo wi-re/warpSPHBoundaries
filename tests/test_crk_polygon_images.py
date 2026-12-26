@@ -28,9 +28,8 @@ def _observe_images(rows: fb.InteractionRows, pairs: int, observed: wp.array3d(d
         # The image can overlap the support when its owning finite edge does not.
         for chart in range(fb.image_count(rows)):
             geometry = fb.image_geometry(rows, hit, chart)
-            image = fb.reflect_image(geometry, donor, rows)
-            r = rows.positions[i] - image.position
-            if image.active and wp.dot(r, r) < h * h:
+            image = fb.reflect_image(geometry, donor, rows, h)
+            if image.active:
                 edge = int(hit.element) - 4
                 weight = image.jacobian
                 observed[i, edge, 0] += weight
