@@ -269,6 +269,26 @@ a centre crosses cannot supply the missing earlier deceleration. The
 sampled trajectory itself fails later and is not a continuum reference.
 The 1D [face-share issue](crk-support-crossings.md) remains separate.
 
+### Reading a trajectory at a polygon vertex
+
+For a stationary convex obstacle let $n_e$ be the unit normal from
+the solid into the gas and $a_e$ a point on edge $e$. Inside the solid
+the signed gap is $g(x)=\max_e n_e\cdot(x-a_e)$. Where one face wins,
+$\dot g=n_e\cdot v$. At a tie the one-sided rates can differ even
+for continuous $v$. In particular a particle can pass through the tip
+and return to gas without reversing velocity. Outside the obstacle
+measure distance to the finite segments, including their endpoints.
+The nearest normal here is a diagnostic only. The solver sums all
+supported edge tractions.
+
+The [stage report](../../scripts/report_crk_sidewall_impulse.py) projects
+the gas and wall forces onto $-n_e$, so positive values point into
+the local face. For a measured matched-area stage, let
+$r_i=V_i\rho_i/m_i$. Replacing only the traction multiplier at frozen
+pressure, velocity and geometry gives $F_g+F_w/r_i$. This measures
+the instantaneous effect of the area. A second integrated trajectory
+is needed to compare actual passage, pressures and velocities.
+
 ## Separating the transverse impulse at a diaphragm
 
 In a planar Sod wave with slip sidewalls, the transverse velocity ahead

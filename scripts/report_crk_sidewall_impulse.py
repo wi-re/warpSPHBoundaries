@@ -1,8 +1,10 @@
-"""Summarize the reflected Sod wedge's measured CRKSPH midpoint impulse."""
+"""Summarize the reflected Sod wall forces recorded at actual CRKSPH stages."""
 
 import argparse
+from collections import Counter
 import csv
 import json
+from os.path import relpath
 from pathlib import Path
 from statistics import median
 
@@ -15,21 +17,24 @@ from report_crk_sod_cylinder import geometry, plt
 from report_reflected_sod_cylinder import load_accepted
 
 
-def audit_history(folder):
-    with (folder / 'sidewall-stages.csv').open(newline='') as stream:
+def audit_history(folder, prefix='sidewall'):
+    with (folder / f'{prefix}-stages.csv').open(newline='') as stream:
         samples = [
             dict(sample=row['sample'], **{name: float(value) for name, value in row.items()
                                         if name != 'sample' and value != ''})
             for row in csv.DictReader(stream)
         ]
-    with (folder / 'sidewall-closure.csv').open(newline='') as stream:
+    with (folder / f'{prefix}-closure.csv').open(newline='') as stream:
         closure = [{name: float(value) for name, value in row.items()} for row in csv.DictReader(stream)]
     accepted = load_accepted(folder / 'accepted.csv')
     if [row['t'] for row in closure] != [row['t'] for row in accepted[1:]]:
         raise ValueError('Instrumented closure times differ from accepted.csv')
-    by_uid = {uid: [] for uid in UIDS}
+    by_uid = {uid: [] for uid in UIDS} if prefix == 'sidewall' else {}
     for sample in samples:
-        by_uid[int(sample['uid'])].append(sample)
+        uid = int(sample['uid'])
+        if prefix == 'obstacle':
+            by_uid.setdefault(uid, [])
+        by_uid[uid].append(sample)
     return by_uid, closure, accepted
 
 
@@ -44,9 +49,9 @@ def compare_reference(reference, accepted, by_uid):
     compared = 0
     with h5py.File(path) as archive:
         uids = archive['combinedUIDs'][:]
-        ids = {uid: int(np.flatnonzero(uids == uid).item()) for uid in UIDS}
+        ids = {uid: int(np.flatnonzero(uids == uid).item()) for uid in by_uid}
         for t, key in frames(archive):
-            if t not in run_times[UIDS[0]]:
+            if t not in run_times[next(iter(by_uid))]:
                 continue
             if 'frameUIDs' in archive and not np.array_equal(uids, archive['frameUIDs'][key][:]):
                 raise ValueError(f'{path} has different UIDs at {t:.9g}')
@@ -62,18 +67,10 @@ def compare_reference(reference, accepted, by_uid):
     return identical, shared, compared, maxima
 
 
-def integrate(history):
-    first, *samples = history
-    if first['sample'] != 'initial' or first['t'] != 0 or first['gap'] <= 0:
-        raise ValueError('The tracked row must start on the gas side')
-    # Contributions to outward velocity and displacement from each sampled
-    # force. The midpoint velocity carries prior impulses plus half a base kick.
-    gv = wv = gy = wy = 0.
-    trajectory = []
+def accepted_stages(history):
     open_stages = {}
-    sign = first['normal_y']
-    v0 = sign * first['vy']
-    for row in samples:
+    steps = []
+    for row in history[1:]:
         if row['sample'] in ('base', 'midpoint'):
             open_stages[row['sample']] = row
         if row['sample'] != 'accepted':
@@ -82,7 +79,24 @@ def integrate(history):
             item['end_t'] != row['t'] or item['attempt'] != row['attempt'] for item in open_stages.values()
         ):
             raise ValueError('An accepted update is missing its production stages')
-        base, mid = open_stages.pop('base'), open_stages.pop('midpoint')
+        steps.append(dict(row=row, base=open_stages.pop('base'), mid=open_stages.pop('midpoint')))
+    if not steps or open_stages:
+        raise ValueError('Expected complete accepted midpoint observations')
+    return steps
+
+
+def integrate(history):
+    first = history[0]
+    if first['sample'] != 'initial' or first['t'] != 0 or first['gap'] <= 0:
+        raise ValueError('The tracked row must start on the gas side')
+    # Contributions to outward velocity and displacement from each sampled
+    # force. The midpoint velocity carries prior impulses plus half a base kick.
+    gv = wv = gy = wy = 0.
+    trajectory = accepted_stages(history)
+    sign = first['normal_y']
+    v0 = sign * first['vy']
+    for step in trajectory:
+        row, base, mid = (step[key] for key in ('row', 'base', 'mid'))
         dt = row['dt']
         gy += dt * gv + sign * .5 * dt**2 * base['gas_ay']
         wy += dt * wv + sign * .5 * dt**2 * base['wall_ay']
@@ -90,11 +104,8 @@ def integrate(history):
         wv += sign * dt * mid['wall_ay']
         actual_v = sign * row['vy']
         actual_y = first['gap'] - row['gap']
-        trajectory.append(dict(row=row, base=base, mid=mid, gv=gv, wv=wv, gy=gy, wy=wy,
-                               v=actual_v, y=actual_y, v_error=actual_v - (v0 + gv + wv),
-                               y_error=actual_y - (v0 * row['t'] + gy + wy)))
-    if not trajectory or open_stages:
-        raise ValueError('Expected complete accepted midpoint observations')
+        step.update(gv=gv, wv=wv, gy=gy, wy=wy, v=actual_v, y=actual_y,
+                    v_error=actual_v - (v0 + gv + wv), y_error=actual_y - (v0 * row['t'] + gy + wy))
     return trajectory
 
 
@@ -302,6 +313,184 @@ def fmt(value):
     return format(value, '.6g') if isinstance(value, (int, float)) else value
 
 
+def obstacle_projection(rows, spec):
+    import torch
+    from warpSPH.geometry import getSDF
+
+    from report_sod_cylinder_impact import polygon_outline
+
+    points = torch.tensor([[row['x'], row['y']] for row in rows], dtype=torch.float64, device='cpu')
+    vertices = torch.as_tensor(polygon_outline(spec), device='cpu')
+    ends = vertices.roll(-1, dims=0)
+    segment = getSDF('segment')['function']
+    nearest = torch.stack([segment(points, a, b) for a, b in zip(vertices, ends)], dim=1).argmin(dim=1)
+    edges = (ends - vertices).numpy()
+    inward = np.stack((-edges[:, 1], edges[:, 0]), axis=1) / np.linalg.norm(edges, axis=1)[:, None]
+    length = spec['L']
+    for row, face in zip(rows, nearest.tolist(), strict=True):
+        normal = inward[face]
+        velocity = float(normal @ (row['vx'], row['vy']))
+        ratio = gas = wall = density_net = None
+        if 'query_area' in row:
+            ratio = row['query_area'] * row['rho'] / row['mass']
+            gas = row['mass'] * float(normal @ (row['gas_ax'], row['gas_ay']))
+            wall = row['mass'] * float(normal @ (row['wall_ax'], row['wall_ay']))
+            density_net = gas + wall / ratio
+            x, y = row['x'], row['y']
+            if min(x, length - x, .25 * length - abs(y)) <= row['H']:
+                raise ValueError('The selected wall force can include the channel wall')
+        yield face, velocity, ratio, gas, wall, None if gas is None else gas + wall, density_net
+
+
+def integrated_errors(initial, trace):
+    dt = np.array([step['row']['dt'] for step in trace])
+    kicks = np.array([[[step['mid'][f'{force}_a{axis}'] for axis in 'xy']
+                       for force in ('gas', 'wall')] for step in trace])
+    base = np.array([[[step['base'][f'{force}_a{axis}'] for axis in 'xy']
+                      for force in ('gas', 'wall')] for step in trace])
+    velocity_change = np.cumsum(dt[:, None, None] * kicks, axis=0)
+    change_at_base = np.concatenate([np.zeros_like(velocity_change[:1]), velocity_change[:-1]])
+    drift = dt[:, None, None] * (change_at_base + .5 * dt[:, None, None] * base)
+    v0 = np.array([initial['vx'], initial['vy']])
+    x0 = np.array([initial['x'], initial['y']])
+    velocity = v0 + velocity_change.sum(axis=1)
+    position = x0 + np.cumsum(dt)[:, None] * v0 + np.cumsum(drift, axis=0).sum(axis=1)
+    observed_v = np.array([[step['row'][key] for key in ('vx', 'vy')] for step in trace])
+    observed_x = np.array([[step['row'][key] for key in ('x', 'y')] for step in trace])
+    return np.abs(velocity - observed_v).max(), np.abs(position - observed_x).max()
+
+
+def write_obstacle_report(folder, reference, output):
+    import torch
+    from warpSPHBootstrap import bootstrap
+
+    from report_reflected_sod_cylinder import MATCH, cylinder_input
+    from report_sod_obstacle_history import read_run
+
+    config, _ = cylinder_input(folder, include_polygons=True)
+    original, _ = cylinder_input(reference, include_polygons=True)
+    spec = config['spec']
+    if (spec['scheme'] != 'CRKSPH' or spec['params']['wallRepresentation'] != 'reflected'
+            or spec['params']['obstacleShape'] != 'polygon' or spec['particleOrder'] != 'input'
+            or any(spec[key] != original['spec'][key] for key in MATCH)
+            or config['solverConfig'] != original['solverConfig']):
+        raise ValueError('Expected matched reflected Sod CRKSPH polygon inputs in input UID order')
+    bootstrap(precision=spec['precision'], initWarp=False, setArchList=False)
+    torch.set_num_threads(1)
+    dx = geometry(spec)[1]
+    histories, closure, accepted = audit_history(folder, 'obstacle')
+    steps = {uid: accepted_stages(history) for uid, history in histories.items()}
+    check_saved_reconstruction(histories, steps, np.dtype(spec['precision']))
+    same, shared, frames_matched, field_error = compare_reference(reference, accepted, histories)
+    times = [row['t'] for row in accepted[1:]]
+    if any([step['row']['t'] for step in trace] != times for trace in steps.values()):
+        raise ValueError('A witness is missing accepted-clock samples')
+    err_v, err_x = np.max([integrated_errors(histories[uid][0], trace) for uid, trace in steps.items()], axis=0)
+    endpoints = [step['row'] for trace in steps.values() for step in trace if step['row']['gap'] < 0]
+    trials = [row for history in histories.values() for row in history
+              if row['sample'].endswith('midpoint') and row['gap'] < 0]
+    counts = Counter(row['t'] for row in endpoints)
+    mismatches = [row for row in accepted if counts[row['t']] != row['inObstacle']]
+    minima = {time: min(row['gap'] for row in endpoints if row['t'] == time) for time in counts}
+    minimum_matches = sum(minima.get(row['t']) == row['minObstacleGap'] for row in accepted if row['inObstacle'])
+    positive_clocks = sum(row['inObstacle'] > 0 for row in accepted)
+    uid_counts = Counter(row['uid'] for row in endpoints)
+    isolated = [row for row in endpoints if uid_counts[row['uid']] == 1]
+    field_diffs = ', '.join(f'{name} {value:.2g}' for name, value in field_error.items())
+    lines = [
+        '# Reflected CRKSPH polygon crossings', '',
+        f'{same}/{shared} shared accepted diagnostic rows matched the original, including startup. '
+        f'Across {frames_matched} saved reference clocks the maximum stage-export endpoint field differences '
+        f'were {field_diffs}. The exported acceleration split and accepted midpoint reconstruction '
+        f'reproduced the recorded {spec["precision"]} values exactly over {len(closure)} steps. '
+        f'Integrating the gas and wall terms separately from startup in both Cartesian directions gave '
+        f'maximum component residuals of {err_v:.3g} in speed and {err_x:.3g} in position.', '',
+        f'{len(histories)} witnesses covered {len(accepted) - len(mismatches)}/{len(accepted)} accepted counts '
+        f'and matched the minimum gap on {minimum_matches}/{positive_clocks} penetrating accepted clocks. '
+        f'The global peak accepted count was {max(row["inObstacle"] for row in accepted):g}. '
+        f'The trace observed {int(sum(row["attempts"] - 1 for row in closure))} discarded attempts.', '',
+    ]
+    if mismatches:
+        _, _, saved, _, uids, gaps, _ = read_run(reference)
+        saved_times = np.array([row['time'] for row in saved])
+        for row in mismatches:
+            t = row['t']
+            j = int(np.searchsorted(saved_times, t))
+            a, b = max(j - 1, 0), min(j, len(saved) - 1)
+            outside_roster = np.flatnonzero(~np.isin(uids, list(histories)))
+            bracketing = gaps[[a, b]][:, outside_roster].min(axis=0)
+            candidates = uids[outside_roster[np.argsort(bracketing)[:7]]]
+            lines.append(f'At t={t:.9f} the roster found {counts[t]} of {row["inObstacle"]:g} penetrating gas rows. '
+                         f'Closest untracked UIDs at saved t={saved_times[a]:.9f} and t={saved_times[b]:.9f} '
+                         f'were {", ".join(map(str, candidates))}. The missing row at the intervening clock is unresolved.')
+        lines.append('')
+    for row in isolated:
+        lines.append(f'UID {int(row["uid"])} was negative at just one accepted clock, '
+                     f't={row["t"]:.9f}, with gap {row["gap"] / dx:.6g} Δx.')
+    if isolated:
+        lines.append('')
+    lines += [
+        'The first negative observations and deepest penetrations below are discrete. Midpoint extrema '
+        'cover the traced witnesses. Face numbers are zero-based vertex indices for the nearest finite '
+        'segment in the configured CCW outline. Positive velocity and force point into that face. The '
+        'gas column includes pressure and viscosity. Wall forces sum the contributing obstacle edges. '
+        'Every displayed RHS row has its support clear of the outer channel walls.', '',
+        'The frozen density-area net is $F_g+F_w/(V\\rho/m)$, which replaces the wall multiplier '
+        '$V$ with $m/\\rho$ at the recorded stage while holding pressure, approach, support, gas force '
+        'and geometry fixed. Accepted endpoint pressure comes from the EOS. Stage pressure is the value '
+        'used by the RHS.', '',
+    ]
+    deepest = min(endpoints, key=lambda row: row['gap'])
+    events = [
+        ('First accepted', min(endpoints, key=lambda row: row['t'])),
+        ('First midpoint', min(trials, key=lambda row: row['t'])),
+        ('Deepest accepted', deepest),
+        ('Deepest midpoint', min(trials, key=lambda row: row['gap'])),
+    ]
+    groups = {}
+    for label, row in events:
+        groups.setdefault((int(row['uid']), row['end_t'], row['attempt']), []).append(label)
+    for (uid, endpoint, attempt), labels in groups.items():
+        rows = [row for row in histories[uid] if row.get('end_t') == endpoint and row['attempt'] == attempt]
+        heading = ' and '.join([labels[0], *(label.lower() for label in labels[1:])])
+        lines.extend([
+            f'## {heading} · UID {uid}', '',
+            '| Sample | t | Gap / Δx | Face | Inward velocity | Pressure | Vρ/m | Gas force | Wall force | Net force | Frozen density-area net |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+        ])
+        for row, projection in zip(rows, obstacle_projection(rows, spec), strict=True):
+            face, velocity, *forces = projection
+            cells = (row['sample'], f'{row["t"]:.9f}', row['gap'] / dx, face, velocity,
+                     row.get('p', row['p_eos']), *forces)
+            lines.append('| ' + ' | '.join(fmt(value) for value in cells) + ' |')
+        lines.append('')
+    uid = int(deepest['uid'])
+    after = [row for row in histories[uid] if row['t'] > deepest['t']]
+    midpoint = next((row for row in after if row['sample'].endswith('midpoint')), None)
+    clear = next((row for row in after if row['sample'] == 'accepted' and row['gap'] >= 0), None)
+    recovery = [(label, row) for label, row in (('Deepest accepted', deepest),
+                ('Next midpoint', midpoint), ('First clear accepted', clear)) if row is not None]
+    if midpoint is not None or clear is not None:
+        normal_motion = list(obstacle_projection([row for _, row in recovery], spec))
+        lines.extend([
+            f'## Return to the gas side · UID {uid}', '',
+            '| Observation | t | Gap / Δx | Face | vx | vy | Inward velocity |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+        ])
+        for (label, row), (face, velocity, *_) in zip(recovery, normal_motion, strict=True):
+            cells = (label, f'{row["t"]:.9f}', row['gap'] / dx, face, row['vx'], row['vy'], velocity)
+            lines.append('| ' + ' | '.join(fmt(value) for value in cells) + ' |')
+        lines.append('')
+        start_face, next_face = normal_motion[0][0], normal_motion[1][0]
+        if start_face != next_face and all(min(row['vx'], row['vy']) > 0 for _, row in recovery):
+            lines.extend([f'The nearest face changes from {start_face} to {next_face}. Both Cartesian '
+                          'velocity components remain positive through these observations.', ''])
+    lines.append(f'[Recorded stages]({relpath(folder / "obstacle-stages.csv", output.parent)}) · '
+                 f'[Original accepted records]({relpath(reference / "accepted.csv", output.parent)})')
+    output.write_text('\n'.join(lines) + '\n')
+    return output
+
+
 def check_matched_volume_inputs(baseline, changed):
     """Admit two runs with the same registered case, settings and archived initial gas."""
     before, after = (json.loads((run / 'resolved.json').read_text()) for run in (baseline, changed))
@@ -332,6 +521,64 @@ def check_matched_volume_inputs(baseline, changed):
                 raise ValueError(f'Matched-volume archives differ in initial {key}')
         gas_count = int(np.count_nonzero(a['combinedKinds'][:] == 0))
     return before, after, gas_count
+
+
+def plot_obstacle_passage(changed, baseline):
+    """Follow the same centre on both accepted clocks at the deepest penetration."""
+    from report_sod_cylinder_impact import polygon_outline
+
+    _, config, _ = check_matched_volume_inputs(baseline, changed)
+    spec = config['spec']
+    dx = geometry(spec)[1]
+    histories = []
+    for folder in (baseline, changed):
+        records, _, accepted = audit_history(folder, 'obstacle')
+        steps = {uid: accepted_stages(rows) for uid, rows in records.items()}
+        check_saved_reconstruction(records, steps, np.dtype(spec['precision']))
+        if any([s['row']['t'] for s in trace] != [r['t'] for r in accepted[1:]] for trace in steps.values()):
+            raise ValueError('Missing accepted observations in the obstacle trace')
+        histories.append({uid: [s['row'] for s in trace] for uid, trace in steps.items()})
+    deepest = min((r for rows in histories[1].values() for r in rows), key=lambda r: r['gap'])
+    uid = int(deepest['uid'])
+    if deepest['gap'] >= 0 or uid not in histories[0]:
+        raise ValueError('Need a penetrating centre traced in both runs')
+    outline = polygon_outline(spec)
+    centre = np.array([deepest['x'], deepest['y']])
+    polygon = (outline - centre) / dx
+    fig = plt.figure(figsize=(11, 5.6), layout='constrained')
+    grid = fig.add_gridspec(2, 2, width_ratios=(1.1, 1))
+    path = fig.add_subplot(grid[:, 0])
+    gap = fig.add_subplot(grid[0, 1])
+    pressure = fig.add_subplot(grid[1, 1], sharex=gap)
+    path.fill(*polygon.T, color='#e1e6eb', ec='#526170', lw=1.7, label='Solid obstacle')
+    path.set(xlim=(-.64, .64), ylim=(-.64, .64), aspect='equal',
+             xlabel='Horizontal distance / Δx', ylabel='Vertical distance / Δx')
+    path.set_title('Path relative to the deepest point', loc='left', weight='bold')
+    gap.set_title('Signed gap / Δx', loc='left', weight='bold')
+    pressure.set_title('Gas pressure', loc='left', weight='bold')
+    pressure.set_xlabel('Time')
+    for ax in (gap, pressure):
+        ax.grid(axis='y', alpha=.2)
+        ax.axvline(deepest['t'], ls=':', color='#657584')
+        ax.spines[['top', 'right']].set_visible(False)
+    gap.axhline(0., color='#526170')
+    gap.tick_params(labelbottom=False)
+    for history, label, colour in zip(histories, ('Density area', 'Fitted area'), ('#007b83', '#b54619')):
+        rows = [r for r in history[uid] if abs(r['t'] - deepest['t']) <= .014]
+        t, x, y, g, p = np.array([[r[k] for k in ('t', 'x', 'y', 'gap', 'p_eos')] for r in rows]).T
+        style = dict(color=colour, lw=2, marker='o', ms=4)
+        path.plot((x - centre[0])/dx, (y - centre[1])/dx, label=label, **style)
+        gap.plot(t, g/dx, **style)
+        pressure.plot(t, p, **style)
+    path.plot(0, 0, 'o', color='#b54619', mec='white', ms=10)
+    path.legend(frameon=False, loc='upper left')
+    gap.set_ylim(gap.get_ylim())
+    gap.axhspan(gap.get_ylim()[0], 0., color='#e1e6eb', zorder=-1)
+    fig.suptitle(f'CRKSPH   /   Gas particle {uid} at the polygon wall', weight='bold', fontsize=16)
+    output = changed / 'obstacle-passage.png'
+    fig.savefig(output, dpi=160)
+    plt.close(fig)
+    return output
 
 
 def bracket(trace, anchor, sample):
@@ -523,8 +770,13 @@ if __name__ == '__main__':
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--reference', type=Path, help='Original trajectory for an identical-run audit')
     source.add_argument('--baseline', type=Path, help='Baseline probe run for a matched-volume comparison')
+    parser.add_argument('--output', type=Path, help='Markdown path for a polygon obstacle report')
     args = parser.parse_args()
-    if args.baseline is not None:
+    if args.baseline is not None and (args.run / 'obstacle-stages.csv').is_file():
+        print(plot_obstacle_passage(args.run, args.baseline))
+    elif args.baseline is not None:
         print(write_matched_volume_report(args.run, args.baseline))
+    elif (args.run / 'obstacle-stages.csv').is_file():
+        print(write_obstacle_report(args.run, args.reference, args.output or args.run.parent / 'forces.md'))
     else:
         print(write_report(args.run, args.reference))
