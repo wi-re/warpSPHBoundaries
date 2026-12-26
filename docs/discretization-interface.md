@@ -292,25 +292,32 @@ continued gas state and chooses its number, mass and volume factors.
 
 **Two-dimensional gas images.** Request `Term.reflected_image` before constructing the
 adjacency for a positive single-disc obstacle or a clockwise rectangular
-container with four connected directed edges. The rectangle uses a
-nonperiodic domain. Before search, pass the placed `ElementGroups` to
+container with four connected directed edges. The rectangle can enclose
+one positive disc or one strictly convex counter-clockwise polygon.
+For two polygon bodies supply the container first. The two loops share
+one polygon group and CSR. The rectangle uses a nonperiodic domain.
+Before search, pass the placed `ElementGroups` to
 `evaluate` with `validate_reflection` and a shared zeroed scalar output.
 It accumulates the maximum penetration depth across groups. A crossed
 centre remains a signed query and donor. Invalid geometry and a query
 at the disc centre with no radial normal set the shared invalid status.
 The physical support can reach or exceed the disc radius. The radial
 donor chart is unchanged. `image_count` and `image_geometry`
-enumerate a disc's radial map or an edge's plane and its ending corner. The
-corner reflects in both adjacent faces. `reflect_image` returns the image
-position in the query chart, its outward normals for slip and the magnitude
-of the area Jacobian. That multiplier is one on flat boundaries and
+enumerate a disc's radial map, a container plane and its ending corner,
+or a convex obstacle plane. Only the container uses a double reflection.
+`reflect_image(geometry, donor, rows)` returns the image position in the
+query chart, its outward normals for slip and its effective area multiplier.
+The multiplier includes the [polygon partition](derivations/crk-planar-live.md#convex-polygon-obstacles)
+on a convex obstacle. It is one on container walls and
 $(R-d)/(R+d)$ for a radial reflection of a donor at signed gap $-R<d<R$
 from a disc of radius $R$. The warpSPH operation owns field reflection and
 the choice of gather and scatter supports, and clips each image at its
 requested support. It may consume candidates outside the query support.
 `reflection_search_support` takes the depth as input and accumulates the
-maximum box and disc reach in a copy of the physical supports for Core
-search and reuse checks. Subtract the depth from the image geometry distance
+maximum required real-pair reach in a copy of the physical supports for Core
+search and reuse checks. For the combined polygon group, search elements
+to three times the maximum trial support plus twice the penetration depth.
+Subtract the depth from the image geometry distance
 before early clipping. See [signed search bounds](derivations/crk-planar-live.md#signed-contact-and-search-coverage).
 Analytic pressure assembly still requests
 `kernel_gradient` independently of image enumeration.

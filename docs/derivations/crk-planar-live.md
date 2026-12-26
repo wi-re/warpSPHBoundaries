@@ -62,6 +62,96 @@ would change the density of the image. Add
 $J_j V_j (v'_j-v_i)\otimes\nabla K_{ij}$ to the velocity gradient.
 Images create no new particles, masses, gas forces or gas pair work.
 
+## Convex polygon obstacles
+
+The gas occupies the **outside** of a counter-clockwise obstacle. At a
+rectangular container corner three quadrants need filling. At a convex
+obstacle tip only the interior wedge needs filling. Extending both
+supporting lines indefinitely would reflect gas back into gas and count
+part of the solid twice. The obstacle therefore uses one reflection per
+face and no double reflection. The solver still integrates pressure
+along each actual finite edge, with one reaction and moment per edge.
+Neither the pressure law nor the real gas stencil changes at a tip.
+
+For a point $y$ inside the convex solid let $n_e$ be the outward unit
+normal of the finite segment $e$, $a_e$ a point on it, and define
+
+$$
+d_e(y)=(a_e-y)\cdot n_e,\quad
+m(y)=\min_e d_e(y),\quad r_e(y)=\operatorname{dist}(y,e).
+$$
+
+The ball of radius $m$ centred at $y$ fits inside every half-plane.
+Where it touches a nearest plane it is still in every other half-plane,
+so this contact lies on the finite segment. Thus $\min r_e=m$.
+Choosing just that nearest face would switch the full discrete weight
+when an image moves across a bisector. Instead use the local diameter
+as a blending length and normalize the linear shares
+
+$$
+c_e=(2m-r_e)_+,\qquad w_e=c_e/\sum_f c_f .
+$$
+
+This length is a geometric modelling choice. It gives continuous shares
+in the open solid, compact face reach and a denominator at least $m$.
+Outside the solid all shares vanish. On an open face only that face
+has weight one. At a vertex divide equally among the incident faces.
+An exact vertex has no unique slip normal. The limiting velocity
+extension there can depend on the approach direction.
+
+Write $S_e$ for reflection in the supporting line. For $m>0$ each
+$S_e y$ is on the gas side of that plane and hence outside the solid.
+The absolute determinant is one. Changing variables in each reflected
+integral gives
+
+$$
+\sum_e\int_{\mathrm{gas}}w_e(S_e q)\,f(S_e q)\,dq
+=\int_{\mathrm{solid}}\left(\sum_e w_e(y)\right) f(y)\,dy
+=\int_{\mathrm{solid}} f(y)\,dy .
+$$
+
+This coverage identity assumes the inverse donors are available, as
+for an isolated obstacle. It does not guarantee a discrete lattice
+identity or a unique continuation of a nonuniform field. The returned
+area multiplier includes $w_e$ once. At fixed donor and pose the
+weight is independent of the query, including in CRK derivatives.
+For a donor that has crossed a face, evaluate the same share at the
+interior member of the pair $(q,S_e q)$, retaining $S_e q$ as the
+actual image. This continues a flat reflection through contact.
+
+### Search bounds for an obstacle
+
+Let $P$ be the largest penetration across all bodies and $H$ the
+physical support being evaluated. For an interior image within $H$
+of a query, $m\le H+P$ by the signed distance bound. For a crossed
+donor use $m\le P$. Reflection preserves distance to the finite
+segment. A contributing segment is therefore within $2(H+P)$ of
+both donor and image, and within $3H+2P$ of the query. The donor and
+image are at most $4(H+P)$ apart. This gives the real-pair bound
+$5H+4P$. A query can need an edge on the far side of a corner even
+when its own support misses the segment.
+
+The implementation tightens the real-pair search for each endpoint
+$x$ using $g(x)=\max_e (x-a_e)\cdot n_e$. It is 1-Lipschitz and
+equals the negative depth inside. For an exterior donor the reflecting
+gap is at most $g$ and $g\le r_e$ by convexity. For a query seeing
+an interior image, $m\le H-g$. In either role a crossed donor can move
+at most $4P$ under reflection. Consequently $g\le2(H+P)$ suffices
+to select the band and the required reach there is bounded by
+
+$$H+2\max\{g,2(H-g),2P\}.$$
+
+Take the larger endpoint reach through the ordinary Core search.
+Clip every image against the original gather or scatter support.
+[Maple 128](../../maple/128_crk_polygon_images.mpl) checks a cross-face
+pair, the blend, signed contact and an oblique wedge.
+
+The admitted obstacle is one strict convex loop inside the box.
+Reject disconnected, reversed, self-intersecting or concave obstacle
+loops. Narrow passages requiring images across different bodies and
+sliding intersections such as the forward step remain outside this
+calculation. Direct gas pairs can still span a sharp tip.
+
 ## Signed contact and search coverage
 
 A negative gap records motion through the physical surface. It does not
