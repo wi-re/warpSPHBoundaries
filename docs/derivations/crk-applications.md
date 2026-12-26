@@ -12,6 +12,62 @@ are controls with their own errors. The experiments add no wall-specific
 gas law. [Maple 127](../../maple/127_crk_applications.mpl) checks the
 Euler balances and evaluates the incident shock independently.
 
+## Additional SPH consumers
+
+[Compression by scheme](../../results/compressible-walls-20261226/compression-fine/compression.png) ·
+[Disc and outer wall crossings](../../results/compressible-walls-20261226/shock-comparison/reflected-sod-cylinder.png) ·
+[Moving disc](../../results/compressible-walls-20261226/squeeze-pesph-compsph/squeeze.png) ·
+[Measurements and timings](../../results/compressible-walls-20261226/comparison.md)
+
+The same cases support CompSPH, Monaghan, pressure-energy PESPH and
+standard Godunov SPH on the paired experimental branch. The common input
+is the gas lattice and the prescribed motion. The support, startup
+thermodynamics, gas rates and timestep can differ. In particular, PESPH
+matches the initial pressure using its number-density volume. Its measured
+initial energy is the baseline for work, and its archived pressure is the
+quantity to compare with the Euler solution. Reconstructing pressure from
+mass density and thermal energy would test a different volume definition.
+The solver's `docs/crk-analytic-wall-model.md` and `docs/pesph.md` derive
+the stage sums and work identities.
+
+For these comparisons use the [reproduction flags](#reproduction) with
+`--scheme CompSPH`, `Monaghan`, `PESPH` or `GSPH` and reflected walls.
+Use the solver's `scripts/probe_crkWallControl.py` for all three cases.
+For `sodCylinder` use the registered resolution and `--exportInterval 0.003`.
+Its `accepted.csv` contains a row at startup and at each accepted step.
+Compare like resolutions, precisions and physical inputs.
+
+```sh
+python scripts/report_crk_compression.py --schemes RUN1 RUN2 RUN3 RUN4 --output RESULTS
+python scripts/report_reflected_sod_cylinder.py RUN1 RUN2 RUN3 RUN4 --output RESULTS
+python scripts/report_crk_squeeze.py RUN1 RUN2 --output RESULTS
+```
+
+### Why meshless finite mass and volume need another interface
+
+For a gas query with support \(h_i\), an image at offset \(d\) with
+area Jacobian \(J\) contributes \(JW(d,h_i)\) to the number sum
+\(\omega_i\) and \(JW(d,h_i)dd^T\) to the raw moment matrix.
+The positive-weight count must include the same images. Both methods
+use \(1/\omega_i\) for volume. Core currently computes the gas-only
+sums and immediately forms the inverse and conditioning flags inside
+`MeshlessWarp.build`. The solver has no point to add image moments
+before this step. A pressure force applied afterwards leaves an
+incorrect volume even in uniform gas.
+
+Run `python scripts/report_meshless_closed_box_geometry.py --precision float64`
+on the paired import path for the [initial-state check](../../results/meshless-closed-box-geometry/README.md).
+It passes the registered gas column to Core once and compares volumes
+with the known cell spacing. This is a geometry check only.
+
+The minimal next step would separate summation and finalization in Core,
+preserving its own inverse and rank policy. For an impermeable moving face
+the conserved wall source is \((0,F, U_b\cdot F)\) for mass, momentum and
+total energy. Ordinary MFV gas faces can still transport mass. Both
+schemes need stage-time geometry, a wall-relative signal limit and the same
+completed moments at acceptance. Higher-order reconstruction also needs
+boundary data. Neither meshless method is admitted by this implementation.
+
 ## A piston in a constant-area cylinder
 
 The 1D case resolves distance along a cylinder of unit cross section.
