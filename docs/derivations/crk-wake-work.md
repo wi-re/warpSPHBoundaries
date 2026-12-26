@@ -338,3 +338,54 @@ A clean flat-face comparison needs enough separation between the
 measured supports and all such regions. The straight Sedov box faces
 provide a check on the need for curvature under a different loading.
 They do not reproduce a translating wake.
+
+### Matched times on the straight faces
+
+The [flat replay](../../scripts/replay_crk_flat_gradient.py) starts
+from each saved reflected `sedovWalls` state. It restores the stationary
+box and advances only to the next archive frame. Each interval must
+reproduce the recorded contact counts, minimum gaps and five gas fields
+before its measurements can be used. The archive stores the timestep.
+Verify the entire contact clock by FP32 addition before using that
+fixed step in the replay. The sampled trajectory lacks the changing
+wall masses required to restart it this way. Compare only its recorded
+gas fields and times.
+
+Use the gas initially at each face midpoint, at lattice depths 0, 1,
+4 and 8. Keep the same UIDs after motion. Let $C_k$ be minus the trace
+of the velocity gradient at midpoint $k$ times the fixed step size.
+The carried densities at accepted states $a$ and $b$ come from the
+corresponding midpoint evaluations. Compare their log ratio with
+
+$$
+  \tfrac12 C_a + \sum_{k=a+1}^{b-1} C_k + \tfrac12 C_b .
+$$
+
+This aligns the two clocks even across the first shock. Compare each
+face separately before averaging. The gas can cross at one face while
+another face still has positive clearance. End the pre-contact window
+before the first crossing anywhere in the box.
+[Compression histories](../../results/crk-wake-20261226/flat/compression.png) ·
+[Gas pressure and clearance](../../results/crk-wake-20261226/flat/first-impact.png)
+
+### Does the gas spread along the face?
+
+The [archive comparison](../../scripts/report_crk_flat_gradient.py)
+tracks the two initial gas neighbours on opposite sides of each
+probe, one initial spacing away along the wall. For fixed tangent
+$e$ and normal $n$, let $d=x_+-x_-$ and $w=e^T d$. As long as their
+order is preserved,
+
+$$
+ \frac{d}{dt}\log w = \frac{e^T(v_+-v_-)}{w}.
+$$
+
+On an affine velocity field this is
+$e^T L e + (n^T d/w)e^T L n$. A tangent chord eliminates the second
+term. For smooth flow this motivates comparing log width change with
+integrated tangential strain. Track the angle to the tangent and check
+ordering at every export. The chord spans two initial spacings. Shock
+structure, shear and rotation can separate these quantities even for a
+correct pointwise derivative. The positions are accepted endpoints,
+half a step later than the carried densities. Use this comparison as a
+kinematic diagnostic only. It provides no replacement velocity gradient.
