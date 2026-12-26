@@ -33,4 +33,24 @@ jump := (q-pR)*sqrt(2/rhoR/((gamma0+1)*q+(gamma0-1)*pR)):
 star := fsolve(fan=jump,q=pR..1):
 speed := evalf((star-pR)/(rhoR*subs(q=star,jump))):
 printf("Sod [p*, speed, arrival at x0 + 1/2] %a\n",[star,speed,1/(2*speed)]):
+# Before the first boundary interaction the flow is planar. Use similarity
+# coordinate z=(x-x0)/t. The constant regions on either side of the
+# contact have different densities and the same pressure and speed.
+ustar := evalf(subs(q=star,jump)):
+rho3 := star^(1/gamma0):
+rho4 := rhoR*speed/(speed-ustar):
+tail := ustar-sqrt(gamma0*star/rho3):
+uf := 2*(z+cL)/(gamma0+1):
+rhof := (1-(gamma0-1)*uf/(2*cL))^(2/(gamma0-1)):
+if not evalb(-evalf(cL) < tail and tail < 0 and ustar < speed) then
+    error "unexpected ordering of Sod waves"
+end if:
+moment := proc(n)
+    local fanIntegral;
+    fanIntegral := int(expand(rhof*uf^n),z=-cL..tail);
+    evalf(fanIntegral + ustar^n*(rho3*(ustar-tail)+rho4*(speed-ustar)))
+end proc:
+if abs(moment(1)-(1-pR)) > 10^(-24) then error "Sod momentum balance" end if:
+printf("Sod [u*, fan tail, momentum/t, kinetic energy/t] per unit height %a\n",
+       [ustar,tail,moment(1),moment(2)/2]):
 printf("PASS axial balances and planar shock reference\n"):
