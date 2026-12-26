@@ -266,11 +266,11 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## Compressible branch review
 
-**Merge criterion, 26 December.** The 2D Sod case accepts one strictly
-convex polygon obstacle. All seven reflected schemes ran the wedge.
-CRKSPH ran both wall representations on the wedge and an asymmetric
-pentagon. Containment and cost remain open. Concave obstacles and
-overlapping solids are unsupported. 3D is outside this merge criterion.
+**Merge criterion, 26 December.** The 2D Sod case accepts one isolated
+strictly convex polygon. All seven reflected schemes ran the wedge.
+CRKSPH ran sampled and reflected walls on the wedge and pentagon.
+Setup rejects overlaps and concavity. A narrow gap can still exclude
+required donors. Containment and cost remain open. Defer 3D.
 [Polygon comparisons](results/crk-polygons-20261226/comparison.md) ·
 [Derivation](docs/derivations/crk-planar-live.md#convex-polygon-obstacles)
 
@@ -293,14 +293,16 @@ laws everywhere. No proximity switch or replacement gas scheme.
 Use matched controls to separate wall errors from inherited fluid
 errors. Record the latter without making their repair a wall task.
 
-**Current result.** All five reflected [application runs](results/crk-applications-20261226/comparison.md)
-finished. [Piston compression and disc work](docs/derivations/crk-applications.md)
-close against measured loads. A shock still moves gas centres through
-flat side walls before cylinder impact. The finer sampled run failed.
-Containment and convergence of nose pressure remain open. Investigate
-the early transverse motion at the diaphragm before changing wall physics.
-Keep the [wake and blast findings](docs/derivations/crk-wake-work.md)
-separate from the question of what penetration itself causes.
+**CRKSPH area trial.** Using the gas fit's area in all reflected 2D
+tractions removed observed outer-box exits in the Sod runs. Obstacle
+penetration increased, including passage across a pentagon corner.
+Halving the timestep left that depth nearly unchanged. Moving-disc
+work closes. The CUDA FP32 bow-shock side torque fails its independent
+check. The fine sampled failure and nose-pressure convergence remain
+open. Keep sampled defaults and the trial isolated.
+[Results and videos](results/crk-sidewalls-20261226/matched.md) ·
+[Original applications](results/crk-applications-20261226/comparison.md) ·
+[Wake and blast](docs/derivations/crk-wake-work.md)
 
 **Wall crossing.** A real gas particle centre passes from the gas side
 or the surface into the solid. Use the physical surface at the same
