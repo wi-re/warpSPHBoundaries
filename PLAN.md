@@ -270,7 +270,10 @@ change the geometry order or the outstanding physical acceptance criteria.
 PESPH, standard GSPH, MFM and MFV ran the reflected compression, impact
 and moving-disc examples. The authorized linked Core worktree exposes
 raw meshless moments before inversion. Wall physics stays in the solver.
-Flat-wall and disc containment remain open, as does FP64 disc gradient cost.
+Periodic controls reproduce the early meshless shock deficit and reverse
+flow. Local flat-wall forces remain unbalanced. Containment and FP64
+disc gradient cost remain open.
+[Dynamics and synchronized videos](results/meshless-dynamics-20261226/comparison.md) ·
 [SPH](results/compressible-walls-20261226/comparison.md) ·
 [MFM and MFV](results/meshless-walls-20261226/comparison.md) ·
 [Derivation](docs/derivations/crk-applications.md#meshless-finite-mass-and-finite-volume)
