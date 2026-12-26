@@ -32,25 +32,25 @@ def report(device, precision, destination):
     system = case.buildSystem(ctx)
     if system.state.velocities.count_nonzero() or not (rho0 == p0 == 1):
         raise ValueError("Expected stationary unit gas")
-    original_wall = crkTraction.evaluateCRKWallTraction
-    original_unit = crkTraction.computeCrkSPHAccelWarp
+    original_wall = crkTraction.evaluateWallTraction
+    original_unit = crkTraction.crkUnitForce
     stages, units = [], []
 
-    def wall_call(state, config, scheme, adjacency, stage, continuation, **kwargs):
-        result = original_wall(state, config, scheme, adjacency, stage, continuation, **kwargs)
-        stages.append((stage, continuation, result[0][:, 0]))
+    def wall_call(system, config, scheme, continuation, force, **kwargs):
+        result = original_wall(system, config, scheme, continuation, force, **kwargs)
+        stages.append((continuation, result[0][:, 0]))
         return result
 
-    def unit_call(**kwargs):
-        result = original_unit(**kwargs)
-        units.append(result[0][:, 0])
+    def unit_call(state, config, scheme, adjacency, stage, **kwargs):
+        result = original_unit(state, config, scheme, adjacency, stage, **kwargs)
+        units.append((stage, result / state.masses))
         return result
 
-    with (patch.object(crkTraction, "evaluateCRKWallTraction", wall_call),
-          patch.object(crkTraction, "computeCrkSPHAccelWarp", unit_call)):
+    with (patch.object(crkTraction, "evaluateWallTraction", wall_call),
+          patch.object(crkTraction, "crkUnitForce", unit_call)):
         update, adjacency, gas, boundary, loads = ctx.stepFunction(system, cfg.dt, cfg, params)
-    (stage, source, wall_acc), = stages
-    unit_acc, = units
+    (source, wall_acc), = stages
+    (stage, unit_acc), = units
     if boundary.status.item() or gas.velocities.count_nonzero() or stage.velocityGradient.count_nonzero():
         raise ValueError("Expected a resolved stationary stage without viscous forces")
     # Repeat unobserved to check that retaining the intermediates left the
