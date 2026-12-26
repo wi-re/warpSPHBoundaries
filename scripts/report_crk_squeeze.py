@@ -2,8 +2,9 @@
 
     python scripts/report_crk_squeeze.py RUN [MATCHED_RUN] --output results/squeeze
 
-Read the raw HDF5 export and the independent accepted-step contact log. The gas
-EOS is evaluated on the saved density and specific internal energy. Pressure
+Read the raw HDF5 export and the independent accepted-step contact log. Use
+the saved pressure-energy PESPH pressure or evaluate the ideal-gas EOS on
+saved density and specific internal energy for the other schemes. Pressure
 probes use the case's radius in initial spacings, on the exterior of the disc
 near its forward and rear points. Lateral speed is measured in the gas ahead
 of the disc within one disc radius of its centreline, with positive values
@@ -26,7 +27,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Rectangle
 import numpy as np
 
-from report_crk_live import planar_history
+from report_crk_live import REFLECTED_MOVING_SCHEMES, planar_history
 
 
 FACES = ('left', 'right', 'bottom', 'top')
@@ -61,22 +62,32 @@ def contacts(root, config):
 
 def get_geometry(spec):
     params = spec['params']
-    if (spec['dim'] != 2 or not spec['caseName'].endswith('bowShock') or spec['scheme'] != 'CRKSPH'
-            or spec['integrationScheme'] != 'rungeKutta2' or spec['periodic']
-            or params['wallRepresentation'] not in ('sampled', 'reflected')):
-        raise ValueError('Expected a nonperiodic planar CRKSPH midpoint bowShock recording')
+    scheme = spec['scheme']
+    wall = params['wallRepresentation']
+    supported = ((wall == 'sampled' and scheme == 'CRKSPH')
+                 or (wall == 'reflected' and scheme in REFLECTED_MOVING_SCHEMES))
+    if (spec['dim'] != 2 or not spec['caseName'].endswith('bowShock')
+            or spec['integrationScheme'] != 'rungeKutta2' or spec['periodic'] or not supported):
+        raise ValueError('Expected a supported nonperiodic planar midpoint bowShock recording')
     length, height = spec['L'], params['height']
     dx = length / spec['nx']
     return SimpleNamespace(length=length, height=height, dx=dx, radius=params['radius'],
                            start=np.array([params['startX'], params['startY']]),
                            speed=params['mach'] * math.sqrt(params['gamma'] * params['p0'] / params['rho0']),
                            gamma=params['gamma'], p0=params['p0'], probe=params['probeRadius'] * dx,
-                           wall=params['wallRepresentation'])
+                           scheme=scheme, wall=wall)
 
 
-def measure_frame(t, centre, fields, g, mass, initial_y, cohort, disc_gap):
-    pos, vel, density, internal = fields
-    pressure = (g.gamma - 1) * density * internal
+def read_pressure(archive, key, gas, g, density, internal):
+    if g.scheme == 'PESPH':
+        if 'pressures' not in archive or key not in archive['pressures']:
+            raise ValueError(f'{archive.filename}: pressure-energy PESPH pressure missing in {key}')
+        return archive['pressures'][key][gas].astype(np.float64)
+    return (g.gamma - 1) * density * internal
+
+
+def measure_frame(t, centre, fields, pressure, g, mass, initial_y, cohort, disc_gap):
+    pos, vel, _, internal = fields
     rel = pos - centre
     x, y = pos.T
     faces = np.column_stack((x, g.length - x, y + g.height / 2, g.height / 2 - y))
@@ -110,6 +121,8 @@ def load_run(root):
         raise ValueError(f'{root}: expected a single trajectory.h5 in the run directory')
     path = paths[0]
     resolved = json.loads((root / 'resolved.json').read_text())
+    if resolved['case'] != 'bowShock':
+        raise ValueError(f'{root}: expected the registered bowShock case')
     spec = resolved['spec']
     g = get_geometry(spec)
     accepted = contacts(root, resolved)
@@ -138,12 +151,13 @@ def load_run(root):
                 raise ValueError(f'{path}: {key} does not use the archived UID order')
             centre = disc_centre(archive, key, t, g)
             fields = [archive[name][key][:][gas].astype(np.float64) for name in STATE_FIELDS]
-            if any(not np.isfinite(field).all() for field in fields):
+            pressure = read_pressure(archive, key, gas, g, *fields[2:])
+            if any(not np.isfinite(field).all() for field in (*fields, pressure)):
                 raise ValueError(f'{path}: nonfinite gas state in {key}')
-            if min(fields[2].min(), fields[3].min()) <= 0:
-                raise ValueError(f'{path}: nonpositive gas density or internal energy in {key}')
+            if min(fields[2].min(), fields[3].min(), pressure.min()) <= 0:
+                raise ValueError(f'{path}: nonpositive gas density, internal energy or pressure in {key}')
             distances = np.linalg.norm(fields[0] - centre, axis=1) - g.radius
-            frame = measure_frame(t, centre, fields, g, mass, start[:, 1], cohort, distances)
+            frame = measure_frame(t, centre, fields, pressure, g, mass, start[:, 1], cohort, distances)
             tolerance = 4 * np.finfo(start.dtype).eps * g.length
             # The archived positions are exact inputs. The solver norm and this
             # FP64 diagnostic can round a centre on the physical surface differently.
@@ -167,11 +181,15 @@ def disc_centre(archive, key, t, g):
 
 def check_match(a, b):
     case_params = ('height', 'startX', 'startY', 'radius', 'mach', 'gamma', 'rho0', 'p0', 'probeRadius')
-    controls = ('nx', 'L', 'n_h', 'kernel', 'precision', 'supportMode', 'cflFactor', 'adaptiveDt', 'dt',
-                'schemeOverrides')
+    controls = ('nx', 'L', 'n_h', 'kernel', 'precision', 'supportMode', 'cflFactor', 'adaptiveDt', 'dt')
+    if a.g.scheme == b.g.scheme:
+        controls += ('schemeOverrides',)
+    # PESPH's initial solve sets its density/support and thermodynamic closure.
+    # The initial gas coordinates, velocities and masses still match exactly.
+    initial_fields = (0, 1, 4) if a.g.scheme != b.g.scheme and 'PESPH' in (a.g.scheme, b.g.scheme) else range(5)
     if (a.path.samefile(b.path) or any(a.spec[key] != b.spec[key] for key in controls)
             or any(a.spec['params'][key] != b.spec['params'][key] for key in case_params)
-            or not all(np.array_equal(x, y) for x, y in zip(a.initial, b.initial))):
+            or not all(np.array_equal(a.initial[i], b.initial[i]) for i in initial_fields)):
         raise ValueError('Comparison needs distinct runs with matched gas initial states and controls')
 
 
@@ -185,7 +203,8 @@ def summarize(run):
     work = c['work']
     peak_v = max((f for f in frames if f['outward_v'] is not None),
                  key=lambda f: f['outward_v'], default=None)
-    return dict(run=str(run.root), representation=g.wall, mach=run.spec['params']['mach'],
+    return dict(run=str(run.root), scheme=g.scheme, representation=g.wall, mach=run.spec['params']['mach'],
+                pressure_source='saved pressure-energy pressure' if g.scheme == 'PESPH' else 'ideal-gas EOS',
                 initial_spacing=g.dx, disc_speed=g.speed, accepted_steps=len(c['t']) - 1,
                 accepted_end_time=float(c['t'][-1]), saved_frames=len(frames), saved_end_time=end['t'],
                 first_disc_crossing=(dict(t=float(c['t'][first]), uid=int(c['uid'][first]),
@@ -198,7 +217,7 @@ def summarize(run):
                                                 for i, name in enumerate(FACES)},
                 max_outer_penetration_count_saved=max(frame['box_count'] for frame in frames),
                 min_nose_to_right_wall_gap_saved=min(frame['right_gap'] for frame in frames),
-                final_gas_energy_change=float(c['energy_change'][-1]),
+                initial_gas_energy=float(c['energy'][0]), final_gas_energy_change=float(c['energy_change'][-1]),
                 final_disc_work=float(work[-1]) if work is not None else None,
                 final_energy_minus_work=float(c['energy_change'][-1] - work[-1]) if work is not None else None,
                 max_abs_energy_minus_work=float(np.abs(c['energy_change'] - work).max()) if work is not None else None,
@@ -216,7 +235,8 @@ def snapshot(run, index):
     with h5py.File(run.path, 'r') as archive:
         pos, vel, rho, internal = [archive[name][key][:][run.gas] for name in STATE_FIELDS]
         centre = disc_centre(archive, key, t, g)
-    return pos, vel, (g.gamma - 1) * rho * internal / g.p0, centre
+        pressure = read_pressure(archive, key, run.gas, g, rho, internal)
+    return pos, vel, pressure / g.p0, centre
 
 
 def draw_snapshot(ax, run, index, state, pressure_limit, label):
@@ -251,8 +271,11 @@ def plot(runs, path):
     fig, axes = plt.subplots(3, 2, figsize=(12, 10), layout='constrained')
     clearance, energy, pressure, lateral, *maps = axes.flat
     labels = {r.root: r.g.wall.capitalize() for r in runs}
-    if len(runs) == 2 and runs[0].g.wall == runs[1].g.wall:
-        labels = {r.root: f'{r.g.wall.capitalize()} {name}' for r, name in zip(runs, ('A', 'B'))}
+    if len(runs) == 2:
+        if runs[0].g.scheme != runs[1].g.scheme:
+            labels = {r.root: f'{r.g.wall.capitalize()} {r.g.scheme}' for r in runs}
+        elif runs[0].g.wall == runs[1].g.wall:
+            labels = {r.root: f'{r.g.wall.capitalize()} {name}' for r, name in zip(runs, ('A', 'B'), strict=True)}
     specs = zip(runs, ('#165e9f', '#b85318'))
     for run, color in specs:
         g, c, frames = run.g, run.accepted, run.frames
@@ -319,7 +342,7 @@ def main():
     (args.output / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
     for result in report:
         frame = result['final_frame']
-        print(f'{result["representation"]}: {result["accepted_steps"]} accepted steps to '
+        print(f'{result["scheme"]} {result["representation"]}: {result["accepted_steps"]} accepted steps to '
               f't={result["accepted_end_time"]:.5g}, minimum disc gap {result["minimum_disc_clearance"]:.5g}, '
               f'minimum saved outer gap {result["min_outer_clearance_saved"]:.5g}, '
               f'final saved nose and rear p/p0 {frame["front_pressure"]}, {frame["rear_pressure"]}.')

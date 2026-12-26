@@ -1,4 +1,4 @@
-"""Budget and concentration checks for registered midpoint CRK wall runs.
+"""Budget and concentration checks for registered midpoint gas-wall runs.
 
 Use the solver's probe_crkWallControl.py with --wallRepresentation intervals or reflected
 and --exportInterval 1e-8 for columns. For 2D Sedov and moving disc runs supply the
@@ -14,6 +14,9 @@ import statistics
 import struct
 
 import h5py
+
+
+REFLECTED_MOVING_SCHEMES = ("CRKSPH", "CompSPH", "Monaghan", "PESPH", "GSPH")
 
 
 def accepted_frames(folder, f, spec, *, gas_count=None):
@@ -36,14 +39,20 @@ def planar_history(folder, config):
     """Use the fixed Sedov step or recorded adaptive disc time increments.
 
     Only the translating disc does work. All bodies contribute to impulse.
-    Adaptive increments inherit the rounding of the recorded clock.
+    The log holds the last RHS load, which is the single weighted midpoint
+    load. Adaptive increments inherit the rounding of each run's clock.
     """
     spec = config["spec"]
     moving = config["case"] == "bowShock"
-    representations = ("reflected",) if moving else ("sampled", "reflected")
-    if (config["integrator"]["name"] != "Midpoint" or spec["dim"] != 2
-            or spec["scheme"] != "CRKSPH" or spec["params"]["wallRepresentation"] not in representations):
-        raise ValueError("Expected the registered planar CRK midpoint wall comparison")
+    representation = spec["params"]["wallRepresentation"]
+    if moving:
+        supported = (representation == "reflected" and not spec["periodic"]
+                     and spec["scheme"] in REFLECTED_MOVING_SCHEMES)
+    else:
+        supported = (config["case"] == "sedovWalls" and spec["scheme"] == "CRKSPH"
+                     and representation in ("sampled", "reflected"))
+    if config["integrator"]["name"] != "Midpoint" or spec["dim"] != 2 or not supported:
+        raise ValueError("Expected a registered planar midpoint wall comparison with a measured reaction")
     dt = config["simulationConfig"]["dt"]
     clock = struct.Struct({"float32": "f", "float64": "d"}[spec["precision"]])
     with (folder / "contact.csv").open(newline="") as stream:
@@ -92,7 +101,8 @@ def planar_history(folder, config):
     if not moving and total <= 0:
         raise ValueError("No resolved compressive wall impulse")
     deepest = min(rows, key=lambda item: item["gap"])
-    return rows, dict(first_reconstructed_midpoint=predictor, midpoint_recorded="predictorGap" in initial,
+    return rows, dict(scheme=spec["scheme"], initial_gas_energy=initial["energy"],
+                first_reconstructed_midpoint=predictor, midpoint_recorded="predictorGap" in initial,
                 transitions=transitions, minimum_gap=deepest, peak_count=max(row["n"] for row in rows),
                 peak_density=max(row["maxRho"] for row in rows), last_record=rows[-1],
                 min_internal_energy=min(row["minU"] for row in rows),
