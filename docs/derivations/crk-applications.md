@@ -1,5 +1,10 @@
 # Compression and shock loading with reflected gas walls
 
+[Synchronized shock](../../results/meshless-dynamics-20261226/shock-sync/output.mp4) ·
+[Synchronized disc](../../results/meshless-dynamics-20261226/disc-sync/output.mp4) ·
+[Wall-free comparison](../../results/meshless-dynamics-20261226/shock/dynamics.png) ·
+[Dynamics measurements](../../results/meshless-dynamics-20261226/comparison.md)
+
 [Meshless MFM and MFV](#meshless-finite-mass-and-finite-volume) ·
 [Additional SPH schemes](#additional-sph-consumers) ·
 [Reproduction](#reproduction)
@@ -176,6 +181,67 @@ and cylinder separately. The two pressure probe radii are four initial
 spacings and 0.04 in the default physical domain. The latter stays fixed
 during refinement. Both wall sets are stationary and should do zero work.
 
+### Separating the incident wave from wall motion
+
+Before impact, the exact flow is planar. Write \(\xi=(x-0.6)/t\).
+In the rarefaction fan,
+
+\[
+ u_f=\frac{2(c_L+\xi)}{\gamma+1},\qquad
+ \rho_f=\rho_L\left(1-\frac{(\gamma-1)u_f}{2c_L}\right)^{2/(\gamma-1)}.
+\]
+
+The densities on the two sides of the contact are
+\(\rho_3=\rho_L(p_*/p_L)^{1/\gamma}\) and
+\(\rho_4=\rho_R D/(D-u_*)\). The tail of the fan moves at
+\(s=u_*-\sqrt{\gamma p_*/\rho_3}\). Both constant regions move at
+\(u_*=0.92745262005\). Outside the fan and the two regions the gas is
+stationary. Substitution of \(dx=t\,d\xi\) gives, for height \(H\),
+
+\[
+ \frac{1}{Ht}\int \rho u^n\,dA =
+ \int_{-c_L}^{s}\rho_f u_f^n\,d\xi+
+ u_*^n[\rho_3(u_*-s)+\rho_4(D-u_*)].
+\]
+
+Maple 127 checks the first moment against \(p_L-p_R=0.9\).
+Half the second moment gives \(K/(Ht)=0.36354247294003577\).
+The cylinder occupies initially stationary gas. This formula stops at
+the first interaction with the nose or an end wall. The periodic strip
+has two mirrored waves, so its kinetic energy doubles and its net
+momentum vanishes. The two shocks meet after \(L/(4D)\), before the
+rarefactions meet. Stay below both interaction times.
+
+Use current cell masses, including MFV mass exchange, and both velocity
+components for kinetic energy. Keep exterior centres in the total.
+For the central half of the channel, use the fixed window \(|y|<H/4\)
+and halve the exact energy. This is a spatial diagnostic. Mass can pass
+through the edges of the window. For the pressure and velocity checks,
+trim one initial support from the diaphragm and incident shock. Both
+sides of the contact in this interval have the same exact velocity and
+pressure. A negative clearance means that the centre has passed a physical
+face. It says nothing by itself about an energy deficit.
+
+### Initial transverse force
+
+Let \(R_i\) be the outward component of the sum of the oriented gas
+faces, \(F_g\) the outward gas force, and \(F_w\) the wall force in
+that direction. For initially stationary gas with \(p_i>0\) define
+\(A_w=-F_w/p_i\). Then
+
+\[
+ m_i a_{n,i}=-p_i(R_i+A_w)+(F_g+p_iR_i).
+\]
+
+The second term vanishes when all gas faces see constant pressure.
+The first measures whether the analytic wall area balances the discrete
+gas faces on this cell. A sum over the whole strip can conceal opposing
+accelerations. At the diaphragm the second term also includes the
+nonuniform Riemann flux. The split describes the initial momentum
+rate, including for MFV since the initial velocity is zero. It cannot
+predict a later crossing time. The [stage report](../../results/meshless-dynamics-20261226/forces/README.md)
+compares the summed rates and pressure loads to the actual stage.
+
 ## Squeeze flow with lateral escape
 
 The registered bowShock geometry admits a rigid disc moving toward an
@@ -234,6 +300,48 @@ python scripts/report_crk_sod_cylinder.py SAMPLED REFLECTED --output results/imp
 python scripts/report_crk_squeeze.py SAMPLED REFLECTED --output results/squeeze
 python scripts/render_crk_contact.py squeeze results/squeeze-video REFLECTED
 ```
+
+### Matched meshless controls
+
+Use the solver's `scripts/probe_crkWallControl.py` and the shared flags
+above. Repeat for MFM and MFV with the default second-order reconstruction.
+Use `sodCylinder --wallRepresentation reflected --nx 400 --tLimit 0.24
+--exportInterval 0.003 --plotInterval 24` for the finer walled comparison.
+For the periodic control use the following flags instead of any wall arguments.
+
+```text
+sod2d --gamma 1.4 --right_rho 0.125 --right_pressure 0.1 --no-equalMass
+--adaptiveSupportScheme NoScheme --nx 100 --tLimit 0.24 --exportInterval 0.003 --plotInterval 10
+```
+
+Repeat with `--nx 200 --plotInterval 20`. In this strip the initial spacing
+is `L/(2 nx)`, with 20 transverse rows. Both sides have equal spacing
+and the density jump is carried by mass. The strip width halves on
+refinement. The case option controls initial sampling. The meshless
+solver still evolves support in both geometries. Compare the full
+resolved solver configuration before using these as controls.
+
+From the boundary checkout use `report_reflected_sod_cylinder.py` for the
+seven baseline folders and again for the two refined runs. Keep the
+original folders accessible by the paths recorded in the reports.
+
+```sh
+python scripts/report_sod_dynamics.py BASE/reflected-sod-cylinder.json FINE/reflected-sod-cylinder.json PERIODIC1 PERIODIC2 PERIODIC3 PERIODIC4 --output RESULTS
+python scripts/report_sod_cylinder_transverse.py --scheme MFM --output RESULTS
+python scripts/report_sod_cylinder_impact.py RUN1 RUN2 RUN3 RUN4 RUN5 RUN6 RUN7 --times 0.36 0.45 --output RESULTS
+python scripts/render_wall_dynamics.py shock CRK_RUN GSPH_RUN MFM_RUN MFV_RUN --output NEW_DIRECTORY
+```
+
+Repeat the transverse probe for MFV and CRKSPH. It measures the initial
+stage in FP64 on CPU. Use `squeeze` and four moving-disc recordings for
+the other movie. Each panel uses the nearest saved state and displays
+its own time. Only the scalar comparison interpolates between frames.
+The minimum incident velocity uses centres up to six initial spacings
+ahead of the shock at saved times from 0.10 through the export near 0.24.
+Use the whole periodic strip and `0.25 < |y| < 0.35` in the channel to
+avoid both the obstacle and the outer walls. Report the median of these
+per-frame minima alongside their range. A pointwise extremum does not
+measure the amount of gas involved.
 
 ### Diagnosing a failed control
 
