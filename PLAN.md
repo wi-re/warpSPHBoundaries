@@ -266,13 +266,12 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## Compressible branch review
 
-**Current order, 26 December.** Extend the reflected analytic walls to
-CompSPH, Monaghan and pressure-energy SPH first, then Godunov SPH, MFM
-and finally MFV. Retain each scheme's own gas equations. Share geometry,
-wall-frame traction and load accounting. Check the registered compression,
-impact and moving-disc examples, including work, positivity and clearance.
-Keep sampled defaults where available and reject unsupported combinations.
-Track coverage separately from physical qualification.
+**Current coverage, 26 December.** CompSPH, Monaghan, pressure-energy
+PESPH and standard GSPH ran the reflected compression, impact and
+moving-disc examples. Containment remains open. MFM, then MFV, need
+access to the raw moments before Core computes volumes and inverses.
+Core is unchanged. [Comparisons](results/compressible-walls-20261226/comparison.md)
+· [Derivation and open interface](docs/derivations/crk-applications.md#additional-sph-consumers)
 
 **Scope.** Evaluate analytic walls with conventional CRKSPH. Keep
 the same gas volume, density, EOS, pair force and compatible work
