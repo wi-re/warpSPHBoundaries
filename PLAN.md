@@ -267,12 +267,13 @@ change the geometry order or the outstanding physical acceptance criteria.
 ## Compressible branch review
 
 **Current coverage, 26 December.** CompSPH, Monaghan, pressure-energy
-PESPH and standard GSPH ran the reflected compression, impact and
-moving-disc examples. Containment remains open. The user authorized
-Core geometry changes in a separate linked worktree. Complete raw moments
-before inversion there and check MFM before enabling MFV. Keep wall
-physics in the solver. [Comparisons](results/compressible-walls-20261226/comparison.md)
-· [Derivation and open interface](docs/derivations/crk-applications.md#additional-sph-consumers)
+PESPH, standard GSPH, MFM and MFV ran the reflected compression, impact
+and moving-disc examples. The authorized linked Core worktree exposes
+raw meshless moments before inversion. Wall physics stays in the solver.
+Flat-wall and disc containment remain open, as does FP64 disc gradient cost.
+[SPH](results/compressible-walls-20261226/comparison.md) ·
+[MFM and MFV](results/meshless-walls-20261226/comparison.md) ·
+[Derivation](docs/derivations/crk-applications.md#meshless-finite-mass-and-finite-volume)
 
 **Scope.** Evaluate analytic walls with conventional CRKSPH. Keep
 the same gas volume, density, EOS, pair force and compatible work
