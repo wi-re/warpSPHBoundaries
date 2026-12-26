@@ -266,6 +266,11 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## Compressible branch review
 
+**Merge criterion, 26 December.** Add 2D polygon obstacles to the
+compressible cases. Compare the same shock against sampled and reflected
+edges, including a triangular nose. Keep 3D outside this branch's merge
+criterion. The existing physical qualification checks stay open.
+
 **Current coverage, 26 December.** CompSPH, Monaghan, pressure-energy
 PESPH, standard GSPH, MFM and MFV ran the reflected compression, impact
 and moving-disc examples. The authorized linked Core worktree exposes
