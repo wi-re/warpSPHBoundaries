@@ -279,9 +279,9 @@ the reflected wall delivers less impulse before the first crossing.
 The sampled control fails later. [Disc image motion](docs/derivations/crk-wake-work.md)
 changes inferred compression more than the frozen viscous work.
 The [flat shock](results/crk-wake-20261226/forces.md#straight-faces)
-shows a mismatch before crossing and excess inferred tangential
-expansion during reflection. Trace its gas and image donors. Keep
-the effect of penetration itself open.
+shows a mismatch before crossing. Gas initially several rows from
+the wall supplies most of the tangential expansion inferred during
+reflection. The effect of penetration itself remains open.
 
 **Wall crossing.** A real gas particle centre passes from the gas side
 or the surface into the solid. Use the physical surface at the same
