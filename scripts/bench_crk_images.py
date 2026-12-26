@@ -2,9 +2,10 @@
 
 Repeat Maple 108's radial witnesses and lower-left gas rows from the
 registered bowShock box. Include signed radial and planar witness pairs in
-the same geometries. The typed evaluator uses prebuilt adjacency, one donor
-per query, and live clipping. Validation includes clearing maximum depth
-before each launch. Reach includes initializing the search radii to the
+the same geometries. Maple 128 supplies an oblique wedge and a cross-face
+convex image in the Sod channel. The typed evaluator uses prebuilt adjacency,
+one donor per query, and live clipping. Validation includes clearing maximum
+depth before each launch. Reach includes initializing the search radii to the
 physical supports before each launch.
 
     warpSPHCore_PRECISION=float32 python scripts/bench_crk_images.py --device cuda:0
@@ -45,7 +46,7 @@ def _images(rows: fb.InteractionRows, donors: wp.array(dtype=vec2), depth: wp.ar
         for mode in range(fb.image_count(rows)):
             geometry = fb.image_geometry(rows, hit, mode)
             if geometry.active and geometry.distance < image_band:
-                image = fb.reflect_image(geometry, donors[i], rows.domain)
+                image = fb.reflect_image(geometry, donors[i], rows)
                 offset = image.position - geometry.query
                 if image.active and wp.dot(offset, offset) < h * h:
                     positions += image.position
@@ -79,10 +80,11 @@ WORKLOADS = {
     # reflection is inside H (the sharp family in Maple 125).
     "signed-corner": ("polygons", ((3.5, -2), (-2, 3.5)), ((-2, 3.5), (3.5, -2)), 2, 1),
 }
+POLYGON_WORKLOADS = ("convex-wedge", "convex-cross-face")
 
 
-def _geometry(device):
-    length, height = 2.6, 1.2
+def _geometry(device, polygon=None):
+    length, height = (2.6, 1.2) if polygon is None else (2.0, 1.0)
     dx = length / 400
 
     def tensor(values):
@@ -91,15 +93,25 @@ def _geometry(device):
     lower = tensor([0, -height / 2])
     upper = tensor([length, height / 2])
     domain = DomainDescription(lower, upper, torch.zeros(2, device=device, dtype=torch.bool), 2)
-    centre = tensor([[0.3, 0]])
-    radius = tensor([0.1])
     corners = tensor([[0, -height / 2], [0, height / 2],
                       [length, height / 2], [length, -height / 2]])
-    geometry = {
-        "discs": fb.Discretization("discs", centre[:, None], radius),
-        "polygons": fb.Discretization("polygons", torch.stack((corners, corners.roll(-1, 0)), dim=1)),
-    }
-    bodies = tuple(SimpleNamespace(discretization=item) for item in geometry.values())
+    box = fb.Discretization("polygons", torch.stack((corners, corners.roll(-1, 0)), dim=1))
+    if polygon is None:
+        centre = tensor([[0.3, 0]])
+        radius = tensor([0.1])
+        obstacle = fb.Discretization("discs", centre[:, None], radius)
+    else:
+        # Maple 128 uses binary-exact transforms for its oriented witnesses.
+        if polygon == "convex-wedge":
+            centre, radius = tensor([[5/4, 0]]), tensor([5/32])
+            vertices = tensor([[-1, 0], [1, -1], [1, 1]])
+        else:
+            centre, radius = tensor([[3/4, -1/4]]), tensor([1/2])
+            vertices = tensor([[0, 0], [1, 0], [1, 1], [0, 1]])
+        vertices = centre + radius * vertices
+        obstacle = fb.Discretization("polygons", torch.stack((vertices, vertices.roll(-1, 0)), dim=1))
+    descriptors = (obstacle, box) if polygon is None else (box, obstacle)
+    bodies = tuple(SimpleNamespace(discretization=item) for item in descriptors)
     fb.require_terms(bodies, {fb.Term.reflected_image}, KernelFunctions.B7, domain)
     groups = fb.ElementGroups(bodies, device=str(device))
     groups.update(torch.eye(3, device=device, dtype=lower.dtype).repeat(len(bodies), 1, 1))
@@ -151,23 +163,46 @@ def _repeat(rows, size):
     return rows.repeat(repeats, 1)[:size]
 
 
+def _polygon_samples(name, centre, radius):
+    """Maple 128's exact world-space images on the same binary inputs."""
+    if name == "convex-wedge":
+        rows = [[-1/8, -3/4], [-1/16, -5/8], [1/16, -3/8]]
+        with mp.workdps(50):
+            normal = (-float(1 / mp.sqrt(5)), -float(2 / mp.sqrt(5)))
+        support, weight, candidates = 5/32, 1.0, 4
+    else:
+        rows = [[-1/16, 11/16], [3/8, -11/32], [3/8, 11/32]]
+        normal = (0.0, -1.0)
+        support, weight, candidates = 9/32, 11/24, 7
+    samples = centre + radius * centre.new_tensor(rows)
+    expected = torch.cat((samples[2:3], centre.new_tensor([[*normal, 0, 0, weight, 1]])), dim=1)
+    return samples[:1], samples[1:2], expected, support, candidates
+
+
 def _workload(name, size, groups, domain, centre, radius, dx):
-    kind, query_indices, donor_indices, candidate_count, image_count = WORKLOADS[name]
-    position_samples = (centre.new_tensor(query_indices) + 0.5) * dx + domain.min
-    donor_samples = (centre.new_tensor(donor_indices) + 0.5) * dx + domain.min
-    expected = _reference(name, donor_samples, centre, radius, domain.min[1])
+    polygon = name in POLYGON_WORKLOADS
+    if polygon:
+        kind, image_count = "polygons", 1
+        position_samples, donor_samples, expected, support, candidate_count = _polygon_samples(name, centre, radius)
+    else:
+        kind, query_indices, donor_indices, candidate_count, image_count = WORKLOADS[name]
+        position_samples = (centre.new_tensor(query_indices) + 0.5) * dx + domain.min
+        donor_samples = (centre.new_tensor(donor_indices) + 0.5) * dx + domain.min
+        expected = _reference(name, donor_samples, centre, radius, domain.min[1])
+        support = 4 * dx
     positions = _repeat(position_samples, size)
     donors = _repeat(donor_samples, size)
-    supports = positions.new_full((size,), 4 * dx)
+    supports = positions.new_full((size,), support)
     if name == "radial-at-radius":
         supports.copy_(radius)
     elif name == "radial-wide":
         supports.copy_(1.1 * radius)
-    # The signed exterior query is farther from the surface than H but
-    # still sees an image. Give the prebuilt CSR room for that candidate.
+    # The signed and cross-face queries can see images whose owner is
+    # farther than H. The prebuilt CSR includes that extra reach.
     signed = name.startswith("signed-")
+    verlet_scale = 3.0 if polygon else (1.5 if signed else 1.0)
     adjacency = fb.build_adjacency(groups[kind], positions, supports, domain, capacity=None,
-                                   verlet_scale=1.5 if signed else 1.0)
+                                   verlet_scale=verlet_scale)
     status = wp.to_torch(adjacency.status)
     if status.item() or adjacency.csr.numEdges != size * candidate_count:
         raise RuntimeError(f"Invalid or mismatched {name} candidate batch")
@@ -215,12 +250,14 @@ def _workload(name, size, groups, domain, centre, radius, dx):
         yield ("validation", fb.validate_reflection, validate_geometry, valid_depth,
                size * len(groups[kind]), None, 0)
 
-    if kind == "discs" or signed:
+    if kind == "discs" or signed or polygon:
         reach = torch.empty_like(supports)
         reach_outputs = (wp.from_torch(reach),)
         real_distance = (position_samples.double() - donor_samples.double()).norm(dim=1)
         image_distance = (position_samples.double() - expected[:, :2].double()).norm(dim=1)
-        if not ((real_distance > supports[0]) & (image_distance < supports[0])).all().item():
+        if not (image_distance < supports[0]).all().item():
+            raise RuntimeError(f"{name} does not have an image inside physical support")
+        if name != "convex-wedge" and not (real_distance > supports[0]).all().item():
             raise RuntimeError(f"{name} does not exercise image-specific search reach")
 
         def search_reach():
@@ -267,9 +304,11 @@ def main():
     torch_device = wp.device_to_torch(device)
     with torch.cuda.device(torch_device):
         geometry = _geometry(torch_device)
+        workloads = dict.fromkeys(WORKLOADS, geometry)
+        workloads.update((name, _geometry(torch_device, name)) for name in POLYGON_WORKLOADS)
         for level in args.levels:
             size = 2**level
-            for name in WORKLOADS:
+            for name, geometry in workloads.items():
                 for action, kernel, launch, validate, interactions, images, output_bytes in _workload(
                         name, size, *geometry):
                     timing = measure(launch, torch_device, warmup=3, repeats=args.repeats,
