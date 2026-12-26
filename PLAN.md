@@ -272,16 +272,14 @@ laws everywhere. No proximity switch or replacement gas scheme.
 Use matched controls to separate wall errors from inherited fluid
 errors. Record the latter without making their repair a wall task.
 
-**Current result.** [Signed reflection](docs/derivations/crk-planar-live.md#signed-contact-and-search-coverage)
-continues through contact and the expanding disc wake. Containment
-remains open. In the [matched blast comparison](results/crk-signed-20261225/README.md)
-the reflected wall delivers less impulse before the first crossing.
-The sampled control fails later. [Disc image motion](docs/derivations/crk-wake-work.md)
-changes inferred compression more than the frozen viscous work.
-The [flat shock](results/crk-wake-20261226/forces.md#straight-faces)
-shows a mismatch before crossing. Gas initially several rows from
-the wall supplies most of the tangential expansion inferred during
-reflection. The effect of penetration itself remains open.
+**Current result.** All five reflected [application runs](results/crk-applications-20261226/comparison.md)
+finished. [Piston compression and disc work](docs/derivations/crk-applications.md)
+close against measured loads. A shock still moves gas centres through
+flat side walls before cylinder impact. The finer sampled run failed.
+Containment and convergence of nose pressure remain open. Investigate
+the early transverse motion at the diaphragm before changing wall physics.
+Keep the [wake and blast findings](docs/derivations/crk-wake-work.md)
+separate from the question of what penetration itself causes.
 
 **Wall crossing.** A real gas particle centre passes from the gas side
 or the surface into the solid. Use the physical surface at the same
