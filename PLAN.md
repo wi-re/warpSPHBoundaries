@@ -276,10 +276,12 @@ errors. Record the latter without making their repair a wall task.
 continues through contact and the expanding disc wake. Containment
 remains open. In the [matched blast comparison](results/crk-signed-20261225/README.md)
 the reflected wall delivers less impulse before the first crossing.
-The sampled control fails later. [Disc wake work](docs/derivations/crk-wake-work.md)
-shows less gas pressure cooling at the rear and a mismatch between
-velocity divergence and density change. Separate these effects from
-penetration before considering any stabilizing shift.
+The sampled control fails later. [Disc image motion](docs/derivations/crk-wake-work.md)
+changes inferred compression more than the frozen viscous work.
+The [flat shock](results/crk-wake-20261226/forces.md#straight-faces)
+shows a mismatch before crossing and excess inferred tangential
+expansion during reflection. Trace its gas and image donors. Keep
+the effect of penetration itself open.
 
 **Wall crossing.** A real gas particle centre passes from the gas side
 or the surface into the solid. Use the physical surface at the same
