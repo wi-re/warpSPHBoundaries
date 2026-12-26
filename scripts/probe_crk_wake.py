@@ -1,12 +1,13 @@
-"""Read-only work audit of the registered eager FP32 reflected bowShock run.
+"""Read-only audits of reflected CRKSPH wall runs.
 
 Use the paired solver on PYTHONPATH, including its scripts directory. Invoke
-with the flags of probe_crkWallControl.py. CPython local return events keep
-the actual midpoint inputs alive until the completed-step diagnostic. Never
-patch the solver or change the stage, physical parameters or storage route.
+with the flags of probe_crkWallControl.py. The bowShock audit records
+compatible work. The sodCylinder wedge audit records wall-normal motion.
+CPython local return events retain references until the completed-step
+diagnostic, without changing the production stage or integrator.
 """
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from copy import copy
 import csv
 from dataclasses import replace
@@ -16,7 +17,27 @@ import sys
 from warpSPHRun import _main
 
 
+@contextmanager
+def monitor_returns(name, observe, *functions):
+    monitor = sys.monitoring
+    event = monitor.events.PY_RETURN
+    tool = 4
+    with ExitStack() as cleanup:
+        monitor.use_tool_id(tool, name)
+        cleanup.callback(monitor.free_tool_id, tool)
+        monitor.register_callback(tool, event, observe)
+        cleanup.callback(monitor.register_callback, tool, event, None)
+        for fn in functions:
+            monitor.set_local_events(tool, fn.__code__, event)
+            cleanup.callback(monitor.set_local_events, tool, fn.__code__, 0)
+        yield
+
+
 def launch(case, args):
+    if case.name == 'sodCylinder':
+        from probe_crk_sidewalls import launch_sidewalls
+        return launch_sidewalls(case, args, monitor_returns)
+
     import torch
     from probe_crkWallControl import launch as run_control
     from warpSPH.modules.compSPH.operators import computeCompSPHBalanceTerm
@@ -34,8 +55,6 @@ def launch(case, args):
     # Two rear crossings, two co-moving neighbours, deepest nose crossing.
     ids = [5822, 7135, 5823, 7447, 10635]
     pending = {}
-    monitor = sys.monitoring
-
     def observe(code, offset, result):
         local = sys._getframe(1).f_locals
         if code is accumulateCRKWork.__code__:
@@ -121,16 +140,8 @@ def launch(case, args):
                       'wall trialWall power div stageP stageRho H vxHalf vyHalf wallAx wallAy')
         errors = writer('closure.csv', 't dt split close update gas rate')
         pairs = writer('sources.csv', 't uid donor dx dy vxHalf vyHalf rho p fraction pressureDot viscosityDot estimatedDot')
-        tool = 4
-        monitor.use_tool_id(tool, 'CRK wake work audit')
-        files.callback(monitor.free_tool_id, tool)
-        event = monitor.events.PY_RETURN
-        monitor.register_callback(tool, event, observe)
-        files.callback(monitor.register_callback, tool, event, None)
-        for fn in (accumulateCRKWork, energyIncrement):
-            monitor.set_local_events(tool, fn.__code__, event)
-            files.callback(monitor.set_local_events, tool, fn.__code__, 0)
-        return run_control(replace(case, diagnostics=diagnostic), args)
+        with monitor_returns('CRK wake work audit', observe, accumulateCRKWork, energyIncrement):
+            return run_control(replace(case, diagnostics=diagnostic), args)
 
 
 if __name__ == '__main__':
