@@ -144,13 +144,43 @@ $$H+2\max\{g,2(H-g),2P\}.$$
 Take the larger endpoint reach through the ordinary Core search.
 Clip every image against the original gather or scatter support.
 [Maple 128](../../maple/128_crk_polygon_images.mpl) checks a cross-face
-pair, the blend, signed contact and an oblique wedge.
+pair, the blend, signed contact and an oblique wedge. In particular a
+crossed donor can supply an image across a face other than its nearest
+one. Its distance to that face can exceed $P$. Testing the query's
+distance to that face against $H+P$ would lose a nonzero contribution.
+
+For a map with distance bound $b$ the existing scatter test rejects
+donor $j$ if $b\ge H_j+P$. If several maps share the same Core row $J_i$,
+the single test $b\ge\max_{j\in J_i} H_j+P$ therefore rejects the entire
+map. The maximum is local to the current row and uses the physical
+supports at this stage. Retain the individual test for every surviving
+map. This leaves the order and values of all contributions unchanged.
+
+### When both solids share a narrow gap
 
 The admitted obstacle is one strict convex loop inside the box.
 Reject disconnected, reversed, self-intersecting or concave obstacle
 loops. Narrow passages requiring images across different bodies and
 sliding intersections such as the forward step remain outside this
 calculation. Direct gas pairs can still span a sharp tip.
+
+The inverse-donor requirement is stronger than disjointness. For
+example, place a rectangle on $[1.1,1.4]\times[-0.49,-0.39]$ above
+the floor at $-0.5$. At the Sod lattice point $(1.245,-0.495)$ with
+$H=0.04$, consider two points on the same vertical line. At $-0.475$
+only the bottom rectangle face has positive share. Its inverse donor
+is below the floor at $-0.505$. At $-0.515$ the floor reflection
+requires a donor at $-0.485$, inside the rectangle. Both omissions
+occupy open sets within the support. Maple 128 checks the inequalities
+exactly. Enlarging the candidate search cannot supply those donors.
+
+A sufficient isolation check for this box and obstacle is a separation
+greater than $2(H+P)$ at the stage under consideration. Each inverse
+polygon donor is within $2m\le 2(H+P)$ of the reflecting segment.
+For the box the reflected donor is at most $H+P$ from the exterior.
+This certificate need not be sharp. The solver checks the loop and
+its placement but does not enforce the certificate. Applying it to a
+loose search envelope could reject a resolved gas passage.
 
 ## Signed contact and search coverage
 
@@ -238,6 +268,72 @@ whole load history, since an impermeability correction acting only after
 a centre crosses cannot supply the missing earlier deceleration. The
 sampled trajectory itself fails later and is not a continuum reference.
 The 1D [face-share issue](crk-support-crossings.md) remains separate.
+
+## Separating the transverse impulse at a diaphragm
+
+In a planar Sod wave with slip sidewalls, the transverse velocity ahead
+of obstacle interaction should remain zero. At the diaphragm the gas
+particle masses differ across the jump. Even with reflected support,
+the force between real particles need not balance the analytic traction
+row by row. Freeze the production fit, density, support, volumes and
+adjacency. Write $C_{ij}$ for the vector coefficient multiplying
+$p_i+p_j$ in the gas pressure acceleration. For the outward component
+along the wall normal, denote the pressure-only gas operator by $A_i$.
+At rest the mirror Riemann pressure is $p_i$, viscosity is zero and
+the total normal acceleration is
+
+$$
+a_i =
+\underbrace{p_i A_i(\mathbf{1})+a_i^{\mathrm{wall}}}_{\text{local pressure balance}}
++\underbrace{\sum_j C_{ij}\cdot n\,(p_j-p_i)}_{\text{neighbour pressure variation}}.
+$$
+
+The second term is $A_i(p)-p_i A_i(\mathbf{1})$. The
+[initial-stage replay](../../scripts/report_sod_cylinder_transverse.py)
+measures both with the existing gas operator. The first term retains
+all effects of the jump on the fitted state. This decomposition does
+not predict the result of running a uniform gas.
+
+The product-weight CRK force contains the apparent area $V_i$,
+while the analytic traction above a unit mass uses the density area
+$D_i=m_i/\rho_i$. Define the local gas force per apparent area
+$B_i=m_i p_i A_i(\mathbf{1})/V_i$ and the signed wall force per
+density area $T_i=m_i a_i^{\rm wall}/D_i$. The local-pressure force
+has the symmetric decomposition
+
+$$
+V_i B_i + D_i T_i =
+\tfrac12(V_i-D_i)(B_i-T_i) + \tfrac12(V_i+D_i)(B_i+T_i).
+$$
+
+The first term vanishes when the areas agree. The second vanishes
+when the two signed responses per area cancel. This split averages
+the two product expansions about either area. It partitions the
+measured force and makes no claim that changing an area in a live
+calculation would remove the first term independently. In particular,
+the uniform rows can have nearly identical areas and a finite second
+term. The [frozen pressure measurements](../../results/crk-sidewalls-20261226/volume/comparison.md)
+separate both contributions from the pressure jump.
+
+For the explicit midpoint integrator, let $a_k^b,a_k^m$ be the base
+and midpoint accelerations from source $k$ (gas or wall), projected
+on the same outward normal. Starting at rest, track each source's
+velocity contribution $v_k$ and displacement $s_k$ by
+
+$$
+s_k^{n+1}=s_k^n+\Delta t\,v_k^n+\tfrac12\Delta t^2 a_k^b,\qquad
+v_k^{n+1}=v_k^n+\Delta t\,a_k^m.
+$$
+
+These identities follow by substituting the predictor velocity into
+the accepted position update. They explain how a centre can cross
+while the net force already acts inward. The
+[stage trace](../../scripts/probe_crk_sidewalls.py) retains the actual
+two accelerations. The [report](../../scripts/report_crk_sidewall_impulse.py)
+compares their accumulated effects with the observed motion and
+separates attempted midpoints from accepted updates. These are
+contributions along one trajectory. Removing a force would change
+the trajectory and therefore all subsequent accelerations.
 
 ## Traction, reaction and work
 

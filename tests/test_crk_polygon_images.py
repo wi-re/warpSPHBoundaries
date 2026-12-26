@@ -15,7 +15,8 @@ from test_registered_geometry import maple
 
 
 @wp.kernel(enable_backward=False)
-def _observe_images(rows: fb.InteractionRows, pairs: int, observed: wp.array3d(dtype=scalar_t)):
+def _observe_images(rows: fb.InteractionRows, pairs: int, depth: wp.array(dtype=scalar_t),
+                    observed: wp.array3d(dtype=scalar_t)):
     i = wp.tid()
     if i >= pairs:
         return
@@ -28,6 +29,8 @@ def _observe_images(rows: fb.InteractionRows, pairs: int, observed: wp.array3d(d
         # The image can overlap the support when its owning finite edge does not.
         for chart in range(fb.image_count(rows)):
             geometry = fb.image_geometry(rows, hit, chart)
+            if not geometry.active or geometry.distance >= h + depth[0]:
+                continue
             image = fb.reflect_image(geometry, donor, rows, h)
             if image.active:
                 edge = int(hit.element) - 4
@@ -60,7 +63,7 @@ def _reference(maple, shape, count, edges, tensor):
 
 
 @pytest.mark.parametrize(("shape", "count", "centre", "local_vertices"), [
-    ("square", 10, [1, 0], [[-1/4, -1/4], [1/4, -1/4], [1/4, 1/4], [-1/4, 1/4]]),
+    ("square", 11, [1, 0], [[-1/4, -1/4], [1/4, -1/4], [1/4, 1/4], [-1/4, 1/4]]),
     ("triangle", 1, [5/4, 0], [[-5/32, 0], [5/32, -5/32], [5/32, 5/32]]),
 ])
 def test_crk_polygon_images(tensor, maple, shape, count, centre, local_vertices):
@@ -95,7 +98,7 @@ def test_crk_polygon_images(tensor, maple, shape, count, centre, local_vertices)
     assert wp.to_torch(adjacency.status).item() == 0
     observed = supports.new_zeros(expected.shape)
     fb.evaluate({"polygons": adjacency}, positions, supports, domain,
-                operation={"polygons": _observe_images}, status=status, inputs=(count,),
+                operation={"polygons": _observe_images}, status=status, inputs=(count, wp.from_torch(depth)),
                 outputs=(wp.from_torch(observed),))
     assert status.item() == 0
 

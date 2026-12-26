@@ -111,6 +111,18 @@ def observe(scheme, obstacle_shape='circle', probe_uid=None):
         }
         if not (gas_state.velocities.any().item() or gas_state.bodyVelocities.any().item()):
             pressure_split['local_pressure_wall_balance'] = gas_local_pressure + wall
+            if inputs['crkViscosityParams'].meanVolumeWeights:
+                raise ValueError('The volume decomposition requires CRK product weights')
+            # Split the difference of two products symmetrically, retaining
+            # the actual fitted volume and the actual m/rho wall volume.
+            apparent, physical = inputs['queryVolumes'], mass / density
+            gas_per_area = gas_local_pressure / apparent[:, None]
+            wall_per_area = wall / physical[:, None]
+            volume_part = .5 * (apparent - physical)[:, None] * (gas_per_area - wall_per_area)
+            response_part = .5 * (apparent + physical)[:, None] * (gas_per_area + wall_per_area)
+            torch.testing.assert_close(volume_part + response_part, gas_local_pressure + wall,
+                                       atol=2e-15, rtol=1e-13)
+            pressure_split.update(volume_difference=volume_part, response_difference=response_part)
     load_channel = BodyLoadChannel.pressure
     torch.testing.assert_close(loads.bodies[:, load_channel], replay_loads.bodies[:, load_channel],
                                atol=2e-15, rtol=1e-13)
@@ -150,6 +162,8 @@ def observe(scheme, obstacle_shape='circle', probe_uid=None):
                   wall_normal_face=-wall_n/pressure,
                   unmatched_normal_face=residual-wall_n/pressure)
     fields['obstacle_gap' if obstacle_shape == 'polygon' else 'disc_gap'] = obstacle_gap
+    if 'volume_difference' in pressure_split:
+        fields.update(gas_volume=apparent, wall_volume=physical, volume_ratio=apparent / physical)
     split_keys = []
     for name, force in pressure_split.items():
         normal_force = force[:, 1] * normal

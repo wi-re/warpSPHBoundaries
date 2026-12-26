@@ -107,6 +107,21 @@ inputRow("square",squareWorld(q),squareWorld(g),1/4):
 referenceRow("square",9,0,1/2,squareWorld(g),[0,-1]):
 referenceRow("square",9,3,1/2,squareWorld(g),[-1,0]):
 
+# A crossed donor is nearer the left plane, yet still has a bottom
+# share. The bottom image is in support even though the query's gap
+# exceeds H+P. A gap-only prefilter would discard its contribution.
+q := [1/16,-7/64]:
+j := [1/16,3/32]:
+g := [j[1],-j[2]]:
+h := 1/32:
+m := min(j[1],j[2],1-j[1],1-j[2]):
+check(squaredDistance(q,g)<h^2 and -q[2]>h+m and -q[2]<h+2*m,
+      "a crossed donor needs the signed image bound"):
+bottomShare := (2*m-j[2])/(2*m-j[2]+2*m-j[1]):
+check(bottomShare=1/3 and 2*m<min(1-j[1],1-j[2]),"two contributing segments"):
+inputRow("square",squareWorld(q),squareWorld(j),h/2):
+referenceRow("square",10,0,bottomShare,squareWorld(g),[0,-1]):
+
 # For the triangle (-1,0),(1,-1),(1,1), the first line is x+2y=-1.
 # The two sides of the normal line through (0,-1/2) differ by 1/8
 # along x and 1/4 along y. The target is closer to this line than
@@ -153,3 +168,24 @@ end proc:
 gasRows := 200*100-add(add(wedgeCell(i,j),j=0..99),i=0..199):
 check(gasRows=19550,"registered Sod wedge gas count"):
 printf("GAS_ROWS wedge %d\n",gasRows):
+
+# Clearance witness on the same 200 by 100 lattice with a rectangular
+# obstacle at [1.1,1.4] x [-.49,-.39]. Both singly reflected inverse
+# donors are unavailable in the continuous gas. All inequalities are
+# strict, so each omission has positive area inside the kernel.
+floorY := -1/2:
+lowerY := floorY+spacing:
+upperY := lowerY+10*spacing:
+xq := (124+1/2)*spacing:
+yq := floorY+spacing/2:
+support := 4*spacing:
+insideY := yq+2*spacing:
+belowY := yq-2*spacing:
+check(floorY<yq and yq<lowerY and insideY-yq<support and yq-belowY<support,
+      "both target points are inside the same gas support"):
+check(2*(insideY-lowerY)<min(xq-11/10,14/10-xq,upperY-insideY),
+      "only the lower obstacle face contributes to this interior point"):
+check(2*lowerY-insideY<floorY, "inverse obstacle donor is below the floor"):
+check(lowerY<2*floorY-belowY and 2*floorY-belowY<upperY,
+      "inverse floor donor is inside the rectangle"):
+printf("GAP inverse donors %a %a\n",2*lowerY-insideY,2*floorY-belowY):
