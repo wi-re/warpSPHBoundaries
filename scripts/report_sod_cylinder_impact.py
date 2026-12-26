@@ -187,10 +187,13 @@ def maps(runs, time_index, spec, field, limits, output, *, outline=None):
     """Use identical physical crops and color scales across runs."""
     _, _, _, centre, radius, _ = geometry(spec)
     xlim, ylim = view_limits(centre, radius, outline)
-    cols = 4 if outline is None else min(len(runs), 2)
+    multi = outline is not None and len(runs) > 4
+    cols = 4 if outline is None or multi else min(len(runs), 2)
     rows = (len(runs) + cols - 1) // cols
-    size = (13.4, 2.8 * rows) if outline is None else (4.8 * cols, 4.35 * rows)
-    fig, axes = plt.subplots(rows, cols, figsize=size, layout='constrained', squeeze=False)
+    width = 3.7 if multi else 4.8
+    size = (13.4, 2.8 * rows) if outline is None else (width * cols, 4.35 * rows)
+    fig, axes = plt.subplots(rows, cols, figsize=size, layout='constrained', squeeze=False,
+                             sharex=multi, sharey=multi)
     colour = {'p': 'viridis', 'rho': 'magma', 'vx': 'RdBu_r'}[field]
     scale = dict(norm=LogNorm(*limits)) if field == 'rho' else dict(vmin=limits[0], vmax=limits[1])
     for ax, (label, states) in zip(axes.flat, runs):
@@ -206,10 +209,19 @@ def maps(runs, time_index, spec, field, limits, output, *, outline=None):
             ax.add_patch(Circle((centre, 0), radius, facecolor='white', edgecolor='0.2', lw=1))
         else:
             ax.add_patch(Polygon(outline, closed=True, facecolor='none', edgecolor='0.15', lw=1.45))
-        ax.set(aspect='equal', xlim=xlim, ylim=ylim,
-               xlabel='x (length units)', ylabel='y (length units)', title=f'{label}  |  t = {state["time"]:.4f}')
+        ax.set(aspect='equal', xlim=xlim, ylim=ylim)
+        if multi:
+            ax.set_title(f'{label}\nt = {state["time"]:.4f}', fontsize=11)
+        else:
+            ax.set(xlabel='x (length units)', ylabel='y (length units)', title=f'{label}  |  t = {state["time"]:.4f}')
     for ax in list(axes.flat)[len(runs):]:
         ax.remove()
+    if multi:
+        for index, ax in enumerate(list(axes.flat)[:len(runs)]):
+            if index + cols >= len(runs):
+                ax.tick_params(labelbottom=True)
+                ax.set_xlabel('x (length units)')
+        fig.supylabel('y (length units)', fontsize=11)
     label = {'p': 'Pressure', 'rho': 'Density (log scale)', 'vx': 'Streamwise gas velocity'}[field]
     bar = fig.colorbar(dots, ax=list(axes.flat)[:len(runs)], location='bottom', label=label,
                        shrink=.72, pad=.025, extend='max' if outline is not None else 'neither')
@@ -242,6 +254,16 @@ def polygon_accepted(accepted, dx):
     return result
 
 
+def startup_field(values, reference):
+    if not np.isfinite(values).all() or (values <= 0).any():
+        raise ValueError('Invalid archived initial density or support')
+    difference = values.astype(np.float64) - reference
+    return dict(minimum=float(values.min()), maximum=float(values.max()),
+                changed_rows=int(np.count_nonzero(difference)),
+                rms_difference=float(np.sqrt(np.mean(difference**2))),
+                maximum_absolute_difference=float(np.max(np.abs(difference))))
+
+
 def write_polygon_summary(rows, spec, outline, times, output):
     _, dx, diaphragm, _, _, _ = geometry(spec)
     arrival = (outline[:, 0].min() - diaphragm) / SHOCK_SPEED
@@ -270,6 +292,26 @@ def write_polygon_summary(rows, spec, outline, times, output):
                   accepted['min_obstacle_gap_dx'], box['first_observed'], box['peak'],
                   1e6 * accepted['peak_absolute_relative_energy_change'])
         lines.append(f"| {row['label']} | " + ' | '.join(map(value, values)) + ' |')
+    initial_ref = rows[0]['initialization']
+    lines += [
+        '',
+        '## Archived initial gas fields',
+        '',
+        f"Positions, masses and velocities match exactly across all {initial_ref['gas_rows']:,} gas rows. "
+        'Every included sampled/reflected pair of the same scheme and order is checked for exact matches '
+        'in archived densities and support radii. Cross-scheme density and support differences include scheme initialization '
+        f"and are measured row by row against **{initial_ref['reference_label']}**.",
+        '',
+        '| Run | Density range | Rows with Δρ | Max abs. Δρ | Support range | Rows with ΔH | Max abs. ΔH |',
+        '| --- | --- | ---: | ---: | --- | ---: | ---: |',
+    ]
+    for row in rows:
+        columns = [row['label']]
+        for field in ('density', 'support'):
+            stats = row['initialization'][field]
+            columns += [f"{value(stats['minimum'])}–{value(stats['maximum'])}",
+                        str(stats['changed_rows']), value(stats['maximum_absolute_difference'])]
+        lines.append('| ' + ' | '.join(columns) + ' |')
     lines += [
         '',
         'The upstream nose window spans four Δx ahead of the upstream tip and two Δx on either side '
@@ -308,25 +350,47 @@ def main():
     args = parser.parse_args()
     trusted = []
     rows = []
+    startup = []
+    schemes = {}
     reference = initial_ref = outline = None
     for folder in args.runs:
         config, accepted = cylinder_input(folder, include_polygons=True)
         spec = config['spec']
-        if reference is not None:
-            if any(spec[k] != reference[k] for k in MATCH if k != 'params') or (
-                {k: v for k, v in spec['params'].items() if k != 'wallRepresentation'} !=
-                {k: v for k, v in reference['params'].items() if k != 'wallRepresentation'}
-            ):
-                raise ValueError(f'{folder} differs from the first run in matched controls')
+        polygon = spec['params'].get('obstacleShape') == 'polygon'
+        controls = {key: spec[key] for key in MATCH}
+        if polygon:
+            controls['params'] = {k: v for k, v in spec['params'].items() if k != 'wallRepresentation'}
+        if reference is None:
+            reference = controls
+        elif controls != reference:
+            raise ValueError(f'{folder} differs from the first run in matched controls')
         states, initial = read_states(folder, config, accepted, args.times)
-        if initial_ref is not None and any(not np.array_equal(a, b) for a, b in zip(initial, initial_ref, strict=True)):
-            raise ValueError(f'{folder} has different initial gas rows')
-        reference, initial_ref = spec, initial
+        matched_initial = initial[:3] if polygon else initial
+        if initial_ref is None:
+            initial_ref = matched_initial
+        elif any(not np.array_equal(a, b) for a, b in zip(matched_initial, initial_ref, strict=True)):
+            raise ValueError(f'{folder} has different initial gas positions, velocities or masses'
+                             if polygon else f'{folder} has different initial gas rows')
         scheme = spec['scheme']
-        label = f'{scheme} O{config["solverConfig"]["order"]}' if scheme in MESHLESS_INTEGRATORS else scheme
-        if spec['params'].get('obstacleShape') == 'polygon':
+        solver = config['solverConfig']
+        label = f'{scheme} O{solver["order"]}' if scheme in MESHLESS_INTEGRATORS else scheme
+        if polygon:
             outline = polygon_outline(spec)
-            label = f'{label} · {spec["params"]["wallRepresentation"]}'
+            wall = spec['params']['wallRepresentation']
+            fields = initial[3:]
+            if scheme == 'CRKSPH' and solver['crkReflectGas'] != (wall == 'reflected'):
+                raise ValueError(f'{folder} has inconsistent CRK wall settings')
+            same_scheme_controls = (config['integrator'], {k: v for k, v in solver.items() if k != 'crkReflectGas'})
+            if label in schemes:
+                previous_controls, previous_fields = schemes[label]
+                if same_scheme_controls != previous_controls or any(
+                    not np.array_equal(a, b) for a, b in zip(fields, previous_fields, strict=True)
+                ):
+                    raise ValueError(f'{folder} has different same-scheme settings, initial density or support')
+            else:
+                schemes[label] = same_scheme_controls, fields
+            label = f'{label} · {wall}'
+            startup.append((label, fields))
         if any(name == label for name, _ in trusted):
             raise ValueError(f'Duplicate comparison label {label}')
         trusted.append((label, states))
@@ -338,10 +402,15 @@ def main():
             row['frames'] = [measure(state, spec) for state in states]
         rows.append(row)
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / 'impact.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
-    _, _, _, centre, radius, _ = geometry(reference)
+    _, _, _, centre, radius, _ = geometry(spec)
     cropped = [(state, crop(state, centre, radius, outline)) for _, states in trusted for state in states]
     if outline is not None:
+        ref_label, (ref_density, ref_support) = next(
+            (record for record in startup if record[0] == 'CRKSPH · reflected'), startup[0])
+        for row, (_, (density, support)) in zip(rows, startup, strict=True):
+            row['initialization'] = dict(reference_label=ref_label, gas_rows=len(density),
+                                         density=startup_field(density, ref_density),
+                                         support=startup_field(support, ref_support))
         for field, name, initial_ambient, reference_high in (
             ('p', 'pressure', AMBIENT_PRESSURE, STAR_PRESSURE),
             ('rho', 'density', .125, 1.),
@@ -349,15 +418,16 @@ def main():
             values = np.concatenate([state[field][mask] for state, mask in cropped])
             limits = min(float(values.min()), initial_ambient), max(float(np.quantile(values, .995)), reference_high)
             for i, time in enumerate(args.times):
-                maps(trusted, i, reference, field, limits, args.output / f'{name}-{time:g}.png', outline=outline)
-        write_polygon_summary(rows, reference, outline, args.times, args.output)
-        return
-    pressure = [state['p'][mask] for state, mask in cropped if mask.any()]
-    pressure_limits = min(float(p.min()) for p in pressure), max(float(p.max()) for p in pressure)
-    velocity_limit = max(float(abs(state['v'][mask, 0]).max()) for state, mask in cropped if mask.any())
-    for i, time in enumerate(args.times):
-        maps(trusted, i, reference, 'p', pressure_limits, args.output / f'pressure-{time:.2f}.png')
-        maps(trusted, i, reference, 'vx', (-velocity_limit, velocity_limit), args.output / f'velocity-{time:.2f}.png')
+                maps(trusted, i, spec, field, limits, args.output / f'{name}-{time:g}.png', outline=outline)
+        write_polygon_summary(rows, spec, outline, args.times, args.output)
+    else:
+        pressure = [state['p'][mask] for state, mask in cropped if mask.any()]
+        pressure_limits = min(float(p.min()) for p in pressure), max(float(p.max()) for p in pressure)
+        velocity_limit = max(float(abs(state['v'][mask, 0]).max()) for state, mask in cropped if mask.any())
+        for i, time in enumerate(args.times):
+            maps(trusted, i, spec, 'p', pressure_limits, args.output / f'pressure-{time:.2f}.png')
+            maps(trusted, i, spec, 'vx', (-velocity_limit, velocity_limit), args.output / f'velocity-{time:.2f}.png')
+    (args.output / 'impact.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
 
 
 if __name__ == '__main__':
