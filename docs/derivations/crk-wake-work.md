@@ -181,3 +181,160 @@ does not do that. The mismatch is measurable without deciding whether
 either discrete quantity approximates the continuum field well. A
 large trace contribution does not by itself quantify any change in
 the limited viscosity or justify replacing the reflected velocity.
+
+## How much of the compression signal reaches viscosity?
+
+[Exact checks](../../maple/126_crk_image_motion.mpl) ·
+[Midpoint replay](../../scripts/replay_crk_wake_gradient.py) ·
+[Force and limiter measurements](../../scripts/crk_wake_forces.py) ·
+[Results](../../results/crk-wake-20261226/forces.md)
+
+### A curved image transports a changing measure
+
+Write $s=2R-r$, $J=s/r$ and resolve the physical relative velocity as
+$(u_r,u_\theta)$ in the donor's polar basis. The reflected position is
+at $(s,\theta)$. At fixed angular coordinate $\partial_s=-\partial_r$.
+Free slip assigns the image $(-u_r,u_\theta)$. Motion of the mapped
+position gives $(-u_r,J u_\theta)$. Applying the polar divergence formula
+to the extended fields gives
+
+$$
+\begin{aligned}
+D_{\rm slip}-D_{\rm gas}
+ &= -\left(\frac1s+\frac1r\right)u_r
+   +\left(\frac1s-\frac1r\right)\partial_\theta u_\theta,\\
+D_{\rm motion}-D_{\rm gas}
+ &= -\left(\frac1s+\frac1r\right)u_r
+  = \frac{d}{dt}\log J .
+\end{aligned}
+$$
+
+For smooth gas away from the image origin, $J$ is the absolute area
+Jacobian. If a donor represents mass $m$ and volume $V$, the image
+represents $Jm$ in $JV$. The changing mass cancels the additional
+volume rate in the mapped density. Thus even a kinematically consistent
+image velocity does not make the image divergence alone a physical
+density derivative. At an impermeable surface $u_r=0$ and $s=r$,
+so both expressions agree there. These are local continuum identities,
+not a prediction of the discrete CRK gradient at a shock.
+
+For the registered single material with fixed equal masses, let $b_j$
+denote the corrected scatter kernel, $V_j$ the apparent volume, and
+$J_j=1$ for real particles. The summation density is
+
+$$
+\rho_i = \frac{\sum_j m_j W_j}{\sum_j V_j W_j},
+\qquad W_j=J_j V_j b_j.
+$$
+
+Differentiating this ratio gives
+
+$$
+\dot\rho_i =
+\frac{\sum_j(m_j-\rho_i V_j)\dot W_j -
+      \rho_i\sum_j W_j\dot V_j}{\sum_j V_j W_j}.
+$$
+
+The first sum includes motion of images, the derivative of their area
+factor, support changes and the changing CRK fit. In particular, if
+$m_j/V_j$ is spatially constant, the first sum vanishes for any
+$\dot W_j$. Changing image velocity in a diagnostic reconstruction
+does not differentiate the denominator or evolve the gas volumes.
+
+### Measuring the velocity effect with the existing scatter
+
+Use $P_j=I-2n_j n_j^T$ and $c_j=(J_j-1)(I-n_j n_j^T)(v_j-U)$.
+Only $0<r_j<2R$ enters the disc scatter. At a frozen stage set
+$g_{ij}=J_j V_j\nabla_i b_j$. In mathematical velocity-component-first
+notation let the existing zero-wall-velocity disc response be
+
+$$
+ S_i(z)=\sum_j(P_j z_j-z_i)\otimes g_{ij}.
+$$
+
+The desired change of the gradient acts on the image donors alone.
+Since $P_j c_j=c_j$, it is $S_i(c)+c_i\otimes G_i$ where
+$G_i=\sum_j g_{ij}$. Obtain the latter without another implementation
+of neighbour traversal or kernel evaluation. For each Cartesian unit
+field $e_a$, use the two identities
+
+$$
+ G_i=-\tfrac12\sum_a e_a^T S_i(e_a)
+     =\tfrac12\sum_a e_a^T S_i(P e_a).
+$$
+
+They follow from $\operatorname{tr}(P_j-I)=-2$, $P_j^2=I$, and
+$\operatorname{tr}(I-P_i)=2$. The script accounts for the transposed
+storage of the gradient. It measures the discrepancy of these two
+identities across the gas. The baseline scatter must reproduce the
+full midpoint gradient exactly while the placed geometry is still live.
+The final accepted pose cannot be used to rebuild a midpoint image.
+
+### What the frozen force calculation tests
+
+Keep the midpoint state, correction factors, volumes, kernel supports,
+viscosity coefficients and actual neighbours fixed. Evaluate the
+existing gas force operator three times, using the measured gradient,
+the gradient with just the disc motion increment above, and the real
+gas contribution before the explicit image scatter. The last still
+uses the completed fit and is a sensitivity diagnostic. No alternate
+acceleration enters an integration stage.
+
+For a gas pair with separation $x=x_i-x_j$, the limiter observes
+$x^T L_i x$ and $x^T L_j x$, where $L$ denotes the velocity Jacobian.
+The trace alone cannot specify those two numbers. The live limiter
+factor $\phi$ includes the close-pair taper. It scales the correction
+$\tfrac12(L_i+L_j)x$ to the velocity difference. The registered case
+bounds its corrected normal jump between zero and the sampled jump.
+Viscosity uses this bounded jump. For example, a separating pair
+cannot acquire a finite compression from the gradient alone in exact
+arithmetic. Count nonzero directed viscosity accelerations and measure
+their magnitudes, since activation counts can include roundoff.
+
+For a trial gradient $L'$ use the actual fractions and half velocities
+in the work expression above. The recorded sensitivity is
+
+$$
+ \delta u_i^q=\sum_n\Delta t_n \sum_j f_{ij}
+ (\bar v_j-\bar v_i)\cdot
+ [a^q_{ij}(L')-a^q_{ij}(L)] .
+$$
+
+The impulse comparison sums $m_i\Delta t_n|\delta a^q_{ij}|$ over
+directed pairs and steps, divided by the corresponding sum with
+$|a^q_{ij}(L)|$. The limiter change is the mean of $|\delta\phi|$
+weighted by this same baseline impulse. The pressure pair vectors are
+checked for exact equality. Changes to acceleration in an evolved
+calculation could subsequently change velocities, work partition,
+pressure, thermodynamic state and the particle trajectories. The sum
+above measures none of those feedback effects.
+
+## What a wedge would isolate
+
+For an individual translating face with fixed normal $n$, differentiating
+the mirror position in the wall frame gives exactly $(I-2nn^T)(v-U)$,
+and its area multiplier is constant. The disc motion correction therefore
+vanishes on a plane. A wedge also has a vertex. A convex solid occupies
+the inner angle and its exterior gas occupies the larger angle. The
+existing rectangular container fills a different missing region with two
+orthogonal single reflections and their commuting double reflection.
+
+For example take a solid between rays at $0$ and $60$ degrees and the
+interior point $(\sqrt3,1)$. The two mirror donors are $(\sqrt3,-1)$
+and $(0,2)$. The linear gas velocity $(2y-\sqrt3 x,\sqrt3 y)$ has
+zero divergence and satisfies free slip on both faces. Its two
+reflected velocities at that point differ by $(-6,-2\sqrt3)$.
+Thus selecting the nearest face can switch between unequal values,
+and simply adding both donors counts the same solid area twice.
+This example scales to an arbitrarily small neighbourhood of the tip.
+
+For a candidate isosceles wedge with rear corners $(0,\pm a)$ and nose
+$(2a,0)$, the nearest dividing line between base and side is
+$(1+\sqrt5)x+2|y|=2a$. Its distance from the base midpoint is
+$a\sqrt{(1-1/\sqrt5)/2}$. For the disc's width and length $2a=0.2$
+that distance is only $0.05257$. A support comparable to the measured
+rear wake radii would include several face regions even at mid-base.
+A clean flat-face comparison needs enough separation between the
+measured supports and all such regions. The straight Sedov box faces
+provide a check on the need for curvature under a different loading.
+They do not reproduce a translating wake.

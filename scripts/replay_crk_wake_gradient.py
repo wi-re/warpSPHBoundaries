@@ -4,9 +4,13 @@
 
 Use a completed probe_crk_wake.py run and the original dense trajectory
 already matched by report_crk_wake.py. No step feeds the next one.
+Add --forces for the frozen midpoint sensitivity table instead of gradients.
+--stride selects a subset of the post-exit steps for a preliminary check.
 """
 import argparse
+from copy import copy
 import csv
+from dataclasses import replace
 from pathlib import Path
 import sys
 import time
@@ -14,7 +18,53 @@ import time
 from warpSPHBootstrap import bootstrap
 
 
-def replay(run, reference, output):
+def transport_gradient(state, gradient, domain, kernel, volumes, crk, continuation, radius, direct):
+    """Change only the donor velocity contribution, using the live image operator.
+
+    In the derivative-first storage of the scheme, summing the two constant
+    field responses along their respective components gives -2 sum(J V gradW).
+    This recovers the query subtraction in the scatter without a new pair loop.
+    See docs/derivations/crk-wake-work.md.
+    """
+    import torch
+    from warpSPH.modules.crk.reflectedScatter import completeVelocityGradient
+
+    replay = replace(continuation, status=torch.zeros_like(continuation.status))
+    rebuilt = completeVelocityGradient(direct.clone(), state, domain, kernel, volumes, crk, replay)
+    if not torch.equal(rebuilt, gradient):
+        raise ValueError('Reapplying the archived midpoint scatter changed the full gradient')
+    disc = replace(replay, adjacencies={'discs': continuation.adjacencies['discs']})
+    probe = copy(state)
+    probe.bodyVelocities = torch.zeros_like(state.bodyVelocities)
+
+    def response(velocity):
+        probe.velocities = velocity
+        return completeVelocityGradient(torch.zeros_like(gradient), probe, domain, kernel, volumes, crk, disc)
+
+    radial = state.positions - state.bodyPoses[1, :2]
+    distance = radial.norm(dim=1, keepdim=True)
+    normal = radial / distance
+    relative = state.velocities - state.bodyVelocities[1, :2]
+    tangential = relative - normal * (normal * relative).sum(1, keepdim=True)
+    correction = (-2 * (distance - radius) / distance) * tangential
+    weighted = torch.zeros_like(relative)
+    crosscheck = torch.zeros_like(relative)
+    for axis in range(2):
+        unit = torch.zeros_like(relative)
+        unit[:, axis] = 1
+        weighted -= 0.5 * response(unit)[:, :, axis]
+        # Reflecting a reflected constant gives that constant back. The
+        # query correction has the opposite sign for these two probes.
+        reflected = unit - 2 * normal * normal[:, axis:axis+1]
+        crosscheck += 0.5 * response(reflected)[:, :, axis]
+    delta = response(correction) + weighted.unsqueeze(2) * correction.unsqueeze(1)
+    error = (weighted-crosscheck).abs().amax()
+    if disc.status.any() or not torch.isfinite(delta).all() or not torch.isfinite(error):
+        raise ValueError('Invalid disc response')
+    return gradient + delta, float(error), float(weighted.abs().amax())
+
+
+def replay(run, reference, output, *, forces=False, stride=1):
     import torch
     from warpSPH.cases.compressibleWalls.bowShock import bowShockCase as case
     from warpSPH.io.importIO import loadTrajectory, loadTrajectoryFrame
@@ -35,25 +85,57 @@ def replay(run, reference, output):
     exit_index = max(k for k, t in enumerate(times) if any(work[t][i]['gap'] < 0 for i in uids[:2])) + 1
     if times[-1] < 0.6 or exit_index >= len(times) - 1:
         raise ValueError('Expected a completed trajectory with a post-exit interval')
+    if stride < 1:
+        raise ValueError('Stride must be positive')
     data = []
+    pending = {}
+    if forces:
+        from crk_wake_forces import measure
+        from warpSPH.modules.compSPH.pairWork import energyIncrement
+        from warpSPH.modules.crk.work import accumulateCRKWork
 
     def observe(code, offset, *result):
         # The second call brackets the reflected scatter at the midpoint.
-        data.append(sys._getframe(1).f_locals['gradient'][uids].clone())
+        local = sys._getframe(1).f_locals
+        if code is completeVelocityGradient.__code__:
+            gradient = local['gradient']
+            data.append(gradient[uids].clone())
+            if forces and len(data) == 3:
+                pending['direct'] = gradient.clone()
+            if forces and len(data) == 4:
+                # The integrator can place the element groups again at the
+                # accepted pose. Use the midpoint geometry while it is live.
+                pending['transport'] = transport_gradient(
+                    local['state'], gradient, local['domain'], local['kernel'], local['volumes'],
+                    local['crk'], local['continuation'], ctx.param('radius'), pending['direct'])
+        elif code is accumulateCRKWork.__code__:
+            if local['index'] == 1:
+                pending['stage'] = (copy(local['state']), copy(local['stage']), local['adjacency'],
+                                    local['config'], local['scheme'], local['update'].dvdt)
+        else:
+            if result[0][1] is not None or local['pairWork'].weights != (0.0, 1.0):
+                raise ValueError('Expected an accepted midpoint without retry')
+            pending['half'] = local['halfStepVelocity']
 
     monitor = sys.monitoring
     monitor.use_tool_id(4, 'CRK gradient observation')
     for event in (monitor.events.PY_START, monitor.events.PY_RETURN):
         monitor.register_callback(4, event, observe)
     monitor.set_local_events(4, completeVelocityGradient.__code__, monitor.events.PY_START | monitor.events.PY_RETURN)
+    if forces:
+        for fn in (accumulateCRKWork, energyIncrement):
+            monitor.set_local_events(4, fn.__code__, monitor.events.PY_RETURN)
     path, = reference.glob('*/trajectory.h5')
     archive, meta = loadTrajectory(path.parent, 'cuda:0', extraFields=('supports', 'internalEnergies'))
     lookup = {int(key[6:]): i for i, key in enumerate(meta['frameKeys'])}
     start = time.monotonic()
     with archive, output.open('x', newline='', buffering=1) as out:
-        writer = csv.writer(out)
-        writer.writerow('t uid dt liveDiv gasX gasY imageX imageY totalX totalY gap H velocityError uError rhoError'.split())
-        for k in range(exit_index + 1, len(times)):
+        writer = None
+        if not forces:
+            writer = csv.writer(out)
+            writer.writerow('t uid dt liveDiv gasX gasY imageX imageY totalX totalY gap H velocityError uError rhoError'.split())
+        steps = range(exit_index + 1, len(times), stride)
+        for count, k in enumerate(steps, 1):
             prior, current = lookup[k-1], lookup[k]
             t = times[k]
             live = work[t]
@@ -77,6 +159,7 @@ def replay(run, reference, output):
             _requireElementBodies(ctx, system)
             _requireElementTerms(ctx, system)
             data.clear()
+            pending.clear()
             step = ctx.integrator.function(state=system, f=ctx.stepFunction, dt=dt,
                                            config=ctx.config, schemeConfig=ctx.schemeConfig)
             if (not step.step_status.successful or step.state.rerunRequest is not None
@@ -91,11 +174,28 @@ def replay(run, reference, output):
             values = torch.cat(columns + differences, dim=1)
             if not torch.isfinite(values).all():
                 raise ValueError(f'Nonfinite replay at {t}')
-            for uid, row in zip(uids, values.tolist(), strict=True):
-                r = live[uid]
-                writer.writerow([t, uid, dt, r['div'], *row[:6], r['gap'], r['H'], *row[6:]])
-            if (k-exit_index) % 20 == 1 or k == len(times)-1:
-                print(f'{k-exit_index} isolated steps, t={t:.8f}, elapsed {time.monotonic()-start:.2f}s', flush=True)
+            if forces:
+                state, stage, adj, config, scheme, acceleration = pending['stage']
+                if not torch.equal(stage.velocityGradient[uids], full):
+                    raise ValueError('Q did not use the captured gradient')
+                transport, error, scale = pending['transport']
+                variants = dict(live=stage.velocityGradient, gas=pending['direct'], transport=transport)
+                rows = measure(state, stage, adj, config, scheme, acceleration, dt,
+                               pending['half'], variants, uids[:4])
+                maxima = values[:, 6:].amax(0).tolist()
+                for row in rows:
+                    entry = dict(t=t, dt=dt, **row, traceError=error, traceScale=scale,
+                                 velocityError=maxima[0], uError=maxima[1], rhoError=maxima[2])
+                    if writer is None:
+                        writer = csv.DictWriter(out, fieldnames=list(entry))
+                        writer.writeheader()
+                    writer.writerow(entry)
+            else:
+                for uid, row in zip(uids, values.tolist(), strict=True):
+                    r = live[uid]
+                    writer.writerow([t, uid, dt, r['div'], *row[:6], r['gap'], r['H'], *row[6:]])
+            if count % 20 == 1 or count == len(steps):
+                print(f'{count}/{len(steps)} isolated steps, t={t:.8f}, elapsed {time.monotonic()-start:.2f}s', flush=True)
 
 
 if __name__ == '__main__':
@@ -103,6 +203,8 @@ if __name__ == '__main__':
     parser.add_argument('run', type=Path)
     parser.add_argument('reference', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--forces', action='store_true')
+    parser.add_argument('--stride', type=int, default=1)
     args = parser.parse_args()
     bootstrap(precision='float32')
-    replay(args.run, args.reference, args.output)
+    replay(args.run, args.reference, args.output, forces=args.forces, stride=args.stride)

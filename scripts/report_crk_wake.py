@@ -127,7 +127,72 @@ def gradient_integrals(path, series, start_index):
     return summary
 
 
-def summarize(run, reference, gradients=None):
+def force_integrals(path, series, start_index):
+    """Fixed-trajectory, fixed-share work. No trial affects a later step."""
+    variants = ('live', 'transport', 'gas')
+    samples = defaultdict(list)
+    with path.open(newline='') as stream:
+        for record in csv.DictReader(stream):
+            key = int(record.pop('uid')), record.pop('variant')
+            row = {k: float(v) for k, v in record.items()}
+            if not all(map(math.isfinite, row.values())):
+                raise ValueError(f'Non-finite force replay for {key}')
+            samples[key].append(row)
+    uids = (5822, 7135, 5823, 7447)
+    if samples.keys() != {(uid, variant) for uid in uids for variant in variants}:
+        raise ValueError('Missing or unexpected force replay group')
+
+    summary = {}
+    # Same FP32 replay budget as the work closure. Use peak rates per UID
+    # since the signed force and divergence pass through zero.
+    tolerance = 64 * 2**-23
+    for uid in uids:
+        original = series[uid][start_index+1:]
+        live = samples[uid, 'live']
+        comparison = {}
+        for field in ('div', 'pressure', 'viscosity'):
+            error = max(abs(a[field] - b[field]) for a, b in zip(original, live, strict=True))
+            scale = max(abs(a[field]) for a in original)
+            if scale <= 0 or error > tolerance * scale:
+                raise ValueError(f'Unmatched {field} for UID {uid}: {error} at scale {scale}')
+            comparison[field] = dict(peak_error=error, peak_signal=scale)
+        for field in ('velocityError', 'uError', 'rhoError'):
+            comparison[field] = max(r[field] for r in live)
+        if any(r['traceScale'] <= 0 or r['traceError'] > tolerance*r['traceScale'] for r in live):
+            raise ValueError('Inconsistent constant-field responses in the disc scatter')
+        comparison['relative_trace_error'] = max(r['traceError']/r['traceScale'] for r in live)
+        baseline = math.fsum(r['absolutePairImpulse'] for r in live)
+        if not baseline > 0:
+            raise ValueError(f'No viscous impulse for UID {uid}')
+        summary[uid] = dict(comparison=comparison)
+        for variant in variants:
+            rows = samples[uid, variant]
+            for a, b, c in zip(original, live, rows, strict=True):
+                if (a['t'], a['dt']) != (c['t'], c['dt']) or b['pressure'] != c['pressure']:
+                    raise ValueError(f'Unmatched force sample at {a["t"]} for UID {uid}')
+                if c['active'] != b['active'] + c['activated'] - c['deactivated']:
+                    raise ValueError(f'Pair activation mismatch at {a["t"]} for UID {uid}')
+            impulse = math.fsum(r['absolutePairImpulse'] for r in rows)
+            if impulse <= 0:
+                raise ValueError(f'Cannot weight the limiter without impulse for {uid}, {variant}')
+            summary[uid][variant] = dict(
+                steps=len(rows),
+                compression=-math.fsum(r['dt']*r['div'] for r in rows),
+                pressure=math.fsum(r['dt']*r['pressure'] for r in rows),
+                viscosity=math.fsum(r['dt']*r['viscosity'] for r in rows),
+                absolute_work_change=math.fsum(a['dt']*abs(a['viscosity']-b['viscosity'])
+                                               for a, b in zip(live, rows, strict=True)),
+                impulse=impulse,
+                impulse_change=math.fsum(r['absolutePairImpulseChange'] for r in rows)/baseline,
+                net_change=math.fsum(r['netImpulseChange'] for r in rows)/baseline,
+                phi=math.fsum(r['absolutePairImpulse']*r['forceWeightedPhi'] for r in rows)/impulse,
+                abs_phi_change=math.fsum(a['absolutePairImpulse']*b['liveForceWeightedAbsPhiChange']
+                                         for a, b in zip(live, rows, strict=True))/baseline,
+                **{k: int(sum(r[k] for r in rows)) for k in ('active', 'activated', 'deactivated')})
+    return summary
+
+
+def summarize(run, reference, gradients=None, forces=None):
     frames, times = compare(run, reference)
     cfg = json.loads((run / 'resolved.json').read_text())
     gamma = cfg['solverConfig']['gamma']
@@ -259,6 +324,8 @@ def summarize(run, reference, gradients=None):
                   residuals=residuals, whole_run=measure(run))
     if gradients is not None:
         result['gradient'] = gradient_integrals(gradients, series, exit_index)
+    if forces is not None:
+        result['forces'] = force_integrals(forces, series, exit_index)
     return result
 
 
@@ -267,5 +334,6 @@ if __name__ == '__main__':
     parser.add_argument('run', type=Path)
     parser.add_argument('reference', type=Path)
     parser.add_argument('--gradients', type=Path, help='Output of replay_crk_wake_gradient.py')
+    parser.add_argument('--forces', type=Path, help='Frozen force replay from replay_crk_wake_gradient.py --forces')
     args = parser.parse_args()
-    print(json.dumps(summarize(args.run, args.reference, args.gradients), indent=2, allow_nan=False))
+    print(json.dumps(summarize(args.run, args.reference, args.gradients, args.forces), indent=2, allow_nan=False))
