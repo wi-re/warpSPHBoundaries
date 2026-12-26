@@ -9,6 +9,7 @@ density and internal energy. The trajectory does not store the RHS pressure.
 
     python scripts/render_crk_contact.py contact results/nose-wake "$bow"
     python scripts/render_crk_contact.py disc results/bow-pressure "$bow"
+    python scripts/render_crk_contact.py squeeze results/squeeze "$bow"
     python scripts/render_crk_contact.py sedov results/wall-detail "$sampled" "$reflected"
     python scripts/render_crk_contact.py blast results/blast-pressure "$sampled" "$reflected"
     python scripts/render_crk_contact.py recovery results/return "$reflected"
@@ -92,50 +93,73 @@ def draw_panel(ax, rect, window, radius):
 
 
 class View:
-    """One fixed, equal-aspect camera, in the disc frame or at the lower box face."""
+    """An equal-aspect camera anchored to the cylinder or a box wall."""
 
     def __init__(self, shot, records):
         pair = len(records) == 2
-        self.cmap = {"blast": BLAST, "disc": PRESSURE}.get(shot, DENSITY)
+        self.squeeze = shot == "squeeze"
+        self.cmap = {"blast": BLAST, "disc": PRESSURE, "squeeze": PRESSURE}.get(shot, DENSITY)
         self.pressure = self.cmap is not DENSITY
-        radius = records[0].radius
+        self.radius = radius = records[0].radius
         height = 1240 if pair else 1032
         ph = 418 if pair else 762
-        width = {"sedov": 0.36, "blast": 1.36, "nose": 0.114, "wake": 0.244, "disc": 0.405}[shot]
-        centre = {"sedov": 0.075, "blast": 0, "nose": 0.118, "wake": -0.126, "disc": 0.012}[shot]
+        if self.squeeze:
+            self.wall_margin = 0.65 * radius
+            left = -1.25 * radius
+            right = records[0].end_wall - records[0].initial_disc_x + self.wall_margin
+            width, centre = right - left, (right + left) / 2
+        else:
+            width = {"sedov": 0.36, "blast": 1.36, "nose": 0.114, "wake": 0.244, "disc": 0.405}[shot]
+            centre = {"sedov": 0.075, "blast": 0, "nose": 0.118, "wake": -0.126, "disc": 0.012}[shot]
         h = width * ph / WIDTH
         self.window = (centre - width / 2, -h / 2 if radius else -1 - width * 0.05, width, h)
         self.backend = MatplotlibBackend()
         self.fig = self.backend.create_figure("A;B" if pair else "A", (WIDTH / DPI, height / DPI),
                                               False, False, None, dict(dpi=DPI, facecolor=PAPER, layout="none"))
         self.panels = []
+        mach = f"Mach {records[0].mach:g}" if radius else ""
         title = {"sedov": "Sedov blast   /   Lower wall", "blast": "Sedov blast   /   Shock arrival",
-                 "nose": "Mach 3   /   Disc nose",
-                 "wake": "Mach 3   /   Wake", "disc": "Mach 3   /   Bow shock"}[shot]
+                 "nose": f"{mach}   /   Disc nose", "wake": f"{mach}   /   Wake",
+                 "disc": f"{mach}   /   Bow shock", "squeeze": f"{mach}   /   Cylinder squeeze"}[shot]
         label(self.fig, 36, 50, title, 51)
         self.clock = label(self.fig, WIDTH - 36, 50, "", 41, MUTED, "right")
-        limit = {"sedov": 12, "blast": 3, "nose": 7, "wake": 7, "disc": 13}[shot]
+        limit = {"sedov": 12, "blast": 3, "nose": 7, "wake": 7, "disc": 13, "squeeze": 6}[shot]
         key(self.fig, height, limit, self.cmap)
-        size = {"sedov": 15, "blast": 19, "nose": 16, "wake": 19, "disc": 21}[shot]
+        size = {"sedov": 15, "blast": 19, "nose": 16, "wake": 19, "disc": 21, "squeeze": 10}[shot]
         self.options = PlottingOptions(vMin=0, vMax=limit, markerSize=(size * 72 / DPI)**2, showColorBar=False)
         for j, (ax, rec) in enumerate(zip(self.backend.get_axes().values(), records, strict=True)):
             top = 168 + j * 516
             draw_panel(ax, (0, 1 - (top + ph) / height, 1, ph / height), self.window, radius)
             name = "Disc frame   /   Flow ←" if radius else rec.wall.capitalize() + " wall"
+            if self.squeeze:
+                name = "Fixed end wall   /   Cylinder moves →"
             label(self.fig, 36, top - 38, name, 39, "#94D9FA")
             status = label(self.fig, WIDTH - 36, top - 38, "", 36, TEXT, "right")
             highlight, = ax.plot([], [], "o", ms=11 if shot == "blast" else 17,
                                  color=HOT, mec="white", mew=1.4, zorder=4)
             centre_dot, = ax.plot([], [], "o", ms=3.5, color="white", mew=0, zorder=5)
-            self.panels.append(SimpleNamespace(ax=ax, status=status, scatter=None,
-                                               highlight=highlight, centre_dot=centre_dot))
+            panel = SimpleNamespace(ax=ax, status=status, scatter=None,
+                                    highlight=highlight, centre_dot=centre_dot)
+            if self.squeeze:
+                panel.wall = ax.add_patch(Rectangle((0, -h / 2), 0, h, fc=SOLID, ec="#394D64",
+                                                    hatch="//", lw=0, zorder=1))
+                panel.face = ax.axvline(0, color=TEXT, lw=2, zorder=3)
+                panel.gap_mark, = ax.plot([], [], color=TEXT, lw=1.4, zorder=4)
+            self.panels.append(panel)
 
     def draw(self, records, indices, path):
         times = []
-        left, bottom, width, height = self.window
+        initial_left, bottom, width, height = self.window
         for panel, record, index in zip(self.panels, records, indices, strict=True):
-            time, positions, densities, pressures, gap = record.frame(index)
+            time, positions, densities, pressures, gap, end_wall = record.frame(index)
             times.append(time)
+            left = initial_left
+            if self.squeeze:
+                # The archive reader returns disc-centred positions. Anchoring
+                # the camera to the fixed end wall gives a fixed lab-frame view.
+                right = end_wall + self.wall_margin
+                left = right - width
+                panel.ax.set_xlim(left, right)
             x, y = positions.T
             visible = (x >= left) & (x <= left + width) & (y >= bottom) & (y <= bottom + height)
             xy = positions[visible]
@@ -150,10 +174,20 @@ class View:
             inside = xy[local < 0]
             panel.highlight.set_data(*inside.T)
             panel.centre_dot.set_data(*inside.T)
-            minimum = float(local.min()) / record.dx
-            name = "depth" if minimum < 0 else "gap"
-            panel.status.set_text(f"Local {name}  {abs(minimum):.3f} Δx₀    /    {len(inside)} inside")
-            panel.status.set_color("#FF9196" if minimum < 0 else TEXT)
+            if self.squeeze:
+                panel.wall.set_x(end_wall)
+                panel.wall.set_width(self.wall_margin)
+                panel.face.set_xdata([end_wall, end_wall])
+                tick = 0.014 * height
+                panel.gap_mark.set_data([self.radius, self.radius, self.radius, end_wall, end_wall, end_wall],
+                                        [tick, -tick, 0, 0, tick, -tick])
+                separation = (end_wall - self.radius) / record.dx
+                panel.status.set_text(f"Cylinder–wall gap  {separation:.2f} Δx₀")
+            else:
+                minimum = float(local.min()) / record.dx
+                name = "depth" if minimum < 0 else "gap"
+                panel.status.set_text(f"Local {name}  {abs(minimum):.3f} Δx₀    /    {len(inside)} inside")
+                panel.status.set_color("#FF9196" if minimum < 0 else TEXT)
         if len(set(times)) != 1:
             raise ValueError(f"Unmatched simulation times {times}")
         self.clock.set_text(f"t = {times[0]:.5f}")
@@ -162,7 +196,7 @@ class View:
 
 def main(stack):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("shot", choices=["sedov", "blast", "recovery", "contact", "disc"])
+    p.add_argument("shot", choices=["sedov", "blast", "recovery", "contact", "disc", "squeeze"])
     p.add_argument("output", type=Path)
     p.add_argument("recordings", type=Path, nargs="+")
     args = p.parse_args()
@@ -181,7 +215,8 @@ def main(stack):
              "blast": [("blast", 0.4, end, 432)],
              "recovery": [("sedov", 0.64, end, 480)],
              "contact": [("nose", 0, 0.05, 192), ("wake", 0.05, 0.20, 288)],
-             "disc": [("disc", 0, end, 480)]}[args.shot]
+             "disc": [("disc", 0, end, 480)],
+             "squeeze": [("squeeze", 0, end, 240)]}[args.shot]
     args.output.mkdir(parents=True, exist_ok=False)
     mpl.rcParams.update({"font.family": ["Lato", "DejaVu Sans"], "hatch.linewidth": 1.1})
     number = 0

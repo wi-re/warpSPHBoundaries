@@ -30,6 +30,10 @@ class Recording:
             raise ValueError(f'Unsupported contact replay for {self.case}, {self.wall}')
         self.dx = float(resolved['simulationConfig']['dx'])
         self.radius = float(params['radius']) if self.case == 'bowShock' else None
+        self.mach = float(params['mach']) if self.radius else None
+        if self.radius is not None:
+            self.end_wall = float(spec['L'])  # The registered box spans x = 0 to L.
+            self.initial_disc_x = float(params['startX'])
         self._gamma = float(resolved['solverConfig']['gamma'])
 
         archive, self._meta = loadTrajectory(runs[0].parent, 'cpu', extraFields=('internalEnergies', 'supports'))
@@ -62,8 +66,8 @@ class Recording:
             indices.append(min(nearby, key=lambda i: abs(self.times[i] - target)))
         return indices
 
-    def frame(self, index: int) -> tuple[float, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return accepted time, gas positions, densities, pressures, and signed clearance."""
+    def frame(self, index: int) -> tuple[float, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, float | None]:
+        """Return gas fields and clearance at the accepted time, with end-wall x in the disc frame."""
         if not 0 <= index < len(self.times):
             raise IndexError('Frame index is out of range')
         system, t = loadTrajectoryFrame(self._archive, self._meta, index, gamma=self._gamma)
@@ -88,6 +92,7 @@ class Recording:
         pressures = state.pressures[gas]
         if not torch.isfinite(densities).all() or not torch.isfinite(pressures).all():
             raise ValueError(f'{key} must contain finite gas densities and pressures')
+        end_wall = None
         if self.radius is None:
             # The probe reports the nearest face, including at a corner.
             # The Euclidean distance from the box would differ there.
@@ -101,6 +106,7 @@ class Recording:
                 raise ValueError(f'{key} does not have a finite accepted disc centre')
             gap = circleSDF(positions, centre, self.radius)
             positions = positions - centre
+            end_wall = self.end_wall - float(centre[0])
             scale = self.radius
 
         # The probe evaluated its clearance in the archive's scalar precision.
@@ -112,4 +118,4 @@ class Recording:
                 or count != int(contact['n'])):
             raise ValueError(f'{key} clearance ({minimum}, {count}) disagrees with '
                              f'contact ({contact["gap"]}, {contact["n"]})')
-        return t, positions, densities, pressures, gap
+        return t, positions, densities, pressures, gap, end_wall
