@@ -86,6 +86,13 @@ def planar_dynamics(pos, vel, mass, pressure, time, spec):
     return result
 
 
+def nearest_peers(positions, query, eligible, radius, count):
+    """Return the closest eligible rows inside the radius in stable distance order."""
+    distance2 = np.sum((positions - query)**2, axis=1)
+    near = np.flatnonzero(eligible & (distance2 <= radius**2))
+    return near[np.argsort(distance2[near], kind="stable")[:count]]
+
+
 def outer_comparisons(pos, vel, rho, p, h, gaps, faces, uid, upstream):
     """Compare exterior centres to nearby gas from the same side of the initial jump.
 
@@ -96,9 +103,7 @@ def outer_comparisons(pos, vel, rho, p, h, gaps, faces, uid, upstream):
     observations = []
     for i in np.flatnonzero(gaps["box"] < 0):
         face = int(faces[:, i].argmin())
-        distance2 = np.sum((pos - pos[i])**2, axis=1)
-        near = np.flatnonzero(inside & (upstream == upstream[i]) & (distance2 <= h[i]**2))
-        near = near[np.argsort(distance2[near], kind="stable")[:3]]
+        near = nearest_peers(pos, pos[i], inside & (upstream == upstream[i]), h[i], 3)
         sample = np.r_[i, near]
         values = dict(density=rho[sample], pressure=p[sample], speed=np.linalg.norm(vel[sample], axis=1),
                       inward_velocity=(1 - 2*(face % 2))*vel[sample, face // 2])
