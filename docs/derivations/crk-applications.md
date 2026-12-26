@@ -5,6 +5,11 @@
 [Wall-free comparison](../../results/meshless-dynamics-20261226/shock/dynamics.png) ·
 [Dynamics measurements](../../results/meshless-dynamics-20261226/comparison.md)
 
+[Periodic gas force split](../../results/meshless-gas-20261226/comparison.md) ·
+[MFM impulse](../../results/meshless-gas-20261226/checked/MFM.png) ·
+[MFV impulse](../../results/meshless-gas-20261226/checked/MFV.png) ·
+[Effect of reconstruction](../../results/meshless-gas-20261226/budget/reverse.png)
+
 [Meshless MFM and MFV](#meshless-finite-mass-and-finite-volume) ·
 [Additional SPH schemes](#additional-sph-consumers) ·
 [Reproduction](#reproduction)
@@ -242,6 +247,70 @@ rate, including for MFV since the initial velocity is zero. It cannot
 predict a later crossing time. The [stage report](../../results/meshless-dynamics-20261226/forces/README.md)
 compares the summed rates and pressure loads to the actual stage.
 
+### Why the undisturbed gas can move backwards
+
+The periodic strip is a gas-only control. Fold it about the centre, using
+\(|x|-L/4\) for distance from each diaphragm and \(\mathrm{sign}(x)v_x\)
+for outward velocity. The exact gas ahead of the incident shock is at rest.
+Only the right-moving wave is needed for the force calculation.
+
+For a particular cell let \(R_x=\sum_j A_{ij,x}\) denote the signed
+sum of its effective gas faces, and \(F_s,M_s\) its momentum and mass
+rates at stage \(s\). In a uniform stationary gas the Riemann solver
+sees pressure \(p\) on every face and zero mass flux. The residual
+force is then \(-pR_x\). Symmetric pairs conserve momentum across the
+domain even when \(R_x\) is nonzero locally. The initial lattice has
+opposing pairs. Once nearby points move, each face depends on two
+different volumes, moment inverses and supports, so that cancellation
+is no longer guaranteed.
+
+Subtract \(v^n_x m^{n+1}\) from the updated cell momentum. The exact
+finite-step velocity change is
+
+\[
+ v_x^{n+1}-v_x^n =
+ \frac{\Delta t}{m^{n+1}}\sum_s b_s (F_s-v_x^n M_s).
+\]
+
+The starting velocity and final mass in this expression matter for MFV.
+MFM has no mass transfer and uses the two equal SSPRK weights. MFV has
+one Hancock stage. For each actual stage write \(B=F-v_x^n M\).
+On those same faces evaluate \(B_1\) at first order, \(B_2\) with
+spatial reconstruction, and \(B_H\) with the time predictor and frame
+prediction. Leave the mass limit out of these three evaluations.
+With \(G=-p_iR_x\) the signed contributions are
+
+\[
+ B=G+(B_1-G)+(B_2-B_1)+(B_H-B_2)+(B-B_H).
+\]
+
+The last two differences vanish for this MFM integrator. The split
+depends on the specified order of comparisons. Only the original
+production rates advance the recorded state. As an independent check
+on the meaning of \(G\), replay the complete flux at zero velocity
+with uniform right-state pressure and density, keeping the faces
+unchanged. Compare that force to \(-p_R R_x\). Accumulating it along the
+measured trajectory tests the magnitude of the geometric response.
+A different trajectory could change the geometry and all the other terms.
+Subtracting \(G\) from the actual update would generally break pair
+conservation since the pressures on the two ends of a face can differ.
+
+For the energy budget integrate the fan and both plateaus using the
+primitive of the second moment above. For \(\gamma=7/5\), substitute
+\(u=a(\xi+c_L)\), \(a=2/(\gamma+1)\), and \(b=(\gamma-1)/(2c_L)\).
+The fan primitive starting at its head, per unit height and time, is
+
+\[
+ \frac{\rho_L}{2a}\sum_{k=0}^5 {5\choose k}(-b)^k\frac{u^{k+3}}{k+3}.
+\]
+
+Use the same spatial cuts for measured and exact energy. The sum of the
+regions must give the full Maple 127 integral. Moving a cut by a spacing
+can move a complete particle column between regions. Check the combined
+fan and plateau signal as well as the individual partitions. Report the
+negative-velocity cells' own energy separately. It is positive and cannot
+be counted as missing energy.
+
 ## Squeeze flow with lateral escape
 
 The registered bowShock geometry admits a rigid disc moving toward an
@@ -342,6 +411,32 @@ Use the whole periodic strip and `0.25 < |y| < 0.35` in the channel to
 avoid both the obstacle and the outer walls. Report the median of these
 per-frame minima alongside their range. A pointwise extremum does not
 measure the amount of gas involved.
+
+### Periodic gas-only diagnosis
+
+Use the periodic controls above at both resolutions and both orders.
+Select first order by passing a JSON file containing
+`{"schemeOverrides":{"order":1}}` to the probe's `--config` argument.
+For the two additional coarse timestep controls, change only the meshless
+solver CFL factor to 0.05 with `{"schemeOverrides":{"cfl":0.05}}`.
+For replay, record the two coarse second-order cases with
+`--tLimit 0.14 --exportInterval 1e-8` so every accepted endpoint is saved.
+MFV needs the current masses stored by the solver probe.
+
+```sh
+python scripts/report_sod_wave_budget.py RUN1 RUN2 RUN3 RUN4 RUN5 RUN6 RUN7 RUN8 --half-cfl HALF_MFM HALF_MFV --output RESULTS
+python scripts/report_sod_gas_stages.py --manifest COARSE/resolved.json --output RESULTS/onset
+python scripts/replay_sod_precursor.py DENSE --output RESULTS/replay.json
+```
+
+Run the last two commands separately for each method with distinct output
+paths. The startup check uses FP64 CPU stages. The FP32 replay starts
+each interval afresh from the archived fields and checks against the next
+accepted CUDA state. The timestep comes from consecutive rounded clocks.
+The replay follows seven columns initially 16.5 through 22.5 spacings
+downstream, averaging all 20 cells per column. Integrate from eight
+spacings ahead to each column's most negative mean velocity before shock
+arrival. The identifiers label cells in MFV, not fixed parcels of gas.
 
 ### Diagnosing a failed control
 
