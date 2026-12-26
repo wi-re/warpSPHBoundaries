@@ -1,6 +1,6 @@
-"""Assess accepted states from one or two probe_crkWallControl bowShock recordings.
+"""Assess matched probe_crkWallControl bowShock recordings.
 
-    python scripts/report_crk_squeeze.py RUN [MATCHED_RUN] --output results/squeeze
+    python scripts/report_crk_squeeze.py RUN [MATCHED_RUN ...] --output results/squeeze
 
 Read the raw HDF5 export and the independent accepted-step contact log. Use
 the saved pressure-energy PESPH pressure or evaluate the ideal-gas EOS on
@@ -12,7 +12,9 @@ pointing away from that centreline. The initially central gas in front of the
 disc is also followed by UID to measure actual lateral displacement. All
 observations use the recording cadence of their source. MFV uses the accepted
 mass of each finite-volume cell. Its UID cohort follows cells, and the final
-mass carried by those cells can differ from their initial mass.
+mass carried by those cells can differ from their initial mass. Comparisons
+of three or more runs report field diagnostics from the nearest saved frame
+and cumulative work and impulse at the requested physical times.
 """
 
 import argparse
@@ -58,6 +60,8 @@ def contacts(root, config):
     data['energy_change'] = data['energy'] - data['energy'][0]
     data['work'] = data['momentum_error'] = None
     if measured:
+        for field in ('gas_impulse_disc_x', 'gas_impulse_box_x'):
+            data[field] = np.array([0.] + [row[field] for row in rows[1:]])
         data['work'] = np.array([0.] + [row['disc_work'] for row in rows[1:]])
         data['momentum_error'] = np.array([0.] + [row['momentum_residual'] for row in rows[1:]])
     return data
@@ -103,6 +107,12 @@ def measure_frame(t, centre, fields, pressure, g, mass, initial_y, cohort, disc_
     nose, rear = gas & (nose < g.probe), gas & (rear < g.probe)
     forward = gas & (x > centre[0] + g.radius) & (abs(rel[:, 1]) < g.radius)
     outward = vel[forward, 1] * np.sign(rel[forward, 1])
+    wake = gas & (rel[:, 0] < -g.radius) & (rel[:, 0] > -2 * g.radius) & (abs(rel[:, 1]) < g.radius)
+    wake_vx = float(np.average(vel[wake, 0], weights=mass[wake])) if wake.any() else None
+    wake_reverse = float(np.average(vel[wake, 0] < 0, weights=mass[wake])) if wake.any() else None
+    speeds = np.linalg.norm(vel, axis=1)
+    kinetic = float(np.sum(mass * speeds**2) / 2)
+    fast = int(np.argmax(speeds))
     def median(mask):
         return float(np.median(pressure[mask]) / g.p0) if mask.any() else None
 
@@ -114,6 +124,10 @@ def measure_frame(t, centre, fields, pressure, g, mass, initial_y, cohort, disc_
                 rear_rows=int(rear.sum()), wide_rear_pressure=median(wide_rear),
                 wide_rear_rows=int(wide_rear.sum()), lateral_rows=int(forward.sum()),
                 outward_v=float(np.average(outward, weights=mass[forward])) if len(outward) else None,
+                wake_vx=wake_vx, wake_reverse_mass_fraction=wake_reverse, wake_rows=int(wake.sum()),
+                kinetic_energy=kinetic, max_gas_speed=float(speeds[fast]),
+                max_speed_offset_over_R=(rel[fast] / g.radius).tolist(),
+                p95_row_speed=float(np.percentile(speeds, 95)),
                 cohort_lateral_rms=float(np.sqrt(np.average(dy**2, weights=mass[cohort]))),
                 cohort_outside_mass_fraction=float(mass[cohort][side].sum() / mass[cohort].sum()),
                 energy=float(mass @ (internal + (vel**2).sum(axis=1) / 2)),
@@ -178,7 +192,8 @@ def load_run(root):
             if not math.isclose(frame['energy'], accepted['energy'][index], rel_tol=1e-12):
                 raise ValueError(f'{path}: gas energy disagrees with contact.csv in {key}')
             frames.append(frame)
-    return SimpleNamespace(root=root, path=path, spec=spec, g=g, accepted=accepted, frames=frames,
+    return SimpleNamespace(root=root, path=path, spec=spec, solver=resolved['solverConfig'],
+                           integrator=resolved['integrator']['name'], g=g, accepted=accepted, frames=frames,
                            keys=keys, gas=gas, initial=(*initial, initial_mass), cohort_count=int(cohort.sum()))
 
 
@@ -253,7 +268,7 @@ def snapshot(run, index):
     return pos, vel, pressure / g.p0, centre
 
 
-def draw_snapshot(ax, run, index, state, pressure_limit, label):
+def draw_snapshot(ax, run, index, state, pressure_limit, label, *, compact=False):
     g, frame = run.g, run.frames[index]
     pos, vel, pressure, centre = state
     x, y = pos.T
@@ -275,9 +290,11 @@ def draw_snapshot(ax, run, index, state, pressure_limit, label):
                        color='black', coordinates='axes', labelcolor='black', fontproperties={'size': 8})
     key.text.set_bbox(dict(facecolor='white', edgecolor='none', boxstyle='round,pad=0.2'))
     margin = 2 * g.dx
+    title = f'{label}  |  t = {frame["t"]:.4f}'
+    if not compact:
+        title += f'  |  nose gap = {frame["right_gap"]/g.dx:.1f} Δx₀'
     ax.set(xlim=(-margin, g.length + margin), ylim=(-g.height / 2 - margin, g.height / 2 + margin),
-           aspect='equal', xlabel='x (length units)', ylabel='y (length units)',
-           title=f'{label}, t = {frame["t"]:.4f}   |   nose gap = {frame["right_gap"]/g.dx:.1f} Δx₀')
+           aspect='equal', xlabel='x (length units)', ylabel='y (length units)', title=title)
     return point
 
 
@@ -347,18 +364,121 @@ def plot(runs, path):
     plt.close(fig)
 
 
+def nearest_frame(run, time):
+    return min(range(len(run.frames)), key=lambda index: abs(run.frames[index]['t'] - time))
+
+
+def comparison_label(run):
+    if run.g.scheme in MESHLESS_INTEGRATORS:
+        return f'{run.g.scheme} O{run.solver["order"]}'
+    return run.g.scheme
+
+
+def matched_dynamics(runs, times, map_time, output):
+    if any(run.g.wall != 'reflected' for run in runs):
+        raise ValueError('Multi-scheme comparison requires measured reflected disc and box loads')
+    labels = [comparison_label(run) for run in runs]
+    if len(set(labels)) != len(labels):
+        raise ValueError('Multi-scheme comparison needs distinct scheme and reconstruction labels')
+    common = min(run.accepted['t'][-1] for run in runs)
+    if times is None:
+        times = [fraction * common for fraction in (0.25, 0.5, 0.75, 1.0)]
+    map_time = times[-1] if map_time is None else map_time
+    if any(not 0 < t <= common for t in (*times, map_time)):
+        raise ValueError('A comparison time must be within every accepted trajectory')
+    records = []
+    for run, label in zip(runs, labels, strict=True):
+        c = run.accepted
+        data = []
+        for time in times:
+            f = run.frames[nearest_frame(run, time)]
+            record = dict(requested_time=time, saved_time=f['t'], time_offset=f['t'] - time,
+                          nose_gap_over_radius=f['right_gap'] / run.g.radius,
+                          nose_pressure_over_p0=f['front_pressure'], rear_pressure_over_p0=f['rear_pressure'],
+                          nose_rows=f['front_rows'], rear_rows=f['rear_rows'], wake_rows=f['wake_rows'],
+                          outward_speed_over_U=f['outward_v'] / run.g.speed if f['outward_v'] is not None else None,
+                          wake_streamwise_velocity_over_U=f['wake_vx'] / run.g.speed if f['wake_vx'] is not None else None,
+                          wake_reverse_mass_fraction=f['wake_reverse_mass_fraction'],
+                          kinetic_energy=f['kinetic_energy'], max_gas_speed_over_U=f['max_gas_speed'] / run.g.speed,
+                          max_speed_offset_over_R=f['max_speed_offset_over_R'],
+                          p95_row_speed_over_U=f['p95_row_speed'] / run.g.speed,
+                          cohort_lateral_rms_over_R=f['cohort_lateral_rms'] / run.g.radius,
+                          cohort_outside_mass_fraction=f['cohort_outside_mass_fraction'])
+            for key in ('energy_change', 'work', 'gas_impulse_disc_x', 'gas_impulse_box_x'):
+                record[key] = float(np.interp(time, c['t'], c[key]))
+            data.append(record)
+        reversal = next(([a['t'], b['t']] for a, b in zip(run.frames, run.frames[1:])
+                         if a['wake_vx'] is not None and b['wake_vx'] is not None
+                         and a['wake_vx'] > 0 >= b['wake_vx']), None)
+        records.append(dict(label=label, source=str(run.root), integrator=run.integrator,
+                            first_wake_reversal_bracket=reversal, records=data,
+                            map_saved_time=run.frames[nearest_frame(run, map_time)]['t']))
+    (output / 'matched.json').write_text(json.dumps(dict(map_time=map_time, runs=records), indent=2,
+                                                     allow_nan=False) + '\n')
+
+    fig, axes = plt.subplots(2, 3, figsize=(14, 8), layout='constrained')
+    nose, rear, wake, lateral, impulse, work = axes.flat
+    for i, (run, label) in enumerate(zip(runs, labels, strict=True)):
+        c = run.accepted
+        f = run.frames
+        t = [frame['t'] for frame in f]
+        color = plt.get_cmap('tab10')(i)
+        style = '--' if run.g.scheme in MESHLESS_INTEGRATORS else '-'
+        kw = dict(color=color, linestyle=style, linewidth=1.8, label=label)
+        nose.plot(t, [row['front_pressure'] for row in f], **kw)
+        rear.plot(t, [row['rear_pressure'] for row in f], **kw)
+        wake.plot(t, [row['wake_vx'] / run.g.speed if row['wake_vx'] is not None else np.nan for row in f], **kw)
+        lateral.plot(t, [row['outward_v'] / run.g.speed if row['outward_v'] is not None else np.nan for row in f], **kw)
+        impulse.plot(c['t'], c['gas_impulse_disc_x'], **kw)
+        impulse.plot(c['t'], c['gas_impulse_box_x'], **kw)
+        work.plot(c['t'], c['work'], **kw)
+    for ax, (title, ylabel) in zip(axes.flat, (
+            ('Disc nose', 'Median pressure / p₀'), ('Disc rear', 'Median pressure / p₀'),
+            ('Gas in the wake', 'Mean streamwise velocity / U'),
+            ('Lateral motion ahead', 'Mean outward velocity / U'),
+            ('Streamwise gas impulse from disc (+) and box (−)', 'Momentum per unit depth'),
+            ('Disc work on the gas', 'Energy per unit depth')), strict=True):
+        ax.set(title=title, xlabel='Time', ylabel=ylabel, xlim=(0, common))
+        ax.grid(alpha=0.22)
+    for ax, level in ((nose, 1), (rear, 1), (wake, 0), (lateral, 0)):
+        ax.axhline(level, color='0.55', linewidth=0.7, zorder=0)
+    fig.legend(*nose.get_legend_handles_labels(), loc='outside lower center', ncols=min(7, len(runs)))
+    fig.suptitle(f'Mach {runs[0].spec["params"]["mach"]:g} reflected moving disc', fontsize=15, weight='bold')
+    fig.savefig(output / 'dynamics.png', dpi=160)
+    plt.close(fig)
+
+    cols = min(len(runs), 4)
+    rows = math.ceil(len(runs) / cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(4.1 * cols, 3.4 * rows), layout='constrained', squeeze=False)
+    selected = [(r, nearest_frame(r, map_time)) for r in runs]
+    states = [snapshot(r, i) for r, i in selected]
+    limits = min(1, *(float(s[2].min()) for s in states)), max(1, *(float(s[2].max()) for s in states))
+    for ax, (run, index), state, label in zip(axes.flat, selected, states, labels):
+        points = draw_snapshot(ax, run, index, state, limits, label, compact=True)
+    for ax in list(axes.flat)[len(runs):]:
+        ax.remove()
+    fig.colorbar(points, ax=list(axes.flat)[:len(runs)], location='bottom', fraction=0.05, label='Pressure / p₀')
+    fig.suptitle(f'Gas pressure and velocity near t = {map_time:g}', fontsize=15, weight='bold')
+    fig.savefig(output / 'fields.png', dpi=155)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('run', type=Path)
-    parser.add_argument('matched_run', type=Path, nargs='?')
+    parser.add_argument('runs', type=Path, nargs='+')
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--times', type=float, nargs='+')
+    parser.add_argument('--map-time', type=float)
     args = parser.parse_args()
-    runs = [load_run(path) for path in (args.run, args.matched_run) if path is not None]
-    if len(runs) == 2:
-        check_match(*runs)
+    runs = [load_run(path) for path in args.runs]
+    for run in runs[1:]:
+        check_match(runs[0], run)
     args.output.mkdir(parents=True, exist_ok=True)
     report = [summarize(run) for run in runs]
-    plot(runs, args.output / 'squeeze.png')
+    if len(runs) > 2 or args.times is not None or args.map_time is not None:
+        matched_dynamics(runs, args.times, args.map_time, args.output)
+    else:
+        plot(runs, args.output / 'squeeze.png')
     (args.output / 'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
     for result in report:
         frame = result['final_frame']

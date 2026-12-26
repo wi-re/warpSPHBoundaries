@@ -93,7 +93,7 @@ def planar_history(folder, config):
     if not steps or len(rows) != steps + 1 or rows[0]["t"] != 0 or rows[0]["n"] != 0:
         raise ValueError("Need initial gas and one record per accepted step")
     initial = rows[0]
-    total = fx = fy = work = 0.0
+    total = fx = fy = work = disc_fx = 0.0
     peak_residual = peak_drift = 0.0
     transitions = []
     predictor = None
@@ -125,6 +125,8 @@ def planar_history(folder, config):
         row.update(step=step, momentum_residual=balance, energy_drift=drift)
         if moving:
             row["disc_work"] = work
+            disc_fx += dt * row["discFx"]
+            row.update(gas_impulse_disc_x=-disc_fx, gas_impulse_box_x=disc_fx - fx)
         else:
             row["normal_impulse"] = total
         if bool(previous["n"]) != bool(row["n"]):
