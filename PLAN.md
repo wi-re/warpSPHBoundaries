@@ -264,7 +264,15 @@ change the geometry order or the outstanding physical acceptance criteria.
    [Tank checks](results/cleanup7-tank-20261217/README.md) ·
    [Consolidated checks](results/consolidation-20261217/README.md)
 
-## CRKSPH branch review
+## Compressible branch review
+
+**Current order, 26 December.** Extend the reflected analytic walls to
+CompSPH, Monaghan and pressure-energy SPH first, then Godunov SPH, MFM
+and finally MFV. Retain each scheme's own gas equations. Share geometry,
+wall-frame traction and load accounting. Check the registered compression,
+impact and moving-disc examples, including work, positivity and clearance.
+Keep sampled defaults where available and reject unsupported combinations.
+Track coverage separately from physical qualification.
 
 **Scope.** Evaluate analytic walls with conventional CRKSPH. Keep
 the same gas volume, density, EOS, pair force and compatible work
@@ -318,8 +326,7 @@ response everywhere with the physical wall load. Prioritize
 constant-pressure equilibrium, conservative traction and compatible
 work. Measure affine errors. The [1D face shares](docs/derivations/crk-support-crossings.md)
 can jump at support crossings. Containment remains open. Preserve
-sampled defaults and the main geometry order. Godunov is deferred.
-MFM and MFV are outside this pass.
+sampled defaults and the main geometry order. The extension order above supersedes the earlier scheme exclusions.
 [Pressure checks](results/crk-pressure-20261225/README.md)
 
 The [interval integrals](docs/derivations/crk-intervals.md),
