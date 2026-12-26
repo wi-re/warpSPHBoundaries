@@ -42,6 +42,8 @@ def read_setup(folder, wall):
     if (config["case"], spec["scheme"], spec["dim"], spec["periodic"],
             params["wallRepresentation"]) != ("sodCylinder", "CRKSPH", 2, False, wall):
         raise ValueError(f"{folder} must be the {wall} CRKSPH Sod-cylinder run")
+    if params.get("obstacleShape", "circle") != "circle":
+        raise ValueError("Cylinder clearances require a circle. Use report_sod_cylinder_impact.py for polygons.")
     if tuple(params[name] for name in fields) != expected:
         raise ValueError(f"{folder} has different initial states from Maple 127")
     return config
