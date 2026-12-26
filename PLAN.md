@@ -268,9 +268,10 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 **Current coverage, 26 December.** CompSPH, Monaghan, pressure-energy
 PESPH and standard GSPH ran the reflected compression, impact and
-moving-disc examples. Containment remains open. MFM, then MFV, need
-access to the raw moments before Core computes volumes and inverses.
-Core is unchanged. [Comparisons](results/compressible-walls-20261226/comparison.md)
+moving-disc examples. Containment remains open. The user authorized
+Core geometry changes in a separate linked worktree. Complete raw moments
+before inversion there and check MFM before enabling MFV. Keep wall
+physics in the solver. [Comparisons](results/compressible-walls-20261226/comparison.md)
 · [Derivation and open interface](docs/derivations/crk-applications.md#additional-sph-consumers)
 
 **Scope.** Evaluate analytic walls with conventional CRKSPH. Keep
