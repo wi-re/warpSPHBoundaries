@@ -10,7 +10,9 @@ near its forward and rear points. Lateral speed is measured in the gas ahead
 of the disc within one disc radius of its centreline, with positive values
 pointing away from that centreline. The initially central gas in front of the
 disc is also followed by UID to measure actual lateral displacement. All
-observations use the recording cadence of their source.
+observations use the recording cadence of their source. MFV uses the accepted
+mass of each finite-volume cell. Its UID cohort follows cells, and the final
+mass carried by those cells can differ from their initial mass.
 """
 
 import argparse
@@ -27,7 +29,8 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Rectangle
 import numpy as np
 
-from report_crk_live import REFLECTED_MOVING_SCHEMES, planar_history
+from report_crk_live import (MESHLESS_INTEGRATORS, REFLECTED_MOVING_SCHEMES, planar_frame_mass,
+                             planar_history, planar_mass_summary)
 
 
 FACES = ('left', 'right', 'bottom', 'top')
@@ -60,15 +63,17 @@ def contacts(root, config):
     return data
 
 
-def get_geometry(spec):
+def get_geometry(spec, integrator):
     params = spec['params']
     scheme = spec['scheme']
     wall = params['wallRepresentation']
     supported = ((wall == 'sampled' and scheme == 'CRKSPH')
                  or (wall == 'reflected' and scheme in REFLECTED_MOVING_SCHEMES))
-    if (spec['dim'] != 2 or not spec['caseName'].endswith('bowShock')
-            or spec['integrationScheme'] != 'rungeKutta2' or spec['periodic'] or not supported):
-        raise ValueError('Expected a supported nonperiodic planar midpoint bowShock recording')
+    meshless = scheme in MESHLESS_INTEGRATORS
+    if (spec['dim'] != 2 or not spec['caseName'].endswith('bowShock') or spec['periodic'] or not supported
+            or integrator != MESHLESS_INTEGRATORS.get(scheme, 'Midpoint')
+            or (not meshless and spec['integrationScheme'] != 'rungeKutta2')):
+        raise ValueError('Expected a supported nonperiodic planar bowShock recording')
     length, height = spec['L'], params['height']
     dx = length / spec['nx']
     return SimpleNamespace(length=length, height=height, dx=dx, radius=params['radius'],
@@ -124,19 +129,19 @@ def load_run(root):
     if resolved['case'] != 'bowShock':
         raise ValueError(f'{root}: expected the registered bowShock case')
     spec = resolved['spec']
-    g = get_geometry(spec)
+    g = get_geometry(spec, resolved['integrator']['name'])
     accepted = contacts(root, resolved)
     with h5py.File(path, 'r') as archive:
         if archive.attrs.get('initialCompletedStep', 0) != 0:
             raise ValueError(f'{root}: need a trajectory starting with the original gas')
         gas = archive['combinedKinds'][:] == 0
         uid = archive['combinedUIDs'][:]
-        mass = archive['combinedMasses'][:][gas].astype(np.float64)
+        initial_mass = archive['combinedMasses'][:][gas].astype(np.float64)
         initial = tuple(archive[name][:][gas] for name in
                         ('combinedPositions', 'combinedVelocities', 'combinedDensities', 'combinedSupports'))
         start = initial[0]
         cohort = (start[:, 0] > g.start[0] + g.radius) & (abs(start[:, 1] - g.start[1]) < g.radius)
-        if not np.any(cohort) or np.any(mass <= 0):
+        if not np.any(cohort) or not np.isfinite(initial_mass).all() or np.any(initial_mass <= 0):
             raise ValueError(f'{root}: missing initially central gas ahead of the disc or invalid mass')
         keys = sorted(archive['times'], key=lambda key: int(key.split('_')[1]))
         if not keys:
@@ -157,7 +162,11 @@ def load_run(root):
             if min(fields[2].min(), fields[3].min(), pressure.min()) <= 0:
                 raise ValueError(f'{path}: nonpositive gas density, internal energy or pressure in {key}')
             distances = np.linalg.norm(fields[0] - centre, axis=1) - g.radius
+            mass = (planar_frame_mass(archive, key, initial_mass, g.scheme)
+                    if g.scheme in MESHLESS_INTEGRATORS else initial_mass)
             frame = measure_frame(t, centre, fields, pressure, g, mass, start[:, 1], cohort, distances)
+            if g.scheme in MESHLESS_INTEGRATORS:
+                frame.update(gas_mass=float(mass.sum()), min_gas_row_mass=float(mass.min()))
             tolerance = 4 * np.finfo(start.dtype).eps * g.length
             # The archived positions are exact inputs. The solver norm and this
             # FP64 diagnostic can round a centre on the physical surface differently.
@@ -170,7 +179,7 @@ def load_run(root):
                 raise ValueError(f'{path}: gas energy disagrees with contact.csv in {key}')
             frames.append(frame)
     return SimpleNamespace(root=root, path=path, spec=spec, g=g, accepted=accepted, frames=frames,
-                           keys=keys, gas=gas, initial=(*initial, mass), cohort_count=int(cohort.sum()))
+                           keys=keys, gas=gas, initial=(*initial, initial_mass), cohort_count=int(cohort.sum()))
 
 
 def disc_centre(archive, key, t, g):
@@ -184,9 +193,11 @@ def check_match(a, b):
     controls = ('nx', 'L', 'n_h', 'kernel', 'precision', 'supportMode', 'cflFactor', 'adaptiveDt', 'dt')
     if a.g.scheme == b.g.scheme:
         controls += ('schemeOverrides',)
-    # PESPH's initial solve sets its density/support and thermodynamic closure.
-    # The initial gas coordinates, velocities and masses still match exactly.
-    initial_fields = (0, 1, 4) if a.g.scheme != b.g.scheme and 'PESPH' in (a.g.scheme, b.g.scheme) else range(5)
+    # Different thermodynamic or volume closures can give different initial
+    # density/support diagnostics at identical prescribed positions, speeds and masses.
+    closure = {'PESPH': 'pressure-volume', **dict.fromkeys(MESHLESS_INTEGRATORS, 'number-volume')}
+    cross_closure = closure.get(a.g.scheme) != closure.get(b.g.scheme)
+    initial_fields = (0, 1, 4) if cross_closure else range(5)
     if (a.path.samefile(b.path) or any(a.spec[key] != b.spec[key] for key in controls)
             or any(a.spec['params'][key] != b.spec['params'][key] for key in case_params)
             or not all(np.array_equal(a.initial[i], b.initial[i]) for i in initial_fields)):
@@ -203,7 +214,7 @@ def summarize(run):
     work = c['work']
     peak_v = max((f for f in frames if f['outward_v'] is not None),
                  key=lambda f: f['outward_v'], default=None)
-    return dict(run=str(run.root), scheme=g.scheme, representation=g.wall, mach=run.spec['params']['mach'],
+    output = dict(run=str(run.root), scheme=g.scheme, representation=g.wall, mach=run.spec['params']['mach'],
                 pressure_source='saved pressure-energy pressure' if g.scheme == 'PESPH' else 'ideal-gas EOS',
                 initial_spacing=g.dx, disc_speed=g.speed, accepted_steps=len(c['t']) - 1,
                 accepted_end_time=float(c['t'][-1]), saved_frames=len(frames), saved_end_time=end['t'],
@@ -227,6 +238,9 @@ def summarize(run):
                 peak_forward_outward_speed=peak_v['outward_v'] if peak_v else None,
                 peak_forward_outward_speed_time=peak_v['t'] if peak_v else None,
                 final_frame=end)
+    if g.scheme in MESHLESS_INTEGRATORS:
+        output.update(planar_mass_summary(run.initial[4], frames, g.scheme))
+    return output
 
 
 def snapshot(run, index):
@@ -263,7 +277,7 @@ def draw_snapshot(ax, run, index, state, pressure_limit, label):
     margin = 2 * g.dx
     ax.set(xlim=(-margin, g.length + margin), ylim=(-g.height / 2 - margin, g.height / 2 + margin),
            aspect='equal', xlabel='x (length units)', ylabel='y (length units)',
-           title=f'{label}, t = {frame["t"]:.3f}   |   nose gap = {frame["right_gap"]/g.dx:.1f} Δx₀')
+           title=f'{label}, t = {frame["t"]:.4f}   |   nose gap = {frame["right_gap"]/g.dx:.1f} Δx₀')
     return point
 
 
@@ -273,7 +287,8 @@ def plot(runs, path):
     labels = {r.root: r.g.wall.capitalize() for r in runs}
     if len(runs) == 2:
         if runs[0].g.scheme != runs[1].g.scheme:
-            labels = {r.root: f'{r.g.wall.capitalize()} {r.g.scheme}' for r in runs}
+            labels = {r.root: r.g.scheme if runs[0].g.wall == runs[1].g.wall
+                      else f'{r.g.wall.capitalize()} {r.g.scheme}' for r in runs}
         elif runs[0].g.wall == runs[1].g.wall:
             labels = {r.root: f'{r.g.wall.capitalize()} {name}' for r, name in zip(runs, ('A', 'B'), strict=True)}
     specs = zip(runs, ('#165e9f', '#b85318'))
@@ -292,16 +307,21 @@ def plot(runs, path):
         draw(pressure, t, [f['rear_pressure'] for f in frames], 'rear', '--')
         draw(lateral, t, [f['outward_v'] / g.speed if f['outward_v'] is not None else np.nan
                           for f in frames], 'gas ahead of nose')
-    bounds = [np.abs(run.accepted['energy_change'] - run.accepted['work']).max()
-              for run in runs if run.accepted['work'] is not None]
-    if bounds:
-        energy.text(0.98, 0.06, f'Max |ΔE − work| = {max(bounds):.2g}', transform=energy.transAxes,
-                    ha='right', fontsize=9)
+    balances = [(labels[run.root], np.abs(run.accepted['energy_change'] - run.accepted['work']).max())
+                for run in runs if run.accepted['work'] is not None]
+    if balances:
+        errors = '\n'.join(f'{label}  {value:.2g}' for label, value in balances)
+        energy.text(0.98, 0.06, f'Max |ΔE − work|\n{errors}', transform=energy.transAxes,
+                    ha='right', va='bottom', fontsize=9)
     if len(runs) == 1:
         fraction = runs[0].frames[-1]['cohort_outside_mass_fraction']
-        lateral.text(0.03, 0.83, f'{fraction:.1%} of the initially central gas mass ahead of the disc\n'
-                                 'had moved beyond one radius from the centreline at the end.',
-                     transform=lateral.transAxes, va='top', fontsize=8)
+        if runs[0].g.scheme == 'MFV':
+            message = (f'{fraction:.1%} of the final mass in initially central cells ahead of the disc\n'
+                       'was beyond one radius from the centreline.')
+        else:
+            message = (f'{fraction:.1%} of the initially central gas mass ahead of the disc\n'
+                       'had moved beyond one radius from the centreline at the end.')
+        lateral.text(0.03, 0.83, message, transform=lateral.transAxes, va='top', fontsize=8)
     clearance.axhline(0, color='0.5', lw=0.8)
     pressure.axhline(1, color='0.5', lw=0.8)
     lateral.axhline(0, color='0.5', lw=0.8)
@@ -315,7 +335,7 @@ def plot(runs, path):
         ax.legend(fontsize=8)
     common = min(run.frames[-1]['t'] for run in runs)
     targets = [(runs[0], common / 2), (runs[0], common)] if len(runs) == 1 else [(r, common) for r in runs]
-    selected = [(r, max(i for i, frame in enumerate(r.frames) if frame['t'] <= t)) for r, t in targets]
+    selected = [(r, min(range(len(r.frames)), key=lambda i: abs(r.frames[i]['t'] - t))) for r, t in targets]
     states = [snapshot(r, i) for r, i in selected]
     limits = min(1, *(float(s[2].min()) for s in states)), max(1, *(float(s[2].max()) for s in states))
     for ax, (r, i), state in zip(maps, selected, states):
@@ -348,7 +368,7 @@ def main():
               f'final saved nose and rear p/p0 {frame["front_pressure"]}, {frame["rear_pressure"]}.')
         print(f'  Gas ΔE {result["final_gas_energy_change"]:.5g}, disc work {result["final_disc_work"]}, '
               f'peak outward speed {result["peak_forward_outward_speed"]}, '
-              f'initial forward-strip mass moved outside |y − y_c| < R '
+              f'final mass outside |y − y_c| < R for initially selected rows '
               f'{frame["cohort_outside_mass_fraction"]:.1%}.')
 
 

@@ -1,4 +1,4 @@
-"""Budget and concentration checks for registered midpoint gas-wall runs.
+"""Budget and concentration checks for registered gas-wall runs.
 
 Use the solver's probe_crkWallControl.py with --wallRepresentation intervals or reflected
 and --exportInterval 1e-8 for columns. For 2D Sedov and moving disc runs supply the
@@ -14,9 +14,38 @@ import statistics
 import struct
 
 import h5py
+import numpy as np
 
 
-REFLECTED_MOVING_SCHEMES = ("CRKSPH", "CompSPH", "Monaghan", "PESPH", "GSPH")
+MESHLESS_INTEGRATORS = {"MFM": "Conserved Lagrangian ssprk", "MFV": "Conserved Lagrangian hancock"}
+REFLECTED_MOVING_SCHEMES = ("CRKSPH", "CompSPH", "Monaghan", "PESPH", "GSPH", *MESHLESS_INTEGRATORS)
+
+
+def planar_frame_mass(archive, key, initial_mass, scheme):
+    """Use fixed MFM row masses or verify the accepted MFV mass budget."""
+    if scheme == "MFM":
+        return initial_mass
+    data = archive.get("frameData")
+    if data is None or key not in data or "gasMass" not in data[key]:
+        raise ValueError(f"{archive.filename}: missing accepted gas masses in {key}")
+    raw = data[key]["gasMass"][...]
+    if (raw.shape != initial_mass.shape or raw.dtype.kind != "f"
+            or not np.isfinite(raw).all() or np.any(raw <= 0)):
+        raise ValueError(f"{archive.filename}: invalid accepted gas masses in {key}")
+    if not math.isclose(raw.sum(dtype=np.float64), initial_mass.sum(dtype=np.float64),
+                        rel_tol=64 * np.finfo(raw.dtype).eps):
+        raise ValueError(f"{archive.filename}: MFV total gas mass changed in {key}")
+    return raw.astype(np.float64)
+
+
+def planar_mass_summary(initial_mass, frames, scheme):
+    total = float(initial_mass.sum(dtype=np.float64))
+    source = "accepted MFV cell masses" if scheme == "MFV" else "fixed initial MFM row masses"
+    summary = dict(mass_source=source, initial_gas_mass=total, final_saved_gas_mass=frames[-1]["gas_mass"],
+                   min_gas_row_mass_saved=min(row["min_gas_row_mass"] for row in frames))
+    if scheme == "MFV":
+        summary["max_abs_mass_drift_saved"] = max(abs(row["gas_mass"] - total) for row in frames)
+    return summary
 
 
 def accepted_frames(folder, f, spec, *, gas_count=None):
@@ -39,20 +68,23 @@ def planar_history(folder, config):
     """Use the fixed Sedov step or recorded adaptive disc time increments.
 
     Only the translating disc does work. All bodies contribute to impulse.
-    The log holds the last RHS load, which is the single weighted midpoint
-    load. Adaptive increments inherit the rounding of each run's clock.
+    The log holds the weighted load for the accepted integrator step.
+    Midpoint takes its single weighted stage. Adaptive increments inherit
+    the rounding of each run's clock.
     """
     spec = config["spec"]
     moving = config["case"] == "bowShock"
     representation = spec["params"]["wallRepresentation"]
+    meshless = spec["scheme"] in MESHLESS_INTEGRATORS
     if moving:
         supported = (representation == "reflected" and not spec["periodic"]
                      and spec["scheme"] in REFLECTED_MOVING_SCHEMES)
     else:
         supported = (config["case"] == "sedovWalls" and spec["scheme"] == "CRKSPH"
                      and representation in ("sampled", "reflected"))
-    if config["integrator"]["name"] != "Midpoint" or spec["dim"] != 2 or not supported:
-        raise ValueError("Expected a registered planar midpoint wall comparison with a measured reaction")
+    integrator = MESHLESS_INTEGRATORS.get(spec["scheme"], "Midpoint")
+    if config["integrator"]["name"] != integrator or spec["dim"] != 2 or not supported:
+        raise ValueError("Expected a registered planar wall comparison with an eligible integrator and measured reaction")
     dt = config["simulationConfig"]["dt"]
     clock = struct.Struct({"float32": "f", "float64": "d"}[spec["precision"]])
     with (folder / "contact.csv").open(newline="") as stream:
@@ -65,6 +97,7 @@ def planar_history(folder, config):
     peak_residual = peak_drift = 0.0
     transitions = []
     predictor = None
+    load_fields = {"Fx", "Fy", "discFx", "discFy", "discGasPower"} if meshless else {"wallSum", "Fx", "Fy"}
     for step, (previous, row) in enumerate(zip(rows, rows[1:]), 1):
         if moving:
             dt = row["t"] - previous["t"]
@@ -75,8 +108,8 @@ def planar_history(folder, config):
             raise ValueError(f"Unexpected step size or missing observation at {step}")
         if not all(math.isfinite(v) for v in row.values()) or row["h"] <= 0:
             raise ValueError(f"Invalid state at {step}")
-        if not {"wallSum", "Fx", "Fy"} <= row.keys():
-            raise ValueError(f"Missing midpoint load at {step}")
+        if not load_fields <= row.keys():
+            raise ValueError(f"Missing accepted load at {step}")
         if predictor is None and previous.get("predictorGap", 0) < 0:
             predictor = dict(step=step, t=previous["t"] + dt / 2,
                              gap=previous["predictorGap"], uid=int(previous["predictorUID"]),
@@ -112,7 +145,22 @@ def planar_history(folder, config):
 def measure(folder):
     config = json.loads((folder / "resolved.json").read_text())
     if config["case"] in ("sedovWalls", "bowShock"):
-        return planar_history(folder, config)[1]
+        _, output = planar_history(folder, config)
+        scheme = config["spec"]["scheme"]
+        if scheme in MESHLESS_INTEGRATORS:
+            trajectory, = folder.glob("*/trajectory.h5")
+            with h5py.File(trajectory, "r") as archive:
+                initial_mass = archive["combinedMasses"][...][archive["combinedKinds"][...] == 0].astype(np.float64)
+                frames = []
+                keys = sorted(archive["times"], key=lambda key: int(key.split("_")[1]))
+                if (not keys or not initial_mass.size or not np.isfinite(initial_mass).all()
+                        or np.any(initial_mass <= 0)):
+                    raise ValueError(f"{trajectory}: missing frames or invalid initial gas masses")
+                for key in keys:
+                    mass = planar_frame_mass(archive, key, initial_mass, scheme)
+                    frames.append(dict(gas_mass=float(mass.sum()), min_gas_row_mass=float(mass.min())))
+            output.update(planar_mass_summary(initial_mass, frames, scheme))
+        return output
     spec = config["spec"]
     if (config["integrator"]["name"] != "Midpoint"
             or spec["params"]["wallRepresentation"] not in ("intervals", "reflected")

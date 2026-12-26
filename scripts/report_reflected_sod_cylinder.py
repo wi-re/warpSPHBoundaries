@@ -15,8 +15,10 @@ import numpy as np
 
 from report_crk_sod_cylinder import AMBIENT_PRESSURE, GAMMA, SHOCK_SPEED, geometry, median, plt
 from report_crk_sod_failure import frames
+from report_crk_live import MESHLESS_INTEGRATORS, planar_frame_mass, planar_mass_summary
 
-COLOURS = {"CompSPH": "#0072b2", "Monaghan": "#d55e00", "PESPH": "#009e73", "GSPH": "#9d5590"}
+COLOURS = {"CompSPH": "#0072b2", "Monaghan": "#d55e00", "PESPH": "#009e73", "GSPH": "#9d5590",
+           "MFM": "#006d77", "MFV": "#c23b22"}
 MATCH = ("L", "nx", "n_h", "kernel", "integrationScheme", "supportMode", "precision",
          "adaptiveDt", "cflFactor", "tLimit", "particleOrder", "params")
 SURFACES = ("disc", "box")
@@ -53,6 +55,7 @@ def load_trajectory(path, spec, baseline):
                         for name in ("Positions", "Velocities", "Masses"))
         if not gas.any() or not np.isfinite(mass).all() or (mass <= 0).any():
             raise ValueError(f"{path} has invalid gas masses")
+        initial_mass = mass
         rows = []
         crossings = {}
         witnesses = {}
@@ -74,10 +77,15 @@ def load_trajectory(path, spec, baseline):
                 raise ValueError(f"{path} contains nonpositive support at {key}")
             gaps, faces = gap_fields(pos, length, centre, radius)
             nose = (np.hypot(pos[:, 0] - (centre - radius), pos[:, 1]) < 4 * dx) & (gaps["disc"] >= 0)
+            if spec["scheme"] in MESHLESS_INTEGRATORS:
+                mass = planar_frame_mass(archive, key, initial_mass, spec["scheme"])
             energy = float(np.sum(mass * (u + 0.5 * np.sum(vel**2, axis=1))))
             row = dict(time=time, min_density=float(rho.min()), min_internal_energy=float(u.min()),
                        min_pressure=float(p.min()), near_nose_pressure=median(p, nose),
                        energy_change=(energy - baseline) / baseline)
+            if spec["scheme"] in MESHLESS_INTEGRATORS:
+                row.update(gas_mass=float(mass.sum()), min_gas_row_mass=float(mass.min()),
+                           max_relative_row_mass_change=float(np.max(np.abs(mass / initial_mass - 1))))
             for surface, gap in gaps.items():
                 negative = gap < 0
                 row[surface] = dict(gap=float(gap.min()), gap_dx=float(gap.min() / dx),
@@ -207,6 +215,8 @@ def main():
             "sodCylinder", 2, False, "reflected"
         ) or scheme not in COLOURS or scheme in results:
             raise ValueError(f"{folder} is not a distinct reflected Sod-cylinder run")
+        if config["integrator"]["name"] != MESHLESS_INTEGRATORS.get(scheme, "Midpoint"):
+            raise ValueError(f"{folder} has an unexpected time integrator")
         if baseline is None:
             baseline = spec
         fields = ("gamma", "left_rho", "left_pressure", "left_velocity", "right_rho", "right_pressure", "right_velocity")
@@ -234,6 +244,11 @@ def main():
             source=str(folder), **summarize(accepted, sparse, crossings, spec),
             sparse_samples=sparse,
         )
+        if scheme in MESHLESS_INTEGRATORS:
+            results[scheme].update(planar_mass_summary(initial[2], sparse, scheme),
+                                   order=config["solverConfig"]["order"],
+                                   peak_relative_row_mass_change=max(row["max_relative_row_mass_change"]
+                                                                     for row in sparse))
     args.output.mkdir(parents=True, exist_ok=True)
     length, dx, diaphragm, centre, radius, _ = geometry(baseline)
     summary = dict(
