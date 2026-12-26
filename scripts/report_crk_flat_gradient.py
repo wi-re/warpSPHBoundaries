@@ -15,6 +15,34 @@ from pathlib import Path
 import h5py
 
 
+def donor_channels(groups):
+    """Check the gas and image decompositions separately before integration."""
+    if not groups:
+        raise ValueError('Empty flat replay')
+    first = next(iter(groups.values()))[0]
+    columns = []
+    for kind in ('gas', 'image'):
+        keys = [f'{kind}Depth{depth}' for depth in (0, 1, 2, 3, '4plus')]
+        if not any(key in first for key in keys):
+            continue
+        field = f'midpoint{kind.capitalize()}Tangent'
+        peak = residual = 0.0
+        for rows in groups.values():
+            for row in rows:
+                total = float(row[field])
+                parts = math.fsum(float(row[k]) for k in keys)
+                if not math.isfinite(total) or not math.isfinite(parts):
+                    raise ValueError(f'Nonfinite {kind} tangential strain')
+                peak = max(peak, abs(total))
+                residual = max(residual, abs(total-parts))
+        if peak <= 0 or residual > 64 * 2**-23 * peak:
+            raise ValueError(f'{kind} donor residual {residual} at scale {peak}')
+        columns.extend(keys)
+    if len(columns) not in (0, 10):
+        raise ValueError('Incomplete donor split')
+    return columns
+
+
 def report(run, replay):
     groups = defaultdict(list)
     with replay.open(newline='') as stream:
@@ -25,6 +53,7 @@ def report(run, replay):
     with (run / 'contact.csv').open(newline='') as stream:
         contact = list(csv.DictReader(stream))
     first = next(i for i, row in enumerate(contact) if int(row['n']))
+    sources = donor_channels(groups)
     path, = run.glob('*/trajectory.h5')
     with h5py.File(path) as archive:
         spec = json.loads((path.parent / 'caseSpec.json').read_text())
@@ -56,17 +85,20 @@ def report(run, replay):
             if (abs(float(initial[left, 1-axis])-float(initial[right, 1-axis])) > 1/nx
                     or abs(float(initial[right, axis])-float(initial[left, axis])-4/nx) > 1/nx):
                 raise ValueError('The two initial neighbours must bracket the probe along the wall')
-            totals = [0.0]*4
             channels = ('GasNormal', 'GasTangent', 'ImageNormal', 'ImageTangent')
+            fields = ['midpoint'+name for name in channels] + sources
+            totals = [0.0]*len(fields)
             records = []
             for step in range(exports[0], exports[-1]+1):
                 row = row_at[step]
                 if float(row['dt']) != dt or float(row['t']) != float(contact[step]['t']):
                     raise ValueError('Unmatched replay clock')
                 if step > exports[0]:
-                    for k, name in enumerate(channels):
-                        field = 'midpoint' + name
-                        totals[k] -= 0.5*dt*(float(row_at[step-1][field]) + float(row[field]))
+                    for k, field in enumerate(fields):
+                        # Compression is positive in convergence. For the
+                        # donor split report expansion along the face as positive.
+                        sign = -1 if k < len(channels) else 1
+                        totals[k] += sign*0.5*dt*(float(row_at[step-1][field]) + float(row[field]))
                 if step not in saved:
                     continue
                 key = saved[step]
@@ -83,9 +115,9 @@ def report(run, replay):
                 if not records:
                     rho0, width0 = density, width
                 records.append(dict(step=step, t=float(row['t']), logDensity=math.log(density/rho0),
-                                    compression=sum(totals), tangentStrain=-totals[1]-totals[3],
+                                    compression=sum(totals[:4]), tangentStrain=-totals[1]-totals[3],
                                     logWidth=math.log(width/width0), angle=math.degrees(math.atan2(tilt, width)),
-                                    **dict(zip(channels, totals, strict=True))))
+                                    **dict(zip((*channels, *sources), totals, strict=True))))
             result[uid] = dict(face=face, depth=depth, records=records)
     return dict(firstCrossing=first, probes=result)
 

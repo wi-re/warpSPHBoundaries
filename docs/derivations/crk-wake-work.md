@@ -389,3 +389,33 @@ structure, shear and rotation can separate these quantities even for a
 correct pointwise derivative. The positions are accepted endpoints,
 half a step later than the carried densities. Use this comparison as a
 kinematic diagnostic only. It provides no replacement velocity gradient.
+
+### Contributions from each initial gas row
+
+Use the optional `--sources` diagnostic at the weighted midpoints.
+Group donors by their initial lattice depth from the nearest box face,
+keeping the first four rows separate and the rest together. These
+fixed labels describe which gas supplied the signal. They never
+affect the trajectory or its operators.
+
+With geometry, volumes and the CRK fit held fixed, write $S_i(v)$ for
+the tangential diagonal of either the real or reflected velocity
+difference gradient. Let $b$ be the indicator of one donor group and
+$v_t$ the tangential component of velocity. On a stationary flat face
+free slip preserves that component. Each image is then linear in the
+same scalar as its donor. Its contribution from group $b$ is
+
+$$
+ S_i(bv_t)-v_{t,i}S_i(b)
+ = \sum_j b_j (v_{t,j}-v_{t,i}) g_{ij,t},
+$$
+
+where the weight includes the volume and corrected kernel gradient.
+This removes the query subtraction for the masked field and restores
+the actual query velocity for every donor. Both components can be
+probed together because the box reflections are axis aligned.
+A neighbouring face that reversed the tangential component could
+invalidate this identity. Verify that summing the groups recovers the
+measured real and reflected diagonals separately at every midpoint.
+The output reports positive tangential expansion and positive
+compression with opposite sign conventions.

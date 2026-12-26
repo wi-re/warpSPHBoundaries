@@ -10,7 +10,9 @@ midpoint weights for the compression integral. This is a trajectory
 diagnostic on a flat shock reflection, with no change to the wall model.
 """
 import argparse
+from copy import copy
 import csv
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
@@ -54,7 +56,43 @@ def face_rows(positions, dx):
     return probes
 
 
-def replay(run, output, start, stop, device):
+def tangent_sources(local, adj, masks, indices, tangents):
+    """Separate the tangential difference gradient by original donor depth.
+
+    For each mask b, subtract v_i times the response to b from the
+    response to b*v. The stationary box preserves the tangential
+    component at the isolated face. Check closure against the live rows.
+    """
+    import torch
+    from warpSPH.modules.crk.reflectedScatter import completeVelocityGradient
+    from warpSPHCore import GradientScheme, OperationProperties, SupportScheme, WarpOperation, warpOperation
+
+    state = copy(local['state'])
+    domain, kernel = local['domain'], local['kernel']
+    volumes, crk = local['volumes'], local['crk']
+    stage = local['continuation']
+    view = replace(stage, status=torch.zeros_like(stage.status))
+    properties = OperationProperties(kernel=kernel, operation=WarpOperation.Gradient,
+                                     supportMode=SupportScheme.Scatter, gradientMode=GradientScheme.Difference)
+
+    def response(field):
+        state.velocities = field
+        gas = warpOperation(state, properties, queryValues=field, domain=domain, adjacency=adj,
+                            queryVolumes=volumes, crkState=crk).mT
+        real = gas[indices, tangents, tangents]
+        full = completeVelocityGradient(gas, state, domain, kernel, volumes, crk, view)
+        return torch.stack((real, full[indices, tangents, tangents]-real), dim=1)
+
+    v = state.velocities
+    result = []
+    for mask in masks:
+        result.append(response(v*mask) - v[indices, tangents][:, None]*response(mask.expand_as(v).contiguous()))
+    if view.status.any():
+        raise ValueError('Invalid image response')
+    return torch.cat(result, dim=1)
+
+
+def replay(run, output, start, stop, device, sources=False):
     import torch
     from warpSPH.cases.compressibleWalls.sedovWalls import sedovWallsCase as case
     from warpSPH.io.importIO import loadTrajectory, loadTrajectoryFrame
@@ -74,6 +112,10 @@ def replay(run, output, start, stop, device):
     initial = original.state
     probes = face_rows(initial.positions, ctx.config.dx)
     indices = [row for row, *_ in probes]
+    tangents = [1-axis for _, _, axis, _, _ in probes]
+    if sources:
+        depth = torch.floor((1-initial.positions.abs().amax(dim=1))/ctx.config.dx).clamp(max=4)
+        masks = [(depth == k).to(initial.positions.dtype)[:, None] for k in range(5)]
     uids = initial.UIDs[indices].tolist()
     archive, meta = loadTrajectory(path.parent, device, extraFields=('supports', 'internalEnergies'))
     tol = 64 * torch.finfo(ctx.dtype).eps
@@ -82,6 +124,7 @@ def replay(run, output, start, stop, device):
     check_fields = ('positions', 'velocities', 'densities', 'internalEnergies', 'supports')
 
     data = []
+    parts = []
 
     def observe(code, offset, *result):
         local = sys._getframe(1).f_locals
@@ -90,6 +133,8 @@ def replay(run, output, start, stop, device):
         if not result:
             state = local['state']
             data.append(torch.cat((state.positions[indices], state.supports[indices, None]), dim=1))
+        elif sources and len(data) == 6:
+            parts.append(tangent_sources(local, sys._getframe(2).f_locals['adjacency'], masks, indices, tangents))
 
     monitor = sys.monitoring
     event_mask = monitor.events.PY_START | monitor.events.PY_RETURN
@@ -113,6 +158,8 @@ def replay(run, output, start, stop, device):
                            'TotalNormal', 'TotalTangent'))
         fields.extend(('compression', 'compressionMinusLogRhoChange', 'checkpointStep',
                        'checkpointValid', 'contactGapMaxError', 'contactCountMatches'))
+        if sources:
+            fields.extend(f'{kind}Depth{group}' for group in (0, 1, 2, 3, '4plus') for kind in ('gas', 'image'))
         fields.extend(f'{field}ScaledError' for field in check_fields)
 
         if not saved_times[0] <= start < stop <= saved_times[-1]:
@@ -155,6 +202,7 @@ def replay(run, output, start, stop, device):
                         old = system.state
                         old_rho = old.densities[indices].tolist()
                         data.clear()
+                        parts.clear()
                         step = ctx.integrator.function(state=system, f=ctx.stepFunction, dt=step_dt,
                                                        config=ctx.config, schemeConfig=ctx.schemeConfig)
                         system = step.state
@@ -175,6 +223,10 @@ def replay(run, output, start, stop, device):
                                                 system.state.densities[indices, None]), dim=1)
                         if not torch.isfinite(stage_data).all():
                             raise ValueError(f'Nonfinite replay at step {step_id}')
+                        if sources:
+                            stage_data = torch.cat((stage_data, parts[0]), dim=1)
+                            if not torch.isfinite(parts[0]).all():
+                                raise ValueError('Nonfinite donor decomposition')
                         for probe, uid, rho0, values in zip(probes, uids, old_rho, stage_data.tolist(), strict=True):
                             _, face, axis, sign, depth = probe
                             tangent = 1-axis
@@ -187,7 +239,7 @@ def replay(run, output, start, stop, device):
                                                 1-sign*values[12+axis], 1-sign*values[15+axis],
                                                 1-sign*values[18+axis], 1-abs(values[15+tangent]), values[17],
                                                 rho0, rho1, dlogrho, *normal_tangent, compression,
-                                                compression-dlogrho])
+                                                compression-dlogrho, *values[21:]])
                     errors = []
                     for field in check_fields:
                         actual = getattr(system.state, field)
@@ -197,7 +249,8 @@ def replay(run, output, start, stop, device):
                     intervals += 1
                     failed += not valid
                     written += len(result_rows)
-                    writer.writerows(row + [end, valid, gap_error, count_matches, *errors] for row in result_rows)
+                    writer.writerows(row[:30] + [end, valid, gap_error, count_matches, *row[30:], *errors]
+                                     for row in result_rows)
                     if intervals % 20 == 1 or not valid:
                         print(f'End step {end}, t={clocks[end]:.9f}, '
                               f'checkpoint {"valid" if valid else "failed"}, '
@@ -218,6 +271,7 @@ if __name__ == '__main__':
     parser.add_argument('--start', type=float, default=0.70)
     parser.add_argument('--stop', type=float, default=0.79)
     parser.add_argument('--device', default='cuda:0')
+    parser.add_argument('--sources', action='store_true', help='Split tangential strain by initial donor depth')
     args = parser.parse_args()
     bootstrap(precision='float32')
-    replay(args.run, args.output, args.start, args.stop, args.device)
+    replay(args.run, args.output, args.start, args.stop, args.device, args.sources)
