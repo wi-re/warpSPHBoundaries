@@ -123,3 +123,33 @@ check(4*firstDepth2<min((1-g[1])^2,(g[1]-2*g[2]+1)^2/5),
 check(squaredDistance(q,g)<1, "nonzero oblique image"):
 inputRow("triangle",triangleWorld(q),triangleWorld(j),5/32):
 referenceRow("triangle",0,0,1,triangleWorld(g),[-1/sqrt(5),-2/sqrt(5)]):
+
+# The registered Sod wedge at its configured L=2 and nx=200. The gas at
+# each face starts in the uniform right state. Integrate continuum traction
+# over the three straight oriented faces in units of pressure times radius.
+wedgeRadius := 3/20:
+wedgeCentre := [5/4,0]:
+wedge := map(v -> [wedgeCentre[1]+wedgeRadius*v[1], wedgeRadius*v[2]],
+             [[-1,0],[1,-1],[1,1]]):
+edgeTraction := proc(a, b)
+    local dx, dy, length, t;
+    dx, dy := b[1]-a[1], b[2]-a[2];
+    length := sqrt(dx^2+dy^2);
+    # The outward normal is (dy,-dx)/length and pressure traction is inward.
+    return [int(-dy/length,t=0..length),int(dx/length,t=0..length)] /~ wedgeRadius;
+end proc:
+wedgeTractions := [seq(edgeTraction(wedge[k],wedge[irem(k,3)+1]),k=1..3)]:
+check(wedgeTractions=[[1,2],[-2,0],[1,-2]], "exact unit pressure traction on the registered wedge"):
+printf("TRACTION wedge %a\n",wedgeTractions):
+
+# Count the centred lattice cells inside the triangle by exact plane tests.
+spacing := 1/100:
+wedgeCell := proc(i,j)
+    local x,y;
+    x,y := (i+1/2)*spacing, -1/2+(j+1/2)*spacing;
+    if x < wedge[2,1] and 2*abs(y) < x-wedge[1,1] then return 1 end if;
+    return 0;
+end proc:
+gasRows := 200*100-add(add(wedgeCell(i,j),j=0..99),i=0..199):
+check(gasRows=19550,"registered Sod wedge gas count"):
+printf("GAS_ROWS wedge %d\n",gasRows):
