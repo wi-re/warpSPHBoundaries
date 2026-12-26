@@ -26,7 +26,7 @@ from types import SimpleNamespace
 
 import matplotlib as mpl
 from matplotlib.colors import LinearSegmentedColormap
-from matplotlib.patches import Circle, Rectangle
+from matplotlib.patches import Circle, Polygon, Rectangle
 
 from warpSPH.runner.media import encodeFrames
 from warpSPHPlotting.backends.matplotlib_backend import MatplotlibBackend
@@ -71,7 +71,7 @@ def key(fig, height, limit, cmap):
     label(fig, 870, y, "Centre inside solid", 36)
 
 
-def draw_panel(ax, rect, window, radius):
+def draw_panel(ax, rect, window, radius, *, outline=None):
     """Keep the physical outline visible between the gas and crossed centres."""
     ax.set_position(rect)
     ax.set_facecolor(GAS)
@@ -84,7 +84,10 @@ def draw_panel(ax, rect, window, radius):
     ax.set_ylim(bottom, bottom + height)
     ax.set_aspect("equal", adjustable="box")
     fill = dict(fc=SOLID, ec="#394D64", hatch="//", lw=0, zorder=0)
-    if radius:
+    if outline is not None:
+        ax.add_patch(Polygon(outline, **fill))
+        ax.add_patch(Polygon(outline, fc="none", ec=TEXT, lw=1.5, zorder=3))
+    elif radius:
         ax.add_patch(Circle((0, 0), radius, **fill))
         ax.add_patch(Circle((0, 0), radius, fc="none", ec=TEXT, lw=2, zorder=3))
     else:
