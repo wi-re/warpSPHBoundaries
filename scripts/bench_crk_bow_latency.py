@@ -91,8 +91,8 @@ def _diagnostic_kernel():
 
 
 OPERATORS = {
-    "_complete_owen_2d": "owen",
-    "_complete_gather_2d": "gather",
+    "_complete_owen": "owen",
+    "_complete_gather": "gather",
     "_complete_moments_2d": "moments",
     "_accumulate_density_2d": "density-accumulate",
     "_finish_density": "density-finish",
@@ -175,6 +175,8 @@ def workload(launch, counter, device):
     if traction:
         kernel = inputs[0]
         gas, grid, use_adjacency, offsets = adjacencyData(), gridData(), True, 0
+    elif launch.operator.startswith("gather"):
+        kernel, _, use_adjacency, gas, grid, offsets = inputs[:6]
     elif gather:
         kernel, use_adjacency, gas, grid, offsets = inputs[:5]
     else:
