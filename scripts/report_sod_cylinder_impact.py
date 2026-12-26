@@ -194,10 +194,10 @@ def maps(runs, time_index, spec, field, limits, output, *, outline=None):
     _, _, _, centre, radius, _ = geometry(spec)
     xlim, ylim = view_limits(centre, radius, outline)
     multi = outline is not None and len(runs) > 4
-    cols = 4 if outline is None or multi else min(len(runs), 2)
+    cols = 4 if multi or (outline is None and len(runs) > 2) else min(len(runs), 2)
     rows = (len(runs) + cols - 1) // cols
     width = 3.7 if multi else 4.8
-    size = (13.4, 2.8 * rows) if outline is None else (width * cols, 4.35 * rows)
+    size = (13.4, 2.8 * rows) if outline is None and cols == 4 else (width * cols, 4.35 * rows)
     fig, axes = plt.subplots(rows, cols, figsize=size, layout='constrained', squeeze=False,
                              sharex=multi, sharey=multi)
     colour = {'p': 'viridis', 'rho': 'magma', 'vx': 'RdBu_r'}[field]
@@ -351,21 +351,30 @@ def write_polygon_summary(rows, spec, outline, times, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('runs', type=Path, nargs='+')
+    parser.add_argument('--labels', nargs='+', help='Unique titles for matched runs of the same solver')
     parser.add_argument('--times', type=float, nargs='+', default=(.36, .45))
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    if args.labels and len(args.labels) != len(args.runs):
+        parser.error('Give one label per run')
     trusted = []
     rows = []
     startup = []
     schemes = {}
     reference = initial_ref = outline = None
-    for folder in args.runs:
+    for index, folder in enumerate(args.runs):
         config, accepted = cylinder_input(folder, include_polygons=True)
         spec = config['spec']
         polygon = spec['params'].get('obstacleShape') == 'polygon'
         controls = {key: spec[key] for key in MATCH}
         if polygon:
             controls['params'] = {k: v for k, v in spec['params'].items() if k != 'wallRepresentation'}
+        else:
+            # Earlier circular runs predate the shape selector. Vertices
+            # have no meaning for the circle, whose geometry is fixed by L.
+            controls['params'] = {k: v for k, v in spec['params'].items()
+                                  if k not in ('obstacleShape', 'obstacleVertices')}
+        controls['shape'] = spec['params'].get('obstacleShape', 'circle')
         if reference is None:
             reference = controls
         elif controls != reference:
@@ -380,8 +389,7 @@ def main():
         scheme = spec['scheme']
         solver = config['solverConfig']
         label = f'{scheme} O{solver["order"]}' if scheme in MESHLESS_INTEGRATORS else scheme
-        if polygon:
-            outline = polygon_outline(spec)
+        if polygon or args.labels:
             wall = spec['params']['wallRepresentation']
             fields = initial[3:]
             if scheme == 'CRKSPH' and solver['crkReflectGas'] != (wall == 'reflected'):
@@ -395,8 +403,10 @@ def main():
                     raise ValueError(f'{folder} has different same-scheme settings, initial density or support')
             else:
                 schemes[label] = same_scheme_controls, fields
-            label = f'{label} · {wall}'
-            startup.append((label, fields))
+            label = args.labels[index] if args.labels else f'{label} · {wall}'
+            if polygon:
+                outline = polygon_outline(spec)
+                startup.append((label, fields))
         if any(name == label for name, _ in trusted):
             raise ValueError(f'Duplicate comparison label {label}')
         trusted.append((label, states))

@@ -302,9 +302,229 @@ def fmt(value):
     return format(value, '.6g') if isinstance(value, (int, float)) else value
 
 
+def check_matched_volume_inputs(baseline, changed):
+    """Admit two runs with the same registered case, settings and archived initial gas."""
+    before, after = (json.loads((run / 'resolved.json').read_text()) for run in (baseline, changed))
+    for item in ('case', 'integrator', 'solverConfig', 'surfaceDetection'):
+        if before[item] != after[item]:
+            raise ValueError(f'Matched-volume inputs differ in {item}')
+    for section, exclusions in (('spec', {'exportRoot', 'tLimit', 'nSteps'}), ('simulationConfig', {'dt'})):
+        a, b = before[section], after[section]
+        differences = {key for key in a.keys() | b.keys() if a.get(key) != b.get(key)} - exclusions
+        if differences:
+            raise ValueError(f'Matched-volume inputs differ in {section}: {", ".join(sorted(differences))}')
+    for package in ('warpSPHCore', 'warpSPHIntegrators'):
+        if before['versions'][package] != after['versions'][package]:
+            raise ValueError(f'Matched-volume inputs differ in {package} provenance')
+    if before['execution']['selected'] != after['execution']['selected']:
+        raise ValueError('Matched-volume runs used different execution routes')
+    base_path, = baseline.glob('*/trajectory.h5')
+    new_path, = changed.glob('*/trajectory.h5')
+    with h5py.File(base_path) as a, h5py.File(new_path) as b:
+        fields = {key for key in a if key.startswith('combined')}
+        if fields != {key for key in b if key.startswith('combined')} or not {
+            'combinedPositions', 'combinedVelocities', 'combinedMasses', 'combinedDensities',
+            'combinedSupports', 'combinedUIDs', 'combinedKinds',
+        } <= fields:
+            raise ValueError('Matched-volume archives have different initial fields')
+        for key in fields:
+            if a[key].dtype != b[key].dtype or not np.array_equal(a[key][:], b[key][:]):
+                raise ValueError(f'Matched-volume archives differ in initial {key}')
+        gas_count = int(np.count_nonzero(a['combinedKinds'][:] == 0))
+    return before, after, gas_count
+
+
+def bracket(trace, anchor, sample):
+    """Return the observations bounding the anchor or a single exact hit."""
+    at_or_before = [step for step in trace if step[sample]['t'] <= anchor]
+    at_or_after = [step for step in trace if step[sample]['t'] >= anchor]
+    if not at_or_before or not at_or_after:
+        raise ValueError(f'The {sample} observations do not bracket t={anchor:.9g}')
+    left, right = at_or_before[-1], at_or_after[0]
+    return (left,) if left is right else (left, right)
+
+
+def plot_matched_volume(output, runs, dx, anchor, horizon):
+    uid = CROSSING_UIDS[0]
+    fig, axes = plt.subplots(4, 2, figsize=(10.4, 8.8), sharex=True, sharey='row', layout='constrained')
+    main, inward, wall = '#17283a', '#007b83', '#b54619'
+    plot_limit = min(2 * anchor, horizon)
+    for col, (label, histories, traces, _) in enumerate(runs):
+        initial = histories[uid][0]
+        sign = initial['normal_y']
+        peers = [p for p in UIDS if p != uid and histories[p][0]['normal_y'] == sign]
+        gap_ax, speed_ax, pressure_ax, impulse_ax = axes[:, col]
+        gap_ax.set_title(label, weight='bold', loc='left')
+        trace = traces[uid]
+        last = min((i for i, item in enumerate(trace) if item['row']['t'] >= plot_limit), default=len(trace)-1)
+        time = [0., *(step['row']['t'] for step in trace[:last+1])]
+        midpoint_time = [step['mid']['t'] for step in trace[:last+1]]
+        for ax in axes[:, col]:
+            ax.axvline(anchor, color='0.45', ls='--', lw=1.)
+            ax.grid(axis='y', alpha=.18)
+            ax.spines[['top', 'right']].set_visible(False)
+        for ax in (gap_ax, speed_ax, impulse_ax):
+            ax.axhline(0, color='0.75', lw=.7)
+        for ax, name, convert, source in (
+            (gap_ax, 'gap', 1/dx, 'row'), (speed_ax, 'vy', sign, 'row'), (pressure_ax, 'p', 1., 'mid'),
+        ):
+            values = [trace[i][source][name] * convert for i in range(last+1)]
+            controls = [median(traces[p][i][source][name] * convert for p in peers) for i in range(last+1)]
+            if source == 'row':
+                values.insert(0, initial[name] * convert)
+                controls.insert(0, median(histories[p][0][name] * convert for p in peers))
+            clock = time if source == 'row' else midpoint_time
+            ax.plot(clock, values, 'o-', color=main, ms=3.2, lw=1.35, label=f'Particle {uid}')
+            ax.plot(clock, controls, '.:', color=inward, ms=4, lw=1.35, label='Three inward peers, median')
+        for field, color, description in (('gv', main, 'Gas'), ('wv', wall, 'Wall')):
+            impulse_ax.plot(time, [0., *(step[field] for step in trace[:last+1])],
+                            'o-', color=color, ms=3.2, lw=1.35, label=description)
+            impulse_ax.plot(time, [0., *(median(traces[p][i][field] for p in peers) for i in range(last+1))],
+                            '.:', color=color, alpha=.65, ms=4, lw=1.35)
+        impulse_ax.set_xlabel('Time')
+    for ax, label in zip(axes[:, 0],
+                         ('Signed clearance / Δx', 'Outward velocity', 'Midpoint pressure', 'Specific impulse'),
+                         strict=True):
+        ax.set_ylabel(label)
+    axes[0, 0].legend(fontsize=8, frameon=False, loc='best')
+    axes[3, 0].legend(fontsize=8, frameon=False, loc='best')
+    axes[-1, 0].set_xlim(0., plot_limit)
+    fig.suptitle('CRKSPH wedge at the lower wall', weight='bold')
+    fig.savefig(output, dpi=160)
+    plt.close(fig)
+
+
+def write_matched_volume_report(changed, baseline):
+    reference, experiment, count = check_matched_volume_inputs(baseline, changed)
+    dx = geometry(reference['spec'])[1]
+    dtype = np.dtype(reference['spec']['precision'])
+    runs = []
+    for label, folder in (('Baseline', baseline), ('Matched volume', changed)):
+        histories, _, accepted = audit_history(folder)
+        traces = {uid: integrate(history) for uid, history in histories.items()}
+        check_saved_reconstruction(histories, traces, dtype)
+        if any([step['row']['t'] for step in trace] != [row['t'] for row in accepted[1:]]
+               for trace in traces.values()):
+            raise ValueError(f'{folder} has inconsistent tracked observation times')
+        runs.append((label, histories, traces, accepted))
+    horizon = min(accepted[-1]['t'] for _, _, _, accepted in runs)
+    baseline_trace = runs[0][2]
+    anchors = {uid: next((step['row']['t'] for step in baseline_trace[uid] if step['row']['gap'] < 0), None)
+               for uid in CROSSING_UIDS}
+    if any(anchor is None for anchor in anchors.values()):
+        raise ValueError('The baseline needs an accepted exit for each tracked crossing UID')
+    for uid in UIDS:
+        if runs[0][1][uid][0] != runs[1][1][uid][0]:
+            raise ValueError(f'Matched-volume runs differ in initial probe state for UID {uid}')
+
+    def manifested_version(config):
+        info = config['versions']['warpSPH']
+        return info.get('commit', info.get('version', 'unrecorded')) + (' (dirty)' if info.get('dirty') else '')
+
+    lines = [
+        '# Matched-volume reflected wedge comparison',
+        '',
+        f'Both runs use the same registered case and solver settings. All archived initial particle fields '
+        f'match exactly across {count:,} gas centres. The manifests record warpSPH '
+        f'`{manifested_version(reference)}` for the baseline and `{manifested_version(experiment)}` '
+        f'for the matched-volume run. Both sets of exported stage and step updates pass scalar reconstruction.',
+        '',
+        f'Clearance is positive in gas and expressed in initial spacings. Positive normal velocity and '
+        f'specific impulse point toward the matched wall. Common observation window ends at t={horizon:.9f}. '
+        'A dash means no negative gap was observed in that window.',
+        '',
+        '| Run | First accepted box exit t, any UID | Peak outside box | '
+        'UID | First attempted midpoint outside t | First accepted exit t | Min accepted gap / Δx | '
+        'Min attempted midpoint gap / Δx |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for label, histories, traces, accepted in runs:
+        within = [row for row in accepted if row['t'] <= horizon]
+        first_any = next((row['t'] for row in within if row['outsideBox'] > 0), None)
+        for uid in CROSSING_UIDS:
+            endpoints = [histories[uid][0], *(step['row'] for step in traces[uid] if step['row']['t'] <= horizon)]
+            trials = [row for row in histories[uid] if row['sample'] in ('midpoint', 'retry_midpoint')
+                      and row['t'] <= horizon]
+            first_trial = min((row for row in trials if row['gap'] < 0), key=lambda row: row['t'], default=None)
+            trial_time = None
+            if first_trial is not None:
+                trial_time = fmt(first_trial['t'])
+                if first_trial['sample'] == 'retry_midpoint':
+                    trial_time += ' (discarded attempt)'
+            values = (label, first_any, int(max(row['outsideBox'] for row in within)), uid, trial_time,
+                      next((row['t'] for row in endpoints if row['gap'] < 0), None),
+                      min(row['gap'] for row in endpoints) / dx, min(row['gap'] for row in trials) / dx)
+            lines.append('| ' + ' | '.join(fmt(value) for value in values) + ' |')
+    lines += [
+        '',
+        '## Initial production forces',
+        '',
+        '| Run | UID | Stage pressure | Gas acceleration | Wall acceleration | Net acceleration |',
+        '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for label, _, traces, _ in runs:
+        for uid in CROSSING_UIDS:
+            row = traces[uid][0]['base']
+            sign = row['normal_y']
+            values = (label, uid, row['p'], sign * row['gas_ay'], sign * row['wall_ay'], sign * row['ay'])
+            lines.append('| ' + ' | '.join(fmt(value) for value in values) + ' |')
+    lines += [
+        '',
+        '## Around the baseline first accepted exit',
+        '',
+        'Every row is an observation on its own clock. The two nearest observations that bracket the '
+        'baseline exit are shown separately when their times differ. Accepted rows give endpoint EOS pressure '
+        'and accumulated specific impulses. Midpoint rows give pressure and accelerations used by the solver. '
+        'Inward peers in the plot are the same three initial same-line gas rows in each run.',
+        '',
+        '| Run | UID | Baseline exit t | Accepted t | Offset from exit | Gap / Δx | Outward velocity | '
+        'EOS pressure | Gas specific impulse | Wall specific impulse |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for label, _, traces, _ in runs:
+        for uid, anchor in anchors.items():
+            for step in bracket(traces[uid], anchor, 'row'):
+                row = step['row']
+                values = (label, uid, f'{anchor:.9f}', f'{row["t"]:.9f}', row['t'] - anchor, row['gap'] / dx,
+                          step['v'], row['p_eos'], step['gv'], step['wv'])
+                lines.append('| ' + ' | '.join(fmt(value) for value in values) + ' |')
+    lines += [
+        '',
+        '| Run | UID | Midpoint t | Offset from exit | Gap / Δx | Pressure | Outward velocity | '
+        'Gas acceleration | Wall acceleration |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for label, _, traces, _ in runs:
+        for uid, anchor in anchors.items():
+            for step in bracket(traces[uid], anchor, 'mid'):
+                row = step['mid']
+                sign = row['normal_y']
+                values = (label, uid, f'{row["t"]:.9f}', row['t'] - anchor, row['gap'] / dx, row['p'],
+                          sign * row['vy'], sign * row['gas_ay'], sign * row['wall_ay'])
+                lines.append('| ' + ' | '.join(fmt(value) for value in values) + ' |')
+    lines += [
+        '',
+        '[Wedge histories](matched-volume.png) · [Changed-volume stages](sidewall-stages.csv)',
+        '',
+        'Markers show observed times and lines connect observations within each run. The vertical guide '
+        'marks the baseline exit. Dotted curves give '
+        'the medians of the three inward peers, including for each contribution to impulse.',
+        '',
+    ]
+    plot_matched_volume(changed / 'matched-volume.png', runs, dx, anchors[CROSSING_UIDS[0]], horizon)
+    output = changed / 'matched-volume.md'
+    output.write_text('\n'.join(lines))
+    return output
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
-    parser.add_argument('--reference', type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--reference', type=Path, help='Original trajectory for an identical-run audit')
+    source.add_argument('--baseline', type=Path, help='Baseline probe run for a matched-volume comparison')
     args = parser.parse_args()
-    print(write_report(args.run, args.reference))
+    if args.baseline is not None:
+        print(write_matched_volume_report(args.run, args.baseline))
+    else:
+        print(write_report(args.run, args.reference))
