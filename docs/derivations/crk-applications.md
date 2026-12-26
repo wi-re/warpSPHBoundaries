@@ -1,4 +1,8 @@
-# Compression and shock loading with reflected CRKSPH walls
+# Compression and shock loading with reflected gas walls
+
+[Meshless MFM and MFV](#meshless-finite-mass-and-finite-volume) ·
+[Additional SPH schemes](#additional-sph-consumers) ·
+[Reproduction](#reproduction)
 
 [Axial compression](../../results/crk-applications-20261226/compression/compression.png) ·
 [Shock impact](../../results/crk-applications-20261226/shock-report/sod-cylinder-impact.png) ·
@@ -43,30 +47,67 @@ python scripts/report_reflected_sod_cylinder.py RUN1 RUN2 RUN3 RUN4 --output RES
 python scripts/report_crk_squeeze.py RUN1 RUN2 --output RESULTS
 ```
 
-### Why meshless finite mass and volume need another interface
+## Meshless finite mass and finite volume
 
-For a gas query with support \(h_i\), an image at offset \(d\) with
-area Jacobian \(J\) contributes \(JW(d,h_i)\) to the number sum
-\(\omega_i\) and \(JW(d,h_i)dd^T\) to the raw moment matrix.
-The positive-weight count must include the same images. Both methods
-use \(1/\omega_i\) for volume. Core currently computes the gas-only
-sums and immediately forms the inverse and conditioning flags inside
-`MeshlessWarp.build`. The solver has no point to add image moments
-before this step. A pressure force applied afterwards leaves an
-incorrect volume even in uniform gas.
+[Compression](../../results/meshless-walls-20261226/compression-fine/compression.png) ·
+[Shock and outer walls](../../results/meshless-walls-20261226/shock-O2/reflected-sod-cylinder.png) ·
+[Translating disc](../../results/meshless-walls-20261226/squeeze-O2/squeeze.png) ·
+[Measurements](../../results/meshless-walls-20261226/comparison.md)
 
-Run `python scripts/report_meshless_closed_box_geometry.py --precision float64`
-on the paired import path for the [initial-state check](../../results/meshless-closed-box-geometry/README.md).
-It passes the registered gas column to Core once and compares volumes
-with the known cell spacing. This is a geometry check only.
+A pressure load alone leaves the first cell of the registered resting column
+38.2% too large. The incomplete domain changes the number partition before
+the fluid evaluates any flux. For a reflected donor at $x_{j'}$, define
+$d=x_{j'}-x_i$ and $w=J W(d,h_i)$ with the existing image Jacobian $J$.
+Include real particles and self as usual. Each image adds
 
-The minimal next step would separate summation and finalization in Core,
-preserving its own inverse and rank policy. For an impermeable moving face
-the conserved wall source is \((0,F, U_b\cdot F)\) for mass, momentum and
-total energy. Ordinary MFV gas faces can still transport mass. Both
-schemes need stage-time geometry, a wall-relative signal limit and the same
-completed moments at acceptance. Higher-order reconstruction also needs
-boundary data. Neither meshless method is admitted by this implementation.
+$$
+ \Delta\omega_i=w,\qquad \Delta E_i=w\,d d^T,\qquad
+ \Delta N_i=\mathbf 1_{w>0}.
+$$
+
+Inside `MeshlessWarp.build`, Core calls `complete_moments` after the gas
+sum and before the common normalization, rank test and inverse. The solver
+adds these three contributions in place. Thus $V_i=1/\omega_i$,
+$\rho_i=m_i/V_i$, and the existing gas support update uses this same
+partition. No image carries a conserved state or gets its own gas face.
+The effective area of a real gas face still uses both real moment inverses.
+
+Following the matrix gradient in
+[Hopkins (2015), equations 12–14](https://arxiv.org/pdf/1409.7395#page=6),
+include $w(f_{j'}-f_i)d$ in the second-order gas reconstruction's
+least-squares right-hand side. Scalars are even. The normal velocity is
+odd in the wall frame and the tangential velocity is even. For an affine
+field compatible with a flat reflection, the difference is $a^T d$, so
+the complete right-hand side is $E_i a$. Completing the matrix alone
+would leave a missing term $-\sum_{j'}w\,d d^T a$ before inversion.
+Core's rank guard and the gas-pair limiter still apply. This identity
+concerns the raw fit only. It gives no guarantee of affine force balance
+or exact curved-wall reconstruction.
+
+The zero-penetration condition on the *flux* is
+$(v_* - U_b)\cdot n=0$. The advective terms of the moving-face Euler
+flux vanish. Pressure gives the integrated gas source
+$(0,F_{ib},U_b\cdot F_{ib})$ and body reaction $-F_{ib}$. In 1D the
+unit-pressure residual of the real gas faces supplies the demand for the
+existing interval projection. In 2D the existing B7 surface integral
+$G_{ib}$ points into the solid and $F_{ib}=-2V_i p^*_{ib}G_{ib}$.
+Pressure uses the incident gas at the stage, including for Hancock.
+This is an experimental wall prescription with a particle-state trace.
+The second-order setting applies to reconstruction on real gas faces.
+MFV still transfers mass across those faces. No mass crosses the numerical
+wall flux even when a gas centre acquires negative signed clearance.
+
+Use the three paired worktrees, Warp and the same flags as the SPH
+comparisons, with `--scheme MFM` or `--scheme MFV` and
+`--wallRepresentation reflected`. MFM uses SSPRK and MFV uses Hancock.
+Gas order defaults to 2. Set `schemeOverrides={'order': 1}` in `CaseSpec`
+for the first-order control. The solver guide `docs/meshless.md` describes
+the supported roster and accepted-step budgets. The initial-state check
+`python scripts/report_meshless_closed_box_geometry.py --precision float64`
+compares both registered solvers and a gas-only build with the
+[exact B7 lattice](../../results/meshless-walls-20261226/initial/closedBox-geometry.md).
+The shock and moving-disc reports use the saved MFV cell masses. Following
+an MFV cell identifier does not track a fixed parcel of gas.
 
 ## A piston in a constant-area cylinder
 
