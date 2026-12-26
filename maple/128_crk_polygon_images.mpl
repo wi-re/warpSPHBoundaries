@@ -1,0 +1,125 @@
+# Exact images for a square corner and a sodCylinder-shaped triangular wedge.
+restart:
+Digits := 35:
+check := proc(ok, message::string)
+    if not evalb(ok) then error "%1", message end if;
+end proc:
+squaredDistance := (a,b) -> (a[1]-b[1])^2+(a[2]-b[2])^2:
+
+# A convex solid is the intersection of its inner half planes. Its
+# distance to the complement is the least distance to those planes.
+# With inward distances d[k]>=d[e], orthogonal projection onto the
+# nearest face e keeps every other depth nonnegative: the change
+# in d[k] has magnitude <=d[e] by Cauchy-Schwarz on the unit normals.
+# Thus the foot is on the finite face and its distance is m=min(d[k]).
+# The diameter 2*m of the largest contained disk centered at g gives
+# a blending radius. The nearest face always contributes m>0 to the
+# sum of positive residuals 2*m-dist(g,edge). Dividing by their sum
+# gives a continuous partition of unity for interior points. Each
+# inverse image is an isometry with determinant -1. The edge trace
+# at a point with one incident face has weight one. At exact vertices
+# the rule shares the weight equally among the incident faces.
+#
+# For an interior image g of depth m, the signed distance field is
+# 1-Lipschitz, so m<=|q-g|+P if q penetrates by at most P. Each active
+# edge lies within 2*m of g, and each donor lies within 4*m of g
+# since its normal gap is at most the finite edge distance. For an
+# exterior image from a penetrated donor, use m<=P at the donor.
+# The finite edge is fixed pointwise by reflection, so its distance
+# from that image is unchanged. Thus 3H+2P and 5H+4P bound the edge
+# and real-pair reaches, respectively.
+
+squareWorld := a -> [3/4+a[1]/2,-1/4+a[2]/2]:
+triangleWorld := a -> [5/4+5*a[1]/32,5*a[2]/32]:
+referenceRow := proc(shape, number, edge, weight, image, outward)
+    local result;
+    printf("IMAGE %s %d %d", shape, number, edge);
+    for result in [weight, weight*image[1], weight*image[2],
+                   weight*outward[1], weight*outward[2]] do
+        printf(" %.30e", evalf(result));
+    end do;
+    printf("\n");
+end proc:
+inputRow := proc(shape, query, donor, support)
+    local value;
+    printf("INPUT %s", shape);
+    for value in [op(query),op(donor),support] do
+        printf(" %.30e", evalf(value));
+    end do;
+    printf("\n");
+end proc:
+
+# Square tested in unit coordinates, with bottom edge first and left
+# edge last. Start with a query in gas across the left face. The image
+# lies closer to the bottom face than to either vertical face. All
+# four finite distances contribute to normalization at the image.
+q := [-1/16,11/16]:
+j := [3/8,-11/32]:
+g := [3/8,11/32]:
+h := 9/16:
+check(g[2]<min(g[1],1-g[1],1-g[2]), "bottom face sets the cross-face depth"):
+edgeDistance2 := squaredDistance(q,[0,0]):
+check(squaredDistance(q,g)<h^2 and h^2<edgeDistance2 and h^2<squaredDistance(q,j),
+      "nonzero cross-face image needs extra element and real-pair reach"):
+check(edgeDistance2<(3*h)^2 and squaredDistance(q,j)<(5*h)^2,
+      "cross-face fixture lies inside the derived reach"):
+inputRow("square",squareWorld(q),squareWorld(j),h/2):
+referenceRow("square",0,0,11/(11+2+1+10),squareWorld(g),[0,-1]):
+
+# Same flat face from gas, on the wall, and inside the solid. The
+# physical image continues through the surface. Ownership is checked
+# at the interior point of the normal line in all three cases.
+for p in [1/32,0,-1/32] do
+    q := [1/2,-1/8]:
+    j := [1/2,-p]:
+    g := [1/2,p]:
+    check(squaredDistance(q,g)<(1/4)^2, "nonzero signed face sample"):
+    inputRow("square",squareWorld(q),squareWorld(j),1/8):
+    referenceRow("square",2-32*p,0,1,squareWorld(g),[0,-1]):
+end do:
+
+# The two exact reflections of the same corner seam point have equal
+# weights. A nearby off-seam donor still contributes across the bottom
+# line when the left face is closer. Check both perturbation directions.
+q := [-1/16,-1/16]:
+g := [1/4,1/4]:
+check(squaredDistance(q,g)<(1/2)^2, "nonzero seam samples"):
+inputRow("square",squareWorld(q),squareWorld([1/4,-1/4]),1/4):
+referenceRow("square",4,0,1/2,squareWorld(g),[0,-1]):
+inputRow("square",squareWorld(q),squareWorld([-1/4,1/4]),1/4):
+referenceRow("square",5,3,1/2,squareWorld(g),[-1,0]):
+g := [15/64,1/4]:
+check(g[1]<g[2] and squaredDistance(q,g)<(1/2)^2, "off-seam blend within support"):
+inputRow("square",squareWorld(q),squareWorld([g[1],-g[2]]),1/4):
+referenceRow("square",6,0,14/29,squareWorld(g),[0,-1]):
+g := [17/64,1/4]:
+inputRow("square",squareWorld(q),squareWorld([g[1],-g[2]]),1/4):
+referenceRow("square",7,0,16/31,squareWorld(g),[0,-1]):
+
+# A bottom reflection remains in support after its weight vanishes.
+g := [1/16,1/4]:
+check(squaredDistance(q,g)<(1/2)^2 and g[2]>2*g[1], "zero-weight edge within support"):
+inputRow("square",squareWorld(q),squareWorld([g[1],-g[2]]),1/4):
+
+# At the vertex the two incident faces share one coincident image.
+g := [0,0]:
+inputRow("square",squareWorld(q),squareWorld(g),1/4):
+referenceRow("square",9,0,1/2,squareWorld(g),[0,-1]):
+referenceRow("square",9,3,1/2,squareWorld(g),[-1,0]):
+
+# For the triangle (-1,0),(1,-1),(1,1), the first line is x+2y=-1.
+# The two sides of the normal line through (0,-1/2) differ by 1/8
+# along x and 1/4 along y. The target is closer to this line than
+# to x=1 or x-2y=-1. Length 5/32 approximates the configured 0.15
+# radius while making every sampled coordinate an exact binary fraction.
+q := [-1/8,-3/4]:
+j := [-1/16,-5/8]:
+g := [1/16,-3/8]:
+check(g[1]+2*g[2]+1=-(j[1]+2*j[2]+1), "opposite signed distances"):
+check(g[2]-j[2]=2*(g[1]-j[1]), "normal displacement"):
+firstDepth2 := (g[1]+2*g[2]+1)^2/5:
+check(4*firstDepth2<min((1-g[1])^2,(g[1]-2*g[2]+1)^2/5),
+      "only the first triangle face lies inside the blend radius"):
+check(squaredDistance(q,g)<1, "nonzero oblique image"):
+inputRow("triangle",triangleWorld(q),triangleWorld(j),5/32):
+referenceRow("triangle",0,0,1,triangleWorld(g),[-1/sqrt(5),-2/sqrt(5)]):
