@@ -295,7 +295,7 @@ all effects of the jump on the fitted state. This decomposition does
 not predict the result of running a uniform gas.
 
 The product-weight CRK force contains the apparent area $V_i$,
-while the analytic traction above a unit mass uses the density area
+while the original analytic traction used the density area
 $D_i=m_i/\rho_i$. Define the local gas force per apparent area
 $B_i=m_i p_i A_i(\mathbf{1})/V_i$ and the signed wall force per
 density area $T_i=m_i a_i^{\rm wall}/D_i$. The local-pressure force
@@ -344,10 +344,32 @@ the solid. Equivalently it is the integral of the kernel times the
 gas-outward unit normal along that part of the interface. When
 $|G|>0$ use the incident gas state and approach
 $(v_i-U_E)\cdot G/|G|$ in the existing ideal-gas mirror Riemann solve.
-The tentative force and power on the gas are
+The force and power on the gas in the matched-area trial are
 
-$$F_{iE}=-2\frac{m_i}{\rho_i}p^*_{iE}G_{iE},\qquad
+$$F_{iE}=-2 V_i p^*_{iE}G_{iE},\qquad
   P_{iE}=U_E\cdot F_{iE}.$$
+
+The CRK gas pair in Frontiere et al. (2017), equation 38, carries
+$V_i V_j$. Spheral's
+[CRK gas force](https://github.com/LLNL/spheral/blob/116c71f2ea559d569456ba694194e5a6de3c75f7/src/CRKSPH/CRKSPH.cc#L294-L380)
+uses the two volume fields in that product. Replacing a donor sum by
+an area integral absorbs the donor measure. The trial retains the same
+query area $V_i$ used by the gas. This is an experimental wall closure.
+The analytic gradient does not reproduce the antisymmetric discrete
+CRK pair gradient. The Riemann solve still uses the actual incident
+density, pressure and approach speed. In the density-area control,
+and for the other consumers of this surface traction, the multiplier
+is $m_i/\rho_i$. The 1D interval construction is separate.
+
+On the bottom wall of the registered wedge case, let $S$ be the
+completed sum of the dimensionless B7 profile, including the real
+particle and any planar and corner images. Let $T$ be its finite
+line integral in support units. Then $V_i=H_i^2/(C S)$ and
+$|G|=C T/H_i$, giving $|F|=2p_i^* H_i T/S$.
+[Maple 129](../../maple/129_crk_apparent_traction.mpl) checks the
+clipped primitive and mirror coordinates. The solver test evaluates
+these expressions on the actual stage inputs before summing the
+normal reaction and moment.
 
 The factor two follows from the half-kernel mass on the gas side of
 an infinite straight wall at uniform density and support. Integrating
@@ -357,7 +379,7 @@ normalization. It does **not** enforce unit discrete face weights,
 even on an off-centred flat lattice. Report each edge separately.
 The local pressure is constant for this query and element. No nonlinear
 pressure quadrature, global reconstruction or 1D face projection is used.
-In 2D, $G$ has units of inverse length, $m/\rho$ is area and $p$ is
+In 2D, $G$ has units of inverse length, $V_i$ is area and $p$ is
 force per length for a unit-depth model.
 
 The wall receives $-F$ with moment $(x_i-C_E)\times(-F)$.
@@ -530,7 +552,7 @@ The uniform incident trace and the reaction calculated from the actual
 initial fields answer different questions. To isolate the latter,
 [the exporter](../../scripts/export_crk_planar_loads.py) records the
 registered first RHS in exact binary ratios. It takes positions,
-supports, masses, densities and pressures in a band of width $2H_i$,
+supports, masses, densities, pressures and CRK apparent areas in a band of width $2H_i$,
 independent of the solver's wall candidate list. The gas is initially
 at rest. The disc translates with $U=(3,0)$ and the box is stationary.
 
@@ -551,8 +573,12 @@ The absolute moment budget is $8N\epsilon F L$, where $L$ is the
 half-edge length or the disc radius. This allows for summation and
 cancellation. The two vertical sides also require relative error below
 $\sqrt{\epsilon}$ on their resolved moments. These checks isolate
-traction and reduction. The exported density, support and pressure
-fields remain inputs, so their own accuracy is an independent question.
+traction and reduction. For the translating disc, the sum of gas
+mechanical powers must also match $-U\cdot R_{\rm disc}$, using the
+independently integrated reaction and the same relative force budget.
+The exported density, support, pressure and area remain inputs to
+Maple 113. Maple 129 checks the area construction separately on the
+registered wedge.
 
 ## Reproduction
 

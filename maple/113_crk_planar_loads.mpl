@@ -1,12 +1,12 @@
 # Re-evaluate each physical reaction at the registered initial stage.
-# Incident thermodynamics and supports are inputs. Never use the production
-# list or gradient, and compare each element before any cancellation.
+# Fitted areas, incident thermodynamics and supports are inputs. Use
+# independent geometry and gradients, comparing each element separately.
 restart:
 here := FileTools:-ParentDirectory(__FILE__):
 read FileTools:-JoinPath([here,"26_registered_geometry.mpl"]):
 read FileTools:-JoinPath([here,"27_continuity_wall.mpl"]):
 read FileTools:-JoinPath([here,"crk_trace_terms.mpl"]):
-nameCase,precision,N,edges,disc,rows,loads := JSON:-ParseFile(getenv("CRK_LOADS"))[]:
+nameCase,precision,N,edges,disc,rows,loads,observedPower := JSON:-ParseFile(getenv("CRK_LOADS"))[]:
 if nameCase<>"bowShock" or N<>73257 or nops(edges)<>4 or nops(loads)<>5 then
     error "expected registered bowShock initial geometry";
 end if:
@@ -15,35 +15,39 @@ cx,cy,R,U := map(decode,disc)[]:
 if U<>3 or cy<>0 then error "expected Mach-three translation in x" end if:
 rows := map(data -> map(decode,data),rows):
 loads := map(data -> map(decode,data),loads):
+observedPower := decode(observedPower):
 boxCentre := (edges[1][1] +~ edges[3][1]) /~ 2:
 if precision="float32" then eps := 2^(-23)
 elif precision="float64" then eps := 2^(-52)
 else error "unknown precision"
 end if:
 accumulate := proc(points,radius,centre)
-    local row,q,H,m,rho,p,G,total,count,a,delta,F;
+    local row,q,H,m,rho,p,V,G,total,count,a,delta,F,incident,densityForce;
     total := [0,0,0];
+    densityForce := [0,0];
     count := 0;
     for row in rows do
         q := row[1..2];
-        H,m,rho,p := row[3..6][];
+        H,m,rho,p,V := row[3..7][];
         if not overlaps(q,H,points,radius) then next end if;
         count := count+1;
         delta := q -~ centre;
         a := 0;
         if radius>0 then a := U*delta[1]/sqrt(dot2(delta,delta)) end if;
         G := kernelGradient(q,H,points,radius,"B7");
-        F := evalf(2*m*(p+mirrorJump(rho,p,a))/rho) *~ G;
+        incident := p+mirrorJump(rho,p,a);
+        F := evalf(2*V*incident) *~ G;
         total := total +~ [F[],cross2(delta,F)];
+        densityForce := densityForce +~ (evalf(2*m*incident/rho) *~ G);
     end do;
     if count=0 or max(map(abs,total)[])<1 then error "unresolved initial wall load" end if;
-    return count,total;
+    return count,total,densityForce;
 end proc:
 for element in [5,1,2,3,4] do
     if element<5 then
-        count,reference := accumulate(edges[element],0,boxCentre);
+        count,reference,densityForce := accumulate(edges[element],0,boxCentre);
     else
-        count,reference := accumulate([[cx,cy]],R,[cx,cy]);
+        count,reference,densityForce := accumulate([[cx,cy]],R,[cx,cy]);
     end if;
     residual := evalf(loads[element] -~ reference);
     # Atomic sums have a count-dependent roundoff budget as in the
@@ -73,5 +77,14 @@ for element in [5,1,2,3,4] do
     end if;
     printf("%s element %d rows %d reference %.15g %.15g %.15g residual %.8g %.8g %.8g\n",
            precision,element,count,evalf(reference)[],residual[]);
+    printf("  change from density-area force %.8g %.8g\n",evalf(reference[1..2] -~ densityForce)[]);
+    if element=5 then
+        referencePower := evalf(-U*reference[1]);
+        powerError := evalf(observedPower-referencePower);
+        if referencePower <= 0 or abs(powerError) > 4*count*eps*referencePower then
+            error "moving-wall mechanical power mismatch";
+        end if;
+        printf("  mechanical power reference %.15g residual %.8g\n",referencePower,powerError);
+    end if;
 end do:
-printf("PASS registered planar force and torque against independent analytic gradients\n"):
+printf("PASS registered planar force, torque and mechanical power against independent analytic gradients\n"):
