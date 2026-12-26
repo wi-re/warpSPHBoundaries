@@ -2,6 +2,7 @@
 
 Run probe_crkWallControl.py with --store --storeMode trajectory --exportInterval 1e-8.
 Provide sampled and reflected export roots, followed by --output RESULTS.
+For matched reflected runs use --schemes RUN RUN ... --output RESULTS.
 """
 import argparse
 import json
@@ -19,9 +20,10 @@ def measure(folder, wall):
     cfg = json.loads((folder / 'resolved.json').read_text())
     s = cfg['spec']
     p = s['params']
-    if (cfg['case'], s['dim'], s['scheme'], p['wallRepresentation'], cfg['integrator']['name']) != (
-            'cylinderCompression', 1, 'CRKSPH', wall, 'Midpoint'):
-        raise ValueError('Expected a midpoint CRKSPH cylinderCompression run with ' + wall + ' walls')
+    if s['scheme'] not in ('CRKSPH', 'CompSPH', 'Monaghan', 'PESPH', 'GSPH') or (
+            cfg['case'], s['dim'], p['wallRepresentation'], cfg['integrator']['name']) != (
+            'cylinderCompression', 1, wall, 'Midpoint'):
+        raise ValueError('Expected a midpoint SPH cylinderCompression run with ' + wall + ' walls')
     u, g, p0, rho0 = (p[name] for name in ('pistonSpeed', 'gamma', 'p0', 'rho0'))
     dx = s['L'] / s['nx']
     n = s['nx'] - 2 * p['wallLayers']
@@ -43,7 +45,14 @@ def measure(folder, wall):
                or not math.isclose(vi, u*(right-xi)/(2*right), abs_tol=1e-6*u)
                for i, (xi, vi) in enumerate(zip(x, v, strict=True))):
             raise ValueError('Initial lattice or velocity differs from affine flow')
-        energy0 = sum(m*(p0/(rho0*(g-1)) + 0.5*vi**2) for m, vi in zip(mass, v, strict=True))
+        # Equal mass gives rho_V = m_i n_i = rho_sum for the initial PE
+        # pressure match. Using rho0 instead would charge its startup offset
+        # to the piston. Other schemes initialize u at the prescribed rho0.
+        if s['scheme'] == 'PESPH' and len(set(mass)) != 1:
+            raise ValueError('PESPH startup reconstruction requires the uniform gas column')
+        rho_init = initial[3] if s['scheme'] == 'PESPH' else [rho0]*n
+        energy0 = math.fsum(m*(p0/(ri*(g-1)) + 0.5*vi**2)
+                            for m, vi, ri in zip(mass, v, rho_init, strict=True))
         for key in keys:
             prev = t
             t = float(f['times'][key][0])
@@ -61,7 +70,10 @@ def measure(folder, wall):
             ratio = 2*right / (2*right-u*t)
             p_exact = p0*ratio**g
             w_exact = p0*(2*right)*math.expm1((g-1)*math.log(ratio))/(g-1)
-            pressure = [(g-1)*r*ei for r, ei in zip(rho, e, strict=True)]
+            pressure = (f['pressures'][key][gas].tolist() if s['scheme'] == 'PESPH' else
+                        [(g-1)*r*ei for r, ei in zip(rho, e, strict=True)])
+            if len(pressure) != n or any(not math.isfinite(pi) or pi <= 0 for pi in pressure):
+                raise ValueError(f'Invalid gas pressure at {key}')
             d_energy = math.fsum(m*(ei+0.5*vi**2) for m, vi, ei in zip(mass, v, e, strict=True))-energy0
             if wall == 'reflected':
                 work -= dt*u*float(data['lastStageReaction'][0])
@@ -83,35 +95,49 @@ def measure(folder, wall):
                   peak_energy_residual=max(abs(r['energy_minus_measured_work']) for r in rows)
                   if wall == 'reflected' else None)
     return SimpleNamespace(initial=initial, rows=rows, profile=errors, report=report,
-                           controls=(g, u, rho0, p0, dx, s['tLimit'], s['precision'], s['kernel'],
+                           controls=(s['scheme'], g, u, rho0, p0, dx, s['tLimit'], s['precision'], s['kernel'],
                                      s['supportMode'], s['n_h'], s['cflFactor']))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('sampled', type=Path)
-    parser.add_argument('reflected', type=Path)
+    parser.add_argument('roots', nargs='+', type=Path)
+    parser.add_argument('--schemes', action='store_true', help='Compare reflected runs of different schemes')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    a, b = measure(args.sampled, 'sampled'), measure(args.reflected, 'reflected')
-    if a.initial != b.initial or a.controls != b.controls:
-        raise ValueError('Gas initial states or solver controls differ')
+    if args.schemes:
+        colors = dict(CompSPH='#0072b2', Monaghan='#d55e00', PESPH='#009e73', GSPH='#9d5590', CRKSPH='#333333')
+        runs = [measure(folder, 'reflected') for folder in args.roots]
+        series = [(run, colors[run.controls[0]], run.controls[0]) for run in runs]
+        if len(runs) < 2 or len(set(run.controls[0] for run in runs)) != len(runs):
+            parser.error('Supply at least two distinct reflected schemes')
+        # PESPH solves its pressure-volume constraint at startup before export.
+        if any(run.initial[:3] != runs[0].initial[:3] or run.controls[1:] != runs[0].controls[1:]
+               for run in runs[1:]):
+            raise ValueError('Initial positions, velocities, masses or case controls differ')
+    else:
+        if len(args.roots) != 2:
+            parser.error('Supply sampled and reflected runs, or use --schemes')
+        a, b = (measure(folder, wall) for folder, wall in zip(args.roots, ('sampled', 'reflected')))
+        if a.initial != b.initial or a.controls != b.controls:
+            raise ValueError('Gas initial states or solver controls differ')
+        series = [(a, '#006b7e', 'Sampled'), (b, '#b34b19', 'Reflected')]
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output/'compression.json').write_text(json.dumps(
-        dict(sampled=a.report, reflected=b.report), indent=2, allow_nan=False)+'\n')
+    summary = {name if args.schemes else name.lower(): run.report for run, _, name in series}
+    (args.output/'compression.json').write_text(json.dumps(summary, indent=2, allow_nan=False)+'\n')
     fig, axs = plt.subplots(2, 2, figsize=(12, 7.3), layout='constrained')
     pressure, rms, profile, work = axs.flat
-    for run, color, name in ((a, '#006b7e', 'Sampled'), (b, '#b34b19', 'Reflected')):
+    for run, color, name in series:
         x = [r['ratio'] for r in run.rows]
         for ax, field in ((pressure, 'mean_p'), (rms, 'rms_p_pct')):
             ax.plot(x, [r[field] for r in run.rows], color=color, lw=2.6, label=name)
         profile.plot(range(1, len(run.profile)+1), run.profile, lw=2, color=color, label=name)
-    pressure.plot(x, [r['exact_p'] for r in b.rows], 'k--', lw=1.4, label='Exact')
-    for run, color in ((a, '#006b7e'), (b, '#b34b19')):
+    pressure.plot(x, [r['exact_p'] for r in run.rows], 'k--', lw=1.4, label='Exact')
+    for run, color, _ in series:
         work.plot([r['ratio'] for r in run.rows],
                   [100*(r['energy_gain']-r['exact_work'])/run.rows[-1]['exact_work'] for r in run.rows],
                   lw=2, color=color)
-    pressure.legend(frameon=False)
+    pressure.legend(frameon=False, ncol=2, loc='upper left')
     for ax, title, units in zip(axs.flat, ('Mean gas pressure', 'Pressure error across the gas',
                                           'Pressure at the end of the stroke', 'Gas energy gain minus exact work'),
                                 ('Pressure', 'RMS error (%)', 'Local error (%)', '% of full stroke work')):
