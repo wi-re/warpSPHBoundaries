@@ -276,8 +276,10 @@ errors. Record the latter without making their repair a wall task.
 continues through contact and the expanding disc wake. Containment
 remains open. In the [matched blast comparison](results/crk-signed-20261225/README.md)
 the reflected wall delivers less impulse before the first crossing.
-The sampled control fails later. Distinguish early loading, disc startup
-and wake motion before considering any stabilizing shift.
+The sampled control fails later. [Disc wake work](docs/derivations/crk-wake-work.md)
+shows less gas pressure cooling at the rear and a mismatch between
+velocity divergence and density change. Separate these effects from
+penetration before considering any stabilizing shift.
 
 **Wall crossing.** A real gas particle centre passes from the gas side
 or the surface into the solid. Use the physical surface at the same
