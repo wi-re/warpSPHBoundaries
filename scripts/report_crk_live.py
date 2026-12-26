@@ -32,7 +32,7 @@ def accepted_frames(folder, f, spec, *, gas_count=None):
     return frames, mass
 
 
-def planar_budget(folder, config):
+def planar_history(folder, config):
     """Use the fixed Sedov step or recorded adaptive disc time increments.
 
     Only the translating disc does work. All bodies contribute to impulse.
@@ -92,7 +92,7 @@ def planar_budget(folder, config):
     if not moving and total <= 0:
         raise ValueError("No resolved compressive wall impulse")
     deepest = min(rows, key=lambda item: item["gap"])
-    return dict(first_reconstructed_midpoint=predictor, midpoint_recorded="predictorGap" in initial,
+    return rows, dict(first_reconstructed_midpoint=predictor, midpoint_recorded="predictorGap" in initial,
                 transitions=transitions, minimum_gap=deepest, peak_count=max(row["n"] for row in rows),
                 peak_density=max(row["maxRho"] for row in rows), last_record=rows[-1],
                 min_internal_energy=min(row["minU"] for row in rows),
@@ -102,7 +102,7 @@ def planar_budget(folder, config):
 def measure(folder):
     config = json.loads((folder / "resolved.json").read_text())
     if config["case"] in ("sedovWalls", "bowShock"):
-        return planar_budget(folder, config)
+        return planar_history(folder, config)[1]
     spec = config["spec"]
     if (config["integrator"]["name"] != "Midpoint"
             or spec["params"]["wallRepresentation"] not in ("intervals", "reflected")
