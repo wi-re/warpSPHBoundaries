@@ -130,3 +130,54 @@ for $n$ contributing pairs. The sum controls sequential rounding and
 the extra allowance covers multiplication and the two dot product
 orderings. These are checks on numerical accounting, not tolerances for
 physical error. Inspect absolute residuals for cancelling outputs.
+
+## Which part of the velocity gradient reports compression?
+
+[Replay saved steps](../../scripts/replay_crk_wake_gradient.py) with
+the same registered case, actual timestep, fixed gas ordering and
+recorded pose. Each replay starts from a separate stored state. The
+case uses fixed viscosity coefficients and the current gradient. The
+trajectory reader rebuilds the ideal-gas fields and the runner supplies
+the element roster. The pair list is rebuilt, so compare the replayed
+velocity, energy, density and divergence with the actual step before
+interpreting the decomposition. There is no accumulated replay drift.
+
+Let $L^g$ be the gas velocity gradient when the existing
+`completeVelocityGradient` starts, and $L$ the value on return.
+Measure the increment $L^I=L-L^g$ at the weighted stage. Both terms
+use the **same image-completed volumes and CRK fit**. Thus $L^g$ is a
+piece of the actual calculation. It is not what a solver with the
+boundary removed would produce. For the wake, $x$ is the direction
+of travel and $y$ is transverse. Split the integral of compression into
+
+$$
+ C=-\sum_n\Delta t_n \left(L^g_{xx}+L^g_{yy}
+                            +L^I_{xx}+L^I_{yy}\right)_n.
+$$
+
+To check time centring, the carried densities refer to two midpoint
+stages. Between successive midpoint times the interval has length
+$(\Delta t_n+\Delta t_{n+1})/2$. Compare $C$ with the trapezoidal
+integral of the measured divergence over those intervals, including
+the stage that supplied the initial carried density.
+
+Even for a smooth translating disc there are two distinct velocities
+in the discrete construction. Write $z=x_j-c=rn$, $T=I-nn^T$,
+$w=v_j-U$. The image location is $c+(2R-r)n$. Since
+$\dot r=n\cdot w$ and $\dot n=Tw/r$, the derivative of that location
+relative to the disc is
+
+$$
+ -nn^T w+\frac{2R-r}{r}Tw.
+$$
+
+The velocity used for free-slip reflection is $-nn^Tw+Tw$. These
+agree at contact. At other radii the difference in tangential velocity
+is $2(r-R)Tw/r$. The area weight also varies with
+$\dot J=-2R(n\cdot w)/r^2$. A derivative of the summation density
+would additionally differentiate the apparent volumes, kernels,
+supports, normalization and CRK coefficients. The velocity gradient
+does not do that. The mismatch is measurable without deciding whether
+either discrete quantity approximates the continuum field well. A
+large trace contribution does not by itself quantify any change in
+the limited viscosity or justify replacing the reflected velocity.

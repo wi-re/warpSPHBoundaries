@@ -98,7 +98,36 @@ def midpoints(run, times, uids, series, exit_index):
                 yield (times[index+1], i), point
 
 
-def summarize(run, reference):
+def gradient_integrals(path, series, start_index):
+    """Compare every isolated evaluation to its measured weighted stage."""
+    groups = defaultdict(list)
+    for sample in records(path):
+        groups[int(sample['uid'])].append(sample)
+    if groups.keys() != series.keys():
+        raise ValueError('Expected every tracked UID in the gradient replay')
+    summary = {}
+    for uid, replay in groups.items():
+        live = series[uid][start_index:]
+        for a, b in zip(live[1:], replay, strict=True):
+            if (a['t'], a['dt'], a['div']) != (b['t'], b['dt'], b['liveDiv']):
+                raise ValueError(f'Unmatched midpoint at {a["t"]} for UID {uid}')
+        result = {k: -math.fsum(r[k]*r['dt'] for r in replay)
+                  for k in ('gasX', 'gasY', 'imageX', 'imageY', 'liveDiv')}
+        result['gas'] = result['gasX'] + result['gasY']
+        result['image'] = result['imageX'] + result['imageY']
+        result['compression_samples'] = sum(r['liveDiv'] < 0 for r in replay)
+        result['log_density'] = math.log(live[-1]['rho']/live[0]['rho'])
+        result['midpoint_to_midpoint'] = -math.fsum((a['dt'] + b['dt'])*(a['div'] + b['div'])/4
+                                                   for a, b in zip(live, live[1:]))
+        result['peak_divergence_error'] = max(abs(r['totalX'] + r['totalY'] - r['liveDiv']) for r in replay)
+        result['integral_error'] = result['gas'] + result['image'] - result['liveDiv']
+        for field in ('velocityError', 'uError', 'rhoError'):
+            result[field] = max(r[field] for r in replay)
+        summary[uid] = result
+    return summary
+
+
+def summarize(run, reference, gradients=None):
     frames, times = compare(run, reference)
     cfg = json.loads((run / 'resolved.json').read_text())
     gamma = cfg['solverConfig']['gamma']
@@ -225,13 +254,18 @@ def summarize(run, reference):
                 sources[key[1]][name + '_abs_error'] += row['dt'] * diff
     if not witnesses or residuals['midpoint_position'] > tolerance:
         raise ValueError('Reconstructed midpoint disagrees with measured gas separations')
-    return dict(geometry_tolerance=tolerance, witnesses=witnesses, frames=frames, steps=len(times)-1, start=start, end=times[-1], budget=budget,
-                post_exit_pairs=sources, residuals=residuals, whole_run=measure(run))
+    result = dict(geometry_tolerance=tolerance, witnesses=witnesses, frames=frames, steps=len(times)-1,
+                  start=start, end=times[-1], budget=budget, post_exit_pairs=sources,
+                  residuals=residuals, whole_run=measure(run))
+    if gradients is not None:
+        result['gradient'] = gradient_integrals(gradients, series, exit_index)
+    return result
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
     parser.add_argument('reference', type=Path)
+    parser.add_argument('--gradients', type=Path, help='Output of replay_crk_wake_gradient.py')
     args = parser.parse_args()
-    print(json.dumps(summarize(args.run, args.reference), indent=2, allow_nan=False))
+    print(json.dumps(summarize(args.run, args.reference, args.gradients), indent=2, allow_nan=False))
