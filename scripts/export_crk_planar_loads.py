@@ -6,6 +6,7 @@ All physical scalars are encoded as the exact ratios of stored values.
 """
 
 import argparse
+import math
 from pathlib import Path
 import sys
 
@@ -14,7 +15,7 @@ from export_crk_reflection import exact
 from warpSPHBootstrap import bootstrap
 
 
-def export(precision, destination, device=None):
+def export(precision, destination, device=None, replays=0):
     runtime = bootstrap(precision=precision)
     import torch
     import warp as wp
@@ -28,7 +29,7 @@ def export(precision, destination, device=None):
     ctx = prepareContext(case, spec.merged(device=device or str(runtime.device), precision=precision,
                                            supportMode="KernelMeanSymmetric"))
     system = case.buildSystem(ctx)
-    fitted_areas, wall_powers = [], []
+    fitted_areas, wall_powers, frozen = [], [], {}
 
     # Read the gas operator's actual fitted areas independently of the wall
     # call. Keep the same untouched RHS evaluation for the physical loads.
@@ -39,6 +40,10 @@ def export(precision, destination, device=None):
             fitted_areas.append(frame.f_locals["stage"].volumes)
         elif frame.f_code is evaluateWallTraction.__code__:
             wall_powers.append(result[2])
+            if replays:
+                frozen.update({name: frame.f_locals[name] for name in (
+                    "system", "config", "scheme", "continuation", "unitForce", "density", "volumes")})
+                frozen["initial"] = result[0]
 
     previous = sys.getprofile()
     try:
@@ -76,6 +81,24 @@ def export(precision, destination, device=None):
         [list(map(exact, row)) for row in observed.tolist()],
         exact(mechanical_power),
     ])
+    if replays:
+        # The registered vertical sides receive all the horizontal force
+        # in their support bands, including at the box corners. Bound the
+        # disc strip away from them before attributing that component.
+        if min(centre[0] - lower[0], upper[0] - centre[0]) <= radius + 2 * gas.supports.max():
+            raise ValueError("Disc and vertical wall support bands may overlap")
+        initial = frozen.pop("initial")
+        for side in (1, 3):
+            active = (x[:, 0] - edges[side, 0, 0]).abs() < gas.supports
+            torque = gas.positions[active, 1] * (gas.masses[active] * initial[active, 0])
+            print("vertical element", side + 1, "summed row moments", math.fsum(torque.tolist()),
+                  "sum of magnitudes", math.fsum(torque.abs().tolist()))
+        for i in range(replays):
+            rates, _, _, _, repeated = evaluateWallTraction(**frozen)
+            if not torch.equal(rates, initial) or boundary.status.any():
+                raise ValueError("Frozen traction replay changed particle forces or reported an error")
+            moments = repeated.elements[BodyLoadChannel.pressure]["polygons"][:, 2]
+            print("replay", i, "vertical moments", moments[1].item(), moments[3].item())
 
 
 if __name__ == "__main__":
@@ -83,5 +106,6 @@ if __name__ == "__main__":
     parser.add_argument("precision", choices=["float32", "float64"])
     parser.add_argument("destination", type=Path)
     parser.add_argument("--device")
+    parser.add_argument("--replays", type=int, default=0, help="Repeat the frozen traction to audit reduction order")
     args = parser.parse_args()
-    export(args.precision, args.destination, args.device)
+    export(args.precision, args.destination, args.device, args.replays)

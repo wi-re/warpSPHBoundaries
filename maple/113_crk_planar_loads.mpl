@@ -50,6 +50,8 @@ for element in [5,1,2,3,4] do
         count,reference,densityForce := accumulate([[cx,cy]],R,[cx,cy]);
     end if;
     residual := evalf(loads[element] -~ reference);
+    printf("%s element %d rows %d reference %.15g %.15g %.15g residual %.8g %.8g %.8g\n",
+           precision,element,count,evalf(reference)[],residual[]);
     # Atomic sums have a count-dependent roundoff budget as in the
     # existing pressure-load check. A zero component or a cancelling
     # moment needs the resolved physical load and its own lever scale.
@@ -75,8 +77,6 @@ for element in [5,1,2,3,4] do
         residual[3]^2 > eps*reference[3]^2) then
         error "unresolved side-wall torque on element %1",element;
     end if;
-    printf("%s element %d rows %d reference %.15g %.15g %.15g residual %.8g %.8g %.8g\n",
-           precision,element,count,evalf(reference)[],residual[]);
     printf("  change from density-area force %.8g %.8g\n",evalf(reference[1..2] -~ densityForce)[]);
     if element=5 then
         referencePower := evalf(-U*reference[1]);
@@ -86,5 +86,7 @@ for element in [5,1,2,3,4] do
         end if;
         printf("  mechanical power reference %.15g residual %.8g\n",referencePower,powerError);
     end if;
+    if element=4 then
+        printf("PASS registered planar force, torque and mechanical power against independent analytic gradients\n");
+    end if;
 end do:
-printf("PASS registered planar force, torque and mechanical power against independent analytic gradients\n"):
