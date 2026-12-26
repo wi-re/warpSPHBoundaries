@@ -1,4 +1,4 @@
-"""Production wall-kernel latency at t=0 of the registered reflected bowShock.
+"""Production wall-kernel latency at t=0 of registered 2D reflected cases.
 
 Record the actual typed Warp launches in startup and one unmodified RHS. Replay each
 bound launch on eager and CUDA graph paths, excluding output resets, view
@@ -8,6 +8,7 @@ single-case latency evidence.
 
     python scripts/bench_crk_bow_latency.py --precision float32
     python scripts/bench_crk_bow_latency.py --precision float64
+    python scripts/bench_crk_bow_latency.py --case sodCylinder --precision float32
 """
 
 import argparse
@@ -52,6 +53,8 @@ def _diagnostic_kernel():
         donor_reach = int(0)
         active_images = int(0)
         weighted_images = int(0)
+        polygon_share_calls = int(0)
+        polygon_outside_support = int(0)
         for edge in range(visits):
             hit = fb.element_interaction(rows, i, edge)
             if traction:
@@ -86,6 +89,10 @@ def _diagnostic_kernel():
                             continue
                         donor_reach += 1
                         active, displacement, image = reflectedDisplacement(geometry, rows, donor, support)
+                        if geometry.element >= 4:
+                            polygon_share_calls += 1
+                            if wp.dot(displacement, displacement) >= support * support:
+                                polygon_outside_support += 1
                         if active:
                             active_images += 1
                             if weighted and image.jacobian * sphKernel_(displacement, support, kernel) > scalar_t(0):
@@ -101,6 +108,8 @@ def _diagnostic_kernel():
         counts[i, 5] = donor_reach
         counts[i, 6] = active_images
         counts[i, 7] = weighted_images
+        counts[i, 8] = polygon_share_calls
+        counts[i, 9] = polygon_outside_support
 
     return count_work
 
@@ -123,9 +132,9 @@ MESHLESS_OPERATORS = {
 }
 
 
-def record_launches(device, precision, scheme="CRKSPH", order=None, nx=None):
+def record_launches(device, precision, scheme="CRKSPH", order=None, nx=None, *, case_name="bowShock"):
     import warp as wp
-    from warpSPH.cases.compressibleWalls.bowShock import bowShockCase as case
+    from warpSPH.cases import importCase
     from warpSPH.modules.compressibleWall import crkTraction
     from warpSPH.modules.crk import reflected, reflectedScatter
     from warpSPH.modules.meshless import walls
@@ -133,8 +142,12 @@ def record_launches(device, precision, scheme="CRKSPH", order=None, nx=None):
     from warpSPH.runner.runner import _requireElementBodies, _requireElementTerms
     from warpSPHIntegrators.state.lifecycle import evaluate_stage, initializeSystem
 
+    case = importCase(case_name)
+    params = dict(case.params, wallRepresentation="reflected")
+    if case_name == "sodCylinder":
+        params["obstacleShape"] = "polygon"
     meshless = scheme in ("MFM", "MFV")
-    spec = CaseSpec(scheme=scheme, params=dict(case.params, wallRepresentation="reflected"), **case.defaults)
+    spec = CaseSpec(scheme=scheme, params=params, **case.defaults)
     options = (dict(schemeOverrides={'order': order, 'closure': 'none'}) if meshless
                else dict(supportMode="KernelMeanSymmetric"))
     if nx is not None:
@@ -190,13 +203,14 @@ def record_launches(device, precision, scheme="CRKSPH", order=None, nx=None):
         _, (_, _, boundary, _) = evaluate_stage(0, system, stage, rhs_dt, context.stepFunction,
                                                  stageIndex=0, **configuration)
     if boundary.status.any().item():
-        raise RuntimeError("Registered bowShock initial RHS returned invalid wall status.")
+        raise RuntimeError(f"Registered {case.name} initial RHS returned invalid wall status.")
     if meshless:
         required = {"meshless_moments", "wall_cfl", "traction"}
         if order == 2:
             required.add("meshless_gradients")
         seen = {(launch.operator, geometry_kind(launch.inputs[0])) for launch in launches}
-        required = {(name, kind) for name in required for kind in ("discs", "polygons")}
+        kinds = ("polygons",) if case_name == "sodCylinder" else ("discs", "polygons")
+        required = {(name, kind) for name in required for kind in kinds}
     else:
         seen = {launch.operator for launch in launches}
         required = set(OPERATORS.values()) - {"gather"} | {"gather-mass-clamp", "gather-count"}
@@ -249,7 +263,7 @@ def workload(launch, counter, device):
 
     columns = ("query_element_visits", "eligible_query_elements", "contributing_query_elements",
                "eligible_image_maps", "donor_visits", "donor_support_tests_passed",
-               "active_images", "positive_weight_images")
+               "active_images", "positive_weight_images", "polygon_share_calls", "polygon_outside_support")
     counts = torch.zeros((full_rows, len(columns)), dtype=torch.int32, device=device)
     with torchWarpStream(device):
         wp.launch(counter, full_rows,
@@ -269,8 +283,11 @@ def workload(launch, counter, device):
             raise RuntimeError("Visit counters disagree with the production moment count.")
     if traction or cfl:
         total = {key: total[key] for key in columns[:3]}
-    elif not weighted:
-        del total["positive_weight_images"]
+    else:
+        if not weighted:
+            del total["positive_weight_images"]
+        if kind != "polygons" or rows.points.shape[0] <= 4:
+            del total["polygon_share_calls"], total["polygon_outside_support"]
     active = total["contributing_query_elements"]
     if cfl:
         total["approaching_query_elements"] = total.pop("contributing_query_elements")
@@ -325,6 +342,8 @@ def replay(launch, device, inspect_only, repeats, summarize):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--case", choices=("bowShock", "sodCylinder"), default="bowShock",
+                        help="sodCylinder uses the registered triangular obstacle.")
     parser.add_argument("--precision", choices=("float32", "float64"), default="float32")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--repeats", type=int, default=80)
@@ -347,16 +366,18 @@ def main():
     sys.path.insert(0, str(core_root / "scripts" / "benchmarks"))
     from _single_device import summarize
 
-    output = args.output or (ROOT / "results" / "crk-bow-latency" / f"{args.precision}-{device.type}.json")
-    run_benchmark("CRKSPH", None, None, args.precision, device, args.repeats, args.inspect_only, output, summarize)
+    folder = "crk-sod-polygon-latency" if args.case == "sodCylinder" else "crk-bow-latency"
+    output = args.output or (ROOT / "results" / folder / f"{args.precision}-{device.type}.json")
+    run_benchmark("CRKSPH", None, None, args.precision, device, args.repeats, args.inspect_only, output, summarize,
+                  case_name=args.case)
 
 
-def run_benchmark(scheme, order, nx, precision, device, repeats, inspect_only, output, summarize):
+def run_benchmark(scheme, order, nx, precision, device, repeats, inspect_only, output, summarize, *, case_name="bowShock"):
     import torch
 
     counter = _diagnostic_kernel()
     records = []
-    launches, actual_nx = record_launches(str(device), precision, scheme, order, nx)
+    launches, actual_nx = record_launches(str(device), precision, scheme, order, nx, case_name=case_name)
     for sequence, launch in enumerate(launches, 1):
         work = workload(launch, counter, device)
         for timing in replay(launch, device, inspect_only, repeats, summarize):
@@ -382,10 +403,12 @@ def run_benchmark(scheme, order, nx, precision, device, repeats, inspect_only, o
         "donor_support_tests_passed": "Visited gas candidates within the map's support-distance bound",
         "active_images": "Reflected donors inside the live gather or scatter support",
         "positive_weight_images": "Clipped images with positive meshless kernel weight",
+        "polygon_share_calls": "Convex polygon donor images evaluated for an area share after the distance bound",
+        "polygon_outside_support": "Convex polygon area-share calls with an image outside the exact live support",
         "approaching_query_elements": "Overlapping CFL entries with positive wall-relative closing speed",
         "limited_rows": "Rows whose timestep decreased during this discretization's CFL launch",
     }
-    output.write_text(json.dumps(dict(case="bowShock", scheme=scheme, order=order, nx=actual_nx,
+    output.write_text(json.dumps(dict(case=case_name, scheme=scheme, order=order, nx=actual_nx,
                                       precision=precision, device=str(device),
                                       gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
                                       workload="registered startup and initial stage, finite-case latency",
