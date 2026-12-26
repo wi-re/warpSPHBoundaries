@@ -13,14 +13,18 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from report_crk_sod_cylinder import AMBIENT_PRESSURE, GAMMA, SHOCK_SPEED, geometry, median, plt
+from report_crk_sod_cylinder import AMBIENT_PRESSURE, GAMMA, SHOCK_SPEED, STAR_PRESSURE, geometry, median, plt
 from report_crk_sod_failure import frames
 from report_crk_live import MESHLESS_INTEGRATORS, planar_frame_mass, planar_mass_summary
 
-COLOURS = {"CompSPH": "#0072b2", "Monaghan": "#d55e00", "PESPH": "#009e73", "GSPH": "#9d5590",
+COLOURS = {"CRKSPH": "#333333", "CompSPH": "#0072b2", "Monaghan": "#d55e00", "PESPH": "#009e73", "GSPH": "#9d5590",
            "MFM": "#006d77", "MFV": "#c23b22"}
+# Independent similarity integral and star velocity from Maple 127.
+KINETIC_RATE = 0.36354247294003577
+STAR_VELOCITY = 0.92745262004895
 MATCH = ("L", "nx", "n_h", "kernel", "integrationScheme", "supportMode", "precision",
          "adaptiveDt", "cflFactor", "tLimit", "particleOrder", "params")
+SOD_FIELDS = ("gamma", "left_rho", "left_pressure", "left_velocity", "right_rho", "right_pressure", "right_velocity")
 SURFACES = ("disc", "box")
 
 
@@ -43,6 +47,43 @@ def gap_fields(pos, length, centre, radius):
     x, y = pos.T
     faces = np.stack((x, length - x, length / 4 + y, length / 4 - y))
     return dict(disc=np.hypot(x - centre, y) - radius, box=faces.min(axis=0)), faces
+
+
+def planar_dynamics(pos, vel, mass, pressure, time, spec):
+    """Evaluate the planar reference only before the wave hits the disc or left end."""
+    length, dx, diaphragm, centre, radius, _ = geometry(spec)
+    height = length / 2
+    arrival = min((centre - radius - diaphragm) / SHOCK_SPEED, diaphragm / np.sqrt(GAMMA))
+    if time >= arrival:
+        return None
+    x, y = pos.T
+    vx, vy = vel.T
+    reference = KINETIC_RATE * time * height
+    kinetic = 0.5 * mass * (vx**2 + vy**2)
+    central = np.abs(y) < height/4
+    # Use actual positions, including negative clearances. All rows stay in
+    # the full budget. The central half is a fixed spatial window.
+    result = dict(kinetic=float(kinetic.sum()), exact_kinetic=reference,
+                  kinetic_error_pct=100*(kinetic.sum()/reference - 1),
+                  centre_kinetic_error_pct=100*(kinetic[central].sum()/(reference/2) - 1),
+                  x_momentum=float(np.sum(mass * vx)), exact_x_momentum=(1-AMBIENT_PRESSURE)*height*time)
+    # Both sides of the contact have the same exact pressure and velocity.
+    # Exclude a nominal support at each end of the sampled interval.
+    width = spec["n_h"] * dx
+    plateau = (x >= diaphragm + width) & (x <= diaphragm + SHOCK_SPEED*time - width)
+    for name, region in (("centre", central), ("wall", np.abs(y) >= height/2 - width)):
+        active = region & plateau
+        if active.any():
+            m = mass[active]
+            result[name] = dict(
+                count=int(active.sum()), mass=float(m.sum()),
+                mean_vx=float(np.average(vx[active], weights=m)),
+                mean_pressure=float(np.average(pressure[active], weights=m)),
+                rms_vy=float(np.sqrt(np.average(vy[active]**2, weights=m))),
+                rms_vx_error=float(np.sqrt(np.average((vx[active]-STAR_VELOCITY)**2, weights=m))),
+                rms_pressure_error=float(np.sqrt(np.average((pressure[active]-STAR_PRESSURE)**2, weights=m))),
+            )
+    return result
 
 
 def outer_comparisons(pos, vel, rho, p, h, gaps, faces, uid, upstream):
@@ -110,6 +151,7 @@ def load_trajectory(path, spec, baseline):
                        min_pressure=float(p.min()), near_nose_pressure=median(p, nose),
                        energy_change=(energy - baseline) / baseline)
             row["outside_gas"] = outer_comparisons(pos, vel, rho, p, h, gaps, faces, uids[gas], upstream)
+            row["planar"] = planar_dynamics(pos, vel, mass, p, time, spec)
             if spec["scheme"] in MESHLESS_INTEGRATORS:
                 row.update(gas_mass=float(mass.sum()), min_gas_row_mass=float(mass.min()),
                            max_relative_row_mass_change=float(np.max(np.abs(mass / initial_mass - 1))))
@@ -225,6 +267,24 @@ def plot(runs, spec, output):
     plt.close(fig)
 
 
+def cylinder_input(folder):
+    config = json.loads((folder / "resolved.json").read_text())
+    spec = config["spec"]
+    scheme = spec["scheme"]
+    if (config["case"], spec["dim"], spec["periodic"], spec["params"]["wallRepresentation"]) != (
+        "sodCylinder", 2, False, "reflected"
+    ) or scheme not in COLOURS:
+        raise ValueError(f"{folder} is not a reflected Sod-cylinder run")
+    if config["integrator"]["name"] != MESHLESS_INTEGRATORS.get(scheme, "Midpoint"):
+        raise ValueError(f"{folder} has an unexpected time integrator")
+    if tuple(spec["params"][field] for field in SOD_FIELDS) != (GAMMA, 1.0, 1.0, 0.0, 0.125, AMBIENT_PRESSURE, 0.0):
+        raise ValueError(f"{folder} has different initial states from Maple 127")
+    accepted = load_accepted(folder / "accepted.csv")
+    if len(accepted) != config["execution"]["acceptedSteps"] + 1:
+        raise ValueError(f"{folder} has an incomplete accepted-step history")
+    return config, accepted
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", nargs="+", type=Path)
@@ -235,25 +295,13 @@ def main():
     plots = {}
     results = {}
     for folder in args.runs:
-        config = json.loads((folder / "resolved.json").read_text())
+        config, accepted = cylinder_input(folder)
         spec = config["spec"]
         scheme = spec["scheme"]
-        if (config["case"], spec["dim"], spec["periodic"], spec["params"]["wallRepresentation"]) != (
-            "sodCylinder", 2, False, "reflected"
-        ) or scheme not in COLOURS or scheme in results:
-            raise ValueError(f"{folder} is not a distinct reflected Sod-cylinder run")
-        if config["integrator"]["name"] != MESHLESS_INTEGRATORS.get(scheme, "Midpoint"):
-            raise ValueError(f"{folder} has an unexpected time integrator")
         if baseline is None:
             baseline = spec
-        fields = ("gamma", "left_rho", "left_pressure", "left_velocity", "right_rho", "right_pressure", "right_velocity")
-        if tuple(spec["params"][field] for field in fields) != (GAMMA, 1.0, 1.0, 0.0, 0.125, AMBIENT_PRESSURE, 0.0):
-            raise ValueError(f"{folder} has different initial states from Maple 127")
-        if any(baseline[key] != spec[key] for key in MATCH):
-            raise ValueError(f"{folder} has unmatched case inputs")
-        accepted = load_accepted(folder / "accepted.csv")
-        if len(accepted) != config["execution"]["acceptedSteps"] + 1:
-            raise ValueError(f"{folder} has an incomplete accepted-step history")
+        if scheme in results or any(baseline[key] != spec[key] for key in MATCH):
+            raise ValueError(f"{folder} has a duplicate scheme or unmatched case inputs")
         path, = folder.glob("*/trajectory.h5")
         initial, sparse, crossings = load_trajectory(path, spec, accepted[0]["totalEnergy"])
         history = {row["t"]: row for row in accepted}
