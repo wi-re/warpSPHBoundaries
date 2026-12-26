@@ -80,12 +80,12 @@ def observe(scheme, obstacle_shape='circle', probe_uid=None):
         gas_face = gas_state.positions.new_full(gas_state.positions.shape, float('nan'))
         total = mass[:, None] * update.dvdt
         traction_stage = replace(stage, state=gas_state, boundaryAdjacency=boundary)
-        acceleration, _, _, _, replay_loads = crkTraction.evaluateWallTraction(
-            traction_stage, ctx.config, ctx.schemeConfig, None, None)
-        wall = mass[:, None] * acceleration
         if len(gas_calls) != 1:
             raise RuntimeError('Expected one production CRK gas-force call')
         inputs, stage_acceleration = gas_calls[0]
+        acceleration, _, _, _, replay_loads = crkTraction.evaluateWallTraction(
+            traction_stage, ctx.config, ctx.schemeConfig, None, None, volumes=inputs['queryVolumes'])
+        wall = mass[:, None] * acceleration
         replay = dict(inputs, retainPairs=False, returnDudt=False)
         gas_acceleration, _, _ = compute_crk_acceleration(**replay)
         torch.testing.assert_close(gas_acceleration, stage_acceleration, atol=2e-12, rtol=1e-13)
@@ -113,16 +113,18 @@ def observe(scheme, obstacle_shape='circle', probe_uid=None):
             pressure_split['local_pressure_wall_balance'] = gas_local_pressure + wall
             if inputs['crkViscosityParams'].meanVolumeWeights:
                 raise ValueError('The volume decomposition requires CRK product weights')
-            # Split the difference of two products symmetrically, retaining
-            # the actual fitted volume and the actual m/rho wall volume.
+            # Reconstruct the density-area control on the identical frozen
+            # state, using the unchanged signed reaction per unit area.
             apparent, physical = inputs['queryVolumes'], mass / density
             gas_per_area = gas_local_pressure / apparent[:, None]
-            wall_per_area = wall / physical[:, None]
+            wall_per_area = wall / apparent[:, None]
+            control_wall = physical[:, None] * wall_per_area
             volume_part = .5 * (apparent - physical)[:, None] * (gas_per_area - wall_per_area)
             response_part = .5 * (apparent + physical)[:, None] * (gas_per_area + wall_per_area)
-            torch.testing.assert_close(volume_part + response_part, gas_local_pressure + wall,
+            torch.testing.assert_close(volume_part + response_part, gas_local_pressure + control_wall,
                                        atol=2e-15, rtol=1e-13)
-            pressure_split.update(volume_difference=volume_part, response_difference=response_part)
+            pressure_split.update(control_wall=control_wall, control_volume_difference=volume_part,
+                                  control_response_difference=response_part)
     load_channel = BodyLoadChannel.pressure
     torch.testing.assert_close(loads.bodies[:, load_channel], replay_loads.bodies[:, load_channel],
                                atol=2e-15, rtol=1e-13)
@@ -162,8 +164,8 @@ def observe(scheme, obstacle_shape='circle', probe_uid=None):
                   wall_normal_face=-wall_n/pressure,
                   unmatched_normal_face=residual-wall_n/pressure)
     fields['obstacle_gap' if obstacle_shape == 'polygon' else 'disc_gap'] = obstacle_gap
-    if 'volume_difference' in pressure_split:
-        fields.update(gas_volume=apparent, wall_volume=physical, volume_ratio=apparent / physical)
+    if 'control_volume_difference' in pressure_split:
+        fields.update(gas_volume=apparent, density_volume=physical, volume_ratio=apparent / physical)
     split_keys = []
     for name, force in pressure_split.items():
         normal_force = force[:, 1] * normal
