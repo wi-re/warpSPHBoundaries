@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "warpSPHBoundaries"
-version = "0.2.0"
+version = "0.2.1"
 description = "Boundary interactions for warpSPH: rigid-body world state, adjacency and the interaction pipeline"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-dependencies = ["warp-lang", "warpSPHCore>=0.7.1"]
+dependencies = ["warp-lang", "warpSPHCore>=0.8.1"]
 
 [project.optional-dependencies]
 test = ["pytest", "torch", "mpmath"]

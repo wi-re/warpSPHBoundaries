@@ -18,7 +18,7 @@ The same element callers supply continuity, pressure, mirror viscosity,
 exterior shift projection and the local contact-normal impulse. The
 pressure and viscosity callers also supply element reactions.
 
-On the CRK experiment branch, a gas-only B7 column uses two single-face
+In the opt-in CRKSPH model, a gas-only B7 column uses two single-face
 interval bodies. The [continuous extension](derivations/crk-live.md)
 requires stationary faces. Reflected gas also admits
 [constant-velocity pistons](derivations/crk-piston.md). The
