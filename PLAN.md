@@ -266,6 +266,10 @@ change the geometry order or the outstanding physical acceptance criteria.
 
 ## Compressible branch review
 
+**Integration, 27 December.** The user requested merging the opt-in wall
+work through dev into main with the paired solver and Core revisions.
+Sampled walls remain the default. Physical qualification remains open.
+
 **Merge criterion, 26 December.** The 2D Sod case accepts one isolated
 strictly convex polygon. All seven reflected schemes ran the wedge.
 CRKSPH ran sampled and reflected walls on the wedge and pentagon.
@@ -299,7 +303,7 @@ penetration increased, including passage across a pentagon corner.
 Halving the timestep left that depth nearly unchanged. Moving-disc
 work closes. The CUDA FP32 bow-shock side torque fails its independent
 check. The fine sampled failure and nose-pressure convergence remain
-open. Keep sampled defaults and the trial isolated.
+open. The fitted area remains specific to opt-in reflected 2D CRKSPH.
 [Results and videos](results/crk-sidewalls-20261226/matched.md) ·
 [Original applications](results/crk-applications-20261226/comparison.md) ·
 [Wake and blast](docs/derivations/crk-wake-work.md)
